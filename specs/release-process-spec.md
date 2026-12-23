@@ -548,8 +548,8 @@ release job adds target preparation on top, for the target it is compiling:
   the Node typecheck resolves the module's literal dynamic import, and
   `deno task deps` rewrites `node_modules` into Deno's layout, so pnpm's install
   has to come last. The build between them changes nothing there.
-- **`ci.yml`'s `test-bun` job**, before `bun install` for the same reason: a
-  shard compiles the standalone Bun executable (§10), which embeds the module.
+- **`ci.yml`'s `standalone-bun-inputs` job**, whose generated modules every
+  `standalone-bun` row compiles into the standalone Bun executable (§10).
 - **`ci.yml`'s `jsr` job**, so the dry run validates the artifact the release
   uploads rather than a bundle-less variant of it.
 - **`ci.yml`'s `smoke` job**, through the root `build` task, which chains the
@@ -810,9 +810,38 @@ through their manifests.
 `scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
 directory: eval blocks against the source entrypoint, packaged documents and
 documentation, a build with the documents left out, help, formatting, a Plugin,
-the browser client, a worker relaunch and a reopened REPL session. It runs in the
-`test-bun` shards, which build the browser bundle first because Bun refuses to
-compile an import it cannot resolve.
+the browser client, a worker relaunch and a reopened REPL session. No runtime is
+on the executable's `PATH`, its package cache is empty and its registry is
+unreachable. Reading any document runs the WebAssembly boundary module (§13), and
+the REPL draws through the WebAssembly terminal engine (§12); neither has a
+fallback. The executable needs no native addon.
+
+`ci.yml`'s `standalone-bun` job builds and runs it on the machine each of these
+release targets runs on, with Bun 1.5.0:
+
+| Target | Runner |
+| --- | --- |
+| `aarch64-apple-darwin` | `macos-15` |
+| `x86_64-apple-darwin` | `macos-15-intel` |
+| `x86_64-unknown-linux-gnu` | `ubuntu-24.04` |
+| `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` |
+
+`scripts/record-bun-host.ts` prints each row's target, system, processor and Bun,
+and refuses a machine or a Bun that is not the one the row names. The rows cover
+glibc Linux and no other. `x86_64-pc-windows-msvc` has no row, so nothing here
+says the executable runs on Windows.
+
+The same job runs `scripts/tests/advisory-lock.test.ts`: real processes contend
+for the operating system's lock, Bun against Bun and Bun against Deno. It also
+compiles a lock probe with Bun and runs that executable against itself. The probe
+is separate from `xmd`. No entrypoint of the standalone `xmd` selects the Bun
+lock, so these results show that the lock holds on a target, not that the
+executable takes one.
+
+The generated modules are the same bytes for every target, and
+`standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
+pinned Rust toolchain for that host compiles the Markdown module to bytes the
+recipe (§13) refuses.
 
 ### The documentation smoke
 

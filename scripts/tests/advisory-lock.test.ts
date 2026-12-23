@@ -6,8 +6,12 @@
  *
  * Under Bun the same rows then run against a Deno peer, because one lock file
  * has to exclude across the two. That block needs `deno` on PATH, as the
- * `test-bun` job has, and fails without it: a missing peer proves nothing about
- * interoperation. `-t "this runtime"` selects the rows that need Bun alone.
+ * `standalone-bun` job has, and fails without it: a missing peer proves nothing
+ * about interoperation. `-t "this runtime"` selects the rows that need Bun alone.
+ *
+ * A Bun host also compiles the peer, because an executable that carries Bun
+ * reaches `bun:ffi` through what it embeds. That executable is a probe of the
+ * lock and not `xmd`, whose entrypoints select no Bun lock.
  */
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
@@ -40,6 +44,8 @@ import { advisorySessionHost, SESSION, useLockFiles } from "./advisory-lock-host
 
 type Answer = "held" | "refused";
 type Runtime = "deno" | "bun";
+/** A runtime running a script, or an executable that carries both. */
+type Launcher = Runtime | "standalone";
 
 const HOST: Runtime = cliRuntime() === "bun" ? "bun" : "deno";
 
@@ -51,7 +57,10 @@ const SESSION_OWNER = fileURLToPath(
   new URL("./fixtures/advisory-session-owner.ts", import.meta.url),
 );
 
-function command(runtime: Runtime, script: string, args: string[]) {
+function command(runtime: Launcher, script: string, args: string[]) {
+  if (runtime === "standalone") {
+    return { command: script, arguments: args };
+  }
   if (runtime === "bun") {
     return { command: process.execPath, arguments: [script, ...args] };
   }
@@ -88,7 +97,7 @@ function firstLine(child: Process): Operation<string> {
 }
 
 /** A process that has reported whether it holds the lock. */
-function usePeer(runtime: Runtime, script: string, args: string[]): Operation<Peer> {
+function usePeer(runtime: Launcher, script: string, args: string[]): Operation<Peer> {
   return resource<Peer>(function* (provide) {
     const { command: executable, arguments: argv } = command(runtime, script, args);
     const child = yield* exec(executable, { arguments: argv });
@@ -127,9 +136,14 @@ function* processState(pid: number): Operation<string> {
   return result.stdout.trim();
 }
 
-function* attempt(runtime: Runtime, path: string, mode = "exclusive"): Operation<string> {
+function* attempt(
+  runtime: Launcher,
+  path: string,
+  mode = "exclusive",
+  script = PEER,
+): Operation<string> {
   return yield* scoped(function* () {
-    return (yield* usePeer(runtime, PEER, [path, mode])).report;
+    return (yield* usePeer(runtime, script, [path, mode])).report;
   });
 }
 
@@ -420,6 +434,23 @@ if (HOST === "bun") {
       yield* holder.kill();
       expect(yield* processState(descendant)).not.toBe("");
       expect(yield* attempt("bun", path)).toBe("held");
+    });
+
+    it("a standalone lock probe excludes other processes until it is gone", function* () {
+      const dir = yield* useTempDirectory("xmd-lock-");
+      const probe = join(dir, "lock-probe");
+      yield* exec(process.execPath, {
+        arguments: ["build", "--compile", PEER, "--outfile", probe],
+      }).expect();
+      const path = join(dir, "checkout.lock");
+      const holder = yield* usePeer("standalone", probe, [path, "exclusive"]);
+      expect(holder.report).toBe("held");
+      expect(yield* attempt("standalone", path, "exclusive", probe)).toBe("refused");
+      expect(yield* attempt("bun", path)).toBe("refused");
+      yield* holder.suspend();
+      expect(yield* attempt("standalone", path, "exclusive", probe)).toBe("refused");
+      yield* holder.kill();
+      expect(yield* attempt("standalone", path, "exclusive", probe)).toBe("held");
     });
 
     it("an interrupted lock is asked for again", function* () {

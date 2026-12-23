@@ -701,6 +701,92 @@ jobs:
       - name: Host contract under Bun
         run: bun test --timeout=300000 packages/runtime/tests/host-files.test.ts
 
+  # The generated modules the standalone executable embeds, prepared once.
+  #
+  # They are the same bytes for every target. Preparing them is not: the Rust
+  # toolchain for `x86_64-apple-darwin` compiles the pinned Markdown module to
+  # other bytes, which `deno task deps` refuses.
+  standalone-bun-inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - name: Install dependencies
+        run: deno task deps
+
+      - name: Build the browser bundle
+        run: deno task build:web
+
+      # Entries keep their path beneath `packages/`. A rerun replaces them.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: standalone-bun-inputs
+          path: packages/*/generated
+          if-no-files-found: error
+          overwrite: "true"
+          retention-days: "7"
+
+  # The standalone Bun executable and the advisory lock beside it, on the machine
+  # each macOS and Linux release target runs on. Building for a target proves
+  # nothing about running there, so every row builds and runs natively.
+  #
+  # The two suites run here and in no `test-bun` shard. The second one's subject
+  # is a lock probe: no `xmd` entrypoint selects the Bun lock, so a green row
+  # does not say that the standalone `xmd` locks anything.
+  #
+  # `x86_64-pc-windows-msvc` has no row: the Bun lock has no Windows form.
+  standalone-bun:
+    needs: [standalone-bun-inputs]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      # The peer the lock suite races Bun against, and nothing else.
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: standalone-bun-inputs
+          path: packages
+
+      - run: bun install
+
+      # After the install, which could put another `bun` first on PATH. The
+      # script refuses a runner or runtime that is not the row's target.
+      - name: Record the target host and runtime
+        id: host
+        run: bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0
+
+      - name: Standalone xmd away from the checkout
+        run: bun test --timeout=300000 ./scripts/tests/bun-standalone.test.ts
+
+      # Whatever the step above came to, so one failure does not hide another.
+      - name: Advisory locks between processes, and a standalone lock probe
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        run: bun test --timeout=300000 ./scripts/tests/advisory-lock.test.ts
+
   # The same chain `deno task verify:clean` runs locally. It is the regression
   # for #279's ownership claim: a build that installs anything moves the
   # prepared-state fingerprint, prunes pnpm's links, and fails the resolution
@@ -865,12 +951,6 @@ jobs:
       - name: Install dependencies
         run: deno task deps
 
-      # The standalone executable a shard builds embeds this bundle, and Bun
-      # refuses to compile an import it cannot resolve. Before `bun install`,
-      # as in `test-node`.
-      - name: Build the browser bundle
-        run: deno task build:web
-
       - run: bun install
 
       # After the installs, which could put another `bun` first on PATH.
@@ -916,6 +996,8 @@ jobs:
         jsr,
         smoke,
         filesystem-contract,
+        standalone-bun-inputs,
+        standalone-bun,
         composability,
         site,
         test-node,
