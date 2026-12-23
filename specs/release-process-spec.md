@@ -834,9 +834,14 @@ says the executable runs on Windows.
 The same job runs `scripts/tests/advisory-lock.test.ts`: real processes contend
 for the operating system's lock, Bun against Bun and Bun against Deno. It also
 compiles a lock probe with Bun and runs that executable against itself. The probe
-is separate from `xmd`. No entrypoint of the standalone `xmd` selects the Bun
-lock, so these results show that the lock holds on a target, not that the
-executable takes one.
+is separate from `xmd`, which takes the lock for agent sessions alone; Git
+checkouts and `xmd upgrade` still have no Bun lock to select.
+
+`scripts/tests/bun-sidekick-sessions.test.ts` proves the executable's own
+ownership on every row. It moves one retained Sidekick chat from Deno to the
+executable and back in real terminals, holds a turn open while each build asks
+for the session, then kills the owner and recovers it. The packaged Claude
+adapter is real and installs from npm; the Claude CLI it launches is scripted.
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the

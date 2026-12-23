@@ -24,12 +24,22 @@ interface DescriptorLock {
    */
   tryLock(descriptor: number, exclusive: boolean): boolean;
   unlock(descriptor: number): void;
+  /**
+   * Finish making synchronized content durable.
+   *
+   * On macOS `fsync` leaves content in the drive's own cache, and Bun's `sync`
+   * is that call. Deno's asks the drive to empty it, so a record Bun wrote would
+   * otherwise survive less than the same record from Deno. Elsewhere `fsync`
+   * already asked, and there is nothing more to do.
+   */
+  flush(descriptor: number): void;
 }
 
 const LOCK_SH = 1;
 const LOCK_EX = 2;
 const LOCK_NB = 4;
 const LOCK_UN = 8;
+const F_FULLFSYNC = 51;
 
 /**
  * `closeOnExec` is `FIOCLEX`, not `fcntl(F_SETFD)`: that one takes a variadic
@@ -53,9 +63,10 @@ function native(host: unknown, name: string): (...args: unknown[]) => unknown {
 /**
  * This host's descriptor locks, or nothing outside Bun on macOS and Linux.
  *
- * Linux means glibc, which every Linux release target uses; elsewhere loading
- * it raises. Windows locks byte ranges of a native handle rather than a
- * descriptor, so it is absent here and never approximated.
+ * Linux means glibc, which every Linux release target uses; a system whose C
+ * library is another one loads nothing and has no lock. Windows locks byte
+ * ranges of a native handle rather than a descriptor, so it is absent here and
+ * never approximated.
  *
  * A host creates this once and keeps it. Each call binds the library again.
  */
@@ -65,14 +76,22 @@ export function createBunDescriptorLock(): DescriptorLock | undefined {
   if (ffi === undefined || libc === undefined) {
     return undefined;
   }
-  const opened = native(ffi, "dlopen")(libc.library, {
-    flock: { args: ["i32", "i32"], returns: "i32" },
-    ioctl: { args: ["i32", "u64"], returns: "i32" },
-    [libc.errno]: { args: [], returns: "ptr" },
-  });
+  const dlopen = native(ffi, "dlopen");
+  let opened: unknown;
+  try {
+    opened = dlopen(libc.library, {
+      flock: { args: ["i32", "i32"], returns: "i32" },
+      ioctl: { args: ["i32", "u64"], returns: "i32" },
+      fcntl: { args: ["i32", "i32"], returns: "i32" },
+      [libc.errno]: { args: [], returns: "ptr" },
+    });
+  } catch {
+    return undefined;
+  }
   const symbols: unknown = Reflect.get(Object(opened), "symbols");
   const flock = native(symbols, "flock");
   const ioctl = native(symbols, "ioctl");
+  const fcntl = native(symbols, "fcntl");
   const memory = native(ffi, "toArrayBuffer")(native(symbols, libc.errno)(), 0, 4);
   if (!(memory instanceof ArrayBuffer)) {
     throw new Error("bun:ffi gave no view of errno to read a lock failure from");
@@ -113,6 +132,11 @@ export function createBunDescriptorLock(): DescriptorLock | undefined {
     },
     unlock(descriptor) {
       succeeds(() => flock(descriptor, LOCK_UN));
+    },
+    flush(descriptor) {
+      if (process.platform === "darwin") {
+        succeeds(() => fcntl(descriptor, F_FULLFSYNC));
+      }
     },
   };
 }

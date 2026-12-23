@@ -190,10 +190,13 @@ export type {
   AgentSessionOwnershipRecord,
 } from "./agent-session-coordinator.ts";
 export {
+  createAgentSessionHostFromIO,
   createDenoAgentSessionCoordinator,
   createDenoAgentSessionHost,
   hasDenoAgentSessionCoordinator,
 } from "./deno-agent-session-coordinator.ts";
+export type { AgentSessionHostFile, AgentSessionHostIO } from "./deno-agent-session-coordinator.ts";
+export { createBunAgentSessionHostIO } from "./bun-agent-session-io.ts";
 export { ExecutableObservationError } from "./executable-observer.ts";
 export type {
   ExecutableObserver,

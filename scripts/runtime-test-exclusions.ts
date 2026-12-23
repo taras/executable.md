@@ -893,6 +893,12 @@ const BUN_TARGET_HOSTS: RuntimeExclusion[] = [
       "the subject is each operating system's own `flock` reached through `bun:ffi`, so one Linux x64 shard proves one target. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target, that one included; the Deno shards run it under Deno",
     issue: "https://github.com/taras/executable.md/issues/1832",
   },
+  {
+    path: "scripts/tests/bun-sidekick-sessions.test.ts",
+    reason:
+      "the subject is the standalone executable owning a session through each operating system's own lock, against a Deno peer the Bun shards do not install. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target",
+    issue: "https://github.com/taras/executable.md/issues/1834",
+  },
 ];
 
 const BUN_STANDALONE: RuntimeExclusion[] = [
@@ -901,6 +907,12 @@ const BUN_STANDALONE: RuntimeExclusion[] = [
     reason:
       "builds the standalone executable it runs through `Bun.build`, which only a Bun process has; the executable is the subject, so no other runtime has anything here to exercise",
     issue: "https://github.com/taras/executable.md/issues/1830",
+  },
+  {
+    path: "scripts/tests/bun-sidekick-sessions.test.ts",
+    reason:
+      "builds the standalone executable it drives through `Bun.build`, which only a Bun process has; what the Deno and Node hosts themselves assemble is packages/cli/tests/agent-session-coordinator.test.ts, which runs on all three",
+    issue: "https://github.com/taras/executable.md/issues/1834",
   },
 ];
 

@@ -252,7 +252,7 @@ describe("Session ownership command", () => {
       ["session", "ownership", "--key-digest", D, "--json"],
       options,
     ).join();
-    if (cliRuntime() !== "deno") {
+    if (cliRuntime() === "node") {
       expect(inspected.code).toBe(1);
       expect(inspected.stderr).toContain("unsupported-capability");
       const recovered = yield* runCli(

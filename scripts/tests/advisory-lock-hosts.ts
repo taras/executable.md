@@ -2,20 +2,19 @@
  * This runtime's file locks, in the two shapes XMD's lock owners already take.
  *
  * Git, Workflow and `xmd upgrade` open lock files through the `Deno` global;
- * native agent sessions take an `AgentSessionHostIO`. Under Deno both are the
- * production ones. Under Bun they are filled from the descriptor lock, so the
- * same owners run unchanged over it.
+ * native agent sessions take an `AgentSessionHostIO`. The session shape is the
+ * production one on both runtimes. The `Deno` global is filled from the
+ * descriptor lock under Bun, so the same owners run unchanged over it.
  */
 import { ensure, resource } from "effection";
 import type { Operation } from "effection";
 import { closeSync, constants, openSync } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
 import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
 import {
   createAgentSessionHostFromIO,
   createDenoAgentSessionHostIO,
 } from "../../packages/runtime/deno-agent-session-coordinator.ts";
-import type { AgentSessionHostIO } from "../../packages/runtime/deno-agent-session-coordinator.ts";
+import { createBunAgentSessionHostIO } from "../../packages/runtime/bun-agent-session-io.ts";
 import type { AgentSessionHost, AgentSessionKey } from "@executablemd/runtime";
 
 export const SESSION: AgentSessionKey = {
@@ -59,39 +58,11 @@ export function useLockFiles(): Operation<void> {
   });
 }
 
-function bunSessionIO(): AgentSessionHostIO {
-  const lock = descriptorLock();
-  return {
-    mkdir,
-    rename,
-    remove: (path) => rm(path),
-    open(path, options) {
-      const flags =
-        (options.write ? (options.read ? constants.O_RDWR : constants.O_WRONLY) : 0) |
-        (options.create || options.createNew ? constants.O_CREAT : 0) |
-        (options.createNew ? constants.O_EXCL : 0);
-      const mode = typeof options.mode === "number" ? options.mode : 0o666;
-      return open(path, flags, mode).then((handle) => {
-        const descriptor = handle.fd;
-        return {
-          read: (bytes) =>
-            handle
-              .read(bytes, 0, bytes.length, null)
-              .then((r) => (r.bytesRead ? r.bytesRead : null)),
-          write: (bytes) => handle.write(bytes).then((r) => r.bytesWritten),
-          tryLock: (exclusive) => Promise.resolve().then(() => lock.tryLock(descriptor, exclusive)),
-          unlock: () => Promise.resolve().then(() => lock.unlock(descriptor)),
-          sync: () => handle.sync(),
-          close: () => {
-            void handle.close();
-          },
-        };
-      });
-    },
-  };
-}
-
 /** The production session coordinator over this runtime's own file locks. */
 export function advisorySessionHost(root: string): AgentSessionHost {
-  return createAgentSessionHostFromIO(root, createDenoAgentSessionHostIO() ?? bunSessionIO());
+  const io = createDenoAgentSessionHostIO() ?? createBunAgentSessionHostIO();
+  if (!io) {
+    throw new Error("this host owns no agent session");
+  }
+  return createAgentSessionHostFromIO(root, io);
 }

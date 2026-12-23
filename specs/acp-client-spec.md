@@ -238,7 +238,8 @@ constructed. Claude's sessions are named by XMD and created by the native
 process; Codex names its own and reports it back
 (native-agent-session-launch-spec.md). The ownership and construction-route requirements
 below therefore apply to them on every host, and only the hosts that assemble
-both — Deno and the compiled binary — can serve them. An agent that is not advertised keeps ordinary ACP
+both — Deno, the compiled binary, and Bun 1.5 or later on macOS and glibc Linux —
+can serve them. An agent that is not advertised keeps ordinary ACP
 behavior on every host.
 
 Every operation that can act on an advertised session — `session()`, a
@@ -247,8 +248,8 @@ exclusive ownership of it first, through the session coordinator its host
 passed into the provider. Coverage follows the agent's capability, not the
 operation. Resolving an agent and placing a session own nothing. Acquisition
 never waits: contention refuses, and a host that installs no coordinator
-refuses every one of them before contacting an agent. Node and Bun install
-none, so default Claude session work refuses there before any provider
+refuses every one of them before contacting an agent. Node and every other Bun
+install none, so default Claude session work refuses there before any provider
 effect — no availability probe, no runtime, no route read, no identity, no
 child.
 

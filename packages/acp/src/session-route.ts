@@ -383,7 +383,7 @@ function callable(host: object, name: string): HostCall | undefined {
  * The filesystem surface the durable store needs, read off the host rather than
  * imported, so this module stays loadable where it is never constructed.
  */
-interface RouteHost {
+export interface SessionRouteIO {
   mkdir(path: string, options: { recursive: boolean; mode: number }): Promise<unknown>;
   writeTextFile(path: string, data: string, options: { mode: number }): Promise<unknown>;
   readTextFile(path: string): Promise<string>;
@@ -392,7 +392,7 @@ interface RouteHost {
   remove(path: string): Promise<unknown>;
 }
 
-function routeHost(): RouteHost | undefined {
+function routeHost(): SessionRouteIO | undefined {
   const found: unknown = Reflect.get(globalThis, "Deno");
   if (typeof found !== "object" || found === null) {
     return undefined;
@@ -449,6 +449,12 @@ export function hasDenoSessionRouteStore(): boolean {
   return routeHost() !== undefined;
 }
 
+/** The durable store on Deno, or nothing where Deno's filesystem is absent. */
+export function createDenoSessionRouteStore(root: string): AgentSessionRouteStore | undefined {
+  const host = routeHost();
+  return host ? createSessionRouteStoreFromIO(root, host) : undefined;
+}
+
 /**
  * The durable store, rooted beside the coordinator's leases and ownership
  * records so one session's three facts live in one namespace.
@@ -458,12 +464,10 @@ export function hasDenoSessionRouteStore(): boolean {
  * a race has to read the winner, not replace it. `link()` answering EEXIST *is*
  * the answer, and the staging file is removed whichever way it went.
  */
-export function createDenoSessionRouteStore(root: string): AgentSessionRouteStore | undefined {
-  const found = routeHost();
-  if (!found) {
-    return undefined;
-  }
-  const host: RouteHost = found;
+export function createSessionRouteStoreFromIO(
+  root: string,
+  host: SessionRouteIO,
+): AgentSessionRouteStore {
   const directory = `${root}/routes`;
 
   function* prepared(): Operation<void> {

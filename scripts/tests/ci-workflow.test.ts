@@ -133,6 +133,7 @@ function job(value: unknown, label: string): Job {
 const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-standalone.test.ts",
   "scripts/tests/advisory-lock.test.ts",
+  "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
 
 /** The three sharded runtime jobs, by job ID. */
@@ -751,10 +752,10 @@ describe("the standalone Bun job", () => {
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
-    // A standalone failure still leaves the lock result to be read.
+    // One suite's failure still leaves the others' results to be read.
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 3 }, () => undefined),
-      "${{ !cancelled() && steps.host.outcome == 'success' }}",
+      ...Array.from({ length: 2 }, () => "${{ !cancelled() && steps.host.outcome == 'success' }}"),
     ]);
   });
 
@@ -788,7 +789,7 @@ describe("the standalone Bun job", () => {
     expect(download).toBeLessThan(standalone.steps.findIndex((step) => step.run === "bun install"));
   });
 
-  it("is the only Bun job that runs either suite", function* () {
+  it("is the only Bun job that runs these suites", function* () {
     const applicable = yield* applicableTestFiles("bun", ROOT);
     const parsed = yield* workflow();
     for (const suite of STANDALONE_BUN_SUITES) {

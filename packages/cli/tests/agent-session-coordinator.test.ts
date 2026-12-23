@@ -3,18 +3,21 @@
  * (specs/native-agent-session-launch-spec.md §Hosts).
  *
  * This file runs under all three runtimes, because the behavior it tests is about
- * the differences between them: Deno and the compiled binary build a
- * coordinator, Node and Bun build none, and a provider handed none refuses
- * every advertised provider-returned operation before contacting an agent.
- * Running it on one runtime would prove one side of that and assume the other.
+ * the differences between them: Deno, the compiled binary and Bun 1.5 on macOS
+ * and Linux build a coordinator, Node builds none, and a provider handed none
+ * refuses every advertised provider-returned operation before contacting an
+ * agent. Running it on one runtime would prove one side of that and assume the
+ * other.
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, scoped } from "effection";
+import { ensure, scoped, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, readTextFile, rm } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
+import { readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import process from "node:process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent } from "@executablemd/agent/api";
@@ -26,6 +29,8 @@ import type {
 } from "@executablemd/agent/api";
 import {
   API,
+  createAgentSessionHostFromIO,
+  createBunAgentSessionHostIO,
   createDenoAgentSessionCoordinator,
   hasDenoAgentSessionCoordinator,
   installControlledLauncher,
@@ -35,6 +40,7 @@ import {
   ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
   ADVERTISED_NATIVE_LAUNCH,
   createAcpxProvider,
+  createBunSessionRouteStore,
   createDenoSessionRouteStore,
   createMemorySessionRouteStore,
 } from "@executablemd/acp";
@@ -44,16 +50,43 @@ import { createFakeSelection } from "../../acp/tests/helpers.ts";
 import type { FakeSelectionHarness } from "../../acp/tests/helpers.ts";
 import {
   sessionCoordinatorRoot,
+  useBunMachineSessions,
   useMachineSessions,
   useSessionCoordinator,
 } from "../src/session-coordinator.ts";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 
-/** Whether this is the runtime that can take a kernel-released advisory lock. */
 function onDeno(): boolean {
   const found: unknown = Reflect.get(globalThis, "Deno");
   return typeof found === "object" && found !== null;
+}
+
+/** What this runtime owns a session through under `root`, or neither half. */
+function hostAt(root: string): {
+  coordinator?: AgentSessionCoordinator;
+  routeStore?: AgentSessionRouteStore;
+} {
+  const io = createBunAgentSessionHostIO();
+  return io
+    ? {
+        coordinator: createAgentSessionHostFromIO(root, io).coordinator,
+        routeStore: createBunSessionRouteStore(root, io),
+      }
+    : {
+        coordinator: createDenoAgentSessionCoordinator(root),
+        routeStore: createDenoSessionRouteStore(root),
+      };
+}
+
+/** Whether this runtime can take a kernel-released advisory lock. */
+function owns(): boolean {
+  return onDeno() || createBunAgentSessionHostIO() !== undefined;
+}
+
+/** What this runtime's own entrypoint assembles. */
+function assembly() {
+  return onDeno() ? useMachineSessions() : useBunMachineSessions();
 }
 
 function entrypoint(name: string): Operation<string> {
@@ -337,6 +370,8 @@ function* useOwnedRoot(label: string): Operation<string> {
 
 describe("Tier HC — host session ownership", () => {
   it("HC1: only a host with advisory locking builds a coordinator", function* () {
+    const bun = process.versions.bun !== undefined && process.platform !== "win32";
+    expect(owns()).toBe(onDeno() || bun);
     expect(hasDenoAgentSessionCoordinator()).toBe(onDeno());
     expect(useSessionCoordinator() === undefined).toBe(!onDeno());
   });
@@ -355,15 +390,15 @@ describe("Tier HC — host session ownership", () => {
 
     const failure = records.find((record) => record.failure)?.failure;
     expect(failure?.class).toBe("unsupported-capability");
-    // The refusal is what a Node or Bun host produces, and it costs nothing:
+    // The refusal is what a host with no lock produces, and it costs nothing:
     // no ACP session was created, and none was closed.
     expect(probe.ensures).toBe(0);
     expect(probe.closes).toBe(0);
   });
 
   it("HC4: a coordinator this host can build gets past the ownership question", function* () {
-    if (!onDeno()) {
-      // Node and Bun build none at all, which HC1 and HC3 already say.
+    if (!owns()) {
+      // Node builds none at all, which HC1 and HC3 already say.
       return;
     }
     // Rooted in a directory this test owns, never the machine-wide one: a
@@ -376,7 +411,7 @@ describe("Tier HC — host session ownership", () => {
     const probe: RuntimeProbe = { ensures: 0, closes: 0, doctors: 0, runtimes: 0 };
     let reached = false;
     try {
-      yield* launchUnder(createDenoAgentSessionCoordinator(root), records, probe);
+      yield* launchUnder(hostAt(root).coordinator, records, probe);
     } catch (error) {
       reached = error instanceof Error && error.message.includes("must not reach a runtime");
     }
@@ -395,9 +430,7 @@ describe("Tier HC — host session ownership", () => {
     const records: LaunchRecord[] = [];
     const probe: RuntimeProbe = { ensures: 0, closes: 0, doctors: 0, runtimes: 0 };
     yield* launchUnder(
-      onDeno()
-        ? createDenoAgentSessionCoordinator(join(tmpdir(), `xmd-hc6-${randomUUID()}`))
-        : undefined,
+      hostAt(join(tmpdir(), `xmd-hc6-${randomUUID()}`)).coordinator,
       records,
       probe,
       { adapter: CLIENT_ALLOCATED, selection: createFakeSelection() },
@@ -405,7 +438,7 @@ describe("Tier HC — host session ownership", () => {
 
     const failure = records.find((record) => record.failure)?.failure;
     expect(failure?.class).toBe("unsupported-capability");
-    if (onDeno()) {
+    if (owns()) {
       expect(failure?.message).toContain("construction routes");
     }
     // Zero provider work: no runtime was built and no probe child was spawned.
@@ -419,7 +452,7 @@ describe("Tier HC — host session ownership", () => {
     // #518's path is unchanged. It uses the coordinator and the existing ACP
     // path, and gains no route requirement merely because the same provider
     // package also serves an agent that names its own sessions.
-    if (!onDeno()) {
+    if (!owns()) {
       return;
     }
     const root = join(tmpdir(), `xmd-hc7-${randomUUID()}`);
@@ -430,7 +463,7 @@ describe("Tier HC — host session ownership", () => {
     const counted = countingRoutes();
 
     try {
-      yield* launchUnder(createDenoAgentSessionCoordinator(root), records, probe, {
+      yield* launchUnder(hostAt(root).coordinator, records, probe, {
         routeStore: counted.store,
       });
     } catch {
@@ -456,27 +489,22 @@ describe("Tier HC — host session ownership", () => {
     const records: LaunchRecord[] = [];
     const probe: RuntimeProbe = { ensures: 0, closes: 0, doctors: 0, runtimes: 0 };
     const launched: NativeLaunchRequest[] = [];
-    // Only this host assembles both halves. Node and Bun build neither, which
-    // is what makes the same call refuse there.
-    const routeStore = onDeno() ? createDenoSessionRouteStore(root) : undefined;
+    // A host with a lock assembles both halves. Node builds neither, which is
+    // what makes the same call refuse there.
+    const { coordinator, routeStore } = hostAt(root);
     // A controlled selection, because the subject is the host assembly rather
     // than which Claude happens to be installed on the machine running this.
     const selection = createFakeSelection();
 
-    yield* launchUnder(
-      onDeno() ? createDenoAgentSessionCoordinator(root) : undefined,
-      records,
-      probe,
-      {
-        defaults: true,
-        perform: true,
-        launched,
-        selection,
-        ...(routeStore ? { routeStore } : {}),
-      },
-    );
+    yield* launchUnder(coordinator, records, probe, {
+      defaults: true,
+      perform: true,
+      launched,
+      selection,
+      ...(routeStore ? { routeStore } : {}),
+    });
 
-    if (!onDeno()) {
+    if (!owns()) {
       // Advertised and unservable is a refusal, and it costs nothing: no
       // runtime was built, no availability probe spawned, no identity
       // allocated and no child started.
@@ -536,17 +564,21 @@ describe("Tier HC — host session ownership", () => {
     expect(failure?.message).toContain("not advertised");
   });
 
-  it("HC5: the Deno and compiled entrypoints assemble machine sessions; Node and both Bun entrypoints do not", function* () {
+  it("HC5: the Deno, compiled and Bun hosts assemble machine sessions; Node does not", function* () {
     for (const name of ["deno.ts", "compiled.ts"]) {
       expect((yield* entrypoint(name)).includes("useMachineSessions()")).toBe(true);
     }
-    for (const name of ["node.ts", "bun-host.ts"]) {
-      const source = yield* entrypoint(name);
-      expect(source.includes("useMachineSessions")).toBe(false);
-      // The same advertised names, and none of the answers: the refusal has to
-      // say so rather than the agent quietly not existing here.
-      expect(source.includes("unassembledMachineSessions()")).toBe(true);
-    }
+    // The Bun host builds its answer from Bun's own lock, and never reads one
+    // off a `Deno` global that is not there.
+    const bunHost = yield* entrypoint("bun-host.ts");
+    expect(bunHost.includes("useBunMachineSessions()")).toBe(true);
+    expect(bunHost.includes("useMachineSessions")).toBe(false);
+    const node = yield* entrypoint("node.ts");
+    expect(node.includes("useMachineSessions")).toBe(false);
+    expect(node.includes("useBunMachineSessions")).toBe(false);
+    // The same advertised names, and none of the answers: the refusal has to
+    // say so rather than the agent quietly not existing here.
+    expect(node.includes("unassembledMachineSessions()")).toBe(true);
     // Neither Bun entrypoint selects sessions or runs a command itself, so the
     // host's answer above is the only one either of them can give.
     for (const name of ["bun.ts", "bun-compiled.ts"]) {
@@ -561,6 +593,67 @@ describe("Tier HC — host session ownership", () => {
     }
   });
 
+  it("HC15: a Bun without the lock keeps the names and assembles none of the answers", function* () {
+    // An earlier Bun and a runtime that is not Bun give one answer.
+    const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
+    yield* ensure(() => {
+      Object.defineProperty(process, "versions", versions);
+    });
+    const { bun: _bun, ...others } = process.versions;
+    for (const bun of ["1.4.9", "0.9.0", undefined]) {
+      Object.defineProperty(process, "versions", {
+        ...versions,
+        value: { ...others, ...(bun === undefined ? {} : { bun }) },
+      });
+      expect([bun, useBunMachineSessions()]).toEqual([
+        bun,
+        {
+          advertiseNativeLaunch: ADVERTISED_NATIVE_LAUNCH,
+          advertiseClientNativeAttachment: ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
+        },
+      ]);
+    }
+  });
+
+  it("HC16: what this host publishes is private, create-once and leaves no staging file", function* () {
+    if (!owns()) {
+      return;
+    }
+    const root = yield* useOwnedRoot("hc16");
+    const { coordinator, routeStore } = hostAt(root);
+    const key = { provider: "acpx", agent: "hc16-cmd", sessionKey: "xmd:v1:hc16" };
+    const route = { schema: "session-route.v1", route: "acp-first", ...key } as const;
+    const outcome = yield* coordinator!.coordinate(
+      key,
+      { kind: "session", operationId: "hc16" },
+      function* (ownership) {
+        const winner = yield* routeStore!.publish(route);
+        const loser = yield* routeStore!.publish({
+          ...route,
+          route: "client-native",
+          nativeSessionId: "11111111-2222-3333-4444-555555555555",
+          identityProvenance: "client-allocated",
+          instructionsDigest: "b".repeat(64),
+          launcher: "claude",
+        });
+        expect(loser).toEqual(winner);
+        ownership.quiesced();
+        return yield* routeStore!.read(key);
+      },
+    );
+    expect(outcome).toEqual({ ok: true, value: route });
+    const digest = agentSessionKeyDigest(key);
+    for (const [directory, name] of [
+      ["leases", `${digest}.lease`],
+      ["ownership", `${digest}.json`],
+      ["routes", `${digest}.json`],
+    ] as const) {
+      expect(yield* until(readdir(join(root, directory)))).toEqual([name]);
+      expect((yield* until(stat(join(root, directory)))).mode & 0o777).toBe(0o700);
+      expect((yield* until(stat(join(root, directory, name)))).mode & 0o777).toBe(0o600);
+    }
+  });
+
   it("HC12: the two advertised sets are separate, and this host states both", function* () {
     // What a host actually assembles. Native launch and ACP attachment are
     // different proofs, so they are different lists — and the ordinary profile
@@ -569,12 +662,12 @@ describe("Tier HC — host session ownership", () => {
     // two lists genuinely differ rather than agreeing by coincidence.
     expect([...ADVERTISED_NATIVE_LAUNCH]).toEqual(["claude", "codex"]);
     expect([...ADVERTISED_CLIENT_NATIVE_ATTACHMENT]).toEqual(["claude"]);
-    const assembly = useMachineSessions();
-    expect([...assembly.advertiseNativeLaunch]).toEqual(["claude", "codex"]);
-    expect([...assembly.advertiseClientNativeAttachment]).toEqual(["claude"]);
+    const sessions = assembly();
+    expect([...sessions.advertiseNativeLaunch]).toEqual(["claude", "codex"]);
+    expect([...sessions.advertiseClientNativeAttachment]).toEqual(["claude"]);
     // Built from the same trusted root as the coordinator beside it.
-    expect(assembly.coordinator === undefined).toBe(!onDeno());
-    expect(assembly.routeStore === undefined).toBe(!onDeno());
+    expect(sessions.coordinator === undefined).toBe(!owns());
+    expect(sessions.routeStore === undefined).toBe(!owns());
   });
 });
 
@@ -652,17 +745,17 @@ describe("Current ownership format and administration assembly", () => {
     }
   });
   it("HC14: administration stays in host assembly and never crosses the provider whitelist", function* () {
-    const assembly = useMachineSessions();
-    expect(assembly.ownershipAdministration === undefined).toBe(!onDeno());
+    const sessions = assembly();
+    expect(sessions.ownershipAdministration === undefined).toBe(!owns());
     const stack = yield* resolvePlanWriterStack(
       { agentProvider: "acpx", defaultAgent: "claude" },
-      assembly,
+      sessions,
     );
     if (!stack.ok) {
       throw stack.error;
     }
     const dependencies = hostAcpDependencies(stack.value);
     expect(Reflect.has(dependencies, "ownershipAdministration")).toBe(false);
-    expect(dependencies.coordinator).toBe(assembly.coordinator);
+    expect(dependencies.coordinator).toBe(sessions.coordinator);
   });
 });

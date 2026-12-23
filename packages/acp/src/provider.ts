@@ -2563,8 +2563,8 @@ function* useAcpxProviderState(
     }
     throw new HostAssemblyIncomplete(
       `this host installs no way to take ${missing.join(" or ")} for an agent session, so it ` +
-        `cannot act on "${sessionKey}" — a native UI may be in it right now. Deno and the ` +
-        `compiled binary can.`,
+        `cannot act on "${sessionKey}" — a native UI may be in it right now. Deno, the ` +
+        `compiled binary, and Bun 1.5 or later on macOS and Linux can.`,
     );
   }
 

@@ -11,7 +11,8 @@
  *
  * A Bun host also compiles the peer, because an executable that carries Bun
  * reaches `bun:ffi` through what it embeds. That executable is a probe of the
- * lock and not `xmd`, whose entrypoints select no Bun lock.
+ * lock and not `xmd`, which takes it for agent sessions alone;
+ * `bun-sidekick-sessions.test.ts` drives that one.
  */
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
@@ -20,7 +21,7 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exec } from "@effectionx/process";
 import type { Process } from "@effectionx/process";
 import { ensureDir, readTextFile } from "@effectionx/fs";
-import { ensure, resource, scoped, sleep, spawn, suspend, withResolvers } from "effection";
+import { ensure, resource, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
@@ -29,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import { compiledUpgradeComponents } from "../../packages/cli/src/compiled-upgrade.ts";
 import { RELEASE_TARGETS } from "../../packages/cli/src/release-targets.ts";
+import { createBunAgentSessionHostIO } from "../../packages/runtime/bun-agent-session-io.ts";
 import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
 import {
   locking,
@@ -387,7 +389,11 @@ const { EBADF, EINTR, EWOULDBLOCK } = constants.errno;
  *
  * The failures these rows need are ones the kernel gives no way to ask for.
  */
-function useScriptedFlock(answers: NativeAnswer[], stale = 0): Operation<void> {
+function useScriptedFlock(
+  answers: NativeAnswer[],
+  stale = 0,
+  fcntl: (descriptor: number, command: number) => number = () => 0,
+): Operation<void> {
   return resource<void>(function* (provide) {
     const original = process.getBuiltinModule;
     yield* ensure(() => {
@@ -396,6 +402,7 @@ function useScriptedFlock(answers: NativeAnswer[], stale = 0): Operation<void> {
     const errno = new Int32Array([stale]);
     const symbols = {
       ioctl: () => 0,
+      fcntl,
       flock() {
         const [result, reported] = answers.shift() ?? ["no answer was scripted"];
         if (reported !== undefined) {
@@ -459,6 +466,33 @@ if (HOST === "bun") {
       expect(lock.tryLock(3, true)).toBe(true);
       expect(lock.tryLock(3, true)).toBe(false);
       lock.unlock(3);
+    });
+
+    it("a synchronized session record is flushed out of a macOS drive's own cache", function* () {
+      const flushed: number[] = [];
+      yield* useScriptedFlock([], 0, (_descriptor, command) => {
+        flushed.push(command);
+        return 0;
+      });
+      const io = createBunAgentSessionHostIO();
+      const path = join(yield* useTempDirectory("xmd-lock-"), "record.json");
+      const file = yield* until(io!.open(path, { write: true, createNew: true, mode: 0o600 }));
+      yield* until(file.sync());
+      file.close();
+      const F_FULLFSYNC = 51;
+      expect(flushed).toEqual(process.platform === "darwin" ? [F_FULLFSYNC] : []);
+    });
+
+    it("a system whose C library is another one has no lock rather than a failure", function* () {
+      const original = process.getBuiltinModule;
+      yield* ensure(() => {
+        process.getBuiltinModule = original;
+      });
+      const dlopen = () => {
+        throw new Error("libc.so.6: cannot open shared object file");
+      };
+      Reflect.set(process, "getBuiltinModule", () => ({ dlopen }));
+      expect(createBunDescriptorLock()).toBe(undefined);
     });
 
     const unexplained: [string, NativeAnswer, number][] = [
