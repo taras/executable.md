@@ -461,7 +461,7 @@ describe("#1037 cold restore progress", () => {
       const held = yield* savedRestoreFixture(yield* useMountedHost(), count);
       const location = `xmd://repl/${held.id}/entries${count === 0 ? "" : "/entry-1"}`;
       const command = yield* openCold(location, NARROW);
-      yield* shown(command.terminal, count === 0 ? "HEAD · EMPTY" : "Saved round 1 witness.");
+      yield* shown(command.terminal, count === 0 ? "No Round yet" : "Saved round 1 witness.");
       command.terminal.end();
       yield* bounded(command.terminal, "command teardown", command.task);
       settled(command);

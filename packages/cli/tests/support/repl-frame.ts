@@ -26,19 +26,28 @@ export function identityQuiet(rows: readonly string[]): boolean {
 }
 
 /**
+ * Whether the row above the Round's actions names a Round at work, or a reason none can start.
+ *
+ * A frame that does not draw the Round pane draws no such row.
+ */
+export function roundStatusRow(row: string): boolean {
+  return /(?:^|│)\s*(?:[●‖] Round \d+|Round \d+  unfinished|Reading history)\b/.test(row);
+}
+
+/**
  * Whether this screen admits a submission as Round `next`.
  *
- * Two facts, because neither is enough. The rail marks the newest entry as soon
- * as its outcome is recorded, while its work may still be unwinding; and the
- * identity row names settlement but stays quiet during ordinary running.
- * The rail distinguishes that running Round from one with an outcome.
+ * Two facts, because neither is enough. The timeline marks the newest entry as
+ * soon as its outcome is recorded, while its work may still be unwinding; and
+ * the status row stands until that work is over.
  */
 export function readyForRound(rows: readonly string[], next: number): boolean {
-  const rail = rows.findLast((row) => row.trim() !== "") ?? "";
+  const timeline = rows.at(-1) ?? "";
   return (
     identityQuiet(rows) &&
+    !rows.some(roundStatusRow) &&
     (next === 1
-      ? /\bEMPTY\b/.test(rail)
-      : new RegExp(`(?:^|\\s)${next - 1} Live\\s*${SETTLED}`).test(rail))
+      ? /^\s*(?:1 ✎\s*)?$/.test(timeline)
+      : new RegExp(`(?:^|\\s)${next - 1} ${SETTLED}(?:\\s+\\d+ ✎)?\\s*$`).test(timeline))
   );
 }

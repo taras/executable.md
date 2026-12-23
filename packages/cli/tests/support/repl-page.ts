@@ -40,6 +40,7 @@ import {
   frameOpened,
   identityQuiet,
   readyForRound,
+  roundStatusRow,
 } from "./repl-frame.ts";
 import { MOUNTED_DEADLINE_MS, useMountedRepl } from "./mounted-repl.ts";
 import type { MountedRepl } from "./mounted-repl.ts";
@@ -118,13 +119,10 @@ export interface ScreenReading {
 }
 
 /**
- * Whether the identity row names a frozen History position rather than the head.
- *
- * Not whether Live is drawn: a frozen position and a live reading both draw it,
- * so it marks neither.
+ * Whether the Round pane says a frozen position is being read rather than the head.
  */
 export function readsHistoryPosition(one: ScreenReading): boolean {
-  return /\bHistory\b/.test(one.rows[0] ?? "");
+  return one.rows.some((row) => /(?:^|│)Reading history\b/.test(row));
 }
 
 /** The row History is drawn on, which is the last one the application draws. */
@@ -345,7 +343,8 @@ function reading(
     focuses: (label) => focused.some((one) => one.text.trimStart().startsWith(label)),
     focusedAt: (row) =>
       focused.find((one) => one.row === (row < 0 ? rows.length + row : row))?.text.trim(),
-    admitting: identityQuiet(rows) && !/Live [●⠋]/.test(rows.at(-1) ?? ""),
+    admitting:
+      identityQuiet(rows) && !rows.some(roundStatusRow) && !/\d [●⠋‖]/.test(rows.at(-1) ?? ""),
     readyFor: (round) => readyForRound(rows, round),
     shows: (text) => rows.some((row) => row.includes(text)),
     occurrences: (text) => rows.reduce((count, row) => count + offsetsIn(row, text).length, 0),

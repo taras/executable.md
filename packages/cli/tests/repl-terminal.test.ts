@@ -81,7 +81,7 @@ import {
   draftText,
   entrySettles,
   intoDraft,
-  liveLabel,
+  newestNumber,
   KEPT_READING,
   openBindingDrawer,
   retainBinding,
@@ -375,8 +375,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(frame.keys).toContain("sidekick:absent");
     expect(within(bounds("box:identity"), frame.boundsOf("identity:repl"))).toBe(true);
     expect(frame.keys).not.toContain("footer:exit");
-    // An empty History still offers its launcher in the band, with no map.
-    expect(within(bounds("box:history"), frame.boundsOf("footer:history"))).toBe(true);
+    // No Round, so the timeline numbers nothing.
     expect(frame.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
     expect(frame.keys).not.toContain("tray:queue");
     expect(frame.keys).not.toContain("follow");
@@ -460,7 +459,6 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(layer.y + layer.height).toBeLessThanOrEqual(history.y);
     expect(app.presenter.grid.textIn(layer).join("\n")).toContain("Esc");
     expect(opened.keys).toContain("identity:repl");
-    expect(opened.keys).not.toContain("footer:history");
   });
 
   it("F1: narrow shows the routed surface, and no other surface is reachable", function* () {
@@ -599,8 +597,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(focusedKey(app.presenter)).toBe("conversation:tab:sessions");
   });
 
-  it("UI5: the History band is placed in the footer, not at the frame's origin", function* () {
-    // Admitted Rounds, so the band carries its History launcher.
+  it("UI5: the timeline is placed in the footer, not at the frame's origin", function* () {
     const app = yield* useApplication(yield* referenceModel(), WIDE);
     for (const size of [WIDE, NARROW]) {
       const frame = yield* app.commit({ size });
@@ -623,9 +620,8 @@ describe("REPL terminal: responsive semantic frames", () => {
       // surface, for the full width of the footer: the controls it carries sit
       // inside it.
       const rows = app.presenter.grid.rows();
-      expect(rows[history.y]).toContain("History");
-      expect(rows[0]).not.toContain("History");
-      expect(within(history, frame.boundsOf("footer:history"))).toBe(true);
+      expect(rows[history.y]).toMatch(/^\s*1 \S/);
+      expect(within(history, frame.boundsOf("rail:round:1"))).toBe(true);
       expect(within(frame.regionOf("box:identity"), frame.boundsOf("identity:repl"))).toBe(true);
     }
   });
@@ -647,7 +643,7 @@ describe("REPL terminal: responsive semantic frames", () => {
   });
 
   it("UI5: every visible action has its own geometry in the frame's target map", function* () {
-    const app = yield* useApplication(yield* referenceModel());
+    const app = yield* useApplication(yield* journalModel(["one", "two"]));
     const frame = yield* app.commit();
     const history = frame.regionOf("box:history");
     if (history === undefined) {
@@ -655,9 +651,8 @@ describe("REPL terminal: responsive semantic frames", () => {
     }
     const { map } = frame.committed.rendered;
 
-    // The action row's controls sit side by side on one row, each as wide as
-    // its own label — so a pointer on one reaches that one and not its
-    // neighbour.
+    // The timeline's numbers sit side by side on one row, each as wide as its
+    // own label — so a pointer on one reaches that one and not its neighbour.
     const placed = frame.targets.filter((target) => target.bounds.y === history.y);
     expect(placed.length).toBeGreaterThan(1);
     for (const one of placed) {
@@ -676,11 +671,8 @@ describe("REPL terminal: responsive semantic frames", () => {
       expect(sorted[at].bounds.x).toBeGreaterThanOrEqual(left.x + left.width);
     }
 
-    // Each live chip owns its cells. Unused map space has no pointer target.
-    const band = frame.regionOf("box:history:map");
-    if (band === undefined) {
-      throw new Error("the History row draws no map");
-    }
+    // Each number owns its cells. The rest of the row has no pointer target.
+    const band = history;
     for (let x = band.x; x < band.x + band.width; x += 1) {
       const chip = placed.find(
         (target) => target.bounds.x <= x && x < target.bounds.x + target.bounds.width,
@@ -2373,7 +2365,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
       ...keysInside(app.presenter, opened, opened.regionOf("box:history")),
       ...keysInside(app.presenter, opened, opened.regionOf("box:identity")),
     ]);
-    expect([...owned].sort()).toEqual(["drawer:close", "footer:live", "identity:repl"]);
+    expect([...owned].sort()).toEqual(["drawer:close", "identity:repl"]);
     // The binding drawer owns its reading anchor too.
     owned.add("drawer:reading:anchor");
     expect(owned.has(focusedKey(app.presenter) ?? "")).toBe(true);
@@ -3272,14 +3264,12 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     const total = 24;
     for (let order = 1; order <= total; order += 1) {
       yield* submitPast(page, order);
-      const row = page.screen().rows.at(-1) ?? "";
-      // The heading names the Round just submitted, and Live is that Round.
-      expect([
+      // The timeline ends with the Round just submitted.
+      expect([order, newestNumber(page.screen()), page.screen().rows[0]?.trim()]).toEqual([
         order,
-        row.includes(`Round ${order}`),
-        liveLabel(page.screen()),
-        page.screen().rows[0]?.trim(),
-      ]).toEqual([order, true, `${order} Live`, "XMD REPL"]);
+        order,
+        "XMD REPL",
+      ]);
     }
     // The draft survives every entry submitted before it.
     yield* draftText(page, "kept past the row-full point");
@@ -3290,8 +3280,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     yield* chooseInlineRound(page, 1);
     // Reading that earlier Round keeps the selection, and the draft it put
     // away is untouched when the editor opens again.
-    expect(page.screen().rows.at(-1)).toContain("Round 1");
-    expect(liveLabel(page.screen())).toBe(`${total} Live`);
+    expect(page.screen().shows("› Round 1")).toBe(true);
+    expect(newestNumber(page.screen())).toBe(total);
     // The earliest entry's own result is still on its number, on the page
     // that holds it.
     expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
@@ -3311,9 +3301,7 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     for (let order = 1; order <= 30; order += 1) {
       yield* submitPast(page, order);
     }
-    const row = page.screen().rows.at(-1) ?? "";
-    expect(row.includes("Round 30")).toBe(true);
-    expect(liveLabel(page.screen())).toBe("30 Live");
+    expect(newestNumber(page.screen())).toBe(30);
     expect(page.screen().rows[0]?.trim()).toBe("XMD REPL");
   });
 });

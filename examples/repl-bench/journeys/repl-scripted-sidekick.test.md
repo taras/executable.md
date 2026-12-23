@@ -8,7 +8,7 @@
     <ReplBench.EntryOutput entry={1} as="entry" />
     <AssertEquals actual={entry.status} expected="completed" />
     <AssertStringIncludes actual={entry.text} expected="Fixture entry ran." />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.Key key="Ctrl+C" />
   </ReplBench>
@@ -37,7 +37,7 @@
       <ReplBench.Key key="Tab" />
       <ReplBench.WaitForText text="Submit" focused={true} />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text={(index+1)+" Live ✓"} />
+      <ReplBench.WaitForText text={(index+1)+" ✓"} />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     </Each>
 
@@ -58,22 +58,20 @@
     <ReplBench.WaitForText text="[submit]" focused={true} />
     <ReplBench.WaitForText text="Bg row 0" at={background} />
     <ReplBench.WaitForText text="held-value" />
-    <ReplBench.WaitForText text="Round 12" row={29} present={false} />
 
     <ReplBench.Key key="Escape" />
     <ReplBench.WaitForText text="[submit]" present={false} />
-    <ReplBench.WaitForText text="Round 12" row={29} />
     <ReplBench.WaitForText text=" 1 ✓" row={29} as="olderRound" />
     <ReplBench.Click at={{row:olderRound.row,column:olderRound.column+1}} />
-    <ReplBench.WaitForText text="Round 1" focused={true} row={29} />
-    <ReplBench.WaitForText text="12 Live" row={29} as="live" />
+    <ReplBench.WaitForText text="1 " focused={true} row={29} />
+    <ReplBench.WaitForText text="12 " row={29} as="live" />
     <ReplBench.SidekickStatus as="sidekick" />
     <AssertEquals actual={sidekick.messages.length} expected={2} />
     <AssertEquals actual={sidekick.canonical[0].attempted.length} expected={1} />
     <AssertEquals actual={sidekick.questionPending} expected={true} />
 
     <ReplBench.Click at={live} />
-    <ReplBench.WaitForText text="12 Live" focused={true} row={29} />
+    <ReplBench.WaitForText text="12 " focused={true} row={29} />
     <Repl.Sidekick.OpenAnswer />
     <ReplBench.WaitForText text="= held-value" focused={true} />
   </ReplBench>

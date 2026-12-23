@@ -878,7 +878,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
       yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-1)).toMatch(/^\s*Round 2\s/);
+      expect(page.screen().focusedAt(-1)).toMatch(/^2 /);
 
       yield* page.until(
         "both replies",
@@ -1079,30 +1079,25 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(frozen.shows("Round 3")).toBe(false);
       expect(settledAgentTurns(frozen)).toHaveLength(1);
 
-      // A frozen reading offers no History launcher, so the History shortcut is
-      // unavailable: its digit leaves the hints open and lands on neither the
-      // footer nor the XMD REPL button.
       yield* page.key("Ctrl+G");
-      const hinted = yield* page.until("focus hints", (frame) => frame.shows("[2]"));
-      expect(hinted.shows("[8]")).toBe(false);
-      yield* page.type("8");
+      yield* page.until("focus hints", (frame) => frame.shows("[2]") && frame.shows("[8]"));
       yield* page.type("2");
       const transcript = yield* page.until("hints dismissed", (frame) => !frame.shows("[2]"));
       expect(transcript.focusedAt(-1)).toBeUndefined();
       expect(transcript.focuses("XMD REPL")).toBe(false);
       // Backwards from the Transcript is the XMD REPL button, and then the
-      // footer's numbered Live.
+      // newest number on the timeline.
       yield* page.key("Backtab");
       yield* page.until("the XMD REPL button focused", (frame) => frame.focuses("XMD REPL"));
       yield* page.key("Backtab");
       yield* page.until(
-        "Live focused",
-        (frame) => frame.focusedAt(-1)?.startsWith("3 Live") === true,
+        "the newest number focused",
+        (frame) => frame.focusedAt(-1)?.startsWith("3") === true,
       );
       expect(readingRetained(page.screen())).toBe(true);
       yield* page.key("Enter");
 
-      // The head's newest Round opens, its group revealed, and focus stays on Live.
+      // The head's newest Round opens, its group revealed, and focus stays on its number.
       const head = yield* page.until(
         "Round 3 read at the head",
         (frame) =>
@@ -1111,14 +1106,14 @@ describe("J3 — durable truth, and a cold process over it", () => {
           frame.shows("── Round 3") &&
           frame.shows(replies[2]),
       );
-      expect(head.focusedAt(-1)).toMatch(/^3 Live/);
+      expect(head.focusedAt(-1)).toMatch(/^3 /);
       for (const size of [{ columns: 200, rows: 61 }, TALL]) {
         yield* page.resize(size);
         const kept = yield* page.until(
           `the Round 3 reading at ${size.columns}x${size.rows}`,
           (frame) => frame.rows.length === size.rows,
         );
-        expect(kept.focusedAt(-1)).toMatch(/^3 Live/);
+        expect(kept.focusedAt(-1)).toMatch(/^3 /);
         expect(kept.shows("› Round 3")).toBe(true);
         expect(kept.shows("── Round 3")).toBe(true);
       }
@@ -1226,7 +1221,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       const standing = conversationFilter(page.screen());
 
       yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-1)).toMatch(/^\s*Round 1\s/);
+      expect(page.screen().focusedAt(-1)).toMatch(/^1 /);
       expect(conversationFilter(page.screen())).toBe(standing);
 
       held.start(PLAN_IT);

@@ -205,9 +205,10 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
         event.kind === "pointer" &&
         event.repeat === true &&
         input?.["select"] === "history-round" &&
-        typeof input["entry"] === "string"
+        typeof input["entry"] === "string" &&
+        typeof input["order"] === "number"
       ) {
-        return { kind: "history-steps", entry: input["entry"], open: true };
+        return { kind: "history-steps", entry: input["entry"], order: input["order"], open: true };
       }
       return activation(node.input);
     });
@@ -306,9 +307,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
     return { kind: "open-drawer", drawer: { kind: "live-elicit" } };
   }
   if (select === "live") {
-    const { entry, settled } = named;
-    return typeof entry === "string" && typeof settled === "boolean"
-      ? { kind: "go-live", round: { entry, settled } }
+    const { entry, order, settled } = named;
+    return typeof entry === "string" && typeof order === "number" && typeof settled === "boolean"
+      ? { kind: "go-live", round: { entry, order, settled } }
       : { kind: "go-live" };
   }
   if (select === "pause") {
@@ -585,9 +586,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
       : undefined;
   }
   if (select === "history-steps") {
-    const { entry, open } = named;
-    return typeof entry === "string" && typeof open === "boolean"
-      ? { kind: "history-steps", entry, open }
+    const { entry, order, open } = named;
+    return typeof entry === "string" && typeof order === "number" && typeof open === "boolean"
+      ? { kind: "history-steps", entry, order, open }
       : undefined;
   }
   if (select === "round-steps" && typeof named["entry"] === "string") {

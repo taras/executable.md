@@ -145,6 +145,7 @@ import {
   trayFound,
   typed,
   unwrapped,
+  newestNumber,
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-journey.test.ts";
@@ -1546,8 +1547,8 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     expect(during.chat.filter((record) => record.kind === "control")).toEqual([]);
     expect(during.chat.filter((record) => record.kind === "response")).toEqual([]);
     expect(during.model.entries).toEqual([]);
-    // History shows the empty execution while the editor still holds the draft.
-    expect(page.screen().shows("HEAD · EMPTY")).toBe(true);
+    // The timeline numbers no Round while the editor still holds the draft.
+    expect(newestNumber(page.screen())).toBeUndefined();
     // Both composers keep newer text while the active exchange owns Stop.
     expect(draftHolds(page.screen(), "mine")).toBe(true);
     expect(composerHolds(page.screen(), "later")).toBe(true);
@@ -1582,7 +1583,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
       expect(complete.chat.filter((record) => record.kind === "response")).toEqual([]);
       expect(complete.model.entries).toEqual([]);
       expect(draftHolds(page.screen(), "mine")).toBe(true);
-      expect(page.screen().shows("HEAD · EMPTY")).toBe(true);
+      expect(newestNumber(page.screen())).toBeUndefined();
       expect(repl.terminal.fed).toBe(fed);
 
       repl.fake.releaseDeltas();

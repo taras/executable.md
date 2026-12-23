@@ -14,7 +14,7 @@
             <Terminal.Type text={'<AgentProvider name="north" defaultAgent="Codex"><Session name="route review"><Prompt text="North manifest ' + number + '" /></Session></AgentProvider>'} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={number + " Live ✓"} />
+            <Terminal.WaitForText text={number + " ✓"} />
             <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           </Each>
           <Terminal.WaitForText text="Sessions" row={1} as="sessions" />

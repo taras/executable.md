@@ -26,7 +26,7 @@ function rowWith(screen: ScreenReading, text: string): string | undefined {
 describe("Round activity row: a running tool call's label in whole cells", () => {
   beforeEach(journalBeforeEach(OWNER));
 
-  it("draws a shell command longer than its activity row elided beside Running", function* () {
+  it("elides a shell command longer than the running Round's row before its time", function* () {
     const page = yield* useReplPage({ size: SIZE });
     const { fake } = page.repl;
     fake.script({
@@ -51,24 +51,20 @@ describe("Round activity row: a running tool call's label in whole cells", () =>
     }
     expect(outcome).toBeUndefined();
 
-    // The command is cut where its row ends and marked as cut, and the status
-    // that says the Round is running keeps its whole label on the same row.
-    // Only that row names the command: the Round header carries no tool.
+    // The command is cut where its row ends and marked as cut, and the time it
+    // has been running keeps its whole label on the same row. Only that row
+    // names the command: the Round header carries no tool.
     expect(shown.rows.filter((one) => one.includes("Run git -C")).length).toBe(1);
     const row = rowWith(shown, "Run git -C") ?? "";
     expect(row.includes(COMMAND)).toBe(false);
-    expect(row).toContain("\u2026 \u00b7 \u25cf Running");
-    const cut = row.slice(row.indexOf("Run git -C"), row.indexOf("\u2026"));
+    expect(row).toMatch(/● Round 1 {2}Run git -C .*… {2}\d+s /);
+    const cut = row.slice(row.indexOf("Run git -C"), row.indexOf("…"));
     expect(COMMAND.startsWith(cut)).toBe(true);
-    // And it uses every cell the row leaves it. The row starts at the pane's
-    // left edge and its spacer is empty, so the name begins one cell, the
-    // spacer's gap, after the column's divider; a shorter cut would leave the
-    // spacer a cell and start it further in.
-    const start = row.indexOf("Run git -C");
-    expect(start - row.lastIndexOf("\u2502", start)).toBe(2);
-    // Running ends the row one pane cell before the pane's right edge.
-    const end = row.indexOf("\u25cf Running") + "\u25cf Running".length;
-    expect(row.slice(end, row.indexOf("\u2502", end))).toBe(" ");
+    // The row uses every cell the pane leaves it: it starts at the divider and
+    // the time ends one cell before the next one.
+    const start = row.indexOf("● Round 1");
+    expect(start - row.lastIndexOf("│", start)).toBe(1);
+    expect(row.slice(start)).toMatch(/^[^│]*\ds │/);
 
     fake.releaseDeltas();
     page.repl.terminal.end();

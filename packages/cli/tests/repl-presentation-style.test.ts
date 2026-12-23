@@ -122,7 +122,7 @@ import { readDescription } from "../src/repl/description.ts";
 import type { ReplDescription } from "../src/repl/description.ts";
 import { measuringContext, useCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
-import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
@@ -142,7 +142,8 @@ import {
   entrySettles,
   intoComposer,
   intoDraft,
-  liveLabel,
+  newestNumber,
+  pressNumber,
   ROUND_RUNNING,
   openBindingDrawer,
   openRoundSteps,
@@ -740,7 +741,7 @@ function* exchange(page: ReplPage, order: number, one: Exchange): Operation<void
     yield* page.until(
       `Round ${order} waiting for an answer with its Draft Stop`,
       (reading) =>
-        reading.shows(`Round ${order} waiting for an answer`) &&
+        reading.shows(`Round ${order}  waiting for an answer`) &&
         reading.found("Stop", ROUND_RUNNING) === 1,
     );
     yield* page.press("Stop", ROUND_RUNNING);
@@ -921,14 +922,12 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
   expect({
     where,
     identity: shown("box:identity").includes("XMD REPL"),
-    // The heading says History until a Round is selected, then names it.
-    history: /\b(History|Round \d+)\b/.test(shown("box:history")),
-    status: /Round \d+ running/.test(shown("box:identity")),
+    history: /^\s*\d+ \S/.test(shown("box:history")),
     controls: [
-      within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
+      within(placed(observed, "rail:round:1"), regionOf(observed, "box:history")),
       within(placed(observed, "identity:repl"), regionOf(observed, "box:identity")),
     ],
-  }).toEqual({ where, identity: true, history: true, status: true, controls: [true, true] });
+  }).toEqual({ where, identity: true, history: true, controls: [true, true] });
 }
 
 /** Whether every placed control is whole, inside the screen and clear of the others. */
@@ -1153,8 +1152,8 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
     });
     const work = yield* presenter.commit(viewOf());
     // This running Round has no projected reading, so its header offers no
-    // Follow; the footer's activity row says it runs.
-    expect(inkIn(work, grid, "box:round-activity", "● Running").foreground).toBe(
+    // Follow; the row above its actions says it runs.
+    expect(inkIn(work, grid, "box:round-activity", "● Round 3").foreground).toBe(
       LIFECYCLE.active.colour,
     );
     const grounds = groundsOf(work, grid);
@@ -5269,7 +5268,7 @@ describe("Tier BP5 — header space, the inset title and pane navigation", () =>
 });
 
 /** The four outcomes the screen's words give an entry, as the words themselves. */
-const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● Running"] as const;
+const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● Round 4"] as const;
 
 /** The rows a long line was wrapped across, rejoined with one space where each row ended. */
 function wrappedRows(rows: readonly string[], start: string): string[] {
@@ -5642,7 +5641,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
   });
 
   /**
-   * #1781: the Round heading opens the selected Round's recorded steps.
+   * The Round heading opens the selected Round's recorded steps.
    *
    * The staged screen has no Entries catalog. The steps are a *presentation*
    * on the History row: opening them selects nothing, putting them away
@@ -5651,7 +5650,6 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
   it("A6: the Round heading opens recorded steps on History, and only a step navigates", function* () {
     const page = yield* reachWorkspace(WIDE);
     yield* typedInto(page);
-    const band = (reading: ScreenReading) => reading.rows.at(-1) ?? "";
     const holding = function* (): Operation<Record<string, unknown>> {
       yield* intoDraft(page);
       const reading = page.screen();
@@ -5659,10 +5657,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         draft: DRAFT_LINES.map((line) => reading.found(line, DRAFT_VALUE)),
         message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
         filter: reading.shows("All sessions ▾"),
-        frozen: reading.shows("reading earlier"),
-        // Wherever the frame placed it: the open editor moves the footer's
-        // controls to the header row at medium.
-        resume: reading.rows.some((row) => /(?:^|\s)\d+ Live\b/.test(row)),
+        frozen: reading.shows("Reading history"),
+        newest: newestNumber(reading),
       };
     };
     const leaveEditor = function* (): Operation<void> {
@@ -5684,7 +5680,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         // The steps are a reading somebody opened, not a property of the frame
         // that drew them: they are still open when the window changes size.
         const resized = yield* page.resize(size);
-        expect([where, /^\s*Round 2\s/.test(band(resized))]).toEqual([where, true]);
+        expect([where, newestNumber(resized)]).toEqual([where, 2]);
         yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
       }
@@ -5706,19 +5702,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       yield* page.until("the nested reading", (one) => trailOf(one).includes("Checklist"));
       expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
-      // The reading is inside the newest Round. Live stands beside History on
-      // the wide footer; where the open editor owns the row it is offered only
-      // as a way back, and there is none to take from inside the newest Round.
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: size === WIDE }]);
-      // The editor hides the History footer at smaller sizes. Read the same
-      // selection with room for the numbered Live.
-      const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
-      expect(liveLabel(withFooter)).toBeDefined();
-      expect([where, /^\s*Round 2\s/.test(band(withFooter))]).toEqual([where, true]);
-      expect(withFooter.shows("reading earlier")).toBe(false);
-      if (size !== WIDE) {
-        yield* page.resize(size);
-      }
+      expect([where, yield* holding()]).toEqual([where, kept]);
 
       // An older Round, from inline History.
       yield* leaveEditor();
@@ -5726,21 +5710,20 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
       // Nothing a person was holding moved, by either route: both texts, the
-      // conversation filter and the history position stand. Round 1 is older
-      // than the head's newest Round, and the numbered Live goes back to it.
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
+      // conversation filter and the history position stand.
+      expect([where, yield* holding()]).toEqual([where, kept]);
 
       // And putting the steps away chooses nothing. The Round being read is the
       // one that was being read before they opened.
       yield* openRoundSteps(page);
-      yield* page.press("Round 1", { onRow: band(page.screen()) });
+      yield* pressNumber(page, 1);
       yield* page.until(
         "the steps hidden",
         (one) =>
           !one.rows.at(-2)?.includes("No recorded steps") && !one.rows.at(-2)?.includes("source"),
       );
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
+      expect([where, yield* holding()]).toEqual([where, kept]);
 
       if (size !== SMALL) {
         yield* leaveEditor();
@@ -6056,11 +6039,13 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
   beforeEach(journalBeforeEach(OWNER));
   beforeAll(() => useTempFileCompiler());
 
-  it("reuses frame History marks and visible runs while widths and later frames stay independent", function* () {
+  it("places the same timeline from the frame's prepared reading as from a fresh one", function* () {
     const model = yield* runningReading();
     const base = stagedView(model, WIDE);
-    const mapOf = (box: ReplBox): ReplBox | undefined =>
-      box.id === "box:history:map" ? box : box.children.map(mapOf).find((one) => one !== undefined);
+    const timelineBox = (box: ReplBox): ReplBox | undefined =>
+      box.id === "box:history"
+        ? box
+        : box.children.map(timelineBox).find((one) => one !== undefined);
     const renderer = yield* useReplRenderer(WIDE);
     const variants: ReplView[] = [
       base,
@@ -6075,120 +6060,20 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
         },
       },
     ];
-    let previous: readonly unknown[] | undefined;
-    for (const candidate of variants) {
-      let navigationReads = 0;
-      const view = {
-        ...candidate,
-        navigation: {
-          ...candidate.navigation,
-          get checkpoints() {
-            navigationReads += 1;
-            return candidate.navigation.checkpoints;
-          },
-        },
-      };
+    for (const view of variants) {
       const prepared = yield* prepareFrame(renderer, view);
       if (!prepared.ok) {
         throw prepared.error;
       }
       const { context } = prepared.value;
-      const runs = context.historyRuns;
-      if (runs === undefined) {
-        throw new Error("History preparation is missing");
-      }
-      expect(runs()).not.toBe(previous);
-      previous = runs();
-      const reads = navigationReads;
-      runs(9999);
-      runs(9998);
-      expect(navigationReads).toBe(reads);
-      for (const width of [undefined, 1, 12, 1000, 12]) {
-        const bounded = {
-          ...context,
-          wideHistoryMap: width,
-          historySplit: { map: width ?? 1000, actions: 0 },
-        };
-        const first = mapOf(presentationFor(view, bounded).manifest.root);
-        const repeated = mapOf(presentationFor(view, bounded).manifest.root);
-        const fresh = mapOf(
-          presentationFor(view, { ...bounded, historyRuns: undefined }).manifest.root,
-        );
-        expect(first).toBeDefined();
-        expect(first?.runs).toBe(repeated?.runs);
-        expect(first).toEqual(fresh);
-      }
-      expect(runs(1)).toBe(runs(1));
-      if (view.state.draftOpen) {
-        expect(
-          runs(1)
-            .map((one) => one.text)
-            .join(""),
-        ).toBe("");
-        expect(
-          runs(1000)
-            .map((one) => one.text)
-            .join(""),
-        ).toContain("✎");
-      }
+      expect(context.timeline).toBeDefined();
+      const reused = timelineBox(presentationFor(view, context).manifest.root);
+      const fresh = timelineBox(
+        presentationFor(view, { ...context, timeline: undefined }).manifest.root,
+      );
+      expect(reused).toBeDefined();
+      expect(reused).toEqual(fresh);
     }
-  });
-
-  it("reuses the History split only for the same measured inputs", function* () {
-    const model = yield* runningReading();
-    const view = stagedView(model, WIDE);
-    const underlying = yield* useReplRenderer(WIDE);
-    let inputs: string[] = [];
-    const renderer: typeof underlying = {
-      ...underlying,
-      *measure(ops, size) {
-        if (ops.some((op) => "id" in op && op.id === "box:probe:history")) {
-          inputs.push(JSON.stringify([size.columns, size.rows, ops]));
-        }
-        return yield* underlying.measure(ops, size);
-      },
-    };
-    const draft = { ...view, state: { ...view.state, draftOpen: true } };
-    const medium = { ...view, size: MEDIUM };
-    const selected = {
-      ...view,
-      state: {
-        ...view.state,
-        route: { ...view.state.route, at: view.navigation.checkpoints[0]?.marker },
-      },
-    };
-    const store = createFitStore();
-    let previous: string | undefined;
-    let hits = 0;
-    let misses = 0;
-    for (const next of [view, view, draft, draft, medium, medium, selected, selected]) {
-      renderer.resize(next.size);
-      inputs = [];
-      const cold = yield* prepareFrame(renderer, next);
-      if (!cold.ok) {
-        throw cold.error;
-      }
-      expect(inputs).toHaveLength(1);
-      const key = inputs[0];
-      inputs = [];
-      const warm = yield* prepareFrame(renderer, next, store);
-      if (!warm.ok) {
-        throw warm.error;
-      }
-      if (key === previous) {
-        expect(inputs).toEqual([]);
-        hits++;
-      } else {
-        expect(inputs).toEqual([key]);
-        misses++;
-      }
-      previous = key;
-      expect(warm.value.context.historySplit).toEqual(cold.value.context.historySplit);
-      expect(warm.value.context.wideHistoryMap).toEqual(cold.value.context.wideHistoryMap);
-      expect(warm.value.context.historyGap).toEqual(cold.value.context.historyGap);
-    }
-    expect(hits).toBeGreaterThanOrEqual(4);
-    expect(misses).toBeGreaterThanOrEqual(3);
   });
 
   it("A2: every size places whole controls inside the frame and keeps its routes", function* () {
@@ -6441,7 +6326,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size === SMALL) {
         yield* page.press("Rounds", { onRow: "Sessions" });
       }
-      yield* page.until("the running Round status", (one) => one.shows("● Running"));
+      yield* page.until("the running Round status", (one) => one.shows("● Round 4  "));
       outcomesNow(page, inks);
       if (size === SMALL) {
         yield* page.press("Sessions", { onRow: "Rounds" });
@@ -6484,7 +6369,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
         roles: [
           inks.get("✓ completed")?.foreground,
           inks.get("× failed")?.foreground,
-          inks.get("● Running")?.foreground,
+          inks.get("● Round 4")?.foreground,
         ],
       }).toEqual({ where, roles: [SEMANTIC.tick, SEMANTIC.exit, SEMANTIC.active] });
 
@@ -6571,20 +6456,17 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    // The History map, empty: its head and the launcher, with nothing to open.
-    expect(wide.found("── HEAD", HISTORY_ROW)).toBe(1);
-    expect(wide.found("History", HISTORY_ROW)).toBe(1);
+    // The timeline, with only the open draft to number.
+    expect(wide.rows.at(-1)?.trim()).toBe("1 ✎");
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
     const medium = yield* page.resize(MEDIUM);
     expect(medium.shows("XMD REPL")).toBe(true);
-    expect(medium.shows("History")).toBe(false);
     expect(medium.focuses("New round draft")).toBe(true);
 
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);
-    expect(narrow.shows("History")).toBe(false);
     expect(narrow.found("Submit", { onRow: "Discard" })).toBe(1);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
@@ -6647,7 +6529,7 @@ describe("REPL presentation: the screen says what is placed", () => {
     }
     const observed = yield* presenter.commit(withWorkspace(view.value, workspaceOf(model)));
     const draft = observed.regionOf("box:round-editor:body");
-    const history = observed.regionOf("box:history:map");
+    const history = observed.regionOf("box:history");
     if (draft === undefined || history === undefined) {
       throw new Error("the empty frame did not publish its Draft and History surfaces");
     }

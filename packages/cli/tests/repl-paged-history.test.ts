@@ -291,8 +291,7 @@ describe("Paged REPL history", () => {
     yield* waiting.operation;
     yield* page.until(
       "the running third entry with its submitted Draft cleared",
-      (screen) =>
-        screen.rows.at(-1)?.includes("3 Live ⠋") === true && !screen.shows("New round draft"),
+      (screen) => screen.rows.at(-1)?.includes("3 ⠋") === true && !screen.shows("New round draft"),
     );
     yield* page.press("1 ✓", HISTORY_ROW);
     yield* page.until("the first entry selected", (screen) =>

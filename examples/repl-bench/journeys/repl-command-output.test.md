@@ -29,7 +29,7 @@
     <ReplBench.Key key="Tab" />
     <ReplBench.WaitForText text="Submit" focused={true} />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="Source" as="output" />
     <ReplBench.WaitForText text="bound-stdout" row={output.row+2} />

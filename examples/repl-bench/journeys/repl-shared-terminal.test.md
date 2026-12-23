@@ -1,7 +1,7 @@
 <Test name="sequential REPL launches use the nearest Terminal viewport" timeout="120s">
   <Terminal columns={120} rows={30}>
     <XMD.Repl expectExit={true} as="closed">
-      <Terminal.WaitForText text="HEAD · EMPTY" />
+      <Terminal.WaitForText text="XMD REPL" />
       <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
@@ -11,13 +11,13 @@
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Submit" focused={true} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="1 Live ✓" />
+      <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <Terminal.Focus target="sidekick-composer" />
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Rounds    * Sidekick" row={1} />
       <Try>
-        <XMD.Repl><Terminal.WaitForText text="HEAD · EMPTY" /><Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} /></XMD.Repl>
+        <XMD.Repl><Terminal.WaitForText text="XMD REPL" /><Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} /></XMD.Repl>
         <Fail message="The overlapping bench started" />
         <Catch as="overlap"><AssertStringIncludes actual={overlap.message} expected="already has an active" /></Catch>
       </Try>
@@ -25,7 +25,7 @@
       <Terminal columns={160} rows={36}>
         <XMD.Repl>
           <Terminal.WaitForText text="Transcript" row={1} />
-          <Terminal.WaitForText text="HEAD · EMPTY" />
+          <Terminal.WaitForText text="XMD REPL" />
           <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.WaitForText text="retained-marker-1272" present={false} />
         </XMD.Repl>
@@ -50,7 +50,7 @@
       <Terminal.Click at={roundsTab} />
       <Terminal.WaitForText text="› Round 1" row={2} />
       <Terminal.WaitForText text="retained-marker-1272" />
-      <Terminal.WaitForText text="1 Live ✓" />
+      <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <Terminal.Focus target="sidekick-composer" />
       <Terminal.Key key="Ctrl+C" />
@@ -60,8 +60,8 @@
     <XMD.Repl>
       <Terminal.WaitForText text="Sidekick" row={1} />
       <Terminal.WaitForText text="Transcript" row={1} present={false} />
-      <Terminal.WaitForText text="HEAD · EMPTY" />
-      <Terminal.WaitForText text="HEAD · EMPTY" />
+      <Terminal.WaitForText text="XMD REPL" />
+      <Terminal.WaitForText text="XMD REPL" />
       <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <Terminal.WaitForText text="retained-marker-1272" present={false} />
     </XMD.Repl>

@@ -14,7 +14,6 @@ import {
   chooseInlineRound,
   openRoundSteps,
   applyConfigure,
-  footerHeading,
   intoDraft,
   openConfigure,
   replaceAgent,
@@ -268,12 +267,9 @@ describe("wheel remaining migration journeys", () => {
       yield* wheel(page, direction, { column: empty.column, row: empty.row + 1 });
       expect(page.screen().shows("Resize work 00")).toBe(true);
     }
-    // The heading reads the submitted Round, which the Round pane names too, so
-    // it is found on the footer row.
-    const heading = footerHeading(page.screen()) ?? "History";
     for (const target of [
       page.screen().locate("+ New Round"),
-      page.screen().locate(heading, HISTORY_ROW),
+      page.screen().locate("1 ", HISTORY_ROW),
       page.screen().locate("BINDINGS"),
     ]) {
       yield* wheel(page, "down", target);

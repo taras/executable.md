@@ -10,13 +10,11 @@
       <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickWide" />
       <Terminal.WaitForText text="BINDINGS" row={1} as="bindingsWide" />
       <AssertEquals actual={sidekickWide.column < bindingsWide.column} expected={true} />
-      <Terminal.WaitForText text="History" row={35} />
       <Terminal.Screenshot name="layout-wide" />
       <Terminal.Resize columns={120} rows={30} />
       <Terminal.WaitForText text="Sessions" row={1} />
       <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="SIDEKICK" row={1} />
-      <Terminal.WaitForText text="History" row={29} />
       <Terminal.Screenshot name="layout-medium" />
       <Repl.Focus.Draft />
       <Repl.Sidekick.Activate />
@@ -25,11 +23,9 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>
-      <Terminal.WaitForText text="HEAD · EMPTY" row={19} as="history" />
-      <AssertEquals actual={history.row > composer.row} expected={true} />
+      <AssertEquals actual={composer.row < 19} expected={true} />
       <Terminal.WaitForText text="No Round yet" present={false} />
       <Terminal.WaitForText text="Transcript" row={1} present={false} />
-      <Terminal.WaitForText text="History" row={19} />
       <Terminal.Screenshot name="layout-narrow" />
     </XMD.Repl>
   </Terminal>

@@ -18,10 +18,10 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Repl.Focus.Message />
 
       <Terminal.Key key="Ctrl+G" />
-      <Each in={[1, 2, 3, 4, 5, 6, 7, 8]} let="key">
+      <Each in={[1, 2, 3, 4, 5, 6, 7]} let="key">
         <Terminal.WaitForText text={"[" + key + "]"} bold={true} />
       </Each>
-      <Terminal.WaitForText text="[9]" present={false} />
+      <Terminal.WaitForText text="[8]" present={false} />
       <Terminal.Screenshot name="wide-hints" />
 
       <Terminal.Key key="9" />
@@ -86,12 +86,6 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
 <Test name="a drawer owns focus and Escape while shortcuts are unavailable" timeout="30s">
   <Terminal columns={72} rows={20}>
     <XMD.Repl>
-      <Repl.Focus.History />
-      <Terminal.WaitForText text="History" focused={true} bold={true} />
-      <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="History" focused={true} bold={true} />
-      <Terminal.WaitForText text="[close]" present={false} />
-
       <Repl.Focus.SelectedWork />
       <Terminal.WaitForText text="› No Round yet" focused={true} />
       <Terminal.Key key="Enter" />

@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { writeTextFile } from "@effectionx/fs";
-import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
   composerFocused,
@@ -11,8 +11,9 @@ import {
   draftShows,
   draftText,
   ENQUEUE,
-  footerHeading,
-  headingFocused,
+  newestNumber,
+  numberFocused,
+  pressNumber,
   intoComposer,
   intoDraft,
   SEND,
@@ -205,24 +206,25 @@ for (const size of [
       capture(page, "queue-background-task-change");
       if (size.columns === 120) {
         expect(draftShows(page.screen(), "kept entry")).toBe(true);
-        expect(footerHeading(page.screen())).toBeUndefined();
+        expect(newestNumber(page.screen())).toBeUndefined();
         yield* page.press("Submit", { onRow: "Discard" });
-        yield* page.until(
-          "History returns below the submitted Round",
-          (one) => footerHeading(one) === "Round 1",
+        yield* page.until("the submitted Round on the timeline", (one) => newestNumber(one) === 1);
+        yield* pressNumber(page, 1);
+        yield* page.until("its number holds focus over the held queue", (one) =>
+          numberFocused(one, 1),
         );
-        yield* page.press("Round 1", HISTORY_ROW);
-        yield* page.until("the heading holds focus over the held queue", headingFocused);
       } else {
-        // No Round has been admitted: History takes focus and opens nothing.
-        yield* page.press("History", HISTORY_ROW);
-        yield* page.until("History focused over the held queue", (one) => headingFocused(one));
+        // No Round has been admitted, so the timeline numbers only the draft and
+        // opens nothing.
+        expect(newestNumber(page.screen())).toBeUndefined();
+        yield* page.click({ column: 2, row: page.screen().size.rows - 1 });
         expect(page.screen().shows("[close]")).toBe(false);
       }
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       expect(page.repl.fake.prompts).toHaveLength(1);
       capture(page, "queue-after-history");
 
+      yield* page.until("the refreshed count reaches its tab", (one) => one.shows("TODO 3"));
       yield* page.press("TODO 3");
       yield* page.until(
         "TODO selected with refreshed source and the same queue",

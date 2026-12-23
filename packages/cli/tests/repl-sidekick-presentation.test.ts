@@ -57,7 +57,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
 import { expect } from "@executablemd/test-support/expect";
 
-import { readsHistoryPosition, useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
   answerField,
   applyConfigure,
@@ -82,10 +82,10 @@ import {
   draftText,
   ENQUEUE,
   entrySettles,
-  footerHeading,
   intoComposer,
   intoDraft,
-  liveLabel,
+  newestNumber,
+  pressNumber,
   LOOP,
   openConfigure,
   paneLines,
@@ -1322,14 +1322,14 @@ function* openedQuestion(page: ReplPage): Operation<void> {
   yield* page.until("the question form", (one) => one.shows("[submit]"));
 }
 
-/** The footer's History heading, drawn when it is offered at all. */
+/** Whether the timeline draws any Round at all. */
 function historyLauncher(one: ScreenReading): boolean {
-  return footerHeading(one) !== undefined;
+  return newestNumber(one) !== undefined;
 }
 
-/** A modal offers no History heading, and the XMD REPL button stays where it always is. */
+/** A modal keeps focus off the timeline, and the XMD REPL button stays where it always is. */
 function historyCovered(one: ScreenReading): boolean {
-  return footerHeading(one) === undefined && one.shows("XMD REPL");
+  return one.focusedAt(-1) === undefined && one.shows("XMD REPL");
 }
 
 /** One admitted Round, so the footer has a History launcher to offer or withhold. */
@@ -1441,10 +1441,10 @@ describe("Sidekick question announcement and modal ownership", () => {
     const page = yield* filledQuestion();
     yield* closeDrawer(page);
     yield* page.until("the question notice", (one) => one.shows("[answer sidekick]"));
-    // The submitted Round is the one selected, so its heading opens its steps
-    // on the line above the footer.
-    expect(footerHeading(page.screen())).toBe("Round 1");
-    yield* page.press("Round 1", HISTORY_ROW);
+    // The submitted Round is the one selected, so its number opens its steps
+    // on the line above the timeline.
+    expect(newestNumber(page.screen())).toBe(1);
+    yield* pressNumber(page, 1);
     yield* page.until("Round 1's steps line", (one) =>
       (one.rows.at(-2) ?? "").includes("No recorded steps"),
     );
@@ -2337,7 +2337,7 @@ function* questionThroughKeyboard(explicit: boolean): Operation<ReplPage> {
     yield* intoComposer(page);
   } else {
     yield* intoDraft(page);
-    for (let press = 0; press < 5; press += 1) {
+    for (let press = 0; press < 4; press += 1) {
       yield* page.key("Backtab");
     }
   }
@@ -3304,7 +3304,7 @@ describe("Sidekick original multiline composer ownership", () => {
     expect(chatHas(page.screen(), "SAID-10")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
     // The History row keeps its place, and so does the way to the exit.
-    expect(page.screen().found("── HEAD", HISTORY_ROW)).toBe(1);
+    expect(page.screen().rows.at(-1)?.trim()).toBe("");
     expect(page.screen().rows[0]).toContain("XMD REPL");
     expect(trayFound(page.screen(), SEND)).toBe(1);
     for (let i = 0; i < 12; i += 1) {
@@ -3560,15 +3560,11 @@ describe("Sidekick original acknowledged history submission identity", () => {
       yield* sendComposed(page);
       yield* hold.started();
       // The earlier position a person selects in a running session: Round 1,
-      // read through inline History, with Live offered back to the head.
+      // read from its number, with the newest number leading back.
       yield* chooseInlineRound(page, 1);
-      yield* page.until(
-        "the first Round read with its way back",
-        (one) => liveLabel(one) !== undefined,
-      );
       hold.release();
       yield* page.until("the failure's followup", (one) => sidekickShows(one, "Noted."));
-      expect(liveLabel(page.screen()) !== undefined).toBe(true);
+      expect(newestNumber(page.screen())).toBe(3);
       const read = yield* settledReading(page.repl);
       expect(read.model.entries.map((one) => one.key)).toEqual(["entry-1", "entry-2", "entry-3"]);
       expect(read.model.entries[2]?.terminal?.status).toBe("err");
@@ -4028,15 +4024,15 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(yield* finishDraft(page)).toBe("kept entry");
   });
 
-  it("UH5: History opens inline from the keyboard and keeps both texts", function* () {
+  it("UH5: a Round's steps open from the keyboard and keeps both texts", function* () {
     const page = yield* useReplPage();
     yield* admittedRound(page);
     yield* draftText(page, "kept entry");
     yield* compose(page, "kept question");
     yield* tab(page);
     yield* page.until(
-      "the History heading focused",
-      (one) => one.focusedAt(-1)?.startsWith("Round 1") === true,
+      "the Round's number focused",
+      (one) => one.focusedAt(-1)?.startsWith("1 ") === true,
     );
     yield* page.key("Enter");
     yield* page.until("the keyboard-opened steps line", (one) =>
@@ -4050,7 +4046,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
   it("UH4: resizing through narrow and back keeps both texts, and narrow grows no tabs", function* () {
     const page = yield* useReplPage();
     yield* draftText(page, "kept entry");
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       const index = page.screen().index;
       yield* page.key("Backtab");
       yield* page.until("the default composer's route", (one) => one.index > index);

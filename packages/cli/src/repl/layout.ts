@@ -1576,26 +1576,6 @@ export function inlineActionRowProps(): ReplBoxProps {
 }
 
 /**
- * The same row at a width this frame measured its own controls to need.
- *
- * Stated rather than grown, so the engine divides a row that is big enough
- * instead of compressing fitted children into one that is not: a `fit` child's
- * returned width is an answer about the room it was given, and a row too small
- * for its controls hands every one of them part of a cell. The leading spacer
- * inside it is what absorbs whatever is genuinely spare.
- */
-export function statedActionRowProps(width: number): ReplBoxProps {
-  return {
-    layout: {
-      width: fixed(Math.max(0, width)),
-      height: fixed(1),
-      direction: "ltr",
-      gap: 1,
-    },
-  };
-}
-
-/**
  * A row exactly as wide as the parts in it, side by side.
  *
  * For a group placed at the trailing edge of a row whose other child grows: the

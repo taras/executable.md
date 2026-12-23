@@ -903,7 +903,6 @@ describe("F3 — complete content and reachable navigation", () => {
       expect([key, reached.has(key)]).toEqual([key, true]);
       expect([key, reached.get(key)]).toEqual([key, true]);
     }
-    expect(reached.has("footer:history")).toBe(false);
   });
 
   it("F3: a long preview line is readable to its last character at 72x20", function* () {
@@ -1112,11 +1111,11 @@ describe("F3 — complete content and reachable navigation", () => {
     expect(back.route.drawers.map((one) => one.kind)).toEqual(["live-elicit"]);
   });
 
-  it("F3: an open form offers no History launcher, and its one Exit is inside the drawer", function* () {
+  it("F3: an open form offers no timeline, and its one Exit is inside the drawer", function* () {
     const asked = yield* askingFor(PLAN_SCHEMA);
     const live = asking(asked.question);
     const descriptions = yield* seen(opened(live), live);
-    expect(rowsOf(descriptions).filter((one) => one.key.startsWith("footer:history"))).toEqual([]);
+    expect(rowsOf(descriptions).filter((one) => one.key.startsWith("rail:"))).toEqual([]);
     // Exactly one node carries Exit, and it is a child of the drawer rather
     // than a sibling of it.
     const all = rowsOf(descriptions).filter((one) => one.key === "footer:exit");

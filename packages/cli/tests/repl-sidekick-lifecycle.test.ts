@@ -1330,7 +1330,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       // Admitted rather than offered: an edit before admission would withdraw it.
       yield* page.until(
         "the entry running",
-        (one) => one.shows("› Round 1") && one.shows("● Running"),
+        (one) => one.shows("› Round 1") && one.shows("● Round 1  "),
       );
       yield* draftText(page, draft);
     }
@@ -1399,7 +1399,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       // Nothing else moved: the Draft, the running entry, the queue and the one
       // request the agent accepted are exactly as they were.
       expect(draftShows(cleared, "kept draft")).toBe(true);
-      expect(cleared.shows("Round 1 running")).toBe(true);
+      expect(cleared.shows("● Round 1  ")).toBe(true);
       const held = (yield* settledReading(repl)).model.entries;
       expect(held.map((entry) => [entry.key, entry.terminal])).toEqual([["entry-1", undefined]]);
       expect(cleared.rows.find((row) => /\sX\s*$/.test(row))).toBe(queue);

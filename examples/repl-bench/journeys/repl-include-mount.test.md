@@ -26,7 +26,7 @@
       <ReplBench.WaitForText text="<ExternalOnly />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
@@ -54,7 +54,7 @@
       <Repl.Focus.Draft />
       <Each in={"<RootOnly />".split("")} let="character"><ReplBench.Key key="Backspace" /></Each>
       <ReplBench.WaitForText text="<RootOnly />" present={false} />
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.Key key="Ctrl+C" />
     </ReplBench>
@@ -69,7 +69,7 @@
     <Dir path="second"><File.Delete path="Greeting.md" /></Dir>
 
     <ReplBench resume={closed.resume} include={includes} expectExit={true} as="reopened">
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
@@ -92,7 +92,7 @@
       <ReplBench.WaitForText text="<Greeting />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="Second greeting rendered." />
       <ReplBench.WaitForText text="First greeting rendered." present={false} />
@@ -105,7 +105,7 @@
       <ReplBench.WaitForText text="<RootOnly />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="Local default rendered." />
       <ReplBench.WaitForText text="Root default rendered." />
@@ -189,7 +189,7 @@
         <ReplBench.WaitForText text="Saved historical." />
         <ReplBench.WaitForText text="( ) continue" as="continueChoice" />
         <ReplBench.Click at={continueChoice} />
-        <ReplBench.WaitForText text="1 Live ✓" />
+        <ReplBench.WaitForText text="1 ✓" />
         <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
         <ReplBench.Click at={details} />
@@ -211,7 +211,7 @@
       </Dir>
 
       <ReplBench resume={finished.resume} mount={currentMounts} allowAbsolute={true}>
-        <ReplBench.WaitForText text="1 Live ✓" />
+        <ReplBench.WaitForText text="1 ✓" />
         <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <Let as="freshBody" select="code">
           ```xmd
@@ -227,7 +227,7 @@
         <ReplBench.WaitForText text="</Dir>" />
         <ReplBench.WaitForText text="Submit" as="submit" />
         <ReplBench.Click at={submit} />
-        <ReplBench.WaitForText text="2 Live ✓" />
+        <ReplBench.WaitForText text="2 ✓" />
         <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <ReplBench.WaitForText text="› Round 2" row={1} />
         <ReplBench.WaitForText text={selected==="old"?"fresh is changed":"fresh is current"} />

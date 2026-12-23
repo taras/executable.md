@@ -5443,7 +5443,6 @@ describe("resume retention and mounted retained recovery corrections", () => {
       expect(frame.shows("· dismissed")).toBe(true);
       expect(composerHolds(frame, savedText)).toBe(true);
       expect(frame.shows("Send")).toBe(true);
-      expect(frame.rows.at(-1)).toContain("History");
       expect(frame.rows[0]).toContain("XMD REPL");
     }
     yield* page.resize({ columns: 72, rows: 20 });

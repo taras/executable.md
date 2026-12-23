@@ -108,7 +108,6 @@ import {
   composerInputProps,
   trayPartProps,
   SPACER_PROPS,
-  statedActionRowProps,
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
   roundFooterWidth,
@@ -3276,8 +3275,13 @@ export function reduceRepl(
     case "history-steps":
       return settled({
         ...state,
+        // The newest Round is read before anyone chooses it. Pressing its number
+        // is that choice, so what depends on a chosen Round follows it too.
+        ...(state.route.at === undefined && state.route.scopes.length === 0
+          ? { route: Object.freeze({ ...state.route, scopes: Object.freeze([action.entry]) }) }
+          : {}),
         historySteps: action.open ? { entry: action.entry } : undefined,
-        restore: { kind: "reveal", key: "footer:history" },
+        restore: { kind: "reveal", key: roundNumberKey(action.order) },
       });
     case "history-round": {
       const chosen = reduceRepl(
@@ -3300,9 +3304,8 @@ export function reduceRepl(
         // The page stays the one holding this Round, whatever is admitted later.
         historyPage: action.order,
         historySteps: state.historySteps?.entry === action.entry ? state.historySteps : undefined,
-        // Focus moves to the heading, now naming this Round, so Enter opens its
-        // steps and the numbers stay where they are.
-        restore: { kind: "reveal", key: "footer:history" },
+        // Focus stays on the number, so Enter again opens this Round's steps.
+        restore: { kind: "reveal", key: roundNumberKey(action.order) },
         roundReveal: { entry: action.entry },
       });
     }
@@ -3319,7 +3322,7 @@ export function reduceRepl(
         ...state,
         historySteps: { entry: round.key, first },
         historyPage: round.order,
-        restore: { kind: "reveal", key: first ?? "footer:history" },
+        restore: { kind: "reveal", key: first ?? roundNumberKey(round.order) },
         draftOpen: false,
       });
     }
@@ -4171,7 +4174,9 @@ export function reduceRepl(
       return settled({
         ...state,
         roundReveal: { latest: true },
-        ...(round === undefined ? {} : { restore: { kind: "focus" as const, key: "footer:live" } }),
+        ...(round === undefined
+          ? {}
+          : { restore: { kind: "focus" as const, key: roundNumberKey(round.order) } }),
         historyPage: undefined,
         historySteps: undefined,
         pinnedDocument: undefined,
@@ -5152,16 +5157,25 @@ function clamped(offset: number, furthest: number): number {
  * earlier position projects a prefix that ends before it. Entry keys follow
  * admission order, and a Round is settled once its outcome is recorded.
  */
-function newestRound(view: ReplView): { readonly entry?: string; readonly settled?: boolean } {
-  const points = numbered(view.navigation);
-  const order = points.at(-1)?.entry ?? 0;
-  if (order < 1) {
-    return {};
+/** The timeline control that stands for the Round numbered `order`. */
+function roundNumberKey(order: number): string {
+  return `rail:round:${order}`;
+}
+
+function newestRound(
+  view: ReplView,
+): { readonly entry: string; readonly order: number; readonly settled: boolean } | undefined {
+  let order = 0;
+  let settled = false;
+  for (const { kind } of view.navigation.checkpoints) {
+    if (kind === "entry") {
+      order += 1;
+      settled = false;
+    } else if (kind === "terminal") {
+      settled = true;
+    }
   }
-  return {
-    entry: entryKey(order),
-    settled: points.some((one) => one.entry === order && one.point.kind === "terminal"),
-  };
+  return order < 1 ? undefined : { entry: entryKey(order), order, settled };
 }
 
 /**
@@ -8552,62 +8566,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     items.push(line("notice:state", "× reply failed", styleOf("failed-outcome")));
   }
   items.push(...sidekickNoticeRows(view, context.noticeReason));
-  const inlineHistory = inlineHistoryOffered(view);
-  // The empty live workspace keeps History as a place focus can go, so the
-  // footer and the History shortcut stay where they will be once a Round is
-  // admitted; with nothing to open, activating it only keeps focus there.
-  const emptyHistory =
-    workspace !== undefined &&
-    state.route.at === undefined &&
-    model.entries.length === 0 &&
-    !modalOpen(view);
-  const reading = inlineHistory ? historyChoice(view) : undefined;
-  const historyWidth = context.wideHistoryMap ?? context.historySplit?.map;
-  // Built once each: the heading's arrows reach into the same numbers and steps
-  // this pass draws.
-  const roundItems = inlineHistory ? historyItems(view, historyWidth) : [];
-  const stepItems =
-    reading !== undefined && state.historySteps?.entry === reading.key
-      ? historyStepItems(view, view.size.columns)
-      : undefined;
-  // The first step's key while the chosen Round's steps are shown.
-  const expanded =
-    stepItems === undefined
-      ? undefined
-      : (stepItems.find((item) => item.action !== undefined)?.key ?? "history:steps:empty");
-  const headingRight = inlineHistory ? historyEntryKey(view, roundItems) : undefined;
-  const reveal: Record<string, string> = {
-    ...(headingRight === undefined ? {} : { ArrowRight: headingRight }),
-    ...(expanded === undefined ? {} : { ArrowUp: expanded }),
-  };
-  const headingReveal = Object.keys(reveal).length === 0 ? {} : { reveal };
-  const history =
-    inlineHistory || emptyHistory
-      ? row(
-          "footer:history",
-          inlineHistory ? historyHeading(view) : "History",
-          !inlineHistory
-            ? { select: "reveal", key: "footer:history" }
-            : reading === undefined
-              ? {
-                  select: "history-page",
-                  anchor: historyFocusOrder(view) ?? model.entries.at(-1)?.order ?? 0,
-                  focus: headingRight ?? "footer:history",
-                  ...headingReveal,
-                }
-              : {
-                  select: "history-steps",
-                  entry: reading.key,
-                  open: expanded === undefined,
-                  ...headingReveal,
-                },
-          styleOf("button-title", { inspected }),
-          {
-            button: true,
-            ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
-          },
-        )
-      : undefined;
+  const timeline = workspace === undefined ? undefined : (context.timeline ?? timelineOf(view));
+  const stepItems = historyStepItems(view, view.size.columns);
   // The way out, on every screen and in every state: the button whose details
   // hold it, or the control itself where no identity row is drawn. It is one
   // node: while a drawer is mounted it is reparented into the modal branch, so
@@ -8634,71 +8594,29 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // target behind nothing. The measuring pass offers every candidate, because
   // what each one costs is the question that pass is asking.
   const offering = (key: string): boolean =>
-    historyFooterVisible(view)
-      ? context.measuring || context.admission.actions.has(key)
-      : key !== "footer:history";
+    context.measuring || context.admission.actions.has(key);
   // Not below the minimum size: that frame places no cell at all, so a control
   // described there is a focus stop that draws nothing and a target behind
   // nothing. The screen says Escape leaves instead, which is the one way out a
   // window too small to draw in can offer.
   const drawable = profileFor(view.size) !== "too-small";
   const modal = modalOpen(view);
-  if (!modal) {
-    if (history !== undefined && offering("footer:history")) {
-      items.push(history);
-      for (const item of roundItems) {
-        items.push(historyControl(item, claim));
-      }
-      if (stepItems !== undefined && historyFooterVisible(view)) {
-        for (const item of stepItems) {
-          items.push(historyControl(item, claim));
-        }
-      }
-    }
-  }
-  // The newest Round, on every reading that has one: the way back to it from
-  // anywhere older, and selected while it is the Round being read.
-  const newest = newestRound(view);
-  const liveLabel = liveLabelOf(view);
-  // Selected wherever the newest Round is what is read — chosen or not — and
-  // only an older reading or a saved position deselects it.
-  const liveSelected = inlineHistory && workspaceEntry(view)?.key === newest.entry;
-  // Where the compact editor owns the row, History is put away, and Live stays
-  // only while it is a way back: reading the newest Round, it would take the
-  // room the editor's own controls need.
-  const liveOffered = offering("footer:live") && (historyFooterVisible(view) || !liveSelected);
-  if (newest.entry !== undefined && liveLabel !== undefined && liveOffered) {
-    items.push(
-      row(
-        "footer:live",
-        runText(liveLabel),
-        { select: "live", ...newest },
-        styleOf("action", { selected: liveSelected }),
-        {
-          runs: liveLabel,
-          ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
-        },
-      ),
-    );
-  } else if (state.route.at !== undefined && liveOffered) {
-    // A saved position whose head this process cannot number still has its
-    // way back: unnumbered, rather than a Round nobody recorded.
-    items.push(
-      row("footer:live", "Live", { select: "live" }, styleOf("action"), {
-        ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
-      }),
-    );
+  for (const item of [...(modal ? [] : stepItems), ...(timeline?.items ?? [])]) {
+    items.push(historyControl(item, claim));
   }
   if (!modal && drawable && (workspace !== undefined || offering("footer:exit"))) {
     items.push(wayOut);
   }
+  // Outside the staged composition, the footer holds what the Round pane's own
+  // bar holds in it.
+  //
   // One control for both, because a person reaching for Pause is asking for the
   // same thing whether the entry is expanding or still being prepared — and one
   // mounted identity across that transition is what keeps focus where they left
   // it. What the two differ in is what expansion is doing, and that is the state
   // beside the control rather than part of it.
   const pausing = live.pausable ? expansionState(live.expansion) : preparingState(live.preparing);
-  if (pausing !== undefined) {
+  if (workspace === undefined && pausing !== undefined) {
     if (offering("footer:pause")) {
       items.push(row("footer:pause", "[pause]", { select: "pause" }, styleOf("action")));
     }
@@ -8722,17 +8640,21 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // A live request held back because a person is in the middle of typing is
   // offered here, beside the input it would otherwise have interrupted.
   const requested = modal ? undefined : permissionRequested(view);
-  if (requested !== undefined && offering("footer:permission")) {
+  if (requested !== undefined && (workspace !== undefined || offering("footer:permission"))) {
     items.push(
       row(
         "footer:permission",
-        "[Permission requested]",
+        PERMISSION_CONTROL,
         { select: "permission", request: requested.key },
         styleOf("waiting"),
       ),
     );
   }
-  if (live.question !== undefined && state.route.at === undefined && offering("footer:asked")) {
+  if (
+    live.question !== undefined &&
+    state.route.at === undefined &&
+    (workspace !== undefined || offering("footer:asked"))
+  ) {
     items.push(
       row(
         "footer:asked",
@@ -8742,7 +8664,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         // supported frame drops, and a control that has been dropped is a waiting
         // question nobody can reach. The whole message is in the drawer this
         // opens, which is where there is room for it.
-        "[answer]",
+        ANSWER_CONTROL,
         { select: "live-elicit" },
         // What it announces is a question nobody has answered yet, which is why
         // it reads as waiting rather than as one more way out of the screen.
@@ -8811,22 +8733,17 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     view.focused === undefined &&
     claim === undefined;
   if (workspace !== undefined) {
-    // With the Round pane, which is the surface it is part of. A narrow
-    // frame showing the Transcript or the Sidekick has no region to draw it in.
-    if (historyFooterVisible(view)) {
+    // One place for it on every frame: the Round pane's bar, or beside a narrow
+    // frame's view switcher where that pane is not drawn. The editor it opens
+    // stands in for it.
+    const editing = roundEditorVisible(view) && !workCovered;
+    if (!editing) {
       items.push(
         row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action")),
       );
     }
-    if (showEntry) {
-      const footerless = profileFor(view.size) === "narrow" && !historyFooterVisible(view);
-      items.push(
-        ...workspaceDraft(
-          view,
-          context,
-          footerless ? items.filter(({ key }) => key.startsWith("footer:")) : [],
-        ),
-      );
+    if (showEntry || workCovered) {
+      items.push(...workspaceDraft(view, context, editing));
     }
   } else {
     items.push(
@@ -10741,14 +10658,18 @@ export function inlineInspectionOpen(view: ReplView): boolean {
   );
 }
 
-function inspectionRect(size: ReplTerminalSize, kind?: ReplInspection["kind"]): ReplBounds {
+function inspectionRect(view: ReplView, kind?: ReplInspection["kind"]): ReplBounds {
+  const { size } = view;
   const x = workspaceTranscriptWidth(size);
   const width = workspaceWorkWidth(size);
+  // An inspection stands over the reading and leaves the Round's status and
+  // actions below it in view.
+  const below = 1 + (roundStatusShown(view) ? 1 : 0);
   if (x !== undefined && width !== undefined) {
-    return { x, y: 1, width, height: size.rows - 2 };
+    return { x, y: 1, width, height: size.rows - 2 - below };
   }
   if (kind === "event") {
-    return { x: 0, y: 2, width: size.columns, height: Math.max(4, size.rows - 3) };
+    return { x: 0, y: 2, width: size.columns, height: Math.max(4, size.rows - 3 - below) };
   }
   const height = Math.floor(size.rows * 0.6);
   return { x: 0, y: size.rows - height - 1, width: size.columns, height };
@@ -10845,7 +10766,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
           ? sidekick
           : presentedInspection(view) === undefined
             ? undefined
-            : inspectionRect(view.size, presentedInspection(view)?.kind);
+            : inspectionRect(view, presentedInspection(view)?.kind);
   if (rect === undefined || !workspace) {
     return rect;
   }
@@ -10990,10 +10911,7 @@ function drawerFor(
   if (
     !inline &&
     wayOut !== undefined &&
-    (wayOut.key !== "footer:exit" ||
-      !historyFooterVisible(view) ||
-      context.measuring ||
-      context.admission.actions.has(wayOut.key))
+    (wayOut.key !== "footer:exit" || context.measuring || context.admission.actions.has(wayOut.key))
   ) {
     rows.push(wayOut);
   }
@@ -13102,7 +13020,8 @@ export interface ReplMeasuredWidths {
 export interface ReplPresentationContext {
   readonly configureDrawer?: ReplBounds;
   readonly selector?: ReplFittedLabel;
-  readonly historyRuns?: (width?: number) => readonly ReplTokenRun[];
+  /** This view's timeline, built once for every pass that measures or draws it. */
+  readonly timeline?: ReplTimeline;
   readonly editors?: ReadonlyMap<string, ReplEditor>;
   readonly draftFrom?: number;
   /**
@@ -13289,16 +13208,6 @@ export interface ReplPresentationContext {
    * the one that has the engine size the control beside a fitted row.
    */
   readonly queueProbe?: boolean | undefined;
-  /**
-   * How the non-wide History row divides itself, in whole cells.
-   *
-   * Measured once per preparation, from the two parts asked on their own, and
-   * then stated in every pass that follows — the empty capacity skeleton, the
-   * pass anything is admitted from and the committed description alike. A
-   * constraint one pass states and another does not is a control measured where
-   * it is not drawn.
-   */
-  readonly historySplit?: { readonly map: number; readonly actions: number } | undefined;
   readonly configure?: ReplFittedLabel | undefined;
   readonly jumpToLatest?: boolean | undefined;
   /**
@@ -13316,27 +13225,6 @@ export interface ReplPresentationContext {
   readonly notices?: ReplPreparedNotices | undefined;
   readonly noticeReason?: readonly string[];
   readonly details?: readonly ReplFittedLine[] | undefined;
-  /**
-   * How wide the History row's map is, once its controls have been measured.
-   *
-   * Derived the way the Draft's field is, and for the same reason: the row
-   * holds the map and the controls beside it, and a map longer than its row is
-   * squeezed onto a fraction of a cell. Absent on the accepted wide screen,
-   * whose row fits its own map.
-   */
-  readonly historyMap?: number | undefined;
-  /**
-   * How wide the accepted wide row's gap is. See {@link wideHistoryWidths}.
-   * Absent until measured, and absent at every other profile — computed only
-   * on the wide profile, whose row is arranged differently from the rest.
-   */
-  readonly historyGap?: number | undefined;
-  /**
-   * The accepted wide row's own map width. See {@link wideHistoryWidths}.
-   * Absent until measured, and absent at every other profile — computed only
-   * on the wide profile, whose row asks its map a different way.
-   */
-  readonly wideHistoryMap?: number | undefined;
 }
 
 /** One reading's descriptions, paired with where the engine places them. */
@@ -14152,12 +14040,11 @@ export function presentationFor(
     ? composed
     : placeScreen(
         composed,
-        // The History region exists only around its launcher, so the History
+        // The History region exists only around its numbers, so the History
         // shortcut never lands on `[exit]` or token usage in its place.
         {
           narrow: profileFor(view.size) === "narrow",
-          history:
-            historyFooterVisible(view) && screen.rows.some((one) => one.key === "footer:history"),
+          history: screen.rows.some((one) => one.key.startsWith("rail:round:")),
         },
         (one) => {
           const read = readDescription(one);
@@ -15569,38 +15456,39 @@ function elapsedSeconds(start: number, at: number): number {
   return Math.max(0, Math.floor(at - start));
 }
 
-export function nextChatActivitySecond(
-  view: ReplView,
-  admission: ReplAdmission,
-): number | undefined {
+/** When the seconds this frame shows for work in progress next change, if it shows any. */
+export function nextActivitySecond(view: ReplView, admission: ReplAdmission): number | undefined {
+  const at = view.frameAt;
   const workspace = staged(view);
-  const window = admission.windows.get(SIDEKICK_WINDOW);
-  if (
-    workspace === undefined ||
-    view.frameAt === undefined ||
-    window === undefined ||
-    window.count === 0
-  ) {
+  if (workspace === undefined || at === undefined) {
     return undefined;
   }
-  const component =
-    chatComponentActivity(view, workspace) ?? chatResponseActivity(view, workspace)?.activity;
-  let next =
-    component === undefined
-      ? Infinity
-      : component.started + elapsedSeconds(component.started, view.frameAt) + 1;
-  const reading = view.live.sidekick;
-  const pending = reading?.current ? reading.pending : undefined;
-  if (pending !== undefined && !window.more) {
-    next = Math.min(next, pending.started + elapsedSeconds(pending.started, view.frameAt) + 1);
+  const started: number[] = [];
+  const round = roundStatusShown(view) ? roundStatus(view)?.started : undefined;
+  if (round !== undefined) {
+    started.push(round);
   }
-  for (const { activity } of chatActivity(view, workspace)) {
-    if (activity.finished === undefined) {
-      const elapsed = elapsedSeconds(activity.started, view.frameAt);
-      next = Math.min(next, activity.started + elapsed + 1);
+  const window = admission.windows.get(SIDEKICK_WINDOW);
+  if (window !== undefined && window.count > 0) {
+    const component =
+      chatComponentActivity(view, workspace) ?? chatResponseActivity(view, workspace)?.activity;
+    if (component !== undefined) {
+      started.push(component.started);
+    }
+    const reading = view.live.sidekick;
+    const pending = reading?.current ? reading.pending : undefined;
+    if (pending !== undefined && !window.more) {
+      started.push(pending.started);
+    }
+    for (const { activity } of chatActivity(view, workspace)) {
+      if (activity.finished === undefined) {
+        started.push(activity.started);
+      }
     }
   }
-  return Number.isFinite(next) ? next : undefined;
+  return started.length === 0
+    ? undefined
+    : Math.min(...started.map((one) => one + elapsedSeconds(one, at) + 1));
 }
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
@@ -16608,20 +16496,172 @@ function followingLive(view: ReplView): boolean {
   return anchor === undefined || anchor.reading !== entryReadingKeyOf(view.state, view.model);
 }
 
-/**
- * The running Round's current agent tool, as the activity row names it.
- *
- * The latest unfinished tool call any Prompt of that entry reported, or none
- * while its components expand without one.
- */
-function activeTool(view: ReplView, entry: string): string | undefined {
-  return view.live.agent.slots.findLast(
-    (slot) =>
-      slot.entry === entry &&
-      slot.activity?.toolCallId !== undefined &&
-      slot.activity.finished === undefined,
-  )?.activity?.label;
+interface ReplRoundStatus {
+  /** What leads the row: a glyph and the Round, in the state's own colour. */
+  readonly title: string;
+  readonly role: ReplPresentationRole;
+  readonly detail: string;
+  readonly detailRole: ReplPresentationRole;
+  /** When the work the detail names began, where this process watched it begin. */
+  readonly started?: number;
 }
+
+/** What the running Round is doing now: its agent's tool call, or the element it is expanding. */
+function currentWork(
+  view: ReplView,
+  entry: string,
+): { readonly label?: string; readonly started?: number } {
+  const unfinished = view.live.agent.slots.flatMap((slot) =>
+    slot.entry === entry && slot.activity !== undefined && slot.activity.finished === undefined
+      ? [slot.activity]
+      : [],
+  );
+  const tool = unfinished.findLast((activity) => activity.toolCallId !== undefined);
+  if (tool !== undefined) {
+    return { label: tool.label, started: tool.started };
+  }
+  const component = view.live.componentActivity;
+  if (component?.entry === entry) {
+    // The first of these is the Round itself, which the row already names. An
+    // authored command stays "Shell": its interpolated text has not been
+    // checked for what it may disclose.
+    const label = component.labels.slice(1).join(" › ");
+    return { ...(label === "" ? {} : { label }), started: component.started };
+  }
+  return { started: unfinished.at(-1)?.started };
+}
+
+/**
+ * What the row above the Round's actions says, or nothing when a Round can start.
+ *
+ * It is about the newest Round, whichever one is being read, and it is the one
+ * place this screen says why a Round cannot be started. A frozen reading knows
+ * nothing of what is running, so there it says how to leave.
+ */
+function roundStatus(view: ReplView): ReplRoundStatus | undefined {
+  const { live } = view;
+  const readiness = readinessOf(view);
+  if (readiness.kind === "history") {
+    const newest = newestRound(view)?.order;
+    return {
+      title: "Reading history",
+      role: "field-label",
+      detail: newest === undefined ? "Send unavailable" : `Send unavailable · ${newest} is live`,
+      detailRole: "metadata",
+    };
+  }
+  const pausing = live.pausable ? live.expansion !== "playing" : live.preparing?.requested === true;
+  const open = live.running ? view.model.entries.at(-1) : undefined;
+  if (open === undefined) {
+    if (live.preparing !== undefined) {
+      return {
+        title: `${pausing ? PAUSE_GLYPH : "●"} Round ${nextRound(view)}`,
+        role: pausing ? "waiting" : "lifecycle-active",
+        detail: pausing ? "Pausing…" : "preparing",
+        detailRole: pausing ? "waiting" : "lifecycle-active",
+      };
+    }
+    return readiness.kind === "unfinished"
+      ? {
+          title: `Round ${readiness.order}`,
+          role: "field-label",
+          detail: "unfinished · no successor can start",
+          detailRole: "metadata",
+        }
+      : undefined;
+  }
+  const work = currentWork(view, open.key);
+  const started = work.started === undefined ? {} : { started: work.started };
+  if (pausing) {
+    return {
+      title: `${PAUSE_GLYPH} Round ${open.order}`,
+      role: "waiting",
+      detail: live.expansion === "paused" ? "Paused" : "Pausing…",
+      detailRole: "waiting",
+      ...started,
+    };
+  }
+  const waiting =
+    readiness.kind === "answer"
+      ? "waiting for an answer"
+      : readiness.kind === "permission"
+        ? "waiting for permission"
+        : undefined;
+  if (waiting !== undefined) {
+    return {
+      title: `● Round ${open.order}`,
+      role: "waiting",
+      detail: waiting,
+      detailRole: "waiting",
+      ...started,
+    };
+  }
+  const label =
+    readiness.kind === "settling" || work.label === undefined
+      ? undefined
+      : inertCommandText(work.label).replaceAll("\n", " ").trim();
+  return {
+    title: `● Round ${open.order}`,
+    role: "lifecycle-active",
+    ...(label
+      ? { detail: label, detailRole: "output" }
+      : {
+          detail: readiness.kind === "settling" ? "settling" : "running",
+          detailRole: "lifecycle-active",
+        }),
+    ...started,
+  };
+}
+
+/**
+ * Whether this frame keeps a row for the Round's status.
+ *
+ * A reader pinned through settlement keeps the row after the Round ends, blank,
+ * so the source they hold does not move.
+ */
+function roundStatusShown(view: ReplView): boolean {
+  return (
+    roundStatus(view) !== undefined ||
+    (!roundEditorVisible(view) &&
+      view.state.route.at === undefined &&
+      view.state.pinnedDocument !== undefined)
+  );
+}
+
+/** The Round's status in exactly `room` cells: what it is doing yields before how long. */
+function roundStatusRuns(
+  view: ReplView,
+  status: ReplRoundStatus,
+  room: number | undefined,
+): readonly ReplTokenRun[] {
+  const seconds =
+    status.started === undefined || view.frameAt === undefined
+      ? ""
+      : `  ${elapsedSeconds(status.started, view.frameAt)}s`;
+  const whole = status.title.length + 2 + status.detail.length + seconds.length;
+  const width = room ?? whole;
+  const title = elided(status.title, width);
+  // The time goes before the last cells of what it times.
+  const time = title.length + 2 + STATUS_DETAIL_CELLS + seconds.length > width ? "" : seconds;
+  const detail = elided(status.detail, width - title.length - 2 - time.length);
+  const used = title.length + (detail === "" ? 0 : 2 + detail.length) + time.length;
+  return tokenRuns([
+    { text: title, token: status.role },
+    ...(detail === ""
+      ? []
+      : [
+          { text: "  ", token: "control-room" as const },
+          { text: detail, token: status.detailRole },
+        ]),
+    { text: " ".repeat(Math.max(0, width - used)), token: "control-room" },
+    { text: time, token: "metadata" },
+  ]);
+}
+
+/** The fewest cells of what a Round is doing worth keeping its elapsed time beside. */
+const STATUS_DETAIL_CELLS = 8;
+
+const PAUSE_GLYPH = "‖";
 
 /**
  * One entry agent turn as the staged Transcript reads it: the request, marked
@@ -17243,39 +17283,33 @@ function formatControl(
   return [row("draft:format", label, { select }, styleOf("button-title"), { button: true })];
 }
 
-function workspaceDraft(
-  view: ReplView,
-  context: ReplPresentationContext,
-  /** The footer controls sharing the editor's action row, where they do. */
-  sharing: readonly Described[],
-): readonly Described[] {
+const PERMISSION_CONTROL = "[Permission requested]";
+const ANSWER_CONTROL = "[answer]";
+
+/** Pause, or the Resume standing in its place, and Stop, while this process has a Round at work. */
+function roundControls(view: ReplView): readonly Described[] {
+  const { live } = view;
   const open = view.model.entries.at(-1);
-  const running = view.live.running && view.state.route.at === undefined && open !== undefined;
-  const items: Described[] = [];
-  if (running) {
-    const tool = activeTool(view, open.key);
-    const status = "● Running";
-    // The tool label yields its cells before the status does.
-    const room = roundFooterWidth(context.widths?.surface);
-    const label =
-      tool === undefined
-        ? undefined
-        : room === undefined
-          ? tool
-          : elided(tool, Math.max(1, room - status.length - 3 - WORKSPACE_DRAFT_GAP));
-    const activity = tokenRuns([
-      ...(label === undefined
-        ? []
-        : [
-            { text: label, token: "metadata" as const },
-            { text: " · ", token: "punctuation" as const },
-          ]),
-      { text: status, token: "lifecycle-active" },
-    ]);
-    items.push(
-      ...(view.state.draftOpen
-        ? []
-        : [line("draft:running", runText(activity), styleOf("lifecycle-active"), activity)]),
+  const controls: Described[] = [];
+  if (live.pausable || live.preparing !== undefined) {
+    // One control under one key, so focus stays on it from Pause to Resume.
+    // While expansion is still stopping there is nothing to resume yet: it
+    // reads as unavailable, and asking again is the same request.
+    const paused = live.pausable && live.expansion === "paused";
+    const stopping = live.pausable
+      ? live.expansion === "pausing"
+      : live.preparing?.requested === true;
+    controls.push(
+      row(
+        "draft:pause",
+        paused ? "Resume" : "Pause",
+        { select: paused ? "continue" : "pause" },
+        styleOf(stopping ? "metadata" : "action"),
+      ),
+    );
+  }
+  if (live.running && view.state.route.at === undefined && open !== undefined) {
+    controls.push(
       row(
         "draft:stop",
         "Stop",
@@ -17283,28 +17317,83 @@ function workspaceDraft(
         styleOf("failed-outcome"),
       ),
     );
-  } else if (
-    !view.state.draftOpen &&
-    view.state.route.at === undefined &&
-    view.state.pinnedDocument !== undefined
-  ) {
-    // A reader pinned through settlement keeps the activity row's height, so
-    // the source they hold does not move when Running leaves.
-    items.push(line("draft:running", "", styleOf("lifecycle-active")));
   }
-  if (view.state.draftOpen) {
+  return controls;
+}
+
+function draftActions(view: ReplView): readonly Described[] {
+  return [
+    row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action")),
+    view.state.draft.length === 0
+      ? line("draft:send", " Submit ", styleOf("metadata"))
+      : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("button-title"), {
+          button: true,
+        }),
+  ];
+}
+
+/** The labels of what answers the request or question the Round at work is waiting on. */
+function waitingLabels(view: ReplView): readonly string[] {
+  return [
+    ...(permissionRequested(view) === undefined || modalOpen(view) ? [] : [PERMISSION_CONTROL]),
+    ...(view.live.question === undefined || view.state.route.at !== undefined
+      ? []
+      : [ANSWER_CONTROL]),
+  ];
+}
+
+/**
+ * Whether the Round's own controls end its status row instead of sharing the editor's action row.
+ *
+ * They do where Format would otherwise have no room beside them, so a running
+ * Round takes nothing from the draft. A control that answers what the Round is
+ * waiting on has the status row first.
+ */
+function controlsAboveEditor(view: ReplView, room: number | undefined): boolean {
+  if (!roundStatusShown(view) || waitingLabels(view).length > 0) {
+    return false;
+  }
+  const actions = draftActions(view);
+  return (
+    formatControl(view, room, [...roundControls(view), ...actions]).length === 0 &&
+    formatControl(view, room, actions).length > 0
+  );
+}
+
+function workspaceDraft(
+  view: ReplView,
+  context: ReplPresentationContext,
+  /** Whether this frame draws the Round editor in the pane these controls end. */
+  editing: boolean,
+): readonly Described[] {
+  const items: Described[] = [];
+  const controls = roundControls(view);
+  const above = editing && controlsAboveEditor(view, context.widths?.surfaceBody);
+  if (roundStatusShown(view)) {
+    const status = roundStatus(view);
+    const beside = [
+      ...waitingLabels(view).map((label) => controlText(label).length),
+      ...(above ? controls.map(actionCells) : []),
+    ].reduce((cells, one) => cells + one + WORKSPACE_DRAFT_GAP, 0);
+    const room = roundFooterWidth(context.widths?.surface);
+    const runs =
+      status === undefined
+        ? tokenRuns([])
+        : roundStatusRuns(
+            view,
+            status,
+            room === undefined ? undefined : Math.max(1, room - beside),
+          );
+    items.push(
+      line("draft:running", runText(runs), styleOf(status?.role ?? "lifecycle-active"), runs),
+    );
+  }
+  items.push(...controls);
+  if (editing) {
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
-    const actions = [
-      row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action")),
-      view.state.draft.length === 0
-        ? line("draft:send", " Submit ", styleOf("metadata"))
-        : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("button-title"), {
-            button: true,
-          }),
-    ];
+    const actions = draftActions(view);
     const format = formatControl(view, context.widths?.surfaceBody, [
-      ...sharing,
-      ...items,
+      ...(above ? [] : controls),
       ...actions,
     ]);
     items.push(
@@ -17332,7 +17421,7 @@ function workspaceDraft(
 }
 
 function nextRound(view: ReplView): number {
-  return (numbered(view.navigation).at(-1)?.entry ?? 0) + 1;
+  return (newestRound(view)?.order ?? 0) + 1;
 }
 
 /** The text column of the staged queue's first message, which its width is read from. */
@@ -17380,237 +17469,6 @@ export function queueTextWidth(
   return Math.max(0, room - button - WORKSPACE_DRAFT_GAP);
 }
 
-/** The staged History row's map, which is drawn rather than mounted. */
-const HISTORY_MAP = "box:history:map";
-
-/** The staged History row, which the map and the controls divide. */
-const HISTORY_ROW = "box:history";
-
-/** The gap the accepted wide row keeps between its map and its controls. */
-const HISTORY_SPACE = "box:history:space";
-
-/** The probe row the offered action group's own intrinsic width is read from. */
-export const HISTORY_PROBE_ACTIONS = "box:probe:history:actions";
-
-/** The probe row the History map's own natural width is read from. */
-export const HISTORY_PROBE_MAP = "box:probe:history:map";
-
-/**
- * The History row's two parts, measured without each other's pressure.
- *
- * The non-wide row holds the map and the controls side by side, and the engine
- * answers a *fit* child's width under whatever room its parent was given: a map
- * fitted to its own long text takes the room first, the controls are left with
- * less than they need, and what comes back for each of them is a compressed
- * answer on part of a cell. Measured, a 72-cell row gave the map 29 and the
- * controls 43 — and the controls, asked on their own, need 51.
- *
- * So they are asked on their own. One fitted row holding exactly the offered
- * control nodes, their own labels, their own gap and the same leading spacer
- * declared at zero; one fitted row holding the map's own runs. Both carry
- * structural ids, mount nothing and publish no target: the question is how wide
- * these things are, and the answer is the engine's rather than a count of
- * characters.
- *
- * Built from the boxes the real composite built, so the labels measured here
- * are the labels drawn there. What is copied is each child's own text and
- * props — never the rectangle it was squeezed into, which is the number this
- * exists to replace.
- */
-export function historyProbeOf(
-  manifest: ReplLayoutManifest,
-  size: ReplTerminalSize,
-): ReplBox | undefined {
-  const boxes = flatten(manifest.root);
-  const actions = boxes.find((one) => one.id === ACTION_ROW);
-  const map = boxes.find((one) => one.id === HISTORY_MAP);
-  if (actions === undefined || map === undefined) {
-    return undefined;
-  }
-  const launcher = boxes.find((one) => one.id === "box:action:footer:history");
-  const children = [...(launcher === undefined ? [] : [launcher]), ...actions.children].map(
-    (child) =>
-      child.id === HISTORY_SPACE || child.id === `${HISTORY_SPACE}:actions`
-        ? // The leading spacer grows into whatever the row has spare. Declared at
-          // zero here, because what is being asked is the minimum the controls
-          // need and a growing child would answer with the whole row.
-          box({ id: `${HISTORY_PROBE_ACTIONS}:space`, props: statedPartProps(0) })
-        : box({
-            id: `${HISTORY_PROBE_ACTIONS}:${child.id}`,
-            props: child.props,
-            text: child.text,
-            ...(child.style === undefined ? {} : { style: child.style }),
-            ...(child.runs === undefined ? {} : { runs: child.runs }),
-          }),
-  );
-  return box({
-    id: "box:probe:history",
-    props: rootProps(size),
-    children: [
-      box({ id: HISTORY_PROBE_ACTIONS, props: fittedRowProps(1), children }),
-      box({
-        id: HISTORY_PROBE_MAP,
-        props: fittedPartProps(),
-        text: map.text ?? "",
-        ...(map.style === undefined ? {} : { style: map.style }),
-        ...(map.runs === undefined ? {} : { runs: map.runs }),
-      }),
-    ],
-  });
-}
-
-/**
- * How the non-wide History row divides itself, in whole cells.
- *
- * The map yields first and the controls keep what they need: `M` is the map's
- * own natural width, or what the row has left once the controls have theirs,
- * whichever is smaller; `A` is the rest. Both are whole, because both come from
- * whole measurements of complete labels — and the row states them rather than
- * letting two fit children compete, which is what put a control on part of a
- * cell.
- *
- * None where either measurement is missing or came back fractional. A frame
- * that cannot be measured is refused by the existing path rather than drawn
- * from a guess.
- */
-export function historySplitOf(
-  widthOf: (id: string) => number | undefined,
-  room: number,
-): { readonly map: number; readonly actions: number } | undefined {
-  const needed = widthOf(HISTORY_PROBE_ACTIONS);
-  const natural = widthOf(HISTORY_PROBE_MAP);
-  if (needed === undefined || natural === undefined || room < 1) {
-    return undefined;
-  }
-  if (!Number.isInteger(needed) || !Number.isInteger(natural)) {
-    return undefined;
-  }
-  const map = Math.min(natural, Math.max(0, room - needed));
-  return { map, actions: room - map };
-}
-
-/**
- * The cells the History launcher takes ahead of the map: its label and the
- * button's one cell of fill, or nothing when no launcher is placed.
- */
-function launcherWidth(placed: readonly ReplCandidate[]): number {
-  const launcher = placed.find((one) => one.key === "footer:history");
-  return launcher === undefined ? 0 : launcher.text.length + 1;
-}
-
-/**
- * The accepted wide row's own map and the gap after it, for this exact
- * measured frame.
- *
- * Both stated rather than asked of a `fit()`: the map's own text grows by
- * about three cells with every entry and nothing otherwise bounds it, and a
- * `fit()` text box long enough can answer a fraction of a cell on either
- * engine, measuring or drawing — measured, an eighty-four-cell map this
- * frame's measuring pass confirmed whole came back `82.0078125` from the
- * engine that commits the frame at the twelfth entry, and by the nineteenth
- * the measuring pass's own answer for the same box was itself fractional.
- * Neither engine's `fit()` is a width this function trusts past that point.
- *
- * The gap and the controls both grow, so the engine divides what the map
- * leaves between them in halves, and half of an odd number of cells is not a
- * cell — the same arithmetic that made `82.0078125` possible. So the split is
- * declared here, in whole cells, before anything is placed.
- *
- * Bounded by what the controls need, the way the non-wide row already bounds
- * its own map (see {@link historySplitOf}): once the map's own text is long
- * enough that the halved remainder would leave the controls less room than
- * their own labels need — or long enough that this frame cannot even answer a
- * whole width for it — the map is shortened to what the controls leave
- * instead, and the gap drops to zero rather than taking a share of room the
- * controls own. The controls' own combined width is short, stable text and
- * stays reliable independent of how long the map has grown.
- */
-export function wideHistoryWidths(
-  widthOf: (id: string) => number | undefined,
-  probedWidthOf: (id: string) => number | undefined,
-): { readonly map: number; readonly gap: number } | undefined {
-  const row = widthOf(HISTORY_ROW);
-  const needed = probedWidthOf(HISTORY_PROBE_ACTIONS);
-  if (
-    row === undefined ||
-    needed === undefined ||
-    !Number.isInteger(row) ||
-    !Number.isInteger(needed)
-  ) {
-    return undefined;
-  }
-  const bounded = { map: Math.max(0, row - needed), gap: 0 };
-  const natural = probedWidthOf(HISTORY_PROBE_MAP);
-  if (natural === undefined || !Number.isInteger(natural)) {
-    return bounded;
-  }
-  const launcher = probedWidthOf(`${HISTORY_PROBE_ACTIONS}:box:action:footer:history`) ?? 0;
-  const gap = Math.floor(Math.max(0, row - launcher - natural) / 2);
-  return row - natural - gap >= needed ? { map: natural, gap } : bounded;
-}
-
-/**
- * How wide the History row's map is left, for this exact measured frame.
- *
- * The row's own width, less the width the engine gave the controls beside it.
- * The map is the one thing on that row that may be shortened: the controls are
- * fitted to their own labels, because a pointer lands on the label somebody is
- * aiming at.
- *
- * It matters where the map is longer than what is left. A fitted box asked for
- * more room than the row has is squeezed by the engine's own arithmetic, and
- * that arithmetic is not whole — measured, a 72-column row holding a reading
- * of a retained position wanted 52 cells of map beside 21 of controls and came
- * back 51.0078125 wide, which the renderer refuses rather than rounds. Stated,
- * the map is cut at a whole cell and keeps the stretches that fall inside it.
- */
-export function historyMapWidth(
-  manifest: ReplLayoutManifest,
-  widthOf: (id: string) => number | undefined,
-  room: number | undefined,
-): number | undefined {
-  if (flatten(manifest.root).every((one) => one.id !== HISTORY_MAP)) {
-    return undefined;
-  }
-  const actions = widthOf(ACTION_ROW);
-  if (actions === undefined || room === undefined || room < 1) {
-    return undefined;
-  }
-  // Whole cells, and the odd one to the controls. A measured remainder is not
-  // always integral — two growing siblings split what is left fractionally —
-  // and a map stated at a fraction leaves its controls sharing a fraction,
-  // which the renderer refuses rather than rounding. Rounding *down* here is
-  // what gives the controls the whole cell: the band loses a column of map
-  // before a control loses part of itself.
-  return Math.max(0, Math.floor(room - actions));
-}
-
-/**
- * What the identity row says beside its button: a state somebody has to act on
- * or wait for. A screen ready for its next Round says nothing there.
- */
-function identityRuns(view: ReplView): readonly ReplTokenRun[] {
-  const readiness = readinessOf(view);
-  if (admitsSubmission(readiness) || (readiness.kind === "running" && !roundEditorVisible(view))) {
-    return [];
-  }
-  const narrow = profileFor(view.size) === "narrow";
-  const state = statePhrase(readiness, narrow);
-  const advice =
-    readiness.kind === "history"
-      ? "Send unavailable · use Live"
-      : stateAdvice(readiness, narrow, !narrow || view.state.route.surface === "sessions")?.replace(
-          "Enter unavailable",
-          "Send unavailable",
-        );
-  return tokenRuns([
-    {
-      text: ` ${state}${advice === undefined ? "" : GUIDANCE_SEPARATOR + advice}`,
-      token: "field-label",
-    },
-  ]);
-}
-
 interface HistoryItem {
   key: string;
   label: string;
@@ -17626,18 +17484,10 @@ function historyCells(label: string): number {
 /** The cells a page control takes, reserved on both sides once History pages. */
 const HISTORY_PAGE_CELLS = historyCells("‹");
 
-/** Live owns the head number. A shorter prefix offers every admitted Round. */
-function historyRounds(view: ReplView): readonly ReplEntry[] {
-  return view.state.route.at === undefined ||
-    view.model.entries.at(-1)?.order === numbered(view.navigation).at(-1)?.entry
-    ? view.model.entries.slice(0, -1)
-    : view.model.entries;
-}
-
 /**
- * Whether the History row offers its inline controls.
+ * Whether the timeline's numbers are controls.
  *
- * A frozen position keeps the whole-file map inert. Opening the selected
+ * A frozen position keeps every number but the newest inert. Opening the selected
  * Round's recorded steps there brings the controls back, and they read only the
  * frozen prefix the model is.
  */
@@ -17686,11 +17536,10 @@ export function historyPagesOf(
   return pages;
 }
 
-function historyLabel(entry: ReplEntry, view: ReplView): string {
-  return `${entry.order} ${historyGlyph(entry, view)}`;
-}
-
 function historyGlyph(entry: ReplEntry, view: ReplView): string {
+  if (holding(entry, view)) {
+    return PAUSE_GLYPH;
+  }
   const state = workState(entry, view.model, view.live);
   return state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
     ? "⠋"
@@ -17716,75 +17565,16 @@ function historyFocusOrder(view: ReplView): number | undefined {
  */
 function historyPage(
   view: ReplView,
-  rounds: readonly ReplEntry[],
+  orders: readonly number[],
   pages: readonly (readonly number[])[],
 ): number {
   const reading = workspaceEntry(view)?.order;
-  const wanted =
-    historyFocusOrder(view) ??
-    view.state.historyPage ??
-    (reading !== undefined && reading !== view.model.entries.at(-1)?.order ? reading : undefined);
+  const wanted = historyFocusOrder(view) ?? view.state.historyPage ?? reading;
   if (wanted === undefined) {
     return pages.length - 1;
   }
-  const found = pages.findIndex((page) =>
-    page.some((at) => (rounds[at]?.order ?? Infinity) >= wanted),
-  );
+  const found = pages.findIndex((page) => page.some((at) => (orders[at] ?? Infinity) >= wanted));
   return found < 0 ? pages.length - 1 : found;
-}
-
-/** The key Right from the heading reaches among `items`: the Round being read, or the nearest edge. */
-function historyEntryKey(view: ReplView, items: readonly HistoryItem[]): string | undefined {
-  const drawn = items.map((item) => item.key).filter((key) => key.startsWith("rail:round:"));
-  const reading = historyChoice(view)?.order;
-  const key = "rail:round:" + reading;
-  if (drawn.includes(key)) {
-    return key;
-  }
-  const first = Number(drawn[0]?.slice("rail:round:".length));
-  // None when the row holds no number: Right then moves on to Live.
-  return reading !== undefined && reading < first ? drawn[0] : drawn.at(-1);
-}
-
-/**
- * The Round a person chose, by its number or by Live — none at the head, where
- * the workspace shows the newest Round without anybody having chosen it and the
- * heading still says History.
- */
-function historyChoice(view: ReplView): ReplEntry | undefined {
-  return view.selection.entry === undefined && view.state.historySteps === undefined
-    ? undefined
-    : workspaceEntry(view);
-}
-
-/** The History heading: the Round chosen, at the width of the widest it can name. */
-function historyHeading(view: ReplView): string {
-  const reading = historyChoice(view);
-  const label = reading === undefined ? "History" : `Round ${reading.order}`;
-  const widest = Math.max(
-    "History".length,
-    `Round ${view.model.entries.at(-1)?.order ?? 0}`.length,
-  );
-  return label.padEnd(widest);
-}
-
-/**
- * The newest Round's own control: its number, and its outcome where this
- * reading knows it. A frozen prefix ends before it, so there it is only a
- * number.
- */
-function liveLabelOf(view: ReplView): readonly ReplTokenRun[] | undefined {
-  const order = numbered(view.navigation).at(-1)?.entry ?? 0;
-  if (order < 1) {
-    return undefined;
-  }
-  const entry = view.model.entries.find((one) => one.order === order);
-  const head: ReplTokenRun = { text: `${order} Live`, token: "action" };
-  if (entry === undefined) {
-    return [head];
-  }
-  const state = workState(entry, view.model, view.live);
-  return [head, { text: ` ${historyGlyph(entry, view)}`, token: state.style.role }];
 }
 
 function historyControl(item: HistoryItem, claim?: string): Described {
@@ -17793,98 +17583,143 @@ function historyControl(item: HistoryItem, claim?: string): Described {
     : line(item.key, "  " + item.label, item.style);
 }
 
+export interface ReplTimeline {
+  readonly items: readonly HistoryItem[];
+  /**
+   * Where the blank cells of a row divided into pages go, and how many.
+   *
+   * They follow the `‹`, so a page's numbers run up to the newest one. The oldest
+   * page has no `‹` and may be short: its numbers start the row instead.
+   */
+  readonly gap?: { readonly after: number; readonly cells: number };
+}
+
 /**
- * The inline row's Round numbers for this frame: one page of them, with the
- * page controls the other pages need and the Round being drafted.
+ * The timeline: every Round's number, in one row as wide as the terminal.
+ *
+ * The newest number is the way back to the live reading, so it stays at the end
+ * whichever page of the others is shown. A frozen reading knows the numbers
+ * after its position and nothing else about them.
  */
-function historyItems(
-  view: ReplView,
-  width = Infinity,
-  rounds = historyRounds(view),
-): HistoryItem[] {
-  const labels = rounds.map((entry) => historyLabel(entry, view));
-  const draft =
-    roundEditorVisible(view) && view.state.route.at === undefined
-      ? (view.model.entries.at(-1)?.order ?? 0) + 1 + " ✎"
-      : undefined;
-  const room =
-    (Number.isFinite(width) ? width : Number.MAX_SAFE_INTEGER) -
-    (draft === undefined ? 0 : historyCells(draft));
-  const pages = historyPagesOf(labels, room);
-  const at = historyPage(view, rounds, pages);
-  const page = pages[at] ?? [];
-  const used = page.reduce((sum, position) => sum + historyCells(labels[position] ?? ""), 0);
-  const reading = workspaceEntry(view)?.key;
-  const items: HistoryItem[] = [];
-  // Where the row is too narrow for even one number between its arrows — the
-  // paused controls at the narrowest size leave a few cells — the arrows go
-  // first: the number stays a target, and Left and Right still walk every
-  // Round. A number the row cannot hold whole is not drawn at all.
-  const whole = used <= room;
-  const older = pages[at - 1]?.at(-1);
-  const newer = pages[at + 1]?.[0];
-  const olderRound = older === undefined ? undefined : rounds[older];
-  const newerRound = newer === undefined ? undefined : rounds[newer];
-  const olderArrow = whole && olderRound !== undefined && used + HISTORY_PAGE_CELLS <= room;
-  const newerArrow =
-    whole && newerRound !== undefined && used + (olderArrow ? 2 : 1) * HISTORY_PAGE_CELLS <= room;
-  if (olderArrow && olderRound !== undefined) {
-    items.push({
-      key: "rail:older",
-      label: "‹",
-      style: styleOf("action"),
-      action: {
-        select: "history-page",
-        anchor: olderRound.order,
-        focus: "rail:round:" + olderRound.order,
-        // Keyboard readers cross pages one Round at a time from the numbers.
-        pointerOnly: true,
-      },
-    });
+export function timelineOf(view: ReplView): ReplTimeline {
+  const width = view.size.columns;
+  const newest = newestRound(view);
+  const count = newest?.order ?? view.model.entries.length;
+  const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
+  const reading = workspaceEntry(view)?.order;
+  const inline = inlineHistoryOffered(view);
+  const modal = modalOpen(view);
+  const frozen = view.state.route.at !== undefined;
+  const steps = historyStepItems(view, width);
+  const above =
+    steps.length === 0
+      ? undefined
+      : (steps.find((item) => item.action !== undefined)?.key ?? "history:steps:empty");
+  const label = (order: number): string => {
+    const entry = entries.get(order);
+    return entry === undefined ? String(order) : `${order} ${historyGlyph(entry, view)}`;
+  };
+  const number = (order: number, edges: Readonly<Record<string, string>>): HistoryItem => {
+    const entry = entries.get(order);
+    const selected = order === reading;
+    const live = order === newest?.order && (frozen || !selected);
+    const reveal = above === undefined ? edges : { ...edges, ArrowUp: above };
+    const target = live
+      ? { select: "live", entry: newest.entry, order, settled: newest.settled }
+      : entry === undefined || !inline
+        ? undefined
+        : selected
+          ? { select: "history-steps", entry: entry.key, order, open: above === undefined }
+          : { select: "history-round", entry: entry.key, order };
+    return {
+      key: roundNumberKey(order),
+      label: label(order),
+      style: styleOf(entry === undefined ? "history" : roundRole(entry, view), { selected }),
+      ...(target === undefined || modal
+        ? {}
+        : {
+            action: {
+              ...target,
+              ...(selected || (reading === undefined && live) ? { home: true } : {}),
+              ...(Object.keys(reveal).length === 0 ? {} : { reveal }),
+            },
+          }),
+    };
+  };
+  const last = count < 1 ? [] : [number(count, {})];
+  // The Round being drafted, after the newest one.
+  if (roundEditorVisible(view) && !frozen) {
+    last.push({ key: "rail:draft", label: `${count + 1} ✎`, style: styleOf("waiting") });
   }
-  for (const [index, position] of page.entries()) {
-    const entry = rounds[position];
-    if (entry === undefined || !whole) {
-      continue;
+  const cells = (items: readonly HistoryItem[]): number =>
+    items.reduce((sum, item) => sum + historyCells(item.label), 0);
+  const older = Array.from({ length: Math.max(0, count - 1) }, (_, at) => at + 1);
+  const room = width - cells(last);
+  const pages = historyPagesOf(older.map(label), room);
+  const at = historyPage(view, older, pages);
+  const page = (pages[at] ?? []).map((position) => older[position]);
+  const before = pages[at - 1]?.at(-1);
+  const after = pages[at + 1]?.[0];
+  const turn = (key: string, glyph: string, position: number | undefined): HistoryItem[] => {
+    if (position === undefined) {
+      return [];
     }
-    const state = workState(entry, view.model, view.live);
-    const reveal: Record<string, string> = {};
-    if (index === 0 && olderRound !== undefined) {
-      reveal["ArrowLeft"] = "rail:round:" + olderRound.order;
-    }
-    if (index === page.length - 1 && newerRound !== undefined) {
-      reveal["ArrowRight"] = "rail:round:" + newerRound.order;
-    }
-    items.push({
-      key: "rail:round:" + entry.order,
-      label: labels[position] ?? String(entry.order),
-      style: styleOf(state.style.role, { selected: entry.key === reading }),
-      action: {
-        select: "history-round",
-        entry: entry.key,
-        order: entry.order,
-        ...(Object.keys(reveal).length === 0 ? {} : { reveal }),
+    const order = older[position];
+    return [
+      {
+        key,
+        label: glyph,
+        style: styleOf("action"),
+        ...(modal || !inline
+          ? {}
+          : {
+              action: {
+                select: "history-page",
+                anchor: order,
+                focus: roundNumberKey(order),
+                // Keyboard readers cross pages one Round at a time from the numbers.
+                pointerOnly: true,
+              },
+            }),
       },
-    });
-  }
-  if (newerArrow && newerRound !== undefined) {
-    items.push({
-      key: "rail:newer",
-      label: "›",
-      style: styleOf("action"),
-      action: {
-        select: "history-page",
-        anchor: newerRound.order,
-        focus: "rail:round:" + newerRound.order,
-        pointerOnly: true,
-      },
-    });
-  }
-  // The Round being drafted, where the row holds it whole.
-  if (draft !== undefined && room >= 0) {
-    items.push({ key: "rail:draft", label: draft, style: styleOf("waiting") });
-  }
-  return items;
+    ];
+  };
+  const left = turn("rail:older", "‹", before);
+  const right = turn("rail:newer", "›", after);
+  const numbers = page.map((order, index) =>
+    number(order, {
+      ...(index === 0 && before !== undefined ? { ArrowLeft: roundNumberKey(older[before]) } : {}),
+      ...(index === page.length - 1 && after !== undefined
+        ? { ArrowRight: roundNumberKey(older[after]) }
+        : {}),
+    }),
+  );
+  const items = [...left, ...numbers, ...right, ...last];
+  return pages.length < 2
+    ? { items }
+    : {
+        items,
+        gap: {
+          after: left.length === 0 ? numbers.length : left.length,
+          cells: Math.max(0, width - cells(items)),
+        },
+      };
+}
+
+/** The colour of a Round's number: its outcome, or amber while it is held back. */
+function roundRole(entry: ReplEntry, view: ReplView): ReplPresentationRole {
+  return holding(entry, view) ? "waiting" : workState(entry, view.model, view.live).style.role;
+}
+
+/** Whether this is the running Round and somebody has asked it to pause. */
+function holding(entry: ReplEntry, view: ReplView): boolean {
+  return (
+    view.live.running &&
+    view.live.pausable &&
+    view.live.expansion !== "playing" &&
+    entry.terminal === undefined &&
+    entry.key === view.model.entries.at(-1)?.key
+  );
 }
 
 function historyStepKey(marker: string): string {
@@ -17896,8 +17731,8 @@ function historyStepKey(marker: string): string {
  * them that fits `width`, with the page controls the others need.
  */
 function historyStepItems(view: ReplView, width: number): HistoryItem[] {
-  const reading = historyChoice(view);
-  if (reading === undefined) {
+  const reading = workspaceEntry(view);
+  if (reading === undefined || view.state.historySteps?.entry !== reading.key) {
     return [];
   }
   const steps = roundSteps(reading);
@@ -17919,7 +17754,7 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
         ? { select: "history-step" }
         : { select: "history-scope", scopes: step.scopes }),
       marker: step.marker,
-      reveal: { ArrowDown: "footer:history" },
+      reveal: { ArrowDown: roundNumberKey(reading.order) },
     },
   }));
   if (items.reduce((sum, item) => sum + historyCells(item.label), 0) <= width) {
@@ -17961,118 +17796,6 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
     ...(pages[at] ?? []),
     ...turn(pages[at + 1], "history:steps:newer", "›"),
   ];
-}
-
-/**
- * The compact History map: inline Round controls on live readings, or inert
- * entry marks and head status when reading a frozen prefix or modal screen.
- *
- * Built from the whole-file navigation, so frozen readings still show positions
- * after the selection without revealing their later outcomes. On live screens
- * the row pages through numbered Rounds; a frozen prefix keeps the inert map
- * beside Live until the reader opens steps.
- */
-function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
-  if (inlineHistoryOffered(view)) {
-    const rounds = historyRounds(view);
-    return (width) =>
-      tokenRuns(
-        historyItems(view, width, rounds).map((item) => ({
-          text: "  " + item.label,
-          token: item.style.role,
-        })),
-      );
-  }
-  const title: ReplTokenRun = { text: "", token: "history-title" };
-  const marks: ReplTokenRun[][] = [];
-  const editing = roundEditorVisible(view);
-  const running =
-    view.live.running &&
-    view.state.route.at === undefined &&
-    view.model.entries.at(-1)?.key === view.state.humanRound &&
-    view.state.humanRound !== undefined;
-  const entryByOrder = new Map(view.model.entries.map((entry) => [entry.order, entry]));
-  const points = numbered(view.navigation);
-  const at = view.state.route.at;
-  const selectedOrdinal =
-    at === undefined ? undefined : points.find((one) => one.point.marker === at)?.ordinal;
-  const selectedEntry =
-    selectedOrdinal === undefined
-      ? undefined
-      : points.filter((one) => one.ordinal <= selectedOrdinal).pop()?.entry;
-  const selected = selectedEntry ?? workspaceEntry(view)?.order;
-  for (const one of points) {
-    if (one.point.kind !== "entry") {
-      continue;
-    }
-    const entry = entryByOrder.get(one.entry);
-    const chosen = !editing && selected === one.entry;
-    const markRuns: ReplTokenRun[] = [{ text: "  ", token: "history" }];
-    marks.push(markRuns);
-    markRuns.push({
-      text: String(one.entry),
-      token: chosen
-        ? "history-selected"
-        : entry === undefined
-          ? "history-entry-later"
-          : "history-entry-earlier",
-    });
-    if (entry === undefined) {
-      continue;
-    }
-    const state = workState(entry, view.model, view.live);
-    const mark =
-      state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
-        ? "⠋"
-        : state.word.slice(0, 1);
-    markRuns.push({ text: ` ${mark}`, token: state.style.role });
-  }
-  if (editing) {
-    marks.push([{ text: `  ${nextRound(view)} ✎`, token: "waiting" }]);
-  }
-  const markWidths = marks.map((mark) => runText(mark).length);
-  return (width) => {
-    const runs = [title];
-    let first = 0;
-    if (width !== undefined && (running || editing)) {
-      const room = width - title.text.length;
-      let used = markWidths.reduce((sum, cells) => sum + cells, 0);
-      if (used > room) {
-        const omitted: ReplTokenRun = { text: "  …", token: "history" };
-        while (first < marks.length - 1 && used + omitted.text.length > room) {
-          used -= markWidths[first++];
-        }
-        runs.push(omitted);
-      }
-    }
-    for (const mark of marks.slice(first)) {
-      runs.push(...mark);
-    }
-    const head = view.navigation.head;
-    runs.push({ text: "  ── ", token: "history-rail" });
-    runs.push({
-      text: at === undefined ? HEAD_LABELS[head] : `${HEAD_LABELS[head]} · reading earlier`,
-      token: head === "live" ? "history-head-live" : "history-head",
-    });
-    return tokenRuns(runs);
-  };
-}
-
-export function createHistoryMapPreparation(
-  view: ReplView,
-): (width?: number) => readonly ReplTokenRun[] {
-  let prepare: ReturnType<typeof prepareHistoryMarks> | undefined;
-  const visible = new Map<number | undefined, readonly ReplTokenRun[]>();
-  return (width) => {
-    const held = visible.get(width);
-    if (held !== undefined) {
-      return held;
-    }
-    prepare ??= prepareHistoryMarks(view);
-    const runs = prepare(width);
-    visible.set(width, runs);
-    return runs;
-  };
 }
 
 /**
@@ -18519,17 +18242,6 @@ function workspacePresentation(input: {
     return field;
   };
   /** One part of a row, exactly as wide as what it says. */
-  // The wide History holds New Round while the Round pane's own bar cannot:
-  // the editor is open there, or an inspection covers it.
-  const newRoundInHistory =
-    accepted && !modalOpen(view) && (view.state.draftOpen || inlineInspectionOpen(view));
-  const offered = [
-    ...of("action"),
-    ...of("status"),
-    ...(newRoundInHistory ? byKey("draft:new") : []),
-  ];
-  const showFooter = historyFooterVisible(view);
-  const draftActions = !showFooter && outlet && !modalOpen(view) ? offered : [];
   const part = (
     candidate: ReplCandidate,
     region: ReplRegion | undefined,
@@ -18556,6 +18268,8 @@ function workspacePresentation(input: {
   const spacer = (id: string, region: ReplRegion): ReplBox =>
     box({ id, region, props: SPACER_PROPS });
   const header = REPL_PALETTE.paneHeaderSurface;
+  /** What answers a request or question the running Round is waiting on. */
+  const waitingControls = [...byKey("footer:permission"), ...byKey("footer:asked")];
   /** ASCII tab and draft labels occupy one terminal cell per character. */
   const statedCells = (one: ReplCandidate): number | undefined =>
     one.key === "transcript:filter:label" && context.selector !== undefined
@@ -18822,6 +18536,7 @@ function workspacePresentation(input: {
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
     const editing = draft.length > 0;
+    const above = editing && controlsAboveEditor(view, context.widths?.surfaceBody);
     if (editing) {
       viewports.push({
         id: ROUND_EDITOR_BODY,
@@ -18939,9 +18654,7 @@ function workspacePresentation(input: {
             }),
           ]
         : reading),
-      // While a Round runs, its activity takes the row above the actions,
-      // right-aligned so a long tool label shortens beside Running.
-      ...(editing || byKey("draft:running").length === 0
+      ...(byKey("draft:running").length === 0
         ? []
         : [
             box({
@@ -18949,8 +18662,9 @@ function workspacePresentation(input: {
               region,
               props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
               children: [
-                spacer("box:round-activity:space", region),
                 ...parts(["draft:running"], region),
+                ...waitingControls.map((one) => part(one, region)),
+                ...(above ? parts(["draft:pause", "draft:stop"], region) : []),
               ],
             }),
           ]),
@@ -18960,19 +18674,16 @@ function workspacePresentation(input: {
         props: editing ? partsRowProps(1, 1, room) : partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
         children: editing
           ? [
-              ...draftActions.map((one) =>
-                box({ ...part(one, region), id: `box:action:${one.key}` }),
-              ),
-              ...parts(["draft:stop"], region),
+              ...(above ? [] : parts(["draft:pause", "draft:stop"], region)),
               spacer("box:round-bar:space", region),
               ...byKey("draft:format").map((one) => part(one, region)),
               ...parts(["draft:close"], region),
               ...byKey("draft:send").map((one) => part(one, region)),
             ]
           : [
-              ...(newRoundInHistory ? [] : parts(["draft:new"], region)),
+              ...parts(["draft:new"], region),
               spacer("box:round-bar:space", region),
-              ...parts(["draft:stop"], region),
+              ...parts(["draft:pause", "draft:stop"], region),
             ],
       }),
     ];
@@ -19272,20 +18983,25 @@ function workspacePresentation(input: {
       : routed === "sessions"
         ? transcriptColumn("content", SIDEBAR_BODY, size.columns)
         : workColumn("content", TRANSCRIPT_BODY, size.columns);
+    // The Round pane holds these where it is drawn.
+    const elsewhere = showingSidekick(view) || routed === "sessions";
     const surfaces = box({
       id: "box:content:surfaces",
       region: "content",
       props: workspaceHeaderProps(header, TAB_GAP, TAB_INSET),
-      children: parts(
-        [
-          "sessions:heading",
-          "entries:heading",
-          "surface:sidekick",
-          ...(showingSidekick(view) || routed === "sessions" ? ["draft:new"] : []),
-        ],
-        "content",
-        header,
-      ),
+      children: [
+        ...parts(
+          [
+            "sessions:heading",
+            "entries:heading",
+            "surface:sidekick",
+            ...(elsewhere ? ["draft:new"] : []),
+          ],
+          "content",
+          header,
+        ),
+        ...(elsewhere ? waitingControls.map((one) => part(one, "content")) : []),
+      ],
     });
     columns.push(
       box({
@@ -19465,21 +19181,21 @@ function workspacePresentation(input: {
     );
   }
 
-  const placed = offered.filter(
-    (candidate) => context.measuring || context.admission.actions.has(candidate.key),
-  );
-  const map = (context.historyRuns ?? createHistoryMapPreparation(view))(
-    accepted ? context.wideHistoryMap : context.historySplit?.map,
-  );
-  const inspected = view.state.route.at !== undefined;
   const button = byKey(DETAILS_BUTTON);
-  const headerActions = showFooter || draftActions.length > 0 ? [] : offered;
-  const headerRoom = size.columns - headerActions.reduce((used, one) => used + one.text.length, 0);
-  const identityWidth = Math.max(
-    0,
-    headerRoom - TAB_INSET - (button[0] === undefined ? 0 : button[0].text.length + 1),
-  );
-  const identity = slicedRuns(identityRuns(view), 0, identityWidth);
+  const timeline = context.timeline ?? timelineOf(view);
+  const steps = of("history-steps");
+  const numbers = of("history-items").map((item) => rowBox(item, "footer", item.text.length));
+  if (timeline.gap !== undefined && timeline.gap.cells > 0) {
+    numbers.splice(
+      timeline.gap.after,
+      0,
+      box({
+        id: "box:history:gap",
+        region: "footer",
+        props: statedPartProps(timeline.gap.cells),
+      }),
+    );
+  }
   const refusalRows = context.headerRefusal ?? [];
   const refusalWindow = context.headerRefusalWindow;
   const refusalId = "box:identity:refusal";
@@ -19491,9 +19207,7 @@ function workspacePresentation(input: {
       owner: `viewport:${HEADER_REFUSAL_WINDOW}`,
     });
   }
-  if (showFooter) {
-    regions.push({ region: "footer", id: "box:footer" });
-  }
+  regions.push({ region: "footer", id: "box:footer" });
   return {
     descriptions,
     ...(inlineFields === undefined ? {} : { inlineFields }),
@@ -19514,20 +19228,7 @@ function workspacePresentation(input: {
                 children: [
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
-                  box({
-                    id: "box:identity:text",
-                    props: statedPartProps(runText(identity).length),
-                    text: runText(identity),
-                    runs: identity,
-                    style: styleOf("metadata"),
-                  }),
                   box({ id: "box:identity:space", props: SPACER_PROPS }),
-                  ...headerActions.map((one) =>
-                    box({
-                      ...part(one, "footer"),
-                      id: `box:action:${one.key}`,
-                    }),
-                  ),
                 ],
               }),
               ...(refusalRows.length === 0
@@ -19551,147 +19252,35 @@ function workspacePresentation(input: {
             ],
           }),
           box({ id: "box:body", props: bodyProps(false), children: columns }),
-          ...(showFooter
-            ? [
-                box({
-                  id: "box:footer",
-                  region: "footer",
-                  props: stackProps(of("history-steps").length === 0 ? 1 : 2),
-                  children: [
-                    // The selected Round's steps, on a real row of their own above
-                    // the numbers, so opening them hides none of the numbers.
-                    ...(of("history-steps").length === 0
-                      ? []
-                      : [
-                          box({
-                            id: "box:history:steps",
-                            region: "footer",
-                            props: bandRowProps(REPL_PALETTE.historySurface),
-                            children: of("history-steps").map((item) =>
-                              rowBox(item, "footer", item.text.length),
-                            ),
-                          }),
-                        ]),
+          box({
+            id: "box:footer",
+            region: "footer",
+            props: stackProps(steps.length === 0 ? 1 : 2),
+            children: [
+              // The selected Round's steps, on a real row of their own above the
+              // numbers, so opening them hides none of the numbers.
+              ...(steps.length === 0
+                ? []
+                : [
                     box({
-                      id: "box:history",
+                      id: "box:history:steps",
                       region: "footer",
                       props: bandRowProps(REPL_PALETTE.historySurface),
-                      children: [
-                        ...placed
-                          .filter((candidate) => candidate.key === "footer:history")
-                          .map((candidate) =>
-                            box({
-                              id: `box:action:${candidate.key}`,
-                              key: candidate.key,
-                              region: "footer",
-                              props: BUTTON_PROPS,
-                              text: candidate.text,
-                              control: candidate.control,
-                              style: candidate.style,
-                              runs: candidate.runs,
-                            }),
-                          ),
-                        box({
-                          id: HISTORY_MAP,
-                          region: "footer",
-                          // Stated on every profile, at a width this frame already
-                          // measured: see wideHistoryWidths and historySplitOf.
-                          props: accepted
-                            ? context.wideHistoryMap === undefined
-                              ? fittedPartProps()
-                              : statedPartProps(context.wideHistoryMap)
-                            : context.historySplit === undefined
-                              ? fittedPartProps()
-                              : statedPartProps(context.historySplit.map),
-                          ...(of("history-items").length === 0 || context.measuring
-                            ? { text: runText(map), runs: map }
-                            : {
-                                children: [
-                                  box({
-                                    id: "box:history:items",
-                                    region: "footer",
-                                    props: partsRowProps(1, 0),
-                                    children: of("history-items").map((item) =>
-                                      rowBox(item, "footer", item.text.length),
-                                    ),
-                                  }),
-                                ],
-                              }),
-                          style: styleOf("history", { inspected }),
-                        }),
-                        // The gap between the map and the controls, stated rather
-                        // than grown beside them: see wideHistoryWidths.
-                        ...(accepted
-                          ? [
-                              context.historyGap === undefined
-                                ? spacer(HISTORY_SPACE, "footer")
-                                : box({
-                                    id: HISTORY_SPACE,
-                                    region: "footer",
-                                    props: statedPartProps(context.historyGap),
-                                  }),
-                            ]
-                          : []),
-                        box({
-                          id: ACTION_ROW,
-                          region: "footer",
-                          // Stated at what the offered controls actually need, so the
-                          // engine is dividing a row that is big enough rather than
-                          // compressing fitted children into one that is not. The
-                          // leading spacer inside it absorbs whatever is genuinely
-                          // spare, and every control stays fitted to its own label.
-                          props: accepted
-                            ? actionRowProps()
-                            : context.historySplit === undefined
-                              ? inlineActionRowProps()
-                              : statedActionRowProps(
-                                  Math.max(0, context.historySplit.actions - launcherWidth(placed)),
-                                ),
-                          children: [
-                            spacer(`${HISTORY_SPACE}:actions`, "footer"),
-                            ...placed
-                              .filter((candidate) => candidate.key !== "footer:history")
-                              .map((candidate) =>
-                                box({
-                                  id: `box:action:${candidate.key}`,
-                                  key: candidate.key,
-                                  region: "footer",
-                                  props: CONTROL_PROPS,
-                                  text: candidate.text,
-                                  control: candidate.control,
-                                  style: candidate.style,
-                                  runs: candidate.runs,
-                                }),
-                              ),
-                          ],
-                        }),
-                      ],
+                      children: steps.map((item) => rowBox(item, "footer", item.text.length)),
                     }),
-                  ],
-                }),
-              ]
-            : []),
+                  ]),
+              box({
+                id: "box:history",
+                region: "footer",
+                props: bandRowProps(REPL_PALETTE.historySurface),
+                children: numbers,
+              }),
+            ],
+          }),
         ],
       }),
       viewports: Object.freeze(viewports),
-      actions: Object.freeze({
-        // The box whose trailing edge bounds this row. Where the controls are a
-        // group as wide as itself, that edge is the band's rather than the
-        // group's — a group bounded by its own width would admit every control
-        // it was offered, however little room the row had.
-        id: showFooter
-          ? "box:history"
-          : draftActions.length > 0
-            ? "box:round-bar"
-            : "box:identity:line",
-        controls: Object.freeze(
-          offered.map((candidate) => ({
-            key: candidate.key,
-            id: `box:action:${candidate.key}`,
-            control: candidate.control,
-          })),
-        ),
-      }),
+      actions: undefined,
       regions: Object.freeze(regions.map((region) => Object.freeze(region))),
       contents: Object.freeze(contents.map((content) => Object.freeze(content))),
       history: rail ?? EMPTY_BAND,
@@ -19713,10 +19302,6 @@ export function queueLinesOf(
       text: `${CONTROL_ROOM}${MARKER_ROOM}${text}`,
     })),
   );
-}
-
-function historyFooterVisible(view: ReplView): boolean {
-  return profileFor(view.size) === "wide" || !roundEditorVisible(view);
 }
 
 export function roundEditorVisible(view: ReplView): boolean {

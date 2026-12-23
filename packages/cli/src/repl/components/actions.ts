@@ -166,7 +166,12 @@ export type ReplAction =
   /** Read this Round's Source from History. */
   | { readonly kind: "history-round"; readonly entry: string; readonly order: number }
   /** Show or put away the selected Round's recorded steps, without reading anything. */
-  | { readonly kind: "history-steps"; readonly entry: string; readonly open: boolean }
+  | {
+      readonly kind: "history-steps";
+      readonly entry: string;
+      readonly order: number;
+      readonly open: boolean;
+    }
   /**
    * Show one Round's recorded steps on the History row.
    *
@@ -236,7 +241,11 @@ export type ReplAction =
    */
   | {
       readonly kind: "go-live";
-      readonly round?: { readonly entry: string; readonly settled: boolean };
+      readonly round?: {
+        readonly entry: string;
+        readonly order: number;
+        readonly settled: boolean;
+      };
     }
   | { readonly kind: "pause" }
   | { readonly kind: "continue" }

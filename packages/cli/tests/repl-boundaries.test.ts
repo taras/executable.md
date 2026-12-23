@@ -668,7 +668,7 @@ describe("REPL documentation: what it says is what the code does", () => {
     }
 
     const prose = spec.replace(/\s+/g, " ");
-    expect(prose).toContain("History shows each Round's outcome on its chip");
+    expect(prose).toContain("The timeline shows each Round's outcome beside its number");
     expect(prose).toContain("the selected Round's heading names it");
     expect(prose).toContain("An entry is completed, failed, cancelled, running or unfinished");
   });

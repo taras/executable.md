@@ -32,7 +32,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -76,7 +76,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -138,7 +138,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -203,7 +203,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -262,7 +262,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -318,7 +318,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -382,7 +382,7 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] north Prepare the final" />
               <Terminal.WaitForText text="── Round 479" as="latest" />

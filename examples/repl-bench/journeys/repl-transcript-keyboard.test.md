@@ -15,15 +15,15 @@
       />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
-      <Terminal.WaitForText text="1 Live ✓" row={29} />
+      <Terminal.WaitForText text="1 ✓" row={29} />
 
       <Repl.Focus.Message />
       <Terminal.Type text="message-kept" />
       <Terminal.WaitForText text="message-kept" as="message" />
 
-      {/* Keyboard-only entry into Transcript: Tab -> Round 1 heading -> Tab -> XMD REPL -> Tab -> Sessions -> ArrowRight -> Transcript */}
+      {/* Keyboard-only entry into Transcript: Tab -> Round 1's number -> Tab -> XMD REPL -> Tab -> Sessions -> ArrowRight -> Transcript */}
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="Round 1" focused={true} />
+      <Terminal.WaitForText text="1 ✓" focused={true} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="XMD REPL" focused={true} />
       <Terminal.Key key="Tab" />

@@ -83,7 +83,7 @@ import {
   sidekickTabPresented,
   admitsSubmission,
   admitted,
-  nextChatActivitySecond,
+  nextActivitySecond,
   answered,
   applied,
   askingFor,
@@ -103,7 +103,6 @@ import {
   permissionPresentable,
   permissionBesideConversation,
   presentationFor,
-  createHistoryMapPreparation,
   presentedDrawer,
   previewedMessage,
   prepareInlineRecovery,
@@ -131,15 +130,12 @@ import {
   configureRoomOf,
   roundEditorVisible,
   NOTICE_INDENT,
-  historyMapWidth,
-  historyProbeOf,
-  historySplitOf,
-  wideHistoryWidths,
   queueTextWidth,
   QUEUE_TEXT,
   queueLinesOf,
   queueStatusLinesOf,
   stagedWorkspace,
+  timelineOf,
   workspaceHeaderLines,
   DETAILS_BUTTON,
   inputHeld,
@@ -3943,7 +3939,7 @@ function* drive(
     const presentedRequests = new Set<string>();
     visibleWindows = first?.admission.windows;
     let activitySecond =
-      first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
+      first === undefined ? undefined : nextActivitySecond(first.view, first.admission);
     while (true) {
       const receiptExpiry = copyReceipt?.expiresAt;
       const second =
@@ -4614,7 +4610,7 @@ function* drive(
       }
       keepCommitted(committed);
       visibleWindows = committed.admission.windows;
-      activitySecond = nextChatActivitySecond(committed.view, committed.admission);
+      activitySecond = nextActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
       }
@@ -6875,9 +6871,9 @@ export function* prepareFrame(
   // allocated it would otherwise describe none — leaving the queue no width to
   // fit against, and so no fitted rows for any later pass to admit. It is a
   // blank row until something has been fitted, so it makes no column wider.
-  const historyRuns = createHistoryMapPreparation(view);
+  const timeline = stagedWorkspace(view) === undefined ? undefined : timelineOf(view);
   const probe = presentationFor(view, {
-    historyRuns,
+    timeline,
     ...measuringAt(undefined, false, undefined),
     queueProbe: true,
   });
@@ -7078,26 +7074,9 @@ export function* prepareFrame(
   }
   let showJumpToLatest = false;
   let messageText: number | undefined;
-  let historyRoom: number | undefined;
-  let historySpace: number | undefined;
-  /**
-   * How the non-wide History row divides itself, in whole cells.
-   *
-   * Copied out of one bounded measurement of the row's two parts asked on their
-   * own, before anything is admitted, and then stated in every pass after it.
-   * A `fit` child answers about the room its parent was given, so a map fitted
-   * beside the controls takes the room first and every control comes back on
-   * part of a cell; measuring them apart is what makes the split whole.
-   */
-  let historyParts: { readonly map: number; readonly actions: number } | undefined;
-  /**
-   * The accepted wide row's own map, bounded by its controls' own need. See
-   * {@link wideHistoryWidths}.
-   */
-  let historyWideMap: number | undefined;
   const queuing = (context: ReplPresentationContext): ReplPresentationContext => ({
     ...context,
-    historyRuns,
+    timeline,
     headerRefusal,
     headerRefusalWindow,
     drawerHelp,
@@ -7106,11 +7085,7 @@ export function* prepareFrame(
     recovery: recovery.value,
     queueStatus: queueStatus.value,
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
-    ...(historySpace === undefined ? {} : { historyGap: historySpace }),
     ...(messageText === undefined ? {} : { queueText: messageText }),
-    ...(historyRoom === undefined ? {} : { historyMap: historyRoom }),
-    ...(historyParts === undefined ? {} : { historySplit: historyParts }),
-    ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
     ...(showJumpToLatest ? { jumpToLatest: true } : {}),
@@ -7190,63 +7165,6 @@ export function* prepareFrame(
     (id) => fitted.value.boundsOf(id)?.width,
     widths.body,
   );
-  historyRoom = historyMapWidth(
-    probed.manifest,
-    (id) => fitted.value.boundsOf(id)?.width,
-    view.size.columns,
-  );
-  // How each row divides itself, from its two parts asked on their own. One
-  // bounded measurement of a tree that mounts nothing and publishes no target:
-  // a fitted row holding exactly the offered control nodes with their own
-  // labels and gap, and a fitted row holding the map's own runs. What is
-  // copied out is whole widths, before the next engine call takes the engine's
-  // memory of this one.
-  //
-  // Not a loop, and not derived from the row that was compressed: the question
-  // is what these things need, and a rectangle one of them was squeezed into is
-  // the answer this replaces.
-  const parts = historyProbeOf(probed.manifest, view.size);
-  if (parts !== undefined) {
-    // This tree contains the actual runs, control labels and layout props
-    // the probe would send to the engine. Keep one copied answer per command.
-    const key =
-      store === undefined ? undefined : JSON.stringify([view.size.columns, view.size.rows, parts]);
-    const held = store?.historyProbe;
-    const apart =
-      held !== undefined &&
-      held.renderer === renderer &&
-      held.engine === renderer.engines().measuring &&
-      held.key === key
-        ? Ok(held.measured)
-        : yield* renderer.measure(skeletonOps(parts), view.size);
-    if (!apart.ok) {
-      return apart;
-    }
-    if (store !== undefined && key !== undefined && held?.measured !== apart.value) {
-      store.historyProbe = {
-        renderer,
-        engine: renderer.engines().measuring,
-        key,
-        measured: apart.value,
-      };
-    }
-    if (profileFor(view.size) === "wide") {
-      const bounded = wideHistoryWidths(
-        (id) => {
-          const width = fitted.value.boundsOf(id)?.width;
-          // Overflowing map text can enlarge the measured row beyond the terminal.
-          return width === undefined ? undefined : Math.min(width, view.size.columns);
-        },
-        (id) => apart.value.boundsOf(id)?.width,
-      );
-      if (bounded !== undefined) {
-        historyWideMap = bounded.map;
-        historySpace = bounded.gap;
-      }
-    } else {
-      historyParts = historySplitOf((id) => apart.value.boundsOf(id)?.width, view.size.columns);
-    }
-  }
   // Where a route drawer goes, now that the block it must stay clear of has
   // been fitted and placed. The guidance is as many rows as its words need, so
   // this is read from the rows the frame published rather than counted here.
@@ -7699,7 +7617,7 @@ export function* prepareFrame(
     }
   }
   const context: ReplPresentationContext = {
-    historyRuns,
+    timeline,
     widths,
     admission,
     measuring: false,
@@ -7723,10 +7641,6 @@ export function* prepareFrame(
     drawer: envelope,
     ...(configureDrawer === undefined ? {} : { configureDrawer }),
     queueText: messageText,
-    historyMap: historyRoom,
-    historyGap: historySpace,
-    historySplit: historyParts,
-    wideHistoryMap: historyWideMap,
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
     draft: draftRows,
@@ -7854,7 +7768,7 @@ export function* prepareFrame(
       return edited;
     }
   }
-  const footerBounds = geometry.boundsOf("box:footer") ?? geometry.boundsOf("box:round-bar");
+  const footerBounds = geometry.boundsOf("box:footer");
   const footerTop = footerBounds === undefined ? undefined : Math.floor(footerBounds.y);
   const followBounds =
     geometry.boundsOf("box:transcript:work:follow") ?? geometry.boundsOf("box:content:work:follow");

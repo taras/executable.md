@@ -3328,10 +3328,9 @@ describe("REPL entries: what a frozen position says is unavailable", () => {
         expect([size.columns, guidance.includes("Enter submits")]).toEqual([size.columns, false]);
         expect([size.columns, guidance.length <= size.columns]).toEqual([size.columns, true]);
 
-        // The way back is a control on the screen, and the live-only ones are not
-        // on it at all: there is nothing here to pause and no question to answer.
+        // The live-only controls are not on the screen at all: there is nothing
+        // here to pause and no question to answer.
         const keys = new Set(rows.map((one) => one.key));
-        expect([size.columns, keys.has("footer:live")]).toEqual([size.columns, true]);
         for (const absent of ["footer:pause", "footer:continue", "footer:asked"]) {
           expect([size.columns, absent, keys.has(absent)]).toEqual([size.columns, absent, false]);
         }

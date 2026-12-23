@@ -68,20 +68,19 @@
   </TempDir>
 </Test>
 
-<Test name="submitting the Draft shows its result and settled History mark">
+<Test name="submitting the Draft shows its result and settled timeline mark">
   <ReplBench columns={160} rows={36} expectExit={true} as="closed">
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="New round draft" focused={true} />
-    <ReplBench.WaitForText text="HEAD · EMPTY" />
+    <ReplBench.WaitForText text="XMD REPL" />
     <ReplBench.Type text={'```js eval\nconst count = 6 * 7;\n```\n\nDraft result {count}'} />
     <ReplBench.WaitForText text="Draft result {count}" />
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-    <ReplBench.WaitForText text="Round 1" row={35} />
-    <ReplBench.WaitForText text="1 Live ✓" row={35} endOfLine={true} />
+    <ReplBench.WaitForText text="1 ✓" row={35} endOfLine={true} />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="Draft result 42" />
     <ReplBench.Key key="Ctrl+C" />
@@ -90,7 +89,7 @@
   <AssertStringIncludes actual={closed.location} expected="xmd://repl/" />
 </Test>
 
-<Test name="History takes focus and the Draft survives narrow and wide layouts">
+<Test name="the Draft survives narrow and wide layouts">
   <ReplBench columns={160} rows={36} expectExit={true} as="closed">
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
@@ -98,11 +97,6 @@
     <ReplBench.Type text="draft survives" />
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Key key="Home" />
-    <Repl.Focus.History />
-    <ReplBench.WaitForText text="History" focused={true} />
-    <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="History" focused={true} />
-    <ReplBench.WaitForText text="[close]" present={false} />
     <Repl.Focus.SelectedWork />
     <ReplBench.WaitForText text="› No Round yet" focused={true} />
     <ReplBench.WaitForText text="codex" as="configure" />
@@ -118,7 +112,7 @@
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Rounds" row={1} />
-    <ReplBench.WaitForText text="Discard" row={19} />
+    <ReplBench.WaitForText text="Discard" row={18} />
     <ReplBench.WaitForText text="New round draft" as="narrowDraft" />
     <ReplBench.WaitForText text="│ draft survives" as="narrowValue" />
     <AssertEquals actual={Math.sign(narrowValue.row - narrowDraft.row)} expected={1} />
@@ -148,11 +142,9 @@
     <ReplBench.WaitForText text="Retained reading" />
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text="Round 1" focused={true} />
-    <ReplBench.Key key="ArrowRight" />
-    <ReplBench.WaitForText text="1 Live ✓" focused={true} row={35} />
+    <ReplBench.WaitForText text="1 ✓" focused={true} row={35} />
     <ReplBench.Key key="Tab" />
     <ReplBench.WaitForText text="XMD REPL" focused={true} row={0} />
     <ReplBench.Key key="Enter" />
@@ -163,7 +155,7 @@
   <AssertStringIncludes actual={closed.location} expected="xmd://repl/" />
   <ReplBench resume={closed.resume}>
     <ReplBench.WaitForText text="Retained reading" />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="2 ✓" present={false} />
   </ReplBench>
 </Test>
@@ -188,7 +180,7 @@
     <ReplBench.WaitForText text="Discard" as="bar" />
     <ReplBench.WaitForText text="Submit" row={bar.row} as="draftSend" />
     <ReplBench.Click at={draftSend} />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="│ Draft Send witness" present={false} />
@@ -244,7 +236,7 @@
     <ReplBench.WaitForText text="│ Caret: Draft kept through resize" />
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />

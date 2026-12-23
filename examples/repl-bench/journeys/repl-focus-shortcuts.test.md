@@ -74,12 +74,6 @@
       <Terminal.Key key="Home" />
 
       <Repl.Focus.Transcript />
-      <Repl.Focus.History />
-      <Terminal.WaitForText text="History" focused={true} bold={true} />
-      <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="History" focused={true} bold={true} />
-      <Terminal.WaitForText text="[close]" present={false} />
-
       <Repl.Focus.SelectedWork />
       <Terminal.WaitForText text="› No Round yet" focused={true} />
       <Repl.Focus.Message />
@@ -125,8 +119,6 @@
       <Terminal.WaitForText text="No messages yet." bold={true} />
       <Repl.Focus.Todo />
       <Terminal.WaitForText text="TODO" focused={true} />
-      <Repl.Focus.History />
-      <Terminal.WaitForText text="History" focused={true} />
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />

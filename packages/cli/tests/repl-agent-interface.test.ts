@@ -2135,13 +2135,13 @@ describe("U3 — what each accepted frame mounts, and nothing else", () => {
         yield* tree.dispatch({ kind: "key", key: "Backtab" });
         expect(keyed(tree)).toBe("footer:exit");
         expect(modal.targetable("footer:exit")).toBe(true);
-        // History offers no launcher under a modal: nothing mounted, placed or aimed at.
-        expect(modal.keys.filter((key) => key.startsWith("footer:history"))).toEqual([]);
+        // The timeline offers nothing under a modal: nothing mounted, placed or aimed at.
+        expect(modal.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
         expect(
           tree
             .mounted()
             .map((id) => tree.keyOf(id))
-            .filter((key) => key?.startsWith("footer:history")),
+            .filter((key) => key?.startsWith("rail:")),
         ).toEqual([]);
         // And a pointer at what the drawer covers reaches nothing.
         const blocked = yield* tree.dispatch({
@@ -4278,7 +4278,10 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // And what the first entry came to, read where this screen states it.
         if (size.columns === NARROW.columns) {
           yield* page.press("Sessions", TABS);
-          yield* page.until("the receipt History rail", (one) => railMark(one, 1) === RAIL.ok);
+          yield* page.until(
+            "Sessions above the timeline",
+            (one) => !one.shows(DRAFT) && railMark(one, 1) === RAIL.ok,
+          );
         }
         expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
         if (size.columns === NARROW.columns) {
@@ -4875,7 +4878,7 @@ describe("PV4: History reveals the chosen Round's group in the visible Transcrip
     const ranges = yield* act({
       kind: "history-page",
       anchor: entry.order,
-      focus: "footer:history",
+      focus: "rail:round:1",
     });
     expect(transcriptFrom(ranges)).toBe(latest);
     expect(state().viewports.transcriptFollowing?.["*"] ?? true).toBe(true);

@@ -26,6 +26,7 @@ import type { Presenter } from "./fixtures/repl/presentation.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
 import { useReplPage } from "./support/repl-page.ts";
+import { numberFocused } from "./support/screen-journeys.ts";
 import type { PageKey, ReplPage } from "./support/repl-page.ts";
 
 import {
@@ -109,7 +110,7 @@ describe("REPL focus regions: the normal screen", () => {
 
   it("R3: tabs and History arrows move without activation; Enter selects", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    // History offers its launcher only once a Round has been admitted.
+    // The timeline has a number only once a Round has been admitted.
     yield* pasteDraft(page, "# Round one\n\nFirst reading.\n");
     yield* page.press("Submit");
     yield* page.until("the first Round settled", (one) => one.readyFor(2));
@@ -124,11 +125,10 @@ describe("REPL focus regions: the normal screen", () => {
     expect(page.screen().shows("[refresh]")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("Bindings selected", (one) => !composerShown(one));
-    // The heading names the Round the submission selected.
-    for (let at = 0; at < 5 && !page.screen().focuses("Round 1"); at++) {
+    for (let at = 0; at < 5 && !numberFocused(page.screen(), 1); at++) {
       yield* key(page, "Tab");
     }
-    expect(page.screen().focuses("Round 1")).toBe(true);
+    expect(numberFocused(page.screen(), 1)).toBe(true);
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
@@ -296,7 +296,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
 
 describe("REPL focus regions: recorded steps at the narrow size", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("R5: the heading moves focus onto the Round's steps, and a step opens its nested reading with focus kept in History", function* () {
+  it("R5: the heading moves focus onto the Round's steps, and a step opens its nested reading with focus kept on the timeline", function* () {
     const page = yield* useReplPage({ size: NARROW, includes: [REFERENCE_DIRECTORY] });
     for (let order = 1; order <= 2; order += 1) {
       yield* draftFocus(page);
@@ -329,7 +329,7 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
     expect(page.screen().focusedAt(-2)).toBe("Checklist");
     expect(page.screen().shows("Plan 2")).toBe(true);
     yield* key(page, "ArrowDown");
-    expect(page.screen().focusedAt(-1)).toBe("Round 2");
+    expect(numberFocused(page.screen(), 2)).toBe(true);
     yield* key(page, "Enter");
     yield* page.until("steps hidden", (one) => !band(one).includes("Checklist"));
     expect(page.screen().rows.at(-1)).toContain("1 ✓");
@@ -433,7 +433,7 @@ describe("REPL focus regions: owned composition invariants", () => {
   });
 
   for (const size of [WIDE, MEDIUM]) {
-    it(`R1: the seven entries in both directions at ${size.columns}x${size.rows}`, function* () {
+    it(`R1: the regions in both directions at ${size.columns}x${size.rows}`, function* () {
       const model = yield* journalModel([]);
       const view = viewFor(initialState("owned"), model, IDLE, size);
       if (!view.ok) {
@@ -447,7 +447,6 @@ describe("REPL focus regions: owned composition invariants", () => {
         "tab:bindings",
         "sidekick:anchor",
         "sidekick:message",
-        "footer:history",
         "identity:repl",
         "conversation:tab:sessions",
         "work:crumbs",
@@ -468,24 +467,14 @@ describe("REPL focus regions: owned composition invariants", () => {
         "work:crumbs",
         "conversation:tab:sessions",
         "identity:repl",
-        "footer:history",
         "sidekick:message",
         "sidekick:anchor",
         "tab:bindings",
         "draft:new",
       ]);
-      // Before any Round, History is a focus target and nothing more: its
-      // shortcut reaches it, and Enter keeps focus there with no route or drawer.
+      // Before any Round the timeline is blank, so its shortcut moves nothing.
       yield* dispatched(presenter, "Focus8");
-      expect(focused(presenter)).toBe("footer:history");
-      const entered = yield* dispatched(presenter, "Enter");
-      if (entered.outcome !== "action") {
-        throw new Error("History did not answer Enter");
-      }
-      expect(entered.action).toEqual({ kind: "reveal", key: "footer:history" });
-      const after = reduceRepl(initialState("owned"), entered.action, model, IDLE).state;
-      expect(after.route).toEqual(initialState("owned").route);
-      expect([after.historyPage, after.historySteps]).toEqual([undefined, undefined]);
+      expect(focused(presenter)).toBe("draft:new");
     });
   }
 
@@ -531,7 +520,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     expect(state.draft).toBe("first\nsecond\nthird\nfourth\nfifth");
   });
 
-  it("R5: a Round without recorded steps keeps focus on its relabelled History button", function* () {
+  it("R5: a Round without recorded steps keeps focus on its number", function* () {
     const model = yield* journalModel(
       Array.from({ length: 12 }, (_, index) => `# Reading ${index + 1}`),
     );
@@ -562,9 +551,9 @@ describe("REPL focus regions: owned composition invariants", () => {
     expect(focused(presenter)).toBe("work:crumbs");
     yield* send("Enter");
     expect(state.historySteps?.entry).toBe(model.entries[11].key);
-    expect(focused(presenter)).toBe("footer:history");
+    expect(focused(presenter)).toBe("rail:round:12");
     const shown = yield* commit();
-    expect(presenter.grid.rows().at(-1)).toContain("Round 12");
+    expect(presenter.grid.rows().at(-1)).toContain("12 ✓");
     expect(presenter.grid.rows().at(-2)).toContain("No recorded steps");
     expect(
       shown.keys.filter((key) => key.startsWith("drawer:") || key.startsWith("entry:")),
@@ -574,7 +563,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* send("Tab");
       ring.push(focused(presenter));
     }
-    expect(ring).toContain("footer:history");
+    expect(ring).toContain("rail:round:12");
     expect(ring.filter((key) => key?.startsWith("drawer:") || key?.startsWith("entry:"))).toEqual(
       [],
     );

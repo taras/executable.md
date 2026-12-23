@@ -5,14 +5,13 @@
   <Test name={"#1817 XMD REPL opens the session details and gives focus back at " + size.join("x")} timeout="90s">
     <TempDir>
       <XMD.Repl columns={size[0]} rows={size[1]} expectExit={true} as="closed">
-        {/* One left column, and History on the last row */}
+        {/* One left column */}
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} as="button" />
         <Terminal.WaitForText text="Sessions" row={size[0] === 72 ? 2 : 1} as="tab" />
         <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 2} as="usage" />
         <AssertEquals actual={[tab.column, usage.column]} expected={[button.column, button.column]} />
         <Terminal.WaitForText text="Session " present={false} />
-        <Terminal.WaitForText text="HEAD · EMPTY" row={size[1] - 1} />
         <Terminal.WaitForText text="Ready for" present={false} />
         <Terminal.WaitForText text="exit" present={false} />
 
@@ -38,7 +37,6 @@
         <AssertEquals actual={[identity.row, exit.row]} expected={[2, 3]} />
         <AssertEquals actual={exit.column} expected={identity.column} />
         <Terminal.WaitForText text="kept message" at={message} />
-        <Terminal.WaitForText text="HEAD · EMPTY" row={size[1] - 1} />
         <Terminal.Screenshot name={"details-" + size.join("x")} />
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="Exit REPL" present={false} />
@@ -57,9 +55,7 @@
           <Terminal.WaitForText text="kept message!" at={message} />
         </Terminal.Region>
 
-        {/* By keyboard, from the History row */}
-        <Repl.Focus.History />
-        <Terminal.WaitForText text="History" focused={true} row={size[1] - 1} />
+        {/* By keyboard, one stop after the Message */}
         <Terminal.Key key="Tab" />
         <Terminal.WaitForText text="XMD REPL" focused={true} at={button} />
         <Terminal.Key key="Enter" />
@@ -98,7 +94,7 @@
         <Terminal.WaitForText text="claude · coder · streaming" />
         <File path="tool">release</File>
         <Terminal.WaitForText text="Reading cart.md." />
-        <Terminal.WaitForText text="1 Live ●" row={leaving[2] - 1} />
+        <Terminal.WaitForText text="1 ●" row={leaving[2] - 1} />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <Terminal.Screenshot name={"running-header-" + leaving.slice(1).join("x")} />
         <Terminal.Type text="kept message" />
@@ -113,7 +109,7 @@
           <Terminal.Click at={exit} />
           <Else>
             <Repl.Focus.History />
-            <Terminal.WaitForText text="History" focused={true} row={leaving[2] - 1} />
+            <Terminal.WaitForText text="1 ●" focused={true} row={leaving[2] - 1} />
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="XMD REPL" focused={true} row={0} />
             <Terminal.Key key="Enter" />
@@ -125,8 +121,8 @@
       <AssertEquals actual={closed.exitCode} expected={0} />
       <AssertStringIncludes actual={closed.location} expected="xmd://repl/" />
       <XMD.Repl columns={160} rows={36} resume={closed.resume}>
-        <Terminal.WaitForText text="1 Live" row={35} />
-        <Terminal.WaitForText text="1 Live ✓" present={false} />
+        <Terminal.WaitForText text="1 " row={35} />
+        <Terminal.WaitForText text="1 ✓" present={false} />
         <Terminal.WaitForText text="Checkout review complete." present={false} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="kept message" />
@@ -210,8 +206,8 @@
   </XMD.Repl>
   <AssertEquals actual={closed.exitCode} expected={0} />
   <XMD.Repl columns={120} rows={30} resume={closed.resume}>
-    <Terminal.WaitForText text="1 Live" row={29} />
-    <Terminal.WaitForText text="1 Live ✓" present={false} />
+    <Terminal.WaitForText text="1 " row={29} />
+    <Terminal.WaitForText text="1 ✓" present={false} />
     <Terminal.WaitForText text="decided by you" present={false} />
   </XMD.Repl>
 </Test>
@@ -242,7 +238,7 @@
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Count parcels." /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="1 Live ✓" row={over[3] - 1} />
+        <Terminal.WaitForText text="1 ✓" row={over[3] - 1} />
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="Transcript" as="tab" />
         <Terminal.Click at={tab} />
@@ -296,18 +292,17 @@
   </Test>
 </Each>
 
-<Test name="#1817 the Sidekick view names the selected Round once, in History" timeout="60s">
+<Test name="#1817 the Sidekick view names its Round on the timeline alone" timeout="60s">
   <XMD.Repl columns={72} rows={20}>
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
     <Terminal.Type text="Parcels counted." />
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
-    <Terminal.WaitForText text="1 Live ✓" row={19} />
+    <Terminal.WaitForText text="1 ✓" row={19} />
     <Repl.Focus.Message />
     <Terminal.WaitForText text="* Sidekick" row={1} />
-    <Terminal.WaitForText text="Round 1" row={19} />
-    <Terminal.WaitForText text="1 Live ✓" row={19} />
+    <Terminal.WaitForText text="1 ✓" row={19} />
     <Terminal.WaitForText text="Round 1 · ✓ completed" present={false} />
     <Terminal.Screenshot name="sidekick-history-72x20" />
   </XMD.Repl>

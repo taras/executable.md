@@ -39,7 +39,7 @@
         </Else>
       </If>
       <If condition={size[0] === 72}>
-        <Terminal.WaitForText text="7 Live ✓" row={19} />
+        <Terminal.WaitForText text="7 ✓" row={19} />
       </If>
       <Terminal.Screenshot name={"wrapped-receipt-"+size[0]} as="capture" />
       <File path={capture.slice(checkout.length+1)} as="svg" />

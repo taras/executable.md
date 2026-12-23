@@ -23,7 +23,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Choice 00" />
     <ReplBench.WaitForText text="Choice" focused={true} present={false} />
-    <ReplBench.WaitForText text="1 Live ✓" present={false} />
+    <ReplBench.WaitForText text="1 ✓" present={false} />
     <ReplBench.WaitForText text="call call-1" present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
     <ReplBench.Key key="Tab" />
@@ -35,7 +35,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Choice 01" focused={true} row={first.row} />
     <ReplBench.Key key="ArrowLeft" />
     <ReplBench.WaitForText text="Choice 00" focused={true} row={first.row} />
-    <ReplBench.WaitForText text="1 Live ✓" present={false} />
+    <ReplBench.WaitForText text="1 ✓" present={false} />
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Sessions" />
     <ReplBench.WaitForText text="Choice 00" focused={true} as="compact" />
@@ -49,7 +49,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Choice" focused={true} />
     <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 1} as="last" />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
@@ -213,13 +213,13 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Permission d… · decided by you" row={heading.row + 3} as="dismissal" />
       <AssertEquals actual={dismissal.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit B complete" />
-      <ReplBench.WaitForText text="2 Live ✓" />
+      <ReplBench.WaitForText text="2 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <File path="permission-peer.log" as="finished" />
       <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"deny-B"}]} />
       <File path="sidekick-prompts.jsonl" as="done" />
       <AssertEquals actual={done.includes("Permission decision request")} expected={false} />
-      <ReplBench.WaitForText text="2 Live ✓" />
+      <ReplBench.WaitForText text="2 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
       <ReplBench.Click at={details} />
       <ReplBench.WaitForText text="Exit REPL" as="exit" />
@@ -241,7 +241,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Earlier entry." />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
       <ReplBench.Click at={details} />
       <ReplBench.WaitForText text="Exit REPL" as="exit" />
@@ -249,8 +249,8 @@ the choices rather than on one, so a key already in flight decides nothing.
     </ReplBench>
     <AssertEquals actual={new URL(closed.location).searchParams.get("at")} expected={null} />
     <ReplBench resume={closed.resume} sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]} waitTimeout="10s">
-      <ReplBench.WaitForText text="1 Live ✓" />
-      <ReplBench.WaitForText text="use Live" present={false} />
+      <ReplBench.WaitForText text="1 ✓" />
+      <ReplBench.WaitForText text="Reading history" present={false} />
       <Repl.Focus.Message />
       <ReplBench.Type text="Run the two audit checks together." />
       <ReplBench.Key key="Enter" />

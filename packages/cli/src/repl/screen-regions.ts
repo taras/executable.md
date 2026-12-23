@@ -350,7 +350,7 @@ function screenPlacement(
   if (key === "draft:format" || key === "draft:close") {
     return { region: DRAFT_DISCARD_REGION, ...(key === "draft:close" ? { entry: 0 } : {}) };
   }
-  if (key === "draft:send" || key === "draft:stop") {
+  if (key === "draft:send" || key === "draft:pause" || key === "draft:stop") {
     return { region: ROUND_ACTIONS_REGION, ...(key === "draft:send" ? { entry: 0 } : {}) };
   }
   if (key.startsWith("tab:")) {
@@ -412,22 +412,22 @@ function screenPlacement(
     return { region: MESSAGE_REGION };
   }
   if (key.startsWith("rail:")) {
-    return { region: HISTORY_REGION };
+    return {
+      region: HISTORY_REGION,
+      ...(fields(input)?.["home"] === true ? { entry: 0 } : {}),
+    };
   }
   if (key.startsWith("history:")) {
     return { region: HISTORY_STEPS_REGION };
   }
-  if (key === "footer:history") {
-    return { region: HISTORY_REGION, entry: 0 };
-  }
   if (key === "identity:repl") {
     return { region: IDENTITY_REGION, entry: 0 };
   }
-  if (!facts.history && key.startsWith("footer:")) {
-    return { region: { key: "footer", rank: HISTORY_REGION.rank, axis: "horizontal" } };
+  if (facts.history && (key === "footer:asked" || key === "footer:permission")) {
+    return { region: ROUND_ACTIONS_REGION };
   }
   if (key.startsWith("footer:")) {
-    return { region: HISTORY_REGION, entry: 1 };
+    return { region: { key: "footer", rank: HISTORY_REGION.rank, axis: "horizontal" } };
   }
   return undefined;
 }

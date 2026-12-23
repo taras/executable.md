@@ -44,7 +44,7 @@ Deno.test("finds the composer's bordered input whatever it holds, and reads focu
     const { backend, screen } = screenOf([
       "   ∞   Send ",
       ...boxed(edge, held, 1, 40),
-      "  History",
+      "  1 ✓",
     ]);
     try {
       assert.deepEqual(screen.box("sidekick-composer"), { top: 2, bottom: 3, left: 2, right: 40 });
@@ -124,17 +124,17 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
     divider(" Sessions   Transcript", "Round 1 › Totals", " SIDEKICK"),
     divider("Sales tax", "Merchandise subtotal: $20.00", "unrelated"),
     divider("", "Sales tax: $1.60", ""),
-    divider("", "          Read cart.md · ● Running", ""),
-    divider("", " + New Round                  Stop", ""),
-    " [History]",
+    divider("", "● Round 1  Read cart.md        12s", ""),
+    divider("", " + New Round           Pause  Stop", ""),
+    " 1 ⠋",
   ]);
   try {
     assert.deepEqual(screen.readRoundPane(), {
       heading: "Round 1 › Totals",
       body: "Merchandise subtotal: $20.00\nSales tax: $1.60",
-      bar: "Read cart.md · ● Running",
-      actions: "+ New Round                  Stop",
-      // Running directly above Stop, both one cell inside the pane's last column.
+      bar: "● Round 1  Read cart.md",
+      actions: "+ New Round           Pause  Stop",
+      // The running time directly above Stop, both one cell inside the pane's last column.
       right: 59,
       barEnd: { row: 4, column: 58 },
       actionsEnd: { row: 5, column: 58 },
@@ -154,7 +154,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
     "",
     "  │  Sales tax: $1.60",
     "  + New Round",
-    " History   1 ✓",
+    "   1 ✓",
   ]);
   try {
     const pane = screen.readRoundPane();

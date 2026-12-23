@@ -17,7 +17,7 @@ import type { Operation } from "effection";
 import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
 import { ReplTerminal } from "../../src/repl/terminal.ts";
 import { MOUNTED_DEADLINE_MS } from "./mounted-repl.ts";
-import { frameOpened } from "./repl-frame.ts";
+import { frameOpened, roundStatusRow } from "./repl-frame.ts";
 import type { Terminal } from "./mounted-repl.ts";
 import type { PageKey, ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./repl-page.ts";
 
@@ -65,7 +65,7 @@ export const SIDEKICK_PANE: ScreenScope = {
       top: 0,
       left: 0,
       right: reading.size.columns,
-      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("History") ? 1 : 0),
+      bottom: reading.size.rows - 1,
     }),
   },
 };
@@ -115,7 +115,7 @@ export const ROUND_RUNNING: ScreenScope = {
   within: {
     name: "the running Round action row",
     of: (reading) => {
-      const activity = reading.rows.findLastIndex((row) => row.includes("● Running"));
+      const activity = reading.rows.findLastIndex((row) => /[●‖] Round \d+  /.test(row));
       const top = activity < 0 ? 0 : activity + 1;
       return { top, bottom: activity < 0 ? 0 : top + 1, left: 0, right: reading.size.columns };
     },
@@ -375,48 +375,63 @@ export function entrySettles(
 /**
  * The mark the History rail gives one entry, or none where no screen names it.
  *
- * Read from the band's own row and only as far as its divider: what follows the
- * divider is where the reading is, and a number there is a position rather than
- * an outcome. The newest Round is `N Live` followed by its mark.
+ * Read from the timeline's own row, where each number is followed by its mark.
  */
 export function railMark(reading: ScreenReading, order: number): string | undefined {
-  const band = reading.rows.at(-1) ?? "";
-  const rail = band.split("\u2500\u2500")[0] ?? "";
   // The cancelled mark is a hyphen, which is a range inside a class anywhere but
   // the end of one: it goes last, beside the mark a refused entry wears.
   const marks = Object.values(RAIL).filter((mark) => mark !== RAIL.cancelled);
-  const mark = new RegExp(`(?:^|\\s)${order}(?: Live)?\\s*([${marks.join("")}U⠋-])`).exec(
-    rail,
+  const mark = new RegExp(`(?:^|\\s)${order} ([${marks.join("")}U⠋‖-])`).exec(
+    reading.rows.at(-1) ?? "",
   )?.[1];
-  return mark === "⠋" ? RAIL.unfinished : mark;
+  return mark === "⠋" || mark === "‖" ? RAIL.unfinished : mark;
 }
 
-/**
- * The History heading that starts the History row, as drawn: `History` until a Round is selected, then `Round N`. None where no heading is offered.
- */
-export function footerHeading(reading: ScreenReading): string | undefined {
-  return /^\s*(History|Round \d+)\b/.exec(reading.rows.at(-1) ?? "")?.[1];
+/** Whether focus is on the timeline's number for this Round, or on any of its numbers. */
+export function numberFocused(reading: ScreenReading, order?: number): boolean {
+  return new RegExp(`^${order ?? "\\d+"}\\b`).test(reading.focusedAt(-1) ?? "");
 }
 
-/** Whether focus is on the History heading. */
-export function headingFocused(reading: ScreenReading): boolean {
-  return /^(History|Round \d+)\b/.test(reading.focusedAt(-1) ?? "");
+/** The newest Round's number, as the timeline ends with it. */
+export function newestNumber(reading: ScreenReading): number | undefined {
+  const found = /(?:^|\s)(\d+)(?: [^\s✎])?(?:\s+\d+ ✎)?\s*$/.exec(reading.rows.at(-1) ?? "")?.[1];
+  return found === undefined ? undefined : Number(found);
 }
 
-/** The footer's numbered way back to the newest Round, as drawn: `N Live`. */
-export function liveLabel(reading: ScreenReading): string | undefined {
-  return /(?:^|\s)(\d+ Live)\b/.exec(reading.rows.at(-1) ?? "")?.[1];
-}
-
-/** Press the footer's numbered Live, whatever Round it names. */
+/** Press the newest Round's number, which returns an older reading to the live one. */
 export function* pressLive(page: ReplPage): Operation<void> {
-  const reading = page.screen();
-  const label = liveLabel(reading);
-  const row = reading.rows.at(-1);
-  if (label === undefined || row === undefined) {
-    throw new Error(`the footer row offers no numbered Live: ${JSON.stringify(row)}`);
+  const newest = newestNumber(page.screen());
+  if (newest === undefined) {
+    throw new Error(`the timeline has no number: ${JSON.stringify(page.screen().rows.at(-1))}`);
   }
-  yield* page.press(label, { onRow: row });
+  yield* pressNumber(page, newest);
+}
+
+/** Press one Round's number where the timeline draws it. */
+export function* pressNumber(page: ReplPage, order: number): Operation<void> {
+  yield* pressOnTimeline(
+    page,
+    new RegExp(`(?:^|\\s)(${order})(?=\\s|$)`),
+    `Round ${order}'s number`,
+  );
+}
+
+function* pressOnTimeline(page: ReplPage, pattern: RegExp, what: string): Operation<void> {
+  const shown = page.screen();
+  const row = shown.rows.at(-1) ?? "";
+  const found = pattern.exec(row);
+  if (found === null) {
+    throw new Error(`${what} is not on the timeline: ${JSON.stringify(row)}`);
+  }
+  const left = found.index + found[0].length - found[1].length;
+  yield* page.press(found[1], {
+    within: {
+      top: shown.rows.length - 1,
+      bottom: shown.rows.length,
+      left,
+      right: left + found[1].length,
+    },
+  });
 }
 
 /** Whether a drawer is open: its own way out is the one every drawer draws. */
@@ -464,8 +479,7 @@ export function* openBindingDrawer(page: ReplPage): Operation<void> {
  * Open the selected Round's recorded steps from its innermost breadcrumb.
  *
  * A live pinned trail opens the current definition first; activating the
- * breadcrumb again opens the steps. Ends with the History row relabelled with
- * the Round.
+ * breadcrumb again opens the steps.
  */
 export function* openRoundSteps(page: ReplPage): Operation<void> {
   const breadcrumb = (one: ScreenReading) => one.rows.find((line) => /› Round \d+/.test(line));
@@ -473,9 +487,8 @@ export function* openRoundSteps(page: ReplPage): Operation<void> {
     yield* page.type("\x073");
     yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);
   }
-  const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
   const opened = (one: ScreenReading) =>
-    /^\s*Round \d+\s/.test(band(one)) && /source|No recorded steps|‹/.test(one.rows.at(-2) ?? "");
+    /^\s*(?:source|No recorded steps|‹)/.test(one.rows.at(-2) ?? "");
   for (let press = 0; press < 2 && !opened(page.screen()); press += 1) {
     const heading = breadcrumb(page.screen())!;
     const offset = heading.lastIndexOf("›");
@@ -492,54 +505,37 @@ export function* openRoundSteps(page: ReplPage): Operation<void> {
 }
 
 /**
- * Read an older Round through inline History, the way a person does: its number
- * on the footer row, turning pages with `‹` and `›` until the number is drawn.
- * Ends with the Round's Source open and focus on the heading that names it.
+ * Read one Round through the timeline, the way a person does: its number, turning
+ * pages with `‹` and `›` until the number is drawn. Ends with focus on it.
+ *
+ * Activating the number of the Round being read opens its steps instead, so the
+ * newest one is left alone where it is already what the Round pane reads.
  */
 export function* chooseInlineRound(page: ReplPage, order: number): Operation<void> {
-  const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
-  const pressOnBand = function* (pattern: RegExp, what: string): Operation<void> {
-    const shown = page.screen();
-    const row = band(shown);
-    const found = pattern.exec(row);
-    if (found === null) {
-      throw new Error(`${what} is not on the History row: ${JSON.stringify(row)}`);
-    }
-    const left = found.index + found[0].length - found[1].length;
-    yield* page.press(found[1], {
-      within: {
-        top: shown.rows.length - 1,
-        bottom: shown.rows.length,
-        left,
-        right: left + found[1].length,
-      },
-    });
-  };
-  // The newest Round is not a number: Live is the way to it.
-  if (liveLabel(page.screen()) === `${order} Live`) {
-    yield* pressLive(page);
-    yield* page.until(`Round ${order} read through Live`, (one) =>
-      new RegExp(`^\\s*>?\\s*Round ${order}\\b`).test(band(one)),
-    );
+  if (
+    newestNumber(page.screen()) === order &&
+    page.screen().rows.some((row) => new RegExp(`› Round ${order}\\b`).test(row))
+  ) {
     return;
   }
-  const number = new RegExp(`(?:^|\\s)(${order} \\S)(?=\\s|$)`);
-  const shown = (one: ScreenReading) =>
-    [...band(one).matchAll(/(?:^|\s)(\d+) \S(?=\s|$)/g)].map((found) => Number(found[1]));
-  while (!number.test(band(page.screen()))) {
-    const numbers = shown(page.screen());
+  const drawn = (one: ScreenReading) =>
+    [...(one.rows.at(-1) ?? "").matchAll(/(?:^|\s)(\d+)(?=\s|$)/g)].map((found) =>
+      Number(found[1]),
+    );
+  while (!drawn(page.screen()).includes(order)) {
+    // The newest number is on every page, so the others say where this page is.
+    const numbers = drawn(page.screen()).slice(0, -1);
     const before = page.screen().index;
-    if (numbers.length === 0 || order < Math.min(...numbers)) {
-      yield* pressOnBand(/(?:^|\s)(‹)(?=\s|$)/, "the older page control");
-    } else {
-      yield* pressOnBand(/(?:^|\s)(›)(?=\s|$)/, "the newer page control");
-    }
-    yield* page.until("another History page", (one) => one.index > before && shown(one).length > 0);
+    const older = numbers.length === 0 || order < Math.min(...numbers);
+    yield* pressOnTimeline(
+      page,
+      older ? /(?:^|\s)(‹)(?=\s|$)/ : /(?:^|\s)(›)(?=\s|$)/,
+      older ? "the older page control" : "the newer page control",
+    );
+    yield* page.until("another page of numbers", (one) => one.index > before);
   }
-  yield* pressOnBand(number, `the number for Round ${order}`);
-  yield* page.until(`Round ${order} read from History`, (one) =>
-    new RegExp(`^\\s*>?\\s*Round ${order}\\b`).test(band(one)),
-  );
+  yield* pressNumber(page, order);
+  yield* page.until(`Round ${order} read from the timeline`, (one) => numberFocused(one, order));
 }
 
 /** Put the open drawer away with its own Close. */
@@ -615,7 +611,9 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
   if (!draftOpen(reading)) {
     throw new Error("the Round editor is closed");
   }
-  const bar = reading.locate("Submit", { onRow: "Discard" }).row;
+  const actions = reading.locate("Submit", { onRow: "Discard" }).row;
+  // The row above the actions says what a Round at work is doing, below the editor.
+  const bar = roundStatusRow(reading.rows[actions - 1] ?? "") ? actions - 1 : actions;
   const bottomEdge = /└─+┘/.exec(reading.rows[bar - 1]);
   if (bottomEdge === null) {
     throw new Error("the open Round editor has no bottom border");

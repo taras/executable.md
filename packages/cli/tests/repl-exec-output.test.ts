@@ -22,7 +22,7 @@ import {
   chooseInlineRound,
   intoComposer,
   intoDraft,
-  liveLabel,
+  newestNumber,
   pasteDraft,
   pressLive,
   RAIL,
@@ -198,7 +198,7 @@ describe("reopening a REPL with silent work", () => {
         (one) =>
           one.shows("Saved entry") &&
           railMark(one, 2) === RAIL.unfinished &&
-          one.shows("● Running"),
+          one.shows("● Round 2  "),
       );
       yield* awaitedFact("the operation resumed", function* () {
         return runningCalls === 2;
@@ -597,7 +597,6 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* pasteDraft(page, "entry draft remains");
     yield* page.until("the entry draft", (one) => one.shows("entry draft remains"));
     yield* chooseInlineRound(page, 1);
-    yield* page.until("the earlier Round with its way back", (one) => liveLabel(one) !== undefined);
     yield* page.type("\x073");
     yield* page.until(
       "the earlier reading",
@@ -622,7 +621,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     const frozen = yield* page.until("focus and selection surviving late output", (one) =>
       one.shows("message draft focused"),
     );
-    expect(liveLabel(frozen) !== undefined).toBe(true);
+    expect(newestNumber(frozen)).toBe(2);
     expect(frozen.shows("Round 1")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("entry draft remains")).toBe(true);

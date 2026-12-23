@@ -58,7 +58,7 @@
         <Terminal.Type text={'<AgentProvider name="usage-sessions-provider" defaultAgent="codex"><Session name="desk"><Prompt text="Review case" /><Prompt text="Count zero" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitExact" />
         <Terminal.Click at={submitExact} />
-        <Terminal.WaitForText text="1 Live ✓" row={size[1] - 1} />
+        <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="Session " present={false} />
         <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 2} as="toggle" />
@@ -84,7 +84,7 @@
         <Terminal.Type text={'<AgentProvider name="usage-sessions-provider" defaultAgent="codex"><Session name="desk"><Prompt text="Check totals" /><Prompt text="Read labels" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitPartial" />
         <Terminal.Click at={submitPartial} />
-        <Terminal.WaitForText text="2 Live ✓" row={size[1] - 1} />
+        <Terminal.WaitForText text="2 ✓" row={size[1] - 1} />
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="☑ Show token usage" at={toggle} />
         <Terminal.Region name="transcript">

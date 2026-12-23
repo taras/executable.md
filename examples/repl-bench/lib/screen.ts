@@ -144,14 +144,11 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .trimEnd(),
       );
       // A running Round's activity row, then its actions row.
-      const actions = lines.findLastIndex((line) => /^\s*\+ New Round(?:\s+Stop)?\s*$/.test(line));
+      const actions = lines.findLastIndex((line) => /^\s*\+ New Round(?:\s+(?:Pause|Resume))?(?:\s+Stop)?\s*$/.test(line));
       const bar = lines.findLastIndex(
-        (line, index) => /● Running\s*$/.test(line) && (actions < 0 || index < actions),
+        (line, index) => /^\s*[●‖] Round \d+  /.test(line) && (actions < 0 || index < actions),
       );
-      const end = rows.findIndex((line) => /^\s*History\s/.test(line));
-      if (bar < 0 && actions < 0 && end < 0) {
-        return undefined;
-      }
+      const end = size.rows - 1;
       const channels = lines.findIndex((line) =>
         /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
       );
@@ -184,7 +181,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .trim()
           .replace(/\s+›\s+/g, " › "),
         body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
-        bar: bar < 0 ? "" : lines[bar].trim(),
+        // Without the running time, which no two frames need to agree on.
+        bar: bar < 0 ? "" : lines[bar].replace(/\s+\d+[hms][\d hms]*$/, "").trim(),
         actions: actions < 0 ? "" : lines[actions].trim(),
         // Where the pane and its footer rows end, in screen cells: the pane's
         // last column, and the last drawn cell of the activity and action rows.

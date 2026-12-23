@@ -179,14 +179,6 @@ export interface ReplFitGeometry {
  * cheaper comparison that is already cheap.
  */
 export interface ReplFitStore {
-  /** The last successful measurement of the History map and its controls. */
-  historyProbe?: {
-    readonly renderer: ReplRenderer;
-    readonly engine: number;
-    readonly key: string;
-    readonly measured: ReplMeasured;
-  };
-
   /**
    * The reading's written Output as formatted lines, held for the same
    * lifetime as its geometry: every frame builds the reading again, and a

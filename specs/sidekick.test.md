@@ -13,7 +13,6 @@
       <AssertEquals actual={empty.rows.map(row => row.trim())} expected={["Send sidekick a message", "", ""]} />
       <Terminal.WaitForText text="∞" row={empty.top - 2} as="loop" />
       <Terminal.WaitForText text="Send" row={loop.row} as="send" />
-      <Terminal.WaitForText text="HEAD · EMPTY" row={35} as="history" />
 
       <Each in={[1, 2, 3, 4, 5, 6, 7]} let="line">
         <If condition={line > 1}>
@@ -29,7 +28,6 @@
         <AssertEquals actual={{top: frame.top, bottom: frame.bottom, rows: frame.rows.map(row => row.trim())}} expected={{top: empty.bottom - height, bottom: empty.bottom, rows}} msg={"Displayed rows after typing line " + line} />
         <Terminal.WaitForText text="∞" at={{row: frame.top - 2, column: loop.column}} />
         <Terminal.WaitForText text="Send" at={{row: frame.top - 2, column: send.column}} />
-        <Terminal.WaitForText text="HEAD · EMPTY" at={history} />
         <If condition={line === 7}>
           <AssertEquals actual={frame.caret?.row} expected={frame.bottom - 1} msg="The caret is visible on line seven" />
           <Terminal.Screenshot name="composer-overflow" />
@@ -65,7 +63,6 @@
         <AssertEquals actual={{top: frame.top, bottom: frame.bottom, rows: frame.rows.map(row => row.trim())}} expected={{top: empty.bottom - height, bottom: empty.bottom, rows}} msg={"Displayed rows after deleting line " + line} />
         <Terminal.WaitForText text="∞" at={{row: frame.top - 2, column: loop.column}} />
         <Terminal.WaitForText text="Send" at={{row: frame.top - 2, column: send.column}} />
-        <Terminal.WaitForText text="HEAD · EMPTY" at={history} />
       </Each>
 
       <Terminal.Key key="Ctrl+C" />
@@ -92,7 +89,6 @@
       <AssertEquals actual={grown.caret?.row} expected={grown.bottom - 1} />
       <Terminal.WaitForText text="∞" at={{row: loop.row - 1, column: loop.column}} />
       <Terminal.WaitForText text="Send" at={{row: send.row - 1, column: send.column}} />
-      <Terminal.WaitForText text="HEAD · EMPTY" at={history} />
       <Terminal.Screenshot name="composer-wrap-grown" />
 
       <Each in={Array.from(extension)} let="character">
@@ -105,7 +101,6 @@
       <AssertEquals actual={shrunk} expected={wrapped} msg="Deleting across the soft wrap restores the three-row frame" />
       <Terminal.WaitForText text="∞" at={loop} />
       <Terminal.WaitForText text="Send" at={send} />
-      <Terminal.WaitForText text="HEAD · EMPTY" at={history} />
       <Terminal.Screenshot name="composer-wrap-shrunk" />
     </XMD.Repl>
   </XMD.Build>
@@ -175,7 +170,7 @@
         <Terminal.Screenshot name="round-selected-by-keyboard" />
 
         <File path="finish">release</File>
-        <Terminal.WaitForText text="1 Live ✓" />
+        <Terminal.WaitForText text="1 ✓" />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -413,7 +408,7 @@
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="Submit" focused={true} />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="1 Live ✓" />
+            <Terminal.WaitForText text="1 ✓" />
             <Repl.Focus.Message />
           </If>
           <Terminal.Type text="Check saved exchange." />
@@ -557,7 +552,6 @@
       <Terminal.Screenshot name="message-resize-wide" />
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Sessions" row={1} />
-      <Terminal.WaitForText text="HEAD · EMPTY" row={19} />
       <Terminal.Screenshot name="message-resize-narrow-before-input" />
       <Repl.Sidekick.ReadComposer as="narrow" />
       <AssertEquals actual={narrow.rows.map(row => row.trim())} expected={["Resize witness A.", "Resize witness B", ""]} />
@@ -578,7 +572,6 @@
       </Terminal.Region>
       <Terminal.WaitForText text="No messages yet." />
       <Terminal.WaitForText text="[U]" present={false} />
-      <Terminal.WaitForText text="HEAD · EMPTY" row={35} />
       <Terminal.Screenshot name="message-resize-wide-return" />
     </XMD.Repl>
   </XMD.Build>
@@ -874,7 +867,7 @@
         <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-ui-queue.md"} waitTimeout="10s">
           <Terminal.Type text="Start the held checkout round." />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="1 Live ●" timeout="45s" />
+          <Terminal.WaitForText text="1 ●" timeout="45s" />
           <If condition={size[0] === 72}>
             <Terminal.WaitForText text="Stop  ∞  Enqueue" />
           </If>
@@ -1137,7 +1130,7 @@ before allowing their replies to stream.
           <File path="provider-records.json" as="before" />
           <AssertEquals actual={before} expected={'["Hold the active request."]'} />
           <If condition={mode === "resume"}>
-            <Terminal.WaitForText text="Round 1 running" row={0} />
+            <Terminal.WaitForText text="● Round 1  " />
             <Terminal.WaitForText text="[Resume queue]" row={controls.row} as="resume" />
             <Terminal.Click at={resume} />
           </If>
@@ -1159,7 +1152,7 @@ before allowing their replies to stream.
           <File path="provider-records.json" as="after" />
           <AssertEquals actual={after} expected={'["Hold the active request.","' + witness + '"]'} />
           <If condition={mode === "resume"}>
-            <Terminal.WaitForText text="Round 1 running" row={0} />
+            <Terminal.WaitForText text="● Round 1  " />
             <File path="round-release">release</File>
             <Terminal.WaitForText text="Round finished." />
           </If>
@@ -1278,7 +1271,7 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="No recorded steps" row={158} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Round › Shell · 3s" />
-        <Terminal.WaitForText text="Round 1" focused={true} row={159} />
+        <Terminal.WaitForText text="1 " focused={true} row={159} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="No recorded steps" present={false} />
 
@@ -1451,7 +1444,6 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
-        <Terminal.WaitForText text="HEAD · EMPTY" />
         <Terminal.WaitForText text="(preview): Checking now" as="comment" />
         <Terminal.WaitForText text="evaluating reply · 3s ⠸" endOfLine={true} as="working" />
         <Terminal.WaitForText text="ReviewHold · " count={1} timeout="5s" />
@@ -2179,7 +2171,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Type text={parcel} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="1 Live ✓" />
+          <Terminal.WaitForText text="1 ✓" />
           <Terminal.WaitForText text="Source" as="tab" />
           <Terminal.WaitForText text="Output" at={{row:tab.row,column:size.left+Math.floor((size.width+4)/2)}} />
           <Terminal.WaitForText text={" ".repeat(size.width+4)} at={{row:tab.row+1,column:size.left-2}} />
@@ -2237,7 +2229,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Type text={"# Tracking number\n" + "7".repeat(pane.width) + "A17\n\n" + route + " F"} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="1 Live ✓" />
+        <Terminal.WaitForText text="1 ✓" />
         <Terminal.WaitForText text="Source" as="tabs" />
         <Terminal.WaitForText text={"7".repeat(pane.width)} at={{row:tabs.row+4,column:pane.left}} />
         <Terminal.WaitForText text="A17" at={{row:tabs.row+5,column:pane.left}} />
@@ -2257,7 +2249,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Type text="Dispatch the parcels." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Dispatch complete." />
-        <Terminal.WaitForText text="1 Live ✓" />
+        <Terminal.WaitForText text="1 ✓" />
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="settled" />
         <Terminal.Click at={settled} />
         <Terminal.WaitForText text="Source" as="sourceTab" />
@@ -2399,14 +2391,14 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <XMD.Repl resume={output.resume}>
           <Terminal.WaitForText text="Receipt · turn 5" />
           <Terminal.WaitForText text="Second parcel: green ribbon." />
-          <Terminal.WaitForText text="1 Live" present={false} />
+          <Terminal.WaitForText text="1 ✓" present={false} />
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text="<Output>Later dispatch.</Output>" />
           <Terminal.WaitForText text="Later dispatch." />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="1 Live ✓" />
+          <Terminal.WaitForText text="1 ✓" />
         </XMD.Repl>
         <Terminal.Resize columns={72} rows={20} />
         <XMD.Repl resume={chosen.resume}>
@@ -2445,7 +2437,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             <Terminal.WaitForText text="Discard" as="actions" />
             <Terminal.WaitForText text="Submit" row={actions.row} as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={number+" Live ✓"} row={35} />
+            <Terminal.WaitForText text={number+" ✓"} row={35} />
           </Each>
           <Repl.Focus.Message />
           <Terminal.Type text="Dispatch the parcels." />
@@ -2659,12 +2651,12 @@ waiting in Submit.
       <AssertEquals actual={enter} expected="" msg="Enter on the opened reading decides nothing" />
       <ReplBench.Click at={{row:button.row,column:button.column + "Allow once".length}} />
       <ReplBench.Resize columns={120} rows={30} />
+      <ReplBench.WaitForText text="Round 1 completed · not sent" />
+      <ReplBench.WaitForText text="audit A complete" />
       <ReplBench.WaitForText text="decided by you" count={2} />
       <ReplBench.WaitForText text="Allow once chosen" as="chosen" />
       <ReplBench.WaitForText text="decided by you" row={chosen.row} as="by" />
       <AssertEquals actual={by.column >= pane.column} expected={true} />
-      <ReplBench.WaitForText text="audit A complete" />
-      <ReplBench.WaitForText text="Round 1 completed · not sent" />
       <File path="permission-peer.log" as="decided" />
       <AssertEquals actual={decided.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn: "audit-A", optionId: "allow-A"}]} />
       <File path="sidekick-prompts.jsonl" as="log" />
@@ -2947,7 +2939,7 @@ waiting in Submit.
       <ReplBench.Click at={toggle} />
       <ReplBench.WaitForText text="Follow off, won’t continue" present={false} />
       <ReplBench.Resize columns={160} rows={38} />
-      <ReplBench.WaitForText text="1 Live" row={37} />
+      <ReplBench.WaitForText text="1 " row={37} />
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" />
       <ReplBench.WaitForText text="∞" as="toggleBack" />
       <ReplBench.Click at={toggleBack} />
@@ -3384,7 +3376,6 @@ Corrected pass.
         <Terminal.WaitForText text="First pass." present={false} />
         <Terminal.WaitForText text="New round draft" />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-        <Terminal.WaitForText text="HEAD · EMPTY" row={35} />
         <Terminal.Screenshot name="format-refused-submit" />
         <Repl.Focus.Message />
         <Terminal.Type text="Correct it and run it." />
@@ -3405,7 +3396,7 @@ Corrected pass.
         <Terminal.WaitForText text="  <Output>" />
         <Terminal.WaitForText text="    Corrected pass." />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-        <Terminal.WaitForText text="1 Live ✓" row={35} />
+        <Terminal.WaitForText text="1 ✓" row={35} />
         <Terminal.Screenshot name="format-reopened-source" />
       </XMD.Repl>
     </XMD.Build>
@@ -3502,7 +3493,6 @@ Generated pass.
         <Terminal.WaitForText text="│ Generated pass." />
         <Terminal.WaitForText text="│ </If> by hand" />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-        <Terminal.WaitForText text="HEAD · EMPTY" row={35} />
         <Terminal.Screenshot name="format-taken-over" />
       </XMD.Repl>
     </XMD.Build>

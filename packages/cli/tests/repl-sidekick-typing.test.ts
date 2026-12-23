@@ -10,8 +10,9 @@ import {
   composerShown,
   draftShows,
   draftText,
-  footerHeading,
-  headingFocused,
+  newestNumber,
+  numberFocused,
+  pressNumber,
   intoComposer,
   intoDraft,
   openConfigure,
@@ -35,7 +36,7 @@ import type { ReplLiveTurn } from "../src/repl/agent.ts";
 import { projectRepl } from "../src/repl/model.ts";
 import {
   createChatPreparationStore,
-  nextChatActivitySecond,
+  nextActivitySecond,
   SIDEKICK_WINDOW,
   SESSIONS_WINDOW,
   withWorkspace,
@@ -55,7 +56,7 @@ import {
 import { decodeLocation } from "../src/repl/route.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import { settledReading } from "./support/mounted-history.ts";
-import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { useReplPage } from "./support/repl-page.ts";
 import { generateTypingHistory, typingReading, typingView } from "./support/typing-history.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-typing.test.ts";
@@ -210,7 +211,7 @@ describe("1048 — selected chat preparation", () => {
         if (!visible.ok) {
           throw visible.error;
         }
-        expect(nextChatActivitySecond(sample, visible.value.admission)).toBe(1001);
+        expect(nextActivitySecond(sample, visible.value.admission)).toBe(1001);
         const hidden = {
           ...sample,
           state: { ...sample.state, route: { ...sample.state.route, view: undefined } },
@@ -219,7 +220,7 @@ describe("1048 — selected chat preparation", () => {
         if (!offscreen.ok) {
           throw offscreen.error;
         }
-        expect(nextChatActivitySecond(hidden, offscreen.value.admission)).toBeUndefined();
+        expect(nextActivitySecond(hidden, offscreen.value.admission)).toBeUndefined();
       }
     }
     expect(results[1]).toBe(results[0]);
@@ -772,11 +773,11 @@ describe("1048 — generated retained output", () => {
     yield* page.until("the middle Draft caret before History", (one) => draftShows(one, "draf!t"));
     yield* page.key("Backspace");
     yield* page.until("the Draft probe erased", (one) => draftShows(one, "draft"));
-    // The History heading takes focus away from the editor without changing the
-    // reading: the submitted Round's heading shows its steps and reads nothing.
-    expect(footerHeading(page.screen())).toBe("Round 2");
-    yield* page.press("Round 2", HISTORY_ROW);
-    yield* page.until("the History heading focused", headingFocused);
+    // The timeline takes focus away from the editor without changing the
+    // reading: the selected Round's own number shows its steps and reads nothing.
+    expect(newestNumber(page.screen())).toBe(2);
+    yield* pressNumber(page, 2);
+    yield* page.until("the selected number focused", (one) => numberFocused(one, 2));
     yield* intoDraft(page);
     yield* page.type("!");
     yield* page.until("the saved middle Draft caret", (one) => draftShows(one, "draf!t"));

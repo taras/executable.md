@@ -1,4 +1,4 @@
-import { headingFocused, submitTranscriptTurns } from "./support/screen-journeys.ts";
+import { numberFocused, submitTranscriptTurns } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -75,7 +75,7 @@ function* nextTurn(page: ReplPage, turn: number): Operation<void> {
 // Message -> History -> Transcript; its fixed entry is the Sessions tab.
 function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.key("Tab");
-  yield* page.until("History focused", headingFocused);
+  yield* page.until("the timeline focused", (one) => numberFocused(one));
   yield* page.key("Tab");
   yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
   yield* page.key("Tab");
