@@ -14,8 +14,15 @@ import { fileURLToPath } from "node:url";
 import { main } from "effection";
 import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
 
-/** Where this program is, as the launcher names it to Deno. */
-export const CREDENTIAL_HELPER_MODULE: string = fileURLToPath(import.meta.url);
+/**
+ * Where this program is, as the launcher names it to Deno.
+ *
+ * A path when it is a file. A package from JSR is evaluated from its `https:`
+ * URL and has no path, and `deno run` takes the URL itself.
+ */
+export const CREDENTIAL_HELPER_MODULE: string = import.meta.url.startsWith("file:")
+  ? fileURLToPath(import.meta.url)
+  : import.meta.url;
 
 const invocation = process.argv.slice(2);
 if (isCredentialHelperMode(invocation)) {

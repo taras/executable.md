@@ -384,6 +384,12 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1400",
   },
   {
+    path: "packages/workflow/tests/host/remote-origin.test.ts",
+    reason:
+      "loads the credential helper over HTTP and runs the launcher a Deno source host writes; only Deno imports a remote module or runs one by URL, so neither runtime has the case",
+    issue: DERIVED_SCOPE,
+  },
+  {
     path: "packages/workflow/tests/host/pull-request-read-fork.test.ts",
     reason:
       "forks a real run through the compiled CLI against a loopback GitHub, reading the node:sqlite run store the Deno host wrote; the workflow Plugin runs on the Deno entrypoints alone and Bun has no node:sqlite at all",
