@@ -45,7 +45,7 @@ closure. The ordinary published dependency supports independent client probes.
 
 ## Retained changes
 
-Seven behavioral changes remain. #1709 tracks each with its counterpart and the
+Eight behavioral changes remain. #1709 tracks each with its counterpart and the
 condition for removing it; the sections below state the behavior.
 
 | Seam | Counterpart or owner | Remove when |
@@ -57,6 +57,7 @@ condition for removing it; the sections below state the behavior.
 | `XMD verified resume:` | openclaw/acpx#1137 | A release enforces a live native identity assertion on exact loads and later reconnects. |
 | `XMD retained command:` | #1709, downstream only | XMD finds and reopens retained sessions across command spelling and range changes. |
 | `XMD tool activity identity:` | openclaw/acpx#1138, proposed in openclaw/acpx#1139 | A release forwards exact nonempty tool-call IDs. |
+| `XMD module origin:` | Downstream only; not reported upstream | A release evaluates from a remote URL and still opens a session. |
 
 ## Materialization patch (#648)
 
@@ -251,6 +252,29 @@ same-call updates, distinct IDs that trim alike, and an ordinary call whose
 trimmed ID collides with an XMD notice. The released parser still trims, as
 proposed upstream in [openclaw/acpx#1139](https://github.com/openclaw/acpx/pull/1139)
 for [openclaw/acpx#1138](https://github.com/openclaw/acpx/issues/1138).
+
+## Module origin
+
+JSR serves `@executablemd/acp` as remote modules. The released
+`queue-owner-runtime-376e499c.js` takes its own file path while it is evaluated,
+so importing the package from a remote URL threw. That path has one use: it is
+where the search for a `package.json` version starts, and the version is what the
+client calls itself in ACP `initialize`. It is never a process argument.
+
+The `XMD module origin:` seam takes the path when the version is first asked for.
+A file searches the same directories and reports the same version as before. A
+remote module has no directories to search and reports the released fallback,
+`0.0.0-unknown`. An `acpx` version in the npm package environment still wins in
+both.
+
+Two other uses need no change. `defaultResolvePackageRoot` in
+`agent-registry-a37d3da6.js` looks for an installed adapter beside the module; its
+caller already treats a failure as "not installed" and goes on to package exec.
+`runtime.js` resolves the ACPX CLI to start a queue owner, but only in the shared
+runtime, which is not an XMD provider.
+
+`packages/workflow/tests/host/remote-origin.test.ts` opens a session from a remote
+origin, and `released-runtime.test.ts` holds the version a file reports.
 
 ## Released workflow-role tool controls (#1243)
 

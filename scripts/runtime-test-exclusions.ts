@@ -386,7 +386,7 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "packages/workflow/tests/host/remote-origin.test.ts",
     reason:
-      "loads the credential helper over HTTP and runs the launcher a Deno source host writes; only Deno imports a remote module or runs one by URL, so neither runtime has the case",
+      "loads the whole Plugin over HTTP and runs the credential launcher a Deno source host writes; only Deno imports a remote module or runs one by URL, so neither runtime has the case",
     issue: DERIVED_SCOPE,
   },
   {
