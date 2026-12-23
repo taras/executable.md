@@ -124,11 +124,11 @@
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Sessions" row={1} />
+      <Terminal.WaitForText text="Sessions" row={0} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="+ New Round" focused={true} />
       <Repl.Focus.SurfaceBar />
-      <Terminal.WaitForText text="Sessions" focused={true} row={1} />
+      <Terminal.WaitForText text="Sessions" focused={true} row={0} />
     </XMD.Repl>
   </Terminal>
 </Test>

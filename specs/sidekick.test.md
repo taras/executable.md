@@ -147,25 +147,25 @@
 
         <Terminal.Resize columns={72} rows={20} />
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="* Sidekick" row={0} />
         <Terminal.WaitForText text="[R] Round 1 · ● running" as="link" />
         <Terminal.Screenshot name="round-narrow-conversation" />
         <Terminal.Click at={link} />
-        <Terminal.WaitForText text="Rounds" row={1} />
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Rounds" row={0} />
+        <Terminal.WaitForText text="› Round 1" row={1} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-pointer" />
 
         <Repl.Focus.RightReading />
-        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="* Sidekick" row={0} />
         <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.WaitForText text="│[U] Review checkout." focused={true} />
         <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.WaitForText text="[R] Round 1 · ● running" focused={true} />
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Rounds" row={1} />
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Rounds" row={0} />
+        <Terminal.WaitForText text="› Round 1" row={1} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-keyboard" />
 
@@ -551,12 +551,12 @@
       <Terminal.WaitForText text="No messages yet." />
       <Terminal.Screenshot name="message-resize-wide" />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Sessions" row={1} />
+      <Terminal.WaitForText text="Sessions" row={0} />
       <Terminal.Screenshot name="message-resize-narrow-before-input" />
       <Repl.Sidekick.ReadComposer as="narrow" />
       <AssertEquals actual={narrow.rows.map(row => row.trim())} expected={["Resize witness A.", "Resize witness B", ""]} />
       <AssertEquals actual={narrow.caret?.row} expected={narrow.top + 1} />
-      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.WaitForText text="* Sidekick" row={0} />
       <Terminal.Key key="!" />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Resize witness B!" as="second" />
@@ -1281,7 +1281,7 @@ before allowing their replies to stream.
 
         <Terminal.Resize columns={72} rows={30} />
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="* Sidekick" row={0} />
         <Terminal.WaitForText text="Round › Shell · 3s" endOfLine={true} as="narrowShell" />
         <Terminal.WaitForText text="COMMAND_WITNESS" row={narrowShell.row} present={false} />
         <Terminal.WaitForText text="ARGUMENT_WITNESS" row={narrowShell.row} present={false} />
@@ -2305,8 +2305,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
-        <Terminal.WaitForText text="Sessions" row={1} />
-        <Terminal.WaitForText text="Source" row={3} as="sourceTab" />
+        <Terminal.WaitForText text="Sessions" row={0} />
+        <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
         <Terminal.Click at={sourceTab} />
         <Terminal.WaitForText text="<Output>Dispatch receipt:" />
         <Terminal.Screenshot name="round-source-narrow" />

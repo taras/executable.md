@@ -19,7 +19,7 @@
       <Repl.Focus.Draft />
       <Repl.Sidekick.Activate />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.WaitForText text="* Sidekick" row={0} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>

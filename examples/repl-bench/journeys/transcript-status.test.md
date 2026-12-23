@@ -68,7 +68,7 @@
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.WaitForText text="* Sidekick" row={0} />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>

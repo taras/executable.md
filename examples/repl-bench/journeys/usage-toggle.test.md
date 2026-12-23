@@ -27,7 +27,7 @@
       <Terminal.Screenshot name="usage-on" />
       <Terminal.Resize columns={72} rows={20} />
       <Repl.Focus.Transcript />
-      <Terminal.WaitForText text="* Sessions" row={1} />
+      <Terminal.WaitForText text="* Sessions" row={0} />
       <Terminal.WaitForText text="☑ Show token usage" as="onNarrow" />
       <Terminal.WaitForText text="Total ·" />
       <Terminal.Screenshot name="usage-on-narrow-transcript" />

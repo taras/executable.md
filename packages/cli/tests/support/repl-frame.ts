@@ -20,9 +20,12 @@ export function frameOpened(rows: readonly string[]): boolean {
 /** How the rail marks an entry whose outcome is recorded. */
 const SETTLED = "[\u2713\u00d7-]";
 
-/** Whether the identity row states nothing beside its button. */
+/** A narrow frame's view switcher, whose marker stands at the view on the screen. */
+const VIEWS = "(?:\\* )?Sessions\\s+(?:\\* )?Rounds\\s+(?:\\* )?Sidekick";
+
+/** Whether the identity row states nothing beside its button and the view switcher. */
 export function identityQuiet(rows: readonly string[]): boolean {
-  return rows[0]?.trim() === DETAILS_BUTTON;
+  return new RegExp(`^${DETAILS_BUTTON}(?:\\s+${VIEWS})?$`).test(rows[0]?.trim() ?? "");
 }
 
 /**

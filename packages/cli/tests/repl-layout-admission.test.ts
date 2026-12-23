@@ -83,7 +83,7 @@ import { journalModel, projected } from "./fixtures/repl/journals.ts";
 import { referenceEvents, agentReferenceEvents } from "./fixtures/repl/reference.ts";
 import { awaited, mountedReading } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import { readyForRound } from "./support/repl-frame.ts";
+import { identityQuiet, readyForRound } from "./support/repl-frame.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import { entrySettles, intoDraft, pasteDraft } from "./support/screen-journeys.ts";
 
@@ -1234,7 +1234,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       expect(help).not.toContain(`Enter ${action}`);
       expect(help).not.toContain("Esc closes");
       expect(help).not.toContain("Tab regions");
-      expect(presenter.grid.rows()[0].trim()).toBe("XMD REPL");
+      expect(identityQuiet(presenter.grid.rows())).toBe(true);
     }
   });
 
@@ -1283,7 +1283,7 @@ describe("Owned footer, History and single-field inventory", () => {
     const refusal = yield* page.until("document refused", (one) =>
       one.shows("Cannot resolve component:"),
     );
-    expect(refusal.rows[0].trim()).toBe("XMD REPL");
+    expect(refusal.rows[0]).toMatch(/^\s+XMD REPL\s+Sessions\s+\* Rounds\s+Sidekick\s*$/);
     expect(refusal.shows(recovery)).toBe(false);
     expect(refusal.rows[5]).toContain(`${scroll} · 1–4 of `);
     expect(refusal.focuses("Submit")).toBe(true);

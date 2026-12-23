@@ -329,7 +329,7 @@
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Codex · route review" row={clear.row} />
               <Terminal.Resize columns={72} rows={20} />
-              <Terminal.WaitForText text="Sessions" row={1} as="surface" />
+              <Terminal.WaitForText text="Sessions" row={0} as="surface" />
               <Terminal.Click at={surface} />
               <Terminal.WaitForText text="Clear" as="narrowClear" />
               <Terminal.WaitForText text="Codex · route review" row={narrowClear.row} />

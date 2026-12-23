@@ -16,7 +16,7 @@
       <Each in={[[160,36],[120,30],[72,20]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
         <If condition={size[0] === 72}>
-          <Terminal.WaitForText text="Sessions" row={1} as="tab" />
+          <Terminal.WaitForText text="Sessions" row={0} as="tab" />
           <Terminal.Click at={tab} />
         </If>
         <Terminal.WaitForText text="1 · ● running" column={3} />

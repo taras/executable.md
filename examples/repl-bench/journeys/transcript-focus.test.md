@@ -160,7 +160,7 @@
         </Each>
 
         {/* Filter to the north session, whose Rounds 2, 4 and 6 hold no messages */}
-        <Terminal.WaitForText text="Sessions" row={1} as="surface" />
+        <Terminal.WaitForText text="Sessions" row={0} as="surface" />
         <Terminal.Click at={surface} />
         <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />

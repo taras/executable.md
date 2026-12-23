@@ -129,6 +129,7 @@ import {
   workspaceBodyProps,
   workspaceColumnProps,
   workspaceConversationWidth,
+  viewSwitcherProps,
   workspaceHeaderProps,
   workspaceInsideWidth,
   workspaceTranscriptWidth,
@@ -8336,9 +8337,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (workspace === undefined || narrow) {
     items.push(toSessions);
   }
-  // In a narrow frame the two are one navigation bar above the routed outlet. In
-  // a sidebar each heading stays with the list it names, which is where a reader
-  // looks for it.
+  // In a narrow frame the two share the top bar with Sidekick. In a sidebar each
+  // heading stays with the list it names, which is where a reader looks for it.
   if (narrow) {
     items.push(toEntries);
     items.push(
@@ -8774,8 +8774,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     view.focused === undefined &&
     claim === undefined;
   if (workspace !== undefined) {
-    // One place for it on every frame: the Round pane's bar, or beside a narrow
-    // frame's view switcher where that pane is not drawn. The editor it opens
+    // One place for it on every frame: the Round pane's bar, or the row above a
+    // narrow frame's view where that pane is not drawn. The editor it opens
     // stands in for it.
     const editing = roundEditorVisible(view) && !workCovered;
     if (!editing) {
@@ -18287,9 +18287,9 @@ export function workspaceHeaderLines(
  * contextual actions. The wide and medium profiles give
  * the body three columns — the Transcript of agent work, the Round pane with
  * its Draft, and Bindings/Sidekick with the tray above its composer. The narrow
- * profile routes one outlet instead, under the two surface controls, exactly as
- * the ordinary composition does: the surface it is not showing is in no cell,
- * no frame map and no target.
+ * profile routes one outlet instead and puts the controls between outlets in the
+ * identity row: the surface it is not showing is in no cell, no frame map and no
+ * target.
  *
  * The same measured bodies and windows the ordinary composition publishes, so
  * preparation, admission and fitting read them by the same names.
@@ -19072,6 +19072,9 @@ function workspacePresentation(input: {
     ];
   };
 
+  // The Round pane holds the Round's actions wherever it is drawn. A narrow
+  // frame showing another view keeps them in a row above that view.
+  const actionsAbove = outlet && (showingSidekick(view) || view.state.route.surface === "sessions");
   const columns: ReplBox[] = [];
   if (outlet) {
     // One routed surface, and nothing else. The surface this route did not
@@ -19083,24 +19086,13 @@ function workspacePresentation(input: {
       : routed === "sessions"
         ? transcriptColumn("content", SIDEBAR_BODY, size.columns)
         : workColumn("content", TRANSCRIPT_BODY, size.columns);
-    // The Round pane holds these where it is drawn.
-    const elsewhere = showingSidekick(view) || routed === "sessions";
-    const surfaces = box({
-      id: "box:content:surfaces",
+    const actions = box({
+      id: "box:content:actions",
       region: "content",
       props: workspaceHeaderProps(header, TAB_GAP, TAB_INSET),
       children: [
-        ...parts(
-          [
-            "sessions:heading",
-            "entries:heading",
-            "surface:sidekick",
-            ...(elsewhere ? ["draft:new"] : []),
-          ],
-          "content",
-          header,
-        ),
-        ...(elsewhere ? waitingControls.map((one) => part(one, "content")) : []),
+        ...parts(["draft:new"], "content", header),
+        ...waitingControls.map((one) => part(one, "content")),
       ],
     });
     columns.push(
@@ -19108,7 +19100,7 @@ function workspacePresentation(input: {
         id: "box:content",
         region: "content",
         props: workspaceColumnProps(size.columns, REPL_PALETTE.applicationSurface, false),
-        children: [surfaces, ...routedRows],
+        children: [...(actionsAbove ? [actions] : []), ...routedRows],
       }),
     );
   } else {
@@ -19191,7 +19183,7 @@ function workspacePresentation(input: {
     const retry = parts(["notice:retry"], "inspection");
     const width = sidekickNoticeWidth(size) - 4;
     const headRows = headerRows("conversation", "inspection", header).length;
-    const top = 1 + (context.headerRefusal?.length ?? 0) + (outlet ? 1 : 0) + headRows;
+    const top = 1 + (context.headerRefusal?.length ?? 0) + (actionsAbove ? 1 : 0) + headRows;
     columns.push(
       box({
         id: "box:sidekick:notice",
@@ -19329,6 +19321,17 @@ function workspacePresentation(input: {
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
                   box({ id: "box:identity:space", props: SPACER_PROPS }),
+                  ...(outlet
+                    ? [
+                        box({
+                          id: "box:identity:views",
+                          props: viewSwitcherProps(REPL_PALETTE.chromeSurface),
+                          children: ["sessions:heading", "entries:heading", "surface:sidekick"]
+                            .flatMap(byKey)
+                            .map((one) => part(one, undefined)),
+                        }),
+                      ]
+                    : []),
                 ],
               }),
               ...(refusalRows.length === 0

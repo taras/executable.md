@@ -254,7 +254,7 @@
 
         {/* Scenario: Return to the exact scrolled narrow message at 72x20 (no drawer), plus narrow divider -> Output */}
         <Terminal.Resize columns={72} rows={20} />
-        <Terminal.WaitForText text="Sessions" row={1} as="narrowSessionsSurface" />
+        <Terminal.WaitForText text="Sessions" row={0} as="narrowSessionsSurface" />
         <Terminal.Click at={narrowSessionsSurface} />
         <Terminal.WaitForText text="Sessions" row={2} as="narrowSessionsTab" />
         <Terminal.Click at={narrowSessionsTab} />
@@ -272,7 +272,7 @@
         <Terminal.Screenshot name="transcript-filtered-compact" as="compactBeforeBack" />
         {/* Open recorded message in its owning Round with NO lower-screen details drawer */}
         <Terminal.Click at={narrowSouthMsg} />
-        <Terminal.WaitForText text="* Rounds" row={1} />
+        <Terminal.WaitForText text="* Rounds" row={0} />
         <Terminal.WaitForText text="Originating Round  Round 3" />
         <Terminal.WaitForText text="Session identity  fixture:codex:route-south" />
         <Terminal.WaitForText text="[close]" present={false} />
@@ -294,18 +294,18 @@
         {/* Navigating away from an open event overlay at 72x20 clears it */}
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Originating Round  Round 3" />
-        <Terminal.WaitForText text="Sidekick" row={1} as="narrowSidekickTab" />
+        <Terminal.WaitForText text="Sidekick" row={0} as="narrowSidekickTab" />
         <Terminal.Click at={narrowSidekickTab} />
-        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="* Sidekick" row={0} />
         <Terminal.WaitForText text="Private dispatch note." />
         <Terminal.WaitForText text="Originating Round  Round 3" present={false} />
-        <Terminal.WaitForText text="Sessions" row={1} as="narrowBackToSessions" />
+        <Terminal.WaitForText text="Sessions" row={0} as="narrowBackToSessions" />
         <Terminal.Click at={narrowBackToSessions} />
         <Terminal.WaitForText text="Clear" />
         {/* Narrow divider opens its Round's Output */}
         <Terminal.WaitForText text="6 " column={3} as="narrowR6Div" />
         <Terminal.Click at={narrowR6Div} />
-        <Terminal.WaitForText text="* Rounds" row={1} />
+        <Terminal.WaitForText text="* Rounds" row={0} />
         <Terminal.WaitForText text="Pickup check interrupted." />
         <Terminal.WaitForText text="‹ Back" as="narrowDivBack" />
         <Terminal.Click at={narrowDivBack} />

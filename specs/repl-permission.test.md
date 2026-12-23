@@ -50,7 +50,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 1} as="last" />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+    <ReplBench.WaitForText text="XMD REPL" row={0} />
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
     <ReplBench.WaitForText text="completed" />

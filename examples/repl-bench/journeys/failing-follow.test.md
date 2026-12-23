@@ -7,7 +7,7 @@
       <Terminal.Type text="Check the parcel." />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="[R] Round 1 · ● running" />
-      <Terminal.WaitForText text="Rounds" row={1} as="tab" />
+      <Terminal.WaitForText text="Rounds" row={0} as="tab" />
       <Terminal.Click at={tab} />
       <Terminal.WaitForText text="* Rounds" />
       <Terminal.WaitForText text="Parcel gate held" />

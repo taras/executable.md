@@ -306,7 +306,7 @@
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="XMD REPL" focused={true} row={0} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="Sessions" focused={true} row={1} />
+            <Terminal.WaitForText text="Sessions" focused={true} row={0} />
             <Terminal.WaitForText text="New round draft" />
             <Terminal.Screenshot name="draft-72" />
           </XMD.Repl>
@@ -868,7 +868,7 @@
           <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.WaitForText text="Undo format" row={discard.row} />
           <Terminal.WaitForText text="● Round" present={false} />
-          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={size[0] !== 72} />
           <Terminal.WaitForText text="1 ✎" row={size[1] - 1} />
           <Terminal.Screenshot name={"formatted-nested-draft-" + size[0]} />
         </XMD.Repl>

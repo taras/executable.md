@@ -596,10 +596,10 @@ test releases its return.
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Rounds" as="roundTab" />
           <Terminal.Click at={roundTab} />
-          <Terminal.WaitForText text="› DemoSalesTax" row={3} as="inner" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="inner" />
           <Terminal.Click at={inner} />
           <Repl.Panes.Round text="Markdown definition" as="salesDefinition" />
-          <Terminal.WaitForText text="› DemoCheckout" row={2} as="outer" />
+          <Terminal.WaitForText text="› DemoCheckout" row={1} as="outer" />
           <Terminal.Click at={outer} />
           <Repl.Panes.Round text="# Checkout receipt" as="checkoutDefinition" />
           <AssertStringIncludes actual={checkoutDefinition.body} expected="<DemoInvoice />" />
@@ -658,7 +658,7 @@ test releases its return.
           <Let as="wideLines" value={wide.body.split("\n")} />
           <AssertEquals actual={wideLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={wideLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
           <Terminal.Screenshot name="taxrate-72x20" />
-          <Terminal.WaitForText text="› DemoSalesTax" row={3} as="narrowSales" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="narrowSales" />
           <Terminal.Click at={narrowSales} />
           <Repl.Panes.Round text="Markdown definition" as="narrowPinned" />
           <Terminal.Hover at={narrowPinned.control} />

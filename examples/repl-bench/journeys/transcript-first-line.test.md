@@ -13,7 +13,7 @@
       <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
 
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Sessions" row={1} as="surface" />
+      <Terminal.WaitForText text="Sessions" row={0} as="surface" />
       <Terminal.Click at={surface} />
       <Terminal.WaitForText text="Transcript" row={2} as="tab" />
       <Terminal.Click at={tab} />

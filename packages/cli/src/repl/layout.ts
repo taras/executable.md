@@ -1460,6 +1460,20 @@ export function workspaceHeaderProps(
   };
 }
 
+/** Narrow's view switcher: as wide as its labels, one cell short of the top bar's right edge. */
+export function viewSwitcherProps(surface: number): ReplBoxProps {
+  return {
+    layout: {
+      width: fit(),
+      height: fixed(1),
+      direction: "ltr",
+      gap: TAB_GAP,
+      padding: { right: WORKSPACE_LIST_GUTTER },
+    },
+    bg: terminalColour(surface),
+  };
+}
+
 /** What takes the room between the left and right parts of one row. */
 export const SPACER_PROPS: ReplBoxProps = Object.freeze({
   layout: Object.freeze({ width: grow(), height: fixed(1) }),

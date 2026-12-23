@@ -2131,7 +2131,7 @@ question stays unanswered and an unfinished entry stays unfinished.
 | --- | --- |
 | `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by the timeline on the last row, with a chosen Round's steps line directly above it while it is open |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it, with a chosen Round's steps line between them while it is open. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
+| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it, with a chosen Round's steps line between them while it is open. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2517,9 +2517,20 @@ row and follows the round bar directly whenever the bar is visible.
 
 ## What the screen says the execution is doing
 
-The top bar holds **XMD REPL** alone, in every state. What a Round is doing is
-said once, on the row directly above the Round's actions. It names the Round, what
-it is doing now, and how long that has taken:
+At the wide and medium sizes the top bar holds **XMD REPL** alone, in every
+state. At the narrow size it also holds the view switcher at its right end:
+Sessions, Rounds and Sidekick, in that order, with `*` before the view on the
+screen. The switcher keeps its place whichever view is showing. It is reached
+first by Tab and by digit 9, while **XMD REPL** stays last in the cycle. The
+top bar says nothing about a Round at any size.
+
+At the narrow size the Round pane starts directly below the top bar. Sessions
+and Sidekick keep one row above their own tabs for **+ New Round** and for a
+waiting **[answer]** or **[Permission requested]**, because the bar that holds
+those belongs to the Round pane.
+
+What a Round is doing is said once, on the row directly above the Round's
+actions. It names the Round, what it is doing now, and how long that has taken:
 
 ```text
 ● Round 2  git status --short                    12s
@@ -2549,9 +2560,9 @@ else in the Round pane repeats that the Round runs.
 A running Round's row is in the running colour, and one that waits or is paused is
 in the waiting colour. At 72×20 the row belongs to the Rounds outlet. The timeline
 marks the Round in all three outlets, and **[answer]** and **[Permission
-requested]** stand in the view switcher's row on the other two. An execution
-action refusal appears within the top bar, wrapping at the
-measured width as needed. The refusal
+requested]** stand in the row above the view on the other two. An execution
+action refusal appears within the top bar, below the title and the view
+switcher, wrapping at the measured width as needed. The refusal
 gives the reason and any available recovery. When the refusal exceeds the
 top bar's available rows, it shows which rows are visible and wheel
 scrolling over the refusal reveals the remaining rows without moving focus.

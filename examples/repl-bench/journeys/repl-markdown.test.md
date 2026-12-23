@@ -33,7 +33,7 @@
       <ReplBench.WaitForText text="Sidekick fixture end." />
 
       <ReplBench.Resize columns={72} rows={20} />
-      <ReplBench.WaitForText text="Sidekick" row={1} />
+      <ReplBench.WaitForText text="Sidekick" row={0} />
       <ReplBench.Key key="Ctrl+C" />
     </ReplBench>
     <AssertEquals actual={closed.exitCode} expected={0} />
@@ -44,10 +44,10 @@
       </ReplBench.Region>
       <ReplBench.Screenshot name="markdown-reopen-composer" />
 
-      <ReplBench.WaitForText text="Rounds" row={1} as="roundsTab" />
+      <ReplBench.WaitForText text="Rounds" row={0} as="roundsTab" />
       <ReplBench.Click at={roundsTab} />
-      <ReplBench.WaitForText text="* Rounds" row={1} />
-      <ReplBench.WaitForText text="› Round 1" row={2} />
+      <ReplBench.WaitForText text="* Rounds" row={0} />
+      <ReplBench.WaitForText text="› Round 1" row={1} />
       <ReplBench.WaitForText text="Entry fixture heading" />
       <ReplBench.WaitForText text="fixture heading" bold={true} />
       <ReplBench.WaitForText text="entry strong plain" bold={true} />

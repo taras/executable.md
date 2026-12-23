@@ -92,7 +92,7 @@
           <Terminal.WaitForText text="north Prepare the final" />
           <Terminal.WaitForText text="north Count" present={false} />
           <Terminal.Resize columns={72} rows={20} />
-          <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+          <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
           <Terminal.Click at={sessions} />
           <Terminal.WaitForText text="479" column={3} />
           <Terminal.WaitForText text="north Prepare the final" />
