@@ -95,7 +95,7 @@
         <Terminal.WaitForText text="[U] Send results later." as="secondWaiting" />
         <Terminal.WaitForText text="X" row={firstWaiting.row} />
         <AssertEquals actual={secondWaiting.row} expected={firstWaiting.row + 1} />
-        <Terminal.WaitForText text="Enqueue" row={secondWaiting.row + 2} />
+        <Terminal.WaitForText text="Enqueue" row={secondWaiting.row + 3} />
         <Terminal.WaitForText text="┌" at={{row: controls.row + 1, column: firstWaiting.column - 2}} />
         <Terminal.WaitForText text="QUEUE 2/" present={false} />
         <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} />
@@ -106,7 +106,8 @@
         <Repl.Focus.Message />
         <Terminal.WaitForText text="[U] Wait for tax check." as="narrowFirst" />
         <Terminal.WaitForText text="Queue" at={{row: narrowFirst.row - 1, column: narrowFirst.column}} />
-        <Terminal.WaitForText text="[U] Send results later." at={{row: narrowFirst.row + 1, column: narrowFirst.column}} />
+        <Terminal.WaitForText text="↓ 1 more" at={{row: narrowFirst.row + 1, column: narrowFirst.column}} />
+        <Terminal.WaitForText text="[U] Send results later." present={false} />
         <Terminal.Screenshot name="queue-two-narrow" />
         <Terminal.Resize columns={160} rows={36} />
 
@@ -136,7 +137,7 @@
           <Terminal.Screenshot name={"wrapped-queue-" + size[0]} />
         </Each>
         <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
-        <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-","X"]} let="control">
+        <Each in={["Stop Sidekick","Enqueue","∞","xmd-test-","X"]} let="control">
           <Terminal.Key key="Alt+ArrowUp" />
           <Terminal.WaitForText text={control} focused={true} />
         </Each>

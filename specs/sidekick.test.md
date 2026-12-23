@@ -706,9 +706,9 @@
         <Terminal.WaitForText text="[U] Check the tax first." as="savedMessage" />
         <Terminal.WaitForText text="[S] Tax check first." count={1} />
         <Terminal.WaitForText text="[C] Send results later." count={1} />
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
         <Terminal.Scroll at={savedMessage} delta={-1} />
-        <Terminal.WaitForText text="jump to latest" />
+        <Terminal.WaitForText text="Jump to latest" />
         <Terminal.WaitForText text="[C] Send results later." present={false} />
         <Terminal.WaitForText text="[R] Round 1" row={savedMessage.row} />
         <Terminal.WaitForText text="│[U] Check the tax first. · sent with Round 1 result" count={1} />
@@ -803,11 +803,11 @@
         <Terminal.Screenshot name="queue-idle" />
         <Terminal.Type text="Hello World!" />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[S] working" />
+        <Terminal.WaitForText text="Sidekick · working" />
         <Terminal.WaitForText text="Stop Sidekick" row={controls.row} as="stop" />
         <Terminal.WaitForText text="∞" row={controls.row} as="loop" />
         <Terminal.WaitForText text="Enqueue" row={controls.row} as="emptyEnqueue" />
-        <AssertEquals actual={stop.column < loop.column && loop.column < emptyEnqueue.column} expected={true} />
+        <AssertEquals actual={loop.column < emptyEnqueue.column && emptyEnqueue.column < stop.column} expected={true} />
         <Terminal.Screenshot name="queue-empty-working" />
         <Terminal.Key key="Enter" />
         <Terminal.Click at={emptyEnqueue} />
@@ -837,7 +837,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." count={1} />
         <Terminal.WaitForText text="[U] Check the tax." count={1} />
         <AssertEquals actual={tax.row} expected={receipt.row + 1} />
-        <AssertEquals actual={tax.row + 1} expected={controls.row - 1} msg="One blank row parts the last waiting row from the controls" />
+        <AssertEquals actual={tax.row + 1} expected={controls.row - 2} msg="A blank row and the one kept for Answer Sidekick part the last waiting row from the controls" />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
@@ -847,14 +847,14 @@
         <Terminal.WaitForText text="[U] Check the receipt." present={false} />
         <Terminal.WaitForText text="[U] Check the tax." as="tax" />
         <Terminal.Screenshot name="queue-after-remove-first" />
-        <AssertEquals actual={tax.row + 1} expected={controls.row - 1} msg="One blank row parts the last waiting row from the controls" />
+        <AssertEquals actual={tax.row + 1} expected={controls.row - 2} msg="A blank row and the one kept for Answer Sidekick part the last waiting row from the controls" />
 
         <Terminal.WaitForText text="X" row={tax.row} as="removeTax" />
         <Terminal.Click at={removeTax} />
         <Terminal.Screenshot name="queue-after-remove-last" />
         <Terminal.WaitForText text="[U] Check the tax." present={false} />
         <Terminal.WaitForText text="[U] Hello World!" count={1} />
-        <Terminal.WaitForText text="[S] working" />
+        <Terminal.WaitForText text="Sidekick · working" />
         <Terminal.WaitForText text="Stop Sidekick" row={controls.row} />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
       </XMD.Repl>
@@ -863,7 +863,7 @@
 </Test>
 
 <Cwd as="checkout" />
-<Each in={[[160, 36, 5, 2, 1], [120, 30, 2, 3, 2], [72, 20, 2, 3, 2]]} let="size">
+<Each in={[[160, 36, 5, 2, 1], [120, 30, 2, 3, 2], [72, 20, 1, 2, 5]]} let="size">
   <Test name={"Seven waiting messages show both queue edges at " + size[0] + " columns"} timeout="90s">
     <TempDir>
       <XMD.Build checkout={checkout}>
@@ -872,7 +872,7 @@
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="1 ●" timeout="45s" />
           <If condition={size[0] === 72}>
-            <Terminal.WaitForText text="Stop Sidekick  ∞  Enqueue" />
+            <Terminal.WaitForText text="Enqueue   Stop Sidekick" />
           </If>
           <Repl.Focus.Message />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
@@ -2099,15 +2099,15 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Log row 39" as="tail" />
         <Terminal.WaitForText text="SIDEKICK" as="pane" />
         <AssertEquals actual={tail.column >= pane.column} expected={true} />
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
         <Terminal.Scroll at={tail} pattern="uuuu" />
         <Terminal.WaitForText text="Log row 39" present={false} />
         <Terminal.WaitForText text="Log row 19" as="older" />
-        <Terminal.WaitForText text="jump to latest" as="jump" />
-        <Terminal.WaitForText text="jump to latest" row={jump.row} endOfLine={true} />
+        <Terminal.WaitForText text="Jump to latest" as="jump" />
+        <Terminal.WaitForText text="── Jump to latest ↓ ──" row={jump.row} endOfLine={true} />
         <Terminal.WaitForText text="∞" as="controls" />
         <Repl.Sidekick.ReadComposer as="box" />
-        <AssertEquals actual={jump.row + 1} expected={controls.row} msg="jump to latest is directly above the controls" />
+        <AssertEquals actual={jump.row + 2} expected={controls.row} msg="Jump to latest is in the divider, over the row kept for Answer Sidekick" />
         <AssertEquals actual={controls.row + 2} expected={box.top} />
         <Terminal.Screenshot name="jump-older" />
         <File path="live-next">release</File>
@@ -2121,16 +2121,16 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Click at={jump} />
         <Terminal.WaitForText text="Log row 59" as="latest" />
         <AssertEquals actual={latest.column >= pane.column} expected={true} />
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
         <Terminal.Screenshot name="jump-returned" />
         <File path="live-finish">release</File>
         <Terminal.WaitForText text="Log row 60" />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
         <Terminal.Screenshot name="jump-following" />
         <File path="live-complete">release</File>
         <Terminal.WaitForText text="Send" row={controls.row} />
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -2964,35 +2964,51 @@ waiting in Submit.
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
         <ReplBench.WaitForText text="1 ?" row={size.rows - 1} />
-        <Let as="gap" value={size.columns === 72 ? 1 : 2} />
-        <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + gap} />
-        <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + gap + 2} as="second" />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + gap} />
-        <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + gap + 2} />
         <ReplBench.WaitForText text="[U] still typing" />
         <ReplBench.WaitForText text="permission requested:" present={false} />
-        <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
         <If condition={size.columns === 72}>
-          <ReplBench.Type text="One more." />
-          <ReplBench.Key key="Enter" />
-          <ReplBench.WaitForText text="[U] One more." as="added" />
+          {/* Six rows of conversation hold only the newer request whole, and the queue shows one message */}
+          <ReplBench.WaitForText text="│ git log -1 --oneline" as="newer" />
+          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={newer.row + 1} />
+          <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={newer.row + 3} />
           <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" present={false} />
-          <ReplBench.WaitForText text="│ git log -1 --oneline" row={second.row - 1} />
-          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={second.row} />
           <ReplBench.WaitForText text="Answer" row={size.rows - 1} />
-          <ReplBench.Screenshot name="chat-permission-72-hidden" />
-          <ReplBench.Click at={{row:first.row,column:first.column + 24}} />
+          <ReplBench.WaitForText text="Jump to latest" present={false} />
+          <ReplBench.Screenshot name="chat-permission-72" />
           <Repl.Focus.RightReading />
           <ReplBench.Key key="ArrowUp" />
-          <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" at={first} />
+          <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="older" />
           <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
+          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={older.row + 1} />
+          <ReplBench.WaitForText text="── Jump to latest ↓ ──" row={newer.row + 4} endOfLine={true} />
           <ReplBench.Screenshot name="chat-permission-72-scrolled" />
-          <ReplBench.Key key="End" />
+          <ReplBench.WaitForText text="Jump to latest" as="jump" />
+          <ReplBench.Click at={jump} />
           <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" present={false} />
-          <ReplBench.WaitForText text="X" row={added.row} as="remove" />
+          <ReplBench.WaitForText text="│ git log -1 --oneline" at={newer} />
+          <Repl.Focus.Message />
+          <ReplBench.Type text="One more." />
+          <ReplBench.Key key="Enter" />
+          <ReplBench.WaitForText text="↓ 1 more" as="cue" />
+          <ReplBench.WaitForText text="[U] still typing" row={cue.row - 1} as="queued" />
+          <ReplBench.WaitForText text="[U] One more." present={false} />
+          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={newer.row} />
+          <ReplBench.Screenshot name="chat-permission-72-queue" />
+          <ReplBench.Scroll at={queued} delta={1} />
+          <ReplBench.WaitForText text="[U] One more." at={queued} />
+          <ReplBench.WaitForText text="↑ 1 more" at={cue} />
+          <ReplBench.WaitForText text="X" row={queued.row} as="remove" />
           <ReplBench.Click at={remove} />
           <ReplBench.WaitForText text="[U] One more." present={false} />
+          <ReplBench.WaitForText text="[U] still typing" />
+          <Else>
+            <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
+            <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
+            <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + 4} as="second" />
+            <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
+            <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 4} />
+            <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
+          </Else>
         </If>
       </Each>
       <File path="sidekick-prompts.jsonl" as="before" />

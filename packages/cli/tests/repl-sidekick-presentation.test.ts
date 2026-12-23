@@ -661,12 +661,11 @@ describe("Flow 1 composer presentation", () => {
     expect(loop.row).toBe(send.row);
     // The controls touch the box from above.
     expect(send.row).toBe((empty.composer?.top ?? 0) - 2);
-    // The revised Flow 1 spec: only ∞, active cyan, immediately left of a
-    // six-cell filled Send whose fill ends on the box's right edge column. The
-    // toggle is its marker cell, its glyph and one cell, so one blank cell
-    // separates the glyph from Send's fill.
+    // Only ∞, active cyan, directly after the settings, and a six-cell filled
+    // Send whose fill ends on the box's right edge column. The toggle is its
+    // marker cell, its glyph and one cell, so one blank cell separates the glyph
+    // from the settings' fill.
     const fill = { from: send.column - 1, to: send.column + SEND.length };
-    expect(fill.from - loop.column).toBe(2);
     expect(fill.to).toBe(empty.composer?.right);
     expect(empty.loop).toBe("pressed");
     expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOn);
@@ -677,6 +676,7 @@ describe("Flow 1 composer presentation", () => {
       from: configure.column - 1,
       to: configure.column + "scribe".length,
     };
+    expect(loop.column - configFill.to).toBe(2);
     // Only the two buttons fill their own cells.
     for (let column = corner.column - 1; column < WIDE.columns; column += 1) {
       expect([column, ink(column, send.row).background]).toEqual([
@@ -773,9 +773,10 @@ describe("Flow 1 composer beside waiting messages", () => {
       throw new Error("the mounted terminal has no screen");
     }
     const item = queued.locate("[U] waiting message");
-    // One blank row parts the controls from the waiting row, and they touch the message box.
-    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe(item.row + 2);
-    expect(queued.composer?.top).toBe(item.row + 4);
+    // A blank row and the one kept for Answer Sidekick part the controls from the
+    // waiting row, and they touch the message box.
+    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe(item.row + 3);
+    expect(queued.composer?.top).toBe(item.row + 5);
 
     const corner = composerAt(queued);
     const enqueue = queued.locate(ENQUEUE, TRAY_CONTROLS);
@@ -800,18 +801,16 @@ describe("Flow 1 composer beside waiting messages", () => {
       const enqueue = reading.locate(ENQUEUE, TRAY_CONTROLS);
       const loop = reading.locate(LOOP, TRAY_CONTROLS);
       expect([loop.row, stop.row]).toEqual([enqueue.row, enqueue.row]);
-      // Stop, ∞, Enqueue: filled buttons on either side of the toggle's three cells,
-      // so one blank cell separates the glyph from each fill.
+      // Enqueue, then Stop: filled buttons with one unfilled cell between them.
       const stopFill = { from: stop.column - 1, to: stop.column + STOP.length };
       const enqueueFill = { from: enqueue.column - 1, to: enqueue.column + ENQUEUE.length };
-      expect(loop.column - stopFill.to).toBe(2);
-      expect(enqueueFill.from - loop.column).toBe(2);
-      expect(enqueueFill.to).toBe(reading.composer?.right);
+      expect(stopFill.from - enqueueFill.to).toBe(2);
+      expect(stopFill.to).toBe(reading.composer?.right);
       expect(reading.loop).toBe("pressed");
       expect(ink(loop.column, enqueue.row).foreground).toBe(SPEC.loopOn);
       expect(controlInks(ink, stop, STOP)).toEqual(inks(STOP, SPEC.stopCoral));
       expect(controlInks(ink, enqueue, ENQUEUE)).toEqual(inks(ENQUEUE, SPEC.sendMuted));
-      for (let column = stopFill.from - 1; column <= enqueueFill.to; column += 1) {
+      for (let column = enqueueFill.from - 1; column <= stopFill.to; column += 1) {
         const filled =
           (column >= stopFill.from && column <= stopFill.to) ||
           (column >= enqueueFill.from && column <= enqueueFill.to);
@@ -825,10 +824,10 @@ describe("Flow 1 composer beside waiting messages", () => {
     // The busiest staged row still fits one row at the medium size.
     const medium = yield* page.resize({ columns: 120, rows: 30 });
     busyRow(medium);
-    // The keyboard walks up from the message as the controls are drawn: Enqueue,
-    // ∞, Stop Sidekick, the settings, then the waiting message's X.
+    // The keyboard walks up from the message as the controls are drawn: Stop
+    // Sidekick, Enqueue, ∞, the settings, then the waiting message's X.
     yield* focusMessage(page);
-    for (const control of [ENQUEUE, LOOP, STOP, "scribe", "X"]) {
+    for (const control of [STOP, ENQUEUE, LOOP, "scribe", "X"]) {
       yield* page.key("Alt+ArrowUp");
       yield* page.until(`keyboard focus on ${control}`, (one) => one.focuses(control));
     }

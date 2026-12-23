@@ -87,7 +87,6 @@ import {
   answered,
   applied,
   askingFor,
-  answerSidekickRow,
   elicitWithdrawn,
   ENTRIES_WINDOW,
   entriesRowCount,
@@ -157,7 +156,6 @@ import {
   LABEL_ROOM,
   selectorName,
   selectorRoomOf,
-  latestRow,
   trayDivider,
   withoutAbsentEntry,
   withoutLiveDrawers,
@@ -6669,14 +6667,12 @@ export function* commitReplFrame(
       if (node === undefined || !mounted.has(node)) {
         return [];
       }
-      // The jump row takes a row from the chat and moves the divider up under a
-      // pointer that is already scrolling, so the wheel on either keeps moving
-      // the chat.
+      // The divider ends the chat and holds its Jump to latest, so the wheel
+      // over it moves the chat too.
       return slot.window === SIDEKICK_WINDOW
         ? [
             { id: slot.id, node },
             { id: trayDivider(slot.region), node },
-            { id: latestRow(slot.region), node },
           ]
         : [{ id: slot.id, node }];
     }),
@@ -7117,7 +7113,6 @@ export function* prepareFrame(
       }
     }
   }
-  let showJumpToLatest = false;
   let messageText: number | undefined;
   const queuing = (context: ReplPresentationContext): ReplPresentationContext => ({
     ...context,
@@ -7133,7 +7128,6 @@ export function* prepareFrame(
     ...(messageText === undefined ? {} : { queueText: messageText }),
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
-    ...(showJumpToLatest ? { jumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -7502,10 +7496,10 @@ export function* prepareFrame(
   if (!initialPlacement.ok) {
     return initialPlacement;
   }
-  let placed = initialPlacement.value.presentation;
-  let geometry = initialPlacement.value.measured;
-  let configureDrawer = initialPlacement.value.configureDrawer;
-  let shown = messageSlice(initialPlacement.value.rows);
+  const placed = initialPlacement.value.presentation;
+  const geometry = initialPlacement.value.measured;
+  const configureDrawer = initialPlacement.value.configureDrawer;
+  const shown = messageSlice(initialPlacement.value.rows);
   // The History band, measured against the terminal's own width. Prepared
   // beside the reading: where a mark lands is a proportion of the rail's
   // measured columns, so the pass that asks how wide the band is cannot
@@ -7638,35 +7632,7 @@ export function* prepareFrame(
       headerRefusalWindow,
       boundsOf: (id: string) => measured.boundsOf(id),
     });
-  let admission = admitFrom(placed.manifest, geometry);
-  // `sidekick:latest` takes a row above the controls only after chat admission
-  // proves newer rows lie below the viewport. Measure again with that row, so
-  // neither the tray nor the chat overflows.
-  if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
-    showJumpToLatest = true;
-    const nextPlacement = yield* placeAt(height);
-    if (!nextPlacement.ok) {
-      return nextPlacement;
-    }
-    placed = nextPlacement.value.presentation;
-    geometry = nextPlacement.value.measured;
-    configureDrawer = nextPlacement.value.configureDrawer;
-    if (nextPlacement.value.rows !== initialPlacement.value.rows) {
-      shown = messageSlice(nextPlacement.value.rows);
-    }
-    admission = admitFrom(placed.manifest, geometry);
-    const chatWindow = admission.windows.get(SIDEKICK_WINDOW);
-    if (chatWindow !== undefined) {
-      admission = Object.freeze({
-        ...admission,
-        windows: new Map(admission.windows).set(
-          SIDEKICK_WINDOW,
-          // A row a waiting question already keeps takes nothing more from the chat.
-          Object.freeze({ ...chatWindow, cue: answerSidekickRow(view) ? 0 : 1 }),
-        ),
-      });
-    }
-  }
+  const admission = admitFrom(placed.manifest, geometry);
   const context: ReplPresentationContext = {
     timeline,
     widths,

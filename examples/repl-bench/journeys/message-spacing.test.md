@@ -42,7 +42,7 @@
         <AssertEquals actual={[person.row-ready.row,check.row-person.row]} expected={[2,2]} />
 
         <If condition={size[0] === 72}>
-          <Terminal.WaitForText text="jump to latest" as="latest" />
+          <Terminal.WaitForText text="Jump to latest" as="latest" />
           <Terminal.Click at={latest} />
           <Repl.Focus.Message />
         </If>
@@ -57,10 +57,6 @@
         <Terminal.WaitForText text="↳ [X] Round 1, Round 2" at={{row:second.row+2,column:second.column+4}} />
         <Terminal.WaitForText text={edge+"[S] Parcel packed."} row={second.row+4} />
         <Terminal.WaitForText text={blank} at={{row:second.row+3,column:left}} />
-        {/* The narrow chat starts below that row, so one notch brings it in */}
-        <If condition={size[0] === 72}>
-          <Terminal.Scroll at={second} delta={-1} />
-        </If>
         <Terminal.WaitForText text="[R] Round 1" as="first" />
         <Terminal.WaitForText text="Small parcel." at={{row:first.row+1,column:first.column+4}} endOfLine={true} />
         <Terminal.WaitForText text={blank} at={{row:first.row+2,column:left}} />

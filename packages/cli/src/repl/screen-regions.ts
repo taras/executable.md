@@ -406,6 +406,7 @@ function screenPlacement(
     key === "sidekick:configure" ||
     key.startsWith("sidekick:recovery:") ||
     key === "sidekick:answer" ||
+    key === "sidekick:latest" ||
     key === "sidekick:send" ||
     key === "sidekick:stop" ||
     key === "sidekick:resume"

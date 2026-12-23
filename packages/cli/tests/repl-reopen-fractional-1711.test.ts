@@ -228,7 +228,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       "sidekick:stop": "Stop Sidekick",
       follow: "∞",
       "sidekick:send": "Enqueue",
-      "sidekick:latest": "jump to latest",
+      "sidekick:latest": "Jump to latest",
     });
     expect(busyControls.get("sidekick:latest")?.y).toBeLessThan(
       busyControls.get("sidekick:configure")?.y ?? -1,
@@ -273,7 +273,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
         "sidekick:configure": "claude-opus-4-6 medium",
         follow: "∞",
         "sidekick:send": "Send",
-        "sidekick:latest": "jump to latest",
+        "sidekick:latest": "Jump to latest",
       });
       expect(controls.get("sidekick:latest")?.y).toBeLessThan(
         controls.get("sidekick:configure")?.y ?? -1,
@@ -281,11 +281,11 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     }
   });
 
-  it("accounts for button padding, long configure labels and wrapped tray action rows", function* () {
+  it("accounts for button padding, long configure labels and held queue actions on one row", function* () {
     const model = yield* journalModel(["# Saved entry\n\nRetained output.\n"]);
 
-    // 40-char button text plus 1 cell of right padding exceeds the 53-cell
-    // medium tray row beside Follow and Send (41 + 4 + 9 = 54).
+    // 40-char button text plus 1 cell of right padding leaves the 53-cell
+    // medium tray row room for Follow and Send (41 + 3 + 6 = 50).
     const paddedLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
@@ -306,8 +306,8 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     expect(paddedControls.get("sidekick:configure")?.width).toBe(41);
     expect(paddedControls.get("follow")?.width).toBe(3);
     expect(paddedControls.get("sidekick:send")?.width).toBe(6);
-    expect(paddedControls.get("sidekick:configure")?.y).toBeLessThan(
-      paddedControls.get("sidekick:send")?.y ?? -1,
+    expect(paddedControls.get("sidekick:configure")?.y).toBe(
+      paddedControls.get("sidekick:send")?.y,
     );
 
     const overflowLabelLive: ReplLive = {
@@ -330,8 +330,8 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       "sidekick:send": "Send",
     });
 
-    // Resume queue joins the busy actions below the message box, and jump to
-    // latest keeps its own row above it.
+    // Resume queue joins the busy actions, and Jump to latest is in the divider
+    // above them.
     const splitLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
@@ -356,11 +356,11 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       }),
     );
     const splitControls = expectWholeTrayControls(presenter, split, {
-      "sidekick:configure": "claude-opus-4-6",
+      "sidekick:configure": "claude…",
       "sidekick:stop": "Stop Sidekick",
       "sidekick:send": "Enqueue",
       "sidekick:resume": "[Resume queue]",
-      "sidekick:latest": "jump to latest",
+      "sidekick:latest": "Jump to latest",
     });
     expect(splitControls.get("sidekick:latest")?.y).toBeLessThan(
       splitControls.get("sidekick:resume")?.y ?? -1,
@@ -431,7 +431,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
 
     yield* cold.wheel("up", cold.screen().locate("Chat line 80"), 6);
-    yield* cold.until("jump to latest after scrolling up", (one) => one.shows("jump to latest"));
+    yield* cold.until("jump to latest after scrolling up", (one) => one.shows("Jump to latest"));
 
     for (const nextSize of [
       { columns: 148, rows: 70 },
@@ -445,7 +445,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     }
     yield* cold.until(
       "reopened Output and Sidekick after resize",
-      (one) => one.shows("Saved entry output.") && one.shows("jump to latest"),
+      (one) => one.shows("Saved entry output.") && one.shows("Jump to latest"),
     );
 
     expect(yield* exists(effectFile)).toBe(false);

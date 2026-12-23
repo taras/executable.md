@@ -810,13 +810,20 @@ export function trayPartProps(gutter: number, surface?: number): ReplBoxProps {
 /** The rows {@link dividerRowProps} takes. */
 export const TRAY_DIVIDER_ROWS = 1;
 
-/** A line across its whole pane, on a row of its own. */
-export function dividerRowProps(): ReplBoxProps {
+/** A line on a row of its own: across its whole pane, or `width` cells of it. */
+export function dividerRowProps(width?: number): ReplBoxProps {
   return {
-    layout: { width: grow(), height: fixed(TRAY_DIVIDER_ROWS), direction: "ltr" },
+    layout: {
+      width: width === undefined ? grow() : fixed(width),
+      height: fixed(TRAY_DIVIDER_ROWS),
+      direction: "ltr",
+    },
     border: { color: terminalColour(REPL_PALETTE.chromeEdge), top: 1 },
   };
 }
+
+/** The cells of divider after a control set into its right end. */
+export const DIVIDER_TAIL_CELLS = 2;
 
 /** The rows the composer's edge takes: one above its value rows and one below. */
 export const COMPOSER_EDGES = 2;
@@ -1435,10 +1442,21 @@ export function workspaceQueueRows(size: ReplTerminalSize): number {
   return profile === "wide" ? 5 : profile === "medium" ? 4 : 3;
 }
 
-/** The blank rows between the queue and the Sidekick's controls. */
-export function workspaceQueueGap(size: ReplTerminalSize): number {
-  return profileFor(size) === "narrow" ? 0 : 1;
+/** The most waiting messages the queue has rows of at once, or none where only its rows bound it. */
+export function workspaceQueueMessages(size: ReplTerminalSize): number | undefined {
+  const profile = profileFor(size);
+  return profile === "wide" ? undefined : profile === "medium" ? 2 : 1;
 }
+
+/** The blank rows under the queue. */
+export const WORKSPACE_QUEUE_GAP = 1;
+
+/**
+ * The narrowest row of Sidekick controls that has room for **Answer Sidekick**.
+ *
+ * It is measured on the row itself, so it holds however wide the column is made.
+ */
+export const ANSWER_SIDEKICK_ROW_CELLS = 68;
 
 /** The fewest rows the message box holds for text, where the screen has room for them. */
 export function workspaceMessageRows(size: ReplTerminalSize): number {

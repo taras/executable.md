@@ -128,7 +128,10 @@ import {
   workspaceBodyRows,
   WORKSPACE_HISTORY_ROWS,
   workspaceHeadingGap,
-  workspaceQueueGap,
+  ANSWER_SIDEKICK_ROW_CELLS,
+  DIVIDER_TAIL_CELLS,
+  WORKSPACE_QUEUE_GAP,
+  workspaceQueueMessages,
   workspaceTopRows,
   DRAWER_INSET,
   formRowProps,
@@ -10970,13 +10973,8 @@ function askingOutOfSight(view: ReplView): boolean {
   return view.live.sidekick?.question !== undefined && !conversationShown(view);
 }
 
-/**
- * Whether the row above the message box belongs to a waiting Sidekick question.
- *
- * It stays while a question is open and its button is not drawn, so opening and
- * closing one moves no row of the conversation.
- */
-export function answerSidekickRow(view: ReplView): boolean {
+/** Whether the Sidekick is asking something in the conversation this frame shows. */
+function askingInSight(view: ReplView): boolean {
   const reading = view.live.sidekick;
   return (
     staged(view) !== undefined &&
@@ -13512,11 +13510,6 @@ export const SIDEKICK_WINDOW = "sidekick";
 export function trayDivider(region: ReplRegion): string {
   return `box:${region}:sidekick:divider`;
 }
-
-/** The row under that line: Answer Sidekick at its left, jump to latest at its right. */
-export function latestRow(region: ReplRegion): string {
-  return `box:${region}:sidekick:latest:row`;
-}
 export const DRAFT_WINDOW = "draft";
 /** The Entries catalog's window. */
 export const ENTRIES_WINDOW = "entries";
@@ -13827,15 +13820,6 @@ export interface ReplPresentationContext {
    */
   readonly queueProbe?: boolean | undefined;
   readonly configure?: ReplFittedLabel | undefined;
-  readonly jumpToLatest?: boolean | undefined;
-  /**
-   * Whether the staged Transcript feed shows its own jump-to-latest cue.
-   *
-   * Set once admission proves newer events lie below the viewport while the
-   * reader is not following it, so the control is reserved in the manifest the
-   * same pass it is drawn in. Beside {@link jumpToLatest}, which is the Sidekick
-   * chat's own cue: the two feeds overflow independently.
-   */
   /**
    * The drawer's notices, each fitted onto the rows this frame's measured
    * interior has room for. None before the frame has measured one.
@@ -18251,6 +18235,20 @@ function workspaceControls(
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
+  // Described in the order drawn, which is the order the keyboard walks: the
+  // divider holding this one is above the queue, and the controls come before
+  // the box they sit on.
+  if (context.admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
+    items.push(
+      row(
+        "sidekick:latest",
+        "Jump to latest ↓",
+        { select: "jump-to-latest", name: "Jump to latest" },
+        styleOf("navigate"),
+        { inline: true },
+      ),
+    );
+  }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
   for (const [at, one] of (context.queueStatus ?? []).entries()) {
     items.push(
@@ -18360,29 +18358,22 @@ function workspaceControls(
     const cue = CONTROL_ROOM + queueCue(queueSequence(workspace, context.queue), queueWindow);
     items.push(line("queue-overflow", cue, styleOf("metadata")));
   }
-  if (reading.question !== undefined && answerSidekickRow(view) && !questionOpen(view)) {
-    items.push(
-      row(
-        "sidekick:answer",
-        "Answer Sidekick",
-        { select: "sidekick-question", question: reading.question.key },
-        styleOf("answer-title"),
-        { button: true, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
-      ),
-    );
+  const answer =
+    reading.question !== undefined && askingInSight(view) && !questionOpen(view)
+      ? [
+          row(
+            "sidekick:answer",
+            ANSWER_SIDEKICK,
+            { select: "sidekick-question", question: reading.question.key },
+            styleOf("answer-title"),
+            { button: true, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
+          ),
+        ]
+      : [];
+  const answerAmong = answerAmongControls(context.widths);
+  if (!answerAmong) {
+    items.push(...answer);
   }
-  if (
-    context.jumpToLatest === true ||
-    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
-  ) {
-    items.push(
-      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate"), {
-        inline: true,
-      }),
-    );
-  }
-  // Described in the order drawn, which is the order the keyboard walks: the
-  // controls come before the box they sit on.
   items.push(
     row(
       "sidekick:configure",
@@ -18398,13 +18389,6 @@ function workspaceControls(
       },
     ),
   );
-  if (reading.busy) {
-    items.push(
-      row("sidekick:stop", "Stop Sidekick", { select: "stop-sidekick" }, styleOf("stop-title"), {
-        button: true,
-      }),
-    );
-  }
   if (workspace.follow !== undefined) {
     items.push(
       // Only the glyph is drawn: its name and whether it is pressed travel
@@ -18418,6 +18402,9 @@ function workspaceControls(
       ),
     );
   }
+  if (answerAmong) {
+    items.push(...answer);
+  }
   items.push(
     row(
       "sidekick:send",
@@ -18427,6 +18414,13 @@ function workspaceControls(
       { button: true },
     ),
   );
+  if (reading.busy) {
+    items.push(
+      row("sidekick:stop", "Stop Sidekick", { select: "stop-sidekick" }, styleOf("stop-title"), {
+        button: true,
+      }),
+    );
+  }
   if (workspace.queueHeld !== undefined) {
     items.push(
       row(
@@ -18933,20 +18927,14 @@ function trayAllocation(
   if (workspace === undefined || workspace.queued.length === 0) {
     return undefined;
   }
-  const latest =
-    context.jumpToLatest === true ||
-    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true ||
-    answerSidekickRow(view)
-      ? 1
-      : 0;
   const heading = context.headers?.has("header:conversation") === true ? 2 : 1;
   const composer =
     TRAY_DIVIDER_ROWS +
-    latest +
+    rowsAboveControls(view.size, context.widths, true) +
     COMPOSER_EDGES +
     messageValueRows(context).length +
     (context.queueStatus?.length ?? 0) +
-    workspaceQueueGap(view.size);
+    WORKSPACE_QUEUE_GAP;
   const sequence = queueSequence(workspace, context.queue);
   const held = sequence.length;
   const outletRows = profileFor(view.size) === "narrow" ? 2 : 0;
@@ -18963,24 +18951,58 @@ function trayAllocation(
 /** The rows the Sidekick's controls take. */
 const TRAY_CONTROL_ROWS = 1;
 
+/** The control that opens the Sidekick's question. */
+const ANSWER_SIDEKICK = "Answer Sidekick";
+
 /**
- * The most rows the queue shows, which outside the wide size is never part of
- * more than two messages.
+ * Whether **Answer Sidekick** has a place among the Sidekick's controls.
+ *
+ * Only how wide their row is decides, never how long a model's name is, so the
+ * button has one place for as long as the window keeps its size.
+ */
+function answerAmongControls(widths: ReplMeasuredWidths | undefined): boolean {
+  return widths !== undefined && headerRoomOf("tray", widths) >= ANSWER_SIDEKICK_ROW_CELLS;
+}
+
+/**
+ * The rows between the divider or the queue's blank row and the controls.
+ *
+ * Where the controls have no room for **Answer Sidekick**, this row is its own
+ * and is kept while nothing is asked, so a question moves nothing. Elsewhere it
+ * is the blank row three columns have under the divider, which the queue's own
+ * stands in for.
+ */
+function rowsAboveControls(
+  size: ReplTerminalSize,
+  widths: ReplMeasuredWidths | undefined,
+  queue: boolean,
+): number {
+  return answerAmongControls(widths) && (queue || profileFor(size) === "narrow") ? 0 : 1;
+}
+
+/**
+ * The most rows the queue shows, which are never part of more messages than
+ * {@link workspaceQueueMessages} allows.
  *
  * A window that reaches three messages holds all of a middle one and a row of
  * each neighbour, so one row more than the shortest middle message can only
- * reach two. The answer is the same wherever the queue is scrolled.
+ * reach two. Any two rows can be two messages, so a queue that may show one has
+ * a single row. The answer is the same wherever the queue is scrolled.
  */
 function queueRowLimit(size: ReplTerminalSize, sequence: readonly ReplQueuedRow[]): number {
   const rows = workspaceQueueRows(size);
-  if (profileFor(size) === "wide") {
+  const messages = workspaceQueueMessages(size);
+  if (messages === undefined) {
     return rows;
   }
   const heights = new Map<string, number>();
   for (const { message } of sequence) {
     heights.set(message.key, (heights.get(message.key) ?? 0) + 1);
   }
-  return Math.min(rows, 1 + Math.min(...[...heights.values()].slice(1, -1), rows));
+  if (heights.size <= messages) {
+    return rows;
+  }
+  return messages === 1 ? 1 : Math.min(rows, 1 + Math.min(...[...heights.values()].slice(1, -1)));
 }
 
 /**
@@ -19052,17 +19074,6 @@ function queueSequence(
   return Object.freeze(rows);
 }
 
-const TRAY_BUTTON_KEYS: readonly string[] = Object.freeze([
-  "sidekick:stop",
-  "follow",
-  "sidekick:send",
-]);
-
-function horizontalPaddingOf(props: ReplBoxProps): number {
-  const padding = props.layout?.padding;
-  return (padding?.left ?? 0) + (padding?.right ?? 0);
-}
-
 const WORKSPACE_HEADERS: readonly {
   readonly id: string;
   readonly gap: number;
@@ -19095,13 +19106,14 @@ const WORKSPACE_HEADERS: readonly {
   }),
   Object.freeze({
     id: "tray",
-    gap: TAB_GAP,
-    // Every key this row can hold, in its order. A key the composition did not
+    gap: BUTTON_GAP,
+    // Every key this row can hold, in its order, though **Answer Sidekick** is
+    // only on it where there is room. A key the composition did not
     // describe — a tray this execution does not offer, a Follow it does not
     // have — contributes no part, so the row is built from what is actually
     // there rather than from what a wider build would have put there.
-    left: Object.freeze(["sidekick:configure"]),
-    right: Object.freeze(["follow", "sidekick:stop", "sidekick:send", "sidekick:resume"]),
+    left: Object.freeze(["sidekick:configure", "follow", "sidekick:answer"]),
+    right: Object.freeze(["sidekick:send", "sidekick:stop", "sidekick:resume"]),
   }),
 ]);
 
@@ -19234,6 +19246,11 @@ function headerKeysOf(
   });
 }
 
+/** The cells between the settings button, `∞` and **Answer Sidekick**: `∞` brings its own. */
+function trayLeftGap(follow: boolean): number {
+  return follow ? 0 : BUTTON_GAP;
+}
+
 /** Which measured width one staged header's row is built to. */
 function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
   const inset = id === "conversation" ? TAB_INSET : WORKSPACE_LIST_GUTTER;
@@ -19297,33 +19314,23 @@ export function workspaceHeaderLines(
       if (room < 1) {
         continue;
       }
-      const left = said(leftKeys, header.gap);
-      const leftPad = leftKeys.reduce(
-        (sum, key) => sum + (key === "sidekick:configure" ? horizontalPaddingOf(BUTTON_PROPS) : 0),
-        0,
-      );
-      const actionKeys = TRAY_BUTTON_KEYS.filter((key) => rightKeys.includes(key));
-      const restKeys = rightKeys.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
-      const rightOrdered = [...actionKeys, ...restKeys];
-      const rightText = said(rightOrdered, 1);
-      const actionPad = actionKeys.reduce(
-        (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
-        0,
-      );
-      const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
-      const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
-      const rightExtra =
-        actionPad +
-        Math.max(0, actionKeys.length - 1) * actionGap +
-        Math.max(0, rightGroups - 1) * header.gap -
-        Math.max(0, rightOrdered.length - 1);
+      // The buttons' fill after their labels is a cell of the row, and so is
+      // the place kept for **Answer Sidekick** while nothing is asked: a name
+      // fitted without it would move `∞` when a question arrives.
+      const named = (key: string): string => {
+        const said = text.get(key) ?? "";
+        return key === "sidekick:resume" || statedButton(key) ? said : `${said} `;
+      };
+      const answer = answerAmongControls(widths) ? [` ${ANSWER_SIDEKICK} `] : [];
+      const left = [
+        ...leftKeys.filter((key) => key !== "sidekick:answer").map(named),
+        ...answer,
+      ].join(" ".repeat(trayLeftGap(leftKeys.includes("follow"))));
       lines.push({
         key: "header:tray",
-        // Two gaps, not one: the drawn row is the left group, the spacer that
-        // takes what is over, and the right group, and the engine puts its gap
-        // on both sides of that spacer.
-        text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
-        room: room - leftPad - rightExtra,
+        // Two gaps, not one: the spacer between the groups has one on each side.
+        text: `${left}${" ".repeat(header.gap * 2)}${rightKeys.map(named).join(" ".repeat(header.gap))}`,
+        room,
       });
       continue;
     }
@@ -19523,31 +19530,43 @@ function workspacePresentation(input: {
     if (spec === undefined) {
       return [];
     }
-    const left = parts(headerKeysOf(spec.left, candidates), region, surface).map((one) =>
-      one.key === "sidekick:configure" ? box({ ...one, props: BUTTON_PROPS }) : one,
-    );
-    const grouped = parts(headerKeysOf(spec.right, candidates), region, surface);
-    // The tray's actions in their own order: Stop, the loop toggle, then the
-    // composer action. The toggle's own cells space it from both buttons.
-    // Without it, the buttons sit one cell apart.
-    const actions =
-      id === "tray"
-        ? TRAY_BUTTON_KEYS.flatMap((key) => grouped.filter((one) => one.key === key))
-        : [];
-    const right =
-      actions.length === 0
-        ? grouped
-        : [
+    const left = parts(headerKeysOf(spec.left, candidates), region, surface);
+    const right = parts(headerKeysOf(spec.right, candidates), region, surface);
+    if (id === "tray") {
+      if (left.length === 0 && right.length === 0) {
+        return [];
+      }
+      const filled = (group: readonly ReplBox[]): readonly ReplBox[] =>
+        group.map((one) =>
+          one.key === "sidekick:answer" || one.key === "sidekick:resume"
+            ? one
+            : box({ ...one, props: one.key === "follow" ? LOOP_PROPS : BUTTON_PROPS }),
+        );
+      const among = answerAmongControls(context.widths);
+      return [
+        box({
+          id: "box:tray:controls",
+          region,
+          props: partsRowProps(
+            1,
+            spec.gap,
+            context.widths === undefined || headerRoomOf("tray", context.widths) < 1
+              ? undefined
+              : headerRoomOf("tray", context.widths),
+          ),
+          children: [
             box({
-              id: "box:tray:buttons",
+              id: "box:tray:settings",
               region,
-              props: fittedRowProps(actions.some((one) => one.key === "follow") ? 0 : BUTTON_GAP),
-              children: actions.map((one) =>
-                box({ ...one, props: one.key === "follow" ? LOOP_PROPS : BUTTON_PROPS }),
-              ),
+              props: fittedRowProps(trayLeftGap(left.some((one) => one.key === "follow"))),
+              children: filled(left.filter((one) => among || one.key !== "sidekick:answer")),
             }),
-            ...grouped.filter((one) => !actions.includes(one)),
-          ];
+            spacer("box:tray:controls:space", region),
+            ...filled(right),
+          ],
+        }),
+      ];
+    }
     if (left.length === 0 && right.length === 0) {
       return [];
     }
@@ -19583,23 +19602,15 @@ function workspacePresentation(input: {
     const first =
       id === "conversation"
         ? TAB_ROW
-        : id === "tray"
-          ? "box:tray:controls"
-          : id === "transcript-filter"
-            ? `box:${region}:${id}`
-            : `box:${region}:header`;
-    const trayRoom =
-      context.widths === undefined || headerRoomOf("tray", context.widths) < 1
-        ? undefined
-        : headerRoomOf("tray", context.widths);
+        : id === "transcript-filter"
+          ? `box:${region}:${id}`
+          : `box:${region}:header`;
     const props = () =>
-      id === "tray"
-        ? partsRowProps(1, spec.gap, trayRoom)
-        : workspaceHeaderProps(
-            surface,
-            spec.gap,
-            id === "transcript" || id === "conversation" ? TAB_INSET : undefined,
-          );
+      workspaceHeaderProps(
+        surface,
+        spec.gap,
+        id === "transcript" || id === "conversation" ? TAB_INSET : undefined,
+      );
     if (id === "work" && view.roundDocument && context.widths && left.length > 1) {
       const room = headerRoomOf(id, context.widths);
       const rows: ReplBox[][] = [[]];
@@ -20040,28 +20051,44 @@ function workspacePresentation(input: {
           ];
     const trayHeader = headerRows("tray", region, REPL_PALETTE.conversationSurface);
     const latest = byKey("sidekick:latest");
-    const jump =
-      latest.length === 0 && !answerSidekickRow(view)
-        ? []
-        : [
-            box({
-              id: latestRow(region),
-              region,
-              props: partsRowProps(1, 0, room),
-              children: [
-                ...byKey("sidekick:answer").map((one) => part(one, region)),
-                spacer(`box:${region}:sidekick:latest:space`, region),
-                ...latest.map((one) => part(one, region, REPL_PALETTE.conversationSurface)),
-              ],
-            }),
-          ];
+    const divider =
+      latest.length === 0
+        ? box({ id: trayDivider(region), region, props: dividerRowProps() })
+        : box({
+            id: trayDivider(region),
+            region,
+            props: partsRowProps(TRAY_DIVIDER_ROWS, 0, inside),
+            children: [
+              box({ id: `${trayDivider(region)}:line`, region, props: dividerRowProps() }),
+              ...latest.map((one) => part(one, region)),
+              box({
+                id: `${trayDivider(region)}:tail`,
+                region,
+                props: dividerRowProps(DIVIDER_TAIL_CELLS),
+              }),
+            ],
+          });
     // The cue follows admission. The allocated viewport must still be present
     // in the earlier measurement, when neither a cue nor its rows are drawn.
     const showQueue = allocation !== undefined || queueRows.length > 0;
     const queueStatus = startingWith("queue-status:").map((one) => rowBox(one, region, room));
     const queueOverflow = byKey("queue-overflow").map((one) => rowBox(one, region, room));
     const queueShown = showQueue || queueStatus.length > 0;
-    const queueGap = queueShown ? workspaceQueueGap(size) : 0;
+    const queueGap = queueShown ? WORKSPACE_QUEUE_GAP : 0;
+    const aboveControls = rowsAboveControls(size, context.widths, queueShown);
+    const above =
+      aboveControls === 0
+        ? []
+        : [
+            box({
+              id: `box:${region}:sidekick:answer:row`,
+              region,
+              props: partsRowProps(aboveControls, 0, room),
+              children: answerAmongControls(context.widths)
+                ? []
+                : byKey("sidekick:answer").map((one) => part(one, region)),
+            }),
+          ];
     // Recovery adds reading controls while the chat body grows. Keep its tray
     // on whole rows using the same admitted parts this manifest places.
     const trayRows =
@@ -20069,7 +20096,7 @@ function workspacePresentation(input: {
       (recovery.length > 0
         ? TRAY_DIVIDER_ROWS +
           trayHeader.length +
-          jump.length +
+          aboveControls +
           queueStatus.length +
           queueRows.length +
           queueOverflow.length +
@@ -20178,7 +20205,7 @@ function workspacePresentation(input: {
               // Waiting messages keep the shaded tray surface; the controls
               // and the input sit on the pane's own.
               children: [
-                box({ id: trayDivider(region), region, props: dividerRowProps() }),
+                divider,
                 ...(!queueShown
                   ? []
                   : [
@@ -20218,7 +20245,7 @@ function workspacePresentation(input: {
                   id: "box:tray:input",
                   region,
                   props: trayPartProps(WORKSPACE_LIST_GUTTER),
-                  children: [...jump, ...trayHeader, ...composer],
+                  children: [...above, ...trayHeader, ...composer],
                 }),
               ],
             }),

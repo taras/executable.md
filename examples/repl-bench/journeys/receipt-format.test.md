@@ -20,10 +20,10 @@
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Repl.Focus.Message />
       <If condition={size[0] === 72}>
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
         <Terminal.WaitForText text="[S] Parcel lines recorded." as="newest" />
         <Terminal.Scroll at={newest} delta={-1} />
-        <Terminal.WaitForText text="jump to latest" />
+        <Terminal.WaitForText text="Jump to latest" />
       </If>
       <Terminal.WaitForText text="[R] Round 7 · ✓ completed" as="round" />
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
@@ -77,9 +77,9 @@
       <If condition={size[0] === 160}>
         <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="ending" />
         <Terminal.Scroll at={ending} delta={-1} />
-        <Terminal.WaitForText text="jump to latest" as="latest" />
+        <Terminal.WaitForText text="Jump to latest" as="latest" />
         <Terminal.Click at={latest} />
-        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.WaitForText text="Jump to latest" present={false} />
       </If>
     </Each>
   </XMD.Repl>

@@ -15,12 +15,14 @@
     <ReplBench.WaitForText text="Answer Sidekick" present={false} />
     <ReplBench.WaitForText text="Automatic feedback · generating" />
     <ReplBench.Focus target="sidekick-composer" />
-    <Each in={["Enqueue","∞","Stop Sidekick","scripted"]} let="control">
+    <Each in={["Stop Sidekick","Enqueue","∞","scripted"]} let="control">
       <ReplBench.Key key="Alt+ArrowUp" />
       <ReplBench.WaitForText text={control} focused={true} bold={true} />
     </Each>
-    <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text="Stop Sidekick" focused={true} bold={true} />
+    <Each in={["∞","Enqueue","Stop Sidekick"]} let="control">
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.WaitForText text={control} focused={true} bold={true} />
+    </Each>
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Stop Sidekick" present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." timeout="10s" />

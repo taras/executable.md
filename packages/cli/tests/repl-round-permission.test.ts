@@ -835,20 +835,24 @@ for (const size of SIZES) {
       expect(permissionOpen(page.screen())).toBe(false);
       expect(fake.responses).toEqual([]);
 
-      // One that scrolls out below its command gives focus to the command.
+      // The wheel keeps a focused button in view. One that a smaller window leaves out below
+      // its command gives focus to the command.
+      yield* page.resize({ columns: size.columns, rows: size.rows + 1 });
       yield* page.key("End");
-      yield* page.until("the newest rows", resting);
       yield* page.type("\x076");
       yield* page.key("Alt+ArrowDown");
       yield* page.key("ArrowRight");
-      yield* page.until("the later request's button", (one) =>
-        (one.focusedAt(later) ?? "").startsWith(DELEGATE),
-      );
-      while (offers(page.screen()).some((at) => at > step(page.screen(), 0))) {
+      yield* page.until("the later request's button", (one) => one.focuses(DELEGATE));
+      const last = top + height;
+      while (offers(page.screen()).at(-1) !== last) {
         const from = step(page.screen(), 0);
         yield* page.wheel("up", { column, row: top + 1 });
         yield* page.until("further up", (one) => step(one, 0) > from);
       }
+      yield* page.wheel("up", { column, row: top + 1 });
+      yield* sleep(100);
+      expect(page.screen().focusedAt(last)).toContain(DELEGATE);
+      yield* page.resize(size);
       yield* page.until("focus on the command", (one) => reading()[0] === step(one, 0));
       yield* page.key("Enter");
       while (!offers(page.screen()).some((at) => at > step(page.screen(), 0))) {
