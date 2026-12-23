@@ -51,7 +51,9 @@
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="☐ Reproduce checkout" focused={true} />
       <Terminal.Type text=" " />
-      <Terminal.WaitForText text="☑ Reproduce checkout" />
+      <Terminal.WaitForText text="▸ Completed 1" />
+      <Terminal.WaitForText text="Reproduce checkout" present={false} />
+      <Terminal.WaitForText text="☐ Fix checkout" focused={true} />
       <Terminal.WaitForText text="TODO 3" />
       <Terminal.Screenshot name="todo-three-open" />
       <Repl.Sidekick.Activate />
@@ -59,6 +61,10 @@
       <XMD.Repl.SidekickPrompt text="Finish the remaining TODOs." as="finished" />
       <AssertStringIncludes actual={finished.output} expected="All TODOs complete." />
       <Terminal.Click at={todoTab} />
+      <Terminal.WaitForText text="▸ Completed 4" as="completed" />
+      <Terminal.WaitForText text="Review checkout" present={false} />
+      <Terminal.Click at={completed} />
+      <Terminal.WaitForText text="▾ Completed 4" at={completed} />
       <Terminal.WaitForText text="☑ Review checkout" />
       <Terminal.WaitForText text="TODO" row={1} />
       <Terminal.WaitForText text="TODO 0" row={1} present={false} />

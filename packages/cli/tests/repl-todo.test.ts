@@ -372,8 +372,12 @@ describe("TODO exact source grammar and patches", () => {
 
   it("moves exact mixed-ending lines and keeps the final newline disposition", function* () {
     const source = "- [X] first  \r\n\n- [ ] second\n- [ ] last";
-    expect(editTodo(source, 1, "up")).toBe("- [ ] second\n\n- [X] first  \r\n- [ ] last");
+    // An open item has no open one above it here, so it stays where it is.
+    expect(editTodo(source, 1, "up")).toBe(source);
     expect(editTodo(source, 2, "up")).toBe("- [X] first  \r\n\n- [ ] last\n- [ ] second");
+    const parted = "- [ ] first\r\n- [x] done\n\n- [ ] last";
+    expect(editTodo(parted, 2, "up")).toBe("- [ ] last\r\n- [x] done\n\n- [ ] first");
+    expect(editTodo(parted, 0, "down")).toBe("- [ ] last\r\n- [x] done\n\n- [ ] first");
     expect(editTodo(source, 0, "toggle")).toBe(source.replace("[X]", "[ ]"));
     expect(editTodo(source, 1, "toggle")).toBe(source.replace("[ ] second", "[x] second"));
   });

@@ -354,9 +354,9 @@ a later read establishes current contents only.
 
 Selecting TODO shows the retained checklist in the Sidekick reading area.
 Background task or message activity preserves the selected tab. `+` creates a
-task. Task Space checks or reopens and Enter edits. Down from the last task
-creates another. Enter saves the editor, Escape cancels, arrows edit its caret
-and Tab leaves the region. Tasks show ☐ when incomplete and ☑ when complete. Only the task with keyboard focus
+task. Task Space checks or reopens and Enter edits. Down from the last row of
+the list creates another. Enter saves the editor, Escape cancels, arrows edit
+its caret and Tab leaves the region. Tasks show ☐ when incomplete and ☑ when complete. Only the task with keyboard focus
 on its label or an action shows ↑, ↓ and x beside its first displayed row for
 move up, move down and remove. These controls share the list background.
 Left/Right reaches them within the focused task row. Alt+Up/Down navigates locally
@@ -372,9 +372,25 @@ shows three value rows. Each wheel notch moves three fitted rows, clamped to
 the list ends and the displayed extent of the focused task. Focus outside the
 list allows scrolling to either end without moving focus.
 
-Completed rows retain position and use subdued strikethrough with readable
-focus. Markdown links display their labels. Braces and component-like text
-execute nothing. Source terminal escapes never reach the terminal.
+Open tasks come first, in file order. Completed ones are behind one row below
+them that counts them, and they start hidden in every live session:
+
+```text
++
+☐ Implement the grouping
+☐ Complete the formatting
+▸ Completed 9
+```
+
+Enter, Space or a click on that row shows them below it in file order, turns
+its mark to ▾ and focuses it, and the same again hides them. There is no such row while no task
+is completed. Completing a task while they are hidden moves focus to the next
+open task, or to the counting row when none is left. Moving a task up or down
+moves it past the next task of its own group. `todo.md` keeps its own order.
+
+Completed rows use subdued strikethrough with readable focus. Markdown links
+display their labels. Braces and component-like text execute nothing. Source
+terminal escapes never reach the terminal.
 
 The live TODO service owns external refresh independently of frame demand.
 Explicit reads reread current source. Outside edits refresh views without
