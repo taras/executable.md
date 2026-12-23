@@ -879,6 +879,22 @@ const BUN_MISSING_NODE_SQLITE: RuntimeExclusion[] = [
   },
 ];
 
+/** Suites the `standalone-bun` job runs on every macOS and Linux release target. */
+const BUN_TARGET_HOSTS: RuntimeExclusion[] = [
+  {
+    path: "scripts/tests/bun-standalone.test.ts",
+    reason:
+      "the subject is an executable built for the machine it runs on, so one Linux x64 shard proves one target. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target, that one included",
+    issue: "https://github.com/taras/executable.md/issues/1832",
+  },
+  {
+    path: "scripts/tests/advisory-lock.test.ts",
+    reason:
+      "the subject is each operating system's own `flock` reached through `bun:ffi`, so one Linux x64 shard proves one target. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target, that one included; the Deno shards run it under Deno",
+    issue: "https://github.com/taras/executable.md/issues/1832",
+  },
+];
+
 const BUN_STANDALONE: RuntimeExclusion[] = [
   {
     path: "scripts/tests/bun-standalone.test.ts",
@@ -901,6 +917,7 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     ...DENO_ONLY_REPOSITORY_PROVIDER,
     ...COMPILED_BINARY,
     ...BUN_MISSING_NODE_SQLITE,
+    ...BUN_TARGET_HOSTS,
   ],
 };
 

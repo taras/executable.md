@@ -8,14 +8,15 @@
  * other's evidence. The duplication is deliberate and bounded: it is this file
  * and that one, and nothing else reaches for a pty.
  *
- * ## Two pty allocators, because no host has both
+ * ## Three pty allocators, because no host has them all
  *
- * `script` is the portable one and is what the Linux runners use, but the BSD
- * `script` on macOS refuses to start unless its *own* standard input is a
- * terminal — which a test runner's never is. `tmux` has no such requirement and
- * hands back the rendered screen directly. Either is a real pty with a real
- * window size; whichever this host can drive is the one a row uses, and a host
- * with neither says so rather than passing on nothing.
+ * `script` is what the Linux runners use, but the BSD `script` on macOS refuses
+ * to start unless its *own* standard input is a terminal — which a test runner's
+ * never is. `tmux` has no such requirement and hands back the rendered screen
+ * directly. The macOS runners have neither, and Homebrew builds no `tmux` for an
+ * Intel one, so there Python's `pty` relays the terminal as `script` does. Each
+ * is a real pty with a real window size; whichever this host can drive is the
+ * one a row uses, and a host with none says so rather than passing on nothing.
  */
 
 import { expect } from "@executablemd/test-support/expect";
@@ -265,12 +266,15 @@ function* allocate(line: string, home: string): Operation<Pty> {
   }
   const flavour = yield* attempted("script", ["--version"]);
   if (flavour.ok && flavour.output.includes("util-linux")) {
-    return yield* scriptPty(inside);
+    return yield* relayedPty("script", ["-q", "-c", inside, "/dev/null"]);
+  }
+  if ((yield* attempted("python3", ["-c", "import pty"])).ok) {
+    const relay = "import pty, sys; pty.spawn(sys.argv[1:])";
+    return yield* relayedPty("python3", ["-c", relay, "/bin/sh", "-c", inside]);
   }
   throw new Error(
-    "this host can drive neither `tmux` nor util-linux `script`, so the pty this row " +
-      "needs cannot be allocated. Install tmux, or run on a host whose `script` does not " +
-      "require a terminal of its own.",
+    "this host can drive neither `tmux`, util-linux `script` nor Python's `pty`, so the " +
+      "pty this row needs cannot be allocated. Install tmux.",
   );
 }
 
@@ -384,10 +388,10 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
   };
 }
 
-/** A `script` pty, whose screen has to be reassembled from what it wrote. */
-function* scriptPty(inside: string): Operation<Pty> {
+/** A pty a command relays, whose screen has to be reassembled from what it wrote. */
+function* relayedPty(command: string, args: string[]): Operation<Pty> {
   const owned = yield* ownedChild(() =>
-    spawnChild("script", ["-q", "-c", inside, "/dev/null"], {
+    spawnChild(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
       cwd: process.cwd(),
     }),
@@ -420,7 +424,7 @@ function* scriptPty(inside: string): Operation<Pty> {
 }
 
 /**
- * What the terminal shows: everything `script` captured, on a screen of this
+ * What the terminal shows: everything the relay wrote, on a screen of this
  * pty's size. Pointer coordinates refer only to the visible viewport.
  */
 function replayed(written: string): string[] {

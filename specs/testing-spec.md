@@ -1086,6 +1086,15 @@ answer an eval block's imports, and each confirms that version after its
 installs and before its tests. `measure-test-weights.yml` pins the same one,
 because it runs the same corpus.
 
+The required `standalone-bun` job is a `fail-fast: false` matrix of the macOS and
+Linux release targets, each on its own native runner. It alone runs
+`scripts/tests/bun-standalone.test.ts` and `scripts/tests/advisory-lock.test.ts`
+under Bun, so both are excluded from the Bun shards; the Deno shards keep the
+second. The lock suite runs even when the standalone suite fails, so each row
+reports both. It needs the required `standalone-bun-inputs` job, which prepares
+the generated modules every row embeds. The [release process
+spec](release-process-spec.md#the-standalone-bun-build) states what a row proves.
+
 Concurrency inside a shard is not enabled.
 
 The required `site` job installs the site's dependency graph from its server,

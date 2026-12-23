@@ -5,11 +5,17 @@
  * A bundle that dropped an asset, or left a module to be resolved from disk,
  * still compiles and still prints its version. So every row runs the executable
  * from a temporary directory with no `node_modules`, no `HOME` of this
- * machine's, and a `PATH` holding only the system's own commands.
+ * machine's, and a `PATH` with nothing on it, so no installed runtime can stand
+ * in for the one it carries.
  *
  * Bun can also install a package it cannot resolve, which would let a build that
  * carries too little pass wherever npm answers. Every row therefore has an empty
  * package cache of its own and a registry nothing listens on.
+ *
+ * `xmd` reads every document through its WebAssembly boundary module and draws
+ * the REPL through its WebAssembly terminal engine; neither has a fallback. It
+ * takes no advisory lock, so the executable's own locking is proven by the probe
+ * in `advisory-lock.test.ts` instead.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
@@ -102,7 +108,7 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
         exec(binary, {
           arguments: [...args],
           cwd: directory,
-          env: { PATH: "/usr/bin:/bin", HOME: directory, ...packages },
+          env: { PATH: directory, HOME: directory, ...packages },
         }).join(),
       );
       if (attempt.timeout) {
@@ -262,8 +268,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   it("reopens a retained REPL session in another process", function* () {
     const { cache, packages } = yield* useElsewhere(binary);
     // The journey runs this line in a shell of its own, so what isolates the
-    // other rows' environment is assigned on the line.
-    const settings = Object.entries(packages).map(
+    // other rows' environment is assigned on the line. Its entry runs a `bash`
+    // block, so this row alone keeps the system's commands.
+    const settings = Object.entries({ PATH: "/usr/bin:/bin", ...packages }).map(
       ([name, value]) => `${name}=${shellQuote(value)}`,
     );
     yield* replMountsJourney((args) => [...settings, shellQuote(binary), ...args].join(" "));

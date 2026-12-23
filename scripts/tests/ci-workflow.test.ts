@@ -17,6 +17,7 @@ import { INSTALL_STEP } from "../lib/main-health.ts";
 import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { parseTestWeights, weightsFile } from "../lib/test-weights.ts";
+import { RELEASE_TARGETS } from "../lib/release-targets.ts";
 import { exclusions, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 
@@ -43,6 +44,7 @@ interface Strategy {
   hosts: unknown;
   lanes: unknown;
   exclude: unknown;
+  include: unknown;
 }
 
 interface Job {
@@ -50,6 +52,7 @@ interface Job {
   if?: string;
   name?: string;
   needs?: string[];
+  runsOn?: string;
   steps: Step[];
   strategy?: Strategy;
 }
@@ -109,6 +112,7 @@ function strategy(value: unknown, label: string): Strategy {
     hosts: matrix.host,
     lanes: matrix.lane,
     exclude: matrix.exclude,
+    include: matrix.include,
   };
 }
 
@@ -119,10 +123,17 @@ function job(value: unknown, label: string): Job {
     if: "if" in record ? string(record.if, `${label}.if`) : undefined,
     name: "name" in record ? string(record.name, `${label}.name`) : undefined,
     needs: "needs" in record ? strings(record.needs, `${label}.needs`) : undefined,
+    runsOn: "runs-on" in record ? string(record["runs-on"], `${label}.runs-on`) : undefined,
     steps: steps(record.steps, `${label}.steps`),
     strategy: "strategy" in record ? strategy(record.strategy, `${label}.strategy`) : undefined,
   };
 }
+
+/** What the `standalone-bun` job runs on each target, and no other Bun job runs. */
+const STANDALONE_BUN_SUITES = [
+  "scripts/tests/bun-standalone.test.ts",
+  "scripts/tests/advisory-lock.test.ts",
+];
 
 /** The three sharded runtime jobs, by job ID. */
 const RUNTIME_JOBS: Record<string, Runtime> = {
@@ -370,9 +381,11 @@ describe("the CI smoke job", () => {
     expect(smoke.if).toBeUndefined();
     const build = smoke.steps.findIndex((step) => step.run === "deno task xmd run README.md#Build");
     expect(build).toBeGreaterThanOrEqual(0);
-    // A suite another runtime's shards run is not one only this job can run.
-    const compiledOnly = exclusions.deno.filter(({ path }) =>
-      exclusions.bun.some((entry) => entry.path === path),
+    // The standalone Bun build's suite has a job of its own.
+    const compiledOnly = exclusions.deno.filter(
+      ({ path }) =>
+        !STANDALONE_BUN_SUITES.includes(path) &&
+        exclusions.bun.some((entry) => entry.path === path),
     );
     expect(compiledOnly.length).toBeGreaterThan(0);
     for (const { path } of compiledOnly) {
@@ -539,7 +552,7 @@ describe("the sharded runtime jobs", () => {
         "pnpm install",
         "pnpm exec tsc --project tsconfig.node.json",
       ],
-      "test-bun": ["deno task deps", "deno task build:web", "bun install"],
+      "test-bun": ["deno task deps", "bun install"],
     };
 
     for (const [id, commands] of Object.entries(required)) {
@@ -683,6 +696,110 @@ describe("the sharded runtime jobs", () => {
 
     const missing = members.filter((name) => !globs.includes(`packages/${name}/**/*.ts`));
     expect(missing).toEqual([]);
+  });
+});
+
+/**
+ * The standalone Bun executable, on the machine each release target runs on.
+ *
+ * `filesystem-contract-workflow.test.ts` holds each runner of that job to its
+ * target's platform, so this job is held to those pairs rather than to a second
+ * list of what each runner is.
+ */
+describe("the standalone Bun job", () => {
+  const JOB = "standalone-bun";
+
+  function rows(job: Job, id: string): Record<string, string>[] {
+    const include = job.strategy?.include;
+    if (!Array.isArray(include)) {
+      throw new Error(`workflow.jobs.${id}.strategy.matrix.include is not an array`);
+    }
+    return include.map((row, index) => stringRecord(row, `${id} include[${index}]`));
+  }
+
+  it("covers every release target but Windows, each on its own native runner", function* () {
+    const parsed = yield* workflow();
+    const standalone = matrixJob(parsed, JOB);
+    const covered = rows(standalone, JOB);
+    const unix = (target: string) => RELEASE_TARGETS[target]?.os !== "win32";
+
+    expect(covered.map((row) => row.target).sort()).toEqual(
+      Object.keys(RELEASE_TARGETS).filter(unix).sort(),
+    );
+    expect(covered).toHaveLength(4);
+    expect(covered).toEqual(
+      rows(matrixJob(parsed, "filesystem-contract"), "filesystem-contract").filter((row) =>
+        unix(row.target ?? ""),
+      ),
+    );
+    expect(standalone.runsOn).toBe("${{ matrix.runner }}");
+    expect(standalone.strategy?.failFast).toBe(false);
+    expect(standalone.if).toBeUndefined();
+  });
+
+  it("refuses another host or Bun before it runs anything, and hides no failure", function* () {
+    const { steps } = matrixJob(yield* workflow(), JOB);
+    expect(
+      steps
+        .filter((step) => step.uses?.startsWith("oven-sh/setup-bun@"))
+        .map((step) => step.with?.["bun-version"]),
+    ).toEqual(["1.5.0"]);
+
+    const runs = steps.flatMap((step) => (step.run === undefined ? [] : [step]));
+    expect(runs.map((step) => step.run)).toEqual([
+      "bun install",
+      "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
+      ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
+    ]);
+    // A standalone failure still leaves the lock result to be read.
+    expect(runs.map((step) => step.if)).toEqual([
+      ...Array.from({ length: 3 }, () => undefined),
+      "${{ !cancelled() && steps.host.outcome == 'success' }}",
+    ]);
+  });
+
+  /**
+   * `deno task deps` refuses on an Intel Mac, so the rows take what it generates
+   * from a host where it does not. What crosses is every package's generated
+   * directory and nothing a platform decides.
+   */
+  it("prepares the generated modules once and hands every row the same ones", function* () {
+    const parsed = yield* workflow();
+    const inputs = matrixJob(parsed, `${JOB}-inputs`);
+    expect(inputs.if).toBeUndefined();
+    expect(inputs.steps.flatMap((step) => step.run ?? [])).toEqual([
+      "deno task deps",
+      "deno task build:web",
+    ]);
+    const upload = inputs.steps.at(-1);
+    expect(upload?.uses).toContain("actions/upload-artifact@");
+    expect(upload?.with?.path).toBe("packages/*/generated");
+    expect(upload?.with?.["if-no-files-found"]).toBe("error");
+
+    const standalone = matrixJob(parsed, JOB);
+    expect(standalone.needs).toEqual([`${JOB}-inputs`]);
+    const download = standalone.steps.findIndex((step) =>
+      step.uses?.startsWith("actions/download-artifact@"),
+    );
+    expect(standalone.steps[download]?.with).toEqual({
+      name: upload?.with?.name,
+      path: "packages",
+    });
+    expect(download).toBeLessThan(standalone.steps.findIndex((step) => step.run === "bun install"));
+  });
+
+  it("is the only Bun job that runs either suite", function* () {
+    const applicable = yield* applicableTestFiles("bun", ROOT);
+    const parsed = yield* workflow();
+    for (const suite of STANDALONE_BUN_SUITES) {
+      expect(yield* exists(new URL(suite, ROOT))).toBe(true);
+      expect(applicable).not.toContain(suite);
+      expect(
+        Object.entries(parsed).flatMap(([id, { steps }]) =>
+          steps.some((step) => step.run?.includes(suite)) ? [id] : [],
+        ),
+      ).toEqual([JOB]);
+    }
   });
 });
 
@@ -1219,6 +1336,8 @@ describe("the CI workflow aggregate", () => {
       "test-node",
       "test-bun",
       "main-green",
+      "standalone-bun-inputs",
+      "standalone-bun",
     ]) {
       expect(needs).toContain(job);
     }
