@@ -32,7 +32,6 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
-import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
@@ -43,10 +42,7 @@ import { until, ensure, scoped } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
-import {
-  instrumentWindowsWorker,
-  WINDOWS_PROCESS_QUERY,
-} from "../lib/windows-worker-diagnostic.ts";
+import { instrumentWindowsWorker } from "../lib/windows-worker-diagnostic.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 
@@ -414,56 +410,55 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     console.log("PR1843 negative JSONL\n" + records);
   });
 
-  itDiagnostic("compares bounded PowerShell startup and ACPX CIM in isolation", function* () {
-    const vendor = yield* readTextFile(
-      join(ROOT, "packages/acp/vendor/acpx/generated/lease-store-ae8fe9bc.js"),
-    );
-    const query = vendor.slice(
-      vendor.indexOf("function windowsProcessQuery("),
-      vendor.indexOf("function posixBirth("),
-    );
-    expect(runInNewContext(`(${query})()`)).toBe(WINDOWS_PROCESS_QUERY);
-    if (!WINDOWS) {
-      return;
-    }
-    const xmd = yield* useElsewhere(binary);
-    yield* Stdio.around({ *stdout() {}, *stderr() {} });
-    for (const [label, command] of [
-      ["trivial", "Write-Output 1"],
-      ["cim", WINDOWS_PROCESS_QUERY],
-      ["timeout-control", "Start-Sleep -Seconds 60"],
-    ]) {
-      const start = performance.now();
-      const outcome = yield* timebox(label === "timeout-control" ? 1000 : 8000, () =>
-        exec(
-          shellQuote(
-            join(
-              process.env.SystemRoot ?? "C:\\Windows",
-              "System32",
-              "WindowsPowerShell",
-              "v1.0",
-              "powershell.exe",
-            ),
-          ),
-          {
-            arguments: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-            cwd: xmd.directory,
-            env: { ...environment(xmd.directory), ...xmd.packages },
-          },
-        ).join(),
+  itDiagnostic("joins a pending child before the compiled CLI hard exit", function* () {
+    const directory = yield* useTempDirectory("xmd-diagnostic-exit-");
+    const executable = join(directory, WINDOWS ? "xmd.exe" : "xmd");
+    yield* compileBun({ output: executable, windowsWorkerDiagnostic: true });
+    for (const failure of [false, true]) {
+      const trace = join(directory, `exit-${failure}.txt`);
+      const plugin = join(directory, `pending-${failure}.mjs`);
+      yield* writeTextFile(
+        plugin,
+        `
+        import { spawn } from "node:child_process";
+        import { appendFileSync } from "node:fs";
+        const record = text => appendFileSync(${JSON.stringify(trace)}, text + "\\n");
+        const child = spawn(${JSON.stringify(process.execPath)}, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+        let closed = false;
+        const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
+        const close = new Promise(resolve => child.once("close", () => {
+          closed = true;
+          record("child-close");
+          observed.pending.delete(child);
+          resolve();
+        }));
+        observed.pending.set(child, close);
+        const ref = child.ref.bind(child);
+        child.ref = () => { record(closed ? "join-too-late" : "pending-at-join"); child.stdin.end(); return ref(); };
+        child.unref();
+        // The fallback joins the real child even when testing the broken hard-exit ordering.
+        const exit = process.exit.bind(process);
+        process.exit = code => {
+          record(closed ? "exit-after-close" : "exit-before-close");
+          child.stdin.end();
+          ref();
+          close.then(() => exit(code));
+        };
+        export default { name: "pending-child", *install() {
+          ${failure ? 'throw new Error("controlled failure");' : "return { components: [] };"}
+        } };
+      `,
       );
-      console.log(
-        JSON.stringify({
-          probe: label,
-          ms: Math.round(performance.now() - start),
-          outcome: outcome.timeout ? "timeout-joined" : "closed",
-          code: outcome.timeout ? null : outcome.value.code,
-          bytes: outcome.timeout ? null : outcome.value.stdout.length,
-        }),
-      );
-      if (label === "timeout-control") {
-        expect(outcome.timeout).toBe(true);
-      }
+      yield* writeTextFile(join(directory, "empty.md"), "ready\n");
+      const result = yield* scoped(function* () {
+        yield* Stdio.around({ *stdout() {}, *stderr() {} });
+        return yield* exec(shellQuote(executable), {
+          arguments: ["run", "empty.md", "--raw", `--plugin=${plugin}`],
+          cwd: directory,
+        }).join();
+      });
+      expect(result.code).toBe(failure ? 1 : 0);
+      expect(yield* readTextFile(trace)).toBe("pending-at-join\nchild-close\nexit-after-close\n");
     }
   });
 

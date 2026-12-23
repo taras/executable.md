@@ -13,10 +13,14 @@ The existing Windows `standalone-bun` job already runs the diagnostic through
 worker row uses the ordinary build and is unchanged. A separate row builds with
 `windowsWorkerDiagnostic: true` and repeats the real worker fixture with its
 60-second deadline, isolated environment, empty cache, unreachable registry and
-success assertions. The diagnostic entrypoint joins observed child close events
-after CLI settlement, including helpers ACPX unreferences. Outer cancellation
-retains the existing process-tree cleanup. It does not alter ACPX helper budgets,
-cleanup decisions, arguments or response handling.
+success assertions. A build-only substitution in `bun-host.ts` registers an
+Effection teardown before CLI work starts. Product teardown runs first; then the
+diagnostic references and awaits pending child close observers, including helpers
+ACPX unreferences, before Effection performs its hard exit. Effection retains
+ownership of the exit status. Normal production entrypoints are unchanged.
+Outer cancellation retains the existing process-tree cleanup; the diagnostic
+makes no stronger claim about that Windows adapter. ACPX helper budgets,
+cleanup decisions, arguments and response handling remain unchanged.
 
 The build substitutes four generated modules in memory, checking every anchor
 for a unique match. Generated vendor files and their provenance remain unchanged.
@@ -28,22 +32,19 @@ are recorded. Writes are synchronous so an observation survives termination;
 write failures are ignored without changing the worker result. At most 4097
 records are written, with the last marked `truncated`.
 
-`PR1843 diagnostic JSONL` prints from scope teardown after the child is joined,
-before the temporary file is removed, even when the 60-second timebox fails.
-The native CI step log is the durable artifact. A runner crash or hard job kill
-can prevent teardown output; absence of records is missing evidence, never a
+`PR1843 diagnostic JSONL` prints from test scope teardown before the temporary
+file is removed, including after a timeout if process cleanup returns. The native
+CI step log is the durable artifact. The existing Windows adapter can wait for
+streams before forcing termination; a timeout alone does not establish child
+closure or bounded cleanup. A stalled cleanup, runner crash or hard job kill can
+prevent teardown output. Absence of records is missing evidence, never a
 successful diagnostic. Ordinary test failures remain failures. The diagnostic
 row additionally requires observed lifecycle stages and an unchanged empty cache.
 
-The PowerShell row uses the same environment constructor and package isolation,
-absolute Windows PowerShell path and ACPX flags. It compares `Write-Output 1`
-with the exact unfiltered CIM query. A source-derived equality check guards the
-query copy. Each probe has an eight-second execution budget and joined process
-cleanup; a separate sleeping command exercises a one-second cancellation budget.
-`ms` includes teardown, so it can exceed the execution budget. Output is consumed
-without forwarding; only byte counts and exit codes are printed. These probes
-use the test runner's Bun host, while the worker events come from compiled Bun.
-They run after the worker witness and therefore do not prewarm its first query.
+The standalone PowerShell comparisons are removed. Their timeout wrapper did not
+prove bounded escalation or child closure, and native spawn errors could expose
+arguments through the reporter. Observation stays on ACPX's actual helper path;
+there are no additional PowerShell probe processes or probe exceptions to report.
 
 ## Reading the native result
 
@@ -65,10 +66,9 @@ They run after the worker witness and therefore do not prewarm its first query.
   aliases to tracker aliases through `worker:tracker.value`; snapshots use the
   tracker alias. Helper intervals correlate with snapshots by their timestamps;
   overlapping scans must not be attributed to one worker from timing alone.
-- Slow trivial and CIM probes implicate startup/host execution. Fast trivial but
-  slow CIM implicates the query. Fast probes with slow worker helpers call for
-  investigating compiled-host behavior or workload differences. This independent
-  replay can perturb timing; compare it with the unchanged original row.
+The independent replay can perturb timing; compare it with the unchanged original
+row. These observations identify a stalled stage, but cannot by themselves
+separate PowerShell startup costs from CIM query costs.
 
 ## Local verification and removal
 
@@ -82,17 +82,28 @@ The opt-in runs the diagnostic on POSIX for instrumentation validation. It canno
 measure Windows PowerShell. The negative row runs the instrumented real helper
 against a child that returns private sentinel output and one that times out,
 joins their close events, checks redaction and verifies that an unwritable trace
-path does not change outcomes. The ordinary standalone rows still execute.
+path does not change outcomes. A second control loads a Plugin in the actual
+compiled diagnostic entrypoint that registers a real child pending until joined.
+It asserts `pending-at-join`, `child-close`, then `exit-after-close`, preserving
+both success (0) and failure (1) exit statuses. A test-only hard-exit wrapper joins
+the child even on regression and records if hard exit was requested too early.
+The ordinary standalone rows still execute.
 
 Original evidence stays under
 `artifacts/bun-1832-windows/ci-1843/`, including
 `astra-worker-timeout/report.md` and `158993329693.clean`. Local implementation
-logs are under `/private/tmp/pr1843-native-diagnostic/`; the first failure log is
-retained. The native cause remains unresolved until the maintainer runs the
+logs are under `/private/tmp/pr1843-native-diagnostic/`; correction evidence is
+under `/private/tmp/pr1843-diagnostic-correction/`. First-failure logs are retained.
+The correction receipt supersedes the original receipt's post-import join and
+PowerShell timeout guarantees. The native cause remains unresolved until the
+maintainer runs the
 Windows job and returns its `PR1843` records to the Problem solver. No remote CI,
 push or PR metadata change is part of this implementation.
 
-Once the cause is identified, revert the diagnostic commit: remove the diagnostic
-build option and on-load branch, this helper module and handoff, the three
+Once the cause is identified, revert the correction commit first, then
+`ea485d7b592c6c5257973fc11a5471b0e27a0c48` (the original diagnostic commit).
+The correction SHA is recorded in the correction receipt. Together these reverts
+remove the diagnostic
+build option and on-load substitutions, this helper module and handoff, the three
 additional suite rows and their imports/environment option, and the temporary
 release-spec paragraph. Keep the original worker row and structured-argv repair.

@@ -821,8 +821,10 @@ independent instrumented executable on Windows. It retains the original worker
 row and runs the same fixture with the same isolation, assertions and 60-second
 deadline. In-memory build substitutions observe ACPX stages without changing
 vendor files or the ordinary executable. Bounded, sanitized timing records print
-to the CI log during teardown, including on timeout. Separate bounded PowerShell
-probes compare startup with the exact ACPX CIM query and exercise cancellation.
+to the CI log when test teardown runs, including after timeout cleanup returns.
+A build-only host substitution joins pending close observers before Effection's
+hard exit. The existing Windows process adapter's timeout cleanup is unchanged;
+a timeout alone does not prove closure or bounded cleanup.
 [The diagnostic handoff](../scripts/tests/windows-worker-diagnostic.md) describes
 interpretation, limitations and removal.
 

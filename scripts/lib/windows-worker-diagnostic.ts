@@ -60,6 +60,24 @@ function diagnosticWire(owner, direction, message) {
 
 export function instrumentWindowsWorker(path: string, source: string): string {
   const file = basename(path);
+  if (file === "bun-host.ts") {
+    return (
+      'import { ensure as diagnosticEnsure, until as diagnosticUntil } from "effection";\n' +
+      replace(
+        source,
+        "await main(function* (args) {",
+        `await main(function* (args) {
+        // Registered first: product teardown finishes before observation joins, and main exits last.
+        yield* diagnosticEnsure(function* () {
+          const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
+          while (observed?.pending.size) {
+            for (const child of observed.pending.keys()) { child.ref(); }
+            yield* diagnosticUntil(Promise.all(observed.pending.values()));
+          }
+        });`,
+      )
+    );
+  }
   if (file === "agent-registry-a37d3da6.js") {
     source = replace(
       source,
@@ -156,23 +174,3 @@ export function instrumentWindowsWorker(path: string, source: string): string {
   }
   return RECORDER + source;
 }
-
-/** The exact unfiltered ACPX query, checked against the vendored source. */
-export const WINDOWS_PROCESS_QUERY = [
-  "$ErrorActionPreference = 'Stop'",
-  "Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object {",
-  "if ($null -ne $_.CreationDate) {",
-  "'{0} {1} 0 S {2}' -f $_.ProcessId,$_.ParentProcessId,$_.CreationDate.ToUniversalTime().ToString('o')",
-  "}",
-  "}",
-].join("\n");
-
-/** Join diagnostic observers after CLI settlement, including helpers ACPX unreferences. */
-export const WINDOWS_DIAGNOSTIC_ENTRY = `
-await import("./packages/cli/src/bun-compiled.ts");
-const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
-if (observed) {
-  for (const child of observed.pending.keys()) child.ref();
-  await Promise.all(observed.pending.values());
-}
-`;
