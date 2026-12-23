@@ -2075,10 +2075,12 @@ write the focused editor's selected substring to the clipboard, leaving plain
 `Control-C` with its existing clear-Message or exit contract.
 
 After the host confirms a clipboard write, one transient **Copied N characters**
-receipt (singular **Copied 1 character** for one cluster) appears at the
-lower-right edge of the terminal immediately above the footer, with Sidekick
-open or closed and at wide and narrow sizes. The count measures the exact
-written payload in extended grapheme clusters, including one cluster for each
+receipt (singular **Copied 1 character** for one cluster) appears at the right
+edge of the terminal, with Sidekick open or closed and at wide and narrow
+sizes. It takes the lowest row above the footer where it covers no control
+outside scrolling content, so **Send**, **Enqueue** and the Round's controls
+stay readable while it shows: with the Sidekick's message box open that is the
+box's bottom edge. It never moves content. The count measures the exact written payload in extended grapheme clusters, including one cluster for each
 logical LF. Refused writes and request-only terminal transports such as OSC 52
 show no success receipt. Receipt expiry removes only the overlay and leaves
 content bounds, scroll position, focus, unsent drafts and footer controls

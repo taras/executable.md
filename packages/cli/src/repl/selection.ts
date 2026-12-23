@@ -671,19 +671,37 @@ export function readableHighlights(
 }
 
 /**
- * Draw one transient confirmed-copy receipt at the lower-right edge of the
- * terminal, immediately above the footer, without altering layout or targets.
+ * Draw one transient confirmed-copy receipt at the right edge of the terminal,
+ * without altering layout or targets.
+ *
+ * It takes the lowest row above the footer where it covers none of `controls`,
+ * because an action a person cannot read is one they cannot safely press. A
+ * frame with no such row keeps the row above the footer, so the confirmation
+ * is still shown.
  */
 export function copyReceiptOps(
   size: ReplTerminalSize,
   footerTop: number | undefined,
   label: string,
+  controls: readonly ReplBounds[],
 ): Op[] {
   const pill = ` ${label} `;
   const width = Math.min(size.columns, pill.length);
   const shown = pill.slice(0, width);
   const x = Math.max(0, size.columns - width);
-  const y = Math.max(1, (footerTop ?? size.rows - 1) - 1);
+  const lowest = Math.max(1, (footerTop ?? size.rows - 1) - 1);
+  const covers = (row: number): boolean =>
+    controls.some(
+      (one) =>
+        one.x < x + width && one.x + one.width > x && one.y < row + 1 && one.y + one.height > row,
+    );
+  let y = lowest;
+  while (y > 1 && covers(y)) {
+    y -= 1;
+  }
+  if (covers(y)) {
+    y = lowest;
+  }
   return [
     open("copy-receipt", {
       layout: { width: fixed(width), height: fixed(1) },

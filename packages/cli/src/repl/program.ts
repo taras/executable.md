@@ -6573,10 +6573,12 @@ export function* commitReplFrame(
       route !== undefined || (region !== undefined && hasRegion(presentation.descriptions, region))
     );
   });
-  const hintGeometry =
-    offered.length === 0 ? undefined : yield* renderer.measure(skeletonOps(root), view.size);
-  if (hintGeometry !== undefined && !hintGeometry.ok) {
-    return hintGeometry;
+  const overlayGeometry =
+    offered.length === 0 && overlay?.copyReceipt === undefined
+      ? undefined
+      : yield* renderer.measure(skeletonOps(root), view.size);
+  if (overlayGeometry !== undefined && !overlayGeometry.ok) {
+    return overlayGeometry;
   }
   // Revalidated here: after the measurement, and before anything is mounted.
   // This is the last moment abandoning the frame is free — one statement later
@@ -6637,11 +6639,21 @@ export function* commitReplFrame(
   ) {
     ops.splice(-1, 0, ...followTooltipOps(follow));
   }
-  if (hintGeometry !== undefined) {
-    ops.splice(-1, 0, ...focusHintOps(root, hintGeometry.value, view.size, offered));
+  if (overlayGeometry !== undefined && offered.length > 0) {
+    ops.splice(-1, 0, ...focusHintOps(root, overlayGeometry.value, view.size, offered));
   }
-  if (overlay?.copyReceipt !== undefined) {
-    ops.splice(-1, 0, ...copyReceiptOps(view.size, prepared.value.footerTop, overlay.copyReceipt));
+  if (overlayGeometry !== undefined && overlay?.copyReceipt !== undefined) {
+    const scrolling = new Set(presentation.manifest.viewports.map((slot) => slot.id));
+    ops.splice(
+      -1,
+      0,
+      ...copyReceiptOps(
+        view.size,
+        prepared.value.footerTop,
+        overlay.copyReceipt,
+        standingControls(root, scrolling).flatMap((id) => overlayGeometry.value.boundsOf(id) ?? []),
+      ),
+    );
   }
   const drawn = yield* renderer.draw({
     ops,
@@ -6684,6 +6696,23 @@ export function* commitReplFrame(
     context: prepared.value.context,
     nodeByKey,
   });
+}
+
+/**
+ * The controls standing outside every scrolling viewport.
+ *
+ * Rows inside a viewport are left out because they fill it: counting them would
+ * leave a pane of selectable rows nowhere to show an overlay, and a person can
+ * scroll one of them clear.
+ */
+function standingControls(root: ReplBox, scrolling: ReadonlySet<string>): readonly string[] {
+  if (scrolling.has(root.id)) {
+    return [];
+  }
+  return [
+    ...(root.control ? [root.id] : []),
+    ...root.children.flatMap((child) => standingControls(child, scrolling)),
+  ];
 }
 
 /** Which boxes this frame may publish a target for, and under which node. */

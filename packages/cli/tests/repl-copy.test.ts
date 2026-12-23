@@ -316,12 +316,28 @@ function chatPaneScope(reading: ScreenReading): ScreenScope {
   };
 }
 
+/**
+ * The receipt is at the right edge: on the message box's bottom edge while the
+ * box is open, with its controls readable below, and above the footer otherwise.
+ */
 function assertLowerRightReceipt(reading: ScreenReading, expected: string): void {
   expect(reading.occurrences(expected)).toBe(1);
   const pill = ` ${expected} `;
   const located = reading.locate(expected);
   const footerRow = reading.size.rows - 1;
-  expect(located.row).toBe(footerRow - 1);
+  const composer = reading.composer;
+  expect(located.row).toBe(composer === undefined ? footerRow - 1 : composer.bottom);
+  if (composer !== undefined) {
+    const controls = {
+      within: {
+        top: composer.bottom + 1,
+        bottom: footerRow,
+        left: composer.left - 1,
+        right: reading.size.columns,
+      },
+    };
+    expect(reading.found(SEND, controls) + reading.found("Enqueue", controls)).toBe(1);
+  }
   const pillStart = located.column - 1;
   expect(pillStart + pill.length).toBe(reading.size.columns);
 }
@@ -890,10 +906,6 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.until("narrow Sidekick composer focused", (one) => one.composer?.focused === true);
     page.repl.fake.script({ reply: `<Output>${witnessText}</Output>\n` });
     yield* typed(page, "echo unicode");
-    yield* page.until(
-      "Send uncovered by the expired receipt",
-      (one) => !one.shows("Copied 5 characters"),
-    );
     yield* page.press(SEND, TRAY_CONTROLS);
     const narrowChat = yield* page.until(
       "Unicode witness in narrow Sidekick",
