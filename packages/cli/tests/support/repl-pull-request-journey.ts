@@ -419,7 +419,8 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     // controls the footer offers. What the first run resolved is already established by
     // opened.md and evidence.md, written from the same bindings.
     yield* showingAcross(second, ASKED, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // The suffix executed for the first time on the answer: the write landed,

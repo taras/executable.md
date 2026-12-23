@@ -55,12 +55,12 @@
     <ReplBench.WaitForText text="Bg row 0" as="background" />
     <ReplBench.Scroll delta={1} at={background} />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text="[submit]" focused={true} />
+    <ReplBench.WaitForText text="Submit" focused={true} />
     <ReplBench.WaitForText text="Bg row 0" at={background} />
     <ReplBench.WaitForText text="held-value" />
 
     <ReplBench.Key key="Escape" />
-    <ReplBench.WaitForText text="[submit]" present={false} />
+    <ReplBench.WaitForText text="Close   Submit" present={false} />
     <ReplBench.WaitForText text=" 1 ✓" row={29} as="olderRound" />
     <ReplBench.Click at={{row:olderRound.row,column:olderRound.column+1}} />
     <ReplBench.WaitForText text="1 " focused={true} row={29} />

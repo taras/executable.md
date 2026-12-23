@@ -224,6 +224,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
       region: DRAWER_CONTENT_REGION,
       groups: [vertical(`field:${field}`)],
       ...(key.startsWith("drawer:field:") ? { anchor: true } : {}),
+      ...(fields(input)?.["enters"] === true ? { entry: 0 } : {}),
     };
   }
   if (key === "details:exit") {

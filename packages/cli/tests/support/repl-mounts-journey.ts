@@ -67,7 +67,8 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       yield* showing(second, "waiting for an answer", 180_000);
       yield* click(second, "Answer");
       yield* showing(second, "Saved historical.", 30_000);
-      yield* click(second, "( ) continue");
+      yield* click(second, "○ continue");
+      yield* click(second, "Submit");
       yield* holding(join(selected, "result.md"), "historical|frontier");
       expect(yield* readTextFile(join(old, "read.md"))).toBe("changed");
       if (selected !== old) {

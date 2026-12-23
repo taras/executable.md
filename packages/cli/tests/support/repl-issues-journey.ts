@@ -240,7 +240,8 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
     // process whose credential this tracker rejects.
     yield* click(second, "Answer");
     yield* showingAcross(second, `Recorded issue: ${TRACKER}/issues/1`, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // One new suffix effect, executed on the answer and nothing before it: the

@@ -144,7 +144,9 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .trimEnd(),
       );
       // A running Round's activity row, then its actions row.
-      const actions = lines.findLastIndex((line) => /^\s*\+ New Round(?:\s+(?:Pause|Resume))?(?:\s+Stop)?\s*$/.test(line));
+      const actions = lines.findLastIndex((line) =>
+        /^\s*\+ New Round(?:\s+(?:Pause|Resume))?(?:\s+Stop)?\s*$/.test(line),
+      );
       const bar = lines.findLastIndex(
         (line, index) => /^\s*[●‖] Round \d+  /.test(line) && (actions < 0 || index < actions),
       );
@@ -252,8 +254,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     get sidekickAnswerFocused(): boolean {
       return (
-        focused.some((label) => /^\s*=/.test(label.text)) &&
-        matches("[submit]").next().value !== undefined
+        focused.some((label) => /^\s*[=◉○]/.test(label.text)) &&
+        matches("Close   Submit").next().value !== undefined
       );
     },
     box(region?: Region): Box | undefined {

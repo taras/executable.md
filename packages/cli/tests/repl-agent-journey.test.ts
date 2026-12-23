@@ -50,18 +50,23 @@ import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading, ReplPage } from "./support/repl-page.ts";
 import {
+  chooseOption,
   composerShown,
   DRAFT as DRAFT_HEADING,
   DRAFT_VALUE,
   draftText,
+  drawerOpen,
   entrySettles,
+  formOpen,
+  groupHeaded,
+  intoSecondField,
   nestedLocation,
   numberFocused,
   pasteDraft,
   pressLive,
   railMark,
   selectPane,
-  groupHeaded,
+  submitForm,
 } from "./support/screen-journeys.ts";
 
 import { ENTRIES_FILE, PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
@@ -204,7 +209,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       );
       expect(page.screen().shows("A first draft")).toBe(true);
 
-      yield* chooseOption(page, "decision", "Request changes");
+      yield* submitOption(page, "Request changes");
       yield* page.until("the review refusing the missing feedback", (frame) =>
         entryDrawerShows(frame, "required property"),
       );
@@ -213,14 +218,14 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(recorded(yield* journal(hostRoot)).filter((kind) => kind === "elicit")).toEqual([]);
 
       yield* answerField(page, "feedback", FEEDBACK);
-      yield* page.press("[submit]");
+      yield* submitForm(page);
       yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
       expect(fake.prompts[1]).toContain(FEEDBACK);
       expect(new Set(fake.turns.map((turn) => turn.handle.sessionKey)).size).toBe(1);
 
       yield* openQuestion(page);
       yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
 
       yield* openQuestion(page);
       yield* page.until("the program's first question", (frame) =>
@@ -243,7 +248,7 @@ describe("J1 — the Story, from one entry to one README", () => {
 
       yield* answerField(page, "project", "Ledger");
       yield* answerField(page, "summary", "A tiny ledger.");
-      yield* page.press("[submit]");
+      yield* submitForm(page);
 
       yield* openQuestion(page);
       yield* page.until("the confirmation", (frame) =>
@@ -255,7 +260,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
       expect(page.screen().found(CREATED, { rightOf: "Transcript" })).toBe(0);
 
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
       const output = yield* entrySettles(page, 1, "ok");
       expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(1);
       expect(output.found(STOPPED, { rightOf: "Transcript" })).toBe(0);
@@ -294,16 +299,16 @@ describe("J1 — the Story, from one entry to one README", () => {
       yield* page.until("the review offering changes", (frame) =>
         entryDrawerShows(frame, "Request changes"),
       );
-      yield* chooseOption(page, "decision", "Request changes");
+      yield* submitOption(page, "Request changes");
       yield* page.until("the review refusing the missing feedback", (frame) =>
         entryDrawerShows(frame, "required property"),
       );
       yield* answerField(page, "feedback", FEEDBACK);
-      yield* page.press("[submit]");
+      yield* submitForm(page);
       yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
       yield* openQuestion(page);
       yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
 
       yield* openQuestion(page);
       yield* page.until("the program's first question", (frame) =>
@@ -311,7 +316,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       );
       yield* answerField(page, "project", "Ledger");
       yield* answerField(page, "summary", "A tiny ledger.");
-      yield* page.press("[submit]");
+      yield* submitForm(page);
 
       yield* openQuestion(page);
       yield* page.until("the confirmation", (frame) =>
@@ -320,7 +325,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(page.screen().shows('"project": "Ledger"')).toBe(true);
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
 
-      yield* chooseOption(page, "decision", "Decline");
+      yield* submitOption(page, "Decline");
       const output = yield* entrySettles(page, 1, "ok");
       expect(output.found(STOPPED, { rightOf: "Transcript" })).toBe(1);
       expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(0);
@@ -704,7 +709,7 @@ describe("A2–A5 — the selected REPL component environment", () => {
       yield* page.until("the review offering approval", (frame) =>
         entryDrawerShows(frame, "Approve"),
       );
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
       yield* page.until("the approved draft shown", (frame) => frame.shows("Included draft"));
       yield* awaitedFact("approved Plan entry never closed", function* () {
         return (yield* journal(hostRoot)).some(
@@ -797,8 +802,8 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       expect(cold.prompts).toEqual([]);
       expect(cold.started).toBe(false);
-      expect(page.screen().shows("[submit]")).toBe(false);
-      expect(page.screen().shows("( ) Approve")).toBe(false);
+      expect(formOpen(page.screen())).toBe(false);
+      expect(page.screen().shows("○ Approve")).toBe(false);
       expect(yield* untilResolved(readdir(elsewhere))).toEqual([]);
       yield* leave(page);
     });
@@ -1519,26 +1524,26 @@ function* takeTheJourney(
   yield* page.until("the review offering changes", (frame) =>
     entryDrawerShows(frame, "Request changes"),
   );
-  yield* chooseOption(page, "decision", "Request changes");
+  yield* submitOption(page, "Request changes");
   yield* page.until("the review refusing the missing feedback", (frame) =>
     entryDrawerShows(frame, "required property"),
   );
   yield* answerField(page, "feedback", FEEDBACK);
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
   yield* openQuestion(page);
   yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
-  yield* chooseOption(page, "decision", "Approve");
+  yield* submitOption(page, "Approve");
   yield* openQuestion(page);
   yield* page.until("the program's first question", (frame) =>
     entryDrawerShows(frame, "Name the project"),
   );
   yield* answerField(page, "project", "Ledger");
   yield* answerField(page, "summary", "A tiny ledger.");
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* openQuestion(page);
   yield* page.until("the confirmation", (frame) => entryDrawerShows(frame, "Write this README?"));
-  yield* chooseOption(page, "decision", "Approve");
+  yield* submitOption(page, "Approve");
   const output = yield* entrySettles(page, 1, "ok");
   expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(1);
   yield* awaitedFact("the entry never settled", function* () {
@@ -1951,9 +1956,9 @@ function promptEntry(text: string): string {
   return `<Session name="planner"><Prompt text="${text}" /></Session>\n`;
 }
 function* openQuestion(page: ReplPage): Operation<void> {
-  yield* page.until("the entry question", (one) => one.shows("Answer") && !one.shows("[submit]"));
+  yield* page.until("the entry question", (one) => one.shows("Answer") && !formOpen(one));
   yield* page.press("Answer");
-  yield* page.until("the entry form", (one) => one.shows("[submit]"));
+  yield* page.until("the entry form", formOpen);
 }
 
 function* answerField(page: ReplPage, name: string, value: string): Operation<void> {
@@ -1963,7 +1968,9 @@ function* answerField(page: ReplPage, name: string, value: string): Operation<vo
       : name === "summary"
         ? "One-sentence description:"
         : "feedback:";
-  if (name !== "project") {
+  if (name === "feedback") {
+    yield* intoSecondField(page);
+  } else if (name === "summary") {
     yield* page.key("Alt+ArrowDown");
     yield* sleep(30);
     yield* page.key("Alt+ArrowDown");
@@ -1973,8 +1980,10 @@ function* answerField(page: ReplPage, name: string, value: string): Operation<vo
   yield* page.until(`${name} taking the answer`, (one) => one.shows(`${label} ${value}`));
 }
 
-function chooseOption(page: ReplPage, _field: string, option: string): Operation<void> {
-  return page.press("( ) " + option);
+/** Choose this option and send the form with it. */
+function* submitOption(page: ReplPage, option: string): Operation<void> {
+  yield* chooseOption(page, option);
+  yield* submitForm(page);
 }
 
 /** Every retained position this command's Journal holds, by kind and marker. */
@@ -2065,7 +2074,7 @@ function* closeSelector(page: ReplPage): Operation<void> {
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
   const title = one.rows.findIndex((row) => /(?:^|\s)Answer\s*(?:│|$)/.test(row));
-  if (title < 0 || !one.shows("[close]")) {
+  if (title < 0 || !drawerOpen(one)) {
     return false;
   }
   const column = one.rows[title].lastIndexOf("Answer");

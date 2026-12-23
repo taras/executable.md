@@ -187,8 +187,11 @@
         <ReplBench.WaitForText text="Answer" endOfLine={true} as="answer" />
         <ReplBench.Click at={answer} />
         <ReplBench.WaitForText text="Saved historical." />
-        <ReplBench.WaitForText text="( ) continue" as="continueChoice" />
+        <ReplBench.WaitForText text="○ continue" as="continueChoice" />
         <ReplBench.Click at={continueChoice} />
+        <ReplBench.WaitForText text="◉ continue" />
+        <ReplBench.WaitForText text="Submit" as="submitAnswer" />
+        <ReplBench.Click at={submitAnswer} />
         <ReplBench.WaitForText text="1 ✓" />
         <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />

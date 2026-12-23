@@ -144,7 +144,7 @@
         <Terminal.WaitForText text="Answer" endOfLine={true} as="answer" />
         <Terminal.Click at={answer} />
         <Terminal.WaitForText text="Count the parcels again?" />
-        <Terminal.WaitForText text="=" focused={true} />
+        <Terminal.WaitForText text="○ continue" focused={true} />
 
         {/* Escape closes the details and leaves the question open under them */}
         <Terminal.WaitForText text="XMD REPL" row={0} as="button" />
@@ -153,7 +153,7 @@
         <Terminal.Screenshot name={"details-question-" + leaving.slice(1).join("x")} />
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="Exit REPL" present={false} />
-        <Terminal.WaitForText text="=" focused={true} />
+        <Terminal.WaitForText text="○ continue" focused={true} />
 
         <If condition={leaving[0] === "pointer"}>
           <Terminal.Click at={button} />
@@ -179,7 +179,7 @@
       <XMD.Repl columns={160} rows={36} resume={closed.resume}>
         <Terminal.WaitForText text="Answer" endOfLine={true} as="answer" />
         <Terminal.Click at={answer} />
-        <Terminal.WaitForText text="( ) continue" />
+        <Terminal.WaitForText text="○ continue" />
       </XMD.Repl>
     </TempDir>
   </Test>

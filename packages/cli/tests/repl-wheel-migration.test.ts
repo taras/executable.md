@@ -11,16 +11,18 @@ import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
-  chooseInlineRound,
-  nestedLocation,
   applyConfigure,
+  chooseInlineRound,
+  formOpen,
   intoDraft,
+  nestedLocation,
   openConfigure,
   replaceAgent,
   sendMessage,
   SIDEKICK_PANE,
   sidekickIdle,
   sidekickStopShown,
+  submitForm,
 } from "./support/screen-journeys.ts";
 import {
   awaited,
@@ -203,10 +205,10 @@ describe("wheel remaining migration journeys", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("answer available", (one) => one.shows("Answer"));
     yield* page.press("Answer");
-    yield* page.until("form", (one) => one.shows("[submit]"));
+    yield* page.until("form", (one) => formOpen(one));
     yield* page.type(Array.from({ length: 80 }, (_, at) => `Answer witness ${at}`).join(" "));
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
-    yield* page.press("[submit]");
+    yield* submitForm(page);
     yield* page.until("settled", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
@@ -239,7 +241,7 @@ describe("wheel remaining migration journeys", () => {
     yield* ticks(page, "up", cell, 30);
     yield* key(page, "End");
     expect(page.screen().shows("Answer witness 79")).toBe(true);
-    expect(page.screen().shows("[submit]")).toBe(false);
+    expect(formOpen(page.screen())).toBe(false);
     yield* key(page, "Home");
     expect(page.screen().shows('"type": "object"')).toBe(true);
     absentButtons(page);

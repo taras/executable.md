@@ -252,7 +252,8 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // would show.
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 
@@ -497,7 +498,8 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* click(second, "Answer");
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 
@@ -890,7 +892,8 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // The saved object id, which describes the earlier commit rather than
     // today's HEAD.
     yield* showingAcross(second, `Recorded commit: ${recorded}`, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 

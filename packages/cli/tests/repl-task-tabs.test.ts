@@ -10,11 +10,12 @@ import {
   composerHolds,
   draftShows,
   draftText,
+  drawerOpen,
   ENQUEUE,
-  newestNumber,
-  numberFocused,
   intoComposer,
   intoDraft,
+  newestNumber,
+  numberFocused,
   SEND,
   sidekickStopShown,
   STOP,
@@ -256,7 +257,7 @@ for (const size of [
         // opens nothing.
         expect(newestNumber(page.screen())).toBeUndefined();
         yield* page.click({ column: 2, row: page.screen().size.rows - 1 });
-        expect(page.screen().shows("[close]")).toBe(false);
+        expect(drawerOpen(page.screen())).toBe(false);
       }
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       expect(page.repl.fake.prompts).toHaveLength(1);

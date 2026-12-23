@@ -177,7 +177,8 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     // The saved commit, which describes what was published rather than where
     // the branch is now.
     yield* showingAcross(second, `Published commit: ${published}`, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // The suffix write executed, for the first time, on the answer — and

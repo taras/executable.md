@@ -2951,11 +2951,12 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     expect(inkOfSpan(grid, invalid, "project is required").foreground).toBe(SEMANTIC.exit);
     // And the way to answer is still there, on a control's own surface.
     const submit = placed(observed, "drawer:form:submit");
-    expect(textOf(grid, submit)).toContain("[submit]");
-    expect(grid.styleAt(submit.x, submit.y).background).toBe(SURFACE.input);
+    expect(textOf(grid, submit)).toContain("Submit");
+    expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
 
     // Every cell of the rectangle is the drawer's, the unused ones included.
     const own: readonly number[] = [
+      REPL_PALETTE.buttonSurface,
       SURFACE.drawer,
       RETAINED.selectedSurface,
       SURFACE.field,

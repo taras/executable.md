@@ -21,7 +21,16 @@ import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import { awaited } from "./support/mounted-repl.ts";
-import { draftShows, intoDraft, RAIL, railMark } from "./support/screen-journeys.ts";
+import {
+  chooseOption,
+  draftShows,
+  formOpen,
+  intoDraft,
+  intoSecondField,
+  RAIL,
+  railMark,
+  submitForm,
+} from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-page.test.ts";
 
@@ -407,11 +416,9 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     });
     yield* asked(page, "review it", "Answer Sidekick");
     yield* page.press("Answer Sidekick");
-    yield* page.until("the form", (one) => one.shows("[submit]"));
+    yield* page.until("the form", (one) => formOpen(one));
 
-    // First editable value -> second field label -> second editable value.
-    yield* page.key("Alt+ArrowDown");
-    yield* page.key("Alt+ArrowDown");
+    yield* intoSecondField(page);
     yield* typed(page, "okay");
     const answered = page.screen();
     expect(answered.rows.some((row) => row.includes("*message: okay"))).toBe(true);
@@ -419,7 +426,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
 
     // Submitted with the required choice still unmade, the form keeps what was
     // typed and says what is missing rather than answering.
-    yield* page.press("[submit]");
+    yield* submitForm(page);
     const refused = yield* page.until("the form saying what is missing", (one) =>
       one.shows("must have required property"),
     );
@@ -427,7 +434,8 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
 
     // Making the choice the refusal named completes the answer: the form goes
     // and the Sidekick carries on with what it was given.
-    yield* page.press("( ) approve");
-    yield* page.until("the form being answered", (one) => !one.shows("[submit]"));
+    yield* chooseOption(page, "approve");
+    yield* submitForm(page);
+    yield* page.until("the form being answered", (one) => !formOpen(one));
   });
 });

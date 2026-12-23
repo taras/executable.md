@@ -61,10 +61,9 @@ import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
   answerField,
   applyConfigure,
-  openBindingDrawer,
-  retainBinding,
   chooseInlineRound,
   chooseOffered,
+  chooseOption,
   chosen,
   closeConfigure,
   closeDrawer,
@@ -80,19 +79,26 @@ import {
   draftOpen,
   draftShows,
   draftText,
+  drawerOpen,
   ENQUEUE,
   entrySettles,
+  FORM_BUTTONS,
+  formOpen,
   intoComposer,
   intoDraft,
+  intoSecondField,
+  LOOP,
   newestNumber,
   numberFocused,
-  LOOP,
+  openBindingDrawer,
   openConfigure,
   paneLines,
   pasteDraft,
   PLACEHOLDER,
+  pressClose,
   pressLive,
   replaceAgent,
+  retainBinding,
   scrollDrawerTo,
   selectPane,
   SEND,
@@ -103,6 +109,7 @@ import {
   sidekickStopShown,
   STOP,
   stopSidekick,
+  submitForm,
   tab,
   TRAY_CONTROLS,
   trayFound,
@@ -301,11 +308,11 @@ describe("987 — mounted original recovery", () => {
     yield* page.key("Enter");
     yield* page.until("the independent question", (one) => one.shows("Answer"));
     yield* page.press("Answer");
-    yield* page.until("the entry's form", (one) => one.shows("[submit]"));
+    yield* page.until("the entry's form", (one) => formOpen(one));
     yield* page.press("*answer:");
     yield* typed(page, "An unfinished answer.");
     yield* page.key("Escape");
-    yield* page.until("closed entry form", (one) => !one.shows("[submit]"));
+    yield* page.until("closed entry form", (one) => !formOpen(one));
     yield* selectPane(page, "sidekick");
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* page.resize(NARROW);
@@ -313,7 +320,7 @@ describe("987 — mounted original recovery", () => {
     yield* page.press("Answer");
     yield* page.until(
       "the original waiting question",
-      (one) => one.shows("Independent entry question.") && one.shows("[submit]"),
+      (one) => one.shows("Independent entry question.") && formOpen(one),
     );
     expect(page.repl.fake.prompts).toHaveLength(2);
     expect(page.screen().shows("Independent entry question.")).toBe(true);
@@ -1317,7 +1324,7 @@ function* pendingQuestion(
 
 function* openedQuestion(page: ReplPage): Operation<void> {
   yield* page.press("Answer Sidekick");
-  yield* page.until("the question form", (one) => one.shows("[submit]"));
+  yield* page.until("the question form", (one) => formOpen(one));
 }
 
 /** Whether the timeline draws any Round at all. */
@@ -1375,7 +1382,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* page.until("the question announcing without input", (one) => one.shows("SIDEKICK ?"));
       expect(page.repl.terminal.fed).toBe(fed);
       expect(composerShown(page.screen())).toBe(false);
-      expect(page.screen().shows("[submit]")).toBe(false);
+      expect(formOpen(page.screen())).toBe(false);
       yield* page.type("-still-draft");
       yield* page.until(
         "the original input still receiving text",
@@ -1392,7 +1399,7 @@ describe("Sidekick question announcement and modal ownership", () => {
         "the notice and wait in its pane",
         (one) => one.shows("Answer Sidekick") && chatHas(one, "waiting for your answer · "),
       );
-      expect(page.screen().shows("[submit]")).toBe(false);
+      expect(formOpen(page.screen())).toBe(false);
       expect(composerHolds(page.screen(), "review it")).toBe(false);
       yield* openedQuestion(page);
       expect(page.screen().shows("Approve the plan?")).toBe(true);
@@ -1424,7 +1431,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     yield* page.key("Escape");
     yield* page.until(
       "the held question beside a returned History launcher",
-      (one) => one.shows("Answer Sidekick") && !one.shows("[submit]") && historyLauncher(one),
+      (one) => one.shows("Answer Sidekick") && !formOpen(one) && historyLauncher(one),
     );
     yield* openedQuestion(page);
     expect(historyCovered(page.screen())).toBe(true);
@@ -1445,7 +1452,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     yield* sleep(100);
     expect(page.repl.outcome()).toBeUndefined();
     expect(page.screen().shows("Answer Sidekick")).toBe(true);
-    expect(page.screen().shows("[submit]")).toBe(false);
+    expect(formOpen(page.screen())).toBe(false);
   });
 });
 
@@ -1475,13 +1482,13 @@ describe("PV3/PV4: question and Configure editing", () => {
     yield* page.key("Escape");
     yield* page.until(
       "the held question notice",
-      (one) => one.shows("Answer Sidekick") && !one.shows("[submit]"),
+      (one) => one.shows("Answer Sidekick") && !formOpen(one),
     );
     yield* openedQuestion(page);
     yield* page.type("?");
     yield* page.until("the reopened answer caret", (one) => one.shows("message: ab!?界"));
     yield* page.key("Escape");
-    yield* page.until("the question closing", (one) => !one.shows("[submit]"));
+    yield* page.until("the question closing", (one) => !formOpen(one));
     yield* openConfigure(page);
     yield* page.key("Home");
     yield* sleep(30);
@@ -1667,20 +1674,19 @@ describe("Configure keyboard, retained values and window ownership", () => {
     page.repl.fake.script({ reply: "<Output>Thanks for deciding.</Output>\n" });
     yield* openedQuestion(page);
     yield* answerField(page, "message", "ok");
-    yield* page.press("( ) approve");
+    yield* chooseOption(page, "approve");
     yield* page.until("the partial answer", (one) => one.shows("message: ok"));
     yield* closeDrawer(page);
     yield* configureOpened(page);
     yield* chooseOffered(page, "Fast");
     yield* closeConfigure(page);
     yield* openedQuestion(page);
-    expect(page.screen().shows("(x) approve")).toBe(true);
+    expect(page.screen().shows("◉ approve")).toBe(true);
     expect(page.screen().shows("message: ok")).toBe(true);
-    yield* page.key("Alt+ArrowDown");
-    yield* page.key("Alt+ArrowDown");
+    yield* intoSecondField(page);
     yield* page.type("ay");
     yield* page.until("the complete value", (one) => one.shows("message: okay"));
-    yield* page.press("[submit]");
+    yield* submitForm(page);
     yield* page.until("the reply that was waiting", (one) => one.shows("Thanks for deciding."));
     expect(JSON.parse(page.repl.fake.prompts[2] ?? "")).toEqual({
       decision: "approve",
@@ -2223,7 +2229,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
         )
       );
     });
-    for (const absent of ["Approve the plan?", "[submit]", "Answer Sidekick"]) {
+    for (const absent of ["Approve the plan?", FORM_BUTTONS, "Answer Sidekick"]) {
       expect(page.screen().shows(absent)).toBe(false);
     }
     expect(composerShown(page.screen())).toBe(false);
@@ -2232,10 +2238,10 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* draftText(page, "my entry");
     yield* backToCurrent(page);
     yield* page.until("the question notice coming home", (one) => one.shows("Answer Sidekick"));
-    expect(page.screen().shows("[submit]")).toBe(false);
+    expect(formOpen(page.screen())).toBe(false);
     yield* openedQuestion(page);
-    yield* page.type("appr");
-    yield* page.until("the partial decision", (one) => one.shows("decision: appr"));
+    yield* page.key("Enter");
+    yield* page.until("the partial decision", (one) => one.shows("◉ approve"));
     expect(page.screen().shows("Noted.")).toBe(false);
     expect(draftShows(page.screen(), "my entry")).toBe(true);
     yield* closeDrawer(page);
@@ -2355,11 +2361,11 @@ describe("Sidekick resize ownership", () => {
   it("Q-P1: a form hidden by a resize does not consume Draft typing", function* () {
     const page = yield* questionThroughKeyboard(false);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("[submit]")).toBe(false);
+    expect(formOpen(narrow)).toBe(false);
     yield* draftText(page, "ordinary");
     yield* page.until("the visible Draft taking text", (one) => draftShows(one, "ordinary"));
     yield* page.resize(WIDE);
-    yield* page.until("the form returning", (one) => one.shows("[submit]"));
+    yield* page.until("the form returning", (one) => formOpen(one));
     expect(page.screen().shows("partialordinary")).toBe(false);
     expect(page.screen().shows("message: partial")).toBe(true);
     expect(page.screen().found("ordinary", DRAFT_VALUE)).toBe(1);
@@ -2369,7 +2375,7 @@ describe("Sidekick resize ownership", () => {
   it("Q-P1: control — an explicitly selected form still edits its own field", function* () {
     const page = yield* questionThroughKeyboard(true);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("[submit]")).toBe(true);
+    expect(formOpen(narrow)).toBe(true);
     expect(draftOpen(narrow)).toBe(false);
     yield* page.type(" more");
     yield* page.until("the visible form taking text", (one) => one.shows("message: partial more"));
@@ -2456,7 +2462,7 @@ describe("Sidekick drawers across every supported size", () => {
     yield* page.type("first");
     yield* page.until("the partial value", (one) => one.shows("one: first"));
     expect(page.screen().shows("last:")).toBe(false);
-    expect(page.screen().shows("[submit]")).toBe(true);
+    expect(formOpen(page.screen())).toBe(true);
     yield* scrollFormTo(page, "last:", "down");
     expect(page.screen().shows("last:")).toBe(true);
     yield* scrollFormTo(page, "Fill this in.", "up");
@@ -2464,7 +2470,7 @@ describe("Sidekick drawers across every supported size", () => {
       const reading = yield* atSize(page, size);
       expect(reading.shows("Fill this in.")).toBe(true);
       expect(reading.shows("one: first")).toBe(true);
-      expect(reading.occurrences("[close]")).toBe(1);
+      expect(reading.occurrences(FORM_BUTTONS)).toBe(1);
       expect(reading.shows("XMD REPL")).toBe(true);
       if (size.columns > NARROW.columns) {
         expect(reading.found("mine", DRAFT_VALUE)).toBe(1);
@@ -2480,15 +2486,15 @@ describe("Sidekick drawers across every supported size", () => {
       yield* page.until("the partial form returning", (one) => one.shows("one: first"));
     }
     expect(page.screen().found("mine", DRAFT_VALUE)).toBe(1);
-    yield* page.press("[close]");
+    yield* pressClose(page);
     yield* page.until("the question notice returning", (one) => one.shows("Answer Sidekick"));
-    expect(page.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(page.screen())).toBe(false);
     yield* selectPane(page, "bindings");
-    for (const absent of ["[close]", "Answer Sidekick", "Fill this in."]) {
+    for (const absent of [FORM_BUTTONS, "Answer Sidekick", "Fill this in."]) {
       expect(page.screen().shows(absent)).toBe(false);
     }
     yield* selectPane(page, "sidekick");
-    expect(page.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(page.screen())).toBe(false);
     expect(composerHolds(page.screen(), "later")).toBe(true);
     yield* page.press("Answer Sidekick");
     yield* page.until("the same partial form reopening", (one) => one.shows("one: first"));
@@ -4033,7 +4039,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* page.key("Enter");
     yield* sleep(100);
     expect(page.screen().rows).toEqual(read);
-    expect(page.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(page.screen())).toBe(false);
     expect(composerHolds(page.screen(), "kept question")).toBe(true);
     expect(yield* finishDraft(page)).toBe("kept entry");
   });
@@ -4079,14 +4085,14 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* sendComposed(page);
     yield* page.until(
       "the question's own notice",
-      (one) => one.shows("Answer Sidekick") && !one.shows("[close]"),
+      (one) => one.shows("Answer Sidekick") && !drawerOpen(one),
     );
     yield* openedQuestion(page);
     yield* page.type("half up, to the cent");
     yield* page.until("the named field receiving text", (one) => one.shows("half up, to the cent"));
     expect(page.screen().shows("Which rounding rule?")).toBe(true);
     expect(page.screen().shows("Rounding rule")).toBe(true);
-    expect(page.screen().shows("[close]")).toBe(true);
+    expect(drawerOpen(page.screen())).toBe(true);
   });
 });
 

@@ -400,14 +400,15 @@ import { mountedExecution, awaited } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
   chooseOption,
-  sendMessage,
-  openQuestion,
-  submitForm,
-  stopSidekick,
-  sidekickIdle,
   formOpen,
+  openQuestion,
   pasteDraft,
+  pressClose,
+  sendMessage,
+  sidekickIdle,
   sidekickStopShown,
+  stopSidekick,
+  submitForm,
 } from "./support/screen-journeys.ts";
 
 describe("mounted asset import", () => {
@@ -425,13 +426,13 @@ describe("mounted asset import", () => {
     yield* sendMessage(page, "Import this file");
     yield* page.until("the import question", (one) => one.shows("Answer Sidekick"));
     yield* openQuestion(page);
-    expect(page.screen().shows("( ) Import")).toBe(true);
-    expect(page.screen().shows("( ) Decline")).toBe(true);
+    expect(page.screen().shows("○ Import")).toBe(true);
+    expect(page.screen().shows("○ Decline")).toBe(true);
     yield* submitForm(page);
     yield* page.until("untouched field refusal", (one) => one.shows("required"));
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
-    yield* page.press("[close]", { after: "Answer" });
+    yield* pressClose(page);
     yield* page.until(
       "closed unanswered form",
       (one) => !formOpen(one) && one.shows("Answer Sidekick"),
@@ -790,7 +791,7 @@ describe("asset import acknowledgement and independent owners", () => {
     yield* sendMessage(page, "Import");
     yield* page.until("import question", (one) => one.shows("Answer Sidekick"));
     yield* openQuestion(page);
-    yield* page.press("[close]");
+    yield* pressClose(page);
     yield* page.until(
       "closed pending import",
       (one) => !formOpen(one) && one.shows("Answer Sidekick"),

@@ -116,9 +116,9 @@
         <Terminal.Screenshot name={"editing-waiting-" + size.join("x")} />
         <Terminal.Click at={answer} />
         <Terminal.WaitForText text="Load the van?" />
-        <Terminal.Type text="go" />
-        <Terminal.WaitForText text="decision: go" />
-        <Terminal.WaitForText text="[submit]" as="send" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="◉ go" />
+        <Terminal.WaitForText text="Submit" as="send" />
         <Terminal.Click at={send} />
         <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
         <Terminal.WaitForText text="│ Second van" />

@@ -4209,15 +4209,11 @@ export function reduceRepl(
       if (field.choices === undefined || !field.choices.includes(action.option)) {
         return refuse(state, "this field does not offer that value.");
       }
-      // Activating an option is an answer attempt, like Enter anywhere else in
-      // the form: the value goes in and the whole object is offered. Whether it
-      // is an answer is the schema's to say — choosing "Request changes" with no
-      // feedback yet leaves the same question open, carrying what it said.
-      const chosen = written(state.form, action.field, action.option);
-      return {
-        state: Object.freeze({ ...state, form: chosen, refusal: undefined }),
-        intent: { kind: "answer", values: chosen.values },
-      };
+      return settled({
+        ...state,
+        form: choosing(live.question.form, state.form, field, action.option),
+        refusal: undefined,
+      });
     }
     case "open-sidekick-question": {
       const pending = live.sidekick?.question;
@@ -4279,18 +4275,14 @@ export function reduceRepl(
       if (field.choices === undefined || !field.choices.includes(action.option)) {
         return refuse(state, "this field does not offer that value.");
       }
-      // The same meaning activation has in the entry's form: the value goes in
-      // and the whole object is offered, because whether it is an answer is the
-      // schema's to say.
-      const chosen = written(asking.held.form, action.field, action.option);
-      return {
-        state: Object.freeze({
-          ...state,
-          asking: Object.freeze({ ...asking.held, form: chosen }),
-          refusal: undefined,
+      return settled({
+        ...state,
+        asking: Object.freeze({
+          ...asking.held,
+          form: choosing(asking.question.form, asking.held.form, field, action.option),
         }),
-        intent: { kind: "answer-sidekick", question: asking.key, values: chosen.values },
-      };
+        refusal: undefined,
+      });
     }
     case "answer-sidekick": {
       if (asking === undefined || asking.key !== action.question) {
@@ -4715,6 +4707,9 @@ function editCaret(
     if (field === undefined) {
       return refuse(state, "this question has no such field.");
     }
+    if (field.choices !== undefined) {
+      return refuse(state, "this field is answered by choosing one of its options.");
+    }
     const caret = change(form.values[field.name] ?? "", form.carets?.[field.name]);
     const next = action.kind === "move-caret" ? form : written(form, field.name, caret.value);
     const edited = { ...next, field: field.name, carets: { ...next.carets, [field.name]: caret } };
@@ -5058,6 +5053,29 @@ function written(form: ReplFormState, field: string, value: string): ReplFormSta
     // describe.
     messages: Object.freeze([]),
   });
+}
+
+/**
+ * One option of a choice field activated: chosen, or let go again.
+ *
+ * It only fills the form in. Offering the whole object here would send a form
+ * the moment its choices satisfied the schema, with its other optional fields
+ * still to be reached. Letting go leaves the field absent rather than empty,
+ * because an empty string is not one of the values it accepts.
+ */
+function choosing(
+  question: ReplQuestionForm,
+  held: ReplFormState,
+  field: ReplFormField,
+  option: string,
+): ReplFormState {
+  const chosen = written(held, field.name, option);
+  if (held.values[field.name] !== option || requiredNow(question, held.values, field)) {
+    return chosen;
+  }
+  const values = { ...chosen.values };
+  delete values[field.name];
+  return Object.freeze({ ...chosen, values: Object.freeze(values) });
 }
 
 /**
@@ -7143,7 +7161,11 @@ export function focusSettled(
     state = withTabOffset(state, state.sidekickTab, tabFrom);
   }
   const from = admission?.windows.get(DRAWER_WINDOW)?.from;
-  if (from !== undefined && focused?.startsWith("drawer:value:")) {
+  if (
+    from !== undefined &&
+    (focused?.startsWith("drawer:value:") === true ||
+      focused?.startsWith("drawer:choice:") === true)
+  ) {
     if (view.selection.drawers.at(-1)?.kind === "live-elicit" && state.form.offset !== from) {
       state = Object.freeze({ ...state, form: Object.freeze({ ...state.form, offset: from }) });
     } else if (
@@ -7649,7 +7671,7 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   if (focused !== undefined && focused.startsWith("drawer:choice:")) {
     // One offered value. Taking it fills the field rather than answering the
     // question, which still needs submitting.
-    return "Enter chooses";
+    return letsGo(view, focused) ? "Enter clears" : "Enter chooses";
   }
   if (
     focused === "drawer:form:submit" ||
@@ -7664,6 +7686,23 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   // true of every control. Pointer equivalence is worth saying where there is
   // room for it, and the narrow row has other things to spend those columns on.
   return narrow ? "Enter activates" : "Enter or click activates";
+}
+
+/** Whether activating this option takes it back out of the field it is in. */
+function letsGo(view: ReplView, focused: string): boolean {
+  const asking = presentedAsking(view);
+  const question = asking?.question ?? view.live.question;
+  const held = asking?.held.form ?? view.state.form;
+  return (
+    question?.form.fields.some(
+      (one) =>
+        one.choices !== undefined &&
+        // Saying so would say which option a protected field holds.
+        one.secret !== true &&
+        focused === `drawer:choice:${one.name}:${held.values[one.name]}` &&
+        !requiredNow(question.form, held.values, one),
+    ) === true
+  );
 }
 
 /** What joins the parts of the guidance row. */
@@ -10740,6 +10779,7 @@ function drawerFor(
   // time, so this is also what says the Sidekick's own is the one on screen.
   const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
+  const answering = asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit";
   const rows: Described[] = [];
   const reveals = (from: number, count: number) =>
     flatReveals(
@@ -10765,23 +10805,6 @@ function drawerFor(
       : anchored(admitted, "drawer:reading:anchor", "drawer", view.focused);
   for (const placed of readings) {
     rows.push(placed);
-  }
-  // Stop, where the Sidekick's own pane would have offered it. Its own row of
-  // this form rather than the pane's row mounted inside it: a reparented node
-  // keeps its focus stop and loses its cell, and a control somebody cannot see
-  // is not a control. One node either way — while the form is in front of that
-  // pane, the pane describes none of its body.
-  if (asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit") {
-    rows.push(
-      row(
-        "drawer:form:submit",
-        "[submit]",
-        asking === undefined
-          ? { select: "form-submit" }
-          : { select: "sidekick-form-submit", question: asking },
-        styleOf("action"),
-      ),
-    );
   }
   if (configuring) {
     rows.push(
@@ -10811,10 +10834,27 @@ function drawerFor(
       ),
     );
   }
-  if ((asking !== undefined || configuring) && view.live.sidekick?.busy === true) {
-    rows.push(
-      row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action")),
-    );
+  // Stop, where the Sidekick's own pane would have offered it. Its own row of
+  // this form rather than the pane's row mounted inside it: a reparented node
+  // keeps its focus stop and loses its cell, and a control somebody cannot see
+  // is not a control. One node either way — while the form is in front of that
+  // pane, the pane describes none of its body.
+  const stop =
+    view.live.sidekick?.busy !== true
+      ? undefined
+      : asking !== undefined
+        ? row(
+            "drawer:sidekick:stop",
+            "Stop Sidekick",
+            { select: "stop-sidekick" },
+            styleOf("stop-title"),
+            { button: true },
+          )
+        : configuring
+          ? row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action"))
+          : undefined;
+  if (stop !== undefined && configuring) {
+    rows.push(stop);
   }
   const requested = permissionRequested(view);
   if (requested !== undefined) {
@@ -10842,6 +10882,9 @@ function drawerFor(
   ) {
     rows.push(wayOut);
   }
+  if (stop !== undefined && !configuring) {
+    rows.push(stop);
+  }
   if (
     !configuring &&
     !(view.state.confirmingDiscard && view.selection.drawers.length === 0) &&
@@ -10850,13 +10893,27 @@ function drawerFor(
     rows.push(
       row(
         "drawer:close",
-        "[close]",
+        answering ? "Close" : "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
           : asking === undefined
             ? { select: "close" }
             : { select: "sidekick-question-close" },
-        styleOf("action"),
+        styleOf(answering ? "button-title" : "action"),
+        answering ? { button: true } : {},
+      ),
+    );
+  }
+  if (answering) {
+    rows.push(
+      row(
+        "drawer:form:submit",
+        "Submit",
+        asking === undefined
+          ? { select: "form-submit" }
+          : { select: "sidekick-form-submit", question: asking },
+        styleOf("button-title"),
+        { button: true },
       ),
     );
   }
@@ -11280,7 +11337,7 @@ function drawerContent(
    * than the generic close action that means "this changed nothing".
    */
   let dismissing: string | undefined;
-  /** Whether a field line may take the focus request this drawer opens with. */
+  /** Whether a field may take the focus request this drawer opens with. */
   let entering = false;
 
   if (open.kind === "binding") {
@@ -11374,10 +11431,11 @@ function drawerContent(
 /**
  * One row of a drawer's ordered content, and what it would take to focus it.
  *
- * A field's editable line is built unfocused and the request is placed afterwards,
- * once the window is known: focusing a row that scrolled out would put focus
- * where nothing is drawn, and which row is first inside the window is not
- * something the loop that builds them can see.
+ * A field's first stop, its editable line or one of its options, is built
+ * unfocused and the request is placed afterwards, once the window is known:
+ * focusing a row that scrolled out would put focus where nothing is drawn, and
+ * which row is first inside the window is not something the loop that builds
+ * them can see.
  */
 interface DrawerRow {
   readonly described: Described;
@@ -11389,8 +11447,8 @@ interface DrawerRow {
  * A question's form as ordered drawer rows, for whichever owner asked it.
  *
  * One builder for both, because a form is a form: the complete message, the
- * description, every field with its annotation and options, its editable line,
- * every validation message and `[submit]` are the same rows in the same order.
+ * description, every field with its annotation and its options or its editable
+ * line, every validation message and Submit are the same rows in the same order.
  * What differs is only which question an activation names — the entry's actions
  * mean "the question this session is asking", and the Sidekick's carry the key
  * of the exact question they were drawn for.
@@ -11448,6 +11506,12 @@ function formContent(
       : (held.values[one.name] ?? "");
     const marked = requiredNow(form, held.values, one) ? "*" : " ";
     const label = one.title ?? one.name;
+    if (one.choices !== undefined) {
+      content.push(
+        ...choiceRows(one, one.choices, `${marked}${label}:`, held, width, asking, notices),
+      );
+      continue;
+    }
     // What the field is called and what is in it, on one row and told apart: a
     // reader scanning a form reads down the labels, and a label that looked like
     // its own value would make them read every row to find the one they have
@@ -11483,37 +11547,8 @@ function formContent(
         ),
       );
     }
-    if (one.choices !== undefined) {
-      // What this field accepts, said once. The controls below are how a value
-      // is chosen; this is the line that names the whole set, and it is what a
-      // reader scanning the form reads first.
-      content.push({
-        described: drawerLine(
-          `drawer:form:${one.name}`,
-          `${one.name}: ${one.choices.join(" | ")}`,
-          width,
-          styleOf("field-hint"),
-        ),
-      });
-    }
-    // Every offered value, each its own control. A form that drew only the
-    // first would be offering a choice nobody could make.
-    for (const option of one.choices ?? []) {
-      content.push({
-        described: row(
-          `drawer:choice:${one.name}:${option}`,
-          padControl(`  ${value === option ? "(x)" : "( )"} ${option}`, width),
-          asking === undefined
-            ? { select: "form-choice", field: one.name, option }
-            : { select: "sidekick-form-choice", field: one.name, option, question: asking },
-          styleOf("action", { selected: value === option }),
-        ),
-      });
-    }
     // The one editable line for this field, which is where text and Backspace
-    // land while it has focus. The first field's line claims focus when the
-    // drawer opens — including an enum's, because typing an offered value and
-    // pressing Enter is still a way to answer.
+    // land while it has focus.
     content.push({
       described: field(
         `drawer:value:${one.name}`,
@@ -11546,6 +11581,85 @@ function formContent(
     entering,
     content,
   };
+}
+
+/** What stands before an option, chosen and not. */
+const CHOSEN = "◉";
+const OFFERED = "○";
+
+/**
+ * One choice field: its name, what it means, and every option as its own control.
+ *
+ * The options are the whole of it. They say what the field accepts and which of
+ * them is chosen, so nothing beside them repeats either, and there is no line to
+ * type an option's name into. The chosen one is a mark rather than a surface,
+ * because the surface is what says where focus is.
+ */
+function choiceRows(
+  one: ReplFormField,
+  choices: readonly string[],
+  named: string,
+  held: ReplFormState,
+  width: number,
+  asking: string | undefined,
+  notices: ReplPreparedNotices | undefined,
+): readonly DrawerRow[] {
+  const value = held.values[one.name];
+  // A protected answer is not said on the screen, and a mark beside the option
+  // would say it.
+  const secret = one.secret === true;
+  const chosen = secret ? undefined : value;
+  const masked = secret && value !== undefined ? "********" : "";
+  const enters = chosen !== undefined && choices.includes(chosen) ? chosen : choices[0];
+  return [
+    {
+      described: drawerLine(
+        `drawer:field:${one.name}`,
+        controlText(`${named} ${masked}`),
+        width,
+        styleOf("field-label"),
+        tokenRuns([
+          { text: controlText(`${named} `), token: "field-label" },
+          { text: masked, token: "field-value" },
+        ]),
+      ),
+    },
+    ...(one.description === undefined
+      ? []
+      : noticeRows(
+          fieldAboutKey(one.name),
+          one.description,
+          width,
+          styleOf("field-hint"),
+          notices,
+        )),
+    ...choices.map((option) => {
+      const mark = option === chosen ? CHOSEN : OFFERED;
+      const label = padControl(`  ${mark} ${option}`, width);
+      return {
+        described: row(
+          `drawer:choice:${one.name}:${option}`,
+          label,
+          {
+            ...(asking === undefined
+              ? { select: "form-choice", field: one.name, option }
+              : { select: "sidekick-form-choice", field: one.name, option, question: asking }),
+            ...(option === enters ? { enters: true } : {}),
+          },
+          styleOf("action"),
+          {
+            runs: [
+              { text: "  ", token: "control-room" },
+              { text: mark, token: option === chosen ? "option-chosen" : "action" },
+              { text: ` ${option}`, token: "action" },
+              { text: label.slice(3 + mark.length + option.length), token: "control-room" },
+            ],
+          },
+        ),
+        ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
+      };
+    }),
+  ];
 }
 
 /** One setting, said as a reader reads it: a model and an effort, or neither. */
@@ -11941,10 +12055,11 @@ function askingContent(
 /**
  * One row of a drawer's ordered content, and what it would take to focus it.
  *
- * A field's editable line is built unfocused and the focus request is placed afterwards,
- * once the window is known: focusing a row that scrolled out would put focus
- * where nothing is drawn, and which row is first inside the window is not
- * something the loop that builds them can see.
+ * A field's first stop, its editable line or one of its options, is built
+ * unfocused and the focus request is placed afterwards, once the window is known:
+ * focusing a row that scrolled out would put focus where nothing is drawn, and
+ * which row is first inside the window is not something the loop that builds
+ * them can see.
  */
 interface DrawerRow {
   readonly described: Described;
@@ -13692,6 +13807,13 @@ function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): b
   return component === REFUSAL && fields(input)?.["back"] !== undefined;
 }
 
+/** A question's own buttons, in the order they end the drawer's last row. */
+const FORM_ACTIONS: ReadonlySet<string> = new Set([
+  "drawer:sidekick:stop",
+  "drawer:close",
+  "drawer:form:submit",
+]);
+
 /**
  * One stacked row box, keyed by the description whose node draws it.
  *
@@ -13706,14 +13828,40 @@ function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): b
  * header does cost is one row for its edge, which belongs to the band these rows
  * sit in and is measured there.
  */
-function drawerActions(candidates: readonly ReplCandidate[]): ReplBox {
+function drawerActions(candidates: readonly ReplCandidate[]): ReplBox[] {
+  const requested = candidates.find((one) => one.key === "drawer:permission:requested");
+  // The narrowest Sidekick pane holds a question's three buttons or the waiting
+  // request on one row, not both.
+  const above =
+    requested !== undefined &&
+    candidates.some((one) => one.key === "drawer:form:submit") &&
+    candidates.some((one) => one.key === "drawer:sidekick:stop");
+  return above
+    ? [
+        actionRow("box:drawer:actions:requested", [requested]),
+        actionRow(
+          "box:drawer:actions",
+          candidates.filter((one) => one !== requested),
+        ),
+      ]
+    : [actionRow("box:drawer:actions", candidates)];
+}
+
+function actionRow(id: string, candidates: readonly ReplCandidate[]): ReplBox {
+  // A question's own buttons end the row, as the Round editor's do.
+  const formActions = candidates.some((one) => one.key === "drawer:form:submit")
+    ? candidates.find((one) => FORM_ACTIONS.has(one.key))?.key
+    : undefined;
   return box({
-    id: "box:drawer:actions",
+    id,
     region: "drawer",
     props: inlineActionRowProps(),
     children: candidates.flatMap((candidate) => [
       ...(candidate.key === "drawer:configure:refresh"
         ? [box({ id: "box:configure:refresh-space", props: rowProps(undefined) })]
+        : []),
+      ...(candidate.key === formActions
+        ? [box({ id: "box:drawer:actions:space", region: "drawer", props: SPACER_PROPS })]
         : []),
       box({
         id: `box:drawer:${candidate.key}`,
@@ -14757,7 +14905,7 @@ export function presentationFor(
             props: viewportProps(),
             children: drawerBoxes(of("drawer"), context.widths?.drawer),
           }),
-          drawerActions(of("drawer-actions")),
+          ...drawerActions(of("drawer-actions")),
         ],
       }),
     );
@@ -19236,7 +19384,7 @@ function workspacePresentation(input: {
           ...(presentedConfiguring(view) === undefined
             ? []
             : [box({ id: "box:configure:action-gap", props: partsRowProps(1, 0) })]),
-          drawerActions(of("drawer-actions")),
+          ...drawerActions(of("drawer-actions")),
         ],
       }),
     );

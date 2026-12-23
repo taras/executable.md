@@ -12,7 +12,7 @@
       {/* Waiting: the question stays closed until somebody asks for it */}
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
       <Terminal.WaitForText text="1 ⠋" row={numbers} as="number" />
-      <Terminal.WaitForText text="[submit]" present={false} />
+      <Terminal.WaitForText text="Close   Submit" present={false} />
       <Terminal.WaitForText text="[answer]" present={false} />
 
       {/* A draft longer than its box, with the caret in its middle and the box wheeled to its start */}
@@ -28,7 +28,7 @@
       <Terminal.WaitForText text="parcel 40" present={false} />
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
       <Terminal.WaitForText text="1 ⠋" at={number} />
-      <Terminal.WaitForText text="[submit]" present={false} />
+      <Terminal.WaitForText text="Close   Submit" present={false} />
       <Terminal.Screenshot name={"answer-waiting-draft-" + size.join("x")} />
 
       {/* By pointer, an answer it refuses, then Close */}
@@ -41,17 +41,17 @@
       <Terminal.WaitForText text="Answer" row={numbers} present={false} />
       <Terminal.WaitForText text="1 ⠋" at={number} />
       <Terminal.Screenshot name={"question-open-" + size.join("x")} />
-      <Terminal.Type text="stay" />
-      <Terminal.WaitForText text="= stay" focused={true} />
-      <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="decision: must be equal to one of" />
+      <Terminal.WaitForText text="○ go" focused={true} />
+      <Terminal.WaitForText text="Submit" as="send" />
+      <Terminal.Click at={send} />
+      <Terminal.WaitForText text="must have required property" />
       <Terminal.WaitForText text="Load the van?" />
-      <Terminal.WaitForText text="= stay" />
+      <Terminal.WaitForText text="◉" present={false} />
       <Terminal.WaitForText text="Answer" row={numbers} present={false} />
       <Terminal.Screenshot name={"question-invalid-" + size.join("x")} />
-      <Terminal.WaitForText text="[close]" as="close" />
+      <Terminal.WaitForText text="Close   Submit" as="close" />
       <Terminal.Click at={close} />
-      <Terminal.WaitForText text="[close]" present={false} />
+      <Terminal.WaitForText text="Close   Submit" present={false} />
       <Terminal.WaitForText text="│ parcel 1 " at={first} />
       <Terminal.WaitForText text="New round draft" focused={true} />
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
@@ -74,8 +74,10 @@
       {/* An answer it takes settles the Round and leaves the draft as it was */}
       <Terminal.Click at={place} />
       <Terminal.WaitForText text="Load the van?" />
-      <Terminal.Type text="go" />
-      <Terminal.WaitForText text="= go" focused={true} />
+      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="◉ go" focused={true} />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text="Submit" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="1 ✓" at={number} />
       <Terminal.WaitForText text="Answer" present={false} />
@@ -101,7 +103,7 @@
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
     <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
-    <Terminal.WaitForText text="[submit]" present={false} />
+    <Terminal.WaitForText text="Close   Submit" present={false} />
     <Terminal.Screenshot name="answer-72x20-rounds" />
 
     {/* Nothing is added above either of the other views */}
@@ -118,10 +120,10 @@
 
     {/* By pointer from Sessions, and by keyboard from Sidekick */}
     <Terminal.Click at={place} />
-    <Terminal.WaitForText text="[submit]" />
-    <Terminal.WaitForText text="[close]" as="close" />
+    <Terminal.WaitForText text="Close   Submit" />
+    <Terminal.WaitForText text="Close   Submit" as="close" />
     <Terminal.Click at={close} />
-    <Terminal.WaitForText text="[close]" present={false} />
+    <Terminal.WaitForText text="Close   Submit" present={false} />
     <Terminal.WaitForText text="Answer" at={place} focused={true} />
     <Terminal.Click at={sidekick} />
     <Terminal.WaitForText text="SIDEKICK" row={1} />
@@ -130,9 +132,9 @@
     <Terminal.Key key="Tab" />
     <Terminal.WaitForText text="Answer" at={place} focused={true} />
     <Terminal.Key key="Enter" />
-    <Terminal.WaitForText text="[submit]" />
+    <Terminal.WaitForText text="Close   Submit" />
     <Terminal.Key key="Escape" />
-    <Terminal.WaitForText text="[submit]" present={false} />
+    <Terminal.WaitForText text="Close   Submit" present={false} />
     <Terminal.WaitForText text="Answer" at={place} focused={true} />
 
     {/* Every pane at once: the question takes the Round pane and leaves the others */}
@@ -142,22 +144,23 @@
       <Terminal.WaitForText text="Stop" row={size[1] - 2} as="stop" />
       <Terminal.Screenshot name={"answer-waiting-" + size.join("x")} />
       <Terminal.Click at={wide} />
-      <Terminal.WaitForText text="[submit]" />
+      <Terminal.WaitForText text="Close   Submit" />
       <Terminal.WaitForText text="SIDEKICK" row={1} />
       <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="● Round 1" row={size[1] - 3} />
       <Terminal.WaitForText text="Stop" at={stop} />
       <Terminal.Screenshot name={"question-beside-" + size.join("x")} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="[submit]" present={false} />
+      <Terminal.WaitForText text="Close   Submit" present={false} />
       <Terminal.WaitForText text="Answer" at={wide} focused={true} />
     </Each>
 
     <Terminal.Key key="Enter" />
-    <Terminal.WaitForText text="[submit]" />
-    <Terminal.Type text="go" />
-    <Terminal.WaitForText text="decision: go" />
-    <Terminal.WaitForText text="[submit]" as="send" />
+    <Terminal.WaitForText text="Close   Submit" />
+    <Terminal.WaitForText text="○ go" as="go" />
+    <Terminal.Click at={go} />
+    <Terminal.WaitForText text="◉ go" at={go} />
+    <Terminal.WaitForText text="Submit" as="send" />
     <Terminal.Click at={send} />
     <Terminal.WaitForText text="1 ✓" row={35} />
     <Terminal.WaitForText text="Answer" row={35} present={false} />

@@ -41,6 +41,29 @@ import { pasteDraft, sendMessage } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-project-recovery.test.ts";
 
+/** Choose the option on the row that shows it, then send the form. */
+function* answering(
+  terminal: ReturnType<typeof recordingTerminal>["terminal"],
+  option: string,
+): Operation<void> {
+  yield* pressed(terminal, `○ ${option}`);
+  yield* awaited(
+    "the chosen option",
+    () => terminal.screen?.rows().some((row) => row.includes(`◉ ${option}`)) === true,
+  );
+  yield* pressed(terminal, "Submit");
+}
+
+function* pressed(
+  terminal: ReturnType<typeof recordingTerminal>["terminal"],
+  label: string,
+): Operation<void> {
+  const row = (terminal.screen?.rows() ?? []).findIndex((text) => text.includes(label));
+  expect(row).toBeGreaterThan(-1);
+  const column = columnOf(terminal.screen?.cells()[row] ?? [], label);
+  terminal.feed(`\x1b[<0;${column + 1};${row + 1}M\x1b[<0;${column + 1};${row + 1}m`);
+}
+
 function columnOf(cells: readonly string[], label: string): number {
   const offset = cells.join("").indexOf(label);
   let text = 0;
@@ -212,13 +235,7 @@ describe("1113: project placement before live recovery", () => {
             } else if (exit === "eof") {
               screen.terminal.end();
             } else {
-              const rows = screen.terminal.screen?.rows() ?? [];
-              const row = rows.findIndex((text) => text.includes("( ) Leave unfinished"));
-              const column = columnOf(
-                screen.terminal.screen?.cells()[row] ?? [],
-                "Leave unfinished",
-              );
-              screen.terminal.feed(`\x1b[<0;${column + 1};${row + 1}M`);
+              yield* answering(screen.terminal, "Leave unfinished");
             }
             expect((yield* opening).ok).toBe(false);
           }
@@ -398,17 +415,13 @@ describe("1113: project placement before live recovery", () => {
       );
       yield* awaited(
         "the startup question",
-        () => screen.terminal.screen?.rows().some((row) => row.includes("( ) Return to ")) === true,
+        () => screen.terminal.screen?.rows().some((row) => row.includes("○ Return to ")) === true,
       );
       expect(loaded).toEqual([]);
       expect(installed).toBe(0);
       expect(selected).toBe(0);
       expect(yield* readTextFile(held.files.entries)).toBe(held.entries);
-      const rows = screen.terminal.screen?.rows() ?? [];
-      const row = rows.findIndex((text) => text.includes("( ) Return to "));
-      expect(row).toBeGreaterThan(-1);
-      const column = columnOf(screen.terminal.screen?.cells()[row] ?? [], "Return to ");
-      screen.terminal.feed(`\x1b[<0;${column + 1};${row + 1}M\x1b[<0;${column + 1};${row + 1}m`);
+      yield* answering(screen.terminal, "Return to ");
       yield* awaited("selected project plugin", () => loaded.length > 0);
       expect(loaded).toEqual([held.project]);
       expect(installed).toBe(1);

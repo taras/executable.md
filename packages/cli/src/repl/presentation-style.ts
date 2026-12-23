@@ -93,6 +93,8 @@ export type ReplPresentationRole =
   | "stop-title"
   /** A control that has nothing to act on yet. */
   | "inactive"
+  /** The mark before the option a choice field holds. */
+  | "option-chosen"
   /** Something activating does. */
   | "action"
   | "action-label"
@@ -519,6 +521,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "xmd-tag":
     case "caret":
     case "configure-effort-active":
+    case "option-chosen":
     case "restore-active":
       return REPL_PALETTE.focus;
     case "xmd-attribute":

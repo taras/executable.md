@@ -85,7 +85,13 @@ import { awaited, mountedReading } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import { identityQuiet, readyForRound } from "./support/repl-frame.ts";
 import type { ReplPage } from "./support/repl-page.ts";
-import { entrySettles, intoDraft, pasteDraft } from "./support/screen-journeys.ts";
+import {
+  drawerOpen,
+  entrySettles,
+  formOpen,
+  intoDraft,
+  pasteDraft,
+} from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-layout-admission.test.ts";
 
@@ -1159,8 +1165,8 @@ describe("Owned narrow guidance and pane navigation routes", () => {
     const { model, live, state } = yield* openQuestion(choices);
     const presenter = yield* usePresenter(NARROW);
     let current = state;
-    // Opening reveals the editable field after the choices. Scroll back to the first option.
-    for (const end of [true, false]) {
+    // Opening reveals the first option. Scroll from there to the last ones.
+    for (const end of [false, true]) {
       const view = viewFor(current, model, live, NARROW, focusedKey(presenter));
       if (!view.ok) {
         throw view.error;
@@ -1174,20 +1180,19 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       expect(window.more).toBe(!end);
       const forward = yield* ring(presenter, "Tab");
       const backward = yield* ring(presenter, "Backtab");
-      const anchor = end ? "drawer:value:decision" : "drawer:reading:anchor";
+      const anchor = `drawer:choice:decision:${choices[Math.max(0, window.from - 2)]}`;
       expect(forward).toEqual([anchor, "drawer:form:submit", "identity:repl"]);
       expect(backward).toEqual([anchor, "identity:repl", "drawer:form:submit"]);
-      expect(frame.cells.has("drawer:value:decision")).toBe(end);
+      expect(frame.keys.some((key) => key.startsWith("drawer:value:"))).toBe(false);
       const drawn = targetKeys(presenter, frame);
-      expect(drawn.includes("drawer:value:decision")).toBe(end);
-      // The prompt, field label and enum hint precede the options.
+      // The prompt and the field's name precede the options.
       for (const [index, choice] of choices.entries()) {
         const id = `drawer:choice:decision:${choice}`;
-        const position = index + 3;
+        const position = index + 2;
         expect(frame.keys.includes(id)).toBe(
           position >= window.from && position < window.from + window.count,
         );
-        const label = "( ) " + choice;
+        const label = "○ " + choice;
         if (!frame.keys.includes(id)) {
           expect(frame.cells.has(id)).toBe(false);
           expect(drawn).not.toContain(id);
@@ -1206,10 +1211,10 @@ describe("Owned narrow guidance and pane navigation routes", () => {
         expect(Object.values(target.bounds).every(Number.isInteger)).toBe(true);
         expect(frame.committed.rendered.map.at(target.bounds.x, target.bounds.y)).toBe(target.node);
       }
-      if (end) {
+      if (!end) {
         current = reduceRepl(
           focusSettled(view.value, focusedKey(presenter), frame.committed.admission),
-          { kind: "scroll", delta: -window.total },
+          { kind: "scroll", delta: window.total },
           model,
           live,
           frame.committed.admission,
@@ -1462,6 +1467,57 @@ describe("Owned footer, History and single-field inventory", () => {
 
     expect(focusedKey(presenter)).toBe("drawer:value:rule");
   });
+
+  it("a waiting permission and the Sidekick question's own buttons all fit at every size", function* () {
+    const model = yield* entriesModel(0);
+    const question = {
+      key: "gate",
+      message: "Which gate?",
+      form: readQuestionForm({
+        type: "object",
+        properties: { gate: { type: "string", enum: ["east", "west"] } },
+        additionalProperties: false,
+      }),
+    };
+    const live: ReplLive = {
+      ...IDLE,
+      agent: {
+        ...IDLE.agent,
+        requests: [
+          {
+            key: "request",
+            turn: "turn",
+            toolCallId: "call",
+            title: "Write",
+            kind: "edit",
+            command: undefined,
+            choices: [],
+          },
+        ],
+      },
+      sidekick: { ...KERNEL_SIDEKICK, busy: true, question },
+    };
+    const chosen = [
+      { kind: "select-pane", pane: "sidekick" },
+      { kind: "open-sidekick-question", question: question.key },
+    ] as const;
+    const state = chosen.reduce(
+      (held, action) => reduceRepl(held, action, model, live).state,
+      initialState("owned"),
+    );
+    for (const size of [WIDE, MEDIUM, NARROW]) {
+      const resolved = viewFor(state, model, live, size, "sidekick:answer");
+      if (!resolved.ok) {
+        throw resolved.error;
+      }
+      const presenter = yield* usePresenter(size);
+      yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
+      const rows = presenter.grid.rows();
+      const buttons = rows.findIndex((row) => row.includes("Stop Sidekick   Close   Submit"));
+      expect(buttons).toBeGreaterThan(0);
+      expect(rows[buttons - 1]).toContain("[Permission requested]");
+    }
+  });
 });
 
 describe("Owned Transcript control geometry", () => {
@@ -1521,7 +1577,7 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.key("Enter");
       yield* page.until("question waiting", (one) => one.shows("Answer"));
       yield* page.press("Answer");
-      yield* page.until("the question form", (one) => one.shows("[submit]"));
+      yield* page.until("the question form", (one) => formOpen(one));
       yield* sleep(30);
       const words = () => {
         const { rows } = page.screen();
@@ -1538,7 +1594,7 @@ describe("the entry question keeps its keys without a help block", () => {
       for (const words_ of instructions) {
         expect(words()).not.toContain(words_);
       }
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(drawerOpen(page.screen())).toBe(true);
       yield* page.type("saved-value");
       yield* page.until("typed value", (one) => one.shows("saved-value"));
       yield* page.key("Home");
@@ -1559,8 +1615,7 @@ describe("the entry question keeps its keys without a help block", () => {
       for (const words_ of instructions) {
         expect(words()).not.toContain(words_);
       }
-      expect(page.screen().shows("[submit]")).toBe(true);
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(formOpen(page.screen())).toBe(true);
       const shown = [...page.screen().rows];
       const before = page.screen().index;
       yield* page.key("Enter");
@@ -1574,10 +1629,9 @@ describe("the entry question keeps its keys without a help block", () => {
         yield* sleep(30);
       }
       expect(page.screen().shows("Xsaved-valueY")).toBe(true);
-      expect(page.screen().shows("[submit]")).toBe(true);
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(formOpen(page.screen())).toBe(true);
       yield* page.key("Escape");
-      yield* page.until("question closed", (one) => !one.shows("[submit]"));
+      yield* page.until("question closed", (one) => !formOpen(one));
       yield* sleep(30);
       if (size.columns === NARROW.columns) {
         yield* page.press("Sidekick");

@@ -124,6 +124,23 @@ const CONFIRM_SCHEMA: Json = {
   additionalProperties: false,
 };
 
+/** A required choice, and one that is optional until the first says Hold. */
+const CHOICES_SCHEMA: Json = {
+  type: "object",
+  properties: {
+    decision: { type: "string", enum: ["Approve", "Hold"] },
+    gate: { type: "string", enum: ["east", "west"] },
+  },
+  required: ["decision"],
+  additionalProperties: false,
+  if: {
+    type: "object",
+    properties: { decision: { const: "Hold" } },
+    required: ["decision"],
+  },
+  then: { type: "object", required: ["gate"], properties: { gate: { type: "string" } } },
+};
+
 const EMPTY_MODEL: ReplModel = Object.freeze({
   head: true,
   entries: Object.freeze([]),
@@ -550,12 +567,9 @@ describe("F2 — invalid stays open; valid is exact", () => {
     const { state, transitions } = yield* drive(opened(live), live, [
       { kind: "choose", field: "decision", option: "Request changes" },
     ]);
-    // Activating an option offers the whole object, as Enter does.
-    const intent = transitions[0]?.intent;
-    expect(intent?.kind).toBe("answer");
-    expect(intent?.kind === "answer" ? intent.values : {}).toEqual({
-      decision: "Request changes",
-    });
+    // Activating an option fills it in; sending the form is a separate act.
+    expect(transitions[0]?.intent.kind).toBe("none");
+    expect(state.form.values).toEqual({ decision: "Request changes" });
     // The schema rejects it, so nothing is answered and the question stands.
     const outcome = asked.question.submit(state.form.values);
     expect(outcome.kind).toBe("invalid");
@@ -564,6 +578,61 @@ describe("F2 — invalid stays open; valid is exact", () => {
     const reported = outcome.kind === "invalid" ? outcome.issues : [];
     expect(reported.length).toBeGreaterThan(0);
     expect(JSON.stringify(reported)).toContain("feedback");
+  });
+
+  it("F2: choosing the held option again lets an optional choice go, and a required one stays", function* () {
+    const asked = yield* askingFor(CHOICES_SCHEMA);
+    const live = asking(asked.question);
+    const { state, transitions } = yield* drive(opened(live), live, [
+      { kind: "choose", field: "decision", option: "Approve" },
+      { kind: "choose", field: "decision", option: "Approve" },
+      { kind: "choose", field: "gate", option: "east" },
+      { kind: "choose", field: "gate", option: "east" },
+    ]);
+    expect(transitions.map((one) => one.intent.kind)).toEqual(["none", "none", "none", "none"]);
+    // Absent rather than empty: an empty string is not one of its options.
+    expect(state.form.values).toEqual({ decision: "Approve" });
+    expect(asked.question.submit(state.form.values).kind).toBe("answered");
+    yield* sleep(0);
+    expect(asked.answer()).toEqual({ decision: "Approve" });
+  });
+
+  it("F2: a choice its condition requires stays chosen", function* () {
+    const asked = yield* askingFor(CHOICES_SCHEMA);
+    const live = asking(asked.question);
+    const { state } = yield* drive(opened(live), live, [
+      { kind: "choose", field: "decision", option: "Hold" },
+      { kind: "choose", field: "gate", option: "west" },
+      { kind: "choose", field: "gate", option: "west" },
+    ]);
+    expect(state.form.values).toEqual({ decision: "Hold", gate: "west" });
+  });
+
+  it("F2: a choice field takes no text", function* () {
+    const asked = yield* askingFor(CHOICES_SCHEMA);
+    const live = asking(asked.question);
+    const { state } = yield* drive(opened(live), live, [
+      { kind: "type", field: "decision", text: "Approve" },
+    ]);
+    expect(state.form.values).toEqual({});
+    expect(state.refusal).toContain("choosing one of its options");
+  });
+
+  it("F2: a protected choice says that it is answered and not with what", function* () {
+    const asked = yield* askingFor({
+      type: "object",
+      properties: { gate: { type: "string", enum: ["east", "west"], writeOnly: true } },
+      additionalProperties: false,
+    });
+    const live = asking(asked.question);
+    const { state } = yield* drive(opened(live), live, [
+      { kind: "choose", field: "gate", option: "west" },
+    ]);
+    expect(state.form.values).toEqual({ gate: "west" });
+    const labels = (yield* framed(state, live)).map((one) => one.label);
+    expect(labels.some((label) => label.includes("gate: ********"))).toBe(true);
+    expect(labels.some((label) => label.includes("○ west"))).toBe(true);
+    expect(labels.some((label) => label.includes("◉"))).toBe(false);
   });
 
   it("F2: entering feedback then submitting resolves with exactly that object", function* () {
@@ -838,11 +907,9 @@ function* laidOutKeys(
 describe("F3 — complete content and reachable navigation", () => {
   /** The essential Plan controls a person has to be able to reach. */
   const ESSENTIAL = [
-    "drawer:field:decision",
     "drawer:choice:decision:Approve",
     "drawer:choice:decision:Request changes",
     "drawer:choice:decision:Stop",
-    "drawer:value:decision",
     "drawer:field:feedback",
     "drawer:value:feedback",
     "drawer:form:submit",
@@ -1204,25 +1271,38 @@ describe("F3 — focus returns to the invocation, not to where the drawer came f
         const inside = keyed(tree);
         expect(inside?.startsWith("drawer:")).toBe(true);
 
-        // Answered by activating the option control the drawer mounted: Enter on
-        // it is one keystroke, and what it produces is the ordinary action.
-        yield* tree.dispatch({ kind: "key", key: "Alt+ArrowUp" });
-        yield* tree.dispatch({ kind: "key", key: "Alt+ArrowUp" });
-        expect(keyed(tree)).toBe("drawer:choice:decision:Approve");
-        const dispatched = yield* tree.dispatch({ kind: "key", key: "Enter" });
-        if (!dispatched.ok || dispatched.value.outcome !== "action") {
+        // Answered through the controls the drawer mounted: Enter on the first
+        // option chooses it, and Enter on Submit offers the whole object.
+        expect(inside).toBe("drawer:choice:decision:Approve");
+        const chosen = yield* tree.dispatch({ kind: "key", key: "Enter" });
+        if (!chosen.ok || chosen.value.outcome !== "action") {
           throw new Error("the mounted option control produced no action");
         }
-        const transition = reduceRepl(
+        const filled = reduceRepl(
           open,
-          dispatched.value.action,
+          chosen.value.action,
           session.model,
           held,
           yield* admissionOf(open, held, session.model),
         );
+        expect(filled.intent.kind).toBe("none");
+        yield* applied(tree, reading(filled.state, held, session.model, NARROW, inside));
+        yield* tree.dispatch({ kind: "key", key: "Tab" });
+        expect(keyed(tree)).toBe("drawer:form:submit");
+        const dispatched = yield* tree.dispatch({ kind: "key", key: "Enter" });
+        if (!dispatched.ok || dispatched.value.outcome !== "action") {
+          throw new Error("the mounted Submit produced no action");
+        }
+        const transition = reduceRepl(
+          filled.state,
+          dispatched.value.action,
+          session.model,
+          held,
+          yield* admissionOf(filled.state, held, session.model),
+        );
         expect(transition.intent.kind).toBe("answer");
         if (transition.intent.kind !== "answer") {
-          throw new Error("activating an option offers the whole object");
+          throw new Error("Submit offers the whole object");
         }
         // The boundary the program performs it at, on the question this process is
         // actually holding.
@@ -1666,7 +1746,7 @@ describe("F3 — every placed modal control is in the ring", () => {
     const recorded = yield* retained();
     // One window action first. The drawer's top rule and side inset are part of
     // its measured rectangle, so at 72x20 the content window is one row shorter
-    // than this form's rows and `[submit]` is in the next one. Advanced through
+    // than this form's rows and its end is in the next one. Advanced through
     // the control a person presses, against the admission the frame measured,
     // rather than by setting an offset: what the ring must hold is what a frame
     // really placed.
@@ -1690,18 +1770,26 @@ describe("F3 — every placed modal control is in the ring", () => {
       .map(([key]) => key);
     expect(targetable.length).toBeGreaterThan(4);
 
-    expect(keyed(tree)).toBe("drawer:value:decision");
+    expect(keyed(tree)).toBe("drawer:choice:decision:Approve");
     const forward: (string | undefined)[] = [];
     for (let press = 0; press < 3; press += 1) {
       forward.push(yield* tabbed(tree));
     }
-    expect(forward).toEqual(["drawer:form:submit", "footer:exit", "drawer:value:decision"]);
+    expect(forward).toEqual([
+      "drawer:form:submit",
+      "footer:exit",
+      "drawer:choice:decision:Approve",
+    ]);
     const backward: (string | undefined)[] = [];
     for (let press = 0; press < 3; press += 1) {
       yield* tree.dispatch({ kind: "key", key: "Backtab" });
       backward.push(keyed(tree));
     }
-    expect(backward).toEqual(["footer:exit", "drawer:form:submit", "drawer:value:decision"]);
+    expect(backward).toEqual([
+      "footer:exit",
+      "drawer:form:submit",
+      "drawer:choice:decision:Approve",
+    ]);
     for (const key of [...forward, ...backward]) {
       expect([key, inside.has(key ?? ""), laidOut.get(key ?? "")]).toEqual([key, true, true]);
     }
@@ -1719,10 +1807,10 @@ describe("F3 — every placed modal control is in the ring", () => {
     for (const { key, action } of promised) {
       yield* applied(tree, view);
       const routes: Readonly<Record<string, readonly ReplKey[]>> = {
-        "drawer:close": ["Tab", "ArrowRight"],
+        "drawer:close": ["Tab", "ArrowLeft"],
         "footer:exit": ["Backtab"],
         "drawer:form:submit": ["Tab"],
-        "drawer:choice:decision:Approve": ["Alt+ArrowUp", "Alt+ArrowUp"],
+        "drawer:choice:decision:Approve": [],
       };
       for (const name of routes[key] ?? []) {
         yield* tree.dispatch({ kind: "key", key: name });

@@ -26,7 +26,7 @@ import type { Presenter } from "./fixtures/repl/presentation.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import { numberFocused } from "./support/screen-journeys.ts";
+import { drawerOpen, formOpen, numberFocused } from "./support/screen-journeys.ts";
 import type { PageKey, ReplPage } from "./support/repl-page.ts";
 
 import {
@@ -138,7 +138,7 @@ describe("REPL focus regions: the normal screen", () => {
     yield* sleep(100);
     expect(page.screen().rows).toEqual(read);
     expect(numberFocused(page.screen(), 1)).toBe(true);
-    expect(page.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(page.screen())).toBe(false);
   });
 
   it("R4: narrowing from Tabs recovers to the bar and widening keeps its destination", function* () {
@@ -656,11 +656,11 @@ describe("REPL focus regions: background input ownership", () => {
     yield* page.type("!");
     yield* page.until("Message kept its middle caret", (one) => one.shows("ab!界"));
     expect(page.screen().shows("kept draft")).toBe(true);
-    expect(page.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(page.screen())).toBe(false);
     yield* page.press("Answer Sidekick");
-    yield* page.until("question opened", (one) => one.shows("[submit]"));
+    yield* page.until("question opened", (one) => formOpen(one));
     yield* page.key("Escape");
-    yield* page.until("question closed", (one) => !one.shows("[close]"));
+    yield* page.until("question closed", (one) => !drawerOpen(one));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("?");

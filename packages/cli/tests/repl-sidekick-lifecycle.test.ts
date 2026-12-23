@@ -69,35 +69,38 @@ import type { MountedRepl } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
-  ROUND_RUNNING,
   answerField,
+  chooseOption,
+  applyConfigure,
   chooseOffered,
   closeConfigure,
-  applyConfigure,
-  composerShown,
   composerHolds,
+  composerShown,
+  dismissFailureNotice,
   DRAFT,
   draftHolds,
   draftShows,
   draftText,
+  drawerOpen,
   formOpen,
   intoComposer,
   intoSecondField,
   openConfigure,
   openQuestion,
   pasteDraft,
+  pressClose,
+  ROUND_RUNNING,
   saidByPerson,
   saidBySidekick,
   selectPane,
-  dismissFailureNotice,
   sendMessage,
   sidekickIdle,
   sidekickShows,
+  STOP,
   stopSidekick,
   submitForm,
-  typed,
   trayFound,
-  STOP,
+  typed,
 } from "./support/screen-journeys.ts";
 
 import {
@@ -1691,7 +1694,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     if (interrupted) {
       // Away, and back. Closing hides the form and keeps the question; the pane
       // change keeps both.
-      yield* page.press("[close]");
+      yield* pressClose(page);
       yield* page.until("the form closing", (one) => !formOpen(one));
       expect(page.screen().shows("Answer Sidekick")).toBe(true);
       yield* selectPane(page, "bindings");
@@ -1701,7 +1704,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
       yield* page.until("the form reopening", () => formOpen(page.screen()));
       // Exactly what was in it: the choice, the partial reason and what the
       // schema said about it.
-      expect(page.screen().shows("decision: approve")).toBe(true);
+      expect(page.screen().shows("◉ approve")).toBe(true);
       expect(page.screen().shows("message: ok")).toBe(true);
     }
 
@@ -1849,9 +1852,9 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // reached the other form could not be mistaken for this one.
     yield* page.press("Answer Sidekick");
     yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
-    expect(page.screen().shows("choice: yes | no")).toBe(true);
-    yield* page.type("yes");
-    yield* page.key("Enter");
+    expect(page.screen().shows("○ no")).toBe(true);
+    yield* chooseOption(page, "yes");
+    yield* submitForm(page);
 
     yield* page.until("the reply hearing it", (one) => saidBySidekick(one, "Sidekick heard yes."));
 
@@ -1867,9 +1870,9 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       "the entry's own form",
       (one) => formOpen(one) && one.shows("The entry is asking."),
     );
-    expect(page.screen().shows("choice: left | right")).toBe(true);
-    yield* page.type("left");
-    yield* page.key("Enter");
+    expect(page.screen().shows("○ right")).toBe(true);
+    yield* chooseOption(page, "left");
+    yield* submitForm(page);
     yield* page.until("the entry rendering what it was told", (one) =>
       one.shows("Entry said left."),
     );
@@ -1901,7 +1904,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // Open, and half filled in, so Stop is reaching a form somebody is using.
     yield* page.press("Answer Sidekick");
     yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
-    yield* page.type("yes");
+    yield* chooseOption(page, "yes");
 
     // Stop, through its own control. The form was open; it goes without an
     // answer.
@@ -1933,8 +1936,8 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       "the entry's own form",
       (one) => formOpen(one) && one.shows("The entry is asking."),
     );
-    yield* page.type("right");
-    yield* page.key("Enter");
+    yield* chooseOption(page, "right");
+    yield* submitForm(page);
     yield* page.until("the entry rendering what it was told", (one) =>
       one.shows("Entry said right."),
     );
@@ -1954,10 +1957,9 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* page.press("Answer Sidekick");
     yield* page.until("the new form", (one) => formOpen(one) && one.shows("Asking again."));
     // Empty: no option is marked at all, which is what an untouched form of
-    // this shape looks like. Read from the markers rather than from the field
-    // row, whose label collides with the line naming what the field accepts.
-    expect(page.screen().shows("(x)")).toBe(false);
-    expect(page.screen().shows("( ) yes")).toBe(true);
+    // this shape looks like.
+    expect(page.screen().shows("◉")).toBe(false);
+    expect(page.screen().shows("○ yes")).toBe(true);
   });
 });
 
@@ -2015,7 +2017,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
     );
     yield* page.press("Answer Sidekick");
     yield* page.until("the form opening", (one) => formOpen(one) && one.shows("Shall I?"));
-    yield* page.type("ye");
+    yield* chooseOption(page, "yes");
 
     const restored = repl.terminal.resets;
     yield* leave(page);
@@ -2060,7 +2062,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
     });
     expect(againPage.screen().shows("Answer Sidekick")).toBe(false);
     expect(againPage.screen().shows("Shall I?")).toBe(false);
-    expect(againPage.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(againPage.screen())).toBe(false);
     // And the chat it does project holds what the stopped process wrote.
     expect(saidByPerson(againPage.screen(), "shall you?")).toBe(true);
     expect(host.fake.ensured).toHaveLength(before.ensured);
@@ -2081,7 +2083,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
 
   it("MQ5: Control-C over the form leaves, even with a message typed behind it", function* () {
     yield* leavingWithQuestions(function* (page: ReplPage): Operation<void> {
-      yield* page.press("[close]");
+      yield* pressClose(page);
       yield* page.until("the form closing", (one) => !formOpen(one));
       yield* intoComposer(page);
       yield* typed(page, "behind the form");

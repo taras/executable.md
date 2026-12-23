@@ -559,10 +559,25 @@ whole, and it is that whole — not the message alone — that scrolls when it i
 taller than the drawer. Wheel input and the Content paging keys reach the rest.
 The title, Submit and Close stay outside the moving content, so every field and
 offered value remains reachable while the submission and closing actions stay
-visible. Fill them in, or activate one of an enum's offered values, and
-press Enter from any of them to offer the whole object. The answer is recorded,
-and what the document renders after it changes because of the recorded answer
-rather than because of anything this process remembered. An answer the schema
+visible.
+
+A field that offers values is answered only by choosing one of them. Each value
+has its own row, `◉` before the chosen one and `○` before the others, and there
+is no line to type a value into. Enter or a click on a value chooses it and sends
+nothing. The highlight marks the focused row and the filled circle marks the
+choice, on one row or on two. Choosing the chosen value again lets an optional
+field go, which leaves it unanswered; a field that is required, always or by what
+another field now holds, keeps its choice. A protected field shows `********`
+beside its name once it has a value, and marks none of its values. Any other
+field has a line for its text. Enter on such a line, or activating **Submit**,
+offers the whole object.
+
+The question's buttons are filled, as the Round editor's are, and end the last
+row of its drawer: **Close**, then **Submit**.
+
+The answer is recorded, and what the document renders after it changes because
+of the recorded answer rather than because of anything this process remembered.
+An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
 it belongs to. Escape closes the drawer without answering and discards what was
 typed into it — an *entry's* drawer, whose own close works this way unless the
@@ -1704,14 +1719,16 @@ the accent this screen uses for waiting, so the drawer you have to act on says s
 before you have read a word of it.
 
 The title and Close stay outside the moving content.
-A question's `[submit]` is fixed beside Close and any available Sidekick Stop,
-even when its fields are below the content window. Tab cycles Content -> Actions
--> Exit; Shift+Tab reverses it. Content enters the first admitted editable
-value for a question, Agent for Configure, the first offered permission option, or a reading anchor.
-Actions enters Submit for a question, Apply for Configure, and Close
+A question's Submit is fixed beside Close and any available **Stop Sidekick**,
+even when its fields are below the content window. A waiting permission request
+is offered on the same row, or on the row above when Stop Sidekick is there too.
+Tab cycles Content -> Actions -> Exit; Shift+Tab reverses it. Content enters the
+first admitted field of a question (its text line, its chosen value, or its first
+value when none is chosen), Agent for Configure, the first offered permission
+option, or a reading anchor. Actions enters Submit for a question, Apply for Configure, and Close
 otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
-editable value. Escape closes the top drawer.
+field. Escape closes the top drawer.
 
 Permission close settles its denial before restoring its waiting turn, or the
 modal it interrupted; entry
@@ -1993,7 +2010,8 @@ no drawer and moved no counter.
 Every answer is validated by the compiler that will judge it, so what the screen
 enforces and what the record accepts cannot disagree. An invalid answer keeps the
 question open with its issues under the fields they belong to. A field that was
-deliberately cleared is present and empty; one nobody touched is absent.
+deliberately cleared of its text is present and empty; one nobody touched, or
+whose choice was let go, is absent.
 
 ## Cold Agent reconstruction
 
@@ -4745,13 +4763,14 @@ focus and neither composer, and it opens nothing. Opening is a deliberate act,
 and only that act opens it.
 
 The form is the same bounded form an entry's question is asked through — the
-complete message, the fields in their declared order, an enum's offered values,
+complete message, the fields in their declared order, the values they offer,
 the conditional required markers, what the last attempt was told was wrong, and
 the control that submits — shown through one window inside the pane that owns it,
 above the unchanged rows below the body. It covers that pane while it is open, so
-Stop comes with it: a question a reply is waiting on can be stopped from in
-front of it. The way out of the form is its own close, exactly as an entry's
-drawer is left before anything behind it can be reached.
+**Stop Sidekick** comes with it, before Close and Submit: a question a reply is
+waiting on can be stopped from in front of it. The way out of the form is its own
+close, exactly as an entry's drawer is left before anything behind it can be
+reached.
 
 What is typed into it is kept. An answer the schema rejects leaves the same
 question waiting with every value where it was typed and says what is wrong;
