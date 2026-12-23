@@ -19,6 +19,9 @@ export function* ownsSessions(): Operation<boolean> {
   if (major < 1 || (major === 1 && minor < 5)) {
     return false;
   }
+  if (process.platform === "win32") {
+    return process.arch === "x64";
+  }
   if (process.platform !== "linux") {
     return process.platform === "darwin";
   }

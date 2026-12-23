@@ -2,13 +2,13 @@
  * Kernel advisory locks on an open descriptor, for the Bun host.
  *
  * Bun has no file-lock function, so this calls the operating system's own
- * `flock` through `bun:ffi`. It is the same call Deno's `FsFile.tryLock` makes,
+ * through `bun:ffi`: `flock` on macOS and Linux, and the byte-range lock beneath
+ * `LockFileEx` on Windows. It is the lock Deno's `FsFile.tryLock` takes on each,
  * which is what lets a Bun process and a Deno-built `xmd` exclude each other
  * over one lock file.
  *
- * There is no waiting form. A blocking `flock` would stop the interpreter, and
- * with it the cancellation that ends the wait, so a caller that waits asks
- * again.
+ * There is no waiting form. A blocking call would stop the interpreter, and with
+ * it the cancellation that ends the wait, so a caller that waits asks again.
  */
 
 import { fsync } from "node:fs";
@@ -20,9 +20,10 @@ interface DescriptorLock {
   /**
    * Take the lock, or answer `false` when another holder excludes it.
    *
-   * The descriptor becomes close-on-exec first. A lock belongs to the open file,
-   * so a spawned child that inherited it would keep the lock after its holder
-   * died. Bun 1.5 opens files that way and earlier versions do not.
+   * A POSIX descriptor becomes close-on-exec first. Its lock belongs to the open
+   * file, so a spawned child that inherited it would keep the lock after its
+   * holder died. Bun 1.5 opens files that way and earlier versions do not.
+   * Windows gives the lock to the process that took it.
    */
   tryLock(descriptor: number, exclusive: boolean): boolean;
   unlock(descriptor: number): void;
@@ -33,6 +34,9 @@ interface DescriptorLock {
    * makes, leaves content in the drive's cache. A filesystem that cannot do it
    * raises here because it raises under Deno too, and settling for `fsync` would
    * report a durability the record does not have.
+   *
+   * On Windows it is `FlushFileBuffers`, which refuses a descriptor that was not
+   * opened for writing. That holds for a directory too.
    */
   sync(descriptor: number): Promise<void>;
 }
@@ -75,19 +79,118 @@ function native(host: unknown, name: string): (...args: unknown[]) => unknown {
 }
 
 /**
- * This host's descriptor locks, or nothing outside Bun on macOS and Linux.
- *
- * Linux means glibc, which every Linux release target uses; a system with
- * another C library has no lock here. Windows locks byte
- * ranges of a native handle rather than a descriptor, so it is absent here and
- * never approximated.
+ * This host's descriptor locks, or nothing outside Bun on the systems a release
+ * targets: macOS, Linux with glibc, and Windows x64. A Linux with another C
+ * library has no lock here.
  *
  * A host creates this once and keeps it. Each call binds the library again.
  */
 export function createBunDescriptorLock(): DescriptorLock | undefined {
   const ffi: unknown = process.getBuiltinModule("bun:ffi");
+  if (ffi === undefined) {
+    return undefined;
+  }
+  return process.platform === "win32" ? windowsLock(ffi) : posixLock(ffi);
+}
+
+/** Every byte a file can have, which is the range Deno locks. */
+const WHOLE_FILE = 0xffff_ffff_ffff_ffffn;
+
+/** What `uv_get_osfhandle` answers for a descriptor that is not open, or has no handle. */
+const NO_HANDLE = [-1n, -2n];
+
+const STATUS_SUCCESS = 0;
+
+/** The two statuses Windows reports as `ERROR_LOCK_VIOLATION`, Deno's one reason for contention. */
+const CONTENDED = [0xc000_0054 | 0, 0xc000_0055 | 0];
+
+/**
+ * `NtLockFile` rather than `LockFileEx`, which is the same lock. `LockFileEx`
+ * says why it failed only through the thread's last error, and the engine may
+ * replace that before a second native call could read it. `NtLockFile` answers
+ * with the reason itself.
+ *
+ * The handle comes from Bun's own export. A Windows descriptor is an index into
+ * a C runtime's table and Bun links that runtime into itself, so the system's
+ * `_get_osfhandle` reads a table these descriptors are not in.
+ */
+function windowsLock(ffi: unknown): DescriptorLock | undefined {
+  if (process.arch !== "x64") {
+    return undefined;
+  }
+  const dlopen = native(ffi, "dlopen");
+  let handles: unknown;
+  let kernel: unknown;
+  try {
+    handles = dlopen(process.execPath, {
+      uv_get_osfhandle: { args: ["i32"], returns: "i64" },
+    });
+    kernel = dlopen("ntdll.dll", {
+      NtLockFile: {
+        args: ["i64", "ptr", "ptr", "ptr", "ptr", "ptr", "ptr", "u32", "u8", "u8"],
+        returns: "i32",
+      },
+      NtUnlockFile: { args: ["i64", "ptr", "ptr", "ptr", "u32"], returns: "i32" },
+    });
+  } catch {
+    return undefined;
+  }
+  const getHandle = native(Reflect.get(Object(handles), "symbols"), "uv_get_osfhandle");
+  const symbols: unknown = Reflect.get(Object(kernel), "symbols");
+  const lockFile = native(symbols, "NtLockFile");
+  const unlockFile = native(symbols, "NtUnlockFile");
+  const offset = new BigUint64Array([0n]);
+  const length = new BigUint64Array([WHOLE_FILE]);
+  const completion = new BigUint64Array(2);
+
+  function handle(descriptor: number): bigint {
+    const answer = getHandle(descriptor);
+    if (typeof answer !== "bigint" || NO_HANDLE.includes(answer)) {
+      throw new Error(`descriptor ${descriptor} has no Windows handle to lock`);
+    }
+    return answer;
+  }
+
+  function refused(status: unknown): Error {
+    const code = typeof status === "number" ? `0x${(status >>> 0).toString(16)}` : String(status);
+    return new Error(`an advisory lock call answered ${code}`);
+  }
+
+  return {
+    tryLock(descriptor, exclusive) {
+      const status = lockFile(
+        handle(descriptor),
+        null,
+        null,
+        null,
+        completion,
+        offset,
+        length,
+        0,
+        1,
+        exclusive ? 1 : 0,
+      );
+      if (status === STATUS_SUCCESS) {
+        return true;
+      }
+      if (typeof status === "number" && CONTENDED.includes(status)) {
+        return false;
+      }
+      throw refused(status);
+    },
+    unlock(descriptor) {
+      const status = unlockFile(handle(descriptor), completion, offset, length, 0);
+      if (status !== STATUS_SUCCESS) {
+        throw refused(status);
+      }
+    },
+    sync: fsyncDescriptor,
+  };
+}
+
+function posixLock(ffi: unknown): DescriptorLock | undefined {
   const libc = LIBC[process.platform];
-  if (ffi === undefined || libc === undefined) {
+  if (libc === undefined) {
     return undefined;
   }
   const dlopen = native(ffi, "dlopen");

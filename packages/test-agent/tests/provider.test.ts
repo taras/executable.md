@@ -347,6 +347,16 @@ describe("inspection acquisition", () => {
     expect(harness.ensureCalls).toEqual([]);
   });
 
+  it("keeps a Windows worker's path whole through the agent command", function* () {
+    // ACPX reads an unescaped backslash as an escape and would launch `C:app runxmd.exe`.
+    expect(workerAgentCommand(["C:\\app run\\xmd.exe", "C:\\cli.ts", "test-agent"], PROBE)).toBe(
+      `"C:\\\\app run\\\\xmd.exe" "C:\\\\cli.ts" test-agent --connect ${PROBE}`,
+    );
+    expect(workerAgentCommand(["/opt/my xmd", "test-agent"], PROBE)).toBe(
+      `"/opt/my xmd" test-agent --connect ${PROBE}`,
+    );
+  });
+
   it("refuses another agent before probing or registering a worker", function* () {
     const harness = createFakeRuntime();
     yield* useFlatWorld("/work");

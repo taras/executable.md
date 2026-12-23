@@ -104,7 +104,23 @@ const INHERITED = [
   "TMPDIR",
   // Where a CI job collects the journals of failed `xmd test` runs.
   "XMD_TEST_ARTIFACTS",
+  // What Windows keeps in the environment and not in the system. Absent elsewhere.
+  "SystemRoot",
+  "ComSpec",
+  "PATHEXT",
+  "TEMP",
+  "TMP",
 ];
+
+/**
+ * One program's path, as the first argument of `exec`.
+ *
+ * `exec` splits that argument as a POSIX shell would, which reads the separators
+ * of a Windows path as escapes and drops them. Windows takes `/` as well.
+ */
+export function programPath(path: string): string {
+  return process.platform === "win32" ? `"${path.replaceAll("\\", "/")}"` : path;
+}
 
 const DEFAULT_TIMEOUT = 60_000;
 
@@ -207,7 +223,7 @@ function* bounded(
     if (input !== undefined) {
       return yield* withInput(launch, options, partial, mode, input);
     }
-    const child = yield* exec(launch.command, {
+    const child = yield* exec(launch.shell ? launch.command : programPath(launch.command), {
       arguments: launch.arguments,
       shell: launch.shell,
       cwd: options.cwd,

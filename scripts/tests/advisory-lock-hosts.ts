@@ -9,6 +9,7 @@
 import { ensure, resource } from "effection";
 import type { Operation } from "effection";
 import { closeSync, constants, openSync } from "node:fs";
+import process from "node:process";
 import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
 import {
   createAgentSessionHostFromIO,
@@ -71,4 +72,32 @@ export function advisorySessionIO(): AgentSessionHostIO {
 /** The production session coordinator over this runtime's own file locks. */
 export function advisorySessionHost(root: string): AgentSessionHost {
   return createAgentSessionHostFromIO(root, advisorySessionIO());
+}
+
+/**
+ * Stop every thread of a Windows process, or let them go on.
+ *
+ * Windows has no `SIGSTOP`. This is what a debugger uses for the same state: the
+ * process runs nothing and everything it holds stays its own.
+ */
+export function suspendWindowsProcess(pid: number, suspended: boolean): void {
+  const ffi = process.getBuiltinModule("bun:ffi") as any;
+  const kernel = ffi.dlopen("kernel32.dll", {
+    OpenProcess: { args: ["u32", "i32", "u32"], returns: "i64" },
+    CloseHandle: { args: ["i64"], returns: "i32" },
+  }).symbols;
+  const name = suspended ? "NtSuspendProcess" : "NtResumeProcess";
+  const change = ffi.dlopen("ntdll.dll", { [name]: { args: ["i64"], returns: "i32" } }).symbols[
+    name
+  ];
+  const PROCESS_SUSPEND_RESUME = 0x0800;
+  const handle = kernel.OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
+  if (handle === 0n) {
+    throw new Error(`process ${pid} could not be opened to ${suspended ? "stop" : "resume"} it`);
+  }
+  const status = change(handle);
+  kernel.CloseHandle(handle);
+  if (status !== 0) {
+    throw new Error(`${name} answered 0x${(status >>> 0).toString(16)}`);
+  }
 }

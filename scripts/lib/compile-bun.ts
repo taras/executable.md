@@ -14,6 +14,7 @@ import { until, useScope } from "effection";
 import type { Operation } from "effection";
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { EMBEDDED_ASSETS } from "./compile.ts";
@@ -30,6 +31,44 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * the same template, and six of them are called `components.md`.
  */
 const ENTRYPOINT = join(ROOT, "xmd.ts");
+
+/**
+ * `ctrlc-windows` as a Windows executable can carry it.
+ *
+ * `@effectionx/process` loads this addon with itself on Windows and stops a
+ * child through it, and the addon runs a helper program. The package finds both
+ * by a path it computes, which Bun leaves to the disk: the executable would fail
+ * before its first line. Named literally, Bun embeds them. Bun writes an addon
+ * out to load it, and nothing but this module can write out the helper, which
+ * Windows has to start from a real file. The addon waits for the helper to exit,
+ * so one call is as long as that file has to last.
+ */
+const WINDOWS_CONSOLE_ADDON = `
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const native = require("../dist/x64/ctrlc-windows.node");
+const embedded = require("../dist/x64/process-killer.exe");
+
+exports.ctrlc = (pid) => {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === "ESRCH") {
+      return;
+    }
+    throw error;
+  }
+  const directory = mkdtempSync(join(tmpdir(), "xmd-ctrlc-"));
+  try {
+    const helper = join(directory, "process-killer.exe");
+    writeFileSync(helper, readFileSync(embedded));
+    native.ctrlc(pid, helper);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+`;
 
 /** One module the bundler asks this build to read. */
 interface Module {
@@ -95,7 +134,7 @@ export function* compileBun(request: BunCompileRequest): Operation<void> {
       files: { [ENTRYPOINT]: 'import "./packages/cli/src/bun-compiled.ts";' },
       root: ROOT,
       naming: { entry: "[dir]/[name].[ext]", asset: "[dir]/[name].[ext]" },
-      loader: { ".md": "file", ".txt": "file" },
+      loader: { ".md": "file", ".txt": "file", ".exe": "file" },
       compile: {
         outfile: resolve(ROOT, request.output),
         // The directory a person runs `xmd` in configures their project, not
@@ -114,6 +153,12 @@ export function* compileBun(request: BunCompileRequest): Operation<void> {
               load: (module: Module) => Promise<{ contents: string; loader: string } | undefined>,
             ): void;
           }) {
+            if (process.platform === "win32") {
+              build.onLoad({ filter: /[\\/]ctrlc-windows[\\/]lib[\\/]index\.js$/ }, async () => ({
+                contents: WINDOWS_CONSOLE_ADDON,
+                loader: "js",
+              }));
+            }
             build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) =>
               path.startsWith(join(ROOT, "packages") + sep) && !path.includes("node_modules")
                 ? await scope.run(() => located(path))

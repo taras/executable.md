@@ -587,12 +587,13 @@ describe("Tier HC — host session ownership", () => {
   });
 
   /**
-   * One pretended Bun: its version, its platform, and what its C library holds.
+   * One pretended Bun: its version, its system, and what that system lacks.
    *
    * Every runtime can pretend, so the hosts no job runs on are still told apart.
    */
-  function* pretendBun(bun: string | undefined, platform: string, absent: string): Operation<void> {
-    const held = ["versions", "platform", "getBuiltinModule"].map(
+  function* pretendBun(bun: string | undefined, system: string, absent: string): Operation<void> {
+    const [platform, arch = "x64"] = system.split("/");
+    const held = ["versions", "platform", "arch", "getBuiltinModule"].map(
       (name) => [name, Object.getOwnPropertyDescriptor(process, name)] as const,
     );
     yield* ensure(() => {
@@ -608,6 +609,7 @@ describe("Tier HC — host session ownership", () => {
     const answers: [string, unknown][] = [
       ["versions", { ...others, ...(bun === undefined ? {} : { bun }) }],
       ["platform", platform],
+      ["arch", arch],
       [
         "getBuiltinModule",
         () => ({
@@ -628,20 +630,23 @@ describe("Tier HC — host session ownership", () => {
     }
   }
 
-  it("HC15: only Bun 1.5 on macOS and glibc Linux assembles, and every other Bun keeps the names", function* () {
+  it("HC15: only Bun 1.5 on a release target's system assembles, and every other Bun keeps the names", function* () {
     const hosts: [string, string | undefined, string, string, boolean][] = [
       ["macOS", "1.5.0", "darwin", "", true],
       ["glibc Linux", "1.5.0", "linux", "", true],
       ["a later Bun", "2.0.0", "linux", "", true],
       // musl's loader answers to glibc's library name and has its own `flock`.
       ["musl Linux", "1.5.0", "linux", "gnu_get_libc_version", false],
-      ["Windows", "1.5.0", "win32", "", false],
+      ["Windows x64", "1.5.0", "win32/x64", "", true],
+      ["Windows on Arm", "1.5.0", "win32/arm64", "", false],
+      ["a Windows Bun that exports no handles", "1.5.0", "win32/x64", "uv_get_osfhandle", false],
+      ["a Windows without the lock call", "1.5.0", "win32/x64", "NtLockFile", false],
       ["Bun 1.4", "1.4.9", "darwin", "", false],
       ["no Bun", undefined, "darwin", "", false],
     ];
-    for (const [name, bun, platform, absent, supported] of hosts) {
+    for (const [name, bun, system, absent, supported] of hosts) {
       const sessions = yield* scoped(function* () {
-        yield* pretendBun(bun, platform, absent);
+        yield* pretendBun(bun, system, absent);
         return useBunMachineSessions();
       });
       expect([

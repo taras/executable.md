@@ -238,8 +238,8 @@ constructed. Claude's sessions are named by XMD and created by the native
 process; Codex names its own and reports it back
 (native-agent-session-launch-spec.md). The ownership and construction-route requirements
 below therefore apply to them on every host, and only the hosts that assemble
-both — Deno, the compiled binary, and Bun 1.5 or later on macOS and glibc Linux —
-can serve them. An agent that is not advertised keeps ordinary ACP
+both — Deno, the compiled binary, and Bun 1.5 or later on macOS, glibc Linux and
+Windows x64 — can serve them. An agent that is not advertised keeps ordinary ACP
 behavior on every host.
 
 Every operation that can act on an advertised session — `session()`, a

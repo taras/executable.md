@@ -37,7 +37,11 @@ if (!take()) {
   process.exit(0);
 }
 if (descendant) {
-  const child = spawn("sleep", ["60"], { stdio: "ignore" });
+  // Detached on Windows, where a runtime otherwise takes its children with it.
+  const child =
+    process.platform === "win32"
+      ? spawn("ping", ["-n", "60", "127.0.0.1"], { stdio: "ignore", detached: true })
+      : spawn("sleep", ["60"], { stdio: "ignore" });
   console.log(`held ${child.pid}`);
 } else {
   console.log("held");

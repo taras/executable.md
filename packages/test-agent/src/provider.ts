@@ -155,10 +155,10 @@ export function workerAgentCommand(workerCommand: readonly string[], route: stri
   return [...workerCommand.map(quoteSegment), "--connect", route].join(" ");
 }
 
-// ACPX tokenizes the command on whitespace with quote support, so command
-// segments containing spaces (e.g. a binary path) are quoted.
+// ACPX splits the command as a POSIX shell would, so a segment with a space is
+// quoted, and a Windows path's separators are escaped rather than read as escapes.
 function quoteSegment(segment: string): string {
-  return /\s/.test(segment) ? `"${segment}"` : segment;
+  return /[\s\\"']/.test(segment) ? `"${segment.replace(/[\\"]/g, "\\$&")}"` : segment;
 }
 
 function wrapInspectionRelease(
