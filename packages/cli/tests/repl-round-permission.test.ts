@@ -305,11 +305,16 @@ for (const size of SIZES) {
       fake.releaseTurn();
 
       const heading = "[R] Round 1 · ? waiting for permission";
-      yield* page.until("the heading", (one) =>
-        one.rows.some((line) => line.includes(heading) && line.includes("  12s")),
-      );
       yield* page.until("its buttons", (one) =>
         one.rows.some((line) => /Answer permission {3}Let Sidekick decide/.test(line)),
+      );
+      yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
+      if (size.columns === 72) {
+        // The buttons have the last rows here, so the heading is a scroll above them.
+        yield* page.wheel("up", page.screen().locate(COMMAND_IN_CHAT));
+      }
+      yield* page.until("the heading", (one) =>
+        one.rows.some((line) => line.includes(heading) && line.includes("  12s")),
       );
       const shown = page.screen();
       const line = shown.rows.findIndex((one) => one.includes(heading));
@@ -319,6 +324,11 @@ for (const size of SIZES) {
       expect(shown.shows(HANDED_OVER)).toBe(false);
       expect(shown.shows("still typing")).toBe(true);
       expect(shown.rows.slice(0, 3)).toEqual(top);
+
+      if (size.columns === 72) {
+        yield* page.wheel("down", page.screen().locate(heading), 5);
+        yield* page.until("the buttons again", (one) => one.shows("Answer permission"));
+      }
 
       // Leaving the message does not open a request the conversation already offers.
       yield* view("Sessions");
@@ -582,7 +592,6 @@ for (const size of SIZES) {
       fake.releaseTurn();
       yield* page.until("the request", (one) => one.shows("Answer permission"));
     };
-    const compact = size.columns === 72;
     /** The conversation's rows from `start` on, from the column its text begins at. */
     const below = (page: ReplPage, start: string): string[] => {
       const reading = page.screen();
@@ -601,34 +610,49 @@ for (const size of SIZES) {
       yield* asks(page, { command: COMMAND });
       const heading = "Round 1 · ? waiting for permission";
       yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
-      yield* page.until("the whole request", (one) => one.shows(heading));
-      const shown = page.screen();
-      const text = shown.locate(heading);
-      const rows = below(page, heading);
+      yield* page.until("the whole request", (one) => one.shows(COMMAND_IN_CHAT));
+      const text = page.screen().locate(COMMAND_IN_CHAT);
+      const above = page
+        .screen()
+        .rows.slice(0, text.row)
+        .map((one) => one.slice(text.column).trimEnd());
       // Follow's state stands beside the heading where it fits, and below it where not.
-      const status = rows.indexOf("", 1);
-      expect(rows.slice(0, status).join("\n")).toContain("Follow off, won’t continue");
-      expect(rows[status - 2]).toMatch(/ · release · .* · \d+s$|^\S+ · .* · (?:<1|\d+)s$/);
-      expect(rows[status - 1]).toMatch(/^Session \(release\) › Prompt · /);
+      expect(above.at(-4)).toContain("Follow off, won’t continue");
+      expect(above.at(-3)).toMatch(/ · release · .* · \d+s$|^\S+ · .* · (?:<1|\d+)s$/);
+      expect(above.at(-2)).toMatch(/^Session \(release\) › Prompt · /);
+      expect(above.at(-1)).toBe("");
       expect(
-        rows.slice(status, status + (compact ? 5 : 6)).map((one) => one.split("  ")[0]),
+        below(page, COMMAND_IN_CHAT)
+          .slice(0, 5)
+          .map((one) => one.split("  ")[0]),
       ).toEqual([
+        COMMAND_IN_CHAT,
         "",
-        `│ ${COMMAND}`,
-        ...(compact ? [] : [""]),
         " Answer permission",
         "",
         expect.stringMatching(/^\S Sidekick · waiting for Round 1$/),
       ]);
       const screen = page.repl.terminal.screen;
-      const command = text.row + status + 1;
-      const buttons = command + (compact ? 1 : 2);
+      const command = text.row;
+      const buttons = command + 2;
       expect(screen?.styleAt(text.column, command)?.foreground).toBe(REPL_PALETTE.muted);
       expect(screen?.styleAt(text.column + 2, command)?.foreground).toBe(REPL_PALETTE.output);
       expect(screen?.styleAt(text.column - 1, buttons)?.background).not.toBe(
         REPL_PALETTE.buttonSurface,
       );
       expect(screen?.styleAt(text.column, buttons)?.background).toBe(REPL_PALETTE.buttonSurface);
+
+      // Where the pane is too short for the whole block, its heading is a scroll away.
+      const pane = { column: text.column, row: command };
+      if (!page.screen().shows(heading)) {
+        yield* page.wheel("up", pane);
+        yield* page.until("the Round's heading", (one) => one.shows(heading));
+        yield* page.wheel("down", pane, 5);
+        yield* page.until(
+          "the buttons where they were",
+          (one) => one.locate(COMMAND_IN_CHAT).row === command,
+        );
+      }
 
       // Its first cell is part of the button, and nothing typed is lost by using it.
       yield* page.click({ column: text.column, row: buttons });
@@ -649,8 +673,8 @@ for (const size of SIZES) {
       expect(failed[0]).toBe(COMMAND_IN_CHAT);
       const reason = failed.findIndex((one) => one.startsWith(" Answer permission"));
       expect(failed[1]).toMatch(/^Sidekick could not decide/);
-      expect(failed.slice(1, reason).filter((one) => one === "")).toHaveLength(compact ? 0 : 1);
-      expect(failed[reason - 1] === "").toBe(!compact);
+      expect(failed.slice(1, reason).filter((one) => one === "")).toHaveLength(1);
+      expect(failed[reason - 1]).toBe("");
       expect(fake.responses).toEqual([]);
 
       fake.script({ reply: '{"optionId":"allow"}' });
@@ -682,7 +706,7 @@ for (const size of SIZES) {
         expect(screen?.styleAt(last.column, at)?.foreground).toBe(REPL_PALETTE.muted);
         expect(screen?.styleAt(last.column + 2, at)?.foreground).toBe(REPL_PALETTE.output);
       }
-      expect(shown.rows[last.row + (compact ? 1 : 2)]).toContain("Answer permission");
+      expect(shown.rows[last.row + 2]).toContain("Answer permission");
 
       // The keyboard reaches both buttons from the conversation, and Enter opens the form.
       yield* page.type("\x076");

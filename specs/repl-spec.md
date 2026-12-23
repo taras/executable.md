@@ -1228,7 +1228,7 @@ While a Round runs the list holds every tool call its agents have made: the
 command where one was reported and the tool's own title otherwise. Once the Round
 settles, only the calls whose permission was decided in this process stay. A call
 still waiting for its answer is the message's amber `asks:` row
-instead. A plain row was allowed by the Sidekick, or asked nobody. A request
+instead, which starts at the same column as the message's own text. A plain row was allowed by the Sidekick, or asked nobody. A request
 that was refused or dismissed adds `× Denied`, and one a person allowed adds
 `Allowed by you`. The command shortens before either. Where every `git -C` in the
 Round names the same directory, and more than one does, the rows leave the
@@ -3051,8 +3051,8 @@ When delegation is available, **Let Sidekick decide** sits beside it on the same
 row. The command and the buttons start at the same column as the status rows. One
 blank row separates the buttons from whatever follows: another request, or the
 Sidekick's own row. If delegation fails, the reason appears directly below the
-command or headline, before the blank row. At 72×20 there is no blank row between
-the command and its buttons. Once this process settles the request, the submitting exchange shows which
+command or headline, before the blank row. The blank rows are the same at every
+size: where the pane is too short for the whole block, the conversation scrolls. Once this process settles the request, the submitting exchange shows which
 choice was made and whether the person or Sidekick decided it. None of these
 lines is retained.
 

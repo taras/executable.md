@@ -2963,19 +2963,41 @@ waiting in Submit.
       <AssertEquals actual={command.row > round.row} expected={true} msg="The first request stays below its running Round" />
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
-        <If condition={size.columns === 72}>
-          <ReplBench.WaitForText text="git log -1 --oneline" as="lastCommand" />
-          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={lastCommand.row + 1} />
-        </If>
-        <Let as="gap" value={size.columns === 72 ? 1 : 2} />
-        <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + gap} />
-        <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + gap + 2} as="second" />
-        <If condition={size.columns !== 72}>
-          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + gap} />
-        </If>
+        <ReplBench.WaitForText text="1 ?" row={size.rows - 1} />
+        <ReplBench.WaitForText text="│ git log -1 --oneline" as="second" />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
+        <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 4} />
+        <ReplBench.WaitForText text="[U] still typing" />
         <ReplBench.WaitForText text="permission requested:" present={false} />
         <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
+        <If condition={size.columns === 72}>
+          <Repl.Focus.RightReading />
+          <ReplBench.Key key="Alt+ArrowUp" />
+          <ReplBench.WaitForText text="Let Sidekick decide" focused={true} row={second.row - 2} />
+          <ReplBench.Key key="ArrowLeft" />
+          <ReplBench.WaitForText text="Answer permission" focused={true} row={second.row - 2} />
+          <Repl.Focus.RightReading />
+          <ReplBench.Key key="Alt+ArrowDown" />
+          <ReplBench.WaitForText text="Answer permission" focused={true} row={second.row + 2} />
+          <ReplBench.Key key="ArrowRight" />
+          <ReplBench.WaitForText text="Let Sidekick decide" focused={true} row={second.row + 2} />
+          <Repl.Focus.RightReading />
+          <ReplBench.Key key="ArrowUp" />
+          <ReplBench.Key key="ArrowUp" />
+        </If>
+        <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
+        <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + 4} />
+        <If condition={size.columns === 72}>
+          <ReplBench.Screenshot name="chat-permission-72-scrolled" />
+          <ReplBench.Key key="End" />
+          <ReplBench.WaitForText text="│ git log -1 --oneline" at={second} />
+          <ReplBench.Scroll delta={-1} at={second} />
+          <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" />
+          <ReplBench.Scroll delta={30} at={second} />
+          <ReplBench.WaitForText text="│ git log -1 --oneline" at={second} />
+          <ReplBench.WaitForText text="[U] still typing" />
+        </If>
       </Each>
       <File path="sidekick-prompts.jsonl" as="before" />
       <AssertEquals actual={before.includes("Permission decision request")} expected={false} />

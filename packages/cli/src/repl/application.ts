@@ -16242,8 +16242,6 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly pendingStatus?: SidekickStatus;
-  /** Whether the pane has few rows, so a request's command and buttons stand together. */
-  readonly compact: boolean;
   /** How long each Round here has taken, by its key, where this process saw it start. */
   readonly roundTotals: ReadonlyMap<string, string>;
   /** The Round that waits for a person, and what it waits for. */
@@ -16400,7 +16398,6 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             ),
           },
     pendingStatus: pendingSidekickStatus(view, workspace),
-    compact: profileFor(view.size) === "narrow",
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
@@ -16549,12 +16546,7 @@ function workComposed(
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
     }
     found.push(
-      ...roundPermissions(
-        staging.live,
-        entry.key,
-        one.settled === true ? undefined : one.message,
-        staging.compact,
-      ),
+      ...roundPermissions(staging.live, entry.key, one.settled === true ? undefined : one.message),
     );
     if (staging.showUsage && one.usageLine !== undefined) {
       found.push(
@@ -16613,8 +16605,6 @@ function roundPermissions(
   entry: string,
   /** The submitting reply, while its Submit is still waiting on this Round. */
   waiting: string | undefined,
-  /** Whether the pane has no row to spare between a command and its buttons. */
-  compact: boolean,
 ): readonly ReplChatComposed[] {
   if (live.agent.requests.length === 0 && live.agent.decisions.length === 0) {
     return [];
@@ -16649,10 +16639,7 @@ function roundPermissions(
         style: styleOf("failed-outcome"),
       });
     }
-    if (!compact) {
-      rows.push(chatSpace(`${key}:between`));
-    }
-    rows.push({
+    rows.push(chatSpace(`${key}:between`), {
       kind: "control",
       key: `${key}:answer`,
       label: "Answer permission",
@@ -17983,7 +17970,8 @@ function compactTurn(
     // request announced here with no way to reach it would be a screen that
     // said somebody was waiting and offered nothing to do about it.
     const asks: readonly ReplLabelPart[] = [
-      { text: `${CONTROL_ROOM}${MARKER_ROOM}asks: ` },
+      // The control's own marker room already stands before it, as it does before the mark.
+      { text: `${MARKER_ROOM}asks: ` },
       {
         text: headline(request.command ?? permissionMessage(request)),
         elide: true,
