@@ -66,6 +66,7 @@ import type { Operation } from "effection";
 import {
   content,
   Elicitation,
+  ElicitationProviderError,
   prepareElicitation,
   registerComponents,
   runPreparedElicitation,
@@ -79,6 +80,14 @@ export const SUSPENSION_ORIGIN = "@executablemd/workflow/suspension";
 
 /** What a retained elicitation request calls itself. */
 export const ELICITATION_REQUEST_KIND = "elicitation";
+
+/**
+ * The retained request carries a message and a schema and is presented from
+ * those, so fields have nowhere to wait.
+ */
+const FIELDS_REFUSED =
+  "<Elicit> in a workflow run needs schema={…}: a waiting question is retained with its " +
+  "schema and cannot hold <Form.Input> fields.";
 
 /**
  * Core's `<Elicit>`, without the journal wrapper.
@@ -95,13 +104,8 @@ export const ELICITATION_REQUEST_KIND = "elicitation";
  * and two questions in one procedure sit at two positions.
  */
 export function* Elicit(props: Record<string, Json>): Operation<unknown> {
-  // The retained request carries a message and a schema and is presented from
-  // those, so fields have nowhere to wait.
   if (props.schema === undefined) {
-    throw new Error(
-      "<Elicit> in a workflow run needs schema={…}: a waiting question is retained with its " +
-        "schema and cannot hold <Form.Input> fields.",
-    );
+    throw new Error(FIELDS_REFUSED);
   }
   const prepared = yield* prepareElicitation(props.schema);
   if (prepared.secretFields.length > 0) {
@@ -136,6 +140,9 @@ export function* useWorkflowElicitation(): Operation<void> {
   yield* Elicitation.around(
     {
       *elicit([request]: [ElicitationRequest], next): Operation<unknown> {
+        if (request.form !== undefined) {
+          throw new ElicitationProviderError(FIELDS_REFUSED);
+        }
         const prepared = yield* prepareElicitation(request.schema);
         if (prepared.secretFields.length > 0) {
           return yield* next(request);

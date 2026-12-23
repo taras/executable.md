@@ -15,6 +15,7 @@ import { Err, race, scoped, sleep, spawn, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import {
   Elicitation,
+  ElicitationProviderError,
   prepareElicitation,
   useTempFileCompiler,
   validateParsed,
@@ -440,6 +441,41 @@ describe("F1 — the bounded language is exact", () => {
     expect(elicitation.pending).toBe(undefined);
     expect(elicitation.asked).toBe(0);
     yield* outcome;
+  });
+
+  it("F1: authored fields are refused, even beside a schema this form could draw", function* () {
+    const elicitation = yield* useReplElicitation();
+    const schema = parsed({
+      type: "object",
+      properties: { version: { type: "string" } },
+      required: ["version"],
+      additionalProperties: false,
+    });
+    expect(readQuestionForm(schema).fields).toHaveLength(1);
+
+    const refused: unknown[] = [];
+    const asking = yield* spawn(function* () {
+      try {
+        yield* Elicitation.operations.elicit({
+          message: "Which version?",
+          schema,
+          form: {
+            fields: [{ kind: "text", name: "version", label: "Version" }],
+            accept: () => Err(new Error("no draft is submitted here")),
+          },
+        });
+      } catch (error) {
+        refused.push(error);
+      }
+    });
+    yield* sleep(0);
+
+    expect(elicitation.pending).toBe(undefined);
+    expect(elicitation.asked).toBe(0);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
+    expect(String(refused[0])).toContain("cannot show <Form.Input> fields, so nobody was asked");
+    yield* asking;
   });
 });
 
