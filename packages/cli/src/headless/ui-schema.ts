@@ -39,6 +39,8 @@ export const physical = z.discriminatedUnion("kind", [
     })
     .strict(),
   z.object({ kind: z.literal("pointer"), at: point }).strict(),
+  z.object({ kind: z.literal("pointer-move"), at: point }).strict(),
+  z.object({ kind: z.literal("pointer-up"), at: point }).strict(),
   z.object({ kind: z.literal("wheel"), at: point, direction: z.enum(["up", "down"]) }).strict(),
   z.object({ kind: z.literal("resize"), size: UiSize }).strict(),
   z.object({ kind: z.literal("eof") }).strict(),
