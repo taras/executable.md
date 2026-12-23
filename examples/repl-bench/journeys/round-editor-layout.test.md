@@ -106,12 +106,12 @@
         <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="[answer]" row={size[1] - 3} />
+        <Terminal.WaitForText text="Answer" row={size[1] - 1} />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text="Second van" />
         <Terminal.WaitForText text="│ Second van" />
-        <Terminal.WaitForText text="[answer]" row={size[1] - 3} as="answer" />
+        <Terminal.WaitForText text="Answer" row={size[1] - 1} as="answer" />
         <Terminal.WaitForText text="Stop" row={size[1] - 2} />
         <Terminal.Screenshot name={"editing-waiting-" + size.join("x")} />
         <Terminal.Click at={answer} />

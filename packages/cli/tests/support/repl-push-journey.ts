@@ -173,10 +173,10 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     expect(yield* gitSaid(working, ["rev-parse", "HEAD"], home)).toBe(advanced);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // The saved commit, which describes what was published rather than where
     // the branch is now.
-    yield* showing(second, `Published commit: ${published}`, ACT_MS);
+    yield* showingAcross(second, `Published commit: ${published}`, ACT_MS);
     yield* click(second, "( ) continue");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 

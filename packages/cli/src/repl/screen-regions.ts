@@ -78,6 +78,12 @@ const HISTORY_REGION: ReplFocusRegion = Object.freeze({
   rank: 7,
   axis: "horizontal",
 });
+/** The control at the timeline's right end that opens the waiting Round's question. */
+const ANSWER_REGION: ReplFocusRegion = Object.freeze({
+  key: "answer",
+  rank: 7.5,
+  axis: "horizontal",
+});
 /**
  * The XMD REPL button. Last in the cycle, so Tab reaches it after History and
  * before the Transcript, and focus never starts or recovers there.
@@ -423,7 +429,10 @@ function screenPlacement(
   if (key === "identity:repl") {
     return { region: IDENTITY_REGION, entry: 0 };
   }
-  if (facts.history && (key === "footer:asked" || key === "footer:permission")) {
+  if (facts.history && key === "footer:asked") {
+    return { region: ANSWER_REGION, entry: 0 };
+  }
+  if (facts.history && key === "footer:permission") {
     return { region: ROUND_ACTIONS_REGION };
   }
   if (key.startsWith("footer:")) {

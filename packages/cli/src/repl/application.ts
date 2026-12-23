@@ -3609,8 +3609,8 @@ export function reduceRepl(
       return closing.kind === "live-elicit"
         ? {
             ...closed,
-            // Still being asked, so what focus returns to is the invocation that
-            // is asking — the one control that opens this drawer again.
+            // Still being asked, so focus returns to the control that opens this
+            // drawer again, or to the draft the question stood in place of.
             state: Object.freeze({
               ...closed.state,
               form: EMPTY_FORM,
@@ -7048,6 +7048,17 @@ function row(
 }
 
 /**
+ * Whether the question that just closed stood in the Round editor's place.
+ *
+ * What comes back then is the draft somebody was in the middle of, rather than
+ * the control that opened the question or the answer they just gave.
+ */
+function returnsToDraft(view: ReplView): boolean {
+  const kind = view.state.restore?.kind;
+  return (kind === "asked" || kind === "answered") && !modalOpen(view) && roundEditorVisible(view);
+}
+
+/**
  * Which control this frame requests focus for, because a drawer went.
  *
  * Resolved against what is mounted rather than stored: a request naming a row this
@@ -7066,6 +7077,9 @@ export function focusClaim(view: ReplView): string | undefined {
   }
   if (modalOpen(view)) {
     return undefined;
+  }
+  if (returnsToDraft(view)) {
+    return "footer:input";
   }
   if (state.restore.kind === "asked") {
     return live.question === undefined || state.route.at !== undefined ? undefined : "footer:asked";
@@ -8695,7 +8709,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (
     live.question !== undefined &&
     state.route.at === undefined &&
-    (workspace !== undefined || offering("footer:asked"))
+    // The open question holds its own way out, so nothing offers to open it again.
+    (workspace !== undefined ? !entryQuestionOpen(view) : offering("footer:asked"))
   ) {
     items.push(
       row(
@@ -8706,12 +8721,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         // supported frame drops, and a control that has been dropped is a waiting
         // question nobody can reach. The whole message is in the drawer this
         // opens, which is where there is room for it.
-        ANSWER_CONTROL,
+        workspace === undefined ? "[answer]" : ANSWER_CONTROL,
         { select: "live-elicit" },
         // What it announces is a question nobody has answered yet, which is why
         // it reads as waiting rather than as one more way out of the screen.
         styleOf("waiting"),
-        { claim },
+        { claim, ...(workspace === undefined ? {} : { button: true }) },
       ),
     );
   }
@@ -10557,6 +10572,25 @@ function presentedInspection(view: ReplView): ReplInspection | undefined {
     : view.state.inspection;
 }
 
+/** Whether the running Round's own question is what this view has open. */
+function entryQuestionOpen(view: ReplView): boolean {
+  return view.selection.drawers.at(-1)?.kind === "live-elicit";
+}
+
+/**
+ * The staged Round question's rectangle: the Round pane, in the editor's place.
+ *
+ * Beside other panes it leaves the Round's status and actions below it in view.
+ * A narrow frame has one pane and few rows, so the question takes all of them
+ * between the top bar and the timeline.
+ */
+function questionRect(view: ReplView): ReplBounds {
+  const { size } = view;
+  return profileFor(size) === "narrow"
+    ? { x: 0, y: 1, width: size.columns, height: size.rows - 2 }
+    : inspectionRect(view);
+}
+
 export function inlineInspectionOpen(view: ReplView): boolean {
   const inspection = presentedInspection(view);
   return (
@@ -10659,20 +10693,22 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const configuring = presentedConfiguring(view) !== undefined;
   const sidekick = sidekickDrawerRect(view.size, workspace);
   const rect =
-    view.selection.drawers.length > 0 || view.state.confirmingDiscard
-      ? (context.drawer ??
-        routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
-      : configuring && workspace && sidekick !== undefined
-        ? (context.configureDrawer ?? {
-            ...sidekick,
-            x: sidekick.x + WORKSPACE_LIST_GUTTER,
-            width: sidekick.width - 2 * WORKSPACE_LIST_GUTTER,
-          })
-        : presentedAsking(view) !== undefined || configuring
-          ? sidekick
-          : presentedInspection(view) === undefined
-            ? undefined
-            : inspectionRect(view, presentedInspection(view)?.kind);
+    workspace && entryQuestionOpen(view)
+      ? questionRect(view)
+      : view.selection.drawers.length > 0 || view.state.confirmingDiscard
+        ? (context.drawer ??
+          routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
+        : configuring && workspace && sidekick !== undefined
+          ? (context.configureDrawer ?? {
+              ...sidekick,
+              x: sidekick.x + WORKSPACE_LIST_GUTTER,
+              width: sidekick.width - 2 * WORKSPACE_LIST_GUTTER,
+            })
+          : presentedAsking(view) !== undefined || configuring
+            ? sidekick
+            : presentedInspection(view) === undefined
+              ? undefined
+              : inspectionRect(view, presentedInspection(view)?.kind);
   if (rect === undefined || !workspace) {
     return rect;
   }
@@ -11329,7 +11365,15 @@ function drawerContent(
     if (question === undefined) {
       return undefined;
     }
-    const built = formContent(question, view.state.form, width, preview, view.focused, undefined);
+    const built = formContent(
+      question,
+      view.state.form,
+      width,
+      preview,
+      view.focused,
+      undefined,
+      notices,
+    );
     title = built.title;
     titleStyle = built.titleStyle;
     entering = built.entering;
@@ -11377,6 +11421,8 @@ function formContent(
   focused: string | undefined,
   /** The Sidekick's question this form answers, or none for the entry's. */
   asking: string | undefined,
+  /** The form's sentences, fitted, where this frame fitted them. */
+  notices?: ReplPreparedNotices,
 ): {
   readonly title: string;
   readonly titleStyle: ReplRowStyle;
@@ -11397,9 +11443,9 @@ function formContent(
     });
   }
   if (form.description !== undefined) {
-    content.push({
-      described: drawerLine("drawer:form:about", form.description, width, styleOf("field-hint")),
-    });
+    content.push(
+      ...flushRows("drawer:form:about", form.description, width, styleOf("field-hint"), notices),
+    );
   }
   // The same rule inside the modal: the first control claims focus when the
   // drawer opens, and afterwards traversal inside the drawer owns it.
@@ -11442,14 +11488,15 @@ function formContent(
       ),
     });
     if (one.description !== undefined) {
-      content.push({
-        described: drawerLine(
-          `drawer:field:${one.name}:about`,
-          `  ${one.description}`,
+      content.push(
+        ...noticeRows(
+          fieldAboutKey(one.name),
+          one.description,
           width,
           styleOf("field-hint"),
+          notices,
         ),
-      });
+      );
     }
     if (one.choices !== undefined) {
       // What this field accepts, said once. The controls below are how a value
@@ -11498,14 +11545,15 @@ function formContent(
   }
   // What the last submission was told, under the form it is about.
   for (const [offset, message] of held.messages.entries()) {
-    content.push({
-      described: drawerLine(
+    content.push(
+      ...flushRows(
         `drawer:invalid:${offset}`,
-        message.field === undefined ? message.message : `${message.field}: ${message.message}`,
+        invalidText(message),
         width,
         styleOf("failed-outcome"),
+        notices,
       ),
-    });
+    );
   }
   return {
     title: form.title ?? "Answer",
@@ -11570,8 +11618,41 @@ export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
     labels.push({ key: DELEGATE_BUTTON, text: DELEGATE_LABEL });
     return labels;
   }
+  if (entryQuestionOpen(view)) {
+    return view.live.question === undefined
+      ? []
+      : formNotices(view.live.question.form, view.state.form);
+  }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
+}
+
+/** The key of a field's own description in the form. */
+function fieldAboutKey(name: string): string {
+  return `drawer:field:${name}:about`;
+}
+
+/** What an invalid answer was told, naming the field it is about. */
+function invalidText(message: ReplFormState["messages"][number]): string {
+  return message.field === undefined ? message.message : `${message.field}: ${message.message}`;
+}
+
+/** The sentences in a question's form that may need more rows than one. */
+function formNotices(form: ReplQuestionForm, held: ReplFormState): readonly ReplDrawerNotice[] {
+  return [
+    ...(form.description === undefined
+      ? []
+      : [{ key: "drawer:form:about", text: form.description }]),
+    ...form.fields.flatMap((one) =>
+      one.description === undefined
+        ? []
+        : [{ key: fieldAboutKey(one.name), text: one.description }],
+    ),
+    ...held.messages.map((message, offset) => ({
+      key: `drawer:invalid:${offset}`,
+      text: invalidText(message),
+    })),
+  ];
 }
 
 /** The same, for a caller that already has the drawer this view is holding. */
@@ -12629,6 +12710,25 @@ function noticeRows(
   const rows = prepared === undefined ? [`${NOTICE_INDENT}${text}`] : prepared;
   return rows.map((row, offset) => ({
     described: drawerLine(offset === 0 ? key : `${key}:${offset}`, row, width, style),
+  }));
+}
+
+/** The same rows for a sentence that starts at the drawer's own edge. */
+function flushRows(
+  key: string,
+  text: string,
+  width: number,
+  style: ReplRowStyle,
+  notices?: ReplPreparedNotices,
+): readonly DrawerRow[] {
+  const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
+  return prepared.map((row, offset) => ({
+    described: drawerLine(
+      offset === 0 ? key : `${key}:${offset}`,
+      row.slice(NOTICE_INDENT.length),
+      width,
+      style,
+    ),
   }));
 }
 
@@ -13965,7 +14065,12 @@ export function presentationFor(
           return read.component === READING || isControl(read.component, read.input);
         },
       );
-  const requested = view.state.restore?.kind === "reveal" ? view.state.restore.key : undefined;
+  const requested =
+    view.state.restore?.kind === "reveal"
+      ? view.state.restore.key
+      : returnsToDraft(view)
+        ? "footer:input"
+        : undefined;
   const containsRequest = (items: readonly ReplDescription<ReplAction>[]): boolean =>
     items.some((one) => {
       const read = readDescription(one);
@@ -17378,7 +17483,7 @@ function formatControl(view: ReplView): Described {
 }
 
 const PERMISSION_CONTROL = "[Permission requested]";
-const ANSWER_CONTROL = "[answer]";
+const ANSWER_CONTROL = "Answer";
 
 /** Pause, or the Resume standing in its place, and Stop, while this process has a Round at work. */
 function roundControls(view: ReplView): readonly Described[] {
@@ -17426,16 +17531,6 @@ function draftActions(view: ReplView): readonly Described[] {
   ];
 }
 
-/** The labels of what answers the request or question the Round at work is waiting on. */
-function waitingLabels(view: ReplView): readonly string[] {
-  return [
-    ...(permissionRequested(view) === undefined || modalOpen(view) ? [] : [PERMISSION_CONTROL]),
-    ...(view.live.question === undefined || view.state.route.at !== undefined
-      ? []
-      : [ANSWER_CONTROL]),
-  ];
-}
-
 function workspaceDraft(
   view: ReplView,
   context: ReplPresentationContext,
@@ -17446,10 +17541,10 @@ function workspaceDraft(
   const controls = roundControls(view);
   if (roundStatusShown(view)) {
     const status = roundStatus(view);
-    const beside = waitingLabels(view).reduce(
-      (cells, label) => cells + controlText(label).length + WORKSPACE_DRAFT_GAP,
-      0,
-    );
+    const beside =
+      permissionRequested(view) === undefined || modalOpen(view)
+        ? 0
+        : controlText(PERMISSION_CONTROL).length + WORKSPACE_DRAFT_GAP;
     const room = roundFooterWidth(context.widths?.surface);
     const runs =
       status === undefined
@@ -17657,6 +17752,11 @@ function historyControl(item: HistoryItem, claim?: string): Described {
 /** The cells the timeline keeps free at its right end while a Round is at work. */
 const TIMELINE_ANSWER_CELLS = 9;
 
+/** Whether the timeline keeps those cells free in this frame. */
+function answerRoom(view: ReplView): boolean {
+  return view.live.running || view.live.question !== undefined;
+}
+
 export interface ReplTimeline {
   readonly items: readonly HistoryItem[];
   /**
@@ -17680,7 +17780,7 @@ export interface ReplTimeline {
  * places when a question arrives.
  */
 export function timelineOf(view: ReplView): ReplTimeline {
-  const width = view.size.columns - (view.live.running ? TIMELINE_ANSWER_CELLS : 0);
+  const width = view.size.columns - (answerRoom(view) ? TIMELINE_ANSWER_CELLS : 0);
   const newest = newestRound(view);
   const count = newest?.order ?? view.model.entries.length;
   const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
@@ -18040,6 +18140,7 @@ function statedButton(key: string, text: string): boolean {
   return (
     key === DETAILS_BUTTON ||
     key === USAGE_CONTROL ||
+    key === "footer:asked" ||
     key === "sessions:heading" ||
     key === "entries:heading" ||
     key === "surface:sidekick" ||
@@ -18317,8 +18418,8 @@ function workspacePresentation(input: {
   const spacer = (id: string, region: ReplRegion): ReplBox =>
     box({ id, region, props: SPACER_PROPS });
   const header = REPL_PALETTE.paneHeaderSurface;
-  /** What answers a request or question the running Round is waiting on. */
-  const waitingControls = [...byKey("footer:permission"), ...byKey("footer:asked")];
+  /** What opens the permission request the running Round is waiting on. */
+  const waitingControls = byKey("footer:permission");
   /** ASCII tab and draft labels occupy one terminal cell per character. */
   const statedCells = (one: ReplCandidate): number | undefined =>
     one.key === "transcript:filter:label" && context.selector !== undefined
@@ -19036,7 +19137,7 @@ function workspacePresentation(input: {
     ];
   };
 
-  // The Round pane holds what answers a waiting request wherever it is drawn. A
+  // The Round pane holds what opens a waiting request wherever it is drawn. A
   // narrow frame showing another view gives it a row above that view, only while
   // there is one.
   const waitingAbove =
@@ -19251,6 +19352,20 @@ function workspacePresentation(input: {
         region: "footer",
         props: statedPartProps(timeline.gap.cells),
       }),
+    );
+  }
+  const answer = byKey("footer:asked");
+  if (answer.length > 0) {
+    const used = timeline.items.reduce(
+      (cells, item) => cells + historyCells(item.label),
+      timeline.gap?.cells ?? 0,
+    );
+    const free = size.columns - TIMELINE_ANSWER_CELLS - used;
+    numbers.push(
+      ...(free < 1
+        ? []
+        : [box({ id: "box:history:free", region: "footer", props: statedPartProps(free) })]),
+      ...answer.map((one) => part(one, "footer")),
     );
   }
   const refusalRows = context.headerRefusal ?? [];

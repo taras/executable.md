@@ -184,7 +184,7 @@
 
       <ReplBench resume={held.resume} mount={currentMounts} allowAbsolute={true} expectExit={true} as="finished">
         <ReplBench.WaitForText text="waiting for an answer" />
-        <ReplBench.WaitForText text="[answer]" as="answer" />
+        <ReplBench.WaitForText text="Answer" endOfLine={true} as="answer" />
         <ReplBench.Click at={answer} />
         <ReplBench.WaitForText text="Saved historical." />
         <ReplBench.WaitForText text="( ) continue" as="continueChoice" />

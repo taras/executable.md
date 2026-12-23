@@ -195,8 +195,8 @@ describe("wheel remaining migration journeys", () => {
     );
     yield* page.until("source", (one) => one.shows("</Elicit>"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("answer available", (one) => one.shows("[answer]"));
-    yield* page.press("[answer]");
+    yield* page.until("answer available", (one) => one.shows("Answer"));
+    yield* page.press("Answer");
     yield* page.until("form", (one) => one.shows("[submit]"));
     yield* page.type(Array.from({ length: 80 }, (_, at) => `Answer witness ${at}`).join(" "));
     yield* page.until("value", (one) => one.shows("Answer witness 79"));

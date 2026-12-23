@@ -359,12 +359,12 @@ function* referenceAsking(page: ReplPage): Operation<string> {
   const source = yield* referenceSource();
   yield* pasteDraft(page, source);
   yield* page.press("Submit", { onRow: "Discard" });
-  yield* page.until("the entry asking", (one) => one.shows("[answer]"));
+  yield* page.until("the entry asking", (one) => one.shows("Answer"));
   return source;
 }
 
 function* answerReference(page: ReplPage): Operation<void> {
-  yield* page.press("[answer]");
+  yield* page.press("Answer");
   yield* page.until("the entry form", (one) => one.shows("[submit]"));
   yield* page.press("( ) approve");
   yield* entrySettles(page, 1, "ok");
@@ -422,7 +422,7 @@ describe("REPL original admission and terminal exit claims", () => {
       expect(model.entries.map((entry) => entry.key)).toEqual(["entry-1"]);
       expect(model.entries[0]?.source).toBe(source);
       expect(model.entries[0]?.settled).toBe(false);
-      expect(page.screen().shows("[answer]")).toBe(true);
+      expect(page.screen().shows("Answer")).toBe(true);
       yield* leaveWithLocation(page);
       return page.repl.terminal;
     });
@@ -1130,7 +1130,7 @@ function* resumeOnce(
   expect(authored.invoked).toBe(0);
   expect(performed.asked).toBe(0);
   yield* page.press("Resume", ROUND_RUNNING);
-  yield* page.until("the first authored question", (one) => one.shows("[answer]"));
+  yield* page.until("the first authored question", (one) => one.shows("Answer"));
   expect(authored.invoked).toBe(1);
   expect(performed.asked).toBe(1);
   expect((yield* retainedModel(page)).entries.map((entry) => entry.key)).toEqual(["entry-1"]);
@@ -1217,7 +1217,7 @@ describe("REPL original pause-before-admission boundaries", () => {
     const valid = yield* referenceSource();
     yield* pasteDraft(page, valid);
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the successor playing", (one) => one.shows("[answer]"));
+    yield* page.until("the successor playing", (one) => one.shows("Answer"));
     expect(performed.asked).toBe(1);
     expect(page.screen().shows("Resume")).toBe(false);
     expect((yield* retainedModel(page)).entries.map((entry) => entry.source)).toEqual([valid]);
@@ -1262,7 +1262,7 @@ describe("REPL original pause-before-admission boundaries", () => {
     expect(page.screen().shows("Resume")).toBe(false);
     yield* pasteDraft(page, source);
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the next entry playing", (one) => one.shows("[answer]"));
+    yield* page.until("the next entry playing", (one) => one.shows("Answer"));
     expect(performed.asked).toBe(1);
     expect(authored.invoked).toBe(1);
     expect((yield* retainedModel(page)).entries.map((entry) => entry.key)).toEqual([
@@ -1459,7 +1459,7 @@ function* runSource(page: ReplPage, source: string): Operation<void> {
 }
 
 function* answerGo(page: ReplPage): Operation<void> {
-  yield* page.press("[answer]");
+  yield* page.press("Answer");
   yield* page.until("the go question", (one) => one.shows("[submit]"));
   yield* page.press("( ) go");
   yield* page.press("[submit]");
@@ -1535,17 +1535,17 @@ describe("REPL original live output and entry lifecycle", () => {
     yield* runSource(page, source);
     yield* awaited("the unpublished question held", () => held);
     yield* page.until("the unrecorded output", (one) => one.shows(printed));
-    expect(page.screen().shows("[answer]")).toBe(false);
+    expect(page.screen().shows("Answer")).toBe(false);
     expect(page.screen().shows(printed)).toBe(true);
     release.resolve();
-    yield* page.until("the question registering", (one) => one.shows("[answer]"));
+    yield* page.until("the question registering", (one) => one.shows("Answer"));
     expect((yield* journalRecords(page)).length).toBeGreaterThan(0);
   });
 
   it("EJ1: a draft survives a refusal, inherits, fails, and is followed", function* () {
     const page = yield* referencePage();
     yield* runSource(page, JOURNEY_ONE);
-    yield* page.until("entry one's question", (one) => one.shows("[answer]"));
+    yield* page.until("entry one's question", (one) => one.shows("Answer"));
     yield* pasteDraft(page, JOURNEY_TWO);
     const held = yield* journalRecords(page);
     yield* page.press("Submit", { onRow: "Discard" });
@@ -1596,7 +1596,7 @@ describe("REPL original live output and entry lifecycle", () => {
     const page = yield* useReplPage({ host });
     yield* ensure(() => release.resolve());
     yield* runSource(page, STOPPED_ENTRY);
-    yield* page.until("the stopped entry's question", (one) => one.shows("[answer]"));
+    yield* page.until("the stopped entry's question", (one) => one.shows("Answer"));
     yield* page.press("Stop", ROUND_RUNNING);
     yield* awaited("the entry's own held teardown", () => entering);
     yield* runSource(page, FIRST_COLD);
@@ -1631,8 +1631,8 @@ describe("REPL original live output and entry lifecycle", () => {
     });
     const page = yield* useReplPage({ host });
     yield* runSource(page, SIBLING_FAILS);
-    yield* page.until("the sibling's question", (one) => one.shows("[answer]"));
-    yield* page.press("[answer]");
+    yield* page.until("the sibling's question", (one) => one.shows("Answer"));
+    yield* page.press("Answer");
     yield* page.until("the live drawer", (one) => one.shows("[submit]"));
     release.resolve();
     yield* page.until("the question withdrawing", (one) => !one.shows("[close]"));
@@ -1674,20 +1674,20 @@ describe("REPL original first-use paths and question ownership", () => {
           expect(page.screen().admitting).toBe(true);
           expect(newestNumber(page.screen())).toBeUndefined();
           yield* runSource(page, SHORT_QUESTION);
-          yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
+          yield* page.until("the waiting announcement", (one) => one.shows("Answer"));
           if (size.columns === 72) {
             expect(roundStatusOf(page.screen())).toContain("waiting for an answer");
           }
           yield* sessions(page);
           expect(page.screen().shows("[submit]")).toBe(false);
-          yield* page.press("[answer]");
+          yield* page.press("Answer");
           yield* page.until(
             "the question field owning input",
             (one) => one.shows("[submit]") && !one.shows("Enter answers"),
           );
           yield* page.key("Escape");
           yield* page.until("the question dismissed", (one) => !one.shows("[close]"));
-          expect(page.screen().shows("[answer]")).toBe(true);
+          expect(page.screen().shows("Answer")).toBe(true);
           yield* page.key("Enter");
           yield* page.until(
             "Enter reopening the unanswered question",
@@ -1730,12 +1730,11 @@ describe("REPL original first-use paths and question ownership", () => {
   it("UI1: the longest question still has a placed, targetable control at 72x20", function* () {
     const page = yield* useReplPage({ size: NARROW });
     yield* runSource(page, LONG_QUESTION);
-    yield* page.until("the long question announcing", (one) => one.shows("[answer]"));
+    yield* page.until("the long question announcing", (one) => one.shows("Answer"));
     yield* sessions(page);
-    const answer = page.screen().locate("[answer]");
-    expect(page.screen().rows[answer.row]?.trim()).toBe("[answer]");
-    expect(answer.column + "[answer]".length).toBeLessThanOrEqual(NARROW.columns);
-    yield* page.press("[answer]");
+    const answer = page.screen().locate("Answer");
+    expect(answer).toMatchObject({ row: NARROW.rows - 1, column: NARROW.columns - 8 });
+    yield* page.press("Answer");
     yield* page.until(
       "the long question's form",
       (one) => one.shows("[close]") && one.shows("decision: go") && !one.shows("Enter answers"),
@@ -1743,7 +1742,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
     expect(railMark(page.screen(), 1)).toBe(RAIL.unfinished);
-    yield* page.press("[answer]");
+    yield* page.press("Answer");
     yield* page.until(
       "the long question still pending",
       (one) => one.shows("[close]") && one.shows("decision: go") && !one.shows("Enter answers"),
@@ -1755,7 +1754,7 @@ describe("REPL original first-use paths and question ownership", () => {
     const saved = yield* scoped(function* () {
       const page = yield* referencePageFor(dataRoot);
       yield* runSource(page, SHORT_QUESTION);
-      yield* page.until("the live question", (one) => one.shows("[answer]"));
+      yield* page.until("the live question", (one) => one.shows("Answer"));
       const admission = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints[0];
       expect(admission?.kind).toBe("entry");
       const path = yield* executionJournal(page);
@@ -1775,14 +1774,14 @@ describe("REPL original first-use paths and question ownership", () => {
     });
     yield* page.until(
       "the frozen question absent",
-      (one) => readsHistoryPosition(one) && !one.shows("[answer]"),
+      (one) => readsHistoryPosition(one) && !one.shows("Answer"),
     );
     expect(page.screen().shows("[submit]")).toBe(false);
     expect(performed.asked).toBe(0);
     yield* pressLive(page);
     yield* page.until(
       "the live question returning",
-      (one) => one.shows("[answer]") && !readsHistoryPosition(one),
+      (one) => one.shows("Answer") && !readsHistoryPosition(one),
     );
     expect(performed.asked).toBe(1);
     expect(yield* readTextFile(saved.path)).toBe(before);
@@ -1794,9 +1793,9 @@ describe("REPL original first-use paths and question ownership", () => {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size });
         yield* runSource(page, SHORT_QUESTION);
-        yield* page.until("the question waiting", (one) => one.shows("[answer]"));
+        yield* page.until("the question waiting", (one) => one.shows("Answer"));
         yield* draftText(page, "next entry");
-        yield* page.press("[answer]");
+        yield* page.press("Answer");
         yield* page.until(
           "the question field owning input",
           (one) => one.shows("[submit]") && !one.shows("Enter answers"),
@@ -1816,8 +1815,8 @@ describe("REPL original first-use paths and question ownership", () => {
     const kept = yield* scoped(function* () {
       const page = yield* useReplPage({ dataRoot });
       yield* runSource(page, SHORT_QUESTION);
-      yield* page.until("the pending question", (one) => one.shows("[answer]"));
-      yield* page.press("[answer]");
+      yield* page.until("the pending question", (one) => one.shows("Answer"));
+      yield* page.press("Answer");
       yield* page.until("the live drawer", (one) => one.shows("[submit]"));
       const path = yield* executionJournal(page);
       const bytes = yield* readTextFile(path);
@@ -2404,11 +2403,11 @@ describe("REPL original held reading and canonical startup", () => {
     yield* sleep(25);
     expect(yield* journalRecords(page)).toEqual(records);
     expect(page.screen().rows).toEqual(reading.rows);
-    expect(page.screen().shows("[answer]")).toBe(false);
+    expect(page.screen().shows("Answer")).toBe(false);
     yield* chooseInlineRound(page, 1);
     yield* page.until("the earlier Round", (one) => /(?:Entry|Round) 1\b/.test(trail(one)));
     expect(newestNumber(page.screen())).toBeDefined();
-    expect(page.screen().shows("[answer]")).toBe(false);
+    expect(page.screen().shows("Answer")).toBe(false);
     expect(yield* journalRecords(page)).toEqual(records);
     yield* pressLive(page);
     yield* page.until(
@@ -2417,8 +2416,8 @@ describe("REPL original held reading and canonical startup", () => {
     );
     expect(yield* journalRecords(page)).toEqual(records);
     yield* page.press("Resume", ROUND_RUNNING);
-    yield* page.until("the authored question", (one) => one.shows("[answer]"));
-    yield* page.press("[answer]");
+    yield* page.until("the authored question", (one) => one.shows("Answer"));
+    yield* page.press("Answer");
     yield* page.until("the entry form", (one) => one.shows("[submit]"));
     yield* page.press("( ) approve");
     yield* entrySettles(page, 2, "ok");
@@ -2689,7 +2688,7 @@ describe("REPL original question arrival on another reading", () => {
         yield* focusExit(page);
         expect(page.screen().focuses("XMD REPL")).toBe(true);
         release.resolve();
-        yield* page.until("the newly arrived question", (one) => one.shows("[answer]"));
+        yield* page.until("the newly arrived question", (one) => one.shows("Answer"));
         expect(page.screen().focuses("XMD REPL")).toBe(true);
         expect(page.screen().shows("[close]")).toBe(false);
         expect(page.screen().shows("decision: go")).toBe(false);
@@ -2697,11 +2696,11 @@ describe("REPL original question arrival on another reading", () => {
           expect(page.screen().shows("Sessions")).toBe(true);
           expect(page.screen().shows("New round draft")).toBe(false);
         }
-        yield* page.press("[answer]");
+        yield* page.press("Answer");
         yield* page.until("the question's own entry drawer", (one) => one.shows("[submit]"));
-        expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
         yield* closeDrawer(page);
-        expect(page.screen().shows("[answer]")).toBe(true);
+        expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
+        expect(page.screen().shows("Answer")).toBe(true);
         yield* page.key("Enter");
         yield* page.until("the unanswered question reopening", (one) => one.shows("[submit]"));
         expect((yield* journalRecords(page)).filter((line) => line.includes("elicit"))).toEqual([]);

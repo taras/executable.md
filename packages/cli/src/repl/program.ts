@@ -2693,7 +2693,7 @@ function* drive(
       return liveScreen === undefined ? showing : withView(showing, { detachable: true });
     }
 
-    function prepareInput(view: ReplView, renderer: ReplRenderer) {
+    function prepareInput(view: ReplView, renderer: ReplRenderer, window = draftWindow) {
       return prepareFrame(
         renderer,
         view,
@@ -2703,7 +2703,7 @@ function* drive(
         guidanceFits,
         draftFits,
         queueFits,
-        draftWindow,
+        window,
       );
     }
 
@@ -2878,7 +2878,12 @@ function* drive(
           const destinationView = yield* inputView(candidate, view.size);
           descriptions = [];
           if (destinationView.refusal === undefined && !inputHeld(destinationView)) {
-            const frame = yield* prepareInput(destinationView, yield* rendering());
+            const frame = yield* prepareInput(
+              destinationView,
+              yield* rendering(),
+              // Asking what another view would offer leaves this one's window alone.
+              { ...draftWindow },
+            );
             if (!frame.ok) {
               throw frame.error;
             }

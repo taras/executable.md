@@ -457,8 +457,8 @@ describe("wheel real consumers", () => {
       );
       yield* page.until("source prepared", (one) => one.shows("</Elicit>"));
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("entry waiting", (one) => one.shows("[answer]"));
-      yield* page.press("[answer]");
+      yield* page.until("entry waiting", (one) => one.shows("Answer"));
+      yield* page.press("Answer");
       yield* page.until(
         "question opened",
         (one) => one.shows("[submit]") && one.shows("( ) pick-34"),
@@ -523,7 +523,7 @@ describe("wheel real consumers", () => {
       yield* page.key("Escape");
       yield* page.until(
         "question closed without answering",
-        (one) => one.shows("[answer]") && !one.shows("[close]"),
+        (one) => one.shows("Answer") && !one.shows("[close]"),
       );
       expect(page.repl.fake.prompts).toHaveLength(0);
     });

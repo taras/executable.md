@@ -407,7 +407,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     expect(yield* gitSaid(working, ["rev-parse", "HEAD"], home)).toBe(advanced);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // Everything acknowledged answers historically, and the proof is the
     // question itself: its text is evaluated again as this entry is projected,
     // so the number, the URL, the state and all three counts on this screen are

@@ -141,7 +141,7 @@
         <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["continue"]}},required:["decision"],additionalProperties:false}} as="answer">Count the parcels again?</Elicit>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="[answer]" as="answer" />
+        <Terminal.WaitForText text="Answer" endOfLine={true} as="answer" />
         <Terminal.Click at={answer} />
         <Terminal.WaitForText text="Count the parcels again?" />
         <Terminal.WaitForText text="=" focused={true} />
@@ -177,7 +177,7 @@
       </XMD.Repl>
       <AssertEquals actual={closed.exitCode} expected={0} />
       <XMD.Repl columns={160} rows={36} resume={closed.resume}>
-        <Terminal.WaitForText text="[answer]" as="answer" />
+        <Terminal.WaitForText text="Answer" endOfLine={true} as="answer" />
         <Terminal.Click at={answer} />
         <Terminal.WaitForText text="( ) continue" />
       </XMD.Repl>

@@ -1723,7 +1723,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     );
     // The form and its way in are both gone, because the question is.
     expect(formOpen(page.screen())).toBe(false);
-    expect(page.screen().shows("[answer]")).toBe(false);
+    expect(page.screen().shows("Answer")).toBe(false);
 
     const read = yield* settledReading(repl);
     return {
@@ -1834,7 +1834,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question announcing itself", (one) => one.shows("Answer"));
 
     yield* sendMessage(page, "go on?");
     yield* page.until("the Sidekick's question announcing itself", (one) =>
@@ -1859,10 +1859,10 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // from its announcement rather than from its text — the entry's source is
     // drawn in the transcript, so its words are on the screen either way.
     expect(formOpen(page.screen())).toBe(false);
-    yield* page.until("the entry's question still waiting", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question still waiting", (one) => one.shows("Answer"));
 
     // And answered independently, with its own values, producing its own result.
-    yield* page.press("[answer]");
+    yield* page.press("Answer");
     yield* page.until(
       "the entry's own form",
       (one) => formOpen(one) && one.shows("The entry is asking."),
@@ -1889,7 +1889,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question announcing itself", (one) => one.shows("Answer"));
 
     yield* sendMessage(page, "go on?");
     yield* page.until("the Sidekick's question announcing itself", (one) =>
@@ -1928,7 +1928,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     expect(repl.fake.prompts).toHaveLength(1);
 
     // The entry's question is still there, and still answerable.
-    yield* page.press("[answer]");
+    yield* page.press("Answer");
     yield* page.until(
       "the entry's own form",
       (one) => formOpen(one) && one.shows("The entry is asking."),
@@ -2003,7 +2003,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question announcing itself", (one) => one.shows("Answer"));
 
     // And the Sidekick's, opened and half filled in.
     yield* sendMessage(page, "shall you?");

@@ -245,7 +245,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // *pointer* last selected rather than the line holding focus, so an enum is
     // what a pointer alone can settle. Reported as a non-blocking observation;
     // it is not this feature's behavior.
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // The prompt the drawer renders carries the binding the completed read
     // produced — `first`, from a record — while the file on disk says `second`.
     // A replayed read would have bound the new text, and this is where that
@@ -494,7 +494,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     expect(yield* readTextFile(join(working, "obsolete.md"))).toBe("back again");
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
     yield* click(second, "( ) continue");
@@ -602,7 +602,7 @@ export function replOrdinaryFileWork(repl: ReplCommand): Operation<void> {
     // entry is waiting rather than because it has not got there yet.
     expect(yield* exists(join(checkout, "after.md"))).toBe(false);
 
-    yield* showing(pty, "[answer]", ACT_MS);
+    yield* showing(pty, "Answer", ACT_MS);
     yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
@@ -886,10 +886,10 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     expect(yield* gitSaid(working, ["write-tree"], home)).toBe(theirIndex);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // The saved object id, which describes the earlier commit rather than
     // today's HEAD.
-    yield* showing(second, `Recorded commit: ${recorded}`, ACT_MS);
+    yield* showingAcross(second, `Recorded commit: ${recorded}`, ACT_MS);
     yield* click(second, "( ) continue");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);

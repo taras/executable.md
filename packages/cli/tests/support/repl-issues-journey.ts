@@ -238,8 +238,8 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
     // Answered through the real drawer, which is where the prompt is rendered.
     // What it carries is the URL the completed read bound — from a record, in a
     // process whose credential this tracker rejects.
-    yield* click(second, "[answer]");
-    yield* showing(second, `Recorded issue: ${TRACKER}/issues/1`, ACT_MS);
+    yield* click(second, "Answer");
+    yield* showingAcross(second, `Recorded issue: ${TRACKER}/issues/1`, ACT_MS);
     yield* click(second, "( ) continue");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
@@ -319,7 +319,7 @@ export function replIssuesAdoptionJourney(repl: ReplCommand): Operation<void> {
     expect(server.issues[0]?.body ?? "").toBe(mark);
 
     // Printed output precedes Elicit: its answer control moves Exit in the footer.
-    yield* showing(second, "[answer]", ACT_MS);
+    yield* showing(second, "Answer", ACT_MS);
     yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
   });

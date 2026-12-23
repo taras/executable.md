@@ -785,12 +785,12 @@ describe("asset import acknowledgement and independent owners", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("entry question", (one) => one.shows("[answer]"));
+    yield* page.until("entry question", (one) => one.shows("Answer"));
     page.repl.fake.script({ reply: invocation(source, "assets/never.bin") });
     yield* sendMessage(page, "Import");
     yield* page.until("import question", (one) => one.shows("[answer sidekick]"));
     yield* openQuestion(page);
-    yield* page.press("[close]", { after: "Answer" });
+    yield* page.press("[close]");
     yield* page.until(
       "closed pending import",
       (one) => !formOpen(one) && one.shows("[answer sidekick]"),
@@ -802,7 +802,7 @@ describe("asset import acknowledgement and independent owners", () => {
     );
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
-    yield* page.until("independent entry still asking", (one) => one.shows("[answer]"));
+    yield* page.until("independent entry still asking", (one) => one.shows("Answer"));
     const read = yield* settledReading(page.repl);
     expect(read.model.entries).toHaveLength(1);
     expect(read.model.entries[0]?.settled).toBe(false);

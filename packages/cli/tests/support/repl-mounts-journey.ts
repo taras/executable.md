@@ -65,7 +65,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       const flags = mode === "omitted" ? [] : args(selected);
       const second = yield* allocate(line([location, "--allow-absolute", ...flags]), home);
       yield* showing(second, "waiting for an answer", 180_000);
-      yield* click(second, "[answer]");
+      yield* click(second, "Answer");
       yield* showing(second, "Saved historical.", 30_000);
       yield* click(second, "( ) continue");
       yield* holding(join(selected, "result.md"), "historical|frontier");

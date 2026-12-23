@@ -182,7 +182,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Key key="Tab" />
       <ReplBench.WaitForText text="Submit" focused={true} />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="[answer]" as="question" />
+      <ReplBench.WaitForText text="Answer" endOfLine={true} as="question" />
       <ReplBench.Click at={question} />
       <ReplBench.WaitForText text="[submit]" />
       <ReplBench.Type text="half typed" />

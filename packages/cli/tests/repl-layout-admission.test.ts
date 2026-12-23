@@ -1154,7 +1154,8 @@ describe("Owned narrow guidance and pane navigation routes", () => {
   }
 
   it("TL3: only visible question choices mount, paint and receive input before and after scrolling", function* () {
-    const choices = Array.from({ length: 16 }, (_, i) => `item-${String(i).padStart(2, "0")}`);
+    // More than two windows of them, so the two readings share no row.
+    const choices = Array.from({ length: 40 }, (_, i) => `item-${String(i).padStart(2, "0")}`);
     const { model, live, state } = yield* openQuestion(choices);
     const presenter = yield* usePresenter(NARROW);
     let current = state;
@@ -1518,8 +1519,8 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.key("Tab");
       yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
-      yield* page.until("question waiting", (one) => one.shows("[answer]"));
-      yield* page.press("[answer]");
+      yield* page.until("question waiting", (one) => one.shows("Answer"));
+      yield* page.press("Answer");
       yield* page.until("the question form", (one) => one.shows("[submit]"));
       yield* sleep(30);
       const words = () => {

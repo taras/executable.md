@@ -259,7 +259,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     );
     yield* page.until("the source ready", (one) => one.shows("Waiting for your answer."));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the entry waiting", (one) => one.shows("[answer]"));
+    yield* page.until("the entry waiting", (one) => one.shows("Answer"));
     yield* draftFocus(page);
     yield* typed(page, "next-draft");
     yield* page.type("\x071");
@@ -286,7 +286,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
       one.shows("next-message-narrow-recovered-wide"),
     );
     expect(page.screen().shows("next-draft")).toBe(true);
-    expect(page.screen().shows("[answer]")).toBe(true);
+    expect(page.screen().shows("Answer")).toBe(true);
     yield* draftFocus(page);
     expect(page.screen().shows("next-draft")).toBe(true);
     expect(page.screen().found("Stop", { onRow: "Pause" })).toBe(1);

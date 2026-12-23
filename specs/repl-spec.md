@@ -548,9 +548,11 @@ entry has both settled and finished coming down, the same draft becomes the next
 entry — and only then does it leave the input and the location.
 
 When the entry asks a question, the row above the Round's actions says it is
-waiting for an answer and holds the Answer action. Focus,
-the route and the Sessions filter stay where they were. Activate Answer with
-Enter or a pointer and the question's drawer opens: the whole message, and then
+waiting for an answer, and **Answer** appears at the right end of
+[the timeline](#choosing-a-round-from-the-timeline). Focus,
+the route, the draft and the Sessions filter stay where they were. A question
+opens only when somebody activates **Answer**, with Enter or a pointer. The
+question's drawer then opens in the Round pane: the whole message, and then
 every field the schema declares, with its title, its description, whether it
 is required, and exactly the values it will accept. All of that is one ordered
 whole, and it is that whole — not the message alone — that scrolls when it is
@@ -564,16 +566,24 @@ rather than because of anything this process remembered. An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
 it belongs to. Escape closes the drawer without answering and discards what was
 typed into it — an *entry's* drawer, whose own close works this way and whose
-rule the Sidekick's form does not share; the question stays open, so the row
-that announces it is still there and activating it opens the drawer again. An answer the schema accepts ends
+rule the Sidekick's form does not share; the question stays open, so **Answer**
+is back in the timeline and activating it opens the drawer again. An answer the schema accepts ends
 the question, and the drawer goes with it: it leaves the screen and it leaves the
 location, because a URL naming a drawer nothing mounts describes a view nobody can
 be shown. A question that disappears some other way — teardown, or a settlement
 elsewhere — takes its drawer with it in the same way, and nothing becomes an
 answer, because none was given.
 
+The drawer takes the Round pane from its heading down to the row that names the
+Round at work, so that row, Pause, Stop and the other panes stay in view. At
+72×20 it takes every row between the top bar and the timeline. While a new Round
+is being written it stands in the editor's place, and the draft waits behind it:
+an accepted answer, Close and Escape each bring the editor back with focus, and
+with its text, caret and scroll as they were. None of them submits or discards
+the draft. **Answer** is not on the screen while the question it opens is.
+
 A question belongs to the entry that is asking it, which is read on the Rounds
-surface. Activating the announcement therefore goes to that surface, selects the
+surface. Activating **Answer** therefore goes to that surface, selects the
 entry still running, and leaves the draft and the Sessions filter where they
 were — so a question is reachable from either surface without the screen moving
 on its own first. A location naming that drawer beside Sessions, beside an earlier
@@ -652,13 +662,16 @@ screen stops asking for frames.
 ## Choosing a Round from the timeline
 
 The timeline is the last row of the screen: the numbers of the admitted Rounds,
-each followed by a glyph for its outcome, and nothing else. It has no heading and
-no other control. It stays on the screen at every size while a new Round is being
-written, with the same numbers in the same places. With no Round at work the
+each followed by a glyph for its outcome. It has no heading. Its only other
+control is **Answer**, while a Round waits for one. It stays on the screen at
+every size while a new Round is being written, with the same numbers in the same places. With no Round at work the
 numbers use the whole row, and the newest Round ends it on every page. While a
-Round runs or is paused, the last nine cells of the row stay empty and the newest
-Round ends before them, so there is room to answer the Round without moving a
-number. Click a number, or focus it and press Enter, to open that Round's Source.
+Round runs or is paused, the numbers leave the last nine cells of the row free and
+the newest Round ends before them. **Answer** takes eight of those cells, one short
+of the right edge, from when the Round asks a question until it is answered. It
+is there in every view and while a new Round is being written, always in the same
+place, and no number moves when it comes or goes. A frozen position does not offer
+it. Click a number, or focus it and press Enter, to open that Round's Source.
 The newest number instead returns to the present: it opens the newest Round's own
 reading, from an older Round and from a frozen position alike. The reading pane
 names the Round and its status, the Transcript divider identifies the same Round,
@@ -1537,17 +1550,18 @@ One private grant ledger belongs to each inherited Prompt scope.
 
 From the Round editor, Tab focuses Discard, then Submit when enabled. Left from
 Discard focuses Format when enabled. Continue
-with Tab to reach the tabs, right reading, Message, timeline, Transcript, Round reading
-and the editor again. When the editor is closed, the Draft region enters **+ New Round** where the
-Round pane is drawn. Shift+Tab reverses the same cycle. Both directions use each
+with Tab to reach the tabs, right reading, Message, timeline, **Answer** while a
+Round waits for one, Transcript, Round reading and the editor again. When the
+editor is closed, the Draft region enters **+ New Round** where the Round pane is
+drawn. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
 and answers nothing.
 
 ```text
 Transcript -> Round reading -> Draft -> Round actions -> Tabs/Configure
-    ^                                      |
-    |                                      v
-Timeline <- Message <- TODO <- Right reading <-----+
+  ^                                                 |
+  |                                                 v
+Answer <- Timeline <- Message <- TODO <- Right reading
 ```
 
 Ctrl+G shows a numbered focus hint near each displayed shortcut destination.
@@ -1568,6 +1582,8 @@ Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Round breadcrum
 | 7 | Sidekick tab |
 | 8 | Timeline |
 | 9 | Narrow surface bar |
+
+**Answer** has no digit of its own: press 8, then Tab.
 
 A shortcut reveals the destination's outlet when needed, including on an
 attached terminal. It preserves both
@@ -2536,10 +2552,10 @@ top bar says nothing about a Round at any size.
 
 **+ New Round** belongs to the Round pane, so at the narrow size only the Rounds
 view shows it. Digit 4 goes there from the other two. Each view starts directly
-below the top bar. While a question or permission waits, Sessions and Sidekick
-show **[answer]** or **[Permission requested]** on a row above their own tabs,
+below the top bar. While a permission waits, Sessions and Sidekick
+show **[Permission requested]** on a row above their own tabs,
 because the bar that holds it belongs to the Round pane. The row goes when
-nothing waits.
+nothing waits. A question adds no row to any view: **Answer** is in the timeline.
 
 What a Round is doing is said once, on the row directly above the Round's
 actions. It names the Round, what it is doing now, and how long that has taken:
@@ -2561,7 +2577,7 @@ else in the Round pane repeats that the Round runs.
 | --- | --- |
 | `● Round 2  preparing` | the document is being validated, before the Round exists |
 | `● Round 2  git status --short  12s` | the Round is running |
-| `● Round 2  waiting for an answer  12s` | a question is unanswered, with **[answer]** at the row's end |
+| `● Round 2  waiting for an answer  12s` | a question is unanswered; **Answer** is in the timeline |
 | `● Round 2  waiting for permission  12s` | a request is undecided, with **[Permission requested]** at the row's end |
 | `‖ Round 2  Pausing…  12s` | a pause was asked for and is not yet held |
 | `‖ Round 2  Paused  12s` | expansion is held |
@@ -2571,8 +2587,8 @@ else in the Round pane repeats that the Round runs.
 
 A running Round's row is in the running colour, and one that waits or is paused is
 in the waiting colour. At 72×20 the row belongs to the Rounds outlet. The timeline
-marks the Round in all three outlets, and **[answer]** and **[Permission
-requested]** stand in the row above the view on the other two. An execution
+marks the Round and holds **Answer** in all three outlets, and **[Permission
+requested]** stands in the row above the view on the other two. An execution
 action refusal appears within the top bar, below the title and the view
 switcher, wrapping at the measured width as needed. The refusal
 gives the reason and any available recovery. When the refusal exceeds the

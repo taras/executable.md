@@ -1947,8 +1947,8 @@ function promptEntry(text: string): string {
   return `<Session name="planner"><Prompt text="${text}" /></Session>\n`;
 }
 function* openQuestion(page: ReplPage): Operation<void> {
-  yield* page.until("the entry question", (one) => one.shows("[answer]") && !one.shows("[submit]"));
-  yield* page.press("[answer]");
+  yield* page.until("the entry question", (one) => one.shows("Answer") && !one.shows("[submit]"));
+  yield* page.press("Answer");
   yield* page.until("the entry form", (one) => one.shows("[submit]"));
 }
 
@@ -2076,7 +2076,7 @@ function* closeSelector(page: ReplPage): Operation<void> {
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
-  const title = one.rows.findIndex((row) => /(?:^|\s)Answer\s*$/.test(row));
+  const title = one.rows.findIndex((row) => /(?:^|\s)Answer\s*(?:│|$)/.test(row));
   if (title < 0 || !one.shows("[close]")) {
     return false;
   }

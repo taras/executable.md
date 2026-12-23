@@ -299,8 +299,8 @@ describe("987 — mounted original recovery", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the independent question", (one) => one.shows("[answer]"));
-    yield* page.press("[answer]");
+    yield* page.until("the independent question", (one) => one.shows("Answer"));
+    yield* page.press("Answer");
     yield* page.until("the entry's form", (one) => one.shows("[submit]"));
     yield* page.press("*answer:");
     yield* typed(page, "An unfinished answer.");
@@ -310,7 +310,7 @@ describe("987 — mounted original recovery", () => {
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* page.resize(NARROW);
     yield* page.resize(WIDE);
-    yield* page.press("[answer]");
+    yield* page.press("Answer");
     yield* page.until(
       "the original waiting question",
       (one) => one.shows("Independent entry question.") && one.shows("[submit]"),
@@ -1420,7 +1420,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
-    yield* page.until("the entry announcing without input", (one) => one.shows("[answer]"));
+    yield* page.until("the entry announcing without input", (one) => one.shows("Answer"));
     expect(page.repl.terminal.fed).toBe(fed);
     expect(page.repl.fake.ensured).toEqual([]);
     expect(page.repl.fake.prompts).toEqual([]);
