@@ -384,6 +384,12 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1400",
   },
   {
+    path: "packages/workflow/tests/host/explicit-issue-tracker.test.ts",
+    reason:
+      "starts real runs against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the run store needs node:sqlite and the GitHub issue provider exists only on the Deno entrypoints. That the shared <Issue> registration consults no default lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
+    issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+  {
     path: "packages/workflow/tests/host/remote-origin.test.ts",
     reason:
       "loads the whole Plugin over HTTP and runs the credential launcher a Deno source host writes; only Deno imports a remote module or runs one by URL, so neither runtime has the case",
@@ -847,13 +853,13 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/repl-default-issue-tracker.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which tracker a REPL entry's bare <Issue> is filed in: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, which Bun cannot load. That a runtime selecting no entry capability reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
+      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which tracker a REPL entry's bare <Issue> is filed in. That a runtime selecting no entry capability reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/1815",
   },
   {
     path: "packages/cli/tests/explicit-issue-tracker-cli.test.ts",
     reason:
-      "runs `xmd run` and `xmd workflow start` against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the GitHub issue provider and the workflow run store exist only on the Deno entrypoints. That the shared <Issue> registration consults no default is provider-neutral and lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
+      "runs `xmd run` against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the GitHub issue provider exists only on the Deno entrypoints. That the shared <Issue> registration consults no default is provider-neutral and lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/1815",
   },
 ];

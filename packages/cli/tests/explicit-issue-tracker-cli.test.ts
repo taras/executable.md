@@ -2,11 +2,11 @@
  * `xmd run` files an `<Issue>` only where its document says (#1815).
  *
  * A REPL entry has a default tracker and this command has none. The case runs
- * the real command in a checkout whose origin is a GitHub repository, with
- * that repository authorized and a credential present, so nothing but the
- * missing `<IssueTracker>` stands between the document and a filed issue. The
- * tracker is listening on loopback, and its second half files there
- * with the tracker written, which is what shows the first half could have.
+ * the real command in a checkout whose origin is a GitHub repository, with that
+ * repository authorized and a credential present, so nothing but the missing
+ * `<IssueTracker>` stands between the document and a filed issue. The tracker is
+ * listening on loopback, and the second half files there with the tracker
+ * written, which is what shows the first half could have.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
