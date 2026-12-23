@@ -18,7 +18,7 @@ import {
   type TabEditorFit,
   type createTabListFit,
 } from "./tab-fitting.ts";
-import { turnUsage, usageSummary, type ReplUsage } from "./usage.ts";
+import { turnUsageInDetails, turnUsageSummary, usageSummary, type ReplUsage } from "./usage.ts";
 /**
  * Own screen state and reduce semantic actions against one resolved model prefix
  * and this process's live overlay. Components receive detached view data, with
@@ -1953,7 +1953,10 @@ function recordedFeedback(
   const entries = new Map(model.entries.map((entry) => [entry.key, entry.order]));
   const turns = new Map(reading.turns.map((turn) => [turn.key, turn]));
   const used = new Map(
-    reading.turns.map((turn) => [`${turn.conversation}:${turn.turn}`, turn.usageLine]),
+    reading.turns.map((turn) => [
+      `${turn.conversation}:${turn.turn}`,
+      turn.usageLine === undefined ? undefined : turnUsageSummary(turn.usage),
+    ]),
   );
   const links = new Map<string, { key: string; round: number }[]>();
   for (const item of work) {
@@ -9883,7 +9886,7 @@ function stagedConversationRows(
         items.push(
           ...usageSessionRows(
             `sessions:turn:${turn.key}:usage`,
-            turnUsage(turn.usage),
+            turnUsageSummary(turn.usage),
             width,
             CONTROL_ROOM + MARKER_ROOM,
           ),
@@ -10962,6 +10965,9 @@ function inspectionReading(
         entry: turn.entry,
       });
     }
+    if (view.state.showUsage === true && turn.state === "retained") {
+      say("usage", turnUsageInDetails(turn.usage), styleOf("metadata"), true);
+    }
     say("prompt-heading", "Prompt", styleOf("field-label"));
     block("prompt", turn.prompt);
     if (turn.text.length > 0) {
@@ -11041,7 +11047,7 @@ function inspectionReading(
         choose(`turn:${turn.turn}`, label, { select: "inspect-saved-turn", turn: turn.turn }, true);
       }
       if (view.state.showUsage === true && turn.usageLine !== undefined) {
-        say(`turn:${turn.turn}:usage`, turn.usageLine, styleOf("metadata"), true);
+        say(`turn:${turn.turn}:usage`, turnUsageInDetails(turn.usage), styleOf("metadata"), true);
       }
     }
   }

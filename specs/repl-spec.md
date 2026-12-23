@@ -1247,7 +1247,12 @@ history.
 
 When checked, each saved turn in the Transcript shows its reported token usage
 beneath it, and saved Sidekick turns show it beneath their recording and outcome
-in the saved turn readings. A failed or cancelled Prompt, a
+in the saved turn readings. A turn's own details show it too, and there it ends
+in **final report unavailable** where the turn ended without its final report,
+which is why its counts are missing or incomplete. The Transcript leaves that
+reason out. A turn that reported nothing at all reads **Usage unavailable** in
+both. A row for a result sent to the Sidekick is in the Transcript whether usage
+is shown or not; only the usage beneath it follows the checkbox. A failed or cancelled Prompt, a
 failed evaluated reply and a saved Prompt without an evaluated reply each
 retain their own usage. An unavailable report, an unrecorded turn and a
 reported zero remain distinguishable. Reading a saved chat exposes its token

@@ -4701,7 +4701,7 @@ describe("Retained Sidekick token usage", () => {
       expect(settled.shows(USAGE_ON)).toBe(true);
       expect(settled.shows("1 turn unavailable")).toBe(true);
       expect(settled.shows("↓ 1,200")).toBe(false);
-      yield* readSaved(page, "Missing report.", ["Usage unavailable"]);
+      yield* readSaved(page, "Missing report.", ["Usage unavailable · final report unavailable"]);
       yield* readSaved(page, "Reported zero.", ["↓ 0+ ↑ 0+"]);
       yield* readSaved(page, "Missing input count.", ["↓ ? ↑ 6+"]);
       yield* readSaved(page, "Running the token example.", ["↓ 1,200+ ↑ 180+", "↓ 200+ ↑ 20+"]);
