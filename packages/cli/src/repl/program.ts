@@ -4045,6 +4045,7 @@ function* drive(
             repeatable = undefined;
           }
         }
+        const hadFollowHover = followHover !== undefined;
         if (wake.kind === "screen" && wake.event.kind !== "pointer-move") {
           followHover = undefined;
         }
@@ -4088,7 +4089,8 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "pointer") {
-          skipFrame = false;
+          const hadFocusPrefix = focusPrefix;
+          const hadHighlight = activeDrag?.kind === "readable" && activeDrag.moved;
           focusPrefix = false;
           // Resolved only against the frame that produced these coordinates. A
           // stale frame, a node the tree has removed and a target behind a drawer
@@ -4111,6 +4113,7 @@ function* drive(
               ? undefined
               : hitEditor(committedFrame, wake.event.at);
           if (editorHit !== undefined) {
+            skipFrame = false;
             activeDrag = {
               kind: "editor",
               hit: editorHit,
@@ -4129,6 +4132,10 @@ function* drive(
               ? Ok(undefined)
               : yield* hitReadablePane(yield* rendering(), committedFrame, wake.event.at);
           if (readableHit.ok && readableHit.value !== undefined) {
+            // Avoid a redundant frame before pointer-up when nothing visual changed.
+            if (hadFollowHover || hadFocusPrefix || hadHighlight) {
+              skipFrame = false;
+            }
             activeDrag = {
               kind: "readable",
               hit: readableHit.value,
@@ -4139,6 +4146,7 @@ function* drive(
             };
             continue;
           }
+          skipFrame = false;
           activeDrag = undefined;
           if (aimed !== undefined) {
             const now = yield* ReplClock.operations.now();
