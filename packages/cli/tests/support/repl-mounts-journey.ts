@@ -16,10 +16,12 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
     for (const mode of ["unchanged", "reassigned", "omitted"]) {
       const home = join(root, mode);
       const project = join(home, "project");
-      const old = join(home, "old");
-      const next = join(home, "new");
-      const ordinary = join(home, "reference");
-      const fixtures = join(home, "fixtures");
+      // A space, so an invocation that hands the shell an unquoted path fails here
+      // and not only where the system's temporary directory has one.
+      const old = join(home, "old files");
+      const next = join(home, "new files");
+      const ordinary = join(home, "reference files");
+      const fixtures = join(home, "fixture files");
       for (const directory of [project, old, next, ordinary, fixtures]) {
         yield* ensureDir(directory);
       }

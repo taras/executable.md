@@ -331,7 +331,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const settings = Object.entries({ PATH: "/usr/bin:/bin", ...packages }).map(
       ([name, value]) => `${name}=${shellQuote(value)}`,
     );
-    yield* replMountsJourney((args) => [...settings, shellQuote(binary), ...args].join(" "));
+    yield* replMountsJourney((args) =>
+      [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
+    );
     expect(yield* until(readdir(cache))).toEqual([]);
   });
 });
