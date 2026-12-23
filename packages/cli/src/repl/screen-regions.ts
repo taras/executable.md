@@ -424,9 +424,6 @@ function screenPlacement(
   if (facts.history && key === "footer:asked") {
     return { region: ANSWER_REGION, entry: 0 };
   }
-  if (facts.history && key === "footer:permission") {
-    return { region: ROUND_ACTIONS_REGION };
-  }
   if (key.startsWith("footer:")) {
     return { region: { key: "footer", rank: HISTORY_REGION.rank, axis: "horizontal" } };
   }

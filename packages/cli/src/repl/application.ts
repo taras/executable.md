@@ -1439,14 +1439,16 @@ export interface ReplState {
   /**
    * The route a permission drawer interrupted, held while that request is answered.
    *
-   * Set only when the request opened over another modal. The interrupted
-   * modal's typed values stay in their own state members; this is how the
-   * screen returns to it once the request is settled or withdrawn.
+   * Set when the request opened over another modal, or from Answer over the
+   * Round editor. What was typed there stays in its own state members; this is
+   * how the screen returns to it once the request is settled or withdrawn.
    */
   readonly permissionReturn?: {
     readonly route: ReplRoute;
     /** The control that held focus in the interrupted modal, where known. */
     readonly focus?: string;
+    /** Whether the Round editor is what it returns to. */
+    readonly draft?: true;
   };
   /**
    * The Round whose group inline History asked the visible Sessions or
@@ -2368,7 +2370,11 @@ function permissionReturned(state: ReplState): ReplState {
     permission: undefined,
     route: held.route,
     restore:
-      held.focus === undefined ? undefined : Object.freeze({ kind: "reveal", key: held.focus }),
+      held.draft === true
+        ? Object.freeze({ kind: "asked" })
+        : held.focus === undefined
+          ? undefined
+          : Object.freeze({ kind: "reveal", key: held.focus }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
     refusal: undefined,
   });
@@ -2384,11 +2390,16 @@ function permissionReturned(state: ReplState): ReplState {
  * requests do not reach it.
  */
 export function permissionPresentable(state: ReplState, focused?: string): boolean {
-  // Unfinished text somebody is typing is occupied too: the request is offered
-  // as `Permission requested` rather than taking the keys mid-word.
+  // Unfinished text somebody is typing is occupied too: the request waits for
+  // Answer in the timeline rather than taking the keys mid-word.
+  // A question that just closed over the editor is giving it back, which the
+  // focus of the last frame does not say yet.
+  const returning =
+    state.draftOpen === true &&
+    (state.restore?.kind === "asked" || state.restore?.kind === "answered");
   const typingDraft =
     state.draft.length > 0 &&
-    (focused === "footer:input" || focused?.startsWith("draft:value:") === true);
+    (returning || focused === "footer:input" || focused?.startsWith("draft:value:") === true);
   const typingMessage =
     state.message.length > 0 &&
     (focused === "sidekick:message" || focused?.startsWith("sidekick:message:value:") === true);
@@ -4038,7 +4049,9 @@ export function reduceRepl(
           ? {
               permissionReturn: Object.freeze({ route: state.route }),
             }
-          : {}),
+          : action.draft === true && state.permissionReturn === undefined
+            ? { permissionReturn: Object.freeze({ route: state.route, draft: true as const }) }
+            : {}),
         permission: action.request,
         restore:
           first === undefined
@@ -4063,7 +4076,7 @@ export function reduceRepl(
           // going to the request, so the location says so.
           surface: "sessions",
           drawers: Object.freeze(
-            interrupting || state.permissionReturn !== undefined
+            interrupting || holding.permissionReturn !== undefined
               ? [opening]
               : [
                   ...state.route.drawers.filter((drawer) => drawer.kind !== "live-permission"),
@@ -6164,6 +6177,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       one.entry,
       one.settled,
       staging?.roundTotals.get(one.entry),
+      staging?.waiting?.entry === one.entry ? staging.waiting.kind : undefined,
       view.state.showUsage === true ? one.usageLine : undefined,
       entry?.key,
       entry?.order,
@@ -7165,7 +7179,7 @@ export function focusClaim(view: ReplView): string | undefined {
     return "footer:input";
   }
   if (state.restore.kind === "asked") {
-    return live.question === undefined || state.route.at !== undefined ? undefined : "footer:asked";
+    return answerable(view) === undefined ? undefined : "footer:asked";
   }
   if (state.restore.kind === "message") {
     // Silent while the Sidekick is not the reading on screen — a claim naming a
@@ -7661,11 +7675,9 @@ export function readinessOf(view: ReplView): ReplReadiness {
   }
   const order = last.order;
   if (!model.settled) {
-    if (live.question !== undefined) {
-      return { kind: "answer", order };
-    }
-    if (live.agent.requests.length > 0) {
-      return { kind: "permission", order };
+    const wait = pendingWaits(live)[0];
+    if (wait !== undefined) {
+      return { kind: wait.kind, order };
     }
     // Admitted, no outcome, nothing running it: whatever was doing the work is
     // gone and the file still says the entry never finished. The Journal decides
@@ -7676,6 +7688,67 @@ export function readinessOf(view: ReplView): ReplReadiness {
   // half's to answer: the close is appended while the task that produced it is
   // unwinding, and a submission taken in that window has nowhere to go.
   return live.running ? { kind: "settling", order } : { kind: "ready", next: order + 1 };
+}
+
+/** What the running Round has asked a person for and not been given. */
+type ReplRoundWait =
+  | { readonly kind: "answer"; readonly started?: number }
+  | {
+      readonly kind: "permission";
+      readonly started?: number;
+      readonly request: ReplLivePermission;
+    };
+
+/**
+ * The question and the permission request a Round is held by, the older first.
+ *
+ * The row that names the wait, the marks beside the Round and the button that
+ * opens it all read this one order, so the button opens what the row names. A
+ * start this process did not see cannot be compared, and then the question leads.
+ */
+function pendingWaits(live: ReplLive): readonly ReplRoundWait[] {
+  const waits: ReplRoundWait[] = [];
+  if (live.question !== undefined) {
+    waits.push({ kind: "answer", started: live.question.started });
+  }
+  const request = live.agent.requests[0];
+  if (request !== undefined) {
+    waits.push({ kind: "permission", started: request.started, request });
+  }
+  const [first, second] = waits;
+  return first?.started !== undefined &&
+    second?.started !== undefined &&
+    second.started < first.started
+    ? [second, first]
+    : waits;
+}
+
+/** What `entry` waits on as its marks say it, unless a pause already speaks for it. */
+function roundWait(entry: ReplEntry, view: ReplView): ReplRoundWait | undefined {
+  return view.live.running &&
+    view.state.route.at === undefined &&
+    entry.terminal === undefined &&
+    entry.key === view.model.entries.at(-1)?.key &&
+    !holding(entry, view)
+    ? pendingWaits(view.live)[0]
+    : undefined;
+}
+
+/**
+ * What the timeline's Answer opens in this frame, or none.
+ *
+ * The older request that is not already on the screen. An open question holds
+ * its own way out and offers a waiting permission itself.
+ */
+function answerable(view: ReplView): ReplRoundWait | undefined {
+  if (view.state.route.at !== undefined) {
+    return undefined;
+  }
+  return pendingWaits(view.live).find((wait) =>
+    wait.kind === "answer"
+      ? staged(view) === undefined || !questionOpen(view)
+      : permissionRequested(view) !== undefined && !questionOpen(view),
+  );
 }
 
 /** Whether this readiness is one a submission would be admitted into. */
@@ -8851,26 +8924,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       );
     }
   }
-  // A live request held back because a person is in the middle of typing is
-  // offered here, beside the input it would otherwise have interrupted.
-  const requested = modal ? undefined : permissionRequested(view);
-  if (requested !== undefined && (workspace !== undefined || offering("footer:permission"))) {
-    items.push(
-      row(
-        "footer:permission",
-        PERMISSION_CONTROL,
-        { select: "permission", request: requested.key },
-        styleOf("waiting"),
-        { inline: true },
-      ),
-    );
-  }
-  if (
-    live.question !== undefined &&
-    state.route.at === undefined &&
-    // The open question holds its own way out, so nothing offers to open another.
-    (workspace !== undefined ? !questionOpen(view) : offering("footer:asked"))
-  ) {
+  const wait = answerable(view);
+  if (wait !== undefined && (workspace !== undefined || offering("footer:asked"))) {
     items.push(
       row(
         "footer:asked",
@@ -8881,8 +8936,14 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         // question nobody can reach. The whole message is in the drawer this
         // opens, which is where there is room for it.
         workspace === undefined ? "[answer]" : ANSWER_CONTROL,
-        { select: "live-elicit" },
-        // What it announces is a question nobody has answered yet, which is why
+        wait.kind === "answer"
+          ? { select: "live-elicit" }
+          : {
+              select: "permission",
+              request: wait.request.key,
+              ...(roundEditorVisible(view) ? { draft: true } : {}),
+            },
+        // What it announces is something nobody has answered yet, which is why
         // it reads as waiting rather than as one more way out of the screen.
         styleOf(workspace === undefined ? "waiting" : "answer-title"),
         { claim, ...(workspace === undefined ? {} : { button: true }) },
@@ -9810,7 +9871,13 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.state.filtering,
         turns.length,
         view.model.entries.length,
-        ...(compact ? [view.live.running, view.live.lifecycle?.entry] : []),
+        ...(compact
+          ? [
+              view.live.running,
+              view.live.lifecycle?.entry,
+              ...view.model.entries.slice(-1).map((entry) => roundWait(entry, view)?.kind),
+            ]
+          : []),
       ];
       for (const item of view.model.entries) {
         facts.push(item.key, item.order, item.terminal?.status);
@@ -9928,8 +9995,10 @@ function roundDivider(
 ): { readonly label: string; readonly runs: readonly ReplTokenRun[] } {
   const head = `${entry.order}`;
   const outcome = workState(entry, view.model, view.live);
-  const word =
-    entry.terminal?.status === "err"
+  const waiting = roundWait(entry, view) !== undefined;
+  const word = waiting
+    ? "? Waiting"
+    : entry.terminal?.status === "err"
       ? "× failed"
       : entry.terminal?.status === "cancelled"
         ? "■ interrupted"
@@ -9943,7 +10012,7 @@ function roundDivider(
     label,
     runs: tokenRuns([
       { text: label.slice(0, lead.length), token: style.role },
-      { text: label.slice(lead.length, end), token: outcome.style.role },
+      { text: label.slice(lead.length, end), token: waiting ? "waiting" : outcome.style.role },
       { text: label.slice(end), token: style.role },
     ]),
   };
@@ -12750,10 +12819,10 @@ function wrappedCommand(command: string, width: number): readonly string[] {
 }
 
 /**
- * The pending request the `Permission requested` action opens, or none.
+ * The pending request no drawer has open, or none.
  *
- * Offered while another modal holds focus at the live head. The permission
- * drawer itself and a frozen position offer none.
+ * An open modal offers it as `Permission requested`, and the timeline as
+ * Answer. A frozen position offers none.
  */
 function permissionRequested(view: ReplView): ReplLivePermission | undefined {
   if (
@@ -13837,7 +13906,7 @@ function slotOf(key: string): ReplSlot | undefined {
   // out and loses the sentence, never the other way round. `footer:asked` is a
   // control as well as a status, which is why it is here rather than ahead of
   // them — the drawer it opens is also reachable by Tab.
-  if (key === "footer:refused" || key === "footer:asked" || key === "footer:permission") {
+  if (key === "footer:refused" || key === "footer:asked") {
     return "status";
   }
   if (key.startsWith("footer:")) {
@@ -16083,6 +16152,8 @@ interface ReplChatStaging {
   readonly pendingStatus?: SidekickStatus;
   /** How long each Round here has taken, by its key, where this process saw it start. */
   readonly roundTotals: ReadonlyMap<string, string>;
+  /** The Round that waits for a person, and what it waits for. */
+  readonly waiting?: { readonly entry: string; readonly kind: ReplRoundWait["kind"] };
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -16214,8 +16285,14 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const round = chatComponentActivity(view, workspace);
   const response = round === undefined ? chatResponseActivity(view, workspace) : undefined;
   const detail = round ?? response?.activity;
+  const newest = view.model.entries.at(-1);
+  const wait = newest === undefined ? undefined : roundWait(newest, view);
   return {
     roundTotals: chatRoundTotals(view, workspace),
+    waiting:
+      newest === undefined || wait === undefined
+        ? undefined
+        : { entry: newest.key, kind: wait.kind },
     componentActivity:
       detail === undefined
         ? undefined
@@ -16311,8 +16388,16 @@ function workComposed(
     }
     const state = workState(entry, staging.model, staging.live);
     const running = state.style.role === "lifecycle-active";
+    const waiting = staging.waiting?.entry === entry.key ? staging.waiting.kind : undefined;
+    const style = waiting === undefined ? state.style : styleOf("waiting");
+    const word =
+      waiting === undefined
+        ? roundStateWord(state)
+        : waiting === "answer"
+          ? "? waiting for your answer"
+          : "? waiting for permission";
     const delivered = delivery?.entry === entry.key;
-    const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${roundStateWord(state)}${running ? "" : " ›"}`;
+    const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${word}${running ? "" : " ›"}`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
     const total = staging.roundTotals.get(entry.key);
     const lines =
@@ -16321,7 +16406,7 @@ function workComposed(
             {
               text: label + suffix,
               runs: tokenRuns([
-                { text: label, token: state.style.role },
+                { text: label, token: style.role },
                 { text: suffix, token: "waiting" },
               ]),
             },
@@ -16336,7 +16421,7 @@ function workComposed(
         total,
         note:
           suffix && total !== undefined ? { text: suffix, token: "waiting" as const } : undefined,
-        style: state.style,
+        style,
         mark: WORK_MARK,
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
@@ -17384,24 +17469,15 @@ function roundStatus(view: ReplView): ReplRoundStatus | undefined {
       roundStarted,
     };
   }
-  if (readiness.kind === "answer") {
+  const wait = pendingWaits(live)[0];
+  if (wait !== undefined && readiness.kind === wait.kind) {
     return {
-      title: `● Round ${open.order}`,
+      title: `${WAIT_GLYPH} Round ${open.order}`,
       role: "waiting",
-      detail: "Waiting for your answer",
+      detail: wait.kind === "answer" ? "Waiting for your answer" : "Waiting for permission",
       shortDetail: "Waiting for you",
       detailRole: "waiting",
-      started: live.question?.started,
-      roundStarted,
-    };
-  }
-  if (readiness.kind === "permission") {
-    return {
-      title: `● Round ${open.order}`,
-      role: "waiting",
-      detail: "waiting for permission",
-      detailRole: "waiting",
-      started: live.agent.requests[0]?.started,
+      started: wait.started,
       roundStarted,
     };
   }
@@ -17500,6 +17576,8 @@ const STATUS_DETAIL_CELLS = 8;
 const PART_SECONDS = 10;
 
 const PAUSE_GLYPH = "‖";
+
+const WAIT_GLYPH = "?";
 
 /**
  * One entry agent turn as the staged Transcript reads it: the request, marked
@@ -18220,7 +18298,6 @@ function formatControl(view: ReplView): Described {
       );
 }
 
-const PERMISSION_CONTROL = "[Permission requested]";
 const ANSWER_CONTROL = "Answer";
 
 /** Pause, or the Resume standing in its place, and Stop, while this process has a Round at work. */
@@ -18279,19 +18356,10 @@ function workspaceDraft(
   const controls = roundControls(view);
   if (roundStatusShown(view)) {
     const status = roundStatus(view);
-    const beside =
-      permissionRequested(view) === undefined || modalOpen(view)
-        ? 0
-        : controlText(PERMISSION_CONTROL, "both").length + WORKSPACE_DRAFT_GAP;
-    const room = roundFooterWidth(context.widths?.surface);
     const runs =
       status === undefined
         ? tokenRuns([])
-        : roundStatusRuns(
-            view,
-            status,
-            room === undefined ? undefined : Math.max(1, room - beside),
-          );
+        : roundStatusRuns(view, status, roundFooterWidth(context.widths?.surface));
     items.push(
       line("draft:running", runText(runs), styleOf(status?.role ?? "lifecycle-active"), runs),
     );
@@ -18437,6 +18505,9 @@ function historyGlyph(entry: ReplEntry, view: ReplView): string {
   if (holding(entry, view)) {
     return PAUSE_GLYPH;
   }
+  if (roundWait(entry, view) !== undefined) {
+    return WAIT_GLYPH;
+  }
   const state = workState(entry, view.model, view.live);
   return state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
     ? "⠋"
@@ -18489,7 +18560,7 @@ const TIMELINE_ANSWER_CELLS = 9;
 
 /** Whether the timeline keeps those cells free in this frame. */
 function answerRoom(view: ReplView): boolean {
-  return view.live.running || view.live.question !== undefined;
+  return view.live.running || pendingWaits(view.live).length > 0;
 }
 
 export interface ReplTimeline {
@@ -18610,9 +18681,11 @@ export function timelineOf(view: ReplView): ReplTimeline {
       };
 }
 
-/** The colour of a Round's number: its outcome, or amber while it is held back. */
+/** The colour of a Round's number: its outcome, or amber while it is held back or waits for a person. */
 function roundRole(entry: ReplEntry, view: ReplView): ReplPresentationRole {
-  return holding(entry, view) ? "waiting" : workState(entry, view.model, view.live).style.role;
+  return holding(entry, view) || roundWait(entry, view) !== undefined
+    ? "waiting"
+    : workState(entry, view.model, view.live).style.role;
 }
 
 /** Whether this is the running Round and somebody has asked it to pause. */
@@ -19160,8 +19233,6 @@ function workspacePresentation(input: {
   const spacer = (id: string, region: ReplRegion): ReplBox =>
     box({ id, region, props: SPACER_PROPS });
   const header = REPL_PALETTE.paneHeaderSurface;
-  /** What opens the permission request the running Round is waiting on. */
-  const waitingControls = byKey("footer:permission");
   /** ASCII tab and draft labels occupy one terminal cell per character. */
   const statedCells = (one: ReplCandidate): number | undefined =>
     one.key === "transcript:filter:label" && context.selector !== undefined
@@ -19625,10 +19696,7 @@ function workspacePresentation(input: {
               id: "box:round-activity",
               region,
               props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
-              children: [
-                ...parts(["draft:running"], region),
-                ...waitingControls.map((one) => part(one, region)),
-              ],
+              children: parts(["draft:running"], region),
             }),
             ...(spaced
               ? [box({ id: "box:round-activity:gap", region, props: partsRowProps(1, 0) })]
@@ -19960,13 +20028,6 @@ function workspacePresentation(input: {
     ];
   };
 
-  // The Round pane holds what opens a waiting request wherever it is drawn. A
-  // narrow frame showing another view gives it a row above that view, only while
-  // there is one.
-  const waitingAbove =
-    outlet &&
-    waitingControls.length > 0 &&
-    (showingSidekick(view) || view.state.route.surface === "sessions");
   const columns: ReplBox[] = [];
   if (outlet) {
     // One routed surface, and nothing else. The surface this route did not
@@ -19978,18 +20039,12 @@ function workspacePresentation(input: {
       : routed === "sessions"
         ? transcriptColumn("content", SIDEBAR_BODY, size.columns)
         : workColumn("content", TRANSCRIPT_BODY, size.columns);
-    const waiting = box({
-      id: "box:content:waiting",
-      region: "content",
-      props: workspaceHeaderProps(header, TAB_GAP, TAB_INSET),
-      children: waitingControls.map((one) => part(one, "content")),
-    });
     columns.push(
       box({
         id: "box:content",
         region: "content",
         props: workspaceColumnProps(size.columns, REPL_PALETTE.applicationSurface, false),
-        children: [...(waitingAbove ? [waiting] : []), ...routedRows],
+        children: routedRows,
       }),
     );
   } else {
@@ -20075,11 +20130,7 @@ function workspacePresentation(input: {
     const retry = parts(["notice:retry"], "inspection");
     const width = sidekickNoticeWidth(size) - 4;
     const headRows = headerRows("conversation", "inspection", header).length;
-    const top =
-      workspaceTopRows(size) +
-      (context.headerRefusal?.length ?? 0) +
-      (waitingAbove ? 1 : 0) +
-      headRows;
+    const top = workspaceTopRows(size) + (context.headerRefusal?.length ?? 0) + headRows;
     columns.push(
       box({
         id: "box:sidekick:notice",

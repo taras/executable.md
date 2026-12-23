@@ -633,7 +633,13 @@ function activation(input: ReplViewData): ReplAction | undefined {
 
   if (select === "permission") {
     const request = named["request"];
-    return typeof request === "string" ? { kind: "select-permission", request } : undefined;
+    return typeof request === "string"
+      ? {
+          kind: "select-permission",
+          request,
+          ...(named["draft"] === true ? { draft: true } : {}),
+        }
+      : undefined;
   }
   if (select === "permission-choice") {
     const request = named["request"];

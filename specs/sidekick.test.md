@@ -2763,7 +2763,7 @@ waiting in Submit.
       <AssertEquals actual={decision.session !== records[0].session} expected={true} msg="The decision runs outside the held conversation" />
       <File path="permission-peer.log" as="holding" />
       <AssertEquals actual={holding} expected="" msg="The held decision has not reached the peer" />
-      <ReplBench.WaitForText text="Round 1 · ● running" />
+      <ReplBench.WaitForText text="Round 1 · ? waiting for permission" />
       <ReplBench.WaitForText text="waiting for Round 1" />
       <ReplBench.WaitForText text="audit A complete" present={false} />
 
@@ -2811,7 +2811,7 @@ waiting in Submit.
       <AssertEquals actual={cancel.includes("cancel-received")} expected={true} />
       <File path="permission-peer.log" as="held" />
       <AssertEquals actual={held} expected="" />
-      <ReplBench.WaitForText text="[Permission requested]" as="open" />
+      <ReplBench.WaitForText text="Answer" row={35} endOfLine={true} as="open" />
       <ReplBench.Click at={open} />
       <ReplBench.WaitForText text="stopped before it decided" />
       <ReplBench.WaitForText text="Allow once" as="allow" />
@@ -2895,7 +2895,7 @@ waiting in Submit.
         <ReplBench.Type text="still typing" />
         <ReplBench.WaitForText text="still typing" />
         <File path="submit-B">go</File>
-        <ReplBench.WaitForText text="[Permission requested]" />
+        <ReplBench.WaitForText text="Answer" row={29} endOfLine={true} />
         <ReplBench.WaitForText text="Allow log once" present={false} />
 
         <Let as="a" value={ending === "withdrawn" ? [{turn:"audit-A",withdrawn:true},{turn:"audit-A",optionId:"cancelled"}] : [{turn:"audit-A",optionId:ending === "answered" ? "allow-A" : "cancelled"}]} />
@@ -2913,7 +2913,7 @@ waiting in Submit.
         <AssertEquals actual={unchanged.trim().split("\n").map(line => JSON.parse(line))} expected={a} />
         <ReplBench.WaitForText text="still typing" />
         <ReplBench.WaitForText text="decided by Sidekick" present={false} />
-        <ReplBench.WaitForText text="[Permission requested]" as="open" />
+        <ReplBench.WaitForText text="Answer" row={29} endOfLine={true} as="open" />
         <ReplBench.Click at={open} />
         <ReplBench.WaitForText text="Allow log once" as="allowB" />
         <ReplBench.Click at={allowB} />
@@ -2958,7 +2958,7 @@ waiting in Submit.
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[U] still typing" />
-      <ReplBench.WaitForText text="[R] Round 1 · ● running" as="round" />
+      <ReplBench.WaitForText text="[R] Round 1 · ? waiting for permission" as="round" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="command" />
       <AssertEquals actual={command.row > round.row} expected={true} msg="The first request stays below its running Round" />
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">

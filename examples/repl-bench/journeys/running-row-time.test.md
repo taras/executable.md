@@ -26,14 +26,14 @@
 
         <Terminal.WaitForText text="Resume" as="resume" />
         <Terminal.Click at={resume} />
-        <Terminal.WaitForText text={"● Round 1  " + asking + "  "} at={title} />
+        <Terminal.WaitForText text={"? Round 1  " + asking + "  "} at={title} />
         <Terminal.Screenshot name={"waiting-under-ten-" + size.join("x")} />
         <If condition={size[0] === 120}>
           <Terminal.WaitForText text="30s" row={status} />
           <Terminal.WaitForText text={asking + " ·"} row={status} present={false} />
         </If>
         <If condition={size[0] !== 120}>
-          <Terminal.WaitForText text={"● Round 1  " + asking + " · 10s"} at={title} />
+          <Terminal.WaitForText text={"? Round 1  " + asking + " · 10s"} at={title} />
         </If>
         <Terminal.Screenshot name={"waiting-" + size.join("x")} />
 
@@ -45,7 +45,7 @@
         <Terminal.WaitForText text="Submit to Round 1" as="send" />
         <Terminal.Click at={send} />
         <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
-        <Terminal.WaitForText text="● Round 1" present={false} />
+        <Terminal.WaitForText text="Round 1  " row={status} present={false} />
       </XMD.Repl>
     </TempDir>
   </Test>

@@ -42,12 +42,12 @@ function* stoppedClock(): Operation<{ now: number }> {
 
 /** The running Round's row, from its glyph to the last cell its pane gives it. */
 function runningRow(page: ReplPage): string | undefined {
-  const row = page.screen().rows.find((one) => /[●‖] Round 1 /.test(one));
+  const row = page.screen().rows.find((one) => /[●‖?] Round 1 /.test(one));
   if (row === undefined) {
     return undefined;
   }
-  const start = row.search(/[●‖] Round 1 /);
-  return (row.slice(start).split("│")[0] ?? "").replace("[Permission requested]", "").trimEnd();
+  const start = row.search(/[●‖?] Round 1 /);
+  return (row.slice(start).split("│")[0] ?? "").trimEnd();
 }
 
 function* shows(page: ReplPage, start: string, end: string): Operation<void> {
@@ -119,9 +119,9 @@ describe("the running Round's row: its own time, and the time of what it is doin
 
       fake.releaseDeltas();
       const asking = size === MEDIUM ? "Waiting for you" : "Waiting for your answer";
-      yield* shows(page, `● Round 1  ${asking}`, "1h 05m");
+      yield* shows(page, `? Round 1  ${asking}`, "1h 05m");
       clock.now += 190;
-      yield* shows(page, `● Round 1  ${size === MEDIUM ? asking : `${asking} · 3m 10s`}`, "1h 08m");
+      yield* shows(page, `? Round 1  ${size === MEDIUM ? asking : `${asking} · 3m 10s`}`, "1h 08m");
     });
 
     it(`counts a pause from its own start, inside the Round's time, at ${at}`, function* () {
@@ -161,24 +161,19 @@ describe("the running Round's row: its own time, and the time of what it is doin
       yield* pasteDraft(page, "The next Round");
       clock.now = 1007;
       page.repl.fake.releaseTurn();
-      if (size === NARROW) {
-        yield* shows(page, "● Round 1  waiting for permission", "7s");
-        clock.now = 1016;
-        yield* shows(page, "● Round 1  waiting for permission", "16s");
-        clock.now = 1017;
-        yield* shows(page, "● Round 1  waiting for permission · 10s", "17s");
-      } else if (size === WIDE) {
-        // [Permission requested] ends the row, so the wait gives up its own time
-        // and some of its words before the Round gives up its time.
-        yield* shows(page, "● Round 1  waiting for…", "7s");
-        clock.now = 1017;
-        yield* shows(page, "● Round 1  waiting fo…", "17s");
-      } else {
-        // It leaves 13 cells here. The Round's time is drawn whole or not at all.
-        yield* shows(page, "● Round 1", "7s");
-        clock.now = 1017;
-        yield* page.until("no part of a time", () => runningRow(page) === "● Round 1  w…");
-      }
+      yield* shows(page, "? Round 1  Waiting for permission", "7s");
+      clock.now = 1016;
+      yield* shows(page, "? Round 1  Waiting for permission", "16s");
+      clock.now = 1017;
+      const asking = size === MEDIUM ? "Waiting for you" : "Waiting for permission";
+      yield* shows(page, `? Round 1  ${asking} · 10s`, "17s");
+      // Where both times do not fit, the Round keeps its own.
+      clock.now = 1000 + 24 * 60 + 2;
+      yield* shows(
+        page,
+        `? Round 1  ${size === MEDIUM ? asking : `${asking} · 23m 55s`}`,
+        "24m 02s",
+      );
     });
 
     it(`gives no time for a Round an earlier process started, at ${at}`, function* () {
@@ -209,7 +204,7 @@ describe("the running Round's row: its own time, and the time of what it is doin
       clock.now = 1010;
       yield* page.until(
         "the wait's time alone",
-        () => runningRow(page) === `● Round 1  ${asking} · 10s`,
+        () => runningRow(page) === `? Round 1  ${asking} · 10s`,
       );
     });
   }

@@ -623,7 +623,7 @@ describe("History round controls", () => {
     expect(glyphIn(presenter, observed, "rail:round:1", "✓")).toBe(REPL_PALETTE.success);
   });
 
-  it("shows no outcome for an unfinished latest Round awaiting an answer", function* () {
+  it("marks the latest Round with ? while it awaits an answer", function* () {
     const ran = yield* journal(rounds(3));
     // The file ends inside Round 3: everything up to its last event, short of its close.
     const complete = ran.model.entries.length;
@@ -649,9 +649,9 @@ describe("History round controls", () => {
       const chips = initialState("history-rounds-unfinished");
       const observed = yield* frame(scene, chips);
       expect(observed.keys).toContain("footer:asked");
-      expect(drawnLabel(presenter, observed, "rail:round:3")).toBe("3 ●");
-      expect(presenter.grid.rows().join("\n")).toContain("● Round 3  Waiting for your answer");
-      expect(glyphIn(presenter, observed, "rail:round:3", "●")).toBe(REPL_PALETTE.lifecycleActive);
+      expect(drawnLabel(presenter, observed, "rail:round:3")).toBe("3 ?");
+      expect(presenter.grid.rows().join("\n")).toContain("? Round 3  Waiting for your answer");
+      expect(glyphIn(presenter, observed, "rail:round:3", "?")).toBe(REPL_PALETTE.waiting);
       expect(glyphIn(presenter, observed, "rail:round:2", "✓")).toBe(REPL_PALETTE.success);
     }
   });

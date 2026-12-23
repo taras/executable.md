@@ -133,7 +133,7 @@ describe("a pending permission reopened at an earlier position", () => {
       while (Date.now() < deadline) {
         const shown = page.screen();
         expect(shown.shows("Allow log once")).toBe(false);
-        expect(shown.shows("Permission requested")).toBe(false);
+        expect(shown.shows("Answer")).toBe(false);
         expect(shown.shows("audit-B")).toBe(false);
         expect(host.fake.prompts.length).toBe(asked);
         yield* sleep(10);

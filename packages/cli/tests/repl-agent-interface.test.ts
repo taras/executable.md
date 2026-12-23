@@ -3937,7 +3937,8 @@ describe("EU1 — selecting an entry moves the transcript locus and nothing else
  * On a free screen the request opens the existing Sessions drawer by itself,
  * naming the asking turn, its call and the provider's own choices, with focus on
  * its reading rather than on a choice. Under another modal, or while a person is
- * typing unfinished text, that input keeps focus; `Permission requested` opens
+ * typing unfinished text, that input keeps focus. `Permission requested` in the
+ * modal, or Answer in the timeline, opens
  * the live request, and settling it returns to the interrupted input. Presenting
  * a request never answers it. No current provider reports when its Prompt
  * timeout started, so no countdown is drawn.
@@ -4230,10 +4231,10 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         expect(draftShows(page.screen(), TYPED)).toBe(true);
 
         // 2. The request arrives while the draft is being typed. Unfinished
-        // text holds the drawer back: the request is offered as `Permission
-        // requested`, keys keep reaching the draft, and nothing is decided.
+        // text holds the drawer back: the request is offered as Answer in the
+        // timeline, keys keep reaching the draft, and nothing is decided.
         stub.start(REVIEWER);
-        yield* page.until("the request offered", (one) => one.shows("[Permission requested]"));
+        yield* page.until("the request offered", (one) => one.shows("Answer"));
         expect(drawerOpen(page.screen())).toBe(false);
         yield* draftText(page, "+");
         const KEPT = `${TYPED}+`;
@@ -4243,7 +4244,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
 
         // 3. Opening it is the person's act, and then one choice answers it once
         // through the ordinary controls and the one authority.
-        yield* page.press("[Permission requested]");
+        yield* page.press("Answer");
         yield* page.until("the permission drawer", (one) => drawerOpen(one));
         expect(stub.outcomes.size).toBe(0);
         yield* page.press(ALLOW_ONCE);

@@ -417,7 +417,12 @@ export type ReplAction =
    */
   | { readonly kind: "conversation-tab"; readonly tab: "sessions" | "transcript" }
   /** Open the drawer over the one pending permission request this key names. */
-  | { readonly kind: "select-permission"; readonly request: string }
+  | {
+      readonly kind: "select-permission";
+      readonly request: string;
+      /** Whether the Round editor comes back once the request is over. */
+      readonly draft?: true;
+    }
   /** Answer the selected request with one option the provider offered. */
   | {
       readonly kind: "choose-permission";

@@ -4405,9 +4405,9 @@ function* drive(
       }
 
       // A live request that needs a person opens its drawer on a free screen.
-      // Presenting it answers nothing. Under another modal the request is offered
-      // through `Permission requested` instead, and it opens here once that
-      // screen is free again.
+      // Presenting it answers nothing. Under another modal, or over unfinished
+      // text, the request is offered instead, and it opens here once the screen
+      // is free again.
       for (const key of [...presentedRequests]) {
         if (!current.agent.requests.some((request) => request.key === key)) {
           presentedRequests.delete(key);

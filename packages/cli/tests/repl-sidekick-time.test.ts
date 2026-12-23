@@ -169,7 +169,7 @@ describe("the Sidekick conversation: whose time each row shows", () => {
       // So is a wait for an answer.
       clock.now = 1030 + 3600 + 5 * 60;
       yield* open(page, "Sidekick");
-      yield* totals(page, HEADING, "1h 05m");
+      yield* totals(page, "[R] Round 1 · ? waiting for your answer", "1h 05m");
       yield* totals(page, "Sidekick · waiting for Round 1", "1h 05m");
       yield* counts(page, "Elicit", "1h 03m");
     });

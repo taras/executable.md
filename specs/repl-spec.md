@@ -705,16 +705,25 @@ screen stops asking for frames.
 The timeline is the last row of the screen: the numbers of the admitted Rounds,
 each followed by a glyph for its outcome. At every size a divider across the
 screen stands on the row above it, with or without numbers. An empty cell follows
-each glyph, whichever glyph it is. The timeline has no heading. Its only other
-control is **Answer**, while a Round waits for one. It stays on the screen at
+each glyph, whichever glyph it is. A Round that waits for an answer or a permission
+has an amber `?`. The timeline has no heading. Its only other
+control is **Answer**, while a Round waits for either. It stays on the screen at
 every size while a new Round is being written, with the same numbers in the same places. With no Round at work the
 numbers use the whole row, and the newest Round ends it on every page. While a
 Round runs or is paused, the numbers leave the last nine cells of the row free and
 the newest Round ends before them. **Answer** takes eight of those cells, one short
-of the right edge, from when the Round asks a question until it is answered. It
-is there in every view and while a new Round is being written, always in the same
+of the right edge, for as long as the Round has a question or a permission request
+that is not on the screen. It is there in every view and while a new Round is being written, always in the same
 place, and no number moves when it comes or goes. A frozen position does not offer
-it. Click a number, or focus it and press Enter, to open that Round's Source.
+it.
+
+**Answer** opens what the Round has waited on longest. When a question and a
+permission request both wait, it opens the older one, and stays for the other when
+that one is settled. While the permission drawer is open it holds the keys and the
+pointer, so **Answer** for a waiting question works once that drawer closes. The mark, the row above the Round's actions and the
+Sidekick conversation all name the one **Answer** opens.
+
+Click a number, or focus it and press Enter, to open that Round's Source.
 The newest number instead returns to the present: it opens the newest Round's own
 reading, from an older Round and from a frozen position alike. The reading pane
 names the Round and its status, the Transcript divider identifies the same Round,
@@ -1174,9 +1183,9 @@ Both tabs group their rows by the originating Round in admission order. A
 retained turn belongs to the entry whose journal range holds its Prompt. A
 live turn belongs to the entry that started it. Selecting another Round in
 the reader leaves these associations intact. Each group's divider is its Round's
-number alone, as in `498`. A failed, interrupted or running Round adds its status
-after a middle dot: `498 · × failed`, `498 · ■ interrupted` or
-`498 · ● running`. A divider opens that Round's recorded Output in the
+number alone, as in `498`. A failed, interrupted, running or waiting Round adds its
+status after a middle dot: `498 · × failed`, `498 · ■ interrupted`,
+`498 · ● running` or, in amber, `498 · ? Waiting`. A divider opens that Round's recorded Output in the
 shared Source/Output reader by click or Enter.
 
 Sessions lists each exact participating session once within a Round, in order
@@ -1218,7 +1227,7 @@ the order they were first reported, marked `↳`:
 While a Round runs the list holds every tool call its agents have made: the
 command where one was reported and the tool's own title otherwise. Once the Round
 settles, only the calls whose permission was decided in this process stay. A call
-still waiting for its answer is the message's **[Permission requested]** row
+still waiting for its answer is the message's amber `asks:` row
 instead. A plain row was allowed by the Sidekick, or asked nobody. A request
 that was refused or dismissed adds `× Denied`, and one a person allowed adds
 `Allowed by you`. The command shortens before either. Where every `git -C` in the
@@ -1502,15 +1511,18 @@ the request's reading rather than on a choice, so a key already in flight
 decides nothing and a person moves to a choice before Enter can select it.
 Escape and `[close]` keep their meaning and deny it. While another modal holds
 focus, or while a person is typing unfinished text in the Draft or the
-Sidekick's message, that input keeps focus and the request is offered as a
-`Permission requested` action — inside the modal, or in the footer. If a request arrives while the
+Sidekick's message, that input keeps focus. The request is then offered as
+**Answer** in [the timeline](#choosing-a-round-from-the-timeline), and inside an open
+modal as a `Permission requested` action. A question that closes over a draft gives
+the draft its focus back, so a waiting request does not open over it. If a request arrives while the
 person is typing in either editor and its Round offers delegation, the chat
-buttons and footer action remain available after typing ends. The drawer
+buttons and **Answer** remain available after typing ends. The drawer
 opens when the person asks to answer. A request without delegation can open
-automatically once the screen is free. Activating the action opens the live request without answering it;
+automatically once the screen is free. Activating either opens the live request without answering it;
 settling or withdrawing that request returns to the interrupted modal — a route
 drawer, Configure, the Sidekick's question or an inspection — with
-its input and the control that held focus. A request that arrived under a modal opens by itself once the
+its input and the control that held focus. A request opened from **Answer** while a
+new Round is being written returns to that draft the same way, at 72×20 included. A request that arrived under a modal opens by itself once the
 screen is free again. A frozen position presents no live request.
 
 The drawer shows remaining time only for an effective deadline the host knows,
@@ -1519,7 +1531,7 @@ runtime from a moment the host does not observe, so no current provider gives
 the REPL a known deadline and the drawer shows no countdown; an unbounded
 Prompt shows none either. Presenting a request never changes its deadline. A
 request that expires or is withdrawn retires its drawer, its `Permission
-requested` action and its Sidekick actions, including while its turn is still
+requested` action, its **Answer** and its Sidekick actions, including while its turn is still
 cleaning up. A late activation, choice or delegated reply addressed to it
 settles nothing, including any later request.
 
@@ -2630,10 +2642,8 @@ Round at any size.
 
 **+ New Round** belongs to the Round pane, so at the narrow size only the Rounds
 view shows it. Digit 4 goes there from the other two. Each view starts directly
-below the top bar. While a permission waits, Sessions and Sidekick
-show **[Permission requested]** on a row above their own tabs,
-because the bar that holds it belongs to the Round pane. The row goes when
-nothing waits. A Round's question adds no row to any view: **Answer** is in the timeline.
+below the top bar, and nothing is ever added above its tabs. A Round's question or
+permission request adds no row to any view: **Answer** is in the timeline.
 
 What a Round is doing is said once, on the row above the Round's
 actions. It names the Round and what it is doing now, and ends with how long the
@@ -2664,8 +2674,8 @@ else in the Round pane repeats that the Round runs.
 | `● Round 2  preparing` | the document is being validated, before the Round exists |
 | `● Round 2  git status --short  14s` | the Round is running, and this command has run for less than 10 seconds |
 | `● Round 2  deno test --filter repl · 40s  1m 02s` | this command has run for 10 seconds or more |
-| `● Round 2  Waiting for your answer · 3m 10s  24m 02s` | a question is unanswered; **Answer** is in the timeline |
-| `● Round 2  waiting for permission · 10s  17s` | a request is undecided, with **[Permission requested]** at the row's end |
+| `? Round 2  Waiting for your answer · 3m 10s  24m 02s` | a question is unanswered; **Answer** is in the timeline |
+| `? Round 2  Waiting for permission · 10s  17s` | a request is undecided; **Answer** is in the timeline |
 | `‖ Round 2  Pausing… · 10s  15s` | a pause was asked for and is not yet held |
 | `‖ Round 2  Paused · 5m 00s  29m 20s` | expansion is held |
 | `● Round 2  settling  29m 31s` | the outcome is recorded and the Round's work is still coming down |
@@ -2703,16 +2713,14 @@ follows the same rule. A Submit receipt keeps its exact seconds, because it is d
 Sidekick reads and a Round can take less than one.
 
 A time is drawn whole or not at all, always in grey (`#7b858d`). Where the running row
-is too short, `Waiting for your answer` becomes `Waiting for you`, and the name of a command
+is too short, `Waiting for your answer` and `Waiting for permission` become `Waiting for you`, and the name of a command
 or component ends in `…` while at least 8 cells of it are left. The time after the dot
-goes next, then the rest of the words, and the Round's time last. At 120×30
-**[Permission requested]** leaves too few cells for a Round's time of 10 seconds or
-more.
+goes next, then the rest of the words, and the Round's time last. At 120×30 a waiting
+Round's row holds its whole time beside `Waiting for you`.
 
 A running Round's row is in the running colour, and one that waits or is paused is
 in the waiting colour. At 72×20 the row belongs to the Rounds outlet. The timeline
-marks the Round and holds **Answer** in all three outlets, and **[Permission
-requested]** stands in the row above the view on the other two. An execution
+marks the Round and holds **Answer** in all three outlets. An execution
 action refusal appears within the top bar, below the title and the view
 switcher, wrapping at the measured width as needed. The refusal
 gives the reason and any available recovery. When the refusal exceeds the
@@ -2758,7 +2766,7 @@ message. An entry that did not fail is given no failure text.
 Sessions. A live request that needs a person opens the Sessions permission drawer
 on a free screen and changes neither the draft nor the history position. Under
 another modal it is offered as `Permission requested`, and that modal keeps focus
-and its input. Neither presentation answers the request. The control that answers
+and its input. Over unfinished text it is offered as **Answer** in the timeline. Neither presentation answers the request. The control that answers
 it is the one Sessions already had.
 
 **A frozen position says what it cannot do.** It begins by naming itself, states
@@ -3002,7 +3010,8 @@ Replacing what is displayed rewrites no submitted source and no record.
 Each round appears beside the Sidekick message that submitted it. An active
 round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 14% green tint. A settled Round keeps its number and shows its outcome,
-for example `Round N · ✓ completed ›`. A Round with recorded Output shows
+for example `Round N · ✓ completed ›`. A Round that waits for a person says so in
+amber: `Round N · ? waiting for permission` or `Round N · ? waiting for your answer`. A Round with recorded Output shows
 its first nonblank line after its activity and before its receipts. The preview
 fits one terminal row and ends in an ellipsis if further lines or cells remain.
 While a Round runs, waits or is paused, its heading ends at the right with the
@@ -4938,7 +4947,7 @@ entry may be asking at the same moment, neither answer can be taken for the
 other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
 
-When both wait, **Answer** is in the timeline and **Answer Sidekick** above the
+When the Round and the Sidekick both wait, **Answer** is in the timeline and **Answer Sidekick** above the
 Sidekick's controls, each with the same name and place it has alone. One question
 is open at a time and neither button is drawn while one is, so the other is reached by
 closing or answering the one in front. The row of **Answer Sidekick** stays

@@ -29,13 +29,13 @@
       {/* A running Round: its row between a divider and a blank row where three columns are shown */}
       <Terminal.WaitForText text="Answer" at={{row:last,column:size[0] - 8}} endOfLine={true} />
       <Terminal.WaitForText text="Stop" as="stop" />
-      <Terminal.WaitForText text="● Round 1" row={narrow ? last - 3 : last - 4} as="running" />
+      <Terminal.WaitForText text="? Round 1" row={narrow ? last - 3 : last - 4} as="running" />
       <AssertEquals actual={stop.row} expected={last - 2} />
       <If condition={!narrow}>
         <Terminal.WaitForText text="────────" at={{row:running.row - 1,column:running.column}} />
         <Terminal.WaitForText text="Stop" row={running.row + 1} present={false} />
       </If>
-      <Terminal.WaitForText text="1 ⠋" at={{row:last,column:1}} />
+      <Terminal.WaitForText text="1 ?" at={{row:last,column:1}} />
       <Terminal.Screenshot name={"waiting-" + size.join("x")} />
 
       {/* The question's heading stands on the heading row, with the running row still in view */}
@@ -43,7 +43,7 @@
       <Terminal.WaitForText text="Round 1 asks" row={heading} />
       <Terminal.WaitForText text="○ go" as="go" />
       <If condition={!narrow}>
-        <Terminal.WaitForText text="● Round 1" at={running} />
+        <Terminal.WaitForText text="? Round 1" at={running} />
         <Terminal.WaitForText text="────────" at={{row:running.row - 1,column:running.column}} />
       </If>
       <Terminal.Screenshot name={"question-" + size.join("x")} />

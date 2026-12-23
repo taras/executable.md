@@ -447,10 +447,10 @@ export function railMark(reading: ScreenReading, order: number): string | undefi
   // The cancelled mark is a hyphen, which is a range inside a class anywhere but
   // the end of one: it goes last, beside the mark a refused entry wears.
   const marks = Object.values(RAIL).filter((mark) => mark !== RAIL.cancelled);
-  const mark = new RegExp(`(?:^|\\s)${order} ([${marks.join("")}U⠋‖-])`).exec(
+  const mark = new RegExp(`(?:^|\\s)${order} ([${marks.join("")}U⠋‖?-])`).exec(
     reading.rows.at(-1) ?? "",
   )?.[1];
-  return mark === "⠋" || mark === "‖" ? RAIL.unfinished : mark;
+  return mark === "⠋" || mark === "‖" || mark === "?" ? RAIL.unfinished : mark;
 }
 
 /** Whether focus is on the timeline's number for this Round, or on any of its numbers. */

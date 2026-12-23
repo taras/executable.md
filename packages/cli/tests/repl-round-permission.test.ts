@@ -1,0 +1,360 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
+import { expect } from "@executablemd/test-support/expect";
+import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { sleep, until } from "effection";
+import type { Operation } from "effection";
+
+import { ReplClock } from "../src/repl/frame.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
+import type { ReplTerminalSize } from "../src/repl/terminal.ts";
+import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { useReplPage } from "./support/repl-page.ts";
+import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import {
+  composerShown,
+  draftOpen,
+  numberFocused,
+  pasteDraft,
+  SEND,
+  TRAY_CONTROLS,
+  typed,
+} from "./support/screen-journeys.ts";
+
+const OWNER = "packages/cli/tests/repl-round-permission.test.ts";
+const SIZES: readonly ReplTerminalSize[] = [
+  { columns: 160, rows: 36 },
+  { columns: 120, rows: 30 },
+  { columns: 72, rows: 20 },
+];
+const COMMAND = "git push";
+const DRAFT = "The next Round";
+const HANDED_OVER = "[Permission requested]";
+
+/** A Round that asks for permission and asks a question, each once its own file exists. */
+function bothAsk(root: string): string {
+  const gate = (name: string) =>
+    `\`\`\`sh exec\nwhile [ ! -f ${join(root, name)} ]; do sleep 0.02; done\n\`\`\``;
+  return [
+    "<All>",
+    "<Spawn>",
+    "",
+    gate("permission"),
+    "",
+    '<Session><Prompt text="publish" /></Session>',
+    "</Spawn>",
+    "<Spawn>",
+    "",
+    gate("question"),
+    "",
+    '<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},' +
+      'required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>',
+    "</Spawn>",
+    "</All>",
+    "",
+    "All done.",
+  ].join("\n");
+}
+
+/** A Sidekick reply that starts `round`. */
+function submits(round: string): string {
+  return [
+    '<Let as="code" select="code">',
+    "````xmd",
+    round,
+    "````",
+    "</Let>",
+    "<REPL.EntryInput>{code}</REPL.EntryInput>",
+    "<REPL.Submit />",
+  ].join("\n");
+}
+
+/** A clock that stands still until a row moves it. */
+function* stoppedClock(): Operation<{ now: number }> {
+  const clock = { now: 1000 };
+  yield* ReplClock.around(
+    {
+      // deno-lint-ignore require-yield
+      *now(): Operation<number> {
+        return clock.now;
+      },
+      *wait([seconds]): Operation<void> {
+        yield* sleep(Math.min(20, seconds * 1000));
+      },
+    },
+    { at: "min" },
+  );
+  return clock;
+}
+
+function timeline(reading: ScreenReading): string {
+  return reading.rows.at(-1) ?? "";
+}
+
+function answerShown(reading: ScreenReading): boolean {
+  return timeline(reading).trimEnd().endsWith("Answer");
+}
+
+/** The row that says what the Round is doing, or nothing where its pane is not drawn. */
+function runningRow(reading: ScreenReading): string | undefined {
+  const start = /[●?] Round 1 {2}/;
+  const row = reading.rows.find((one) => start.test(one));
+  return row?.slice(row.search(start)).split("│")[0]?.trimEnd();
+}
+
+function* row(page: ReplPage, start: string, end: string): Operation<void> {
+  yield* page.until(`the row "${start} … ${end}"`, (one) => {
+    const shown = runningRow(one);
+    return shown?.startsWith(start) === true && shown.endsWith(`  ${end}`);
+  });
+}
+
+function permissionOpen(reading: ScreenReading): boolean {
+  return reading.shows("Escape or close denies this request");
+}
+
+function questionOpen(reading: ScreenReading): boolean {
+  return reading.shows("Submit to Round 1");
+}
+
+/** From wherever focus is to Answer, and open what it offers. */
+function* answerByKeyboard(page: ReplPage): Operation<void> {
+  yield* page.type("\x078");
+  yield* page.until("focus on the timeline", (one) => numberFocused(one, 1));
+  yield* page.key("Tab");
+  yield* page.until("focus on Answer", (one) => one.focuses("Answer"));
+  yield* page.key("Enter");
+}
+
+function* pressAnswer(page: ReplPage): Operation<void> {
+  yield* page.press("Answer", {
+    within: {
+      top: page.screen().size.rows - 1,
+      left: 0,
+      bottom: page.screen().size.rows,
+      right: page.screen().size.columns,
+    },
+  });
+}
+
+/** The draft is on the screen again with its text, and typing goes on where it stopped. */
+function* draftBack(page: ReplPage, text: string): Operation<void> {
+  yield* page.until(
+    "the draft with focus",
+    (one) => draftOpen(one) && one.focuses("New round draft") && one.shows(text),
+  );
+}
+
+for (const size of SIZES) {
+  const at = `${size.columns}x${size.rows}`;
+  describe(`a Round that waits for permission at ${at}`, () => {
+    beforeEach(journalBeforeEach(OWNER));
+    const words = {
+      permission: "Waiting for permission",
+      question: size.columns === 120 ? "Waiting for you" : "Waiting for your answer",
+    };
+
+    for (const first of ["permission", "question"] as const) {
+      it(`offers the ${first} first where it is the older of the two, over a draft`, function* () {
+        const clock = yield* stoppedClock();
+        const root = yield* useTemporary("xmd-round-permission-");
+        const page = yield* useReplPage({ size });
+        page.repl.fake.script({ requestsTool: COMMAND, reply: "Pushed." });
+        yield* pasteDraft(page, bothAsk(root));
+        yield* page.press("Submit", { onRow: "Discard" });
+        yield* page.until(
+          "the Round at work",
+          (one) => one.shows("● Round 1  running") && one.shows("Stop") && !draftOpen(one),
+        );
+        yield* pasteDraft(page, DRAFT);
+        const quiet = timeline(page.screen()).indexOf("1 ");
+
+        clock.now = 1007;
+        yield* until(writeFile(join(root, first), ""));
+        const second = first === "permission" ? "question" : "permission";
+        yield* row(page, `? Round 1  ${words[first]}`, "7s");
+        yield* page.until("Answer", answerShown);
+        const waiting = page.screen();
+        expect(waiting.shows(HANDED_OVER)).toBe(false);
+        expect(permissionOpen(waiting)).toBe(false);
+        expect(timeline(waiting).indexOf("1 ?")).toBe(quiet);
+        expect(timeline(waiting).trimEnd().length).toBe(size.columns - 2);
+        const mark = page.repl.terminal.screen?.styleAt(quiet + 2, size.rows - 1);
+        expect(mark?.foreground).toBe(REPL_PALETTE.waiting);
+
+        // The other one arrives, and what waits longest is still what is named.
+        clock.now = 1009;
+        yield* until(writeFile(join(root, second), ""));
+        yield* page.until(
+          "the later one",
+          (one) => second === "question" || size.columns === 72 || one.shows("asks: git push"),
+        );
+        clock.now = 1010;
+        yield* row(page, `? Round 1  ${words[first]}`, "10s");
+        clock.now = 1000 + 24 * 60 + 2;
+        yield* row(page, "? Round 1  Waiting for ", "24m 02s");
+        clock.now = 1000 + 3600 + 5 * 60;
+        yield* row(page, "? Round 1  Waiting for ", "1h 05m");
+
+        // By pointer for one, by keyboard for the other. The draft comes back each time.
+        if (first === "permission") {
+          yield* pressAnswer(page);
+          yield* page.until("the permission request", permissionOpen);
+          expect(questionOpen(page.screen())).toBe(false);
+          yield* page.press("Allow", { onRow: "Reject" });
+          yield* page.until("the request gone", (one) => !permissionOpen(one));
+        } else {
+          yield* pressAnswer(page);
+          yield* page.until("the question", questionOpen);
+          yield* page.until("the request offered in it", (one) => one.shows(HANDED_OVER));
+          expect(answerShown(page.screen())).toBe(false);
+          yield* page.key("Escape");
+          yield* draftBack(page, DRAFT);
+          yield* page.until("Answer again", answerShown);
+          expect(page.screen().shows(HANDED_OVER)).toBe(false);
+          yield* pressAnswer(page);
+          yield* page.until("the question", (one) => one.focuses("○ go"));
+          yield* page.key("Enter");
+          yield* page.press("Submit to Round 1");
+        }
+        yield* draftBack(page, DRAFT);
+        yield* row(page, "? Round 1  Waiting for ", "1h 05m");
+        yield* page.until("Answer for the other", answerShown);
+        yield* page.type("!");
+        yield* draftBack(page, `${DRAFT}!`);
+
+        if (first === "permission") {
+          yield* answerByKeyboard(page);
+          yield* page.until("the question", (one) => one.focuses("○ go"));
+          yield* page.key("Enter");
+          yield* page.press("Submit to Round 1");
+        } else {
+          yield* pressAnswer(page);
+          yield* page.until("the permission request", permissionOpen);
+          yield* page.press("Allow", { onRow: "Reject" });
+        }
+        yield* draftBack(page, `${DRAFT}!`);
+        yield* page.until(
+          "the Round over",
+          (one) => timeline(one).includes("1 ✓") && !answerShown(one),
+        );
+        expect(timeline(page.screen())).not.toContain("2 ");
+      });
+    }
+
+    it("names the wait beside the Round in every view", function* () {
+      const clock = yield* stoppedClock();
+      const page = yield* useReplPage({ size });
+      const { fake } = page.repl;
+      const view = function* (name: "Rounds" | "Sidekick" | "Sessions"): Operation<void> {
+        if (size.columns === 72) {
+          yield* page.press(name, { within: { top: 0, left: 0, bottom: 1, right: 72 } });
+        }
+      };
+      fake.script({
+        reply: submits('<Session name="release"><Prompt text="publish" /></Session>'),
+      });
+      fake.script({ held: true, requestsTool: COMMAND, reply: "Pushed." });
+      yield* page.until("the composer", composerShown);
+      yield* page.press("∞");
+      yield* typed(page, "publish it");
+      yield* page.press(SEND, TRAY_CONTROLS);
+      yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
+      yield* fake.holdingTurns(1);
+      // An unsent message holds the keyboard, so the request does not open by itself.
+      yield* page.type("\x071");
+      yield* typed(page, "still typing");
+      const top = page.screen().rows.slice(0, 3);
+      clock.now = 1012;
+      fake.releaseTurn();
+
+      const heading = "[R] Round 1 · ? waiting for permission";
+      yield* page.until("the heading", (one) =>
+        one.rows.some((line) => line.includes(heading) && line.includes("  12s")),
+      );
+      yield* page.until("its buttons", (one) =>
+        one.rows.some((line) => /Answer permission {3}Let Sidekick decide/.test(line)),
+      );
+      const shown = page.screen();
+      const line = shown.rows.findIndex((one) => one.includes(heading));
+      const mark = page.repl.terminal.screen?.styleAt(shown.rows[line].indexOf("? wait"), line);
+      expect(mark?.foreground).toBe(REPL_PALETTE.waiting);
+      expect(answerShown(shown)).toBe(true);
+      expect(shown.shows(HANDED_OVER)).toBe(false);
+      expect(shown.shows("still typing")).toBe(true);
+      expect(shown.rows.slice(0, 3)).toEqual(top);
+
+      // Leaving the message does not open a request the conversation already offers.
+      yield* view("Sessions");
+      yield* page.until("the Transcript heading", (one) => one.shows("1 · ? Waiting"));
+      if (size.columns === 72) {
+        expect(page.screen().rows[2]).toContain("Transcript");
+      }
+      expect(answerShown(page.screen())).toBe(true);
+      expect(page.screen().shows(HANDED_OVER)).toBe(false);
+      yield* view("Rounds");
+      yield* row(
+        page,
+        `? Round 1  ${size.columns === 120 ? "Waiting for you" : "Waiting for permission"}`,
+        "12s",
+      );
+      yield* view("Sidekick");
+      yield* answerByKeyboard(page);
+      yield* page.until("the permission request", permissionOpen);
+      expect(answerShown(page.screen())).toBe(false);
+      yield* page.press("Allow", { onRow: "Reject" });
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+      yield* page.until("Answer gone", (one) => !answerShown(one));
+    });
+
+    it("reaches the older question by keyboard, and then the permission", function* () {
+      const root = yield* useTemporary("xmd-round-permission-");
+      const page = yield* useReplPage({ size });
+      page.repl.fake.script({ reply: submits(bothAsk(root)) });
+      page.repl.fake.script({ requestsTool: COMMAND, reply: "Pushed." });
+      yield* page.until("the composer", composerShown);
+      yield* page.press("∞");
+      yield* typed(page, "publish it");
+      yield* page.press(SEND, TRAY_CONTROLS);
+      yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
+      yield* page.type("\x071");
+      yield* typed(page, "still typing");
+      yield* until(writeFile(join(root, "question"), ""));
+      yield* page.until("the question's wait", (one) =>
+        one.shows("[R] Round 1 · ? waiting for your answer"),
+      );
+      yield* until(writeFile(join(root, "permission"), ""));
+      yield* page.until("the request", (one) => one.shows("Answer permission"));
+      expect(page.screen().shows("[R] Round 1 · ? waiting for your answer")).toBe(true);
+
+      yield* answerByKeyboard(page);
+      yield* page.until("the question", (one) => one.focuses("○ go"));
+      expect(permissionOpen(page.screen())).toBe(false);
+      yield* page.key("Enter");
+      yield* page.press("Submit to Round 1");
+      yield* page.until("the question gone", (one) => !questionOpen(one) && answerShown(one));
+      expect(permissionOpen(page.screen())).toBe(false);
+      yield* answerByKeyboard(page);
+      yield* page.until("the permission request", permissionOpen);
+      yield* page.press("Allow", { onRow: "Reject" });
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+      expect(answerShown(page.screen())).toBe(false);
+    });
+
+    it("still opens the request by itself on a free screen", function* () {
+      const page = yield* useReplPage({ size });
+      page.repl.fake.script({ requestsTool: COMMAND, reply: "Pushed." });
+      yield* pasteDraft(page, '<Session><Prompt text="publish" /></Session>');
+      yield* page.press("Submit", { onRow: "Discard" });
+      yield* page.until("the permission request", permissionOpen);
+      const open = page.screen();
+      expect(timeline(open)).toContain("1 ?");
+      expect(answerShown(open)).toBe(false);
+      expect(open.focuses("Allow")).toBe(false);
+      yield* page.key("Escape");
+      yield* page.until("the refusal", (one) => timeline(one).includes("1 ✓"));
+      expect(answerShown(page.screen())).toBe(false);
+    });
+  });
+}

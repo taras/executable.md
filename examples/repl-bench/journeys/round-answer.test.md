@@ -11,7 +11,7 @@
 
       {/* Waiting: the question stays closed until somebody asks for it */}
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
-      <Terminal.WaitForText text="1 ⠋" row={numbers} as="number" />
+      <Terminal.WaitForText text="1 ?" row={numbers} as="number" />
       <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="[answer]" present={false} />
 
@@ -27,7 +27,7 @@
       <Terminal.WaitForText text="│ parcel 1 " as="first" />
       <Terminal.WaitForText text="parcel 40" present={false} />
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
-      <Terminal.WaitForText text="1 ⠋" at={number} />
+      <Terminal.WaitForText text="1 ?" at={number} />
       <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"answer-waiting-draft-" + size.join("x")} />
 
@@ -39,7 +39,7 @@
       <Terminal.WaitForText text="New round draft" present={false} />
       <Terminal.WaitForText text="Discard" present={false} />
       <Terminal.WaitForText text="Answer" row={numbers} present={false} />
-      <Terminal.WaitForText text="1 ⠋" at={number} />
+      <Terminal.WaitForText text="1 ?" at={number} />
       <Terminal.Screenshot name={"question-open-" + size.join("x")} />
       <Terminal.WaitForText text="○ go" focused={true} />
       <Terminal.WaitForText text="Submit" as="send" />
@@ -60,7 +60,7 @@
 
       {/* By keyboard: the timeline, then Answer, then Escape */}
       <Repl.Focus.History />
-      <Terminal.WaitForText text="1 ⠋" at={number} focused={true} />
+      <Terminal.WaitForText text="1 ?" at={number} focused={true} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Answer" at={place} focused={true} />
       <Terminal.WaitForText text="│ parcel 1 " at={first} />
@@ -149,7 +149,7 @@
       <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="SIDEKICK" row={2} />
       <Terminal.WaitForText text="Transcript" row={2} />
-      <Terminal.WaitForText text="● Round 1" row={size[1] - (size[0] === 72 ? 4 : 5)} />
+      <Terminal.WaitForText text="? Round 1" row={size[1] - (size[0] === 72 ? 4 : 5)} />
       <Terminal.WaitForText text="Stop" at={stop} />
       <Terminal.Screenshot name={"question-beside-" + size.join("x")} />
       <Terminal.Key key="Escape" />
