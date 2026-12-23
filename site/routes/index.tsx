@@ -15,7 +15,15 @@ import {
   STRONG,
   Term,
 } from "../components/Prose.tsx";
-import { bold, dim, key, mod, Source, str, type Tok } from "../components/Source.tsx";
+import {
+  bold,
+  dim,
+  key,
+  mod,
+  Source,
+  str,
+  type Tok,
+} from "../components/Source.tsx";
 
 const GITHUB = "https://github.com/taras/executable.md";
 const SPEC = `${GITHUB}/blob/main/specs/executable-mdx-spec.md`;
@@ -28,17 +36,18 @@ const PLANNER_SOURCE =
   "https://github.com/taras/executable.md/blob/main/packages/cli/src/documents/Plan.md?plain=1";
 const VERSION = "v0.13.1";
 
-const STEP_NUMBER = `${MONO}font-size:0.8125rem;font-weight:700;letter-spacing:0.1em;color:var(--green);`;
+const STEP_NUMBER =
+  `${MONO}font-size:0.8125rem;font-weight:700;letter-spacing:0.1em;color:var(--green);`;
 const COLUMN = "display:flex;flex-direction:column;gap:0.625rem;min-width:0;";
 const STACK = "display:flex;flex-direction:column;gap:0.75rem;min-width:0;";
-const PAIR = "grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start;";
+const PAIR =
+  "grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start;";
 
 /**
  * The release-link hover inverts the base rule: it inherits the eyebrow's
  * dim until hover, where it picks up the accent.
  */
-const PAGE_CSS =
-  ".release-link{color:inherit;letter-spacing:inherit;}" +
+const PAGE_CSS = ".release-link{color:inherit;letter-spacing:inherit;}" +
   ".release-link:hover{color:var(--green);}";
 
 /**
@@ -98,8 +107,24 @@ const RELEASE_MD: Tok[][] = [
   [key("<Prompt>")],
   ["  Current version and release history:"],
   [],
-  ["  ", key("<File"), " path", dim("="), str('"package.json"'), " ", key("/>")],
-  ["  ", key("<File"), " path", dim("="), str('"CHANGELOG.md"'), " ", key("/>")],
+  [
+    "  ",
+    key("<File"),
+    " path",
+    dim("="),
+    str('"package.json"'),
+    " ",
+    key("/>"),
+  ],
+  [
+    "  ",
+    key("<File"),
+    " path",
+    dim("="),
+    str('"CHANGELOG.md"'),
+    " ",
+    key("/>"),
+  ],
   [],
   ["  What should the next version be: patch, minor, or major?"],
   [key("</Prompt>")],
@@ -112,7 +137,14 @@ const LOOP_MD: Tok[][] = [
   ["    ", mod("{proposalCandidate}")],
   ["  ", key("</SafeParse>")],
   [],
-  ["  ", key("<If"), " condition", dim("="), mod("{parsedProposal.ok}"), key(">")],
+  [
+    "  ",
+    key("<If"),
+    " condition",
+    dim("="),
+    mod("{parsedProposal.ok}"),
+    key(">"),
+  ],
   ["    ", key("<Break"), " ", key("/>")],
   ["    ", key("<Else>")],
   ["      ", key("<Prompt"), " as", dim("="), str('"proposalCandidate"')],
@@ -122,7 +154,15 @@ const LOOP_MD: Tok[][] = [
   [],
   ["        Return only corrected JSON matching:"],
   [],
-  ["        ", key("<Json"), " value", dim("="), mod("{proposalSchema}"), " ", key("/>")],
+  [
+    "        ",
+    key("<Json"),
+    " value",
+    dim("="),
+    mod("{proposalSchema}"),
+    " ",
+    key("/>"),
+  ],
   ["      ", key("</Prompt>")],
   ["    ", key("</Else>")],
   ["  ", key("</If>")],
@@ -170,7 +210,15 @@ const PARSE_MD: Tok[][] = [
 ];
 
 const ELICIT_MD: Tok[][] = [
-  [key("<Elicit"), " as", dim("="), str('"release"'), " schema", dim("="), mod("{{")],
+  [
+    key("<Elicit"),
+    " as",
+    dim("="),
+    str('"release"'),
+    " schema",
+    dim("="),
+    mod("{{"),
+  ],
   ["  ", "type", dim(": "), str('"object"'), dim(",")],
   ["  ", "required", dim(": ["), str('"confirmed"'), dim("],")],
   ["  ", "properties", dim(": { "), "confirmed", dim(": {")],
@@ -182,7 +230,14 @@ const ELICIT_MD: Tok[][] = [
 
 const HANDOFF_MD: Tok[][] = [
   [key("<Architect"), " as", dim("="), str('"approvedPlan"'), " ", key("/>")],
-  [key("<Implementor"), " plan", dim("="), mod("{approvedPlan}"), " ", key("/>")],
+  [
+    key("<Implementor"),
+    " plan",
+    dim("="),
+    mod("{approvedPlan}"),
+    " ",
+    key("/>"),
+  ],
 ];
 
 const DRAFT_MD: Tok[][] = [
@@ -206,7 +261,9 @@ const DRAFT_MD: Tok[][] = [
 
 /** The shell prompt that opens each line of a terminal slab. */
 function Prompt() {
-  return <span style="color:var(--green);font-weight:700;user-select:none;">$</span>;
+  return (
+    <span style="color:var(--green);font-weight:700;user-select:none;">$</span>
+  );
 }
 
 /** The rule-and-arrow that carries the eye from one durability step to the next. */
@@ -217,33 +274,34 @@ function Descent() {
       style="display:flex;flex-direction:column;align-items:center;width:1.5rem;gap:0.125rem;"
     >
       <span style="width:var(--rule);height:1.25rem;background:var(--line);" />
-      <span style={`${MONO}font-size:0.875rem;line-height:1;color:var(--dim);`}>↓</span>
+      <span style={`${MONO}font-size:0.875rem;line-height:1;color:var(--dim);`}>
+        ↓
+      </span>
     </div>
   );
 }
 
 /** A numbered durability step. */
-function Step({
-  n,
-  title,
-  experimental,
-  children,
-}: {
-  n: string;
-  title: string;
-  experimental?: boolean;
-  children: ComponentChildren;
-}) {
+function Step(
+  { n, title, experimental, children }: {
+    n: string;
+    title: string;
+    experimental?: boolean;
+    children: ComponentChildren;
+  },
+) {
   return (
     <div style={STACK}>
       <div style="display:flex;align-items:baseline;gap:0.75rem;">
         <span style={STEP_NUMBER}>{n}</span>
         <h3 style={H3}>{title}</h3>
-        {experimental ? (
-          <span class="pill" style="color:var(--code-expr);">
-            Experimental
-          </span>
-        ) : null}
+        {experimental
+          ? (
+            <span class="pill" style="color:var(--code-expr);">
+              Experimental
+            </span>
+          )
+          : null}
       </div>
       {children}
     </div>
@@ -262,22 +320,30 @@ const RUNTIMES: { name: string; body: string; lines: string[][] }[] = [
   {
     name: "Deno",
     body: "Run the CLI directly from JSR.",
-    lines: [[" deno run -A \\\n  jsr:@executablemd/cli \\\n  run README.md"]],
+    lines: [[
+      " deno run -A \\\n  jsr:@executablemd/cli \\\n  run README.md",
+    ]],
   },
   {
     name: "Node",
     body: "Install the CLI from npm, then run the same command.",
-    lines: [[" npm install -g \\\n    @executablemd/cli"], [" xmd README.md --help"]],
+    lines: [[" npm install -g \\\n    @executablemd/cli"], [
+      " xmd README.md --help",
+    ]],
   },
   {
     name: "Bun",
     body: "Install the same npm package with Bun.",
-    lines: [[" bun add -g \\\n    @executablemd/cli"], [" xmd README.md --help"]],
+    lines: [[" bun add -g \\\n    @executablemd/cli"], [
+      " xmd README.md --help",
+    ]],
   },
 ];
 
 /** A terminal slab whose lines each open with a prompt. */
-function Terminal({ lines, noWrap }: { lines: string[][]; noWrap?: boolean }) {
+function Terminal(
+  { lines, noWrap }: { lines: string[][]; noWrap?: boolean },
+) {
   return (
     <CodeBlock command noWrap={noWrap} copy>
       {lines.map((parts, i) => (
@@ -303,11 +369,21 @@ export default define.page(function Home({ url }) {
           <div style="display:flex;flex-direction:column;gap:1.5rem;min-width:0;">
             <span class="eyebrow eyebrow-mark">
               Open source ·{" "}
-              <a class="release-link" href={`${GITHUB}/releases`} target="_blank" rel="noopener">
+              <a
+                class="release-link"
+                href={`${GITHUB}/releases`}
+                target="_blank"
+                rel="noopener"
+              >
                 {VERSION}
               </a>{" "}
               ·{" "}
-              <a class="release-link" href={GITHUB} target="_blank" rel="noopener">
+              <a
+                class="release-link"
+                href={GITHUB}
+                target="_blank"
+                rel="noopener"
+              >
                 Star on GitHub ↗
               </a>
             </span>
@@ -317,8 +393,8 @@ export default define.page(function Home({ url }) {
             </h1>
 
             <p style="margin:0;max-width:50ch;font-size:clamp(1.05rem,2.2vw,1.2rem);line-height:1.5;color:var(--body);">
-              Turn what you've done before into a program. Use agents only for the judgment that
-              remains.
+              Turn what you've done before into a program. Use agents only for
+              the judgment that remains.
             </p>
 
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem 1.25rem;">
@@ -348,23 +424,28 @@ export default define.page(function Home({ url }) {
             <div style={COLUMN}>
               <span class="eyebrow">README</span>
               <Terminal lines={[[" xmd README.md#Test/Complete"]]} />
-              <p style={P_SM}>Headings become entrypoints. Add frontmatter for typed arguments.</p>
+              <p style={P_SM}>
+                Headings become entrypoints. Add frontmatter for typed
+                arguments.
+              </p>
             </div>
 
             <div style={COLUMN}>
               <span class="eyebrow">AGENTS</span>
-              <Terminal lines={[[" xmd AGENTS.md#Implement --props-issue=342"]]} />
+              <Terminal
+                lines={[[" xmd AGENTS.md#Implement --props-issue=342"]]}
+              />
               <p style={P_SM}>
-                Load the issue, files, and other known context before the agent starts instead of
-                asking it to rediscover them.
+                Load the issue, files, and other known context before the agent
+                starts instead of asking it to rediscover them.
               </p>
             </div>
           </div>
 
           <p style={P_MD}>
             <strong style={STRONG}>
-              The instructions become part of the program instead of something humans, CI, or agents
-              have to remember to follow.
+              The instructions become part of the program instead of something
+              humans, CI, or agents have to remember to follow.
             </strong>
           </p>
         </section>
@@ -375,9 +456,9 @@ export default define.page(function Home({ url }) {
             <h2>When you know how, make it a program.</h2>
           </div>
           <p style={P_MD}>
-            When you know what you want but don't know how to get there, use an agent. When you know
-            how to get there, make it a program. Don't keep paying an agent to work out something
-            you already know how to do.
+            When you know what you want but don't know how to get there, use an
+            agent. When you know how to get there, make it a program. Don't keep
+            paying an agent to work out something you already know how to do.
           </p>
 
           <div class="panel">
@@ -407,11 +488,15 @@ export default define.page(function Home({ url }) {
           </div>
 
           <p style={P_MD}>
-            One-off work can stay agentic. Repeated work that you know how to do can become an{" "}
-            <Term>xmd</Term> workflow.
+            One-off work can stay agentic. Repeated work that you know how to do
+            can become an <Term>xmd</Term> workflow.
           </p>
 
-          <a class="link-rule" href="/designing-workflows" style="align-self:flex-start;">
+          <a
+            class="link-rule"
+            href="/designing-workflows"
+            style="align-self:flex-start;"
+          >
             Designing workflows →
           </a>
         </section>
@@ -441,13 +526,15 @@ export default define.page(function Home({ url }) {
               <Term heavy>xmd plan</Term> is command-line shorthand for{" "}
               <Term heavy>{"<Plan>"}</Term>.
             </strong>{" "}
-            It turns your instructions into an XMD program using the components available from{" "}
-            <Term>xmd syntax</Term>.
+            It turns your instructions into an XMD program using the components
+            available from <Term>xmd syntax</Term>.
           </p>
 
           <p style={P_MD}>
-            <strong style={STRONG}>Review it. Change it. Commit it.</strong> Then run the program
-            instead of asking an agent to figure the workflow out again.
+            <strong style={STRONG}>Review it. Change it. Commit it.</strong>
+            {" "}
+            Then run the program instead of asking an agent to figure the
+            workflow out again.
           </p>
 
           <p style={P_MD}>
@@ -460,15 +547,18 @@ export default define.page(function Home({ url }) {
           </p>
 
           <p style={P_MD}>
-            <strong style={STRONG}>A Plan is text, so it composes.</strong> <Term>xmd plan</Term>{" "}
-            writes the approved program to standard output and runs none of it.{" "}
-            <Term>xmd run -</Term> takes a whole program from standard input — so the two are one
+            <strong style={STRONG}>A Plan is text, so it composes.</strong>{" "}
+            <Term>xmd plan</Term>{" "}
+            writes the approved program to standard output and runs none of it.
+            {" "}
+            <Term>xmd run -</Term>{" "}
+            takes a whole program from standard input — so the two are one
             command when you want no file in between.
           </p>
 
           <p style={P_MD}>
-            Plan produces a program. Run executes a program from the host or CLI. Composition
-            decides whether and when a planned program runs.
+            Plan produces a program. Run executes a program from the host or
+            CLI. Composition decides whether and when a planned program runs.
           </p>
 
           <Terminal lines={[[' xmd plan "prepare the release" | xmd run -']]} />
@@ -479,17 +569,22 @@ export default define.page(function Home({ url }) {
           <div class="section-head">
             <h2>The runtime composes intent.</h2>
           </div>
-          <p style={P_MD}>Known control flow stays in the program.</p>
+          <p style={P_MD}>
+            Known control flow stays in the program.
+          </p>
 
           <div class="grid" style={`${PAIR}padding-top:0.5rem;`}>
             <div style={STACK}>
               <h3 style={H3}>Retries have a limit.</h3>
               <p style={P_MD}>
-                <Term>SafeParse</Term> decides whether the answer is valid, because that rule is
-                already known. <Term>If</Term> branches on the result, <Term>Break</Term> ends the
-                loop on success, and the retry prompt shows the same schema and asks only for a
-                correction. <Term>{"max={2}"}</Term> is in the document, so the runtime knows when
-                to stop trying.
+                <Term>SafeParse</Term>{" "}
+                decides whether the answer is valid, because that rule is
+                already known. <Term>If</Term> branches on the result,{" "}
+                <Term>Break</Term>{" "}
+                ends the loop on success, and the retry prompt shows the same
+                schema and asks only for a correction. <Term>{"max={2}"}</Term>
+                {" "}
+                is in the document, so the runtime knows when to stop trying.
               </p>
             </div>
             <CodeBlock copy>
@@ -506,8 +601,8 @@ export default define.page(function Home({ url }) {
             <div style={STACK}>
               <h3 style={H3}>Schemas make judgment usable.</h3>
               <p style={P_MD}>
-                Whether the answer comes from an agent or a person, XMD validates it before the
-                workflow continues.
+                Whether the answer comes from an agent or a person, XMD
+                validates it before the workflow continues.
               </p>
             </div>
           </div>
@@ -516,11 +611,14 @@ export default define.page(function Home({ url }) {
             <div style={STACK}>
               <h3 style={H3}>Agents pass values.</h3>
               <p style={P_MD}>
-                <Term>Architect</Term>'s result is captured as <Term>approvedPlan</Term>;{" "}
-                <Term>Implementor</Term> receives it as <Term>plan</Term>. No hidden conversation
-                and no file needed.
+                <Term>Architect</Term>'s result is captured as{" "}
+                <Term>approvedPlan</Term>; <Term>Implementor</Term>{" "}
+                receives it as{" "}
+                <Term>plan</Term>. No hidden conversation and no file needed.
               </p>
-              <p style={P_MD}>Memory lives only in this run and its nested scopes.</p>
+              <p style={P_MD}>
+                Memory lives only in this run and its nested scopes.
+              </p>
             </div>
             <CodeBlock copy>
               <Source lines={HANDOFF_MD} />
@@ -530,9 +628,12 @@ export default define.page(function Home({ url }) {
           <div style="display:flex;flex-direction:column;gap:0.5rem;min-width:0;padding-top:0.5rem;">
             <h3 style={H3}>Build your own components.</h3>
             <p style={P_MD}>
-              <strong style={STRONG}>Angle-bracket components resolve to Markdown files.</strong>{" "}
-              <Term>{"<Implementor />"}</Term> can be defined by <Term>Implementor.md</Term>, so
-              your own components compose exactly like the ones shown here.
+              <strong style={STRONG}>
+                Angle-bracket components resolve to Markdown files.
+              </strong>{" "}
+              <Term>{"<Implementor />"}</Term> can be defined by{" "}
+              <Term>Implementor.md</Term>, so your own components compose
+              exactly like the ones shown here.
             </p>
           </div>
         </section>
@@ -550,15 +651,21 @@ export default define.page(function Home({ url }) {
 
             <div style="display:flex;flex-direction:column;gap:1rem;min-width:0;">
               <p style={P_MD}>
-                <strong style={STRONG}>The nesting is the model.</strong> Components establish
-                context for everything inside them, and the enclosing scope owns their lifetime.
+                <strong style={STRONG}>The nesting is the model.</strong>{" "}
+                Components establish context for everything inside them, and the
+                enclosing scope owns their lifetime.
               </p>
               <p style={P_MD}>
-                <strong style={STRONG}>Effects become execution history.</strong> Component
-                expansions, evaluations, and <Term>exec</Term> operations are journaled
-                automatically, without adding logging statements.
+                <strong style={STRONG}>
+                  Effects become execution history.
+                </strong>{" "}
+                Component expansions, evaluations, and <Term>exec</Term>{" "}
+                operations are journaled automatically, without adding logging
+                statements.
               </p>
-              <p style={P_MD}>When the scope ends, XMD cleans up what it owns.</p>
+              <p style={P_MD}>
+                When the scope ends, XMD cleans up what it owns.
+              </p>
             </div>
           </div>
         </section>
@@ -570,26 +677,35 @@ export default define.page(function Home({ url }) {
               <h2>The run can outlive the process.</h2>
             </div>
             <p style={P_MD}>
-              A retry must not repeat an external side effect, and a process can stop while work
-              remains. So the run keeps a record of what already happened.
+              A retry must not repeat an external side effect, and a process can
+              stop while work remains. So the run keeps a record of what already
+              happened.
             </p>
 
             <div style="display:flex;flex-direction:column;gap:1rem;">
               <Step n="01" title="Keep a diagnostic trace.">
-                <Terminal lines={[[" xmd run review.md --journal journal.jsonl"]]} />
+                <Terminal
+                  lines={[[" xmd run review.md --journal journal.jsonl"]]}
+                />
                 <p style={P_MEASURED}>
-                  <Term>--journal</Term> writes a JSONL trace of what ran and where it stopped. It
-                  is for this run, not history a later run can resume.
+                  <Term>--journal</Term>{" "}
+                  writes a JSONL trace of what ran and where it stopped. It is
+                  for this run, not history a later run can resume.
                 </p>
               </Step>
 
               <Descent />
 
               <Step n="02" title="Keep a run's history." experimental>
-                <Terminal lines={[[" xmd --plugin=@executablemd/workflow run review.md"]]} />
+                <Terminal
+                  lines={[[
+                    " xmd --plugin=@executablemd/workflow run review.md",
+                  ]]}
+                />
                 <p style={P_MEASURED}>
-                  The <Term>@executablemd/workflow</Term> package is a Plugin that supplies a run
-                  store. A stored run keeps its own journal and effect records, separate from{" "}
+                  The <Term>@executablemd/workflow</Term>{" "}
+                  package is a Plugin that supplies a run store. A stored run
+                  keeps its own journal and effect records, separate from{" "}
                   <Term>--journal</Term>.
                 </p>
               </Step>
@@ -600,12 +716,19 @@ export default define.page(function Home({ url }) {
                 <div style="display:flex;flex-direction:column;gap:0.6875rem;min-width:0;">
                   <Chain
                     boxed
-                    steps={["journal", "durable effect", "replay", "recover", "repair"]}
+                    steps={[
+                      "journal",
+                      "durable effect",
+                      "replay",
+                      "recover",
+                      "repair",
+                    ]}
                   />
                 </div>
                 <p style={P_MEASURED}>
-                  Resume reuses the effects the history records as completed and stops at the first
-                  unresolved boundary, instead of repeating an external effect.
+                  Resume reuses the effects the history records as completed and
+                  stops at the first unresolved boundary, instead of repeating
+                  an external effect.
                 </p>
               </Step>
 
@@ -613,8 +736,9 @@ export default define.page(function Home({ url }) {
 
               <Step n="04" title="Repair a failed run.">
                 <p style={P_MEASURED}>
-                  If CI fails after some effects finish, those completions stay recorded. Fix the
-                  cause and resume; only the unresolved part needs attention.
+                  If CI fails after some effects finish, those completions stay
+                  recorded. Fix the cause and resume; only the unresolved part
+                  needs attention.
                 </p>
               </Step>
             </div>
@@ -627,8 +751,8 @@ export default define.page(function Home({ url }) {
             <h2>Install once. Run anywhere.</h2>
           </div>
           <p style={P_MD}>
-            The standalone binary needs no runtime. The same CLI also runs under Deno, Node, and
-            Bun.
+            The standalone binary needs no runtime. The same CLI also runs under
+            Deno, Node, and Bun.
           </p>
 
           <Terminal lines={[[installCmd], [" xmd README.md --help"]]} />

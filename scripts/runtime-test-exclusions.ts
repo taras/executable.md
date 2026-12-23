@@ -390,6 +390,18 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1815",
   },
   {
+    path: "packages/workflow/tests/host/project-items.test.ts",
+    reason:
+      "starts real runs against a loopback GitHub and reads their node:sqlite journals: the run host takes its lock through the Deno runtime, so neither Node nor Bun can start a run. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts",
+    issue: "https://github.com/taras/executable.md/issues/1552",
+  },
+  {
+    path: "packages/workflow/tests/host/prompt-usage.test.ts",
+    reason:
+      "publishes a real Prompt into a real node:sqlite WorkflowRun database, whose creation takes a lock through the Deno runtime that neither Node nor Bun has",
+    issue: "https://github.com/taras/executable.md/issues/367",
+  },
+  {
     path: "packages/workflow/tests/host/remote-origin.test.ts",
     reason:
       "loads the whole Plugin over HTTP and runs the credential launcher a Deno source host writes; only Deno imports a remote module or runs one by URL, so neither runtime has the case",
@@ -501,12 +513,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     path: "packages/workflow/tests/host/workflow-agent-sessions.test.ts",
     reason:
       "runs a document with two same-named <Session> sites against a real node:sqlite WorkflowRun database, with the run's Workspace attached and the mapping table read back across attachments; the store and the DOFS Workspace under it are both the Deno adapter's",
-    issue: "https://github.com/taras/executable.md/issues/367",
-  },
-  {
-    path: "packages/cli/tests/prompt-usage-hosts.test.ts",
-    reason:
-      "its workflow row publishes a real Prompt into a real node:sqlite WorkflowRun database through the Deno storage adapter and the run's DOFS Workspace, beside the other host assemblies that row shares a file with",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
