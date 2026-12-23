@@ -370,7 +370,12 @@ describe("the CI smoke job", () => {
     expect(smoke.if).toBeUndefined();
     const build = smoke.steps.findIndex((step) => step.run === "deno task xmd run README.md#Build");
     expect(build).toBeGreaterThanOrEqual(0);
-    for (const { path } of exclusions.deno) {
+    // A suite another runtime's shards run is not one only this job can run.
+    const compiledOnly = exclusions.deno.filter(({ path }) =>
+      exclusions.bun.some((entry) => entry.path === path),
+    );
+    expect(compiledOnly.length).toBeGreaterThan(0);
+    for (const { path } of compiledOnly) {
       const command = `deno test --reporter=dot --allow-all --frozen ${path}`;
       const matches = smoke.steps
         .map((step, index) => ({ step, index }))
@@ -534,7 +539,7 @@ describe("the sharded runtime jobs", () => {
         "pnpm install",
         "pnpm exec tsc --project tsconfig.node.json",
       ],
-      "test-bun": ["deno task deps", "bun install"],
+      "test-bun": ["deno task deps", "deno task build:web", "bun install"],
     };
 
     for (const [id, commands] of Object.entries(required)) {
@@ -572,6 +577,32 @@ describe("the sharded runtime jobs", () => {
     expect(bun.steps[deno]?.uses).toBe(nodeDeno?.uses);
     expect(bun.steps[deno]?.with?.["deno-version"]).toBe("v2.9.5");
     expect(bun.steps[deno]?.with).toEqual(nodeDeno?.with);
+  });
+
+  /**
+   * Bun 1.5.0 is the first version that lets the entrypoint answer an eval
+   * block's imports. The weights are measured by running the same corpus, so a
+   * measurement on an older one stops at the first suite that needs it.
+   */
+  it("runs and measures the Bun corpus on the one supported version", function* () {
+    const bun = matrixJob(yield* workflow(), "test-bun");
+    const pins = (steps: typeof bun.steps) =>
+      steps
+        .filter((step) => step.uses?.startsWith("oven-sh/setup-bun@"))
+        .map((step) => step.with?.["bun-version"]);
+    expect(pins(bun.steps)).toEqual(["1.5.0"]);
+
+    const confirmed = bun.steps.findIndex(
+      (step) => step.run === 'test "$(bun --version)" = "1.5.0"',
+    );
+    expect(confirmed).toBeGreaterThan(bun.steps.findIndex((step) => step.run === "bun install"));
+    expect(confirmed).toBeLessThan(bun.steps.findIndex((step) => step.name === "Test"));
+    expect(bun.steps[confirmed]?.if).toBeUndefined();
+
+    const measurement = yield* readTextFile(
+      new URL("../../.github/workflows/measure-test-weights.yml", import.meta.url),
+    );
+    expect(measurement.match(/bun-version: \S+/g)).toEqual(["bun-version: 1.5.0"]);
   });
 
   it("runs the Bun worker smoke on exactly one required shard on both events", function* () {

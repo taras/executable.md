@@ -253,6 +253,12 @@ Every runtime-named entrypoint supplies one closed `UpgradeAssembly`:
 | `deno.ts` | `deno-source` | none |
 | `node.ts` | `npm-node` | none |
 | `bun.ts` | `bun-source` | none |
+| `bun-compiled.ts` | `compiled`, or `compiled-windows` on win32, with no release target | none |
+
+No release publishes the standalone Bun executable (release spec §10), so
+`bun-compiled.ts` names no release target on any platform and the document
+refuses before a release is read. Every published artifact is the Deno build;
+installing one would replace the executable with a different product.
 
 The assembly is a required parameter of `runXmd()`. A host that supplies no
 components gives the document no component through which anything could be read,

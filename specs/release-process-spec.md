@@ -548,6 +548,8 @@ release job adds target preparation on top, for the target it is compiling:
   the Node typecheck resolves the module's literal dynamic import, and
   `deno task deps` rewrites `node_modules` into Deno's layout, so pnpm's install
   has to come last. The build between them changes nothing there.
+- **`ci.yml`'s `test-bun` job**, before `bun install` for the same reason: a
+  shard compiles the standalone Bun executable (§10), which embeds the module.
 - **`ci.yml`'s `jsr` job**, so the dry run validates the artifact the release
   uploads rather than a bundle-less variant of it.
 - **`ci.yml`'s `smoke` job**, through the root `build` task, which chains the
@@ -782,6 +784,35 @@ discoverable kinds and holds the lists to what it finds in **both** directions �
 a missing entry ships a binary without its asset, a stale one embeds nothing
 while reading as coverage, and a redundant one is rejected against the
 whole-package entry that already covers it.
+
+### The standalone Bun build
+
+`bun scripts/compile-bun.ts [--output <path>]` compiles
+`packages/cli/src/bun-compiled.ts` into an executable that carries Bun, for the
+host it runs on. No release publishes it and no release job runs it; `deno task
+build` and `release.yml` are unaffected. It refuses an unprepared worktree and
+installs nothing, like every other build.
+
+It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
+module into one, which would give each the same `import.meta.url` and send six
+`components.md` lookups to one address. The build states each module's repository
+path in place of that shared URL and embeds each asset at its repository path, so
+the lookup in §9 is unchanged. Those paths resolve from the entry's URL, so the
+build's entry is a module of its own at the repository root.
+
+It builds with Bun 1.5.0 or later. An executable an earlier Bun compiles runs,
+but an eval block that uses an import fails in it.
+
+The executable reads no `.env` and no `bunfig.toml` from the directory it is run
+in. It does read `package.json`, because a selected Plugin's packages resolve
+through their manifests.
+
+`scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
+directory: eval blocks against the source entrypoint, packaged documents and
+documentation, a build with the documents left out, help, formatting, a Plugin,
+the browser client, a worker relaunch and a reopened REPL session. It runs in the
+`test-bun` shards, which build the browser bundle first because Bun refuses to
+compile an import it cannot resolve.
 
 ### The documentation smoke
 

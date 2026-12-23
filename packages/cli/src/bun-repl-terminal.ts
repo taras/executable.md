@@ -4,7 +4,7 @@
  * Named for its runtime because every line of it is a Node-compatible capability Bun implements: the
  * stream's own reported width and height, `setRawMode` on the tty read stream,
  * the `SIGWINCH` process event, and the two writes. Nothing registers it —
- * `bun.ts` installs it when the REPL opens, so an ordinary `xmd run` never
+ * `bun-host.ts` installs it when the REPL opens, so an ordinary `xmd run` never
  * touches raw mode.
  *
  * Standard input is a single source, so one subscriber consumes it; a second

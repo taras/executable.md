@@ -879,9 +879,23 @@ const BUN_MISSING_NODE_SQLITE: RuntimeExclusion[] = [
   },
 ];
 
+const BUN_STANDALONE: RuntimeExclusion[] = [
+  {
+    path: "scripts/tests/bun-standalone.test.ts",
+    reason:
+      "builds the standalone executable it runs through `Bun.build`, which only a Bun process has; the executable is the subject, so no other runtime has anything here to exercise",
+    issue: "https://github.com/taras/executable.md/issues/1830",
+  },
+];
+
 export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
-  deno: COMPILED_BINARY,
-  node: [...DENO_ONLY_TOOLING, ...DENO_ONLY_REPOSITORY_PROVIDER, ...COMPILED_BINARY],
+  deno: [...COMPILED_BINARY, ...BUN_STANDALONE],
+  node: [
+    ...DENO_ONLY_TOOLING,
+    ...DENO_ONLY_REPOSITORY_PROVIDER,
+    ...COMPILED_BINARY,
+    ...BUN_STANDALONE,
+  ],
   bun: [
     ...DENO_ONLY_TOOLING,
     ...DENO_ONLY_REPOSITORY_PROVIDER,
