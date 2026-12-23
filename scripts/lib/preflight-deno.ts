@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   MARKDOWN_BOUNDARY_OUTPUT,
   MARKDOWN_BOUNDARY_SOURCE,
@@ -11,7 +12,7 @@ function read(root: URL, path: string): string | undefined {
   try {
     // A cold-cache refusal must run before any third-party graph is resolved.
     // oxlint-disable-next-line local/no-sync-filesystem
-    return Deno.readTextFileSync(new URL(path, root));
+    return readFileSync(new URL(path, root), "utf8");
   } catch {
     return undefined;
   }
@@ -21,7 +22,7 @@ function names(root: URL, path: string): string[] | undefined {
   try {
     // A cold-cache refusal must run before any third-party graph is resolved.
     // oxlint-disable-next-line local/no-sync-filesystem
-    return [...Deno.readDirSync(new URL(path, root))].map((entry) => entry.name);
+    return readdirSync(new URL(path, root));
   } catch {
     return undefined;
   }

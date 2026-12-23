@@ -6,8 +6,8 @@ import { useNodeReplAssetImport } from "./node-repl-asset-import.ts";
  * Named for its runtime because every answer here is one only the running
  * process can give: the platform and home directory it is standing on, a random
  * identifier, and the two filesystem operations `@effectionx/fs` does not offer.
- * Nothing registers it — `bun.ts` installs it when `xmd repl` is the command
- * that was selected.
+ * Nothing registers it — `bun-host.ts` installs it when `xmd repl` is the
+ * command that was selected.
  */
 
 import { installTodoSource } from "./node-todo-source.ts";
@@ -23,11 +23,15 @@ import { XMD_VERSION } from "./cli.ts";
 import { useBunReplTerminal } from "./bun-repl-terminal.ts";
 import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 
-export function* useBunRepl(command: readonly string[], interactive = true): Operation<void> {
+export function* useBunRepl(
+  command: readonly string[],
+  { interactive = true, binary }: { interactive?: boolean; binary?: string } = {},
+): Operation<void> {
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
   yield* installTodoSource();
-  const checkout = interactive ? yield* readSourceCheckout(command.at(-1)) : undefined;
+  const checkout =
+    interactive && binary === undefined ? yield* readSourceCheckout(command.at(-1)) : undefined;
   const directory = requiredRuntimeDirectory(command.slice(1, -1), process.cwd());
   const reopen = { command, directory };
   yield* installReplHost({
@@ -38,10 +42,14 @@ export function* useBunRepl(command: readonly string[], interactive = true): Ope
     // for a runtime global to work them out again.
     environment: () =>
       replHostFacts({
-        runtime: `bun ${process.versions.bun ?? "unknown"}`,
+        runtime:
+          binary === undefined
+            ? `bun ${process.versions.bun ?? "unknown"}`
+            : `a compiled binary built with bun ${process.versions.bun ?? "unknown"}`,
         version: XMD_VERSION,
         launch: reopen,
         checkout,
+        binary,
         platform: process.platform,
         architecture: process.arch,
       }),

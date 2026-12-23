@@ -865,6 +865,12 @@ jobs:
       - name: Install dependencies
         run: deno task deps
 
+      # The standalone executable a shard builds embeds this bundle, and Bun
+      # refuses to compile an import it cannot resolve. Before `bun install`,
+      # as in `test-node`.
+      - name: Build the browser bundle
+        run: deno task build:web
+
       - run: bun install
 
       - name: Test

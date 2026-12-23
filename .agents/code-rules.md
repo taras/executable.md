@@ -29,7 +29,7 @@ changing code in any role. Numbering is stable; cite rules by number.
     do not add JavaScript to an MD document without verifying with the user or
     planner. Authoring style: [.agents/executable-style.md](executable-style.md).
 12. Use contextual APIs for environment-specific behavior; shared production
-    modules neither access host APIs nor detect the runtime. Runtime-named entrypoints and adapters install host behavior — `packages/cli/src/{deno,node,bun,compiled}.ts` are the CLI's; `packages/test-support` is
+    modules neither access host APIs nor detect the runtime. Runtime-named entrypoints and adapters install host behavior — `packages/cli/src/{deno,node,bun,bun-compiled,compiled}.ts` are the CLI's; `packages/test-support` is
     the tests' exempt boundary (#156).
 13. Hand outcomes back as Effection `Result`; no local ok-union types — put the success payload under `value` and the failure data on an `Error` — and return a narrowed failure rather than rebuilding it. Enforced:
     `local/prefer-effection-result` (autofixes the rebuild).

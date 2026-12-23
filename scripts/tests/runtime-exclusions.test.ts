@@ -77,13 +77,14 @@ describe("path normalization", () => {
 });
 
 describe("runtime exclusions", () => {
-  it("keys every supported runtime, and Deno excludes only the binary's suites", function* () {
+  it("keys every supported runtime, and Deno excludes only the standalone builds' suites", function* () {
     expect(Object.keys(exclusions).sort()).toEqual([...RUNTIMES].sort());
 
     // Deno's list is not empty and not portability-shaped. The shards run
     // source; these suites' subject is the compiled `dist/xmd`, which only the
-    // `smoke` job builds. Anything else appearing here means a Deno test was
-    // dropped for a reason this manifest has not stated.
+    // `smoke` job builds — or, for the last, the executable only Bun can build,
+    // which the Bun shards run. Anything else appearing here means a Deno test
+    // was dropped for a reason this manifest has not stated.
     expect(exclusions.deno.map((entry) => entry.path)).toEqual([
       "scripts/tests/component-form-dispatch.test.ts",
       "scripts/tests/plan-component-compiled.test.ts",
@@ -92,7 +93,12 @@ describe("runtime exclusions", () => {
       "scripts/tests/repl-push-compiled.test.ts",
       "scripts/tests/repl-repositories-compiled.test.ts",
       "scripts/tests/test-diagnostics-compiled.test.ts",
+      "scripts/tests/bun-standalone.test.ts",
     ]);
+    // A shard still runs it, so the smoke job does not have to.
+    expect(exclusions.bun.map((entry) => entry.path)).not.toContain(
+      "scripts/tests/bun-standalone.test.ts",
+    );
   });
 
   it("lists each path once per runtime", function* () {

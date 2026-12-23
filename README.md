@@ -47,7 +47,7 @@ Locate the package that owns the behavior you are about to change:
   `@executablemd/agent/api`; a host installs the components from
   `@executablemd/agent/host`.
 - `packages/cli/` — the `xmd` command. `src/cli.ts` is runtime-neutral;
-  `src/{deno,node,bun,compiled}.ts` install the host adapters each runtime needs.
+  `src/{deno,node,bun,bun-compiled,compiled}.ts` install the host adapters each runtime needs.
 - `packages/runtime/` — the contextual host APIs — process, filesystem, env,
   config — that every other package reaches the host through.
 - `packages/durable-streams/` — the journal protocol, replay and divergence.

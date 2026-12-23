@@ -370,7 +370,12 @@ describe("the CI smoke job", () => {
     expect(smoke.if).toBeUndefined();
     const build = smoke.steps.findIndex((step) => step.run === "deno task xmd run README.md#Build");
     expect(build).toBeGreaterThanOrEqual(0);
-    for (const { path } of exclusions.deno) {
+    // A suite another runtime's shards run is not one only this job can run.
+    const compiledOnly = exclusions.deno.filter(({ path }) =>
+      exclusions.bun.some((entry) => entry.path === path),
+    );
+    expect(compiledOnly.length).toBeGreaterThan(0);
+    for (const { path } of compiledOnly) {
       const command = `deno test --reporter=dot --allow-all --frozen ${path}`;
       const matches = smoke.steps
         .map((step, index) => ({ step, index }))
@@ -534,7 +539,7 @@ describe("the sharded runtime jobs", () => {
         "pnpm install",
         "pnpm exec tsc --project tsconfig.node.json",
       ],
-      "test-bun": ["deno task deps", "bun install"],
+      "test-bun": ["deno task deps", "deno task build:web", "bun install"],
     };
 
     for (const [id, commands] of Object.entries(required)) {

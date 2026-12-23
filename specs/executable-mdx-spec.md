@@ -1717,6 +1717,14 @@ tsx loader rejects `data:` URI imports, while Bun loses the generated module's
 exports when it imports a filesystem-backed dependency — that is a property of
 the loader, not of the eval block.
 
+A generated file resolves its imports from the directory it is written in, which
+is the document's rather than this program's. On Bun the entrypoint therefore
+answers a block's imports of `effection`, `@effectionx/converge`,
+`@executablemd/core` and `@executablemd/runtime` with the instances `xmd` itself
+runs on. A block never installs or reaches a second copy of them, and a
+standalone executable needs no `node_modules`. Only a file beneath `.xmd-eval`
+is answered: a Plugin keeps the packages its own installation resolves.
+
 Because the entrypoint's compiler is a base provider, ordinary middleware
 wraps it rather than racing it. The behavior-document policy in
 `packages/test-agent/src/worker/profile.ts` is exactly this: it inspects a
@@ -2215,7 +2223,7 @@ the read that asked for it rather than appearing in it.
 | `packages/cli/src/verbose-component.ts` | The static CLI run-profile `<Verbose>` declaration, whose implementation reads `Config.verbose` (§6.20) |
 | `packages/cli/src/service-host.ts` | shared XMD service handshake observer and supervised host-process adapter |
 | `packages/cli/src/{deno,node,bun,compiled}-service.ts` | runtime-named service adapters for token, environment and stdio behavior |
-| `packages/cli/src/{deno,node,bun,compiled}.ts` | Entrypoints — each installs matching `API.Env` and `API.Service` adapters, then calls `runXmd` |
+| `packages/cli/src/{deno,node,bun,bun-compiled,compiled}.ts` | Entrypoints — each installs matching `API.Env` and `API.Service` adapters, then calls `runXmd`; the two Bun entrypoints state their command and upgrade assembly to the shared `bun-host.ts` |
 | `src/generated-xmd-preview.ts` | `previewGeneratedXmdRoot()`, `GeneratedXmdRootPreview`, `GeneratedXmdPreviewError` — projecting settled literal `<Output>` text a response prefix already says, including direct nested Output and withholding executable ancestors (§6.9). It takes the whole accumulated prefix and returns `Result<GeneratedXmdRootPreview>` directly rather than an `Operation`, because it performs no suspended work: no file is read, no name resolved, no component invoked, no expression evaluated, no admission granted and no history written. A prefix still arriving is a success stating `incomplete`, and source the language does not allow where it is written is an `Err` — told apart by the scan's own report of the constructs it began and could not finish, through the same walk that decides what a fence, a quoted `>`, an inline code span and a tag-like expression are. Only settled meaning projects: an expression, an interpolation and a nested component wait, and a passive fence is the literal example it looks like |
 | `src/generated-interpolation.ts` | `readsBinding()` — the one rule deciding whether a piece of text would read a binding, shared by admission, which refuses such text, and by the prefix preview, which leaves it out. Text one of them called literal and the other called a read would be two readings of one rule |
 | `packages/agent/src/publication.ts` | `useAgentPromptPublisher()`, `AgentPromptPublisher`, `AgentPromptPublication`, `AgentPromptObservation`, `AgentPromptHandle`, `AgentPromptAssociation` — where a trusted host retains something beside a canonical Prompt, and is shown that Prompt while it is still talking. `begin()` is called before the provider is asked and its opaque return is carried back on `publish()`, which appends the record inside whatever transaction the host opened; the optional `observe()` is offered the whole source received so far, already cleared for disclosure by the execution the turn runs in, after each delta and once more when the stream returns text the deltas did not say. An observation is a snapshot and not an account: no session, checkpoint, turn number or append, `null` withdraws the body for the rest of that turn, and an empty string is a cleared prefix that says nothing. A publisher that observes must also begin, refused where it is installed; a publisher with no `observe` accumulates no prefix and is scanned for nothing. A host that raises from either call has failed a trusted operation, so the run's durability failure is activated with its own error and no record claims the turn — never an agent failure |
@@ -12300,7 +12308,7 @@ export function* useTerminalOutput(): Operation<void> {
 `cli.ts` makes no host-specific decision about **how this xmd is re-invoked,
 how an eval block compiles, how a service process is hosted, or which runtime
 it is on**. A runtime-named
-entrypoint — `deno.ts`, `node.ts`, `bun.ts`, `compiled.ts` — installs its
+entrypoint — `deno.ts`, `node.ts`, `bun.ts`, `bun-compiled.ts`, `compiled.ts` — installs its
 `API.Env` providers with `{ at: "min" }`, selects the bundled Plugin this host
 runs with, and passes the matching service installer and its own upgrade
 assembly to `runXmd(args, installService, upgrade, ...)`:
@@ -12402,6 +12410,7 @@ Argument order belongs to the adapter, because it differs per host:
 | `deno.ts` | `[execPath, "run", "--allow-all", entry, ...args]` | `compileDataUri` |
 | `node.ts` | `[execPath, ...execArgv-minus-inspect, entry, ...args]` | `compileTempFile` |
 | `bun.ts` | `[execPath, entry, ...args]` | `compileTempFile` |
+| `bun-compiled.ts` | `[execPath, ...args]` | `compileTempFile` |
 | `compiled.ts` | `[execPath, ...args]` | `compileDataUri` |
 
 **There is no inferred default.** With no adapter installed the operation
