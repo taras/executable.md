@@ -44,7 +44,7 @@ export function focusRouteHint(route: ReplRoute, narrow: boolean): string {
   if (route.view === "sidekick") {
     return "opens Sidekick";
   }
-  return route.surface === "sessions" ? "opens Sessions" : "opens Entries";
+  return route.surface === "sessions" ? "opens Sessions" : "opens Rounds";
 }
 
 const BADGE_WIDTH = 3;

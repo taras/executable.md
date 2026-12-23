@@ -4770,10 +4770,14 @@ describe("Tier UH — horizontal pane tabs and the gap above each column heading
         }
       }
 
-      // The lower Entries heading is the column's second reading rather than
+      // The lower Rounds heading is the column's second reading rather than
       // the top of a fourth column, so it takes no gap of its own.
       const sessions = placed(observed, "sessions:heading");
       const entries = placed(observed, "entries:heading");
+      expect([where, (grid.textIn(entries)[0] ?? "").replace("*", "").trim()]).toEqual([
+        where,
+        "Rounds",
+      ]);
       expect([where, entries.y > sessions.y]).toEqual([where, true]);
 
       // And the room below is the engine's own remainder: the footer still has

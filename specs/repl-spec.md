@@ -528,7 +528,7 @@ alone.
 ## One live journey
 
 Run `xmd repl`. The screen shows **+ New Round**, a Sessions list that says it is
-empty, an Entries list with nothing in it yet, and a location of the form
+empty, a Rounds view with nothing in it yet, and a location of the form
 `xmd://repl/<execution>/entries` — the execution already exists, as an empty history
 file, before you have typed anything.
 
@@ -572,7 +572,7 @@ be shown. A question that disappears some other way — teardown, or a settlemen
 elsewhere — takes its drawer with it in the same way, and nothing becomes an
 answer, because none was given.
 
-A question belongs to the entry that is asking it, which is read on the Entries
+A question belongs to the entry that is asking it, which is read on the Rounds
 surface. Activating the announcement therefore goes to that surface, selects the
 entry still running, and leaves the draft and the Sessions filter where they
 were — so a question is reachable from either surface without the screen moving
@@ -1412,7 +1412,7 @@ reachable only after a cold `?sidekick=` launch; mid-session return to live
 unsent composer text or in-flight work awaits
 [#1758](https://github.com/taras/executable.md/issues/1758)). It clears only
 the chat selector: the Sidekick stays the selected reading, and the current
-message comes back exactly as it was. Selecting Entries, Sessions or Bindings
+message comes back exactly as it was. Selecting Rounds, Sessions or Bindings
 keeps the selection available for returning. Background work and resizing never
 retarget a chat somebody explicitly selected and never take focus. An agent
 change asked for from the chat being read returns to the new current chat by
@@ -1551,7 +1551,7 @@ It lists destinations the shortcut can reveal with the route each digit opens.
 The hints appear without moving focus or changing either draft or the selection.
 Escape or Ctrl+G again dismisses them and keeps focus. An offered digit enters
 the region at the same fixed control as Tab and dismisses the hints. From the
-Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Entries breadcrumb.
+Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Round breadcrumb.
 
 | Digit | Region |
 | --- | --- |
@@ -1764,7 +1764,7 @@ for its reading is the engine's own remainder after it. Where a column has a
 header band — the Transcript's and the right pane's — the band owns that row and
 paints it with the header's own surface, so the space reads as the top of the
 heading rather than as a strip of the reading pushed down. The sidebar has no
-band and keeps its own surface there. The sidebar's lower `Entries` heading is
+band and keeps its own surface there. The sidebar's lower `Rounds` heading is
 that column's second reading rather than the top of another column, and takes no
 second gap. The narrow profile routes one outlet, heads no shared column and
 takes no gap at all.
@@ -1798,8 +1798,8 @@ choices keep the draft's action surface. Focus is the
 Every shared column's body sits two cells in from its pane on each side: the
 Sidekick's chat viewport, composer and announcements; the
 Transcript's directions and retained reading; and the sidebar's Sessions and
-Entries lists. Each column's heading — the
-Transcript's band, the right pane's tab row, `Sessions` and `Entries` — spans the
+Rounds lists. Each column's heading — the
+Transcript's band, the right pane's tab row, `Sessions` and `Rounds` — spans the
 whole column, because a column says what it is across its full width, and the
 edge under a band spans it too. The gutters hold no text, are part of no row and
 are no part of any pointer target; they carry the surface of the column they are
@@ -2277,9 +2277,9 @@ Round's recorded steps above the timeline, with focus on its first step. The
 reading, location and drafts stay as they are. At a frozen position
 the steps are those of the frozen prefix: only the occurrences it admitted,
 numbered by it alone, and choosing one keeps the position and its inspection. There is no
-full-screen Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
+full-screen Rounds catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
-72×20 it opens the Entries view. An empty editor shows the muted
+72×20 it opens the Rounds view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
 conversation and unsent Message remain available.
 
@@ -2426,7 +2426,7 @@ questions are not on it in any sense — not drawn, not something a pointer can
 reach, and not a stop Tab or Shift+Tab visits. What a wider window shows there,
 the narrow one does not pretend to offer. Answering a question at that size
 therefore leaves you on the entry the answer belongs to, which is a control you
-can see, and the Entries list moves as far as it has to for that entry to be showing.
+can see, and the Rounds list moves as far as it has to for that entry to be showing.
 Which entry and which scope you had selected does not change, and a wider window
 shows the record itself again.
 
@@ -3111,7 +3111,7 @@ provider or execution capability: a stored location is no right to continue an
 old conversation. It is encoded after every member that was canonical before it,
 so a location written before it existed still comes back out spelled exactly as
 it went in. A fresh ordinary REPL opens with focus in Message when the
-composer is available. On the Entries landing location, use the latest request in
+composer is available. On the Rounds landing location, use the latest request in
 the active conversation to decide reopen focus. See
 [completed exchange on reopen](./sidekick.test.md#completed-exchange-on-reopen) and
 [reopen focus exceptions](./sidekick.test.md#reopen-focus-exceptions).
@@ -3121,7 +3121,7 @@ initial Message focus. An opening dialog keeps its focus.
 A location that selects a reading opens that reading. The pane shows one of
 its two readings at a time. Only the visible reading contributes cells and
 focus targets. Activating the Sidekick tab focuses Message when available.
-Selecting the Sidekick sets both and changes nothing else; selecting Entries
+Selecting the Sidekick sets both and changes nothing else; selecting Rounds
 or Sessions clears the reading and selects that surface; selecting Bindings
 retains the pane and puts the saved surface back. Each of those keeps the selected chat available for returning to.
 When the previous frame was wide or medium and Message held keyboard focus,

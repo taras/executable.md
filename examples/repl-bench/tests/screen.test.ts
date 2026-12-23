@@ -107,7 +107,7 @@ Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () =>
     assert.equal(viewport(backend, size).sidekickControl(), undefined);
 
     const surfaces =
-      paint(REPL_PALETTE.paneHeaderSurface, "     Sessions      Entries  ") +
+      paint(REPL_PALETTE.paneHeaderSurface, "     Sessions      Rounds   ") +
       paint(REPL_PALETTE.highlightSurface, "  * Sidekick");
     backend.feed(encoder.encode(surfaces));
     assert.deepEqual(viewport(backend, size).sidekickControl(), { row: 2, column: 32 });
