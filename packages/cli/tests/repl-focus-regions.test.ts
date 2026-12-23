@@ -289,7 +289,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     expect(page.screen().shows("[answer]")).toBe(true);
     yield* draftFocus(page);
     expect(page.screen().shows("next-draft")).toBe(true);
-    expect(page.screen().found("Stop", { onRow: "Discard" })).toBe(1);
+    expect(page.screen().found("Stop", { onRow: "Pause" })).toBe(1);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 });

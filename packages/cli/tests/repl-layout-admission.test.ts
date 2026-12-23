@@ -703,6 +703,30 @@ describe("REPL layout: what the application admits at each size", () => {
           if (count === 40) {
             expect((newest?.x ?? 0) + (newest?.width ?? 0)).toBe(size.columns);
           }
+          // A Round at work keeps nine cells free after the newest number, with
+          // the draft open or closed.
+          for (const draftOpen of [false, true]) {
+            const view = viewOf(model, size);
+            const working = yield* presenter.commit(
+              withWorkspace(
+                {
+                  ...view,
+                  live: { ...view.live, running: true },
+                  state: {
+                    ...view.state,
+                    route: { ...view.state.route, surface: "entries" },
+                    draftOpen,
+                  },
+                },
+                workspaceOf(),
+              ),
+            );
+            const last = working.boundsOf(`rail:round:${count}`);
+            const end = (last?.x ?? 0) + (last?.width ?? 0);
+            expect(end <= size.columns - 9).toBe(true);
+            expect(count === 40 ? end : size.columns - 9).toBe(size.columns - 9);
+            expect(working.keys.filter((key) => key.startsWith("rail:draft"))).toEqual([]);
+          }
           // With the editor closed, New Round sits in the Round pane above it.
           const opener = shown.boundsOf("draft:new")!;
           expect(opener.y + opener.height).toBeLessThanOrEqual(row.y);

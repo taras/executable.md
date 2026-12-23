@@ -43,10 +43,9 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="Executable Markdown" />
-    <AssertStringIncludes actual={screen} expected="2 ✎" />
     <AssertStringIncludes actual={screen} expected="1 ✓" />
     <AssertFalse expr={screen.includes("Enter adds a line")} />
-    <AssertFalse expr={screen.includes("✎ draft")} />
+    <AssertFalse expr={screen.includes("✎")} />
   </Then>
 </Scenario>
 
@@ -72,12 +71,12 @@
       </XMD.Build>
     </Let>
   </When>
-  <Then description="Both lines remain editable and the timeline numbers only the draft.">
+  <Then description="Both lines remain editable and the timeline has no number before a Round is admitted.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✎" />
+    <AssertEquals actual={screen.split("\n").at(size.rows - 1).trim()} expected="" />
   </Then>
 </Scenario>
 
@@ -107,7 +106,7 @@
   <Then description="The right-aligned actions finish at the edge of the editor pane.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertEquals actual={screen.split("\n").some(row => /Format    Discard  Submit │/.test(row))} expected={true} />
+    <AssertEquals actual={screen.split("\n").some(row => /Format    Discard  Submit  │/.test(row))} expected={true} />
     <File path={directory + "/observed.svg"} as="styles" />
     <AssertMatch actual={styles} expected={/fill="#cfe0ea">Discard<\/tspan>/} />
     <AssertMatch actual={styles} expected={/fill="#e6ecf0">Submit<\/tspan>/} />
@@ -173,12 +172,11 @@
       </XMD.Build>
     </Let>
   </When>
-  <Then description="The draft is the last number, and nothing else on the screen opens another.">
+  <Then description="The timeline holds only the Round's number, and nothing on the screen opens another draft.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="2 ✎" />
     <AssertStringIncludes actual={screen} expected="1 ✓" />
-    <AssertMatch actual={screen.trimEnd().split("\n").at(-1)} expected={/^\s*1 ✓\s+2 ✎$/} />
+    <AssertMatch actual={screen.trimEnd().split("\n").at(-1)} expected={/^\s*1 ✓$/} />
     <AssertFalse expr={screen.includes("+ New Round")} />
   </Then>
 </Scenario>
@@ -249,7 +247,7 @@
     <AssertFalse expr={screen.includes("[exit]")} />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✓  2 ✎" />
+    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✓" />
   </Then>
 </Scenario>
 
@@ -320,7 +318,7 @@
     <AssertStringIncludes actual={screen} expected="XMD REPL" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✓  2 ✎" />
+    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✓" />
   </Then>
 </Scenario>
 
@@ -375,7 +373,7 @@
     <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✓  2 ✎" />
+    <AssertEquals actual={screen.trimEnd().split("\n").at(-1).trim()} expected="1 ✓" />
   </Then>
 </Scenario>
 
@@ -869,7 +867,7 @@
           <Terminal.WaitForText text="Undo format" row={discard.row} />
           <Terminal.WaitForText text="● Round" present={false} />
           <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={size[0] !== 72} />
-          <Terminal.WaitForText text="1 ✎" row={size[1] - 1} />
+          <Terminal.WaitForText text="✎" present={false} />
           <Terminal.Screenshot name={"formatted-nested-draft-" + size[0]} />
         </XMD.Repl>
       </Each>
@@ -996,7 +994,7 @@
           <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
           <Terminal.WaitForText text=" Undo format  " row={discard.row} />
           <Terminal.WaitForText text="Submit" row={discard.row} />
-          <Let as="controls" value={size[0] === 120 ? discard.row - 1 : discard.row} />
+          <Let as="controls" value={discard.row + 2} />
           <Terminal.WaitForText text="Stop" row={controls} />
           <Terminal.WaitForText text="Pause" row={controls} />
           <Terminal.Screenshot name={"format-beside-running-" + size[0]} />

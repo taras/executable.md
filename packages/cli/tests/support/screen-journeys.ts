@@ -411,7 +411,7 @@ export function groupHeaded(reading: ScreenReading, order: number): boolean {
 
 /** The newest Round's number, as the timeline ends with it. */
 export function newestNumber(reading: ScreenReading): number | undefined {
-  const found = /(?:^|\s)(\d+)(?: [^\s✎])?(?:\s+\d+ ✎)?\s*$/.exec(reading.rows.at(-1) ?? "")?.[1];
+  const found = /(?:^|\s)(\d+)(?: \S)?\s*$/.exec(reading.rows.at(-1) ?? "")?.[1];
   return found === undefined ? undefined : Number(found);
 }
 

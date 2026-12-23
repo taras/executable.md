@@ -6268,7 +6268,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     yield* page.press("Rounds", { onRow: "Sessions" });
     const entries = page.screen();
     expect(entries.shows("New round draft")).toBe(true);
-    expect(entries.found("Stop", { onRow: "Discard" })).toBe(1);
+    expect(entries.found("Stop", { onRow: "Pause" })).toBe(1);
     for (const control of ["Sessions", "Rounds"]) {
       expect({ control, shown: entries.shows(control) }).toEqual({ control, shown: true });
     }
@@ -6464,8 +6464,8 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    // The timeline, with only the open draft to number.
-    expect(wide.rows.at(-1)?.trim()).toBe("1 ✎");
+    // The timeline has nothing to number before a Round is admitted.
+    expect(wide.rows.at(-1)?.trim()).toBe("");
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 

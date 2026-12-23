@@ -139,7 +139,7 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
     const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
-      /\d+ ✎\s*$/.test(screen[bar + 1] ?? "") &&
+      /^\s*(?:\d+ \S\s*)*$/.test(screen[bar + 1] ?? "") &&
       (yield* pty.focused()).some((one) => one.text.includes("New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
       identityQuiet(screen) &&

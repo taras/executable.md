@@ -653,8 +653,12 @@ screen stops asking for frames.
 
 The timeline is the last row of the screen: the numbers of the admitted Rounds,
 each followed by a glyph for its outcome, and nothing else. It has no heading and
-no other control. The numbers fill the row, and the newest Round ends it on every
-page. Click a number, or focus it and press Enter, to open that Round's Source.
+no other control. It stays on the screen at every size while a new Round is being
+written, with the same numbers in the same places. With no Round at work the
+numbers use the whole row, and the newest Round ends it on every page. While a
+Round runs or is paused, the last nine cells of the row stay empty and the newest
+Round ends before them, so there is room to answer the Round without moving a
+number. Click a number, or focus it and press Enter, to open that Round's Source.
 The newest number instead returns to the present: it opens the newest Round's own
 reading, from an older Round and from a frozen position alike. The reading pane
 names the Round and its status, the Transcript divider identifies the same Round,
@@ -665,8 +669,8 @@ scroll and focus.
 
 Numbers that do not fit the row are paged. Pages are fitted from the newest end,
 so the oldest page is the one that may be short, and they depend only on the
-Rounds and the row's width — not on which Round is selected or focused — so a
-number does not move between two clicks. `‹` and `›` beside the numbers move one
+Rounds and the width the numbers have — not on which Round is selected or
+focused — so a number does not move between two clicks. `‹` and `›` beside the numbers move one
 page older or newer and focus the adjacent number on it. They are pointer
 targets; from the keyboard Left and Right walk the numbers one Round at a time
 and cross onto the next page, which is drawn before focus lands on it. Every
@@ -713,9 +717,8 @@ Focus stays on the number, and the active tab and exact-session filter stay as
 they were. Every number stays on the row when focus moves elsewhere. The Round
 being read is drawn selected, including while one of its steps is read. A number's
 glyph is its Round's outcome where the reading holds that Round; a frozen prefix
-that ends before it shows the number alone. An open draft is the last number,
-marked `✎`, after the newest Round. Only the visible tab moves. A pane
-that is not visible, the other tab and each tab's remembered row keep what
+that ends before it shows the number alone. An open draft has no number and no
+mark there. Only the visible tab moves. A pane that is not visible, the other tab and each tab's remembered row keep what
 they held. A reveal that leaves the Transcript above its newest rows stops it
 following them, as a scroll there would, so the revealed group stays in place
 in later frames. One that leaves it at its newest rows follows them again.
@@ -2304,9 +2307,7 @@ stays as it is.
 After Format changes the draft, **Undo format** stands in its place. It
 restores the text, selection and scroll position from before, once. The next
 change to the draft, from typing, a Sidekick fill, Discard or admission, brings
-**Format** back. Where the action row cannot hold **Undo format** beside the
-session's controls it reads **Undo**, and a row with no room for that either
-offers neither.
+**Format** back.
 
 Discarding an empty editor restores the prior
 selection in the Round pane immediately. With any text, **Discard this draft?** opens with
@@ -2315,19 +2316,27 @@ immediately below the question. Keep editing or Escape restores editor focus, te
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
-While the editor is open, the timeline ends with the draft's own number and a
-pencil, as in `3 ✎`, and **+ New Round** is not on the screen. The timeline and
-its steps line keep their rows beside the editor at every size, so an earlier
-Round is one press away with the draft intact. Reopening the draft restores its
-text and caret. Resizing preserves text, focus and caret.
+While the editor is open, **+ New Round** is not on the screen. The timeline and
+its steps line keep their rows below the editor at every size, so an earlier
+Round is one press away with the draft intact. Reading that Round brings
+**+ New Round** back, and it reopens the same draft with its text and caret.
+Resizing preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
 admitted work with the heading **Round n · running** before its first Output.
 The bottom of the Round pane keeps **+ New Round** at its left edge while the
 editor is closed, and **Pause** beside **Stop** at its right edge while a Round is
-at work. While the editor is open the same row holds Pause and Stop at the left
-and the draft actions at the right. Where that leaves no room for Format, as at
-120×30, Pause and Stop end the row above instead.
+at work. While the editor is open the draft's actions stay directly below it, and
+the row that names the Round at work and the row that holds Pause and Stop follow
+them in their usual places. With no Round at work the editor takes those rows:
+
+```text
+└──────────────────────────────────────────────┘
+                      Format   Discard   Submit
+● Round 2  git status --short                12s
+                                   Pause   Stop
+ 1 ✓  2 ●
+```
 
 [One row above](#what-the-screen-says-the-execution-is-doing) names the Round at
 work, what it is doing and how long that has taken. Both rows span the pane from

@@ -17362,43 +17362,19 @@ function workspaceControls(
 /** What an empty Sidekick composer shows. Presentation only: never part of the message. */
 const MESSAGE_PLACEHOLDER = "Send sidekick a message";
 
-/** What an action-row control draws: its room and label, and a button's last cell of fill. */
-function actionCells(one: Described): number {
-  const input = fields(readDescription(one.description).input);
-  // A line whose characters all mean one thing carries no runs, only its label.
-  const drawn = one.runs === undefined ? input?.["label"] : runText(one.runs);
-  return (typeof drawn === "string" ? drawn.length : 0) + (input?.["button"] === true ? 1 : 0);
-}
-
-/**
- * Format, or the undo standing in its place, in the cells its row leaves it.
- *
- * It yields to every other control: the undo shortens to **Undo** first, and a
- * row with no room for either label describes neither.
- */
-function formatControl(
-  view: ReplView,
-  room: number | undefined,
-  beside: readonly Described[],
-): readonly Described[] {
-  const { draft, formatUndo } = view.state;
-  // One gap for each control beside this one, and one for the spacer.
-  const taken = beside.reduce(
-    (cells, one) => cells + actionCells(one) + WORKSPACE_DRAFT_GAP,
-    WORKSPACE_DRAFT_GAP,
-  );
-  const button = 2;
-  const label = (formatUndo === undefined ? ["Format"] : ["Undo format", "Undo"]).find(
-    (one) => room !== undefined && taken + one.length + button <= room,
-  );
-  if (label === undefined) {
-    return [];
-  }
-  if (draft.length === 0) {
-    return [line("draft:format", ` ${label} `, styleOf("metadata"))];
-  }
-  const select = formatUndo === undefined ? "format-draft" : "undo-format";
-  return [row("draft:format", label, { select }, styleOf("button-title"), { button: true })];
+/** Format, or the undo standing in its place until the draft next changes. */
+function formatControl(view: ReplView): Described {
+  const undoing = view.state.formatUndo !== undefined;
+  const label = undoing ? "Undo format" : "Format";
+  return view.state.draft.length === 0
+    ? line("draft:format", ` ${label} `, styleOf("metadata"))
+    : row(
+        "draft:format",
+        label,
+        { select: undoing ? "undo-format" : "format-draft" },
+        styleOf("button-title"),
+        { button: true },
+      );
 }
 
 const PERMISSION_CONTROL = "[Permission requested]";
@@ -17460,24 +17436,6 @@ function waitingLabels(view: ReplView): readonly string[] {
   ];
 }
 
-/**
- * Whether the Round's own controls end its status row instead of sharing the editor's action row.
- *
- * They do where Format would otherwise have no room beside them, so a running
- * Round takes nothing from the draft. A control that answers what the Round is
- * waiting on has the status row first.
- */
-function controlsAboveEditor(view: ReplView, room: number | undefined): boolean {
-  if (!roundStatusShown(view) || waitingLabels(view).length > 0) {
-    return false;
-  }
-  const actions = draftActions(view);
-  return (
-    formatControl(view, room, [...roundControls(view), ...actions]).length === 0 &&
-    formatControl(view, room, actions).length > 0
-  );
-}
-
 function workspaceDraft(
   view: ReplView,
   context: ReplPresentationContext,
@@ -17486,13 +17444,12 @@ function workspaceDraft(
 ): readonly Described[] {
   const items: Described[] = [];
   const controls = roundControls(view);
-  const above = editing && controlsAboveEditor(view, context.widths?.surfaceBody);
   if (roundStatusShown(view)) {
     const status = roundStatus(view);
-    const beside = [
-      ...waitingLabels(view).map((label) => controlText(label).length),
-      ...(above ? controls.map(actionCells) : []),
-    ].reduce((cells, one) => cells + one + WORKSPACE_DRAFT_GAP, 0);
+    const beside = waitingLabels(view).reduce(
+      (cells, label) => cells + controlText(label).length + WORKSPACE_DRAFT_GAP,
+      0,
+    );
     const room = roundFooterWidth(context.widths?.surface);
     const runs =
       status === undefined
@@ -17506,22 +17463,16 @@ function workspaceDraft(
       line("draft:running", runText(runs), styleOf(status?.role ?? "lifecycle-active"), runs),
     );
   }
-  items.push(...controls);
   if (editing) {
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
-    const actions = draftActions(view);
-    const format = formatControl(view, context.widths?.surfaceBody, [
-      ...(above ? [] : controls),
-      ...actions,
-    ]);
     items.push(
       field("footer:input", "", view.state.draft, "draft", styleOf("waiting"), {
         caret: view.state.draftCaret,
         here: view.focused,
         block: true,
       }),
-      ...format,
-      ...actions,
+      formatControl(view),
+      ...draftActions(view),
     );
     for (const [at, own] of (context.draft ?? [""]).entries()) {
       if (at === 0 && view.state.draft.length === 0) {
@@ -17535,6 +17486,8 @@ function workspaceDraft(
       }
     }
   }
+  // After the draft's own actions, because they are on the row below them.
+  items.push(...controls);
   return items;
 }
 
@@ -17701,6 +17654,9 @@ function historyControl(item: HistoryItem, claim?: string): Described {
     : line(item.key, "  " + item.label, item.style);
 }
 
+/** The cells the timeline keeps free at its right end while a Round is at work. */
+const TIMELINE_ANSWER_CELLS = 9;
+
 export interface ReplTimeline {
   readonly items: readonly HistoryItem[];
   /**
@@ -17718,9 +17674,13 @@ export interface ReplTimeline {
  * The newest number is the way back to the live reading, so it stays at the end
  * whichever page of the others is shown. A frozen reading knows the numbers
  * after its position and nothing else about them.
+ *
+ * A Round at work can ask something at any moment, so the cells its answer
+ * control needs stay free for as long as it runs: the numbers then keep their
+ * places when a question arrives.
  */
 export function timelineOf(view: ReplView): ReplTimeline {
-  const width = view.size.columns;
+  const width = view.size.columns - (view.live.running ? TIMELINE_ANSWER_CELLS : 0);
   const newest = newestRound(view);
   const count = newest?.order ?? view.model.entries.length;
   const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
@@ -17728,7 +17688,7 @@ export function timelineOf(view: ReplView): ReplTimeline {
   const inline = inlineHistoryOffered(view);
   const modal = modalOpen(view);
   const frozen = view.state.route.at !== undefined;
-  const steps = historyStepItems(view, width);
+  const steps = historyStepItems(view, view.size.columns);
   const above =
     steps.length === 0
       ? undefined
@@ -17765,10 +17725,6 @@ export function timelineOf(view: ReplView): ReplTimeline {
     };
   };
   const last = count < 1 ? [] : [number(count, {})];
-  // The Round being drafted, after the newest one.
-  if (roundEditorVisible(view) && !frozen) {
-    last.push({ key: "rail:draft", label: `${count + 1} ✎`, style: styleOf("waiting") });
-  }
   const cells = (items: readonly HistoryItem[]): number =>
     items.reduce((sum, item) => sum + historyCells(item.label), 0);
   const older = Array.from({ length: Math.max(0, count - 1) }, (_, at) => at + 1);
@@ -18624,7 +18580,6 @@ function workspacePresentation(input: {
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
     const editing = draft.length > 0;
-    const above = editing && controlsAboveEditor(view, context.widths?.surfaceBody);
     if (editing) {
       viewports.push({
         id: ROUND_EDITOR_BODY,
@@ -18640,6 +18595,13 @@ function workspacePresentation(input: {
     if (!editing) {
       contents.push({ region, id: body, kind: "body" });
     }
+    const opening = parts(["draft:new"], region);
+    const controls = parts(["draft:pause", "draft:stop"], region);
+    // An editor with no Round at work takes this row too.
+    const bar =
+      opening.length + controls.length === 0
+        ? []
+        : [...opening, spacer("box:round-bar:space", region), ...controls];
     const reading = [
       ...headerRows("work", region, header),
       ...(inside === undefined || of("round-tabs").length === 0
@@ -18740,6 +18702,17 @@ function workspacePresentation(input: {
                 }),
               ],
             }),
+            box({
+              id: "box:round-editor:actions",
+              region,
+              props: partsRowProps(1, 1, footer),
+              children: [
+                spacer("box:round-editor:actions:space", region),
+                ...["draft:format", "draft:close", "draft:send"].flatMap((key) =>
+                  byKey(key).map((one) => part(one, region)),
+                ),
+              ],
+            }),
           ]
         : reading),
       ...(byKey("draft:running").length === 0
@@ -18752,28 +18725,19 @@ function workspacePresentation(input: {
               children: [
                 ...parts(["draft:running"], region),
                 ...waitingControls.map((one) => part(one, region)),
-                ...(above ? parts(["draft:pause", "draft:stop"], region) : []),
               ],
             }),
           ]),
-      box({
-        id: "box:round-bar",
-        region,
-        props: editing ? partsRowProps(1, 1, room) : partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
-        children: editing
-          ? [
-              ...(above ? [] : parts(["draft:pause", "draft:stop"], region)),
-              spacer("box:round-bar:space", region),
-              ...byKey("draft:format").map((one) => part(one, region)),
-              ...parts(["draft:close"], region),
-              ...byKey("draft:send").map((one) => part(one, region)),
-            ]
-          : [
-              ...parts(["draft:new"], region),
-              spacer("box:round-bar:space", region),
-              ...parts(["draft:pause", "draft:stop"], region),
-            ],
-      }),
+      ...(bar.length === 0
+        ? []
+        : [
+            box({
+              id: "box:round-bar",
+              region,
+              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
+              children: bar,
+            }),
+          ]),
     ];
   };
 

@@ -50,7 +50,7 @@ export function readyForRound(rows: readonly string[], next: number): boolean {
     identityQuiet(rows) &&
     !rows.some(roundStatusRow) &&
     (next === 1
-      ? /^\s*(?:1 ✎\s*)?$/.test(timeline)
-      : new RegExp(`(?:^|\\s)${next - 1} ${SETTLED}(?:\\s+\\d+ ✎)?\\s*$`).test(timeline))
+      ? timeline.trim() === ""
+      : new RegExp(`(?:^|\\s)${next - 1} ${SETTLED}\\s*$`).test(timeline))
   );
 }

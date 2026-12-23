@@ -606,7 +606,11 @@ describe("Inline History: one flat paged row of Round numbers", () => {
     const model = yield* manyEntries(155);
     const presenter = yield* usePresenter(NARROW);
     const state = initialState("inline-history-paused");
-    const playing = numbersOf(yield* presenter.commit(viewOf(state, model, NARROW)));
+    const playing = numbersOf(
+      yield* presenter.commit(
+        viewOf(state, model, NARROW, { ...LIVE_PAUSED, expansion: "playing" }),
+      ),
+    );
     const paused = yield* presenter.commit(viewOf(state, model, NARROW, LIVE_PAUSED));
     assertOneRow(paused, NARROW);
     expect(numbersOf(paused)).toEqual(playing);

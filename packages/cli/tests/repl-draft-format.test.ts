@@ -360,9 +360,9 @@ describe("the mounted Round editor", () => {
       const row = shown.rows.findIndex((one) => one.includes(" Undo format "));
       expect(shown.rows[row]).toMatch(/ Undo format +Discard +Submit/);
       expect(shown.shows(DETAILS_BUTTON)).toBe(true);
-      // At 120 columns the draft's actions fill their row, so the Round's own
-      // end the row above.
-      const controls = size === MEDIUM ? row - 1 : row;
+      // The row naming the Round at work stands between the two groups.
+      expect(shown.rows[row + 1]).toContain("● Round 1");
+      const controls = row + 2;
       expect(shown.rows[controls]).toMatch(/Pause +Stop/);
       yield* page.press("Stop", { onRow: shown.rows[controls] });
       yield* page.until("the Round stopped", (one) => !one.shows("Stop"));
