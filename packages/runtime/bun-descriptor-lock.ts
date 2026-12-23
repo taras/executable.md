@@ -15,7 +15,13 @@ import { constants } from "node:os";
 import process from "node:process";
 
 interface DescriptorLock {
-  /** Take the lock, or answer `false` when another holder excludes it. */
+  /**
+   * Take the lock, or answer `false` when another holder excludes it.
+   *
+   * The descriptor becomes close-on-exec first. A lock belongs to the open file,
+   * so a spawned child that inherited it would keep the lock after its holder
+   * died. Bun 1.5 opens files that way and earlier versions do not.
+   */
   tryLock(descriptor: number, exclusive: boolean): boolean;
   unlock(descriptor: number): void;
 }
@@ -25,9 +31,15 @@ const LOCK_EX = 2;
 const LOCK_NB = 4;
 const LOCK_UN = 8;
 
-const LIBC: Partial<Record<NodeJS.Platform, { library: string; errno: string }>> = {
-  darwin: { library: "/usr/lib/libSystem.B.dylib", errno: "__error" },
-  linux: { library: "libc.so.6", errno: "__errno_location" },
+/**
+ * `closeOnExec` is `FIOCLEX`, not `fcntl(F_SETFD)`: that one takes a variadic
+ * argument, which macOS on arm64 passes where `bun:ffi` does not put it.
+ */
+const LIBC: Partial<
+  Record<NodeJS.Platform, { library: string; errno: string; closeOnExec: number }>
+> = {
+  darwin: { library: "/usr/lib/libSystem.B.dylib", errno: "__error", closeOnExec: 0x20006601 },
+  linux: { library: "libc.so.6", errno: "__errno_location", closeOnExec: 0x5451 },
 };
 
 function native(host: unknown, name: string): (...args: unknown[]) => unknown {
@@ -41,8 +53,11 @@ function native(host: unknown, name: string): (...args: unknown[]) => unknown {
 /**
  * This host's descriptor locks, or nothing outside Bun on macOS and Linux.
  *
- * Windows locks byte ranges of a native handle rather than a descriptor, so it
- * is absent here and never approximated.
+ * Linux means glibc, which every Linux release target uses; elsewhere loading
+ * it raises. Windows locks byte ranges of a native handle rather than a
+ * descriptor, so it is absent here and never approximated.
+ *
+ * A host creates this once and keeps it. Each call binds the library again.
  */
 export function createBunDescriptorLock(): DescriptorLock | undefined {
   const ffi: unknown = process.getBuiltinModule("bun:ffi");
@@ -52,34 +67,52 @@ export function createBunDescriptorLock(): DescriptorLock | undefined {
   }
   const opened = native(ffi, "dlopen")(libc.library, {
     flock: { args: ["i32", "i32"], returns: "i32" },
+    ioctl: { args: ["i32", "u64"], returns: "i32" },
     [libc.errno]: { args: [], returns: "ptr" },
   });
   const symbols: unknown = Reflect.get(Object(opened), "symbols");
   const flock = native(symbols, "flock");
-  const errnoLocation = native(symbols, libc.errno);
-  const readInt = native(Reflect.get(Object(ffi), "read"), "i32");
+  const ioctl = native(symbols, "ioctl");
+  const memory = native(ffi, "toArrayBuffer")(native(symbols, libc.errno)(), 0, 4);
+  if (!(memory instanceof ArrayBuffer)) {
+    throw new Error("bun:ffi gave no view of errno to read a lock failure from");
+  }
+  // This thread's own errno, so reading it needs no second native call that
+  // could replace it.
+  const errno = new Int32Array(memory);
 
-  /** Zero, or the error the kernel gave, read before anything else can replace it. */
-  function attempt(descriptor: number, operation: number): unknown {
-    return flock(descriptor, operation) === 0 ? 0 : readInt(errnoLocation(), 0);
+  /**
+   * Whether the call succeeded, or `false` for the one failure `expected` names.
+   *
+   * Errno is cleared first, so a failure that reports nothing raises instead of
+   * borrowing the reason an earlier call left there.
+   */
+  function succeeds(call: () => unknown, expected?: number): boolean {
+    for (;;) {
+      errno[0] = 0;
+      const result = call();
+      const failure = errno[0];
+      if (result === 0) {
+        return true;
+      }
+      if (result === -1 && failure === constants.errno.EINTR) {
+        continue;
+      }
+      if (result === -1 && failure === expected) {
+        return false;
+      }
+      throw new Error(`an advisory lock call answered ${String(result)} (errno ${failure})`);
+    }
   }
 
   return {
     tryLock(descriptor, exclusive) {
-      const failure = attempt(descriptor, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB);
-      if (failure === 0) {
-        return true;
-      }
-      if (failure === constants.errno.EWOULDBLOCK) {
-        return false;
-      }
-      throw new Error(`the operating system refused an advisory lock (errno ${failure})`);
+      succeeds(() => ioctl(descriptor, libc.closeOnExec));
+      const operation = (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB;
+      return succeeds(() => flock(descriptor, operation), constants.errno.EWOULDBLOCK);
     },
     unlock(descriptor) {
-      const failure = attempt(descriptor, LOCK_UN);
-      if (failure !== 0) {
-        throw new Error(`the operating system refused to unlock (errno ${failure})`);
-      }
+      succeeds(() => flock(descriptor, LOCK_UN));
     },
   };
 }

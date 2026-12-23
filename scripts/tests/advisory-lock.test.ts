@@ -2,9 +2,12 @@
  * What XMD's lock owners need from the operating system, on this runtime.
  *
  * Git checkouts, Workflow executors, `xmd upgrade` and native agent sessions
- * run their production acquisition here against real processes. Under Deno the
- * peers are Deno. Under Bun every peer row repeats with a Deno peer and a Bun
- * peer, so one lock file is proven to exclude across the two.
+ * run their production acquisition here against real processes of this runtime.
+ *
+ * Under Bun the same rows then run against a Deno peer, because one lock file
+ * has to exclude across the two. That block needs `deno` on PATH, as the
+ * `test-bun` job has, and fails without it: a missing peer proves nothing about
+ * interoperation. `-t "this runtime"` selects the rows that need Bun alone.
  */
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
@@ -15,12 +18,14 @@ import type { Process } from "@effectionx/process";
 import { ensureDir, readTextFile } from "@effectionx/fs";
 import { ensure, resource, scoped, sleep, spawn, suspend, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import { compiledUpgradeComponents } from "../../packages/cli/src/compiled-upgrade.ts";
 import { RELEASE_TARGETS } from "../../packages/cli/src/release-targets.ts";
+import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
 import {
   locking,
   useAdvisoryLock as useGitLock,
@@ -37,9 +42,11 @@ type Answer = "held" | "refused";
 type Runtime = "deno" | "bun";
 
 const HOST: Runtime = cliRuntime() === "bun" ? "bun" : "deno";
-const PEERS: Runtime[] = HOST === "bun" ? ["deno", "bun"] : ["deno"];
 
 const PEER = fileURLToPath(new URL("./fixtures/advisory-lock-peer.ts", import.meta.url));
+const NATIVE_SPAWN = fileURLToPath(
+  new URL("./fixtures/advisory-lock-native-spawn.ts", import.meta.url),
+);
 const SESSION_OWNER = fileURLToPath(
   new URL("./fixtures/advisory-session-owner.ts", import.meta.url),
 );
@@ -219,97 +226,98 @@ function claimSession(dir: string): Operation<Answer> {
   });
 }
 
-describe("advisory locks across processes", () => {
-  beforeEach(useLockFiles);
-
-  for (const peer of PEERS) {
-    for (const owner of OWNERS) {
-      it(`${owner.name} and a ${peer} process exclude each other until the holder is gone`, function* () {
-        const dir = yield* useTempDirectory("xmd-lock-");
-        const path = owner.lockFile(dir);
-        yield* ensureDir(dirname(path));
-        const holder = yield* usePeer(peer, PEER, [path, "exclusive"]);
-        expect(holder.report).toBe("held");
-        expect(yield* scoped(() => owner.claim(dir))).toBe("refused");
-
-        // A stopped process runs nothing and still owns what it held.
-        yield* holder.suspend();
-        expect(yield* scoped(() => owner.claim(dir))).toBe("refused");
-        yield* holder.kill();
-
-        yield* scoped(function* () {
-          expect(yield* owner.claim(dir)).toBe("held");
-          expect(yield* scoped(() => owner.claim(dir))).toBe("refused");
-          expect(yield* attempt(peer, path)).toBe("refused");
-        });
-        expect(yield* attempt(peer, path)).toBe("held");
-      });
-    }
-
-    it(`shared holders admit a sharing ${peer} process and exclude an exclusive one`, function* () {
-      const path = join(yield* useTempDirectory("xmd-lock-"), "run.recovery.lock");
-      const connection = yield* takeAdvisoryLock(path, { exclusive: false });
-      let released = false;
-      yield* ensure(() => {
-        if (!released) {
-          releaseAdvisoryLock(connection);
-        }
-      });
-      const sharing = yield* usePeer(peer, PEER, [path, "shared"]);
-      expect(sharing.report).toBe("held");
-      expect(yield* attempt(peer, path)).toBe("refused");
-
-      const inspecting = withResolvers<void>();
-      let acquired = false;
-      yield* spawn(function* () {
-        yield* useWaitingAdvisoryLock(path);
-        acquired = true;
-        inspecting.resolve();
-        yield* suspend();
-      });
-      releaseAdvisoryLock(connection);
-      released = true;
-      // Several of the waiter's own attempts, all behind the remaining sharer.
-      yield* sleep(100);
-      expect(acquired).toBe(false);
-      yield* sharing.kill();
-      yield* inspecting.operation;
-      expect(yield* attempt(peer, path, "shared")).toBe("refused");
-    });
-
-    it(`a cancelled waiter behind a stopped ${peer} process leaves nothing locked`, function* () {
-      const path = join(yield* useTempDirectory("xmd-lock-"), "run.recovery.lock");
+function describeExclusion(peer: Runtime): void {
+  for (const owner of OWNERS) {
+    it(`${owner.name} and a ${peer} process exclude each other until the holder is gone`, function* () {
+      const dir = yield* useTempDirectory("xmd-lock-");
+      const path = owner.lockFile(dir);
+      yield* ensureDir(dirname(path));
       const holder = yield* usePeer(peer, PEER, [path, "exclusive"]);
+      expect(holder.report).toBe("held");
+      expect(yield* scoped(() => owner.claim(dir))).toBe("refused");
+
+      // A stopped process runs nothing and still owns what it held.
       yield* holder.suspend();
-      let acquired = false;
-      const waiter = yield* spawn(function* () {
-        yield* useWaitingAdvisoryLock(path);
-        acquired = true;
-        yield* suspend();
-      });
-      yield* sleep(100);
-      yield* waiter.halt();
-      expect(acquired).toBe(false);
-
-      holder.resume();
-      expect(yield* attempt(peer, path)).toBe("refused");
+      expect(yield* scoped(() => owner.claim(dir))).toBe("refused");
       yield* holder.kill();
-      expect(yield* attempt(peer, path)).toBe("held");
-    });
 
-    it(`a ${peer} holder's surviving child does not keep its lock`, function* () {
-      const path = join(yield* useTempDirectory("xmd-lock-"), "checkout.lock");
-      const holder = yield* usePeer(peer, PEER, [path, "exclusive", "descendant"]);
-      const descendant = Number(holder.report.replace("held ", ""));
-      expect(descendant).toBeGreaterThan(0);
-      yield* ensure(() => {
-        process.kill(descendant, "SIGKILL");
+      yield* scoped(function* () {
+        expect(yield* owner.claim(dir)).toBe("held");
+        expect(yield* scoped(() => owner.claim(dir))).toBe("refused");
+        expect(yield* attempt(peer, path)).toBe("refused");
       });
-      yield* holder.kill();
-      expect(yield* processState(descendant)).not.toBe("");
       expect(yield* attempt(peer, path)).toBe("held");
     });
   }
+
+  it(`shared holders admit a sharing ${peer} process and exclude an exclusive one`, function* () {
+    const path = join(yield* useTempDirectory("xmd-lock-"), "run.recovery.lock");
+    const connection = yield* takeAdvisoryLock(path, { exclusive: false });
+    let released = false;
+    yield* ensure(() => {
+      if (!released) {
+        releaseAdvisoryLock(connection);
+      }
+    });
+    const sharing = yield* usePeer(peer, PEER, [path, "shared"]);
+    expect(sharing.report).toBe("held");
+    expect(yield* attempt(peer, path)).toBe("refused");
+
+    const inspecting = withResolvers<void>();
+    let acquired = false;
+    yield* spawn(function* () {
+      yield* useWaitingAdvisoryLock(path);
+      acquired = true;
+      inspecting.resolve();
+      yield* suspend();
+    });
+    releaseAdvisoryLock(connection);
+    released = true;
+    // Several of the waiter's own attempts, all behind the remaining sharer.
+    yield* sleep(100);
+    expect(acquired).toBe(false);
+    yield* sharing.kill();
+    yield* inspecting.operation;
+    expect(yield* attempt(peer, path, "shared")).toBe("refused");
+  });
+
+  it(`a cancelled waiter behind a stopped ${peer} process leaves nothing locked`, function* () {
+    const path = join(yield* useTempDirectory("xmd-lock-"), "run.recovery.lock");
+    const holder = yield* usePeer(peer, PEER, [path, "exclusive"]);
+    yield* holder.suspend();
+    let acquired = false;
+    const waiter = yield* spawn(function* () {
+      yield* useWaitingAdvisoryLock(path);
+      acquired = true;
+      yield* suspend();
+    });
+    yield* sleep(100);
+    yield* waiter.halt();
+    expect(acquired).toBe(false);
+
+    holder.resume();
+    expect(yield* attempt(peer, path)).toBe("refused");
+    yield* holder.kill();
+    expect(yield* attempt(peer, path)).toBe("held");
+  });
+
+  it(`a ${peer} holder's surviving child does not keep its lock`, function* () {
+    const path = join(yield* useTempDirectory("xmd-lock-"), "checkout.lock");
+    const holder = yield* usePeer(peer, PEER, [path, "exclusive", "descendant"]);
+    const descendant = Number(holder.report.replace("held ", ""));
+    expect(descendant).toBeGreaterThan(0);
+    yield* ensure(() => {
+      process.kill(descendant, "SIGKILL");
+    });
+    yield* holder.kill();
+    expect(yield* processState(descendant)).not.toBe("");
+    expect(yield* attempt(peer, path)).toBe("held");
+  });
+}
+
+describe("advisory locks between processes of this runtime", () => {
+  beforeEach(useLockFiles);
+  describeExclusion(HOST);
 
   it("a killed session owner releases its lock and keeps its ownership record", function* () {
     const root = yield* useTempDirectory("xmd-lock-");
@@ -354,3 +362,92 @@ describe("advisory locks across processes", () => {
     expect(() => file.tryLockSync(true)).toThrow();
   });
 });
+
+/** One scripted native answer: what `flock` returns, and the errno it reports, if any. */
+type NativeAnswer = [result: unknown, errno?: number];
+
+const { EBADF, EINTR, EWOULDBLOCK } = constants.errno;
+
+/**
+ * `bun:ffi` answering from a script, over a real errno cell.
+ *
+ * The failures these rows need are ones the kernel gives no way to ask for.
+ */
+function useScriptedFlock(answers: NativeAnswer[], stale = 0): Operation<void> {
+  return resource<void>(function* (provide) {
+    const original = process.getBuiltinModule;
+    yield* ensure(() => {
+      process.getBuiltinModule = original;
+    });
+    const errno = new Int32Array([stale]);
+    const symbols = {
+      ioctl: () => 0,
+      flock() {
+        const [result, reported] = answers.shift() ?? ["no answer was scripted"];
+        if (reported !== undefined) {
+          errno[0] = reported;
+        }
+        return result;
+      },
+      __error: () => 1,
+      __errno_location: () => 1,
+    };
+    const ffi = { dlopen: () => ({ symbols }), toArrayBuffer: () => errno.buffer };
+    Reflect.set(process, "getBuiltinModule", () => ffi);
+    yield* provide(undefined);
+  });
+}
+
+function scriptedLock() {
+  const lock = createBunDescriptorLock();
+  if (!lock) {
+    throw new Error("this host has no descriptor lock");
+  }
+  return lock;
+}
+
+if (HOST === "bun") {
+  describe("the Bun descriptor lock in this runtime", () => {
+    it("a child the operating system spawned does not keep an inheritable file's lock", function* () {
+      const path = join(yield* useTempDirectory("xmd-lock-"), "checkout.lock");
+      const holder = yield* usePeer("bun", NATIVE_SPAWN, [path]);
+      const descendant = Number(holder.report.replace("held ", ""));
+      expect(descendant).toBeGreaterThan(0);
+      yield* ensure(() => {
+        process.kill(descendant, "SIGKILL");
+      });
+      expect(yield* attempt("bun", path)).toBe("refused");
+      yield* holder.kill();
+      expect(yield* processState(descendant)).not.toBe("");
+      expect(yield* attempt("bun", path)).toBe("held");
+    });
+
+    it("an interrupted lock is asked for again", function* () {
+      yield* useScriptedFlock([[-1, EINTR], [0], [-1, EINTR], [-1, EWOULDBLOCK], [-1, EINTR], [0]]);
+      const lock = scriptedLock();
+      expect(lock.tryLock(3, true)).toBe(true);
+      expect(lock.tryLock(3, true)).toBe(false);
+      lock.unlock(3);
+    });
+
+    const unexplained: [string, NativeAnswer, number][] = [
+      ["reports no reason", [-1, 0], 0],
+      ["leaves an earlier contention's reason in place", [-1], EWOULDBLOCK],
+      ["reports another reason", [-1, EBADF], 0],
+      ["answers something else", [undefined, EWOULDBLOCK], 0],
+    ];
+    for (const [name, answer, stale] of unexplained) {
+      it(`a failed call that ${name} is neither a lock nor contention`, function* () {
+        yield* useScriptedFlock([answer, answer], stale);
+        const lock = scriptedLock();
+        expect(() => lock.tryLock(3, true)).toThrow("advisory lock call");
+        expect(() => lock.unlock(3)).toThrow("advisory lock call");
+      });
+    }
+  });
+
+  describe("advisory locks shared with a required Deno process", () => {
+    beforeEach(useLockFiles);
+    describeExclusion("deno");
+  });
+}
