@@ -260,6 +260,13 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("reopens a retained REPL session in another process", function* () {
-    yield* replMountsJourney((args) => [shellQuote(binary), ...args].join(" "));
+    const { cache, packages } = yield* useElsewhere(binary);
+    // The journey runs this line in a shell of its own, so what isolates the
+    // other rows' environment is assigned on the line.
+    const settings = Object.entries(packages).map(
+      ([name, value]) => `${name}=${shellQuote(value)}`,
+    );
+    yield* replMountsJourney((args) => [...settings, shellQuote(binary), ...args].join(" "));
+    expect(yield* until(readdir(cache))).toEqual([]);
   });
 });

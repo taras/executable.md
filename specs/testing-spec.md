@@ -1081,6 +1081,11 @@ The first Bun shard also runs the source CLI worker-relaunch smoke on pull
 requests and pushes to `main`. If the smoke fails, the shard fails and
 `green` rejects its matrix result.
 
+The Bun shards run on Bun 1.5.0, the first version that lets the entrypoint
+answer an eval block's imports, and each confirms that version after its
+installs and before its tests. `measure-test-weights.yml` pins the same one,
+because it runs the same corpus.
+
 Concurrency inside a shard is not enabled.
 
 The required `site` job installs the site's dependency graph from its server,

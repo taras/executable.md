@@ -579,6 +579,32 @@ describe("the sharded runtime jobs", () => {
     expect(bun.steps[deno]?.with).toEqual(nodeDeno?.with);
   });
 
+  /**
+   * Bun 1.5.0 is the first version that lets the entrypoint answer an eval
+   * block's imports. The weights are measured by running the same corpus, so a
+   * measurement on an older one stops at the first suite that needs it.
+   */
+  it("runs and measures the Bun corpus on the one supported version", function* () {
+    const bun = matrixJob(yield* workflow(), "test-bun");
+    const pins = (steps: typeof bun.steps) =>
+      steps
+        .filter((step) => step.uses?.startsWith("oven-sh/setup-bun@"))
+        .map((step) => step.with?.["bun-version"]);
+    expect(pins(bun.steps)).toEqual(["1.5.0"]);
+
+    const confirmed = bun.steps.findIndex(
+      (step) => step.run === 'test "$(bun --version)" = "1.5.0"',
+    );
+    expect(confirmed).toBeGreaterThan(bun.steps.findIndex((step) => step.run === "bun install"));
+    expect(confirmed).toBeLessThan(bun.steps.findIndex((step) => step.name === "Test"));
+    expect(bun.steps[confirmed]?.if).toBeUndefined();
+
+    const measurement = yield* readTextFile(
+      new URL("../../.github/workflows/measure-test-weights.yml", import.meta.url),
+    );
+    expect(measurement.match(/bun-version: \S+/g)).toEqual(["bun-version: 1.5.0"]);
+  });
+
   it("runs the Bun worker smoke on exactly one required shard on both events", function* () {
     const parsed = yield* workflow();
     const bun = matrixJob(parsed, "test-bun");
