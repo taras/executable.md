@@ -1535,6 +1535,16 @@ describe("marked ACP absence", () => {
   });
 });
 
+function bounded<T>(what: string, operation: Operation<T>): Operation<T> {
+  return race([
+    operation,
+    (function* (): Operation<never> {
+      yield* sleep(10000);
+      throw new Error(`Timed out waiting for ${what}.`);
+    })(),
+  ]);
+}
+
 type HeadlessFixture = ReturnType<typeof useHeadlessFixture> extends Operation<infer T> ? T : never;
 
 function* submitChildOutput(held: HeadlessFixture, output: string): Operation<void> {
@@ -1655,15 +1665,20 @@ describe("attached child mouse press, drag motion and release", () => {
     ]);
 
     // Burst press + move + release in one terminal feed with no intervening readiness waits.
-    yield* held.input.ready(terminal);
-    const beforeBurst = delivered.length;
+    const connection = yield* held.input.ready(terminal);
+    const burstIndex = connection.inputs.length;
     terminal.feed(pointerDrag(readStart, readEnd));
-    yield* awaited("burst pointer events sent", () => delivered.length >= beforeBurst + 3);
-    // Ctrl+G is ordered behind the burst on the FIFO socket and never dropped while unapplied.
-    terminal.feed("\x07");
-    yield* visible(terminal, "move focus");
-    yield* held.input.input(terminal, "\x07");
-    yield* gone(terminal, "move focus");
+    yield* awaited("burst pointer-up processed by host", () => {
+      const release = connection.inputs
+        .slice(burstIndex)
+        .find(
+          (one) =>
+            one.event.kind === "pointer-up" &&
+            one.event.at.column === readEnd.column &&
+            one.event.at.row === readEnd.row,
+        );
+      return release !== undefined && connection.completed.has(release.index);
+    });
     yield* held.input.ready(terminal);
     expect(terminal.screen?.styleAt(readStart.column, readStart.row).background).not.toBe(
       REPL_PALETTE.selectionSurface,
@@ -1812,6 +1827,7 @@ describe("attached child mouse press, drag motion and release", () => {
     const terminal = recording.terminal;
     let holdNextWrite = false;
     let sawHighlight = false;
+    let expectedRelease: { readonly row: number; readonly column: number } | undefined;
     const writeHeld = withResolvers<void>();
     const highlightDrawn = withResolvers<void>();
     const releaseWrite = withResolvers<void>();
@@ -1822,12 +1838,17 @@ describe("attached child mouse press, drag motion and release", () => {
     const ui = yield* spawn(function* () {
       yield* recording.install();
       yield* interceptWireSend((value) => {
+        if (expectedRelease === undefined) {
+          return;
+        }
+        const parsed = physical.safeParse(value);
         if (
-          z
-            .object({ kind: z.literal("pointer-up") })
-            .passthrough()
-            .safeParse(value).success
+          parsed.success &&
+          parsed.data.kind === "pointer-up" &&
+          parsed.data.at.column === expectedRelease.column &&
+          parsed.data.at.row === expectedRelease.row
         ) {
+          expectedRelease = undefined;
           releaseSent.resolve();
         }
       });
@@ -1865,18 +1886,18 @@ describe("attached child mouse press, drag motion and release", () => {
     yield* held.input.ready(terminal);
     holdNextWrite = true;
     terminal.feed(pointerMove(dragEnd));
-    yield* writeHeld.operation;
+    yield* bounded("held highlight frame write", writeHeld.operation);
 
-    // Write pointer-up ahead of the highlight frame's applied ack on the FIFO socket;
-    // holdNextAcknowledgement confirms the server read pointer-up before applied settles.
+    // Arm only after writeHeld so earlier pointer-up events cannot satisfy this barrier.
+    expectedRelease = dragEnd;
     terminal.feed(pointerRelease(dragEnd));
-    yield* releaseSent.operation;
+    yield* bounded("stale pointer-up transmitted over wire", releaseSent.operation);
     const ackGate = held.input.holdNextAcknowledgement();
     yield* ensure(() => ackGate.release());
     releaseWrite.resolve();
-    yield* highlightDrawn.operation;
+    yield* bounded("highlight frame drawn", highlightDrawn.operation);
     expect(sawHighlight).toBe(true);
-    yield* ackGate.reached;
+    yield* bounded("highlight frame acknowledgement reached server", ackGate.reached);
     ackGate.release();
 
     yield* visible(terminal, {
