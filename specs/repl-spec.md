@@ -1868,7 +1868,55 @@ heading lines up with what it names. The band around it keeps the whole inner
 width: it draws the header surface and the rule that closes it, and only the row
 holding the text moves.
 
-The three columns share the row. The sidebar is thirty-six columns at both the
+#### Column widths
+
+In the staged workspace the widths of the three columns depend on the terminal's
+columns alone, from 120 up. Each width includes the column's margins and divider.
+
+- **Sessions and Transcript:** `round(24 + (columns - 120) * 0.3)` up to 160
+  columns, which is 24 to 36 cells. Then one more cell for every 8 columns, up to 48.
+- **Sidekick:** four sevenths of what that column leaves, rounded down, at least 56
+  and at most 99. At 99 a chat line holds 90 cells.
+- **Round:** the rest.
+
+| columns | Sessions and Transcript | Round | Sidekick | Round, folded | Sidekick, folded |
+| --- | --- | --- | --- | --- | --- |
+| 120 | 24 | 40 | 56 | 52 | 68 |
+| 157 | 35 | 53 | 69 | 68 | 89 |
+| 160 | 36 | 54 | 70 | 69 | 91 |
+| 190 | 39 | 65 | 86 | 91 | 99 |
+| 240 | 46 | 95 | 99 | 141 | 99 |
+| 320 | 48 | 173 | 99 | 221 | 99 |
+
+<a id="folding-sessions-and-transcript"></a>
+#### Folding Sessions and Transcript
+
+`‹` at the right end of the row holding the **Sessions** and **Transcript** tabs
+folds their column. The column takes no cell, no divider is left behind, and the
+Round and Sidekick take its room by the widths above. The Round's text then starts
+under the name in the top bar.
+
+While the column is folded, **Sessions** and **Transcript** are buttons in the top
+bar, after **XMD REPL**. Neither is marked as the open one. Either opens the column
+on its tab. Focus goes to the row that tab last held, or to the tab where it held
+none. Folding puts focus on the button of the tab that was open.
+
+A click works each of the three. By keyboard, Tab enters the column's tabs, or their
+buttons while it is folded; Left and Right move along them and to `‹`; Enter
+activates. Ctrl+G 2 goes to the same place as Tab.
+
+The column starts open each time the REPL starts, and the choice is in no location
+and no record. Resizing neither folds nor opens it. A narrow frame shows one view at
+a time, draws no `‹`, and keeps the choice for the next wider frame. Going **Back**
+to a message or Round opened from the column opens it, because the focus it restores
+is in there. Folding keeps each tab's place, filter and scroll, both drafts, the open
+Round and any waiting request. The timeline stays whole.
+
+From 120 to 131 columns the row of tabs is too short for everything on it. The cell
+after `‹` goes first, then the cells before **Sessions**, then the cell of fill after
+`‹`. Both names stay whole at every width.
+
+Outside the staged workspace the sidebar is thirty-six columns at both the
 wide and the medium profile, and what is left is split equally between the
 Transcript and the right pane, in whole cells, with the spare cell of an odd
 remainder going to the Transcript. The right pane holds a conversation, which is
@@ -1952,8 +2000,10 @@ is idle. The full label tells **Stop Sidekick** from the Round's own **Stop**.
 follows them at every size.
 
 **Answer Sidekick** goes in the row of controls, directly after `∞`, where that
-row is at least 68 cells wide, as it is at 72×20. Where it is narrower, as at
-120×30 and 160×36, the button has a row of its own above the controls. That row
+row is at least 68 cells wide. That is so at 72×20, from 161 columns with
+[Sessions and Transcript](#folding-sessions-and-transcript) open, and from 125 with
+them folded. Where the row is narrower, as at 120×30 and 160×36 with them open, the
+button has a row of its own above the controls. That row
 is kept while nothing is asked. Only the width of the row of controls decides, so
 neither the size of the window nor the length of a model's name does. Where the
 button is in the row of controls and no messages wait, a pane beside others has
@@ -2251,7 +2301,8 @@ unchanged.
 ## The upper-left corner
 
 **XMD REPL** is the first text on the screen. It and the **Sessions** tab start in
-one column. It is a control: click it, or reach it with Tab after the timeline, and
+one column, from 129 terminal columns up. A narrower terminal starts the tab nearer
+the edge, [to make room for `‹`](#folding-sessions-and-transcript). It is a control: click it, or reach it with Tab after the timeline, and
 press Enter or Space.
 
 It opens the session's details directly below itself, aligned to its left edge.
@@ -2270,7 +2321,7 @@ question stays unanswered and an unfinished entry stays unfinished.
 
 | terminal | what it shows |
 | --- | --- |
-| `160x36` and larger | an identity row, and a blank row below it; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, then the timeline's divider, then the timeline on the last row |
+| `160x36` and larger | an identity row, and a blank row below it; Transcript, Round reading or its Round editor, and Sidekick, 36, 54 and 70 columns wide at this size and [wider in a larger one](#column-widths); the drawer layer; the round bar at the base of Round reading, then the timeline's divider, then the timeline on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
 | `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher and, on its second row, their divider with the open view's line on it. The timeline is the final row, below its divider. The Rounds outlet's round bar, when present, is directly above that divider. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |

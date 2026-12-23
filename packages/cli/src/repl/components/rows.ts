@@ -537,11 +537,14 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "all-sessions") {
     return { kind: "all-sessions" };
   }
-  if (select === "conversation-tab") {
+  if (select === "conversation-tab" || select === "open-sessions") {
     const tab = named["tab"];
     return tab === "sessions" || tab === "transcript"
-      ? { kind: "select-conversation-tab", tab }
+      ? { kind: select === "open-sessions" ? select : "select-conversation-tab", tab }
       : undefined;
+  }
+  if (select === "fold-sessions") {
+    return { kind: "fold-sessions" };
   }
   if (select === "round-output") {
     const entry = named["entry"];

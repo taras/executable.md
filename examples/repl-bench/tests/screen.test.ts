@@ -140,6 +140,32 @@ Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () =>
   }
 });
 
+Deno.test("finds the Transcript pane beside its fold button, and none once it is folded", () => {
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    "",
+    " Sessions  Transcript  ‹│  Round 1",
+    "───────────━━━━━━━━━━───│─────────",
+    "   [A] Parcels           │ Counted",
+  ]);
+  try {
+    assert.deepEqual(screen.box("transcript"), {
+      left: 0,
+      right: 24,
+      top: 3,
+      bottom: size.rows,
+    });
+  } finally {
+    backend.destroy();
+  }
+  const folded = screenOf([" XMD REPL    Sessions   Transcript", "", "   Round 1  │   SIDEKICK"]);
+  try {
+    assert.equal(folded.screen.box("transcript"), undefined);
+  } finally {
+    folded.backend.destroy();
+  }
+});
+
 Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
   const divider = (left: string, middle: string, right: string) =>
     left.padEnd(24) + "│" + middle.padEnd(35) + "│" + right;

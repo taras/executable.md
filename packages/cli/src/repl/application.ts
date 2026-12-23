@@ -82,6 +82,7 @@ import {
   drawerLayerProps,
   formBodyProps,
   formHeadingProps,
+  conversationTabsPlacement,
   sidekickNoticeProps,
   sidekickNoticeWidth,
   routeDrawerRect,
@@ -1426,6 +1427,8 @@ export interface ReplState {
     readonly from: number;
   };
   readonly conversationTab?: "sessions" | "transcript";
+  /** Whether the Sessions and Transcript column is folded away. In no location and no record. */
+  readonly sessionsFolded?: boolean;
   readonly conversationFocus?: Readonly<{
     readonly sessions?: string;
     readonly transcript?: Readonly<Record<string, string>>;
@@ -3679,6 +3682,27 @@ export function reduceRepl(
         live,
       );
     }
+    case "fold-sessions": {
+      // Its button leaves with the column, so focus goes to the one that brings
+      // the same tab back.
+      const tab = conversationTabOf(state);
+      return settled({
+        ...state,
+        sessionsFolded: true,
+        filtering: false,
+        refusal: undefined,
+        restore: Object.freeze({ kind: "focus" as const, key: `conversation:tab:${tab}` }),
+      });
+    }
+    case "open-sessions":
+      return reduceRepl(
+        { ...state, sessionsFolded: undefined },
+        { kind: "select-conversation-tab", tab: action.tab },
+        model,
+        live,
+        admission,
+        presented,
+      );
     case "conversation-tab":
     case "select-conversation-tab": {
       const filterKey = transcriptFilterKeyOf(state.route);
@@ -3854,6 +3878,8 @@ export function reduceRepl(
         {
           ...state,
           conversationTab: origin.tab,
+          // The row this returns focus to is in that column.
+          sessionsFolded: undefined,
           conversationReturn: undefined,
           inspection: undefined,
           viewports: nextViewports,
@@ -8613,7 +8639,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const showSidekick = narrow
     ? state.route.view === "sidekick"
     : (state.route.right ?? "sidekick") === "sidekick";
-  const showSessions = !narrow || routed === "sessions";
+  const folded = sessionsFolded(view);
+  const showSessions = narrow ? routed === "sessions" : !folded;
   /**
    * Whether the Sidekick's own question form is covering its pane.
    *
@@ -8692,7 +8719,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // order the arrows move through them.
     items.push(
       ...workspaceHeadings(view, {
-        transcript: !narrow || routed === "sessions",
+        transcript: showSessions,
+        folded,
         sessionRows: context.sessions,
         work: showEntry && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
@@ -9696,6 +9724,12 @@ interface ReplSessionSequence {
   readonly rows: readonly ReplSessionRow[];
   readonly positions: ReadonlyMap<string, number>;
 }
+
+/** What a frame without that list's column prepares: no row, at no width. */
+export const NO_SESSION_ROWS: ReplSessionSequence = Object.freeze({
+  rows: Object.freeze([]),
+  positions: new Map<string, number>(),
+});
 
 /** One value a prepared list was drawn from, compared to decide whether to draw it again. */
 type ReplConversationFact =
@@ -10913,6 +10947,20 @@ function showingSidekick(view: ReplView): boolean {
     : (view.state.route.right ?? "sidekick") === "sidekick";
 }
 
+/**
+ * Whether this frame leaves out the Sessions and Transcript column.
+ *
+ * Only a frame with columns can. A narrow one shows a view at a time and keeps
+ * the choice for the next frame wide enough to have the column.
+ */
+export function sessionsFolded(view: ReplView): boolean {
+  return (
+    view.state.sessionsFolded === true &&
+    staged(view) !== undefined &&
+    profileFor(view.size) !== "narrow"
+  );
+}
+
 function presentedInspection(view: ReplView): ReplInspection | undefined {
   return staged(view) === undefined ||
     view.selection.drawers.length > 0 ||
@@ -11008,8 +11056,9 @@ export function inlineInspectionOpen(view: ReplView): boolean {
 
 function inspectionRect(view: ReplView, kind?: ReplInspection["kind"]): ReplBounds {
   const { size } = view;
-  const x = workspaceTranscriptWidth(size);
-  const width = workspaceWorkWidth(size);
+  const folded = sessionsFolded(view);
+  const x = workspaceTranscriptWidth(size, folded);
+  const width = workspaceWorkWidth(size, folded);
   // An inspection stands over the reading and leaves the Round's status and
   // actions below it in view.
   const below = 1 + (roundStatusShown(view) ? 1 + workspaceActivitySpacing(size) : 0);
@@ -11109,14 +11158,15 @@ function detailsFor(view: ReplView): {
 function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBounds | undefined {
   const workspace = staged(view) !== undefined;
   const configuring = presentedConfiguring(view) !== undefined;
-  const sidekick = sidekickDrawerRect(view.size, workspace);
+  const folded = sessionsFolded(view);
+  const sidekick = sidekickDrawerRect(view.size, workspace, folded);
   const rect =
     workspace &&
     (entryQuestionOpen(view) || (permissionOpen(view) && profileFor(view.size) === "narrow"))
       ? questionRect(view)
       : view.selection.drawers.length > 0 || view.state.confirmingDiscard
         ? (context.drawer ??
-          routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view)))
+          routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view), folded))
         : configuring && workspace && sidekick !== undefined
           ? (context.configureDrawer ?? {
               ...sidekick,
@@ -14135,6 +14185,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "transcript:transcript" ||
     key === "conversation:tab:sessions" ||
     key === "conversation:tab:transcript" ||
+    key === FOLD_BUTTON ||
     key === "transcript:filter:label" ||
     key === "transcript:filter:clear" ||
     key === USAGE_CONTROL ||
@@ -14711,7 +14762,10 @@ export function presentationFor(
   const composed: ReplDescription<ReplAction>[] = [];
   const owners = [
     ...(work ? [{ slot: "reading", window: READING_WINDOW }] : []),
-    ...(active && (!narrow || (view.state.route.surface === "sessions" && !showingSidekick(view)))
+    ...(active &&
+    (narrow
+      ? view.state.route.surface === "sessions" && !showingSidekick(view)
+      : !sessionsFolded(view))
       ? [{ slot: "sessions", window: SESSIONS_WINDOW }]
       : []),
     ...(work && staged(view) === undefined ? [{ slot: "entries", window: ENTRIES_WINDOW }] : []),
@@ -17234,12 +17288,17 @@ function usageFooter(view: ReplView, width: number | undefined): readonly Descri
   ];
 }
 
+/** The button that folds the Sessions and Transcript column away. */
+const FOLD_BUTTON = "conversation:fold";
+
 /** Peer conversation tabs and breadcrumbs for the selected Round. */
 function workspaceHeadings(
   view: ReplView,
   /** Which of the two headings this frame has a region for. */
   shown: {
     readonly transcript: boolean;
+    /** Whether the top bar names the two tabs, because their column is folded away. */
+    readonly folded: boolean;
     readonly sessionRows?: ReplSessionSequence;
     readonly work: boolean;
     readonly width?: number;
@@ -17248,6 +17307,25 @@ function workspaceHeadings(
   },
 ): readonly Described[] {
   const items: Described[] = [];
+  if (shown.folded) {
+    const claim = focusClaim(view);
+    items.push(
+      row(
+        "conversation:tab:sessions",
+        "Sessions",
+        { select: "open-sessions", tab: "sessions" },
+        styleOf("button-title"),
+        { button: true, claim },
+      ),
+      row(
+        "conversation:tab:transcript",
+        "Transcript",
+        { select: "open-sessions", tab: "transcript" },
+        styleOf("button-title"),
+        { button: true, claim },
+      ),
+    );
+  }
   if (shown.transcript) {
     const activeTab = conversationTabOf(view.state);
     const claim = focusClaim(view);
@@ -17274,6 +17352,14 @@ function workspaceHeadings(
         { ...VIEW_TAB, claim },
       ),
     );
+    if (profileFor(view.size) !== "narrow") {
+      items.push(
+        row(FOLD_BUTTON, "‹", { select: "fold-sessions" }, styleOf("button-title"), {
+          button: true,
+          claim,
+        }),
+      );
+    }
     if (activeTab === "transcript" && view.state.route.session !== undefined) {
       const display = sessionDisplayForFilter(turns, view.state.route.session, true);
       const prefix = `${display.agent} · `;
@@ -19084,7 +19170,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "transcript",
     gap: 0,
     left: Object.freeze(["conversation:tab:sessions", "conversation:tab:transcript"]),
-    right: Object.freeze([]),
+    right: Object.freeze([FOLD_BUTTON]),
   }),
   Object.freeze({
     id: "transcript-filter",
@@ -19304,6 +19390,10 @@ export function workspaceHeaderLines(
 
   const lines: { key: string; text: string; room: number }[] = [];
   for (const header of WORKSPACE_HEADERS) {
+    // Its placement gives up cells instead of taking a second row.
+    if (header.id === "transcript") {
+      continue;
+    }
     const leftKeys = present(headerKeysOf(header.left, screen.rows));
     const rightKeys = present(headerKeysOf(header.right, screen.rows));
     if (leftKeys.length === 0 || rightKeys.length === 0) {
@@ -19490,7 +19580,7 @@ function workspacePresentation(input: {
     surface: number,
     inside = 0,
   ): readonly ReplBox[] => {
-    const rows = headerParts(id, region, surface);
+    const rows = headerParts(id, region, surface, inside);
     if (rows.length === 0) {
       return rows;
     }
@@ -19521,17 +19611,52 @@ function workspacePresentation(input: {
       inside,
       tabs,
       (at) => (asking && at === 0 ? 0 : (spec?.gap ?? 0)),
-      TAB_INSET,
+      id === "transcript" && byKey(FOLD_BUTTON).length > 0
+        ? foldPlacement(inside).inset
+        : TAB_INSET,
     );
     return [rows[0], line, ...rows.slice(1)];
   };
-  const headerParts = (id: string, region: ReplRegion, surface: number): readonly ReplBox[] => {
+  /** Where the tabs and the fold button stand in a Transcript column this wide. */
+  const foldPlacement = (inside: number) =>
+    conversationTabsPlacement(
+      inside,
+      headerKeysOf(WORKSPACE_HEADERS[0].left, candidates)
+        .flatMap(byKey)
+        .reduce((cells, one) => cells + one.text.length, 0),
+    );
+  const headerParts = (
+    id: string,
+    region: ReplRegion,
+    surface: number,
+    inside: number,
+  ): readonly ReplBox[] => {
     const spec = WORKSPACE_HEADERS.find((header) => header.id === id);
     if (spec === undefined) {
       return [];
     }
     const left = parts(headerKeysOf(spec.left, candidates), region, surface);
     const right = parts(headerKeysOf(spec.right, candidates), region, surface);
+    if (id === "transcript" && right.length > 0) {
+      const placement = foldPlacement(inside);
+      return [
+        box({
+          id: `box:${region}:header`,
+          region,
+          props: workspaceHeaderProps(surface, 0, placement.inset, placement.end),
+          children: [
+            ...left,
+            spacer(`box:${region}:header:space`, region),
+            ...right.map((one) =>
+              box({
+                ...one,
+                props: { ...statedPartProps(placement.fold), bg: BUTTON_PROPS.bg },
+              }),
+            ),
+          ],
+        }),
+      ];
+    }
     if (id === "tray") {
       if (left.length === 0 && right.length === 0) {
         return [];
@@ -20273,37 +20398,42 @@ function workspacePresentation(input: {
       }),
     );
   } else {
+    const folded = sessionsFolded(view);
+    const sessions = workspaceInsideWidth(workspaceTranscriptWidth(size, folded), false);
+    const work = workspaceWorkWidth(size, folded);
+    const conversation = workspaceConversationWidth(size, folded);
     regions.push(
-      { region: "sidebar", id: "box:sidebar" },
+      ...(folded ? [] : [{ region: "sidebar" as const, id: "box:sidebar" }]),
       { region: "transcript", id: "box:transcript" },
       { region: "inspection", id: "box:inspection" },
     );
     contents.push({ region: "transcript", id: "box:transcript:content", kind: "pane" });
     contents.push({ region: "inspection", id: "box:inspection:content", kind: "pane" });
+    if (!folded) {
+      columns.push(
+        box({
+          id: "box:sidebar",
+          region: "sidebar",
+          props: workspaceColumnProps(
+            sessions,
+            REPL_PALETTE.transcriptPaneSurface,
+            false,
+            workspaceHeadingGap(size),
+          ),
+          children: transcriptColumn("sidebar", SIDEBAR_BODY, sessions),
+        }),
+      );
+    }
     columns.push(
-      box({
-        id: "box:sidebar",
-        region: "sidebar",
-        props: workspaceColumnProps(
-          workspaceTranscriptWidth(size),
-          REPL_PALETTE.transcriptPaneSurface,
-          false,
-          workspaceHeadingGap(size),
-        ),
-        children: transcriptColumn(
-          "sidebar",
-          SIDEBAR_BODY,
-          workspaceInsideWidth(workspaceTranscriptWidth(size), false),
-        ),
-      }),
       box({
         id: "box:transcript",
         region: "transcript",
         props: workspaceColumnProps(
-          workspaceWorkWidth(size),
+          work,
           REPL_PALETTE.applicationSurface,
-          true,
+          !folded,
           workspaceHeadingGap(size),
+          folded ? 1 : 0,
         ),
         children: [
           box({
@@ -20311,12 +20441,8 @@ function workspacePresentation(input: {
             region: "transcript",
             // Stated, so the width a header is fitted to is the width its row
             // has: a growing content box reports its own content instead.
-            props: workspaceBodyProps(0, 0, workspaceInsideWidth(workspaceWorkWidth(size), true)),
-            children: workColumn(
-              "transcript",
-              TRANSCRIPT_BODY,
-              workspaceInsideWidth(workspaceWorkWidth(size), true),
-            ),
+            props: workspaceBodyProps(0, 0, workspaceInsideWidth(work, true)),
+            children: workColumn("transcript", TRANSCRIPT_BODY, workspaceInsideWidth(work, true)),
           }),
         ],
       }),
@@ -20324,7 +20450,7 @@ function workspacePresentation(input: {
         id: "box:inspection",
         region: "inspection",
         props: workspaceColumnProps(
-          workspaceConversationWidth(size),
+          conversation,
           REPL_PALETTE.conversationSurface,
           true,
           workspaceHeadingGap(size),
@@ -20333,15 +20459,11 @@ function workspacePresentation(input: {
           box({
             id: "box:inspection:content",
             region: "inspection",
-            props: workspaceBodyProps(
-              0,
-              0,
-              workspaceInsideWidth(workspaceConversationWidth(size), true),
-            ),
+            props: workspaceBodyProps(0, 0, workspaceInsideWidth(conversation, true)),
             children: conversationColumn(
               "inspection",
               SIDEKICK_BODY,
-              workspaceInsideWidth(workspaceConversationWidth(size), true),
+              workspaceInsideWidth(conversation, true),
             ),
           }),
         ],
@@ -20464,6 +20586,9 @@ function workspacePresentation(input: {
   }
 
   const button = byKey(DETAILS_BUTTON);
+  const foldedTabs = sessionsFolded(view)
+    ? headerKeysOf(WORKSPACE_HEADERS[0].left, candidates).flatMap(byKey)
+    : [];
   const timeline = context.timeline ?? timelineOf(view);
   const numbers = of("history-items").map((item) => rowBox(item, "footer", item.text.length));
   if (timeline.gap !== undefined && timeline.gap.cells > 0) {
@@ -20537,6 +20662,16 @@ function workspacePresentation(input: {
                 children: [
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
+                  ...foldedTabs.flatMap((one, at) => [
+                    box({
+                      id: `box:identity:gap:${at}`,
+                      props: statedPartProps(at === 0 ? TAB_GAP : BUTTON_GAP),
+                    }),
+                    box({
+                      ...part(one, undefined),
+                      props: { ...statedPartProps(one.text.length + 1), bg: BUTTON_PROPS.bg },
+                    }),
+                  ]),
                   box({ id: "box:identity:space", props: SPACER_PROPS }),
                   ...(outlet
                     ? [

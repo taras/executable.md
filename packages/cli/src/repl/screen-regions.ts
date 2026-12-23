@@ -286,7 +286,8 @@ function screenPlacement(
     key === "transcript:sessions" ||
     key === "transcript:transcript" ||
     key === "conversation:tab:sessions" ||
-    key === "conversation:tab:transcript"
+    key === "conversation:tab:transcript" ||
+    key === "conversation:fold"
   ) {
     return {
       region: transcript,

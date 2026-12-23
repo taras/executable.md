@@ -102,6 +102,7 @@ import {
   delegationOrigin,
   permissionPresentable,
   permissionBesidePane,
+  sessionsFolded,
   presentationFor,
   presentedDrawer,
   previewedMessage,
@@ -116,6 +117,7 @@ import {
   selectedWorkLines,
   SIDEBAR_BODY,
   SIDEKICK_BODY,
+  NO_SESSION_ROWS,
   SESSIONS_WINDOW,
   READING_WINDOW,
   SIDEKICK_WINDOW,
@@ -7218,6 +7220,7 @@ export function* prepareFrame(
     guidanceBottomOf(probed.manifest, fitted.value),
     workspace,
     permissionBesidePane(view),
+    sessionsFolded(view),
   );
   // The structural skeleton, under that envelope: every scrolling viewport
   // empty, with the controls that sit around it already in place. This is the
@@ -7611,7 +7614,9 @@ export function* prepareFrame(
     return details;
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
-  const fittedSessions = yield* sessions.fit(view, renderer, widths.listBody);
+  const fittedSessions = sessionsFolded(view)
+    ? Ok(NO_SESSION_ROWS)
+    : yield* sessions.fit(view, renderer, widths.listBody);
   if (!fittedSessions.ok) {
     return fittedSessions;
   }

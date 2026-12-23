@@ -284,8 +284,8 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
   it("accounts for button padding, long configure labels and held queue actions on one row", function* () {
     const model = yield* journalModel(["# Saved entry\n\nRetained output.\n"]);
 
-    // 40-char button text plus 1 cell of right padding leaves the 53-cell
-    // medium tray row room for Follow and Send (41 + 3 + 6 = 50).
+    // 40-char button text plus 1 cell of right padding leaves the 63-cell
+    // tray row room for Follow and Send (41 + 3 + 6 = 50).
     const paddedLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
@@ -337,7 +337,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       sidekick: sidekickReading({
         busy: true,
         chat: longChat("owned", 40),
-        requested: { model: "claude-opus-4-6" },
+        requested: { model: "claude-opus-4-6-20260514" },
       }),
     };
     const splitWorkspace = workspaceOf(
@@ -356,7 +356,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       }),
     );
     const splitControls = expectWholeTrayControls(presenter, split, {
-      "sidekick:configure": "claude…",
+      "sidekick:configure": "…",
       "sidekick:stop": "Stop Sidekick",
       "sidekick:send": "Enqueue",
       "sidekick:resume": "[Resume queue]",

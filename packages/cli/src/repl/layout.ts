@@ -382,8 +382,11 @@ export function routeDrawerRect(
    * that submitted the Round remains readable beside the request.
    */
   besideConversation = false,
+  /** Whether the Sessions and Transcript column is folded away. */
+  folded = false,
 ): ReplBounds | undefined {
-  const conversation = staged && besideConversation ? workspaceConversationWidth(size) : undefined;
+  const conversation =
+    staged && besideConversation ? workspaceConversationWidth(size, folded) : undefined;
   if (conversation !== undefined) {
     const body = drawerRect(size, staged);
     if (body !== undefined) {
@@ -428,12 +431,17 @@ export function routeDrawerRect(
  * drawing and hit testing alike — a second opinion about where this rectangle
  * is would be a drawer whose cells and whose targets disagreed.
  */
-export function sidekickDrawerRect(size: ReplTerminalSize, staged = false): ReplBounds | undefined {
+export function sidekickDrawerRect(
+  size: ReplTerminalSize,
+  staged = false,
+  /** Whether the Sessions and Transcript column is folded away. */
+  folded = false,
+): ReplBounds | undefined {
   const profile = profileFor(size);
   if (profile === "too-small") {
     return undefined;
   }
-  const inspection = staged ? workspaceConversationWidth(size) : inspectionWidth(size);
+  const inspection = staged ? workspaceConversationWidth(size, folded) : inspectionWidth(size);
   const width = inspection ?? size.columns;
   return Object.freeze({
     x: size.columns - width,
@@ -1408,10 +1416,9 @@ export function box(input: {
   });
 }
 
-const WORKSPACE_WIDE_TRANSCRIPT = 36;
-const WORKSPACE_WIDE_CONVERSATION = 70;
-const WORKSPACE_MEDIUM_TRANSCRIPT = 24;
-const WORKSPACE_MEDIUM_CONVERSATION = 56;
+const WORKSPACE_CONVERSATION_MIN = 56;
+/** Wide enough for a chat line of 90 cells, which is as long as one stays easy to read. */
+const WORKSPACE_CONVERSATION_MAX = 99;
 
 /**
  * The cells between the Draft's field and the control beside it.
@@ -1500,26 +1507,43 @@ export function workspaceBodyRows(size: ReplTerminalSize): number {
 }
 
 /**
- * How wide the staged Transcript column is, or none where there is one outlet.
+ * How wide the staged Sessions and Transcript column is, or none where there is
+ * one outlet.
  *
- * A legibility requirement rather than a share, for the reason the ordinary
- * sidebar's is: the rows in it are text whose meaning is lost when it is cut.
+ * It takes a small share of a wider terminal and stops at 48 cells, because its
+ * rows name conversations and Rounds rather than hold their text. Folded it
+ * takes no cell at all.
  */
-export function workspaceTranscriptWidth(size: ReplTerminalSize): number | undefined {
+export function workspaceTranscriptWidth(
+  size: ReplTerminalSize,
+  folded: boolean,
+): number | undefined {
   const profile = profileFor(size);
-  if (profile === "wide") {
-    return WORKSPACE_WIDE_TRANSCRIPT;
+  if (profile !== "wide" && profile !== "medium") {
+    return undefined;
   }
-  return profile === "medium" ? WORKSPACE_MEDIUM_TRANSCRIPT : undefined;
+  if (folded) {
+    return 0;
+  }
+  const { columns } = size;
+  // In whole tenths of a cell: `0.3` is not exact, and the half it can miss by
+  // is the one that decides a column.
+  return columns <= 160
+    ? 24 + Math.round(((columns - 120) * 3) / 10)
+    : Math.min(48, 36 + Math.floor((columns - 160) / 8));
 }
 
 /** How wide the staged conversation column is, or none at one outlet. */
-export function workspaceConversationWidth(size: ReplTerminalSize): number | undefined {
-  const profile = profileFor(size);
-  if (profile === "wide") {
-    return WORKSPACE_WIDE_CONVERSATION;
+export function workspaceConversationWidth(
+  size: ReplTerminalSize,
+  folded: boolean,
+): number | undefined {
+  const sessions = workspaceTranscriptWidth(size, folded);
+  if (sessions === undefined) {
+    return undefined;
   }
-  return profile === "medium" ? WORKSPACE_MEDIUM_CONVERSATION : undefined;
+  const share = Math.floor(((size.columns - sessions) * 4) / 7);
+  return Math.min(WORKSPACE_CONVERSATION_MAX, Math.max(WORKSPACE_CONVERSATION_MIN, share));
 }
 
 /**
@@ -1537,13 +1561,34 @@ export function workspaceConversationWidth(size: ReplTerminalSize): number | und
  * two separators and the widest badge it could hold, and what survives that is
  * the source.
  */
-export function workspaceWorkWidth(size: ReplTerminalSize): number | undefined {
-  const left = workspaceTranscriptWidth(size);
-  const right = workspaceConversationWidth(size);
+export function workspaceWorkWidth(size: ReplTerminalSize, folded: boolean): number | undefined {
+  const left = workspaceTranscriptWidth(size, folded);
+  const right = workspaceConversationWidth(size, folded);
   if (left === undefined || right === undefined) {
     return undefined;
   }
   return Math.max(0, size.columns - left - right);
+}
+
+/** The cells of the button that folds the Sessions and Transcript column. */
+const FOLD_CELLS = 3;
+
+/**
+ * Where the parts of the Sessions and Transcript row stand in a column `inside`
+ * cells wide, when its two tabs take `tabs` cells.
+ *
+ * A column with room keeps the tabs under XMD REPL and one cell free after the
+ * fold button. A narrower one gives up that cell, then the tabs' inset, and
+ * last the fill after the button's glyph, so every label stays whole.
+ */
+export function conversationTabsPlacement(
+  inside: number,
+  tabs: number,
+): { readonly inset: number; readonly fold: number; readonly end: number } {
+  const room = Math.max(0, inside - tabs);
+  const fold = Math.min(FOLD_CELLS, room);
+  const inset = Math.min(TAB_INSET, room - fold);
+  return { inset, fold, end: Math.min(WORKSPACE_LIST_GUTTER, room - fold - inset) };
 }
 
 /**
@@ -1580,9 +1625,11 @@ export function workspaceColumnProps(
   divided: boolean,
   /** Blank rows above its heading, which the pane's edge runs beside. */
   top = 0,
+  /** Blank cells in place of a divider, for a column with nothing to its left. */
+  left = 0,
 ): ReplBoxProps {
   return {
-    layout: { ...columnProps(width).layout, padding: { top } },
+    layout: { ...columnProps(width).layout, padding: { left, top } },
     bg: terminalColour(surface),
     ...(divided ? { border: { color: terminalColour(REPL_PALETTE.paneDivider), left: 1 } } : {}),
   };
@@ -1593,6 +1640,7 @@ export function workspaceHeaderProps(
   surface: number,
   gap = 2,
   left = WORKSPACE_LIST_GUTTER,
+  right = WORKSPACE_LIST_GUTTER,
 ): ReplBoxProps {
   return {
     layout: {
@@ -1600,7 +1648,7 @@ export function workspaceHeaderProps(
       height: fixed(1),
       direction: "ltr",
       gap,
-      padding: { left, right: WORKSPACE_LIST_GUTTER },
+      padding: { left, right },
     },
     bg: terminalColour(surface),
   };

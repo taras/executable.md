@@ -394,6 +394,10 @@ export type ReplAction =
   | { readonly kind: "all-sessions" }
   /** Switch between the peer Sessions and Transcript tabs. */
   | { readonly kind: "select-conversation-tab"; readonly tab: "sessions" | "transcript" }
+  /** Fold the Sessions and Transcript column away, leaving its tabs as buttons in the top bar. */
+  | { readonly kind: "fold-sessions" }
+  /** Bring that column back on one of its tabs, with focus in it. */
+  | { readonly kind: "open-sessions"; readonly tab: "sessions" | "transcript" }
   /** Open a Round's Output in the shared Source/Output reader from a Round divider. */
   | { readonly kind: "open-round-output"; readonly entry: string; readonly fromKey?: string }
   /** Open a recorded Transcript event for inspection in the center pane or owning Round. */
