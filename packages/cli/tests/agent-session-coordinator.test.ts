@@ -536,16 +536,28 @@ describe("Tier HC — host session ownership", () => {
     expect(failure?.message).toContain("not advertised");
   });
 
-  it("HC5: the Deno and compiled entrypoints assemble machine sessions; Node and Bun do not", function* () {
+  it("HC5: the Deno and compiled entrypoints assemble machine sessions; Node and both Bun entrypoints do not", function* () {
     for (const name of ["deno.ts", "compiled.ts"]) {
       expect((yield* entrypoint(name)).includes("useMachineSessions()")).toBe(true);
     }
-    for (const name of ["node.ts", "bun.ts"]) {
+    for (const name of ["node.ts", "bun-host.ts"]) {
       const source = yield* entrypoint(name);
       expect(source.includes("useMachineSessions")).toBe(false);
       // The same advertised names, and none of the answers: the refusal has to
       // say so rather than the agent quietly not existing here.
       expect(source.includes("unassembledMachineSessions()")).toBe(true);
+    }
+    // Neither Bun entrypoint selects sessions or runs a command itself, so the
+    // host's answer above is the only one either of them can give.
+    for (const name of ["bun.ts", "bun-compiled.ts"]) {
+      const source = yield* entrypoint(name);
+      expect([name, source.includes('import { runBunHost } from "./bun-host.ts";')]).toEqual([
+        name,
+        true,
+      ]);
+      expect([name, /^await runBunHost\(\{$/m.test(source)]).toEqual([name, true]);
+      expect([name, source.includes("MachineSessions")]).toEqual([name, false]);
+      expect([name, source.includes("runXmd")]).toEqual([name, false]);
     }
   });
 
