@@ -3041,12 +3041,18 @@ Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
 Each pending native permission request stays under the Round that submitted it,
-including when another message arrives. The request shows the command the agent
-wants to run (or the prompt headline when there is no command). Its filled
-**Answer permission** button appears directly below and opens the live request.
+including when another message arrives. The Round's status rows come first and stay
+together: Follow's state, the agent's activity and the component path. The request
+follows, with one blank row before it. It shows the whole command the agent
+wants to run (or the request's headline when there is no command) in white, with a
+grey line at its left on every row it takes. After another blank row its filled
+**Answer permission** button opens the live request.
 When delegation is available, **Let Sidekick decide** sits beside it on the same
-row. If delegation fails, the reason appears between the command or prompt and
-its buttons. Once this process settles the request, the submitting exchange shows which
+row. The command and the buttons start at the same column as the status rows. One
+blank row separates the buttons from whatever follows: another request, or the
+Sidekick's own row. If delegation fails, the reason appears directly below the
+command or headline, before the blank row. At 72×20 there is no blank row between
+the command and its buttons. Once this process settles the request, the submitting exchange shows which
 choice was made and whether the person or Sidekick decided it. None of these
 lines is retained.
 
@@ -3059,7 +3065,8 @@ inspectable result for the open REPL. The note reflects the decision at
 settlement.
 
 During sequential Round work at the live head, Sidekick chat shows one read-only
-component path under the running Round that belongs to the displayed exchange. The line joins the
+component path under the running Round that belongs to the displayed exchange,
+directly below the agent's activity. The line joins the
 ancestors with ` › ` and ends with the [time](#elapsed-time) since the deepest
 active component's entry, after a dot and from the first second.
 Known Agent and Session display names appear in parentheses. When a child exits, the parent uses its original entry time,

@@ -5460,6 +5460,8 @@ type ReplChatComposed =
       readonly style: ReplRowStyle;
       /** The origin drawn over the first four cells of its first row, where marked. */
       readonly mark?: ReplOriginMark;
+      /** Whether every row it takes starts with {@link COMMAND_EDGE}, over two cells it leaves blank. */
+      readonly edge?: true;
       readonly action?: { readonly [name: string]: Json };
       /**
        * The logical lines a written body is drawn as, with its Markdown runs.
@@ -5943,6 +5945,33 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
   );
 }
 
+interface ChatRowText {
+  readonly label: string;
+  readonly runs: readonly ReplTokenRun[];
+}
+
+function plainChatRow(label: string, runs: readonly ReplTokenRun[]): ChatRowText {
+  return { label, runs };
+}
+
+/**
+ * The same row with the command's grey edge at the column its text starts from.
+ *
+ * Drawn after the text is cut, so a row the command wraps onto has it as well.
+ */
+function edgedChatRow(label: string, runs: readonly ReplTokenRun[]): ChatRowText {
+  const before = `${CONTROL_ROOM}${MARKER_ROOM}`;
+  const behind = before.length + COMMAND_EDGE.length;
+  return {
+    label: `${before}${COMMAND_EDGE}${label.slice(behind)}`,
+    runs: tokenRuns([
+      { text: before, token: "metadata" },
+      { text: COMMAND_EDGE, token: "form-edge" },
+      ...slicedRuns(runs, behind, label.length),
+    ]),
+  };
+}
+
 function chatSequence(
   composed: readonly ReplChatComposed[],
   fitted?: readonly ReplFittedLine[],
@@ -5965,14 +5994,14 @@ function chatSequence(
       rows.push(one);
       continue;
     }
+    const drawn = one.edge === true ? edgedChatRow : plainChatRow;
     for (const own of chatLinesOf(one)) {
       const pieces = cuts.get(own.key);
       if (pieces === undefined) {
         rows.push({
           kind: "text",
           key: own.key,
-          label: own.text,
-          runs: own.runs,
+          ...drawn(own.text, own.runs),
           item: one,
           first: own.key === one.key,
         });
@@ -5982,8 +6011,10 @@ function chatSequence(
           rows.push({
             kind: "text",
             key: piece.key,
-            label: `${indent}${piece.text}`,
-            runs: tokenRuns([{ text: indent, token: one.style.role }, ...piece.runs]),
+            ...drawn(
+              `${indent}${piece.text}`,
+              tokenRuns([{ text: indent, token: one.style.role }, ...piece.runs]),
+            ),
             item: one,
             first: own.key === one.key && !piece.continuation,
             continuation: piece.continuation,
@@ -14978,6 +15009,9 @@ export function presentationFor(
       }
       const children = [item];
       const companion = candidates[at + 1];
+      // A request's buttons start at the same column as the text above them.
+      const start = CONTROL_ROOM.length + MARKER_ROOM.length;
+      const inset = candidate.buttonGroup === undefined ? start - 1 : start;
       if (candidate.buttonGroup !== undefined && companion?.buttonGroup === candidate.buttonGroup) {
         children.push(rowBox(companion, region, bodyWidth()));
         at++;
@@ -14991,7 +15025,7 @@ export function presentationFor(
             box({
               id: `${item.id}:gutter`,
               region,
-              props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1 - BUTTON_GAP),
+              props: statedPartProps(inset - BUTTON_GAP),
             }),
             ...children,
           ],
@@ -16208,6 +16242,8 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly pendingStatus?: SidekickStatus;
+  /** Whether the pane has few rows, so a request's command and buttons stand together. */
+  readonly compact: boolean;
   /** How long each Round here has taken, by its key, where this process saw it start. */
   readonly roundTotals: ReadonlyMap<string, string>;
   /** The Round that waits for a person, and what it waits for. */
@@ -16364,6 +16400,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             ),
           },
     pendingStatus: pendingSidekickStatus(view, workspace),
+    compact: profileFor(view.size) === "narrow",
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
@@ -16507,13 +16544,18 @@ function workComposed(
         });
       }
     }
-    found.push(
-      ...roundPermissions(staging.live, entry.key, one.settled === true ? undefined : one.message),
-    );
     const detail = staging.componentActivity;
     if (running && detail?.reply === undefined && detail?.entry === entry.key) {
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
     }
+    found.push(
+      ...roundPermissions(
+        staging.live,
+        entry.key,
+        one.settled === true ? undefined : one.message,
+        staging.compact,
+      ),
+    );
     if (staging.showUsage && one.usageLine !== undefined) {
       found.push(
         Object.freeze({
@@ -16552,6 +16594,13 @@ function workComposed(
   return found;
 }
 
+/** The blank row that ends a Round's pending requests, where another row follows. */
+const PERMISSIONS_END = ":permissions:end";
+
+function chatSpace(key: string): ReplChatComposed {
+  return { kind: "text", key, text: "", style: ORDINARY };
+}
+
 /**
  * What the submitting chat says about its Round's native permissions.
  *
@@ -16564,6 +16613,8 @@ function roundPermissions(
   entry: string,
   /** The submitting reply, while its Submit is still waiting on this Round. */
   waiting: string | undefined,
+  /** Whether the pane has no row to spare between a command and its buttons. */
+  compact: boolean,
 ): readonly ReplChatComposed[] {
   if (live.agent.requests.length === 0 && live.agent.decisions.length === 0) {
     return [];
@@ -16578,11 +16629,16 @@ function roundPermissions(
     }
     const wants = request.command ?? headline(permissionMessage(request));
     const key = `sidekick:work:${entry}:permission:${request.key}`;
-    rows.push({
+    const indent = " ".repeat(CONTROL_ROOM.length + MARKER_ROOM.length + COMMAND_EDGE.length);
+    rows.push(chatSpace(`${key}:above`), {
       kind: "text",
       key,
-      text: `${CONTROL_ROOM}${MARKER_ROOM}${wants}`,
-      style: styleOf("waiting"),
+      text: wants
+        .split("\n")
+        .map((own) => indent + own)
+        .join("\n"),
+      edge: true,
+      style: styleOf("output"),
     });
     const delegation = request.delegation;
     if (waiting !== undefined && delegation?.state === "failed") {
@@ -16592,6 +16648,9 @@ function roundPermissions(
         text: `${CONTROL_ROOM}${MARKER_ROOM}${delegation.reason}`,
         style: styleOf("failed-outcome"),
       });
+    }
+    if (!compact) {
+      rows.push(chatSpace(`${key}:between`));
     }
     rows.push({
       kind: "control",
@@ -16627,6 +16686,9 @@ function roundPermissions(
         style: styleOf("waiting"),
       });
     }
+  }
+  if (rows.length > 0) {
+    rows.push(chatSpace(`sidekick:work:${entry}${PERMISSIONS_END}`));
   }
   for (const decision of live.agent.decisions) {
     if (decision.entry !== entry) {
@@ -17061,9 +17123,16 @@ function workspaceChatComposed(
   const spaced: ReplChatComposed[] = [];
   for (const row of items) {
     if (row.kind === "text" && row.mark !== undefined && spaced.length > 0) {
-      spaced.push({ kind: "text", key: `${row.key}:gap`, text: "", style: ORDINARY });
+      // A marked row brings its own blank row, so the requests above it need none.
+      if (spaced.at(-1)?.key.endsWith(PERMISSIONS_END)) {
+        spaced.pop();
+      }
+      spaced.push(chatSpace(`${row.key}:gap`));
     }
     spaced.push(row);
+  }
+  if (spaced.at(-1)?.key.endsWith(PERMISSIONS_END)) {
+    spaced.pop();
   }
   return spaced;
 }

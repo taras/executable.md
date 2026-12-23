@@ -91,7 +91,7 @@ export interface ScriptedTurn {
    */
   readonly requestsTool?:
     | string
-    | { readonly title?: string; readonly command: string; readonly description?: string };
+    | { readonly title?: string; readonly command?: string; readonly description?: string };
   /**
    * Withdraw this turn's pending permission request when it settles.
    *

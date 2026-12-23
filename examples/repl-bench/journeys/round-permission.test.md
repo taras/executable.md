@@ -129,7 +129,12 @@
         <ReplBench.WaitForText text="SIDEKICK" row={2} as="tabs" />
         <File path="submit-A">go</File>
         <ReplBench.WaitForText text="[R] Round 1 · ? waiting for permission" />
-        <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" />
+        <ReplBench.WaitForText text="[R] Round 1 · ?" as="heading" />
+        <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="command" />
+        <AssertEquals actual={command.column} expected={heading.column + 4} />
+        <ReplBench.WaitForText text="Session (audit) › Prompt" row={command.row - 2} />
+        <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={command.row + (size[0] === 72 ? 1 : 2)} as="actions" />
+        <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={actions.row + 2} />
         <ReplBench.WaitForText text="1 ?" row={numbers} as="number" />
         <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
         <ReplBench.WaitForText text="SIDEKICK" at={tabs} />

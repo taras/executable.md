@@ -31,6 +31,8 @@ const SIZES: readonly ReplTerminalSize[] = [
   { columns: 72, rows: 20 },
 ];
 const COMMAND = "git push";
+/** The request as the conversation draws it, behind its edge. */
+const COMMAND_IN_CHAT = `│ ${COMMAND}`;
 const LATER = "git tag v2";
 const DRAFT = "The next Round";
 const HANDED_OVER = "[Permission requested]";
@@ -553,6 +555,162 @@ for (const size of SIZES) {
       yield* page.key("Enter");
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       expect(fake.responses).toEqual([{ prompt: "read", optionId: names[0] }]);
+    });
+  });
+
+  describe(`a permission request in the conversation at ${at}`, () => {
+    beforeEach(journalBeforeEach(OWNER));
+
+    /** Send a message whose Round asks `tool`, over an unsent one so the form stays closed. */
+    const asks = function* (
+      page: ReplPage,
+      tool: { readonly title?: string; readonly command?: string },
+    ): Operation<void> {
+      const { fake } = page.repl;
+      fake.script({
+        reply: submits('<Session name="release"><Prompt text="publish" /></Session>'),
+      });
+      fake.script({ held: true, requestsTool: tool, reply: "Pushed." });
+      yield* page.until("the composer", composerShown);
+      yield* page.press("∞");
+      yield* typed(page, "publish it");
+      yield* page.press(SEND, TRAY_CONTROLS);
+      yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
+      yield* fake.holdingTurns(1);
+      yield* page.type("\x071");
+      yield* typed(page, "still typing");
+      fake.releaseTurn();
+      yield* page.until("the request", (one) => one.shows("Answer permission"));
+    };
+    const compact = size.columns === 72;
+    /** The conversation's rows from `start` on, from the column its text begins at. */
+    const below = (page: ReplPage, start: string): string[] => {
+      const reading = page.screen();
+      const text = reading.locate(start);
+      const column =
+        reading.rows[text.row].indexOf("│ ", text.column - 2) === text.column - 2
+          ? text.column - 2
+          : text.column;
+      return reading.rows.slice(text.row).map((one) => one.slice(column).trimEnd());
+    };
+
+    it("keeps the status rows together, then the command, its buttons and Sidekick", function* () {
+      yield* stoppedClock();
+      const page = yield* useReplPage({ size });
+      const { fake } = page.repl;
+      yield* asks(page, { command: COMMAND });
+      const heading = "Round 1 · ? waiting for permission";
+      yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
+      yield* page.until("the whole request", (one) => one.shows(heading));
+      const shown = page.screen();
+      const text = shown.locate(heading);
+      const rows = below(page, heading);
+      // Follow's state stands beside the heading where it fits, and below it where not.
+      const status = rows.indexOf("", 1);
+      expect(rows.slice(0, status).join("\n")).toContain("Follow off, won’t continue");
+      expect(rows[status - 2]).toMatch(/ · release · .* · \d+s$|^\S+ · .* · (?:<1|\d+)s$/);
+      expect(rows[status - 1]).toMatch(/^Session \(release\) › Prompt · /);
+      expect(
+        rows.slice(status, status + (compact ? 5 : 6)).map((one) => one.split("  ")[0]),
+      ).toEqual([
+        "",
+        `│ ${COMMAND}`,
+        ...(compact ? [] : [""]),
+        " Answer permission",
+        "",
+        expect.stringMatching(/^\S Sidekick · waiting for Round 1$/),
+      ]);
+      const screen = page.repl.terminal.screen;
+      const command = text.row + status + 1;
+      const buttons = command + (compact ? 1 : 2);
+      expect(screen?.styleAt(text.column, command)?.foreground).toBe(REPL_PALETTE.muted);
+      expect(screen?.styleAt(text.column + 2, command)?.foreground).toBe(REPL_PALETTE.output);
+      expect(screen?.styleAt(text.column - 1, buttons)?.background).not.toBe(
+        REPL_PALETTE.buttonSurface,
+      );
+      expect(screen?.styleAt(text.column, buttons)?.background).toBe(REPL_PALETTE.buttonSurface);
+
+      // Its first cell is part of the button, and nothing typed is lost by using it.
+      yield* page.click({ column: text.column, row: buttons });
+      yield* page.until("the permission request", permissionOpen);
+      expect(fake.responses).toEqual([]);
+      yield* pressClose(page);
+      yield* page.until(
+        "the request in the conversation",
+        (one) =>
+          !permissionOpen(one) && one.shows("Answer permission") && one.shows("still typing"),
+      );
+
+      // A choice Sidekick cannot make leaves its reason under the command.
+      fake.script({ reply: '{"optionId":"approve-all"}' });
+      yield* page.press("Let Sidekick decide");
+      yield* page.until("the reason", (one) => one.shows("Sidekick could not decide"));
+      const failed = below(page, COMMAND_IN_CHAT);
+      expect(failed[0]).toBe(COMMAND_IN_CHAT);
+      const reason = failed.findIndex((one) => one.startsWith(" Answer permission"));
+      expect(failed[1]).toMatch(/^Sidekick could not decide/);
+      expect(failed.slice(1, reason).filter((one) => one === "")).toHaveLength(compact ? 0 : 1);
+      expect(failed[reason - 1] === "").toBe(!compact);
+      expect(fake.responses).toEqual([]);
+
+      fake.script({ reply: '{"optionId":"allow"}' });
+      yield* page.press("Let Sidekick decide");
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+      expect(fake.responses).toEqual([{ prompt: "publish", optionId: "allow" }]);
+      expect(page.screen().shows("still typing")).toBe(true);
+    });
+
+    it("draws the grey edge on every row a command takes", function* () {
+      const page = yield* useReplPage({ size });
+      const paths = Array.from({ length: 12 }, (_, one) => `packages/part-${one}`);
+      const command = `git add ${paths.join(" ")}\ngit push`;
+      yield* asks(page, { command });
+      yield* page.until("the end of the command", (one) => one.shows("│ git push"));
+      const shown = page.screen();
+      const last = shown.locate("│ git push");
+      let first = last.row;
+      while (shown.rows[first - 1]?.slice(last.column).startsWith("│ ")) {
+        first -= 1;
+      }
+      const rows = shown.rows
+        .slice(first, last.row + 1)
+        .map((one) => one.slice(last.column + 2).trimEnd());
+      expect(rows.length).toBeGreaterThan(3);
+      expect(`${rows.slice(0, -1).join(" ")}\n${rows.at(-1)}`).toBe(command);
+      for (let at = first; at <= last.row; at += 1) {
+        const screen = page.repl.terminal.screen;
+        expect(screen?.styleAt(last.column, at)?.foreground).toBe(REPL_PALETTE.muted);
+        expect(screen?.styleAt(last.column + 2, at)?.foreground).toBe(REPL_PALETTE.output);
+      }
+      expect(shown.rows[last.row + (compact ? 1 : 2)]).toContain("Answer permission");
+
+      // The keyboard reaches both buttons from the conversation, and Enter opens the form.
+      yield* page.type("\x076");
+      for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
+        const before = page.screen().index;
+        yield* page.key("Alt+ArrowDown");
+        yield* page.until("the next stop", (one) => one.index > before);
+      }
+      expect(page.screen().focuses("Answer permission")).toBe(true);
+      yield* page.key("ArrowRight");
+      yield* page.until("the other button", (one) => one.focuses("Let Sidekick decide"));
+      yield* page.key("ArrowLeft");
+      yield* page.until("the first button", (one) => one.focuses("Answer permission"));
+      yield* page.key("Enter");
+      yield* page.until("the permission request", permissionOpen);
+      yield* page.press("Allow", { onRow: "Reject" });
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+    });
+
+    it("shows the request's headline where it has no command", function* () {
+      const page = yield* useReplPage({ size });
+      yield* asks(page, { title: "Publish the branch?" });
+      expect(page.screen().shows("│ Publish the branch?")).toBe(true);
+      yield* page.press("Answer permission");
+      yield* page.until("the permission request", permissionOpen);
+      yield* page.key("Escape");
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+      expect(page.repl.fake.responses).toEqual([{ prompt: "publish", optionId: "reject" }]);
     });
   });
 }
