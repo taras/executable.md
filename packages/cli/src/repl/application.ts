@@ -5479,6 +5479,8 @@ interface ReplChatControl {
   readonly action: { readonly [name: string]: Json };
   readonly style: ReplRowStyle;
   readonly button?: true;
+  /** The text this acts on, by its key: offered only while that text is whole in the window. */
+  readonly shownWith?: string;
 }
 
 function chatRetry(asked: {
@@ -6086,14 +6088,65 @@ function chatWindow(view: ReplView, context: ReplPresentationContext): readonly 
     return [];
   }
   const materialize = context.chatMaterialize ?? materializeChatRow;
-  return sequence.rows
-    .slice(held.from, held.from + held.count)
-    .flatMap((one) =>
-      one.kind === "control" && one.companion !== undefined
-        ? [materialize(one), materialize(one.companion)]
-        : [materialize(one)],
-    );
+  const rows = sequence.rows.slice(held.from, held.from + held.count);
+  const found = rows.flatMap((one) => {
+    if (one.kind !== "control") {
+      return [materialize(one)];
+    }
+    // A control follows its text, so the text is whole where its first row is shown.
+    const text = one.shownWith === undefined ? undefined : sequence.positions.get(one.shownWith);
+    if (text !== undefined && text < held.from) {
+      return [line(`${one.key}:hidden`, "", ORDINARY)];
+    }
+    return one.companion === undefined
+      ? [materialize(one)]
+      : [materialize(one), materialize(one.companion)];
+  });
+  return commandStop(rows, found, view);
 }
+
+/**
+ * The same rows, with a request's command as a stop where focus was on its buttons.
+ *
+ * Only while neither button is offered in the window, or the command already has
+ * focus. It asks for the focus they lose, unless this frame puts focus somewhere
+ * else, and Right goes back to them. The window's own anchor stands in for a
+ * command that is its first row by then.
+ */
+function commandStop(
+  rows: readonly ReplChatPreparedRow[],
+  found: readonly Described[],
+  view: ReplView,
+): readonly Described[] {
+  const focused = view.focused;
+  if (focused === undefined || found.some((one) => one.key === focused)) {
+    return found;
+  }
+  const command = rows.find(
+    (one) =>
+      one.kind === "text" &&
+      one.item.edge === true &&
+      [":answer", ":delegate", COMMAND_STOP].some((part) => one.item.key + part === focused),
+  );
+  if (command?.kind !== "text") {
+    return found;
+  }
+  const first = found.find((one) => readDescription(one.description).component === LINE);
+  const key = command.item.key + COMMAND_STOP;
+  if (focused !== key && found.some((one) => one.key === `${command.item.key}:answer`)) {
+    return found;
+  }
+  return found.map((one) =>
+    one.key === command.key && (focused === key || one !== first)
+      ? readingStop(one, key, "chat", focused, {
+          group: command.item.key,
+          claims: focused !== key && focusClaim(view) === undefined,
+        })
+      : one,
+  );
+}
+
+const COMMAND_STOP = ":command";
 
 type ChatFacts = readonly (string | number | boolean | null | undefined)[];
 
@@ -9345,29 +9398,45 @@ function anchored(
     if (index !== at) {
       return one;
     }
-    const read = readDescription(one.description);
-    const label = fields(read.input)?.["label"];
-    if (typeof label !== "string") {
-      return one;
-    }
-    const end = boundaries(label)[1] ?? 0;
-    return {
-      ...one,
-      key,
-      runs:
-        focused === key
-          ? tokenRuns([
-              { text: label.slice(0, end) || " ", token: "caret" },
-              { text: label.slice(end), token: one.style.role },
-            ])
-          : one.runs,
-      description: describeNode<ReplAction>({
-        key,
-        component: READING,
-        input: { label: label || " ", reading },
-      }),
-    };
+    return readingStop(one, key, reading, focused);
   });
+}
+
+/** One row of a reading as the stop its keys scroll from. */
+function readingStop(
+  one: Described,
+  key: string,
+  reading: "selected" | "chat" | "drawer" | "empty",
+  focused: string | undefined,
+  /** The buttons it stands beside, and whether it asks for focus as it appears. */
+  beside?: { readonly group: string; readonly claims: boolean },
+): Described {
+  const label = fields(readDescription(one.description).input)?.["label"];
+  if (typeof label !== "string") {
+    return one;
+  }
+  const end = boundaries(label)[1] ?? 0;
+  return {
+    ...one,
+    key,
+    runs:
+      focused === key
+        ? tokenRuns([
+            { text: label.slice(0, end) || " ", token: "caret" },
+            { text: label.slice(end), token: one.style.role },
+          ])
+        : one.runs,
+    description: describeNode<ReplAction>({
+      key,
+      component: READING,
+      input: {
+        label: label || " ",
+        reading,
+        ...(beside === undefined ? {} : { buttonGroup: beside.group }),
+      },
+      ...(beside?.claims === true ? { focus: true } : {}),
+    }),
+  };
 }
 
 /**
@@ -16242,6 +16311,8 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly pendingStatus?: SidekickStatus;
+  /** Whether the pane has few rows, so a request's command and buttons stand together. */
+  readonly compact: boolean;
   /** How long each Round here has taken, by its key, where this process saw it start. */
   readonly roundTotals: ReadonlyMap<string, string>;
   /** The Round that waits for a person, and what it waits for. */
@@ -16398,6 +16469,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             ),
           },
     pendingStatus: pendingSidekickStatus(view, workspace),
+    compact: profileFor(view.size) === "narrow",
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
@@ -16546,7 +16618,12 @@ function workComposed(
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
     }
     found.push(
-      ...roundPermissions(staging.live, entry.key, one.settled === true ? undefined : one.message),
+      ...roundPermissions(
+        staging.live,
+        entry.key,
+        one.settled === true ? undefined : one.message,
+        staging.compact,
+      ),
     );
     if (staging.showUsage && one.usageLine !== undefined) {
       found.push(
@@ -16605,6 +16682,8 @@ function roundPermissions(
   entry: string,
   /** The submitting reply, while its Submit is still waiting on this Round. */
   waiting: string | undefined,
+  /** Whether the pane has no row to spare between a command and its buttons. */
+  compact: boolean,
 ): readonly ReplChatComposed[] {
   if (live.agent.requests.length === 0 && live.agent.decisions.length === 0) {
     return [];
@@ -16639,11 +16718,15 @@ function roundPermissions(
         style: styleOf("failed-outcome"),
       });
     }
-    rows.push(chatSpace(`${key}:between`), {
+    if (!compact) {
+      rows.push(chatSpace(`${key}:between`));
+    }
+    rows.push({
       kind: "control",
       key: `${key}:answer`,
       label: "Answer permission",
       button: true,
+      shownWith: key,
       style: styleOf("button-title"),
       action: { select: "permission", request: request.key, buttonGroup: key },
       ...(waiting !== undefined && delegation?.state !== "asking"

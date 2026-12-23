@@ -132,7 +132,7 @@
         <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="command" />
         <ReplBench.WaitForText text="Follow off, won’t continue" at={{row:command.row-4,column:command.column}} />
         <ReplBench.WaitForText text="Session (audit) › Prompt" row={command.row - 2} />
-        <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={command.row + 2} as="actions" />
+        <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={command.row + (size[0] === 72 ? 1 : 2)} as="actions" />
         <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+2,column:command.column+1}} />
         <ReplBench.WaitForText text="1 ?" row={numbers} as="number" />
         <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
@@ -140,15 +140,8 @@
         <ReplBench.WaitForText text="still typing" />
         <ReplBench.WaitForText text="Permission requested" present={false} />
         <ReplBench.Screenshot name={"permission-sidekick-" + size.join("x")} />
-        <If condition={size[0] === 72}>
-          <ReplBench.Scroll delta={-1} at={command} />
-        </If>
         <ReplBench.WaitForText text="[R] Round 1 · ? waiting for permission" as="heading" />
         <AssertEquals actual={command.column} expected={heading.column + 4} />
-        <If condition={size[0] === 72}>
-          <ReplBench.Scroll delta={30} at={command} />
-        </If>
-        <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" at={actions} />
 
         <If condition={size[0] === 72}>
           <ReplBench.WaitForText text="Sessions" row={0} as="sessions" />

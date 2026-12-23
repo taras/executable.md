@@ -309,10 +309,6 @@ for (const size of SIZES) {
         one.rows.some((line) => /Answer permission {3}Let Sidekick decide/.test(line)),
       );
       yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
-      if (size.columns === 72) {
-        // The buttons have the last rows here, so the heading is a scroll above them.
-        yield* page.wheel("up", page.screen().locate(COMMAND_IN_CHAT));
-      }
       yield* page.until("the heading", (one) =>
         one.rows.some((line) => line.includes(heading) && line.includes("  12s")),
       );
@@ -324,11 +320,6 @@ for (const size of SIZES) {
       expect(shown.shows(HANDED_OVER)).toBe(false);
       expect(shown.shows("still typing")).toBe(true);
       expect(shown.rows.slice(0, 3)).toEqual(top);
-
-      if (size.columns === 72) {
-        yield* page.wheel("down", page.screen().locate(heading), 5);
-        yield* page.until("the buttons again", (one) => one.shows("Answer permission"));
-      }
 
       // Leaving the message does not open a request the conversation already offers.
       yield* view("Sessions");
@@ -592,6 +583,7 @@ for (const size of SIZES) {
       fake.releaseTurn();
       yield* page.until("the request", (one) => one.shows("Answer permission"));
     };
+    const compact = size.columns === 72;
     /** The conversation's rows from `start` on, from the column its text begins at. */
     const below = (page: ReplPage, start: string): string[] => {
       const reading = page.screen();
@@ -623,18 +615,18 @@ for (const size of SIZES) {
       expect(above.at(-1)).toBe("");
       expect(
         below(page, COMMAND_IN_CHAT)
-          .slice(0, 5)
+          .slice(0, compact ? 4 : 5)
           .map((one) => one.split("  ")[0]),
       ).toEqual([
         COMMAND_IN_CHAT,
-        "",
+        ...(compact ? [] : [""]),
         " Answer permission",
         "",
         expect.stringMatching(/^\S Sidekick · waiting for Round 1$/),
       ]);
       const screen = page.repl.terminal.screen;
       const command = text.row;
-      const buttons = command + 2;
+      const buttons = command + (compact ? 1 : 2);
       expect(screen?.styleAt(text.column, command)?.foreground).toBe(REPL_PALETTE.muted);
       expect(screen?.styleAt(text.column + 2, command)?.foreground).toBe(REPL_PALETTE.output);
       expect(screen?.styleAt(text.column - 1, buttons)?.background).not.toBe(
@@ -642,17 +634,7 @@ for (const size of SIZES) {
       );
       expect(screen?.styleAt(text.column, buttons)?.background).toBe(REPL_PALETTE.buttonSurface);
 
-      // Where the pane is too short for the whole block, its heading is a scroll away.
-      const pane = { column: text.column, row: command };
-      if (!page.screen().shows(heading)) {
-        yield* page.wheel("up", pane);
-        yield* page.until("the Round's heading", (one) => one.shows(heading));
-        yield* page.wheel("down", pane, 5);
-        yield* page.until(
-          "the buttons where they were",
-          (one) => one.locate(COMMAND_IN_CHAT).row === command,
-        );
-      }
+      expect(page.screen().shows(heading)).toBe(true);
 
       // Its first cell is part of the button, and nothing typed is lost by using it.
       yield* page.click({ column: text.column, row: buttons });
@@ -673,12 +655,25 @@ for (const size of SIZES) {
       expect(failed[0]).toBe(COMMAND_IN_CHAT);
       const reason = failed.findIndex((one) => one.startsWith(" Answer permission"));
       expect(failed[1]).toMatch(/^Sidekick could not decide/);
-      expect(failed.slice(1, reason).filter((one) => one === "")).toHaveLength(1);
-      expect(failed[reason - 1]).toBe("");
+      expect(failed.slice(1, reason).filter((one) => one === "")).toHaveLength(compact ? 0 : 1);
+      expect(failed[reason - 1] === "").toBe(!compact);
       expect(fake.responses).toEqual([]);
 
-      fake.script({ reply: '{"optionId":"allow"}' });
-      yield* page.press("Let Sidekick decide");
+      // Delegated by keyboard, focus stays with the request's other button.
+      fake.script({ held: true, reply: '{"optionId":"allow"}' });
+      yield* page.type("\x076");
+      for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
+        const before = page.screen().index;
+        yield* page.key("Alt+ArrowDown");
+        yield* page.until("the next stop", (one) => one.index > before);
+      }
+      yield* page.key("ArrowRight");
+      yield* page.until("the other button", (one) => one.focuses("Let Sidekick decide"));
+      yield* page.key("Enter");
+      yield* page.until("the button kept", (one) => one.focuses("Answer permission"));
+      expect(page.screen().shows("Sidekick is deciding…")).toBe(true);
+      yield* fake.holdingTurns(1);
+      fake.releaseTurn();
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       expect(fake.responses).toEqual([{ prompt: "publish", optionId: "allow" }]);
       expect(page.screen().shows("still typing")).toBe(true);
@@ -706,7 +701,7 @@ for (const size of SIZES) {
         expect(screen?.styleAt(last.column, at)?.foreground).toBe(REPL_PALETTE.muted);
         expect(screen?.styleAt(last.column + 2, at)?.foreground).toBe(REPL_PALETTE.output);
       }
-      expect(shown.rows[last.row + 2]).toContain("Answer permission");
+      expect(shown.rows[last.row + (compact ? 1 : 2)]).toContain("Answer permission");
 
       // The keyboard reaches both buttons from the conversation, and Enter opens the form.
       yield* page.type("\x076");
@@ -735,6 +730,153 @@ for (const size of SIZES) {
       yield* page.key("Escape");
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       expect(page.repl.fake.responses).toEqual([{ prompt: "publish", optionId: "reject" }]);
+    });
+
+    const ANSWER = "Answer permission";
+    const DELEGATE = "Let Sidekick decide";
+
+    it("offers a request's buttons only while its whole command is in view", function* () {
+      const page = yield* useReplPage({ size });
+      const { fake } = page.repl;
+      const second = join(yield* useTemporary("xmd-permission-window-"), "second");
+      const paths = Array.from({ length: 8 }, (_, one) => `packages/part-${one}`);
+      const wrapped = `git add ${paths.join(" ")}`;
+      fake.script({ reply: submits(asksTwice(second)) });
+      fake.script({ held: true, requestsTool: { command: wrapped }, reply: "Pushed." });
+      yield* page.until("the composer", composerShown);
+      yield* page.press("∞");
+      yield* typed(page, "publish it");
+      yield* page.press(SEND, TRAY_CONTROLS);
+      yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
+      yield* fake.holdingTurns(1);
+      yield* page.type("\x071");
+      yield* typed(page, "still typing");
+      fake.releaseTurn();
+      yield* page.until("the first request", (one) => one.shows(ANSWER));
+      yield* page.key("Enter");
+      yield* page.until("the queued message", (one) => one.shows("[U] still typing"));
+      yield* typed(page, "a draft");
+
+      // The later command is as long as it takes to push the first one just out of the pane.
+      const top = 4;
+      const gap = compact ? 1 : 2;
+      const height = page.screen().locate("Queue").row - 1 - top;
+      const steps = Array.from({ length: height - 3 - 2 * gap }, (_, one) => `step ${one}`);
+      fake.script({ requestsTool: steps.join("\n"), reply: "Tagged." });
+      yield* until(writeFile(second, ""));
+      const offers = (one: ScreenReading): number[] =>
+        one.rows.flatMap((text, at) => (text.includes(`${ANSWER}   ${DELEGATE}`) ? [at] : []));
+      const step = (one: ScreenReading, at: number) =>
+        one.rows.findIndex((text) => text.trimEnd().endsWith(`│ step ${at}`));
+      const resting = (one: ScreenReading) =>
+        step(one, 0) === top + gap + 1 && one.shows("Sidekick · waiting for Round 1");
+      yield* page.until("both requests", resting);
+      const column = page.screen().locate("│ step 0").column;
+      const later = step(page.screen(), steps.length - 1) + gap;
+      /** The conversation's rows drawn as focused. One can be blank, so it is not found by label. */
+      const reading = () =>
+        Array.from({ length: height }, (_, at) => top + at).filter(
+          (at) =>
+            page.repl.terminal.screen?.styleAt(column, at)?.background ===
+            REPL_PALETTE.highlightSurface,
+        );
+
+      // The first request's buttons leave their row blank, and nothing else moves.
+      const rest = page.screen();
+      expect(offers(rest)).toEqual([later]);
+      for (let at = top; at <= top + gap; at += 1) {
+        expect(rest.rows[at].slice(column, column + 45).trim()).toBe("");
+      }
+
+      // The pointer finds nothing there, and the keyboard goes past it.
+      const blank = top + gap - 1;
+      yield* page.click({ column: column + 1, row: blank });
+      yield* page.click({ column: column + ANSWER.length + 5, row: blank });
+      yield* page.type("\x076");
+      yield* page.key("Alt+ArrowDown");
+      yield* page.until("the later request's button", (one) =>
+        (one.focusedAt(later) ?? "").startsWith(ANSWER),
+      );
+      expect(permissionOpen(page.screen())).toBe(false);
+      expect(fake.responses).toEqual([]);
+
+      // One row at a time: a command that is partly in view offers nothing.
+      yield* page.key("Alt+ArrowUp");
+      yield* page.until("the conversation", (one) => !one.focuses(ANSWER));
+      let shown = 0;
+      while (!page.screen().shows("│ git add ")) {
+        const from = step(page.screen(), 0);
+        yield* page.key("ArrowUp");
+        yield* page.until("one row further up", (one) => step(one, 0) === from + 1);
+        shown += 1;
+        const whole = page.screen().shows("│ git add ");
+        const first = top + shown - 1 + gap;
+        expect(offers(page.screen()).includes(first)).toBe(whole);
+        expect(
+          page
+            .screen()
+            .rows[first + 1].slice(column, column + 45)
+            .trim(),
+        ).toBe("");
+      }
+      expect(shown).toBeGreaterThan(2);
+
+      // A focused button that is hidden gives focus to the conversation, and Enter does nothing.
+      yield* page.key("Alt+ArrowDown");
+      yield* page.key("ArrowRight");
+      yield* page.until("the first request's button", (one) => one.focuses(DELEGATE));
+      yield* page.wheel("down", { column, row: top + 1 });
+      yield* page.until("the first command cut", (one) => !one.shows("│ git add "));
+      yield* page.until("focus in the conversation", () => reading().length === 1);
+      expect(page.screen().focuses(ANSWER)).toBe(false);
+      expect(page.screen().focuses(DELEGATE)).toBe(false);
+      yield* page.key("Enter");
+      yield* sleep(100);
+      expect(permissionOpen(page.screen())).toBe(false);
+      expect(fake.responses).toEqual([]);
+
+      // One that scrolls out below its command gives focus to the command.
+      yield* page.key("End");
+      yield* page.until("the newest rows", resting);
+      yield* page.type("\x076");
+      yield* page.key("Alt+ArrowDown");
+      yield* page.key("ArrowRight");
+      yield* page.until("the later request's button", (one) =>
+        (one.focusedAt(later) ?? "").startsWith(DELEGATE),
+      );
+      while (offers(page.screen()).some((at) => at > step(page.screen(), 0))) {
+        const from = step(page.screen(), 0);
+        yield* page.wheel("up", { column, row: top + 1 });
+        yield* page.until("further up", (one) => step(one, 0) > from);
+      }
+      yield* page.until("focus on the command", (one) => reading()[0] === step(one, 0));
+      yield* page.key("Enter");
+      while (!offers(page.screen()).some((at) => at > step(page.screen(), 0))) {
+        const from = step(page.screen(), 0);
+        yield* page.key("ArrowDown");
+        yield* page.until("one row further down", (one) => step(one, 0) < from);
+      }
+      expect(reading()).toEqual([step(page.screen(), 0)]);
+      yield* page.key("ArrowRight");
+      yield* page.until("its button again", (one) => one.focuses(ANSWER));
+      expect(fake.responses).toEqual([]);
+
+      // The timeline's Answer opens each request whatever is in view, the older one first.
+      yield* page.key("End");
+      yield* pressAnswer(page);
+      yield* page.until("the older request", (one) => permissionOpen(one) && one.shows("part-0"));
+      yield* page.press("Allow", { onRow: "Reject" });
+      yield* page.until("it answered", (one) => !permissionOpen(one) && answerShown(one));
+      expect(page.screen().shows("[U] still typing")).toBe(true);
+      expect(page.screen().shows("a draft")).toBe(true);
+      yield* pressAnswer(page);
+      yield* page.until("the later request", permissionOpen);
+      yield* page.key("Escape");
+      yield* page.until("both answered", () => fake.responses.length === 2);
+      expect(fake.responses).toEqual([
+        { prompt: "publish", optionId: "allow" },
+        { prompt: "label", optionId: "reject" },
+      ]);
     });
   });
 }

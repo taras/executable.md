@@ -2964,39 +2964,35 @@ waiting in Submit.
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
         <ReplBench.WaitForText text="1 ?" row={size.rows - 1} />
-        <ReplBench.WaitForText text="│ git log -1 --oneline" as="second" />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
-        <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 4} />
+        <Let as="gap" value={size.columns === 72 ? 1 : 2} />
+        <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + gap} />
+        <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + gap + 2} as="second" />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + gap} />
+        <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + gap + 2} />
         <ReplBench.WaitForText text="[U] still typing" />
         <ReplBench.WaitForText text="permission requested:" present={false} />
         <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
         <If condition={size.columns === 72}>
-          <Repl.Focus.RightReading />
-          <ReplBench.Key key="Alt+ArrowUp" />
-          <ReplBench.WaitForText text="Let Sidekick decide" focused={true} row={second.row - 2} />
-          <ReplBench.Key key="ArrowLeft" />
-          <ReplBench.WaitForText text="Answer permission" focused={true} row={second.row - 2} />
-          <Repl.Focus.RightReading />
-          <ReplBench.Key key="Alt+ArrowDown" />
-          <ReplBench.WaitForText text="Answer permission" focused={true} row={second.row + 2} />
-          <ReplBench.Key key="ArrowRight" />
-          <ReplBench.WaitForText text="Let Sidekick decide" focused={true} row={second.row + 2} />
+          <ReplBench.Type text="One more." />
+          <ReplBench.Key key="Enter" />
+          <ReplBench.WaitForText text="[U] One more." as="added" />
+          <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" present={false} />
+          <ReplBench.WaitForText text="│ git log -1 --oneline" row={second.row - 1} />
+          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={second.row} />
+          <ReplBench.WaitForText text="Answer" row={size.rows - 1} />
+          <ReplBench.Screenshot name="chat-permission-72-hidden" />
+          <ReplBench.Click at={{row:first.row,column:first.column + 24}} />
           <Repl.Focus.RightReading />
           <ReplBench.Key key="ArrowUp" />
-          <ReplBench.Key key="ArrowUp" />
-        </If>
-        <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
-        <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + 4} />
-        <If condition={size.columns === 72}>
+          <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" at={first} />
+          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
           <ReplBench.Screenshot name="chat-permission-72-scrolled" />
           <ReplBench.Key key="End" />
-          <ReplBench.WaitForText text="│ git log -1 --oneline" at={second} />
-          <ReplBench.Scroll delta={-1} at={second} />
-          <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" />
-          <ReplBench.Scroll delta={30} at={second} />
-          <ReplBench.WaitForText text="│ git log -1 --oneline" at={second} />
-          <ReplBench.WaitForText text="[U] still typing" />
+          <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" present={false} />
+          <ReplBench.WaitForText text="X" row={added.row} as="remove" />
+          <ReplBench.Click at={remove} />
+          <ReplBench.WaitForText text="[U] One more." present={false} />
         </If>
       </Each>
       <File path="sidekick-prompts.jsonl" as="before" />

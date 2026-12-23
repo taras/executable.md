@@ -3051,8 +3051,20 @@ When delegation is available, **Let Sidekick decide** sits beside it on the same
 row. The command and the buttons start at the same column as the status rows. One
 blank row separates the buttons from whatever follows: another request, or the
 Sidekick's own row. If delegation fails, the reason appears directly below the
-command or headline, before the blank row. The blank rows are the same at every
-size: where the pane is too short for the whole block, the conversation scrolls. Once this process settles the request, the submitting exchange shows which
+command or headline, before the blank row. At 72×20 there is no blank row between
+the command and its buttons.
+
+The buttons are offered only while every row of their command or headline is in
+view, because **Let Sidekick decide** acts at once. Otherwise their row stays blank,
+so nothing moves, and neither the pointer nor the keyboard reaches them. They come
+back with the command. A command taller than the pane never offers them, and
+**Answer** in the timeline opens every request, whatever is in view. When a button that
+has focus is hidden or scrolls out of the pane, focus goes to its command's row if
+that is in view and otherwise to the conversation, never to another request's
+button. The command's row is a stop only then; Right goes from it to the buttons
+once they are offered.
+
+Once this process settles the request, the submitting exchange shows which
 choice was made and whether the person or Sidekick decided it. None of these
 lines is retained.
 
