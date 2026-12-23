@@ -139,6 +139,8 @@ export interface ReplLiveTurn {
 export interface ReplLivePermission {
   /** This process's own opaque handle for the request. */
   readonly key: string;
+  /** When the request arrived, in seconds of this process's clock. */
+  readonly started?: number;
   /** The live turn that owns it. */
   readonly turn: string;
   readonly toolCallId: string;
@@ -382,6 +384,7 @@ interface Slot {
 
 interface LiveRequest {
   readonly key: string;
+  readonly started: number;
   readonly turn: string;
   readonly toolCallId: string;
   readonly description?: string | undefined;
@@ -459,6 +462,7 @@ function frozenSlot(slot: Slot): ReplAgentSlot {
 function frozenRequest(request: LiveRequest): ReplLivePermission {
   return Object.freeze({
     key: request.key,
+    started: request.started,
     turn: request.turn,
     toolCallId: request.toolCallId,
     title: request.title,
@@ -902,10 +906,12 @@ export function useReplAgent(
       if (release !== undefined) {
         yield* ensure(release);
       }
+      const started = yield* ReplClock.operations.now();
       return yield* action<PermissionOutcome>(function (resolve) {
         let settled = false;
         const live: LiveRequest = {
           key: allocate("request"),
+          started,
           turn: held.key,
           toolCallId: request.toolCall.toolCallId,
           title: request.toolCall.title,

@@ -746,7 +746,7 @@ function* exchange(page: ReplPage, order: number, one: Exchange): Operation<void
     yield* page.until(
       `Round ${order} waiting for an answer with its Draft Stop`,
       (reading) =>
-        reading.shows(`Round ${order}  waiting for an answer`) &&
+        reading.shows(`Round ${order}  Waiting for you`) &&
         reading.found("Stop", ROUND_RUNNING) === 1,
     );
     yield* page.press("Stop", ROUND_RUNNING);

@@ -214,7 +214,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // before it settled, which the transcript marks; what it *bound* is read in
     // the drawer after the reopen below, because the prompt is rendered where it
     // is answered rather than on the surface behind it.
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
 
     // Left through Exit REPL, with the question still open.
     yield* leaveRepl(first);
@@ -231,7 +231,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     yield* replOpened(second, REACH_MS);
     // The question is offered again, which is what says the unfinished entry
     // started once rather than being replayed into a settled state.
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // And no completed operation ran again: a replayed write would have
     // overwritten the shell's edit, a replayed delete would have removed the
@@ -473,7 +473,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* holding(join(working, "note.md"), "first");
     yield* removed(join(working, "obsolete.md"));
     expect(yield* exists(join(working, "after.md"))).toBe(false);
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
 
     yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
@@ -485,7 +485,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
 
     const second = yield* allocate(outside(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // No completed operation ran again — the selection included. A reselected
     // placement would have reached a selector; a replayed write would have
@@ -837,7 +837,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // The prefix ran: the file is there, the commit was made, and the write
     // after the question is not.
     yield* holding(join(working, "note.md"), "first");
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
     const recorded = yield* gitSaid(working, ["rev-parse", "HEAD"], home);
     expect(recorded).toMatch(/^[0-9a-f]{40}$/);
@@ -878,7 +878,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // No completed operation ran again, and no `git` ran at all — not a
     // `write-tree`, not a `git var`, not a `rev-parse`.

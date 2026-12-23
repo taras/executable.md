@@ -164,7 +164,7 @@
         <ReplBench.WaitForText text="</Dir>" />
         <ReplBench.WaitForText text="Submit" as="submit" />
         <ReplBench.Click at={submit} />
-        <ReplBench.WaitForText text="waiting for an answer" />
+        <ReplBench.WaitForText text="Waiting for you" />
         <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
         <ReplBench.Click at={details} />
         <ReplBench.WaitForText text="Exit REPL" as="exit" />
@@ -183,7 +183,7 @@
       </Dir>
 
       <ReplBench resume={held.resume} mount={currentMounts} allowAbsolute={true} expectExit={true} as="finished">
-        <ReplBench.WaitForText text="waiting for an answer" />
+        <ReplBench.WaitForText text="Waiting for you" />
         <ReplBench.WaitForText text="Answer" endOfLine={true} as="answer" />
         <ReplBench.Click at={answer} />
         <ReplBench.WaitForText text="Saved historical." />

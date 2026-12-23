@@ -4709,8 +4709,10 @@ function liveOf(
     commandOutput: session.commandOutput,
     question: session.overlay.question,
     expansion: session.expansion.state,
+    expansionStarted: session.expansionStarted,
     pausable: session.controller !== undefined,
     running: session.live,
+    roundStarted: session.entryStarted,
     agent: session.agent,
     lifecycle: session.lifecycle,
     componentActivity: session.activity?.activity(),
@@ -6369,6 +6371,7 @@ function* prepared(
       renderer.resize(size);
       let view = yield* compose(size);
       if (
+        view.live.roundStarted !== undefined ||
         view.live.componentActivity !== undefined ||
         view.live.sidekick?.responseActivity !== undefined ||
         view.live.sidekick?.pending !== undefined ||

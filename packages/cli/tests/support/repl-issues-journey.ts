@@ -183,7 +183,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
     const mark = server.issues[0]?.body ?? "";
 
     // And the write after the question has not happened.
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
 
     yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
@@ -231,7 +231,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
       home,
     );
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
     expect(creates(server)).toBe(1);
     expect(yield* exists(join(home, "after.md"))).toBe(false);
 

@@ -2417,13 +2417,13 @@ them in their usual places. With no Round at work the editor takes those rows:
 ```text
 └──────────────────────────────────────────────┘
                       Format   Discard   Submit
-● Round 2  git status --short                12s
+● Round 2  git status --short                14s
                                    Pause   Stop
  1 ✓  2 ●
 ```
 
 [One row above](#what-the-screen-says-the-execution-is-doing) names the Round at
-work, what it is doing and how long that has taken. Both rows span the pane from
+work, what it is doing and how long the Round has taken. Both rows span the pane from
 its left edge to one cell short of its right, so the time and Stop end in the same
 column with exactly one pane cell after them, at every size. A long name shortens
 before it crowds the time. The row, Pause and Stop leave when the Round settles,
@@ -2630,13 +2630,14 @@ because the bar that holds it belongs to the Round pane. The row goes when
 nothing waits. A Round's question adds no row to any view: **Answer** is in the timeline.
 
 What a Round is doing is said once, on the row above the Round's
-actions. It names the Round, what it is doing now, and how long that has taken.
+actions. It names the Round and what it is doing now, and ends with how long the
+Round has taken.
 Where three panes are drawn, a divider across the pane stands above it and a blank
 row below it:
 
 ```text
 ─────────────────────────────────────────────────────
-● Round 2  git status --short                    12s
+● Round 2  deno test --filter repl · 40s      1m 02s
 
   + New Round                          Pause   Stop
 ```
@@ -2648,22 +2649,54 @@ divider and its blank row are all gone, and only the actions are left.
 What it is doing is the active agent tool's own label where a tool call is running,
 otherwise the innermost component being expanded, such as `Checkout › Totals`. A
 command written in the document reads `Shell`: its interpolated text has not been
-through disclosure, and the Round's source shows it. The time belongs to that work,
-so it starts again when the Round moves on. The row stays while an older Round, a
+through disclosure, and the Round's source shows it. The row stays while an older Round, a
 saved step or the editor is on the screen, and keeps naming the Round at work. Nothing
 else in the Round pane repeats that the Round runs.
 
 | the row says | when |
 | --- | --- |
 | `● Round 2  preparing` | the document is being validated, before the Round exists |
-| `● Round 2  git status --short  12s` | the Round is running |
-| `● Round 2  waiting for an answer  12s` | a question is unanswered; **Answer** is in the timeline |
-| `● Round 2  waiting for permission  12s` | a request is undecided, with **[Permission requested]** at the row's end |
-| `‖ Round 2  Pausing…  12s` | a pause was asked for and is not yet held |
-| `‖ Round 2  Paused  12s` | expansion is held |
-| `● Round 2  settling` | the outcome is recorded and the Round's work is still coming down |
+| `● Round 2  git status --short  14s` | the Round is running, and this command has run for less than 10 seconds |
+| `● Round 2  deno test --filter repl · 40s  1m 02s` | this command has run for 10 seconds or more |
+| `● Round 2  Waiting for your answer · 3m 10s  24m 02s` | a question is unanswered; **Answer** is in the timeline |
+| `● Round 2  waiting for permission · 10s  17s` | a request is undecided, with **[Permission requested]** at the row's end |
+| `‖ Round 2  Pausing… · 10s  15s` | a pause was asked for and is not yet held |
+| `‖ Round 2  Paused · 5m 00s  29m 20s` | expansion is held |
+| `● Round 2  settling  29m 31s` | the outcome is recorded and the Round's work is still coming down |
 | `Round 2  unfinished · no successor can start` | the Round reached no outcome and nothing holds it |
 | `Reading history  Send unavailable · 2 is live` | a frozen position is being read; the newest number returns |
+
+<a id="elapsed-time"></a>
+
+The time at the end of the row is the Round's. It counts from when the Round started,
+after its document was validated, through every wait and pause, and does not start
+again when the work changes. The time after a dot belongs to the words before it: the
+command from its first report, the component from its entry, the question or permission
+request from when it was asked, and `Pausing…` or `Paused` from when that state began.
+It is shown from 10 seconds on, so quick work does not flicker. `running` and `settling`
+have no time of their own.
+
+These starts are kept in memory by the process that saw them, and nothing saves them.
+A Round that an earlier process started shows no time for the Round. A question that
+is asked again after reopening counts from then.
+
+| how long | while it runs | |
+| --- | --- | --- |
+| under a minute | `0s`, `42s` | whole seconds |
+| under an hour | `1m 05s`, `22m 12s` | seconds take two digits |
+| under a day | `1h 05m`, `23h 40m` | minutes take two digits, and there are no seconds |
+| a day or more | `1d 03h`, `2d 11h` | hours take two digits, and there are no minutes |
+
+A time that has stopped is written the same way without a zero at its end, `3m 14s` or
+`30m`, and as `<1s` under one second. Text that a command or document prints keeps its
+own times.
+
+A time is drawn whole or not at all, always in grey (`#7b858d`). Where the row is too
+short, `Waiting for your answer` becomes `Waiting for you`, and the name of a command
+or component ends in `…` while at least 8 cells of it are left. The time after the dot
+goes next, then the rest of the words, and the Round's time last. At 120×30
+**[Permission requested]** leaves too few cells for a Round's time of 10 seconds or
+more.
 
 A running Round's row is in the running colour, and one that waits or is paused is
 in the waiting colour. At 72×20 the row belongs to the Rounds outlet. The timeline
@@ -4023,8 +4056,8 @@ nothing holding it is `unfinished` — stopped, never an inferred pause.
 
 Pausing stops expansion, not work that has already started elsewhere. A head
 that changes while nothing is appended publishes through the wake the session
-and the controller already send. The elapsed time draws one frame a second
-for as long as the row shows it, a paused Round's included.
+and the controller already send. The row draws a new frame each second for as long
+as it shows a time, a paused Round's included.
 
 ## History is immutable; the present is explicit
 

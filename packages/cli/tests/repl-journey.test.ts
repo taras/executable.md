@@ -1703,7 +1703,7 @@ describe("REPL original first-use paths and question ownership", () => {
           yield* runSource(page, SHORT_QUESTION);
           yield* page.until("the waiting announcement", (one) => one.shows("Answer"));
           if (size.columns === 72) {
-            expect(roundStatusOf(page.screen())).toContain("waiting for an answer");
+            expect(roundStatusOf(page.screen())).toContain("Waiting for you");
           }
           yield* sessions(page);
           expect(formOpen(page.screen())).toBe(false);

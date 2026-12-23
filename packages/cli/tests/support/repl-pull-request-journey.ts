@@ -296,7 +296,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     // the screen rather than as an absent managed checkout. What Git was asked
     // travels with that report, because the sentence alone cannot say which
     // locator a clone actually attempted.
-    yield* reached(first, "waiting for an answer", shim.log, service);
+    yield* reached(first, "Waiting for you", shim.log, service);
     const working = yield* managedCheckout(home, "worktrees");
 
     // The prefix ran: the file is there, the commit was made, and the branch
@@ -381,7 +381,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // And the two first-run files are still exactly as that run left them:
     // these bytes say nothing was rewritten, which is a different claim from

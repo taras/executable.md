@@ -650,7 +650,7 @@ describe("History round controls", () => {
       const observed = yield* frame(scene, chips);
       expect(observed.keys).toContain("footer:asked");
       expect(drawnLabel(presenter, observed, "rail:round:3")).toBe("3 ●");
-      expect(presenter.grid.rows().join("\n")).toContain("● Round 3  waiting for an answer");
+      expect(presenter.grid.rows().join("\n")).toContain("● Round 3  Waiting for your answer");
       expect(glyphIn(presenter, observed, "rail:round:3", "●")).toBe(REPL_PALETTE.lifecycleActive);
       expect(glyphIn(presenter, observed, "rail:round:2", "✓")).toBe(REPL_PALETTE.success);
     }

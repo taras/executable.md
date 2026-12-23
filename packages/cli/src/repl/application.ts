@@ -258,6 +258,7 @@ import type {
   ReplRow,
   ReplScope,
 } from "./model.ts";
+import { elapsedTime } from "./elapsed-time.ts";
 import type { ReplFormField, ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAgentReading,
@@ -301,6 +302,8 @@ export interface ReplLive {
   /** The question waiting right now, or none. */
   readonly question: ReplQuestion | undefined;
   readonly expansion: ExpansionState;
+  /** When expansion entered that state, in seconds of this process's clock. */
+  readonly expansionStarted?: number;
   /** Whether this process holds the continuations, and so may pause at all. */
   readonly pausable: boolean;
   /**
@@ -328,6 +331,12 @@ export interface ReplLive {
    * refuse. Readiness is a fact about both halves, and this is the live half.
    */
   readonly running: boolean;
+  /**
+   * When the running Round started, in seconds of this process's clock.
+   *
+   * Absent for a Round an earlier process started, because no record holds it.
+   */
+  readonly roundStarted?: number;
   /**
    * What this process knows about Agent work no record holds yet.
    *
@@ -15923,9 +15932,15 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
     return undefined;
   }
   const started: number[] = [];
-  const round = roundStatusShown(view) ? roundStatus(view)?.started : undefined;
-  if (round !== undefined) {
-    started.push(round);
+  const round = roundStatusShown(view) ? roundStatus(view) : undefined;
+  if (round?.roundStarted !== undefined) {
+    started.push(round.roundStarted);
+  }
+  if (round?.started !== undefined) {
+    // Nothing is drawn for this part until it has lasted long enough to show.
+    started.push(
+      round.started + (elapsedSeconds(round.started, at) < PART_SECONDS ? PART_SECONDS - 1 : 0),
+    );
   }
   const window = admission.windows.get(SIDEKICK_WINDOW);
   if (window !== undefined && window.count > 0) {
@@ -17100,8 +17115,12 @@ interface ReplRoundStatus {
   readonly role: ReplPresentationRole;
   readonly detail: string;
   readonly detailRole: ReplPresentationRole;
-  /** When the work the detail names began, where this process watched it begin. */
+  /** The same words in fewer cells, for a row the detail does not fit. */
+  readonly shortDetail?: string;
+  /** When what the detail names began, where this process watched it begin. */
   readonly started?: number;
+  /** When the Round itself began, on the same terms. */
+  readonly roundStarted?: number;
 }
 
 /** What the running Round is doing now: its agent's tool call, or the element it is expanding. */
@@ -17168,32 +17187,39 @@ function roundStatus(view: ReplView): ReplRoundStatus | undefined {
         }
       : undefined;
   }
-  const work = currentWork(view, open.key);
-  const started = work.started === undefined ? {} : { started: work.started };
+  const roundStarted = live.roundStarted;
   if (pausing) {
     return {
       title: `${PAUSE_GLYPH} Round ${open.order}`,
       role: "waiting",
       detail: live.expansion === "paused" ? "Paused" : "Pausing…",
       detailRole: "waiting",
-      ...started,
+      started: live.expansionStarted,
+      roundStarted,
     };
   }
-  const waiting =
-    readiness.kind === "answer"
-      ? "waiting for an answer"
-      : readiness.kind === "permission"
-        ? "waiting for permission"
-        : undefined;
-  if (waiting !== undefined) {
+  if (readiness.kind === "answer") {
     return {
       title: `● Round ${open.order}`,
       role: "waiting",
-      detail: waiting,
+      detail: "Waiting for your answer",
+      shortDetail: "Waiting for you",
       detailRole: "waiting",
-      ...started,
+      started: live.question?.started,
+      roundStarted,
     };
   }
+  if (readiness.kind === "permission") {
+    return {
+      title: `● Round ${open.order}`,
+      role: "waiting",
+      detail: "waiting for permission",
+      detailRole: "waiting",
+      started: live.agent.requests[0]?.started,
+      roundStarted,
+    };
+  }
+  const work = currentWork(view, open.key);
   const label =
     readiness.kind === "settling" || work.label === undefined
       ? undefined
@@ -17201,13 +17227,15 @@ function roundStatus(view: ReplView): ReplRoundStatus | undefined {
   return {
     title: `● Round ${open.order}`,
     role: "lifecycle-active",
+    // "running" and "settling" say what the Round itself is doing, and its own
+    // time is already at the end of the row.
     ...(label
-      ? { detail: label, detailRole: "output" }
+      ? { detail: label, detailRole: "output", started: work.started }
       : {
           detail: readiness.kind === "settling" ? "settling" : "running",
           detailRole: "lifecycle-active",
         }),
-    ...started,
+    roundStarted,
   };
 }
 
@@ -17226,38 +17254,64 @@ function roundStatusShown(view: ReplView): boolean {
   );
 }
 
-/** The Round's status in exactly `room` cells: what it is doing yields before how long. */
+/**
+ * The Round's status in exactly `room` cells.
+ *
+ * The Round's own time ends the row and is the last thing given up: the time of
+ * what it is doing goes first, then the words. A time is drawn whole or not at
+ * all.
+ */
 function roundStatusRuns(
   view: ReplView,
   status: ReplRoundStatus,
   room: number | undefined,
 ): readonly ReplTokenRun[] {
-  const seconds =
-    status.started === undefined || view.frameAt === undefined
-      ? ""
-      : `  ${elapsedSeconds(status.started, view.frameAt)}s`;
-  const whole = status.title.length + 2 + status.detail.length + seconds.length;
-  const width = room ?? whole;
+  const lasted = (start: number | undefined): number | undefined =>
+    start === undefined || view.frameAt === undefined
+      ? undefined
+      : elapsedSeconds(start, view.frameAt);
+  const round = lasted(status.roundStarted);
+  const total = round === undefined ? "" : `  ${elapsedTime(round, "running")}`;
+  const seconds = lasted(status.started);
+  const part =
+    seconds === undefined || seconds < PART_SECONDS ? "" : ` · ${elapsedTime(seconds, "running")}`;
+  const width = room ?? status.title.length + 2 + status.detail.length + part.length + total.length;
   const title = elided(status.title, width);
-  // The time goes before the last cells of what it times.
-  const time = title.length + 2 + STATUS_DETAIL_CELLS + seconds.length > width ? "" : seconds;
-  const detail = elided(status.detail, width - title.length - 2 - time.length);
-  const used = title.length + (detail === "" ? 0 : 2 + detail.length) + time.length;
+  const end = title.length + total.length > width ? "" : total;
+  const left = Math.max(0, width - title.length - 2 - end.length);
+  const spellings = [
+    status.detail,
+    ...(status.shortDetail === undefined ? [] : [status.shortDetail]),
+  ];
+  const whole = spellings.find((words) => words.length + part.length <= left);
+  // A command still says which one it is when it is cut. The words for a wait
+  // or a pause do not, so they stay whole and give up their time instead.
+  const cut = status.detailRole === "output" && left - part.length >= STATUS_DETAIL_CELLS;
+  const beside = whole !== undefined || cut ? part : "";
+  const words =
+    whole ??
+    spellings.find((one) => one.length + beside.length <= left) ??
+    elided(spellings.at(-1) ?? "", left - beside.length);
+  const used = title.length + (words === "" ? 0 : 2 + words.length + beside.length) + end.length;
   return tokenRuns([
     { text: title, token: status.role },
-    ...(detail === ""
+    ...(words === ""
       ? []
       : [
           { text: "  ", token: "control-room" as const },
-          { text: detail, token: status.detailRole },
+          { text: words, token: status.detailRole },
+          { text: beside, token: "metadata" as const },
         ]),
     { text: " ".repeat(Math.max(0, width - used)), token: "control-room" },
-    { text: time, token: "metadata" },
+    { text: end, token: "metadata" },
   ]);
 }
 
-/** The fewest cells of what a Round is doing worth keeping its elapsed time beside. */
+/** The fewest cells of a command's name worth keeping its own time beside. */
 const STATUS_DETAIL_CELLS = 8;
+
+/** How long one part of a Round lasts before its own time is drawn, so a quick one does not flicker. */
+const PART_SECONDS = 10;
 
 const PAUSE_GLYPH = "‖";
 
