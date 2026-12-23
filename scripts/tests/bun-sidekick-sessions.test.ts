@@ -105,7 +105,10 @@ function* useMachine(): Operation<Machine> {
     NPM_CONFIG_UPDATE_NOTIFIER: "false",
   };
   function* digest(): Operation<string> {
-    const [name, ...others] = yield* until(readdir(join(sessions, "ownership")));
+    // A record being replaced has its next version staged beside it.
+    const [name, ...others] = (yield* until(readdir(join(sessions, "ownership")))).filter((one) =>
+      one.endsWith(".json"),
+    );
     if (name === undefined || others.length > 0) {
       throw new Error(`this machine names ${others.length + (name ? 1 : 0)} sessions, not one`);
     }
