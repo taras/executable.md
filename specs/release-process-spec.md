@@ -54,8 +54,7 @@ and both manifests are present.** That is the whole definition, and everything
 that selects release members uses it: the publish-workflow generator, the npm
 builder, `deno task bump`, both tag-time gates and the pull-request check.
 Membership is therefore the workspace and not a list — a new package joins by
-existing. `packages/test-support` is the one private member, and it stays at
-`0.0.0`.
+existing. `packages/test-support` is private, and it stays at `0.0.0`.
 
 Identity comes from `deno.json` because that is the name the packages actually
 publish under. Nothing requires the two manifests to agree about it, so a
@@ -153,7 +152,7 @@ The bump touches nothing else.
   (leaves run in parallel), plus one `jsr` job for the whole workspace.
 
   `@executablemd/agent` publishes after `core`, `durable-streams` and
-  `runtime`, which it depends on, and before `acp`, `workflow`, `test-agent`
+  `runtime`, which it depends on, and before `acp`, `test-agent`
   and `cli`, which declare it. Those edges come from the manifests like every
   other, so a package that starts importing Agent gains its edge at the next
   regeneration.
@@ -182,7 +181,7 @@ tarballs. Verify it on the emitted manifest: after a `scripts/build-npm.ts` run,
 
 ### Building a package
 
-The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A prepared runtime's notice is no module, so the builder copies it beside the emitted modules it covers.
+The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A third party's notice is no module, so the builder copies it beside the emitted modules it covers: the prepared runtimes' notices and the licence of the vendored filesystem in `@executablemd/workflow`.
 
 One build serves both purposes, and it runs in two phases.
 
@@ -210,6 +209,14 @@ npm installs a local directory and on what that sibling's own build left in its
 `install-links=true` the dependent's install fails. Finalizing at the end is
 what makes the build independent of both. No install or type check runs after
 finalization begins.
+
+**A package that names `main` can be selected by name.** dnt writes an export map
+that answers the `import` condition alone. `xmd --plugin=<package>` resolves the
+name as `require` does, so that map would publish a Plugin nobody could select.
+For a member whose `package.json` names a `main` module, finalization adds a
+`default` condition to the root entry. It names the same module and comes last,
+so an importer gets what it got before. The build fails when such a member
+exports no root entry.
 
 **The result is publishable, or the build fails.** Before reporting success the
 builder inspects every generated manifest and refuses a dependency range
@@ -385,8 +392,8 @@ reason discarded.
 No read decides whether to publish. A read is a claim about a moment that has
 passed, and npm accepts a write before its package reads report it — so a
 reservation a read finds missing may have been made since, and one it makes may
-not be visible yet. Both failure modes were observed bootstrapping
-`@executablemd/workflow`: a completed run reported as failed because the read
+not be visible yet. Both failure modes were observed bootstrapping a
+package: a completed run reported as failed because the read
 back still answered 404, and the re-run that followed planning a publish for a
 version that already existed. The placeholder is therefore always offered, and
 npm's answer settles it. npm 11.17 asks the registry for the package's versions

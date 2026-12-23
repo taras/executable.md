@@ -50,7 +50,7 @@
 import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { members, optionalText, text } from "@executablemd/git";
 import {
   gitAddResultJson,
@@ -143,7 +143,7 @@ export type ReplGitValue = GitAddResult | GitSwitchResult | GitCommitResult;
  * absent ordinary identity is the host saying it cannot name a committer.
  *
  * Keeping them apart is what stops a native Add's ignored-path refusal from
- * being rebuilt with the Workflow formatter's sentence, which says the staging
+ * being rebuilt with the composition formatter's sentence, which says the staging
  * was discarded. Nothing rolls back here, so nothing may say that.
  */
 export type ReplGitVocabulary = "native-git" | "composition-git" | "ordinary-identity";
@@ -482,8 +482,8 @@ function parseRefusal(value: unknown, operation: ReplGitOperation): ReplGitRefus
 /**
  * The result this saved value describes for this request, or `undefined`.
  *
- * The same arithmetic the Workflow parsers apply, over an absolute host
- * checkout path instead of a Workspace-relative one. Where a checkout path is
+ * The same arithmetic the Git result parsers apply, over an absolute host
+ * checkout path. Where a checkout path is
  * placed is this host's own question and is held to the entry's private
  * registrations by the caller; what is decided here is that the result
  * describes *this* request and describes a transition the operation makes.

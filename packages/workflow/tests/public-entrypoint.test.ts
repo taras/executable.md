@@ -25,10 +25,10 @@ import { until } from "effection";
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { withWorkflowWorkspace } from "@executablemd/workflow/deno";
-import type { WorkflowWorkspaceOptions } from "@executablemd/workflow/deno";
-import * as published from "@executablemd/workflow/deno";
-import * as root from "@executablemd/workflow";
+import { withWorkflowWorkspace } from "../deno.ts";
+import type { WorkflowWorkspaceOptions } from "../deno.ts";
+import * as published from "../deno.ts";
+import * as root from "../mod.ts";
 import { useInvokingHome } from "../../git/tests/support/credential-home.ts";
 import { readdir, readTextFile, stat } from "@effectionx/fs";
 import type { Operation } from "effection";
@@ -222,18 +222,24 @@ describe("workflow published Deno entrypoint", () => {
 /**
  * Where the Git feature is, and where it is not.
  *
- * #443 held one module — `src/run.ts` — to a single named Git import, because
- * everything else that retained, recognized, resumed or sealed a run already
- * reached no repository. #822 finishes that: the feature is its own package, so
- * the rule is no longer "one exception" but "none at all".
+ * What retains, recognizes, resumes and seals a run reaches no repository. Only
+ * `src/git/`, which records Git work in a run, and `src/host/`, which assembles
+ * one, name the Git package. The Git package names neither.
  *
  * These read the source tree rather than the module graph. An import is a fact
  * about a file, and a test that only exercised behaviour would pass right up
  * until something imported Git and never used it.
  */
 describe("the boundary between workflow and git", () => {
-  function packageFile(pkg: string, relative: string): string {
-    return fileURLToPath(new URL(`../../${pkg}/${relative}`, import.meta.url));
+  /** The two trees these cases read, each with the entrypoints beside its `src`. */
+  const TREES = {
+    workflow: { root: "..", entrypoints: ["mod.ts", "deno.ts"] },
+    git: { root: "../../git", entrypoints: ["mod.ts", "api.ts", "deno.ts"] },
+  } as const;
+  type Tree = keyof typeof TREES;
+
+  function treeFile(tree: Tree, relative: string): string {
+    return fileURLToPath(new URL(`${TREES[tree].root}/${relative}`, import.meta.url));
   }
 
   /**
@@ -256,14 +262,14 @@ describe("the boundary between workflow and git", () => {
     return found;
   }
 
-  /** Every `.ts` file under one directory of one package, recursively. */
-  function* moduleFiles(pkg: string, relative: string): Operation<string[]> {
+  /** Every `.ts` file under one directory of one tree, recursively. */
+  function* moduleFiles(tree: Tree, relative: string): Operation<string[]> {
     const found: string[] = [];
-    for (const name of yield* readdir(packageFile(pkg, relative))) {
+    for (const name of yield* readdir(treeFile(tree, relative))) {
       const child = `${relative}/${name}`;
-      const stats = yield* stat(packageFile(pkg, child));
+      const stats = yield* stat(treeFile(tree, child));
       if (stats.isDirectory()) {
-        found.push(...(yield* moduleFiles(pkg, child)));
+        found.push(...(yield* moduleFiles(tree, child)));
       } else if (name.endsWith(".ts")) {
         found.push(child);
       }
@@ -271,26 +277,25 @@ describe("the boundary between workflow and git", () => {
     return found;
   }
 
-  function* productionModules(pkg: string): Operation<string[]> {
-    return [...(yield* moduleFiles(pkg, "src")), "mod.ts", "deno.ts"];
+  function* productionModules(tree: Tree): Operation<string[]> {
+    return [...(yield* moduleFiles(tree, "src")), ...TREES[tree].entrypoints];
   }
 
-  /** Whether a specifier names the Git package or the local Git capability. */
+  /** Whether a specifier names the Git package, its source, or a local Git module. */
   function namesGit(specifier: string): boolean {
-    return /(?:^|\/)git\.ts$/.test(specifier) || /^@executablemd\/git(?:\/|$)/.test(specifier);
+    return (
+      /(?:^|\/)git\.ts$/.test(specifier) ||
+      /(?:^|\/)git\//.test(specifier) ||
+      /^@executablemd\/git(?:\/|$)/.test(specifier)
+    );
   }
 
-  /** Whether a specifier names the GitHub package. */
-  function namesGitHub(specifier: string): boolean {
-    return /^@executablemd\/github(?:\/|$)/.test(specifier);
+  /** Whether a specifier names this package, by path or by package. */
+  function namesWorkflow(specifier: string): boolean {
+    return /(?:^|\/)workflow(?:\/|$)/.test(specifier);
   }
 
-  /** Whether a specifier reaches into another package's source rather than its entrypoint. */
-  function reachesWorkflowSource(specifier: string): boolean {
-    return /(?:^|\/)workflow\/(src|tests)\//.test(specifier);
-  }
-
-  it("names Git in no workflow production module, in any import form", function* () {
+  it("names Git in nothing that retains a run, in any import form", function* () {
     const scanned = yield* productionModules("workflow");
 
     // The scan has to be looking at something: a glob that matched nothing
@@ -319,40 +324,35 @@ describe("the boundary between workflow and git", () => {
 
     const importing: string[] = [];
     for (const relative of scanned) {
-      const source = yield* readTextFile(packageFile("workflow", relative));
-      if (specifiers(source).some(namesGit) || specifiers(source).some(namesGitHub)) {
+      if (relative.startsWith("src/git/") || relative.startsWith("src/host/")) {
+        continue;
+      }
+      const source = yield* readTextFile(treeFile("workflow", relative));
+      if (specifiers(source).some(namesGit)) {
         importing.push(relative);
       }
     }
-    // No exception. #443's single `run.ts` allowance is gone with the feature.
     expect(importing).toEqual([]);
   });
 
-  it("reaches workflow only through its entrypoints, and github not at all", function* () {
+  it("names this package in no module of the Git package", function* () {
     const scanned = yield* productionModules("git");
     expect(scanned.length).toBeGreaterThan(40);
     expect(scanned).toContain("mod.ts");
     expect(scanned).toContain("deno.ts");
     expect(scanned).toContain("src/plugin.ts");
 
-    const sourceReaching: string[] = [];
-    const gitHubReaching: string[] = [];
+    const reaching: string[] = [];
     for (const relative of scanned) {
-      const source = yield* readTextFile(packageFile("git", relative));
-      const named = specifiers(source);
-      if (named.some(reachesWorkflowSource)) {
-        sourceReaching.push(relative);
-      }
-      if (named.some(namesGitHub)) {
-        gitHubReaching.push(relative);
+      const source = yield* readTextFile(treeFile("git", relative));
+      if (specifiers(source).some(namesWorkflow)) {
+        reaching.push(relative);
       }
     }
-    // Workflow is a dependency with two doors, and this package uses them.
-    expect(sourceReaching).toEqual([]);
-    expect(gitHubReaching).toEqual([]);
+    expect(reaching).toEqual([]);
 
     // The matcher recognizes what it is looking for.
-    expect(reachesWorkflowSource("../../workflow/src/deno/workspace/host.ts")).toBe(true);
-    expect(reachesWorkflowSource("@executablemd/workflow/deno")).toBe(false);
+    expect(namesWorkflow("../workflow/src/run.ts")).toBe(true);
+    expect(namesWorkflow("@executablemd/workflow/deno")).toBe(true);
   });
 });

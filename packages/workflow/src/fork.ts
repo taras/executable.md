@@ -1,7 +1,7 @@
 /**
  * Which retained events a fork inherits, and what its own journal begins with.
  *
- * A fork is a new run whose history starts as somebody else's. `--at` names one
+ * A fork is a new run whose history starts as somebody else's. `at` names one
  * committed event of the source, and everything the source retained up to and
  * including it becomes the fork's inherited prefix.
  *
@@ -68,7 +68,7 @@ export interface ForkSelection {
 }
 
 /**
- * The prefix `--at` names, or why it names nothing a fork can inherit.
+ * The prefix `at` names, or why it names nothing a fork can inherit.
  *
  * Answered rather than raised: every one of these is a caller's request being
  * refused before a destination exists.
@@ -82,7 +82,7 @@ export function selectForkPrefix(
     return Err(
       new WorkflowRequestError(
         `no retained event of this run is ${JSON.stringify(checkpointEventId)}. ` +
-          "`xmd workflow history <run-id> --forkable` lists the checkpoints a fork may select.",
+          "The run's forkable history lists the checkpoints a fork may select.",
       ),
     );
   }

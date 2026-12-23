@@ -216,7 +216,7 @@ import { componentAnswerRegistrar } from "./component-answers.ts";
 import type { ComponentAnswerInstallation } from "./component-answers.ts";
 import { packagedAssetReader } from "./component-documentation.ts";
 import type { DocumentationContribution, DocumentationReader } from "./component-documentation.ts";
-import type { WorkflowComponentBundle, WorkflowComponentCatalog } from "./components/bundle.ts";
+import type { ComponentBundle, ComponentBundleCatalog } from "./components/bundle.ts";
 import type { CodeBlockContext, CodeBlockResult, EvalEnv } from "./types.ts";
 import { readRootSource, rootSourcePath } from "./root-source.ts";
 import { composeRootDefinition } from "./root-composition.ts";
@@ -283,7 +283,7 @@ type DurableSelection =
   | { kind: "target-failure"; path: string; content: string; failure: TargetFailureRecord }
   | { kind: "registered"; origin: string; reserved: boolean }
   /**
-   * A component the workflow definition is closed over.
+   * A component the execution is closed over.
    *
    * The exact pinned source is retained, as a repository selection retains what
    * it read, so a replay reconstructs the component from the record instead of
@@ -292,7 +292,7 @@ type DurableSelection =
    * blob's own object id — which is what a trusted host verifies the retained
    * selection against before any of it is replayed.
    */
-  | { kind: "workflow"; path: string; sourceHash: string; content: string }
+  | { kind: "bundle"; path: string; sourceHash: string; content: string }
   /**
    * Exact Markdown this execution declares.
    *
@@ -411,12 +411,12 @@ function readDurableSelection(value: unknown): DurableSelection | undefined {
     return undefined;
   }
 
-  if (kind === "workflow") {
+  if (kind === "bundle") {
     const sourceHash = record["sourceHash"];
     if (members !== 4 || typeof sourceHash !== "string") {
       return undefined;
     }
-    return { kind: "workflow", path, sourceHash, content };
+    return { kind: "bundle", path, sourceHash, content };
   }
 
   if (kind === "repository") {
@@ -470,7 +470,7 @@ const UNREADABLE_IMPORT_RECORD = "A recorded component import cannot be read by 
  * be rebuilt with its fields intact instead of reduced to prose.
  *
  * `selector` is sanitized invocation metadata. It is never identity: it does
- * not occupy the exact-target field, and it never reaches a workflow
+ * not occupy the exact-target field, and it never reaches a retained
  * definition.
  */
 type TargetFailureRecord = {
@@ -502,7 +502,7 @@ interface ImportInputs {
   readonly loadModule: LoadComponentModule;
   readonly searchPaths: string[];
   readonly registry: ComponentRegistry;
-  readonly bundle: WorkflowComponentCatalog | undefined;
+  readonly bundle: ComponentBundleCatalog | undefined;
   readonly declared: InstalledComponents | undefined;
   /** Everything this execution declares, as selection reads it. */
   readonly catalog: ExecutionDeclarationCatalog;
@@ -556,7 +556,7 @@ function* selectImport(
   const selected = yield* selectComponent(name, {
     includes: searchPaths,
     registry,
-    ...(bundle === undefined ? {} : { workflow: bundle }),
+    ...(bundle === undefined ? {} : { bundle }),
     declared: catalog,
   });
 
@@ -572,12 +572,12 @@ function* selectImport(
         path: selected.path,
         content: yield* readTextFile(selected.path),
       };
-    case "workflow":
+    case "bundle":
       // The exact pinned source, already in hand: the bundle was read from the
       // definition's own commit before this run existed, so recording it reads
       // nothing and a replay reconstructs it without resolving a name.
       return {
-        kind: "workflow",
+        kind: "bundle",
         path: selected.path,
         sourceHash: selected.sourceHash,
         content: selected.content,
@@ -711,7 +711,7 @@ function* materializeImport(
     return declaration.definition;
   }
 
-  if (selection.kind === "workflow") {
+  if (selection.kind === "bundle") {
     // Reconstructed from the record's own source. Selection already decided
     // this name, and a bundled component is Markdown by construction, so
     // nothing here reads a file or imports a module.
@@ -1257,7 +1257,7 @@ function describeSelection(selection: SelectionOutcome): string {
  * definition-identity check that a resumed run must pass built into the read.
  *
  * **This check is not middleware.** Exact canonical target is
- * workflow-definition identity, and identity may not be decided by anything a
+ * definition identity, and identity may not be decided by anything a
  * document, a component, or an enclosing scope can replace. A public
  * `ReplayGuard` handler installed further out can decline to call `next`, which
  * is exactly what composable policy is allowed to do — and exactly why the
@@ -2695,7 +2695,7 @@ export interface HostExecution extends DocumentExecution {
 interface ComponentAssembly {
   readonly loadModule: LoadComponentModule;
   readonly startingRegistry: ComponentRegistry;
-  readonly bundle: WorkflowComponentCatalog | undefined;
+  readonly bundle: ComponentBundleCatalog | undefined;
   readonly catalog: ExecutionDeclarationCatalog;
   readonly installedComponents: InstalledComponents | undefined;
   readonly identity: IdentityInstallation;
@@ -2745,7 +2745,7 @@ interface ComponentAssembly {
  */
 function* assembleComponents(
   options: ExecuteOptions,
-  bundles: readonly WorkflowComponentBundle[],
+  bundles: readonly ComponentBundle[],
   identityComponents: readonly IdentityComponent[],
   observations: ReadonlyMap<IdentityComponent, ComponentInvocationHooks>,
   installed: readonly RetainedInstallation[],
@@ -2859,7 +2859,7 @@ function* assembleComponents(
         registry: startingRegistry,
         components: identityComponents,
         declarations,
-        ...(bundle === undefined ? {} : { workflow: bundle }),
+        ...(bundle === undefined ? {} : { bundle }),
       },
       documentation,
     );
@@ -3709,7 +3709,7 @@ export interface ExecutionInstallation {
    * One execution runs under one bundle. Two installations supplying one is
    * refused rather than merged.
    */
-  readonly bundle?: WorkflowComponentBundle;
+  readonly bundle?: ComponentBundle;
   /**
    * What this host declares to the execution, under one discriminant.
    *
@@ -4782,7 +4782,7 @@ function initialRootBindings(
  *
  * Reached through `@executablemd/core/host`, because attaching an admission is
  * infrastructure rather than authoring: the value crosses as a function the
- * host holds and passes, so a separately loaded workflow package composes by
+ * host holds and passes, so a separately loaded host package composes by
  * handing its closure over rather than by agreeing on a name.
  */
 export function* executeInstalled(

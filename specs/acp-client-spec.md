@@ -14,9 +14,7 @@ a host that installs this package's components supplies them. A provider is
 supplied through the `rootProvider` factory seam (§The provider-factory seam).
 This specification owns the public operations, configuration and retained
 record shapes.
-[Agent permissions and generated work](./workflow-workspace-spec.md#8-agents-inspect-xmd-mutates)
-own workflow isolation and mapping publication;
-[native Agent sessions](./native-agent-session-launch-spec.md#ownership-and-concurrency) own the shared
+[Native Agent sessions](./native-agent-session-launch-spec.md#ownership-and-concurrency) own the shared
 session lifetime and enforcement rules. Exact native handoff interfaces and
 compatibility exceptions remain in the
 [native launch specification](./native-agent-session-launch-spec.md).
@@ -1315,8 +1313,7 @@ Session remedy: repeat the operation with the same `<Session>` when its caller
 permits it; a different `<Session>` starts another conversation. Neither an ACP
 code, provider name, message nor retryable hint decides eligibility. An identity
 mismatch refuses; an attempt whose prompt delivery is uncertain cannot use this
-pre-send rule. Classification never resends automatically. A workflow reports
-the failure under its retained run contract and offers no per-Prompt Retry.
+pre-send rule. Classification never resends automatically.
 
 ACP attaches the [selected bounded facts](#saved-prompt-failure-details) to the
 refusal under `executablemd.agent.prompt-diagnostic` with provider `acp`, stage
@@ -1409,8 +1406,8 @@ it was already handled where it occurred.
 ### Prompt usage
 
 An acknowledged Prompt keeps the usage its provider reported for that turn in
-its own record. Selecting retained history — `--journal`, a workflow run, a REPL
-entry, a Sidekick conversation — selects it; there is no accounting flag and no
+its own record. Selecting retained history — `--journal`, a host's retained
+stream, a REPL entry, a Sidekick conversation — selects it; there is no accounting flag and no
 second usage journal. A transient history stays transient.
 
 ```json
@@ -1681,7 +1678,7 @@ when it offered several options of one kind. An unoffered option and a
 cancellation answer `cancelled`, and the strict profile's refusal still selects
 a reject option by kind.
 
-### The workflow Agent profile
+### The strict Agent profile
 
 The retained Claude and Codex adapters use their host-installed CLIs through the
 transient child-environment seam. The profile supplies no machine-session executable
@@ -1692,9 +1689,11 @@ confirms it through SessionStart; Codex's adapter reports the App Server thread
 on its session response. Either way, the profile publishes no mapping until the
 provider saves the accepted first turn.
 
-`xmd workflow` installs a stricter profile than `xmd run`, and installs it only
-while a live or partial run is attached. A completed replay restores its Prompt
-records without contacting a provider at all, so it starts nothing.
+A trusted host may install a stricter profile than `xmd run` does, by composing
+the provider with `permissions: "strict"` and its own `sessions` resolution. The
+sessions then belong to that host's retained history rather than to the machine. A
+completed replay restores its Prompt records without contacting a provider at
+all, so it starts nothing.
 
 Under that profile an Agent receives no Workspace, checkout, materialized root,
 caller path or ACP `additionalDirectories`. Its process runs in a directory the
@@ -1707,7 +1706,7 @@ A fixed session instruction layer states that boundary to the Agent in the same
 terms, and states all of it: that no native tool is authorized; that retained
 work can be asked for only when the prompt being answered asks for it and only
 in the exact closed shape that prompt supplies; and that nothing the Agent
-returns carries permission — source it writes is data this run may admit under
+returns carries permission — source it writes is data the host may admit under
 ceilings decided before the prompt was sent. Those instructions are part of the
 policy fingerprint below, so changing them refuses a session created under the
 previous wording rather than continuing it under new terms the session never
@@ -1716,16 +1715,15 @@ received.
 `allowedTools` and `mcpServers` are stated as empty arrays rather than omitted:
 omission is ACPX's own default, and this host is making a different statement.
 The profile states both native capability sets empty for the same reason. A
-workflow session belongs to a run — named by a row in the run's own database,
-arranged in the run's own sidecar, continued by reattaching that row — and the
-machine-wide account of ownership, construction routes and executable builds
+session under it belongs to the host's retained history — named, arranged and
+continued by the mapping that host keeps — and the machine-wide account of ownership, construction routes and executable builds
 describes a different thing entirely. Inheriting the package's advertised sets
-by omission would make an ordinary workflow Claude prompt demand machine
-ownership and a route this profile has no way to give it. Workflow sessions use the current selected executable and the provider's
+by omission would make an ordinary Claude prompt demand machine
+ownership and a route this profile has no way to give it. These sessions use the current selected executable and the provider's
 positive confirmation of their retained native identity. They follow the same
-quiet-continuation policy as ordinary and held sessions. The workflow profile
+quiet-continuation policy as ordinary and held sessions. The strict profile
 supplies no diagnostic observer, machine coordinator or construction-route
-store, and both native capability sets remain empty. The run mapping and
+store, and both native capability sets remain empty. The host's mapping and
 provider assertion retain their existing authority. No diagnostic baseline or
 journal field is added.
 
@@ -1743,16 +1741,16 @@ every ACP adapter exposes no tool when asked for none; that portable proof is
 tracked separately and does not widen this ceiling.
 
 Nothing else changes. Prompt is still exactly one turn, the Agent Api gains no
-workflow-only operation, and `xmd run` keeps its caller-selected cwd, its
+profile-only operation, and `xmd run` keeps its caller-selected cwd, its
 omitted MCP and session options, and its public permission routing.
 
 #### Retained sessions
 
-A provider session outlives one execution, so a continued run reattaches the
+A provider session outlives one execution, so a continued execution reattaches the
 conversation it was having rather than replaying its transcript into a new one.
 
 **Each Session site owns one conversation.** The engine-derived Agent/Session
-expansion identity names it within the run. Authored names remain descriptive:
+expansion identity names it within the retained history. Authored names remain descriptive:
 two sibling Session elements named `review` stay distinct even if middleware
 changes their names. Provider and resolved agent command are compatibility
 attributes; changing either refuses reattachment. ACPX's arrangement key does
@@ -1773,8 +1771,7 @@ stays absent. Standard ensure can confirm loading identity even when its
 subsequent Prompt fails. Neither outcome causes automatic resend. An ACP id
 grants no native handoff or backend-acceptance claim. The
 [invocation identity contract](./executable-mdx-spec.md#invocation-form-dispatch)
-owns the opaque invocation claim; [workflow Agent session continuity](./workflow-workspace-spec.md#85-agent-session-continuity)
-owns the mapping transaction and interruption ordering.
+owns the opaque invocation claim. The host owns its mapping's transaction.
 
 Continuation is decided before a turn starts:
 
@@ -1794,10 +1791,10 @@ options when the ACP session is created and ignores them when it reuses a
 persistent record, so continuing without comparing the retained policy would be
 continuing a session created under a wider one.
 
-The mapping is a row in the run's own database, committed in the run's own
-transaction: a mapping that could commit while the run did not would describe a
-session the run never had. What stays beside the run on disk is the provider's
-own session store and one empty working directory per session, both disposable.
+The host commits the mapping with the history it belongs to: a mapping that could
+commit while that history did not would describe a session nothing recorded. What
+else stays on disk is the provider's own session store and one empty working
+directory per session, both disposable.
 
 ## Command-line configuration
 
@@ -1861,7 +1858,7 @@ before it prepares a document.
 ### Adapter snapshots
 
 Both commands resolve `codex` and `claude` to the ACP adapter this build
-carries, the way the workflow attachment does, and every other agent to the
+carries, and every other agent to the
 command ACPX resolves for it. The snapshot is installed under
 `~/.xmd/adapters/<sha256>` at the provider's availability probe — the first
 point either command would run an agent — so an invocation that asks for no
@@ -2263,7 +2260,7 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   record in place only for the same command string and argv that created it,
   and would otherwise create a fresh conversation under the same key, so an
   established non-pending record — a held conversation's, or any ordinary or
-  workflow session of a built-in adapter — is always ensured with
+  host-retained session of a built-in adapter — is always ensured with
   `resumeSessionId` equal to that record's ACP loading target, through today's
   command and in the record's own directory, under the conversation's queue
   and ownership: a record ACPX can reuse in place is reused, and any other is
@@ -2397,7 +2394,7 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   directory an Agent runs in when the contextual one is not a directory an
   agent process could stand in; `mcpServers` and `newSessionOptions` are passed
   to runtime creation and to `ensureSession()` exactly as given;
-  `permissions: "strict"` selects the workflow profile's permission path; and
+  `permissions: "strict"` selects the strict profile's permission path; and
   `sessions` replaces directory-walk resolution with a host's own, answering
   with the session's `state` as well as its key and directory, and is where a
   retained session this host cannot continue is refused.

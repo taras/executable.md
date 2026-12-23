@@ -5,8 +5,8 @@
  * Both forms take one relative `path`, resolved against `Env.cwd`, so a
  * document composes with `<TempDir>` without choosing where anything lives.
  * What "resolved" means belongs to the installed `API.Files` provider: under
- * `xmd run` it is a path in the caller's own filesystem, and under a workflow
- * run it names an entry in a logical filesystem the run owns. This component
+ * `xmd run` it is a path in the caller's own filesystem, and a host may
+ * give a run a logical filesystem of its own instead. This component
  * names neither, and makes no filesystem call of its own.
  *
  * What it does own is **order**, and the order is the whole design. A write

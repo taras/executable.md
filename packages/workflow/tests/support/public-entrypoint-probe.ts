@@ -21,7 +21,7 @@
 
 import process from "node:process";
 import { main, type Operation } from "effection";
-import * as published from "@executablemd/workflow/deno";
+import * as published from "../../deno.ts";
 
 /** What the attempt found. The whole of what this program says. */
 const ABSENT = "absent";

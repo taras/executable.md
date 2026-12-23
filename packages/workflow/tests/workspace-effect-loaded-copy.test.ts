@@ -24,7 +24,7 @@ import {
   serializeDurableEvent,
   type Workflow,
 } from "@executablemd/durable-streams";
-import { collect, inlineSource, registerComponents } from "@executablemd/core";
+import { collect, getExpansion, inlineSource, registerComponents } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import type { ExecutionInstallation } from "@executablemd/core/host";
 import { WorkspaceCoordination, WorkspaceCoordinationProviderError } from "../src/workspace/api.ts";
@@ -38,8 +38,15 @@ import { retainedWorkflowInstallation } from "../src/run.ts";
 import { gitPlugin } from "../../git/src/plugin.ts";
 import type { WorkflowRun } from "../src/run.ts";
 import { GIT_HOST_EFFECT } from "../../git/src/git-host/effect.ts";
-import { reconcileGitHostEffect, withGitHostProvider } from "@executablemd/git/api";
-import { GIT_HOST_API, GitHost } from "@executablemd/git/api";
+import {
+  gitHostIdentityAdmission,
+  issueIdentityAdmission,
+  retainedGitHostIdentitiesHere,
+} from "../src/git/identities.ts";
+import { claimRetainedGitHostIdentity } from "../src/git/git-host-identities.ts";
+import { getWorkflowRun } from "../src/run.ts";
+import { reconcileGitHostEffect } from "../src/git/git-host-effect.ts";
+import { GIT_HOST_API, GitHost, reconcileOwnedGitHostEffect } from "@executablemd/git/api";
 import type { GitHostCall, GitHostProvider, GitHostRoutingRequest } from "@executablemd/git/api";
 import type { GitHostApi } from "@executablemd/git/api";
 import { GitHostProviderError } from "../../git/src/git-host/errors.ts";
@@ -47,6 +54,7 @@ import {
   gitHostRequestFingerprint,
   parseGitHostReconciliationRecord,
 } from "../../git/src/git-host/records.ts";
+import { parseCompleteGitHostEffectRequest } from "../../git/src/git-host/records.ts";
 import type {
   GitHostEffectRequest,
   GitHostReconciliationRecord,
@@ -72,8 +80,8 @@ function* gitPluginAdmissions(): Operation<ExecutionInstallation> {
   if (install === undefined) {
     throw new Error("the Git Plugin installed nothing");
   }
-  const installed = yield* install.call(gitPlugin, { command: "run", args: [] });
-  return { admissions: [...(installed?.admissions ?? [])] };
+  yield* install.call(gitPlugin, { command: "run", args: [] });
+  return { admissions: [gitHostIdentityAdmission(), issueIdentityAdmission()] };
 }
 
 interface LoadedWorkspaceCopy {
@@ -212,17 +220,20 @@ const GitHostWitness = createApi<GitHostApi>(GIT_HOST_API, {
   },
 });
 
+interface GitHostModule {
+  reconcileOwnedGitHostEffect: typeof reconcileOwnedGitHostEffect;
+}
+
 interface LoadedGitHostCopy {
-  withGitHostProvider: typeof withGitHostProvider;
+  /** The copy's reconciliation, named by the same run and expansion the original's is. */
   reconcileGitHostEffect: typeof reconcileGitHostEffect;
 }
 
-function loadedGitHostCopy(value: unknown): value is LoadedGitHostCopy {
+function isGitHostModule(value: unknown): value is GitHostModule {
   return (
     typeof value === "object" &&
     value !== null &&
-    typeof Reflect.get(value, "withGitHostProvider") === "function" &&
-    typeof Reflect.get(value, "reconcileGitHostEffect") === "function"
+    typeof Reflect.get(value, "reconcileOwnedGitHostEffect") === "function"
   );
 }
 
@@ -231,13 +242,9 @@ function loadedGitHostCopy(value: unknown): value is LoadedGitHostCopy {
  * module graph.
  *
  * The whole shared tree is copied rather than the four Git-host modules,
- * because what the copy must reach — the retained identities and the canonical
- * encoding beside them — is exactly what a real second copy reaches. The host
+ * because what the copy must reach is what a real second copy reaches. The host
  * adapter is left behind: this boundary names no host, so a copy of it needs
- * none. What the copy does *not* carry is `@executablemd/workflow`: a second
- * installation of one package does not duplicate its dependency, so the copy
- * resolves the run and the journal through the same published specifiers the
- * original does.
+ * none.
  */
 function* physicalGitHostCopy(): Operation<LoadedGitHostCopy> {
   const directory = yield* until(Deno.makeTempDir({ prefix: "xmd-workflow-git-host-copy-" }));
@@ -260,18 +267,32 @@ function* physicalGitHostCopy(): Operation<LoadedGitHostCopy> {
       name: "@executablemd/git-loaded-copy",
       version: "0.0.0",
       exports: { ".": "./git-host/effect.ts" },
-      imports: {
-        "@executablemd/workflow": new URL("../mod.ts", import.meta.url).href,
-        "@executablemd/workflow/deno": new URL("../deno.ts", import.meta.url).href,
-      },
     }),
   );
   const copy = yield* until(import(pathToFileURL(join(directory, "git-host/effect.ts")).href));
-  if (!loadedGitHostCopy(copy)) {
-    throw new Error("the physical workflow package copy did not export its Git-host surface");
+  if (!isGitHostModule(copy)) {
+    throw new Error("the physical Git package copy did not export its Git-host surface");
   }
-  expect(copy.reconcileGitHostEffect).not.toBe(reconcileGitHostEffect);
-  return copy;
+  expect(copy.reconcileOwnedGitHostEffect).not.toBe(reconcileOwnedGitHostEffect);
+  return {
+    *reconcileGitHostEffect(request, provider) {
+      const run = yield* getWorkflowRun();
+      const expansion = yield* getExpansion();
+      const site = expansion.id;
+      const live = parseCompleteGitHostEffectRequest({
+        ...request,
+        identity: { runId: run.runId, expansionId: site },
+      });
+      if (live === undefined) {
+        throw new Error("the copy was asked for something that is not a Git-host request");
+      }
+      const held = yield* retainedGitHostIdentitiesHere();
+      return yield* copy.reconcileOwnedGitHostEffect(
+        { owner: claimRetainedGitHostIdentity(held, live) ?? run.runId, site, request },
+        { provider, validate() {} },
+      );
+    },
+  };
 }
 
 interface GitHostAttempt {
@@ -283,9 +304,17 @@ function gitHostAttempt(): GitHostAttempt {
   return { records: [], failures: [] };
 }
 
+function given(provider: GitHostProvider): () => Operation<GitHostProvider> {
+  // deno-lint-ignore require-yield
+  return function* () {
+    return provider;
+  };
+}
+
 function useGitHostEffectComponent(
   seen: GitHostAttempt,
   reconcile: typeof reconcileGitHostEffect,
+  provider: GitHostProvider,
 ): Operation<void> {
   return registerComponents([
     {
@@ -294,7 +323,7 @@ function useGitHostEffectComponent(
       props: { type: "object", properties: {}, additionalProperties: false },
       *fn() {
         try {
-          seen.records.push(yield* reconcile(GIT_HOST_REQUEST));
+          seen.records.push(yield* reconcile(GIT_HOST_REQUEST, given(provider)));
         } catch (error) {
           seen.failures.push(error);
           throw error;
@@ -410,11 +439,11 @@ describe("Tier DLC — physical Workspace package composition", () => {
 /**
  * Tier DLG — physical Git-host package composition.
  *
- * The shared Git-host boundary is reached from two directions at once: a
- * workflow host installs its provider, and a repository `.ts` component loaded
+ * The shared Git-host boundary is reached from two directions at once: a host
+ * builds a provider and middleware, and a repository `.ts` component loaded
  * from disk asks for a reconciliation. Those are two physical copies of this
- * package, and they compose only because both address the same stable
- * operation name.
+ * package, and their middleware composes only because both address the same
+ * stable operation name.
  *
  * What must not compose is execution. Reconstructing that name from a second
  * copy buys a place in the middleware chain and nothing else: no credential, no
@@ -424,7 +453,7 @@ const OWNER = "packages/workflow/tests/workspace-effect-loaded-copy.test.ts";
 
 describe("Tier DLG — physical Git-host package composition", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("DLG1: one copy's provider serves the other copy's reconciliation", function* () {
+  it("DLG1: one copy's middleware authors nothing in the other copy's reconciliation", function* () {
     const stream = yield* useJournalStream("<eval>");
     const copy = yield* physicalGitHostCopy();
     const observed: unknown[] = [];
@@ -444,7 +473,7 @@ describe("Tier DLG — physical Git-host package composition", () => {
     };
 
     yield* scoped(function* () {
-      yield* useGitHostEffectComponent(seen, reconcileGitHostEffect);
+      yield* useGitHostEffectComponent(seen, copy.reconcileGitHostEffect, provider);
       // GH10's consequence, in the loaded-copy direction: middleware built from
       // the stable name, sitting between the two copies, still authors nothing.
       yield* GitHostWitness.around({
@@ -466,9 +495,9 @@ describe("Tier DLG — physical Git-host package composition", () => {
           return yield* next(call);
         },
       });
-      // The provider is installed by the physically separate copy; the
-      // reconciliation the document reaches is this copy's canonical one.
-      yield* copy.withGitHostProvider(provider, gitHostDocument(stream));
+      // The middleware is built from this copy's descriptor; the reconciliation
+      // the document reaches is the physically separate copy's.
+      yield* gitHostDocument(stream);
     });
 
     expect(seen.failures).toEqual([]);
@@ -524,8 +553,8 @@ describe("Tier DLG — physical Git-host package composition", () => {
     };
 
     yield* scoped(function* () {
-      yield* useGitHostEffectComponent(seen, copy.reconcileGitHostEffect);
-      yield* withGitHostProvider(provider, gitHostDocument(stream));
+      yield* useGitHostEffectComponent(seen, copy.reconcileGitHostEffect, provider);
+      yield* gitHostDocument(stream);
     });
 
     expect(seen.failures).toEqual([]);
@@ -547,28 +576,33 @@ describe("Tier DLG — physical Git-host package composition", () => {
     const seedStream = new InMemoryStream();
     const seeded = gitHostAttempt();
     yield* scoped(function* () {
-      yield* useGitHostEffectComponent(seeded, reconcileGitHostEffect);
-      yield* withGitHostProvider(
-        {
-          *observe(): Operation<EffectionResult<GitHostObservation>> {
-            return Ok(AUTHORIZED_OBSERVATION);
-          },
-          // deno-lint-ignore require-yield
-          *perform(): Operation<EffectionResult<GitHostCompletion>> {
-            throw new Error("nothing may be performed here");
-          },
+      yield* useGitHostEffectComponent(seeded, reconcileGitHostEffect, {
+        // deno-lint-ignore require-yield
+        *observe(): Operation<EffectionResult<GitHostObservation>> {
+          return Ok(AUTHORIZED_OBSERVATION);
         },
-        gitHostDocument(seedStream),
-      );
+        // deno-lint-ignore require-yield
+        *perform(): Operation<EffectionResult<GitHostCompletion>> {
+          throw new Error("nothing may be performed here");
+        },
+      });
+      yield* gitHostDocument(seedStream);
     });
     expect(seeded.failures).toEqual([]);
     const inherited = yield* inheritedGitHostHistory(seedStream.snapshot(), sourceRunId);
 
-    // Replayed through the *second* copy, with no provider installed at all.
+    // Replayed through the *second* copy, over a provider it must not reach.
     const stream = new InMemoryStream(inherited);
     const seen = gitHostAttempt();
     yield* scoped(function* () {
-      yield* useGitHostEffectComponent(seen, copy.reconcileGitHostEffect);
+      yield* useGitHostEffectComponent(seen, copy.reconcileGitHostEffect, {
+        *observe(): Operation<EffectionResult<GitHostObservation>> {
+          throw new Error("the replay observed");
+        },
+        *perform(): Operation<EffectionResult<GitHostCompletion>> {
+          throw new Error("the replay performed");
+        },
+      });
       yield* gitHostDocument(stream);
     });
 
@@ -588,6 +622,16 @@ describe("Tier DLG — physical Git-host package composition", () => {
     const liveStream = new InMemoryStream(inherited);
     const liveSeen = gitHostAttempt();
     const observedLive: CompleteGitHostEffectRequest[] = [];
+    const live: GitHostProvider = {
+      *observe(request): Operation<EffectionResult<GitHostObservation>> {
+        observedLive.push(request);
+        return Ok(ABSENT_OBSERVATION);
+      },
+      *perform(request): Operation<EffectionResult<GitHostCompletion>> {
+        observedLive.push(request);
+        return Ok(PERFORMED_COMPLETION);
+      },
+    };
     yield* scoped(function* () {
       yield* registerComponents([
         {
@@ -597,7 +641,7 @@ describe("Tier DLG — physical Git-host package composition", () => {
           *fn() {
             for (const request of [GIT_HOST_REQUEST, LATER_GIT_HOST_REQUEST]) {
               try {
-                liveSeen.records.push(yield* copy.reconcileGitHostEffect(request));
+                liveSeen.records.push(yield* copy.reconcileGitHostEffect(request, given(live)));
               } catch (error) {
                 liveSeen.failures.push(error);
               }
@@ -606,19 +650,7 @@ describe("Tier DLG — physical Git-host package composition", () => {
           },
         },
       ]);
-      yield* withGitHostProvider(
-        {
-          *observe(request): Operation<EffectionResult<GitHostObservation>> {
-            observedLive.push(request);
-            return Ok(ABSENT_OBSERVATION);
-          },
-          *perform(request): Operation<EffectionResult<GitHostCompletion>> {
-            observedLive.push(request);
-            return Ok(PERFORMED_COMPLETION);
-          },
-        },
-        gitHostDocument(liveStream),
-      );
+      yield* gitHostDocument(liveStream);
     });
 
     expect(liveSeen.failures).toEqual([]);

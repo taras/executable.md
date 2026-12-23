@@ -5,7 +5,7 @@ import { CheckLogs } from "../../composition/check-logs.ts";
 import type { CheckLogRequest } from "../../composition/check-logs.ts";
 import { getExpansion, sourceDescription } from "@executablemd/core";
 import { createDurableOperation, StaleInputError } from "@executablemd/durable-streams";
-import type { Json } from "@executablemd/durable-streams";
+import type { DurableEffect, EffectDescription, Json } from "@executablemd/durable-streams";
 import {
   Files,
   FilesInvariantError,
@@ -14,8 +14,6 @@ import {
   parseFileWriteSuccess,
 } from "@executablemd/runtime";
 import type { FilesHandler } from "@executablemd/runtime";
-import { createWorkflowWorkspaceEffect, writeWorkspaceTextFile } from "@executablemd/workflow/deno";
-import type { WorkflowRunDatabase } from "@executablemd/workflow";
 import { joinedReadCoordinator } from "./pull-request-read-retention.ts";
 import { PullRequestReadError } from "../../composition/errors.ts";
 import { authorizedHeaders, member, readJson } from "./github.ts";
@@ -352,11 +350,26 @@ function validLog(value: unknown, request: CheckLogRequest): value is Json {
   );
 }
 
+/** Publish one log's receipt as a durable effect, supplying the write it performs. */
+export type CheckLogRetention = (
+  description: EffectDescription,
+  publish: (write: FilesHandler["writeTextFile"]) => Operation<Json>,
+) => DurableEffect<Json>;
+
+/** Retain a log's receipt as one durable operation around the given file write. */
+function retainedAround(write?: FilesHandler["writeTextFile"]): CheckLogRetention {
+  return (description, publish) =>
+    createDurableOperation(description, () => publish(write ?? Files.operations.writeTextFile), {
+      coordinator: joinedReadCoordinator,
+    });
+}
+
 export function* useGitHubCheckLogs(
   project: string,
   resolved: ReturnType<typeof gitHubPullRequestReadResolver>,
-  options: { database?: WorkflowRunDatabase; write?: FilesHandler["writeTextFile"] } = {},
+  options: { retain?: CheckLogRetention; write?: FilesHandler["writeTextFile"] } = {},
 ): Operation<void> {
+  const retain = options.retain ?? retainedAround(options.write);
   yield* CheckLogs.set(function* (request) {
     if (
       (request.provider !== undefined && request.provider !== "github") ||
@@ -365,29 +378,14 @@ export function* useGitHubCheckLogs(
       return null;
     }
     const expansion = yield* getExpansion();
-    const description = {
-      type: "github_failed_check_log",
-      name: `${expansion.id}:${JSON.stringify([project, request])}`,
-      ...sourceDescription(expansion.position),
-    };
-    const effect =
-      options.database === undefined
-        ? createDurableOperation(
-            description,
-            () =>
-              publishLog(
-                request,
-                project,
-                resolved,
-                options.write ?? Files.operations.writeTextFile,
-              ),
-            { coordinator: joinedReadCoordinator },
-          )
-        : createWorkflowWorkspaceEffect(options.database, description, (transaction) =>
-            publishLog(request, project, resolved, (input) =>
-              writeWorkspaceTextFile(transaction, input),
-            ),
-          );
+    const effect = retain(
+      {
+        type: "github_failed_check_log",
+        name: `${expansion.id}:${JSON.stringify([project, request])}`,
+        ...sourceDescription(expansion.position),
+      },
+      (write) => publishLog(request, project, resolved, write),
+    );
 
     const stored: unknown = yield effect;
     if (!validLog(stored, request)) {

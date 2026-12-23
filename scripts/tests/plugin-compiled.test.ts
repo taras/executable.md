@@ -15,11 +15,11 @@
  * missing binary is reported as the setup it is rather than as a failed assertion.
  */
 
-import { runCli } from "@executablemd/test-support/launch";
+import { launchEnvironment, runCli } from "@executablemd/test-support/launch";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, scoped, until } from "effection";
-import { ensureDir, exists, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
 import type { ProcessResult } from "@effectionx/process";
@@ -35,9 +35,17 @@ const FIXTURE = path.join(ROOT, "packages/cli/tests/fixtures/plugins/external.mj
 const TIMEOUT = 120_000;
 
 /** Run the compiled binary somewhere that is not the checkout. */
-function* runBinary(args: readonly string[], cwd: string): Operation<ProcessResult> {
+function* runBinary(
+  args: readonly string[],
+  cwd: string,
+  env?: Record<string, string>,
+): Operation<ProcessResult> {
   const attempt = yield* timebox<ProcessResult>(TIMEOUT, function* () {
-    return yield* exec(BINARY, { arguments: [...args], cwd }).join();
+    return yield* exec(BINARY, {
+      arguments: [...args],
+      cwd,
+      ...(env === undefined ? {} : { env: launchEnvironment(env) }),
+    }).join();
   });
   if (attempt.timeout) {
     throw new Error(`the compiled binary timed out running ${args.join(" ")}`);
@@ -221,71 +229,31 @@ describe("compiled xmd", { sanitizeOps: false, sanitizeResources: false }, () =>
   });
 });
 
-/**
- * The compiled binary starting and resuming a file outside any repository.
- *
- * The behaviour #443 exists for, through the artifact that ships. The compiled
- * host is Deno too, so what this proves is not a second implementation — it is
- * that nothing the compile step does to module resolution, to the bundled
- * SQLite, or to the Git capability's absence stops a run whose source is its
- * own bytes.
- *
- * Deliberately not in the checkout and deliberately not a repository: the
- * temporary directory has no `.git` anywhere above it that this run may use,
- * and the document is removed before the resume so nothing on disk could
- * answer for it.
- */
 describe(
-  "compiled workflow source bundles",
+  "compiled xmd with the workflow Plugin",
   { sanitizeOps: false, sanitizeResources: false },
   () => {
-    it("starts and resumes a document outside any repository", function* () {
+    it("loads the Plugin a relative directory names, and carries none of it", function* () {
       if (!(yield* exists(BINARY))) {
         throw new Error(`${BINARY} is missing — run \`deno task build\` before this case`);
       }
+      // From the checkout root, because that is where the invocation is written.
+      const plugin = "--plugin=./packages/workflow";
+      const run = yield* runBinary([plugin, "run", "--eval", "document body"], ROOT);
+      expect(run.stderr).toBe("");
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain("document body");
 
-      yield* scoped(function* () {
-        const dir = yield* until(mkdtemp(path.join(tmpdir(), "xmd-compiled-bundle-")));
-        yield* ensure(() => rm(dir, { recursive: true, force: true }));
+      // Installing it reads where runs are kept, which nothing in the stock
+      // binary does, so this refusal can only come from the Plugin.
+      const environment = { XMD_WORKFLOW_RUNS: "relative" };
+      const refused = yield* runBinary([plugin, "run", "--eval", "x"], ROOT, environment);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("a storage root must be absolute");
 
-        const runs = path.join(dir, "runs");
-        const home = path.join(dir, "home");
-        yield* ensureDir(runs);
-        yield* ensureDir(home);
-
-        const document = path.join(dir, "release.md");
-        yield* writeTextFile(document, "# Release\n\nretained by the run\n");
-
-        const environment = { HOME: home, XMD_WORKFLOW_RUNS: runs, XMD_EXPERIMENTAL_WORKFLOW: "1" };
-        const started = yield* timebox<ProcessResult>(TIMEOUT, function* () {
-          return yield* exec(BINARY, {
-            arguments: ["workflow", "start", "--id=compiled-1", document],
-            cwd: dir,
-            env: environment,
-          }).join();
-        });
-        if (started.timeout) {
-          throw new Error("the compiled binary timed out starting a source-bundle run");
-        }
-        expect(started.value.code).toBe(0);
-        expect(started.value.stdout).toContain("retained by the run");
-
-        // The document is gone. The run is not.
-        yield* rm(document, { force: true });
-
-        const resumed = yield* timebox<ProcessResult>(TIMEOUT, function* () {
-          return yield* exec(BINARY, {
-            arguments: ["workflow", "resume", "compiled-1"],
-            cwd: dir,
-            env: environment,
-          }).join();
-        });
-        if (resumed.timeout) {
-          throw new Error("the compiled binary timed out resuming a source-bundle run");
-        }
-        expect(resumed.value.code).toBe(0);
-        expect(resumed.value.stdout).toContain("retained by the run");
-      });
+      const stock = yield* runBinary(["run", "--eval", "x"], ROOT, environment);
+      expect(stock.code).toBe(0);
+      expect((yield* readTextFile(BINARY)).includes("XMD_WORKFLOW_RUNS")).toBe(false);
     });
   },
 );

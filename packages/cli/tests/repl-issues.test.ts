@@ -598,6 +598,9 @@ function failingOperations(acquired: Acquisitions): () => Operation<DenoReposito
       *selectWorktree() {
         return yield* refuse("selectWorktree");
       },
+      *createWorktree() {
+        return yield* refuse("createWorktree");
+      },
       *switch() {
         return yield* refuse("switch");
       },
@@ -615,6 +618,9 @@ function failingOperations(acquired: Acquisitions): () => Operation<DenoReposito
       },
       *commitPresent() {
         return yield* refuse("commitPresent");
+      },
+      *inspectRepository() {
+        return yield* refuse("inspectRepository");
       },
       *observe() {
         return yield* refuse("observe");

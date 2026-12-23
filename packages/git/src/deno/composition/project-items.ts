@@ -1,8 +1,6 @@
 import { getExpansion, isJsonObject, parseJson, sourceDescription } from "@executablemd/core";
 import type { Json, JsonObject } from "@executablemd/core";
 import { createDurableOperation, StaleInputError } from "@executablemd/durable-streams";
-import { getWorkflowRun } from "@executablemd/workflow";
-import { env } from "@executablemd/runtime";
 import { createContext, race, scoped } from "effection";
 import type { Context, Operation } from "effection";
 import {
@@ -22,7 +20,6 @@ import {
 } from "../../composition/pull-request-checks-watch.ts";
 import {
   authorizedHeaders,
-  member,
   nextPage,
   readJson,
   type GitHubAccess,
@@ -35,34 +32,57 @@ import { denoGitHubSource } from "./github-host.ts";
 import { gitOperationFingerprint } from "./operations.ts";
 import { joinedReadCoordinator } from "./pull-request-read-retention.ts";
 
-const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
+/** A GitHub project URL in its canonical spelling, and the API path it reads. */
+export interface ProjectTarget {
+  readonly url: string;
+  readonly path: string;
+}
 
-type ProjectReadHost = "run" | "workflow" | { readonly entryOwner: string };
+/** How a host that retains project reads names, admits and watches them. */
+export interface RetainedProjectReads {
+  /** The retained history these reads belong to, resolved for each read. */
+  owner(): Operation<{ readonly runId: string } | { readonly entryOwner: string }>;
+  /** The configured API base for an admitted project, or a refusal by throwing. */
+  baseUrl(target: ProjectTarget, element: string): Operation<unknown>;
+  /** Whether `<Project.Items watch>` may wait here. */
+  readonly watch: boolean;
+}
 
 export const ProjectGitHubSource: Context<(endpoint?: string) => GitHubSource> = createContext(
   "executablemd.git.projectGitHubSource",
 );
 
 export function useReplProjectItems(owner: string): Operation<void> {
-  return useProjectItems({ entryOwner: owner });
+  return useProjectItems({
+    // deno-lint-ignore require-yield
+    *owner() {
+      return { entryOwner: owner };
+    },
+    baseUrl: () => replGitHubBaseUrl(),
+    watch: true,
+  });
 }
 
-export function* useProjectItems(host: ProjectReadHost): Operation<void> {
+/** Install project reads: retained as the host states, or performed afresh when it states nothing. */
+export function* useProjectItems(retained?: RetainedProjectReads): Operation<void> {
   const source = (yield* ProjectGitHubSource.get()) ?? denoGitHubSource;
-  const repl = typeof host === "object";
   yield* ProjectItems.around({
     *read([request]): Operation<ProjectItemsResult> {
-      if (request.watch && !repl) {
+      if (request.watch && retained?.watch !== true) {
         throw new GitOperationAdmissionError(PROJECT_ITEMS_ELEMENT, "watch requires a REPL entry");
       }
-      const { url, path, endpoint } = yield* admitProject(request.url, host, PROJECT_ITEMS_ELEMENT);
+      const { url, path, endpoint } = yield* admitProject(
+        request.url,
+        retained,
+        PROJECT_ITEMS_ELEMENT,
+      );
       const read = () => perform(request, path + "/items", () => source(endpoint));
-      if (host === "run") {
+      if (retained === undefined) {
         return yield* read();
       }
       const { fields, ...input } = request;
       const stored = yield* retainProjectRead(
-        host,
+        retained,
         "github_project_items",
         [
           url,
@@ -79,7 +99,11 @@ export function* useProjectItems(host: ProjectReadHost): Operation<void> {
   });
   yield* ProjectFields.around({
     *read([projectUrl]) {
-      const { url, path, endpoint } = yield* admitProject(projectUrl, host, PROJECT_FIELDS_ELEMENT);
+      const { url, path, endpoint } = yield* admitProject(
+        projectUrl,
+        retained,
+        PROJECT_FIELDS_ELEMENT,
+      );
       const read = function* () {
         return yield* observe(
           yield* source(endpoint).open(),
@@ -89,10 +113,16 @@ export function* useProjectItems(host: ProjectReadHost): Operation<void> {
           isProjectField,
         );
       };
-      if (host === "run") {
+      if (retained === undefined) {
         return yield* read();
       }
-      const stored = yield* retainProjectRead(host, "github_project_fields", [url], { url }, read);
+      const stored = yield* retainProjectRead(
+        retained,
+        "github_project_fields",
+        [url],
+        { url },
+        read,
+      );
       try {
         return parseListing(stored, PROJECT_FIELDS_ELEMENT, isProjectField);
       } catch {
@@ -103,16 +133,18 @@ export function* useProjectItems(host: ProjectReadHost): Operation<void> {
 }
 
 function* retainProjectRead<T extends Json>(
-  host: "workflow" | { readonly entryOwner: string },
+  retained: RetainedProjectReads,
   type: "github_project_items" | "github_project_fields",
   identity: (string | null)[],
   input: JsonObject,
   read: () => Operation<T>,
 ): Operation<unknown> {
-  const repl = typeof host === "object";
-  const owner = repl ? host.entryOwner : (yield* getWorkflowRun()).runId;
+  const owner = yield* retained.owner();
   const expansion = yield* getExpansion();
-  const configuration = gitOperationFingerprint([owner, ...identity]);
+  const configuration = gitOperationFingerprint([
+    "runId" in owner ? owner.runId : owner.entryOwner,
+    ...identity,
+  ]);
   return yield* scoped(function* () {
     return yield createDurableOperation<T>(
       {
@@ -121,7 +153,7 @@ function* retainProjectRead<T extends Json>(
         configuration,
         input: {
           ...input,
-          ...(repl ? { entryOwner: owner } : { runId: owner }),
+          ...owner,
           expansionId: expansion.id,
         },
         ...sourceDescription(expansion.position),
@@ -132,7 +164,8 @@ function* retainProjectRead<T extends Json>(
   });
 }
 
-function projectTarget(value: unknown) {
+/** The project a GitHub URL names, or `undefined` when it names none. */
+export function projectTarget(value: unknown): ProjectTarget | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
@@ -154,29 +187,14 @@ function projectTarget(value: unknown) {
 
 function* admitProject(
   url: string,
-  host: ProjectReadHost,
+  retained: RetainedProjectReads | undefined,
   element: string,
 ): Operation<{ url: string; path: string; endpoint: string | undefined }> {
   const target = projectTarget(url);
   if (target === undefined) {
     throw new GitOperationAdmissionError(element, "use a GitHub organization or user project URL.");
   }
-  let base: unknown;
-  if (typeof host === "object") {
-    base = yield* replGitHubBaseUrl();
-  } else if (host === "workflow") {
-    const config = readJson((yield* env(WORKFLOW_PROJECTS)) || '{"allowed":[]}');
-    const allowed = member(config, "allowed");
-    if (!Array.isArray(allowed) || !allowed.every((entry) => projectTarget(entry) !== undefined)) {
-      throw new Error(
-        `${element} requires ${WORKFLOW_PROJECTS} to contain a list of GitHub project URLs in a JSON object with an "allowed" array.`,
-      );
-    }
-    if (!allowed.some((entry) => projectTarget(entry)?.url === target.url)) {
-      throw new Error(`${element} URL must be listed in ${WORKFLOW_PROJECTS}.`);
-    }
-    base = member(config, "endpoint");
-  }
+  const base = retained === undefined ? undefined : yield* retained.baseUrl(target, element);
   const endpoint = canonicalEndpoint(base);
   if (base !== undefined && endpoint === undefined) {
     throw new Error(`${element} requires a valid GitHub API base URL.`);

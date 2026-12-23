@@ -1,10 +1,10 @@
 /**
  * Tier OW — reconciling an external Git-host effect under a stated owner.
  *
- * The shared engine's other entrypoint derives its identity from a workflow run
+ * The shared engine's other entrypoint derives its identity from a retained run
  * and the engine's expansion. This one is told who owns the history and which
  * invocation inside it is asking, which is what lets a REPL entry retain
- * external work the way a workflow run does without being one.
+ * external work the way a retained run does without being one.
  *
  * What each case measures is the order: whose identity reached the provider,
  * how many times a phase ran, when the attempt's own resources closed, and what
@@ -200,9 +200,9 @@ interface OwnedOptions {
 /**
  * One document execution whose element reconciles an owned effect.
  *
- * No workflow run is installed, and that is a property under test rather than a
+ * No retained run is installed, and that is a property under test rather than a
  * shortcut: this entrypoint's identity is the one its caller states, so an
- * execution that is not a workflow run reconciles external work all the same.
+ * execution that is not a retained run reconciles external work all the same.
  */
 function* runOwned(options: OwnedOptions): Operation<Attempt> {
   const seen = options.seen ?? attempt();
@@ -328,7 +328,7 @@ function refusingGitHostAppends(inner: InMemoryStream): DurableStream {
 
 describe("Tier OW — owner-specified external Git-host reconciliation", () => {
   beforeEach(journalBeforeEach(JOURNAL_OWNER));
-  it("OW1: reconciles under exactly the stated owner and site, with no workflow run", function* () {
+  it("OW1: reconciles under exactly the stated owner and site, with no retained run", function* () {
     const stream = yield* useJournalStream("<eval>");
     const host = recordingProvider(answering(Ok(ABSENT)), answering(Ok(PERFORMED)));
 

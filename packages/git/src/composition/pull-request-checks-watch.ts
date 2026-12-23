@@ -1,6 +1,6 @@
 /**
  * Waiting for one pull request's checks to settle
- * (specs/workflow-workspace-spec.md §7.7.1).
+ * (specs/git-spec.md §4.4).
  *
  * `<PullRequest.Checks watch as="result" />` reads the same
  * complete check-run and commit-status collection a snapshot reads, repeatedly,

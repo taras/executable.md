@@ -51,24 +51,6 @@ export default define.page(function GettingStarted({ url }) {
             or reattach to that environment.
           </span>
         </div>
-        <div>
-          <span style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
-            <span style="font-family:var(--font-mono);font-size:0.8125rem;font-weight:700;color:var(--code-expr);">
-              xmd workflow
-            </span>
-            <span class="pill" style="color:var(--code-expr);">
-              start · resume
-            </span>
-          </span>
-          <span style="font-size:0.84375rem;line-height:1.55;color:var(--body);">
-            Runs a document in a retained Workspace, so an interrupted workflow
-            resumes from its journal frontier instead of starting again.
-            Unsupported operations fail explicitly instead of falling back to
-            the host. Experimental: set <code>XMD_EXPERIMENTAL_WORKFLOW=1</code>
-            to enable it. Available through the Deno entrypoint and the compiled
-            binary.
-          </span>
-        </div>
       </div>
 
       <h2>Install</h2>

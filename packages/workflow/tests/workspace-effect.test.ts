@@ -362,8 +362,15 @@ describe("Tier DLC — Workspace coordination selection", () => {
       // Whole packages rather than named modules, so a coordination module
       // added later is covered without this list being remembered. The single
       // exception carries its reason: the HTTP stream is a client for a remote
-      // durable stream and reaches the platform's own `fetch`.
-      exclude: ["packages/workflow/src/deno/**", "packages/durable-streams/http-stream.ts"],
+      // durable stream and reaches the platform's own `fetch`. The package's own
+      // host, its Git Workspace and its components are Deno modules.
+      exclude: [
+        "packages/workflow/src/deno/**",
+        "packages/workflow/src/git/**",
+        "packages/workflow/src/host/**",
+        "packages/workflow/src/components.ts",
+        "packages/durable-streams/http-stream.ts",
+      ],
     }))
       .map((entry) => entry.path)
       .sort();

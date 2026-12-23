@@ -1736,7 +1736,6 @@ function buildAgentSpawnOptions(cwd, authCredentials, sessionEnv, agentProcessEn
 }
 // src/version.ts
 const UNKNOWN_VERSION = "0.0.0-unknown";
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 let cachedVersion = null;
 function parseVersion(value) {
 	if (typeof value !== "string") return null;
@@ -1764,7 +1763,9 @@ function resolveAcpxVersion(params) {
 	const envVersion = resolvePackageEnvVersion(params?.env ?? process.env);
 	if (envVersion) return envVersion;
 	if (params?.packageJsonPath) return readPackageVersion(params.packageJsonPath) ?? UNKNOWN_VERSION;
-	return resolveVersionFromAncestors(MODULE_DIR) ?? UNKNOWN_VERSION;
+	// XMD module origin: a module from a remote URL has no directory above it to search.
+	if (!import.meta.url.startsWith("file:")) return UNKNOWN_VERSION;
+	return resolveVersionFromAncestors(path.dirname(fileURLToPath(import.meta.url))) ?? UNKNOWN_VERSION;
 }
 function resolvePackageEnvVersion(env) {
 	const envPackageName = parseVersion(env.npm_package_name);

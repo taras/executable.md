@@ -13,7 +13,7 @@
  * withdrawing one is a compatibility break. A workaround should not be able to
  * earn that, so it lives here and goes away with the thing it exists for.
  *
- * The CLI's three Agent profiles — the workflow attachment, `xmd run` and the
+ * The CLI's two Agent profiles — `xmd run` and the
  * `xmd plan` Plan writer ceiling — are the callers.
  */
 

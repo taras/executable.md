@@ -257,8 +257,7 @@ function admitRetainedWatch(owner: string, event: Extract<DurableEvent, { type: 
  *
  * The delivered recipe, unchanged: the operation, the canonical URL, the
  * explicit discriminator or its absence, and the collection. The owner and the
- * site are deliberately outside it, which is what keeps a Workflow fork's
- * inherited read the same effect — so this reader recomputes it rather than
+ * site are deliberately outside it, so this reader recomputes it rather than
  * believing a stored value, and an empty one is no admission at all.
  */
 function readConfiguration(question: RetainedReadQuestion): string {

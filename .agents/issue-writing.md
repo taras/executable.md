@@ -65,7 +65,7 @@ not a summary of the implementation plan.
 
 1. **Name the outcome.** State what becomes possible, changes, or is established:
    “Add the `xmd upgrade` command,” not “Upgrade XMD using standalone releases.”
-2. **Use the most recognizable product surface.** Prefer `xmd workflow start`,
+2. **Use the most recognizable product surface.** Prefer `xmd run`,
    `<Elicit>`, shell blocks, the README, or Markdown tests over an internal
    module, descriptor, AST, or provider layer.
 3. **Describe functionality before machinery.** Snapshots, hashes, transactions,
@@ -141,7 +141,7 @@ Add shell command mocking in Markdown tests
 Make executable document entrypoints configurable
 Keep secrets from `<Elicit>` out of journals and verbose output
 Refine `xmd plan` against hand-authored reference workflows
-Quest: Export workflow runs as portable `.xmd` files
+Quest: Save Plans as portable Markdown files
 ```
 
 ## Descriptions
@@ -169,7 +169,7 @@ evidence rather than the transcript of how the design was discovered.
    adapter appears, connect it immediately to the experience or guarantee it
    names.
 6. **Use recognizable product surfaces.** Name `xmd plan`, `<Call>`, Markdown
-   tests, the README, workflow runs, journals, or shell commands before internal
+   tests, the README, journals, or shell commands before internal
    modules, descriptors, protocols, transactions, or storage layouts.
 7. **Use precise ordinary words.** Say **specified** for a value supplied by an
    author or caller. Use **named** only when identity through a name is part of

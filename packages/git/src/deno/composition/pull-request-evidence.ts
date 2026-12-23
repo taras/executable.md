@@ -51,7 +51,6 @@ import type {
   CheckEvidence,
   CommentEvidence,
   PullRequestDetails,
-  PullRequestEvidence,
   PullRequestReadKind,
   PullRequestReadResult,
   ReviewEvidence,

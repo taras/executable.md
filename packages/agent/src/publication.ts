@@ -4,7 +4,7 @@
  *
  * An ordinary `xmd run` has no publisher, and publishes exactly as it always
  * did: the `agent_prompt` event is appended by the durable machinery and
- * nothing else happens. A host that retains an association — a workflow run
+ * nothing else happens. A host that retains an association — a run with its own store
  * keeping which provider turn a Prompt was — installs one, and the append then
  * happens inside whatever transaction that publisher opened. That is the whole
  * point of the seam: the event and what a host keeps beside it commit together

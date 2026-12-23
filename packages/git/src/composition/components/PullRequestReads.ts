@@ -1,6 +1,6 @@
 /**
  * Read pull-request reviews, comments or checks into separate bound arrays
- * (specs/workflow-workspace-spec.md §7.7).
+ * (specs/git-spec.md §4.3).
  *
  * `<PullRequest.Reviews url={pullRequest.url} as="reviews" />` and the Comments
  * and Checks variants identify a numbered pull request by canonical URL, without

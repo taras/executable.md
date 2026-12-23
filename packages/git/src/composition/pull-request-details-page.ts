@@ -1,6 +1,6 @@
 /**
  * What a `<PullRequest>` read's yq selects from the complete record, and how that
- * selection is paged (specs/workflow-workspace-spec.md §7.5).
+ * selection is paged (specs/git-spec.md §4).
  *
  * The complete input is the normalized record of {@link PullRequestDetails}, so yq
  * sees every member before anything is paged: a selection is always a selection

@@ -123,7 +123,7 @@ export function useProviderComponents(log: ProviderLog): Operation<void> {
   return registerComponents([
     {
       name: "GitHubIssues",
-      origin: "@executablemd/workflow/test",
+      origin: "@executablemd/git/test",
       props: {
         type: "object",
         properties: {
@@ -172,7 +172,7 @@ export function useProviderComponents(log: ProviderLog): Operation<void> {
     },
     {
       name: "AtlassianIssues",
-      origin: "@executablemd/workflow/test",
+      origin: "@executablemd/git/test",
       props: {
         type: "object",
         properties: {
@@ -194,7 +194,7 @@ export function useProviderComponents(log: ProviderLog): Operation<void> {
     },
     {
       name: "NoIssueProvider",
-      origin: "@executablemd/workflow/test",
+      origin: "@executablemd/git/test",
       props: {
         type: "object",
         properties: { when: { type: "boolean" } },
@@ -230,7 +230,7 @@ export function useProviderComponents(log: ProviderLog): Operation<void> {
     },
     {
       name: "IssueApiOverride",
-      origin: "@executablemd/workflow/test",
+      origin: "@executablemd/git/test",
       props: {
         type: "object",
         properties: {

@@ -89,16 +89,12 @@ const PROVIDER_NEUTRAL: readonly string[] = [
   "src/git-host/effect-type.ts",
   "src/git-host/effect.ts",
   "src/git-host/errors.ts",
-  "src/git-host/identities.ts",
   "src/git-host/records.ts",
   "src/git.ts",
-  "src/identities.ts",
   "src/issue/api.ts",
   "src/issue/context.ts",
   "src/issue/effect-type.ts",
-  "src/issue/effect.ts",
   "src/issue/errors.ts",
-  "src/issue/identities.ts",
   "src/issue/operations.ts",
   "src/issue/owned.ts",
   "src/issue/records.ts",
@@ -136,48 +132,39 @@ const GITHUB_IMPLEMENTATION: readonly string[] = [
 /**
  * The Deno adapter, named one module at a time.
  *
- * Concrete host operations, and the orchestration that terminates the Workflow
- * dependency before a GitHub module is handed anything. This is the only set a
+ * Concrete host operations, and the orchestration that resolves host
+ * state before a GitHub module is handed anything. This is the only set a
  * `node:` import, a host global or a subprocess may appear in.
  */
 const DENO_ADAPTER: readonly string[] = [
   "deno.ts",
   "credential-helper.ts",
-  "src/deno/attachment.ts",
-  "src/deno/repositories.ts",
   "src/deno/repository-operations.ts",
   "src/deno/selections.ts",
-  "src/deno/composition/add.ts",
   "src/deno/composition/authentication.ts",
   "src/deno/composition/commit.ts",
   "src/deno/composition/commit-read.ts",
   "src/deno/composition/credential-helper.ts",
-  "src/deno/composition/effects.ts",
   "src/deno/composition/git.ts",
   "src/deno/composition/github-host.ts",
   "src/deno/composition/github-check-log.ts",
   "src/deno/composition/pull-request-host.ts",
   "src/deno/issue/github-host.ts",
   "src/deno/composition/host.ts",
-  "src/deno/composition/identity.ts",
   "src/deno/composition/locator.ts",
-  "src/deno/composition/materialize.ts",
   "src/deno/composition/object-source.ts",
   "src/deno/composition/observations.ts",
   "src/deno/composition/operations.ts",
   "src/deno/composition/project-items.ts",
-  "src/deno/composition/checkout-paths.ts",
-  "src/deno/composition/provider.ts",
   "src/deno/composition/pull-request-operations.ts",
   "src/deno/composition/pull-request-checks-watch-retention.ts",
   "src/deno/composition/pull-request-read-retention.ts",
-  "src/deno/composition/pull-request.ts",
   "src/deno/composition/push.ts",
   "src/deno/composition/refusals.ts",
-  "src/deno/composition/repository.ts",
+  "src/deno/composition/retained-github-reads.ts",
   "src/deno/composition/subprocess.ts",
   "src/deno/composition/switch.ts",
-  "src/deno/composition/worktree.ts",
+  "src/deno/run-composition/advisory-lock.ts",
   "src/deno/run-composition/ambient.ts",
   "src/deno/run-composition/checkouts.ts",
   "src/deno/run-composition/errors.ts",
@@ -359,7 +346,7 @@ describe("the three halves of @executablemd/git", () => {
     expect([...neutral, ...github, ...adapter].filter((entry) => !present.has(entry))).toEqual([]);
   });
 
-  it("keep the GitHub implementation free of the platform and of Workflow", function* () {
+  it("keep the GitHub implementation free of the platform and of the CLI", function* () {
     const crossings: Record<string, string[]> = {};
     for (const relative of GITHUB_IMPLEMENTATION) {
       const source = yield* readTextFile(join(REPOSITORY, path(relative)));
@@ -368,9 +355,8 @@ describe("the three halves of @executablemd/git", () => {
       const named: string[] = [];
 
       for (const specifier of specifiers) {
-        // Workflow and the CLI are above this set, not beside it. The host half
-        // is beside it and must arrive as a capability rather than an import.
-        if (/^@executablemd\/(workflow|cli)(\/|$)/.test(specifier)) {
+        // The CLI is above this set, not beside it. The host half is beside it and must arrive as a capability rather than an import.
+        if (/^@executablemd\/cli(\/|$)/.test(specifier)) {
           named.push(specifier);
         }
         if (/^node:/.test(specifier)) {
@@ -383,9 +369,6 @@ describe("the three halves of @executablemd/git", () => {
           named.push(specifier);
         }
         if (/(^|\/)subprocess\.ts$/.test(specifier)) {
-          named.push(specifier);
-        }
-        if (/\/workflow\/src\//.test(specifier)) {
           named.push(specifier);
         }
       }
@@ -589,6 +572,7 @@ const WITHHELD: readonly string[] = [
   "gitHubPullRequestReadHandler",
   "gitHubPullRequestReadResolver",
   "gitSession",
+  "installRetainedGitHubReads",
   "liveAdd",
   "liveCheckout",
   "liveCommit",
@@ -611,9 +595,12 @@ const AMENDED_ROUTES: readonly { readonly name: string; readonly route: string }
   { name: "DenoPullRequestOperations", route: "deno.ts" },
   { name: "AdmittedReadExecution", route: "deno.ts" },
   { name: "useDenoGitHubIssues", route: "deno.ts" },
+  { name: "useRetainedGitHubReads", route: "deno.ts" },
+  { name: "RetainedGitHubReads", route: "deno.ts" },
+  { name: "CheckLogRetention", route: "deno.ts" },
   // The neutral locator grammar has one route, and it is the portable one: the
   // provider-neutral record codecs in the REPL command read it, and the Deno
-  // entrypoint reaches native adapters and Workflow storage.
+  // entrypoint reaches native adapters.
   { name: "admitLocator", route: "mod.ts" },
 ];
 
@@ -656,8 +643,8 @@ describe("the amended credential boundary", () => {
 
   it("keeps the provider-neutral record codecs out of the Deno graph", function* () {
     // These two read the neutral locator grammar and nothing native. Reaching
-    // it through the Deno entrypoint would pull native adapters and Workflow
-    // storage into a module whose whole point is that it runs anywhere.
+    // it through the Deno entrypoint would pull native adapters
+    // into a module whose whole point is that it runs anywhere.
     const neutral = [
       "packages/cli/src/repl/repositories/push-records.ts",
       "packages/cli/src/repl/repositories/pull-request-records.ts",

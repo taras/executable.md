@@ -1,12 +1,10 @@
 /**
- * The component bundle one workflow execution is closed over.
+ * The component bundle one execution is closed over.
  *
- * A workflow root may declare a fixed set of authored Markdown components, and
- * a run is a run *of* that set: the same pinned Git tree supplies the root and
- * every component, and nothing about the checkout beside it takes part. That
- * makes the bundle two things at once — immutable workflow-definition identity,
- * which the workflow package retains, and canonical resolution for one
- * execution, which is what this module is.
+ * A host may run a document together with a fixed set of authored Markdown
+ * components, so that nothing beside the document takes part in what a name
+ * means. What the host retains of that set is its own; canonical resolution for
+ * one execution is what this module is.
  *
  * ## How it enters core
  *
@@ -14,7 +12,7 @@
  * before any installation, middleware, or document code exists — the same terms
  * a `JournalAdmission` and a `DurablePreparation` cross on. It is not a
  * registration, a component directory, a contextual Api value, a context name,
- * or module state: a separately loaded workflow package hands canonical core
+ * or module state: a separately loaded host package hands canonical core
  * the sources it read, and there is nothing anyone else can reach, replace, or
  * agree on a name for.
  *
@@ -32,7 +30,7 @@
  * witness for the answer it produced and verifies it at the call site.
  *
  * All of it is execution-local. The catalog is created per invocation and
- * released with it, so two concurrent workflows declaring one name with
+ * released with it, so two concurrent executions declaring one name with
  * different sources resolve their own and can observe neither.
  */
 
@@ -44,23 +42,22 @@ import { RESERVED_STRUCTURAL } from "../structural.ts";
 import type { ComponentRegistry } from "../types.ts";
 
 /**
- * One authored Markdown component, as the pinned tree holds it.
+ * One authored Markdown component, as the host retained it.
  *
- * `path` is canonical repository-relative POSIX — the path the blob has in the
- * commit, never the `./Name.md` a root document wrote. `content` is that blob's
- * exact bytes as text, and `sourceHash` is its object id, so what executes and
- * what the definition identifies cannot drift apart.
+ * `content` is its exact source, `sourceHash` names those bytes, and `path` is
+ * the canonical path the host retained it under, never the spelling a root
+ * document wrote.
  */
-export interface WorkflowBundleComponent {
+export interface BundleComponent {
   readonly name: string;
   readonly path: string;
   readonly sourceHash: string;
   readonly content: string;
 }
 
-/** The execution view of one workflow's bundle: its entries and their sources. */
-export interface WorkflowComponentBundle {
-  readonly components: readonly WorkflowBundleComponent[];
+/** One execution's bundle: its entries and their sources. */
+export interface ComponentBundle {
+  readonly components: readonly BundleComponent[];
 }
 
 /**
@@ -69,16 +66,16 @@ export interface WorkflowComponentBundle {
  * Thrown before the root document is imported when it is the bundle itself that
  * is unusable, and out of one import when it is the answer that is.
  */
-export class WorkflowBundleError extends Error {
-  override name = "WorkflowBundleError";
+export class ComponentBundleError extends Error {
+  override name = "ComponentBundleError";
 }
 
 /** The fixed diagnostic each verification failure produces. */
 const REFUSED: Record<ImportRefusal, string> = {
   unissued:
     "Component.importComponent middleware answered an import with a definition canonical " +
-    "execution did not produce. A handler may observe, delegate or refuse an import in a " +
-    "workflow closed over a component bundle; only canonical execution answers one.",
+    "execution did not produce. A handler may observe, delegate or refuse an import in an " +
+    "execution closed over a component bundle; only canonical execution answers one.",
   "another-name":
     "Component.importComponent middleware answered an import with the definition canonical " +
     "execution produced for another component.",
@@ -103,15 +100,15 @@ const REFUSED: Record<ImportRefusal, string> = {
  * decides whether an import is *refused* and nothing a handler still holds
  * decides what is *invoked*.
  */
-export class WorkflowComponentCatalog implements ImportTier {
-  readonly #components: ReadonlyMap<string, WorkflowBundleComponent>;
+export class ComponentBundleCatalog implements ImportTier {
+  readonly #components: ReadonlyMap<string, BundleComponent>;
 
-  constructor(components: ReadonlyMap<string, WorkflowBundleComponent>) {
+  constructor(components: ReadonlyMap<string, BundleComponent>) {
     this.#components = components;
   }
 
   /** The pinned component this name resolves to, if the bundle declares it. */
-  component(name: string): WorkflowBundleComponent | undefined {
+  component(name: string): BundleComponent | undefined {
     return this.#components.get(name);
   }
 
@@ -125,14 +122,14 @@ export class WorkflowComponentCatalog implements ImportTier {
   }
 
   /**
-   * A workflow run is a run *of* one pinned tree, so every import it makes is
+   * The execution is one *of* this exact set, so every import it makes is
    * canonical execution's — including one that resolved to a core default
    * underneath the bundle.
    */
   readonly closesExecution = true;
 
   refuse(refusal: ImportRefusal): Error {
-    return new WorkflowBundleError(REFUSED[refusal]);
+    return new ComponentBundleError(REFUSED[refusal]);
   }
 }
 
@@ -151,63 +148,63 @@ export class WorkflowComponentCatalog implements ImportTier {
  * read once from the registry the execution starts with.
  */
 export function installedBundle(
-  bundles: readonly WorkflowComponentBundle[],
+  bundles: readonly ComponentBundle[],
   registry: ComponentRegistry,
-): WorkflowComponentCatalog | undefined {
+): ComponentBundleCatalog | undefined {
   if (bundles.length === 0) {
     return undefined;
   }
   if (bundles.length > 1) {
-    throw new WorkflowBundleError(
-      "two installations supplied a workflow component bundle. One execution runs under one " +
+    throw new ComponentBundleError(
+      "two installations supplied a component bundle. One execution runs under one " +
         "bundle, so which components a name resolves to is never a question of order.",
     );
   }
   const bundle = bundles[0];
-  const components = new Map<string, WorkflowBundleComponent>();
+  const components = new Map<string, BundleComponent>();
   for (const component of bundle?.components ?? []) {
     const { name } = component;
     // The name is printed only once it has passed the grammar a document
     // writes: until then it is authored text of unknown provenance, and a
     // refusal is not a reason to publish it.
     if (!isComponentName(name)) {
-      throw new WorkflowBundleError(
-        "a workflow component bundle declared a name that is not a component name.",
+      throw new ComponentBundleError(
+        "a component bundle declared a name that is not a component name.",
       );
     }
     if (RESERVED_STRUCTURAL.has(name)) {
-      throw new WorkflowBundleError(
-        `a workflow component bundle declared "${name}", which is structural syntax the engine ` +
+      throw new ComponentBundleError(
+        `a component bundle declared "${name}", which is structural syntax the engine ` +
           "owns rather than a component.",
       );
     }
     if (PROTECTED_COMPONENT_NAMES.has(name)) {
-      throw new WorkflowBundleError(
-        `a workflow component bundle ${protectedNameRefusal(name, "declare")}.`,
+      throw new ComponentBundleError(
+        `a component bundle ${protectedNameRefusal(name, "declare")}.`,
       );
     }
     if (CORE_COMPONENT_NAMES.has(name)) {
-      throw new WorkflowBundleError(
-        `a workflow component bundle declared "${name}", which is a component the engine ` +
+      throw new ComponentBundleError(
+        `a component bundle declared "${name}", which is a component the engine ` +
           "supplies. A bundle adds names; it does not replace them.",
       );
     }
     if (registry.get(name)?.reserved !== undefined) {
-      throw new WorkflowBundleError(
-        `a workflow component bundle declared "${name}", which this host reserved. A reserved ` +
+      throw new ComponentBundleError(
+        `a component bundle declared "${name}", which this host reserved. A reserved ` +
           "registration protects an invariant a bundle may not take back.",
       );
     }
     if (components.has(name)) {
-      throw new WorkflowBundleError(`a workflow component bundle declared "${name}" twice.`);
+      throw new ComponentBundleError(`a component bundle declared "${name}" twice.`);
     }
     components.set(name, component);
   }
   if (components.size === 0) {
-    throw new WorkflowBundleError(
-      "a workflow component bundle declared no components. A workflow closed over nothing is a " +
-        "workflow with no bundle, which is a different definition.",
+    throw new ComponentBundleError(
+      "a component bundle declared no components. An execution closed over nothing is " +
+        "one with no bundle, which is a different thing to run.",
     );
   }
-  return new WorkflowComponentCatalog(components);
+  return new ComponentBundleCatalog(components);
 }

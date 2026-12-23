@@ -46,7 +46,7 @@
 import { Err, Ok, until } from "effection";
 import type { Operation, Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import {
   FILES_ERROR_MESSAGE,
   FilesError,

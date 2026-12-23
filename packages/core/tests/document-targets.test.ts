@@ -442,7 +442,7 @@ describe("Tier DT — canonical references", () => {
    * Canonical means "exactly what the encoder would have written". Anything
    * that decodes to a label needing normalization is a spelling of a target,
    * not the target — accepting one would let two spellings of one section
-   * become two workflow-definition identities.
+   * become two document-definition identities.
    */
   it("DT48: a level is canonical only through the whole round trip", function* () {
     for (const canonical of ["Caf%C3%A9", "a%20b", "A%2FB", "%2A", "%23", "a%2Bb", "Test/Node"]) {

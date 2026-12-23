@@ -606,10 +606,8 @@ describe("the sharded runtime jobs", () => {
    *
    * Nothing else notices the omission: shard discovery walks the workspace
    * rather than the tsconfig, so an unchecked package still *executes* under
-   * Node and its shards stay green. That is how `packages/git` was extracted
-   * out of `packages/workflow` — which is included — into a member that was
-   * not, and stayed invisible until an ES2023 call happened to be written in
-   * it.
+   * Node and its shards stay green. That is how `packages/git` stayed
+   * unchecked until an ES2023 call happened to be written in it.
    *
    * So the list is asserted against the filesystem rather than against itself:
    * adding a package is what must fail here, not remembering to add it.
@@ -647,10 +645,9 @@ describe("the sharded runtime jobs", () => {
     // empty include, would satisfy the comparison below every time.
     expect(globs.length).toBeGreaterThan(5);
     expect(members.length).toBeGreaterThan(5);
-    // And it has to be looking at the right things: the two packages the
-    // extraction split, and the member that only `package.json` finds.
+    // And it has to be looking at the right things: a published
+    // package, and the member that only `package.json` finds.
     expect(members).toContain("git");
-    expect(members).toContain("workflow");
     expect(members).toContain("test-support");
 
     const missing = members.filter((name) => !globs.includes(`packages/${name}/**/*.ts`));

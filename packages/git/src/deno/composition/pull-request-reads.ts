@@ -19,7 +19,7 @@
  * Nothing here is retained. What a read *costs* — whether it is performed once
  * and kept, or performed afresh every execution — is selected through
  * `PullRequestReadExecution`, whose base performs the transport and around
- * which a workflow run installs the policy that makes an admitted read durable.
+ * which a retained run installs the policy that makes an admitted read durable.
  * That is a different surface from `PullRequestOperations`, deliberately: this
  * middleware reaches the execution boundary from *inside*, once it has admitted
  * a request, while the operations seam sits above the transport entirely and
@@ -37,7 +37,7 @@
  */
 
 import type { Operation } from "effection";
-import { GitOperationAdmissionError, PullRequestReadError } from "../../composition/errors.ts";
+import { PullRequestReadError } from "../../composition/errors.ts";
 import type {
   PullRequestReadRequestKind,
   PullRequestReadResult,
@@ -46,18 +46,13 @@ import { PullRequestAPI } from "../../composition/pull-request-api.ts";
 import type { PullRequestReadOptions } from "../../composition/pull-request-api.ts";
 import { PullRequestReadExecution } from "../../composition/pull-request-read-execution.ts";
 import type { AdmittedPullRequestRead } from "../../composition/pull-request-read-execution.ts";
-import type { RepositoryRecord } from "../../composition/records.ts";
-import type { SelectionRegistry } from "../selections.ts";
 import type { GitHubRepositoryName, GitHubSource } from "./github.ts";
 import {
   readPullRequestDetails,
   readPullRequestEvidence as readEvidence,
 } from "./pull-request-evidence.ts";
-import { upsertPullRequest } from "./pull-request.ts";
 import { gitHubPullRequestsConfiguration } from "./pull-request-configuration.ts";
-import type { RepositoryHost } from "./host.ts";
 import { PULL_REQUEST_ELEMENT } from "../../composition/components/PullRequest.ts";
-import type { PullRequestResult } from "../../composition/pull-request-records.ts";
 
 /** How this middleware names itself when a document names it explicitly. */
 export const GITHUB = "github";
@@ -153,7 +148,7 @@ export interface GitHubPullRequestsConfiguration {
   /**
    * The canonical containers whose pull requests this host may read.
    *
-   * Workflow and ordinary reads require a nonempty list. A host that admits
+   * Ordinary reads require a nonempty list. A host that admits
    * reads without a repository list supplies an endpoint-only configuration.
    * Upsert admission depends on the run's publication evidence.
    */
@@ -265,15 +260,16 @@ function resolver(
  *
  * Installing a second adapter beside it needs no coordination between them, and
  * installing none leaves `PullRequestAPI`'s own base error to report that
- * nothing handled the request.
+ * nothing handled the request. A host that also installs search or check logs
+ * passes the resolver they share.
  */
 export function* useGitHubPullRequestReads(
   options: GitHubPullRequestsOptions = {},
+  resolved: GitHubReadResolver = gitHubPullRequestReadResolver(options),
 ): Operation<void> {
   yield* PullRequestAPI.around({
-    read: gitHubPullRequestReadHandler(
-      gitHubPullRequestReadResolver(options),
-      (admitted, perform) => PullRequestReadExecution.operations.perform(admitted, perform),
+    read: gitHubPullRequestReadHandler(resolved, (admitted, perform) =>
+      PullRequestReadExecution.operations.perform(admitted, perform),
     ),
   });
 }
@@ -281,8 +277,8 @@ export function* useGitHubPullRequestReads(
 /**
  * What an admitted read is handed to, once this adapter owns the answer.
  *
- * The ordinary and workflow installer hands it the profile-neutral execution
- * seam, whose default performs afresh and whose workflow middleware retains.
+ * The ordinary installer hands it the profile-neutral execution seam, whose
+ * default performs afresh and whose middleware may retain.
  * A REPL entry hands it a callback closed over that invocation's own owner and
  * site, because an entry's retention is named after the invocation and there is
  * nothing on this surface for it to be read from.
@@ -387,8 +383,8 @@ export function gitHubPullRequestReadHandler(
     //
     // What happens from here is the profile's, not this adapter's. Both
     // profiles install this same middleware, so it asks rather than decides:
-    // an ordinary run performs the transport afresh, and a workflow run wraps
-    // it in one durable effect. Neither a WorkflowRun nor an expansion is
+    // an ordinary run performs the transport afresh, and a retained run wraps
+    // it in one durable effect. Neither a retained run nor an expansion is
     // reachable from here, which is what keeps that true.
     return yield* execute(
       { url, kind: read.kind, provider: read.provider },

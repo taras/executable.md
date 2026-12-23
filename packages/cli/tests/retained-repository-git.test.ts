@@ -218,6 +218,15 @@ function countingOperations(
         yield* note("selectWorktree");
         return yield* operations.selectWorktree(slot, creation);
       },
+      *createWorktree(repositoryDirectory, checkoutDirectory, branch, base) {
+        yield* note("createWorktree");
+        return yield* operations.createWorktree(
+          repositoryDirectory,
+          checkoutDirectory,
+          branch,
+          base,
+        );
+      },
       *switch(checkout, workingDirectory, branch, base) {
         yield* note("switch");
         return yield* operations.switch(checkout, workingDirectory, branch, base);
@@ -247,6 +256,10 @@ function countingOperations(
       *commitPresent(directory, commit) {
         yield* note("commitPresent");
         return yield* operations.commitPresent(directory, commit);
+      },
+      *inspectRepository(directory) {
+        yield* note("inspectRepository");
+        return yield* operations.inspectRepository(directory);
       },
       *observe(element, request, place, verifier) {
         yield* note("observe");
@@ -720,7 +733,7 @@ describe("one entry's local Add, Switch and Commit", () => {
     const recorded = gitRecords(prefix);
     expect(recorded.length).toBe(1);
     expect(recorded[0]?.outcome.ok).toBe(false);
-    // The native refusal keeps its own words. The Workflow formatter's sentence
+    // The native refusal keeps its own words. The Workspace formatter's sentence
     // for an overwrite claims nothing was discarded to make room, and the
     // native one says what `git` reported.
     expect(prefix.length > 0).toBe(true);
@@ -981,7 +994,7 @@ describe("one entry's local Add, Switch and Commit", () => {
     );
 
     expect(performed.refusal).toBe(undefined);
-    // `git` itself refused, in its own fixed words. The Workflow sentence for
+    // `git` itself refused, in its own fixed words. The Workspace sentence for
     // this condition claims the staging was discarded with the rest of the
     // attempt, and nothing here discards anything.
     expect(performed.output).toContain("git refused: ignored-pathspec");

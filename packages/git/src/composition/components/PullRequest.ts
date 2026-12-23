@@ -1,6 +1,6 @@
 /**
  * `<PullRequest>` — read one pull request by URL, or create or update one for
- * the branch this run published (specs/workflow-workspace-spec.md §7.5).
+ * the branch this run published (specs/git-spec.md §4).
  *
  * ```md
  * <PullRequest url={url} as="pr" />

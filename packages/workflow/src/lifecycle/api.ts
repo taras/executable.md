@@ -177,7 +177,7 @@ export class WorkflowLifecycleProviderError extends WorkflowStorageError {
     super(
       `no workflow lifecycle provider answers ${operation}() in this scope — a host installs ` +
         "one in the scope that owns the run, such as " +
-        'yield* useWorkflowLifecycle({ root }) from "@executablemd/workflow/deno".',
+        'yield* useWorkflowLifecycle({ root }) from "packages/workflow/deno.ts".',
     );
   }
 }

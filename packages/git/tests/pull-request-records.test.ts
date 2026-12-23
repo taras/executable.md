@@ -193,7 +193,7 @@ function numberedRecord(
   };
 }
 
-describe("workflow pull-request records", () => {
+describe("pull-request records", () => {
   it("reads a complete record for the request that produced it", function* () {
     const outcome = parsePullRequestRecord(record(), INPUTS);
     expect(outcome?.decision).toBe("performed");
@@ -434,7 +434,7 @@ describe("workflow pull-request records", () => {
   });
 });
 
-describe("workflow pull-request push admission", () => {
+describe("pull-request push admission", () => {
   it("admits one exact successful Push, and several of them", function* () {
     expect(refusal([event(pushRecord({}))])).toBeUndefined();
     expect(refusal([event(pushRecord({})), event(pushRecord({}))])).toBeUndefined();

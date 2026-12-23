@@ -2,12 +2,12 @@
  * The ordinary run's repository provider: what `xmd run` installs under Deno
  * and inside the compiled binary.
  *
- * It answers the same Apis the workflow provider answers, so a document writes
+ * It answers the same Apis the retaining provider answers, so a document writes
  * the same repository vocabulary either way — the five selected-checkout reads
  * included. What differs is everything about lifetime and ownership.
  *
- * A workflow run's checkouts are rows in its own database, restored from
- * retained history under a WorkflowRun the document must never be able to name.
+ * A retained run's checkouts are rows in its own database, restored from
+ * retained history under a retained run the document must never be able to name.
  * An ordinary run's checkouts are directories: the one the person is standing
  * in, and the ones under the managed root, each held for the execution by an
  * advisory lock and each surviving it. Nothing is journaled, nothing replays,
@@ -234,7 +234,7 @@ export function* useRunComposition(options: RunCompositionOptions): Operation<vo
   const evidence: PushEvidence[] = [];
 
   // The Git session's root is also `HOME`, so Git reads no configuration
-  // belonging to whoever is running the command — the same isolation a workflow
+  // belonging to whoever is running the command — the same isolation a retained
   // run gets, applied to a repository the caller owns.
   const useGit = lazily(owner, function* (): Operation<GitSession> {
     return gitSession(host, yield* host.useDirectory());
@@ -598,7 +598,7 @@ export function* useRunComposition(options: RunCompositionOptions): Operation<vo
   // The platform's transport, handed to adapters that know the protocol and
   // not the platform. Naming it here is not building one: it is a factory the
   // adapter calls if and when a request turns out to be its own.
-  yield* useProjectItems("run");
+  yield* useProjectItems();
   yield* useGitHubIssues({ host: denoGitHubSource, ...options.gitHubIssues });
   const gitHubReads = { host: denoGitHubSource, ...options.gitHubPullRequests };
   yield* useGitHubSearch(

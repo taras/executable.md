@@ -165,7 +165,7 @@ function countingFiles(counted: Counters): FilesHandler {
  * it is standing in a checkout, so counting it is the measurement these rows
  * want: a completed operation asks nothing. Every other method delegates
  * untouched, and no session, attachment or credential crosses this wrapper —
- * what it wraps is the twelve credential-free methods and nothing else.
+ * what it wraps is the fourteen credential-free methods and nothing else.
  */
 function countingOperations(counted: Counters): () => Operation<DenoRepositoryOperations> {
   return function* (): Operation<DenoRepositoryOperations> {

@@ -836,7 +836,7 @@ describe("Tier SYN — the named form", () => {
   it("SYN25l.1: a value-identical repeated bootstrap contributes nothing new", function* () {
     // One package's declarative vocabulary is deliberately entered at more than
     // one layer — the repository-composition set by an ordinary run's bootstrap
-    // and again inside a workflow attachment, because either may be the only
+    // and again inside a host's attachment, because either may be the only
     // one — and the inner scope descends from the outer, so both wrappers sit
     // in one chain. Refusing the repeat turns valid layering into a failure
     // while there is nothing ambiguous to resolve.
@@ -1674,7 +1674,7 @@ describe("Tier SYN — the name canonical core owns", () => {
     );
   });
 
-  it("SYN10: a workflow bundle member called Syntax is refused before the root import", function* () {
+  it("SYN10: a component bundle member called Syntax is refused before the root import", function* () {
     const bundled = {
       name: "Syntax",
       path: "components/Syntax.md",
@@ -1976,15 +1976,15 @@ describe("Tier SYN — the site the symbols describe", () => {
 
     // The path alone would read as a file the reader could edit; the blob id is
     // what says this is the exact source the run was defined against.
-    expect(output).toContain("`components/Bundled.md` (workflow bundle, `111111111111`)");
+    expect(output).toContain("`components/Bundled.md` (component bundle, `111111111111`)");
 
     const symbols = yield* scoped(function* () {
       const registry = yield* Component.operations.registry;
-      const workflow = installedBundle([bundle], registry);
-      if (workflow === undefined) {
+      const installed = installedBundle([bundle], registry);
+      if (installed === undefined) {
         throw new Error("expected the bundle to install");
       }
-      return yield* inspectSyntax({ includes: [], workflow });
+      return yield* inspectSyntax({ includes: [], bundle: installed });
     });
     // User-provided: the third category.
     const entry = symbols.categories[2].entries.find((candidate) => candidate.name === "Bundled");
@@ -1992,14 +1992,14 @@ describe("Tier SYN — the site the symbols describe", () => {
       throw new Error("expected the symbols to describe <Bundled> completely");
     }
     expect(entry.origin).toEqual({
-      kind: "workflow",
+      kind: "bundle",
       path: "components/Bundled.md",
       sourceHash,
     });
-    expect(entry.sourceKind).toBe("workflow-markdown");
+    expect(entry.sourceKind).toBe("bundle-markdown");
   });
 
-  it("SYN17: a workflow root reports its own bundle without running a member", function* () {
+  it("SYN17: a bundled root reports its own bundle without running a member", function* () {
     const stream = yield* useJournalStream(ROOT_PATH);
     const entered: string[] = [];
     const bundle = {
@@ -2308,7 +2308,7 @@ describe("Tier SYN — reference never permits", () => {
       },
       "a repository file": { kind: "repository", path: "components/Elicit.md" },
       "a bundled blob": {
-        kind: "workflow",
+        kind: "bundle",
         path: "components/Elicit.md",
         sourceHash: "a".repeat(40),
       },
@@ -2332,7 +2332,7 @@ describe("Tier SYN — reference never permits", () => {
     // them: a different blob under one path, and a different digest under one
     // origin.
     const bundled: NamedOrigin = {
-      kind: "workflow",
+      kind: "bundle",
       path: "components/Elicit.md",
       sourceHash: "a".repeat(40),
     };

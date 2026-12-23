@@ -26,7 +26,7 @@ import type {
 } from "./execution-declarations.ts";
 import { repositoryCandidateNames } from "./components/candidates.ts";
 import { PROTECTED_COMPONENT_NAMES } from "./components/protected.ts";
-import type { WorkflowComponentCatalog } from "./components/bundle.ts";
+import type { ComponentBundleCatalog } from "./components/bundle.ts";
 import { documentationOf } from "./components/documentation.ts";
 import type { ComponentDocumentation } from "./components/documentation.ts";
 import { STRUCTURAL_DECLARATIONS, engineSyntaxEntry } from "./structural.ts";
@@ -274,11 +274,11 @@ export function* inspectComponent(options: InspectComponentOptions): Operation<C
 
     case "unresolved":
       return { kind: "unresolved", searched: selected.searched, registered: selected.registered };
-    case "workflow":
+    case "bundle":
       // A component bundle is canonical resolution one document execution runs under.
       // Inspection installs none, so this tier answers for no inspection.
       throw new Error(
-        `Component ${name} resolved through a workflow component bundle, which describes a ` +
+        `Component ${name} resolved through a component bundle, which describes a ` +
           "document execution rather than a document.",
       );
     case "repository": {
@@ -339,7 +339,7 @@ const BOTH_FORMS: readonly InvocationForm[] = ["self-closing", "paired"];
  * received. The three categories are a fixed tuple in a fixed order, so a reader
  * indexes them and a renderer walks them without sorting.
  *
- * Version 1 distinguishes `protected` and `workflow` origins from ordinary
+ * Version 1 distinguishes `protected` and `bundle` origins from ordinary
  * registrations and repository files. See `ComponentOrigin`.
  */
 export interface SyntaxSymbols {
@@ -460,7 +460,7 @@ export interface CompleteComponentSyntaxEntry {
   /**
    * What kind of thing supplied the contract above.
    *
-   * Version 1 distinguishes `protected` and `workflow-markdown` from
+   * Version 1 distinguishes `protected` and `bundle-markdown` from
    * `registered` and `markdown`, so a symbols reader can tell core's own
    * component from a host's registration, and a pinned bundle member from a
    * file on disk.
@@ -469,7 +469,7 @@ export interface CompleteComponentSyntaxEntry {
     | "registered"
     | "protected"
     | "markdown"
-    | "workflow-markdown"
+    | "bundle-markdown"
     | "declared-markdown";
   readonly inspectability: "complete";
   readonly forms: readonly ("self-closing" | "paired")[];
@@ -517,12 +517,12 @@ export interface InspectSyntaxOptions {
    *
    * Omitted for an inspection: `xmd syntax` installs no bundle, so it describes
    * a document rather than a run. An execution that has one passes it, because
-   * leaving it out would describe a workflow root as having none of the
+   * leaving it out would describe a bundled root as having none of the
    * components its own pinned tree supplies. Nothing here imports or executes a
    * bundle member: the pinned source is already in hand, and describing it
    * parses the same bytes execution would.
    */
-  readonly workflow?: WorkflowComponentCatalog;
+  readonly bundle?: ComponentBundleCatalog;
   /**
    * Identity components the host would declare to an execution, with the same
    * meaning `ExecuteOptions.components` gives them — admissibility included.
@@ -561,7 +561,7 @@ export interface InspectSyntaxOptions {
  */
 export function* inspectSyntax(options: InspectSyntaxOptions): Operation<SyntaxSymbols> {
   const includes = options.includes ?? DEFAULT_INCLUDES;
-  const bundled = options.workflow;
+  const bundled = options.bundle;
   const declared = options.components ?? [];
   // The whole declaration set is admitted before anything is built from it, on
   // exactly the terms ordinary execution admits it on. A set an execution would
@@ -607,7 +607,7 @@ export function* inspectSyntax(options: InspectSyntaxOptions): Operation<SyntaxS
     const selected = yield* selectComponent(name, {
       includes,
       registry,
-      ...(bundled === undefined ? {} : { workflow: bundled }),
+      ...(bundled === undefined ? {} : { bundle: bundled }),
       declared: declarations,
     });
     // One category for both, interleaved by name: the loop walks names in
@@ -628,11 +628,11 @@ export function* inspectSyntax(options: InspectSyntaxOptions): Operation<SyntaxS
     // its one selected entry to `user-provided`: selection chose once, and the
     // symbols report what it chose rather than everything it could have.
     //
-    // A workflow-bundle member belongs here for the same reason a repository
+    // A bundle member belongs here for the same reason a repository
     // file does — it is the run author's own Markdown, not something the engine
     // or the host supplies — and it is named separately because its origin kind
     // is no longer `repository`.
-    const authored = entry.origin.kind === "repository" || entry.origin.kind === "workflow";
+    const authored = entry.origin.kind === "repository" || entry.origin.kind === "bundle";
     if (entry.inspectability === "origin-only" || authored) {
       userProvided.push(entry);
     } else {
@@ -723,7 +723,7 @@ function* componentEntry(
     });
   }
 
-  if (selected.kind === "workflow") {
+  if (selected.kind === "bundle") {
     // The pinned bytes, already in hand: the bundle was read from the
     // definition's own commit before this execution existed, so describing one
     // reads no file, imports no module and runs nothing. Reported at the
@@ -734,8 +734,8 @@ function* componentEntry(
     const definition = yield* parseMarkdownDefinition(name, selected.path, selected.content);
     return complete(
       name,
-      { kind: "workflow", path: selected.path, sourceHash: selected.sourceHash },
-      "workflow-markdown",
+      { kind: "bundle", path: selected.path, sourceHash: selected.sourceHash },
+      "bundle-markdown",
       {
         forms: BOTH_FORMS,
         props: definition.props,

@@ -24,7 +24,7 @@ import { InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableEvent, DurableStream, Json } from "@executablemd/durable-streams";
 import { collect, retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
-import type { ExecutionInstallation, WorkflowBundleComponent } from "@executablemd/core/host";
+import type { ExecutionInstallation, BundleComponent } from "@executablemd/core/host";
 import { workflowBundleInstallation } from "../mod.ts";
 
 const ROOT_PATH = "workflows/loop.md";
@@ -34,26 +34,26 @@ function blob(nth: number): string {
   return `${nth}`.repeat(2).padEnd(40, "0");
 }
 
-const DISCOVERY: WorkflowBundleComponent = {
+const DISCOVERY: BundleComponent = {
   name: "Discovery",
   path: "workflows/Discovery.md",
   sourceHash: blob(1),
   content: "Discovery ran.\n",
 };
 
-const PLANNING: WorkflowBundleComponent = {
+const PLANNING: BundleComponent = {
   name: "Planning",
   path: "workflows/Planning.md",
   sourceHash: blob(2),
   content: "Planning ran.\n",
 };
 
-const BUNDLE: readonly WorkflowBundleComponent[] = [DISCOVERY, PLANNING];
+const BUNDLE: readonly BundleComponent[] = [DISCOVERY, PLANNING];
 
 function* run(
   source: string,
   stream: DurableStream,
-  components: readonly WorkflowBundleComponent[] = BUNDLE,
+  components: readonly BundleComponent[] = BUNDLE,
   extra: readonly ExecutionInstallation[] = [],
 ): Operation<Json> {
   return yield* collect(
@@ -197,7 +197,7 @@ describe("Tier WBA — a retained history is held to the bundle", () => {
   it("WBA5: a member too many, a member too few, and a value that will not be read", function* () {
     const planted: Array<{ says: string; value: unknown }> = [
       { says: "extra", value: { ...selection(DISCOVERY), origin: "elsewhere" } },
-      { says: "missing", value: { kind: "workflow", path: DISCOVERY.path, content: "x" } },
+      { says: "missing", value: { kind: "bundle", path: DISCOVERY.path, content: "x" } },
       { says: "not an object", value: "workflow" },
     ];
 
@@ -221,7 +221,7 @@ describe("Tier WBA — a retained history is held to the bundle", () => {
           if (!isImport(event, "Discovery")) {
             return event;
           }
-          const value: Record<string, unknown> = { kind: "workflow" };
+          const value: Record<string, unknown> = { kind: "bundle" };
           Object.defineProperty(value, "path", {
             enumerable: true,
             get() {
@@ -261,7 +261,7 @@ describe("Tier WBA — a retained history is held to the bundle", () => {
             result: {
               status: "ok",
               value: {
-                kind: "workflow",
+                kind: "bundle",
                 path: "workflows/Undeclared.md",
                 sourceHash: blob(7),
                 content: "never declared.\n",
@@ -295,9 +295,9 @@ describe("Tier WBA — a retained history is held to the bundle", () => {
 });
 
 /** The selection one bundled component records. */
-function selection(component: WorkflowBundleComponent): Record<string, unknown> {
+function selection(component: BundleComponent): Record<string, unknown> {
   return {
-    kind: "workflow",
+    kind: "bundle",
     path: component.path,
     sourceHash: component.sourceHash,
     content: component.content,

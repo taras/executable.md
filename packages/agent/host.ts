@@ -97,7 +97,7 @@ export type {
 /**
  * The durable Agent Prompt record, for a host that reads a retained journal.
  *
- * A sealed workflow artifact classifies each Agent session by what its retained
+ * A sealed run artifact classifies each Agent session by what its retained
  * Prompts say, and the only thing that can answer that is the parser the live
  * run already records through. A second reading of the same durable value would
  * be a second contract, so the parser and the effect type it belongs to cross

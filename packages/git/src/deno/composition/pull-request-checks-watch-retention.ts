@@ -1,6 +1,6 @@
 /**
  * What one checks watch retains, so an unfinished one continues honestly
- * (specs/workflow-workspace-spec.md §7.7.1).
+ * (specs/git-spec.md §4.4).
  *
  * Three effects, in order. The deadline is retained before the first read, so a
  * continued watch keeps the caller's original wall-clock budget rather than

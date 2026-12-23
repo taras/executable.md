@@ -30,7 +30,7 @@ import type { DurableEvent, Json, Yield } from "@executablemd/durable-streams";
 import type {
   ExecutionInstallation,
   JournalAdmission,
-  WorkflowBundleComponent,
+  BundleComponent,
 } from "@executablemd/core/host";
 
 /** The root's own import, which is not a bundle member and is admitted elsewhere. */
@@ -134,10 +134,7 @@ function importedValue(event: DurableEvent): { value: unknown } | undefined | ty
  * name must not report itself as one; and a repository selection is admitted
  * only for the root, which core holds to the run's own root source.
  */
-function admitImport(
-  event: DurableEvent,
-  components: ReadonlyMap<string, WorkflowBundleComponent>,
-): void {
+function admitImport(event: DurableEvent, components: ReadonlyMap<string, BundleComponent>): void {
   const name = importedName(event);
   if (name === undefined || name === ROOT) {
     return;
@@ -158,7 +155,7 @@ function admitImport(
   const kind = reading(() => (record as Record<string, unknown>)["kind"]);
   const declared = components.get(name);
 
-  if (kind === "workflow") {
+  if (kind === "bundle") {
     if (declared === undefined) {
       throw new WorkflowBundleHistoryError(REFUSALS.undeclared);
     }
@@ -192,7 +189,7 @@ function admitImport(
   }
 }
 
-function admits(components: ReadonlyMap<string, WorkflowBundleComponent>): JournalAdmission {
+function admits(components: ReadonlyMap<string, BundleComponent>): JournalAdmission {
   // deno-lint-ignore require-yield
   return function* (retained: readonly DurableEvent[]) {
     for (const event of retained) {
@@ -217,12 +214,12 @@ function admits(components: ReadonlyMap<string, WorkflowBundleComponent>): Journ
  * ```
  */
 export function workflowBundleInstallation(
-  components: readonly WorkflowBundleComponent[],
+  components: readonly BundleComponent[],
 ): ExecutionInstallation {
   // Copied entry by entry at construction, so the catalog this installation
   // carries is closed over these values rather than over an array the caller
   // still holds and could rewrite between installation and import.
-  const index = new Map<string, WorkflowBundleComponent>(
+  const index = new Map<string, BundleComponent>(
     components.map((component) => [
       component.name,
       Object.freeze({

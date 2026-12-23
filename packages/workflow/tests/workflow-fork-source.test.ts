@@ -13,12 +13,8 @@ import { expect } from "@executablemd/test-support/expect";
 import type { DurableEvent, Json } from "@executablemd/durable-streams";
 import { scoped } from "effection";
 import type { Operation } from "effection";
-import {
-  forkRunRecordEvent,
-  WorkflowLifecycle,
-  WorkflowRequestError,
-} from "@executablemd/workflow";
-import type { ExecutorLock } from "@executablemd/workflow";
+import { forkRunRecordEvent, WorkflowLifecycle, WorkflowRequestError } from "../mod.ts";
+import type { ExecutorLock } from "../mod.ts";
 import type { WorkflowExecutionBegun, WorkflowExecutionTransitions } from "../deno.ts";
 import { useWorkflowRunConnections } from "../src/deno/connections.ts";
 import { SavepointObservation } from "../src/deno/savepoints.ts";

@@ -44,7 +44,7 @@
 
 import type { Operation } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { members, text } from "@executablemd/git";
 import { admitLocator } from "@executablemd/git";
 import {

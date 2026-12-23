@@ -24,7 +24,7 @@
 import { until } from "effection";
 import type { Operation } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 
 /**
  * Where one external effect sits: the run it belongs to and the expansion that

@@ -248,23 +248,23 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/github-zero-effect.test.ts",
     reason:
-      "renders the syntax catalog and validates a Plan draft through the CLI's own surfaces, which reach `@executablemd/git/deno` and so Workflow's storage adapter and `node:sqlite` — absent from Bun and behind --experimental-sqlite on Node 22. The adapters' own activation ordering, and every refusal before configuration, are proven portably in packages/git/tests/github-activation.test.ts",
+      "renders the syntax catalog and validates a Plan draft through the CLI's own surfaces, which reach the native Git provider in `@executablemd/git/deno` that only Deno and the compiled binary install. The adapters' own activation ordering, and every refusal before configuration, are proven portably in packages/git/tests/github-activation.test.ts",
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/git/tests/github-workflow-activation.test.ts",
+    path: "packages/workflow/tests/git/github-workflow-activation.test.ts",
     reason:
-      "assembles the real ordinary-run profile and executes a retained source-bundle run through the real Workflow host; both reach Workflow's storage adapter and so `node:sqlite` — absent from Bun and behind --experimental-sqlite on Node 22. What is lost is only the assembled-profile reading: the adapters' own activation ordering, and every refusal before configuration, are proven portably in github-activation.test.ts, which runs on all three runtimes",
+      "assembles the real ordinary-run profile and executes a retained source-bundle run through the real workflow host, which reaches its storage adapter and so `node:sqlite` — absent from Bun and behind --experimental-sqlite on Node 22. What is lost is only the assembled-profile reading: the adapters' own activation ordering, and every refusal before configuration, are proven portably in github-activation.test.ts, which runs on all three runtimes",
     issue: DERIVED_SCOPE,
   },
   {
     path: "packages/git/tests/public-entrypoint.test.ts",
     reason:
-      "both of its cases import `@executablemd/git` and `@executablemd/git/deno` to read what the entrypoint actually publishes, and that entrypoint reaches Workflow's Deno storage adapter and so `node:sqlite` — absent from Bun and behind --experimental-sqlite on Node 22. What is lost is only the runtime-namespace reading: the same two entrypoints are read as source by module-partition.test.ts, which also reads both manifest export maps and runs on all three runtimes",
+      "both of its cases import `@executablemd/git` and `@executablemd/git/deno` to read what the entrypoint actually publishes, and that entrypoint is the Deno provider. What is lost is only the runtime-namespace reading: the same two entrypoints are read as source by module-partition.test.ts, which also reads both manifest export maps and runs on all three runtimes",
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/git/tests/ambient-authentication.test.ts",
+    path: "packages/workflow/tests/git/ambient-authentication.test.ts",
     reason:
       "drives the Deno host adapter's HTTP credential acquisition against a real node:sqlite WorkflowRun database, a real `git` subprocess and a provider-owned helper the Deno source assembly launches; the adapter, the store and the helper are all the Deno one by design",
     issue: "https://github.com/taras/executable.md/issues/522",
@@ -282,151 +282,175 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/522",
   },
   {
-    path: "packages/git/tests/repository-components.test.ts",
+    path: "packages/workflow/tests/git/repository-components.test.ts",
     reason:
       "drives <Repository> and <Dir> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real `git` subprocess; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/293",
   },
   {
-    path: "packages/git/tests/repository-storage.test.ts",
+    path: "packages/workflow/tests/git/repository-storage.test.ts",
     reason:
       "clones local bare repositories with a real `git` into the Deno DOFS Workspace and reads the retained node:sqlite rows back; the provider is the Deno one by design",
     issue: "https://github.com/taras/executable.md/issues/293",
   },
   {
-    path: "packages/git/tests/repository-replay.test.ts",
+    path: "packages/workflow/tests/git/repository-replay.test.ts",
     reason:
       "replays a partial node:sqlite WorkflowRun after deleting the remote and every host materialization, and halts a real blocked `git` child; both the store and the subprocess are the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/293",
   },
   {
-    path: "packages/git/tests/repository-materialization.test.ts",
+    path: "packages/workflow/tests/git/repository-materialization.test.ts",
     reason:
       "exports retained checkouts to host directories and links their roots at external clones, against a real node:sqlite WorkflowRun database",
     issue: "https://github.com/taras/executable.md/issues/293",
   },
   {
-    path: "packages/git/tests/materialization.test.ts",
+    path: "packages/workflow/tests/git/materialization.test.ts",
     reason:
       "drives <Repository>, <Worktree> and <Dir> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real `git` subprocess; node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/293",
   },
   {
-    path: "packages/git/tests/worktree-replay.test.ts",
+    path: "packages/workflow/tests/git/worktree-replay.test.ts",
     reason:
       "substitutes a Worktree's retained checkout through the Deno DOFS Workspace and reads it back with a real `git`; node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/293",
   },
   {
-    path: "packages/git/tests/git-add.test.ts",
+    path: "packages/workflow/tests/git/git-add.test.ts",
     reason:
       "drives <Git.Add> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real `git` subprocess, and imports a physical copy of the Api module through the Deno module loader; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-add-durability.test.ts",
+    path: "packages/workflow/tests/git/git-add-durability.test.ts",
     reason:
       "replays and cancels a staging against a real node:sqlite WorkflowRun database and halts a real blocked `git` child; both the store and the subprocess are the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-add-crash.test.ts",
+    path: "packages/workflow/tests/git/git-add-crash.test.ts",
     reason:
       "kills a real Deno child with SIGKILL mid-staging and reads the recovered node:sqlite WorkflowRun database it leaves behind; the child runs under the Deno executable and node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-commit.test.ts",
+    path: "packages/workflow/tests/git/git-commit.test.ts",
     reason:
       "drives <Git.Commit> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real `git` subprocess that receives its message on standard input; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-commit-durability.test.ts",
+    path: "packages/workflow/tests/git/git-commit-durability.test.ts",
     reason:
       "replays and cancels a commit against a real node:sqlite WorkflowRun database and halts a real blocked `git` child; both the store and the subprocess are the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-commit-crash.test.ts",
+    path: "packages/workflow/tests/git/git-commit-crash.test.ts",
     reason:
       "kills a real Deno child with SIGKILL mid-commit and reads the recovered node:sqlite WorkflowRun database it leaves behind; the child runs under the Deno executable and node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-push.test.ts",
+    path: "packages/workflow/tests/git/git-push.test.ts",
     reason:
       "drives <Git.Push> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter, a real local bare remote and a real `git` subprocess that observes and pushes; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/370",
   },
   {
-    path: "packages/git/tests/git-push-durability.test.ts",
+    path: "packages/workflow/tests/git/git-push-durability.test.ts",
     reason:
       "replays and cancels a push against a real node:sqlite WorkflowRun database, halts a real blocked `git` child and imports a physical copy of the Api module through the Deno module loader; both the store and the subprocess are the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/370",
   },
   {
-    path: "packages/git/tests/git-push-crash.test.ts",
+    path: "packages/workflow/tests/git/git-push-crash.test.ts",
     reason:
       "kills a real Deno child with SIGKILL after native Git updated the remote and before the result was appended, then reads the recovered node:sqlite WorkflowRun database it leaves behind; the child runs under the Deno executable and node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/370",
   },
   {
-    path: "packages/git/tests/pull-request.test.ts",
+    path: "packages/workflow/tests/git/pull-request.test.ts",
     reason:
       "drives <PullRequest> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter, a real local bare remote and a real `git` subprocess; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/295",
   },
   {
-    path: "packages/git/tests/pull-request-authored-form.test.ts",
+    path: "packages/workflow/tests/git/pull-request-authored-form.test.ts",
     reason:
       "drives both authored <PullRequest> forms against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real local bare remote, and takes the run's advisory lock through the Deno runtime; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/1400",
   },
   {
-    path: "packages/cli/tests/pull-request-read-fork.test.ts",
+    path: "packages/workflow/tests/host/explicit-issue-tracker.test.ts",
     reason:
-      "forks a real run through the compiled CLI against a loopback GitHub, reading the node:sqlite run store the Deno host wrote; the workflow commands exist on the Deno entrypoints alone and Bun has no node:sqlite at all",
+      "starts real runs against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the run store needs node:sqlite and the GitHub issue provider exists only on the Deno entrypoints. That the shared <Issue> registration consults no default lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
+    issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+  {
+    path: "packages/workflow/tests/host/project-items.test.ts",
+    reason:
+      "starts real runs against a loopback GitHub and reads their node:sqlite journals: the run host takes its lock through the Deno runtime, so neither Node nor Bun can start a run. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts",
+    issue: "https://github.com/taras/executable.md/issues/1552",
+  },
+  {
+    path: "packages/workflow/tests/host/prompt-usage.test.ts",
+    reason:
+      "publishes a real Prompt into a real node:sqlite WorkflowRun database, whose creation takes a lock through the Deno runtime that neither Node nor Bun has",
+    issue: "https://github.com/taras/executable.md/issues/367",
+  },
+  {
+    path: "packages/workflow/tests/host/remote-origin.test.ts",
+    reason:
+      "loads the whole Plugin over HTTP and runs the credential launcher a Deno source host writes; only Deno imports a remote module or runs one by URL, so neither runtime has the case",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/workflow/tests/host/pull-request-read-fork.test.ts",
+    reason:
+      "forks a real run through the compiled CLI against a loopback GitHub, reading the node:sqlite run store the Deno host wrote; the workflow Plugin runs on the Deno entrypoints alone and Bun has no node:sqlite at all",
     issue: "https://github.com/taras/executable.md/issues/576",
   },
   {
-    path: "packages/git/tests/pull-request-read.test.ts",
+    path: "packages/workflow/tests/git/pull-request-read.test.ts",
     reason:
       "drives the three evidence reads against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real `git` subprocess, and replays one from the retained journal; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/576",
   },
   {
-    path: "packages/git/tests/pull-request-durability.test.ts",
+    path: "packages/workflow/tests/git/pull-request-durability.test.ts",
     reason:
       "replays, damages and cancels a pull request against a real node:sqlite WorkflowRun database and the Deno DOFS Workspace adapter; both the store and the Git subprocess are the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/295",
   },
   {
-    path: "packages/git/tests/pull-request-crash.test.ts",
+    path: "packages/workflow/tests/git/pull-request-crash.test.ts",
     reason:
       "kills a real Deno child with SIGKILL after GitHub answered 201 and before the result was appended, then reads the recovered node:sqlite WorkflowRun database it leaves behind; the child runs under the Deno executable and node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/295",
   },
   {
-    path: "packages/git/tests/git-switch.test.ts",
+    path: "packages/workflow/tests/git/git-switch.test.ts",
     reason:
       "drives <Git.Switch> against a real node:sqlite WorkflowRun database, the Deno DOFS Workspace adapter and a real `git` subprocess, and imports a physical copy of the Api module through the Deno module loader; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-switch-durability.test.ts",
+    path: "packages/workflow/tests/git/git-switch-durability.test.ts",
     reason:
       "replays and cancels a switch against a real node:sqlite WorkflowRun database and halts a real blocked `git` child; both the store and the subprocess are the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/git-switch-crash.test.ts",
+    path: "packages/workflow/tests/git/git-switch-crash.test.ts",
     reason:
       "kills a real Deno child with SIGKILL mid-switch and reads the recovered node:sqlite WorkflowRun database it leaves behind; the child runs under the Deno executable and node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/294",
   },
   {
-    path: "packages/git/tests/repository-control-plane.test.ts",
+    path: "packages/workflow/tests/git/repository-control-plane.test.ts",
     reason:
       "writes Git administration a real `git` then reads, through the Deno DOFS Workspace adapter; node:sqlite remains behind --experimental-sqlite on Node 22",
     issue: "https://github.com/taras/executable.md/issues/293",
@@ -438,21 +462,21 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
-    path: "packages/cli/tests/workflow-cli.test.ts",
+    path: "packages/workflow/tests/host/workflow-cli.test.ts",
     reason:
-      "drives `xmd workflow start` and `resume` against a real node:sqlite run store, which only the Deno entrypoints open; under Node and Bun the command refuses, and workflow-host.test.ts asserts that refusal on every runtime",
+      "starts and resumes runs against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
-    path: "packages/cli/tests/workflow-crash.test.ts",
+    path: "packages/workflow/tests/host/workflow-crash.test.ts",
     reason:
-      "kills a real `xmd workflow start` child with SIGKILL and reads the recovered node:sqlite run database it leaves behind; the command only exists on the Deno entrypoints",
+      "kills a real child starting a run with SIGKILL and reads the recovered node:sqlite run database it leaves behind; the run store opens on the Deno entrypoints alone",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
-    path: "packages/cli/tests/workflow-export-publication.test.ts",
+    path: "packages/workflow/tests/host/workflow-export-publication.test.ts",
     reason:
-      "starts the run it exports through `xmd workflow start`, which only the Deno entrypoints carry, and drives an export that takes the run's executor lock through `Deno.openSync`; under Node and Bun the command refuses and the lock cannot be taken",
+      "starts the run it exports through a run store only the Deno entrypoints open, and drives an export that takes the run's executor lock through `Deno.openSync`; under Node and Bun the lock cannot be taken",
     issue: DERIVED_SCOPE,
   },
   {
@@ -468,9 +492,9 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/workflow-retention.test.ts",
+    path: "packages/workflow/tests/host/workflow-retention.test.ts",
     reason:
-      "reads what `xmd workflow start` retained from its node:sqlite run store, which only the Deno entrypoints open; the portable half of the same contract is packages/cli/tests/process-retention.test.ts",
+      "reads what a started run retained from its node:sqlite run store, which only the Deno entrypoints open; the portable half of the same contract is packages/cli/tests/process-retention.test.ts",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
@@ -486,15 +510,9 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/workflow-agent-sessions.test.ts",
+    path: "packages/workflow/tests/host/workflow-agent-sessions.test.ts",
     reason:
       "runs a document with two same-named <Session> sites against a real node:sqlite WorkflowRun database, with the run's Workspace attached and the mapping table read back across attachments; the store and the DOFS Workspace under it are both the Deno adapter's",
-    issue: "https://github.com/taras/executable.md/issues/367",
-  },
-  {
-    path: "packages/cli/tests/prompt-usage-hosts.test.ts",
-    reason:
-      "its workflow row publishes a real Prompt into a real node:sqlite WorkflowRun database through the Deno storage adapter and the run's DOFS Workspace, beside the other host assemblies that row shares a file with",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
@@ -510,13 +528,13 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/workflow-agent.test.ts",
+    path: "packages/workflow/tests/host/workflow-agent.test.ts",
     reason:
       "runs the representative observation-loop document against a real node:sqlite WorkflowRun database with the run's Workspace attached, substituting only the agent process; the store and the DOFS Workspace under it are both the Deno adapter's",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/evaluate-workflow.test.ts",
+    path: "packages/workflow/tests/host/evaluate-workflow.test.ts",
     reason:
       "proves the workflow evaluation profile — its Workspace-bound ceiling, its advancing basis and its canonical `text` input with obsolete-prop refusal — against a real node:sqlite WorkflowRun database with the Deno DOFS Workspace attached. The claim is that this host's profile differs from the ordinary one and nothing else does, so a substituted store would be a substitute for the subject; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/713",
@@ -540,21 +558,21 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/301",
   },
   {
-    path: "packages/cli/tests/workflow-suspension.test.ts",
+    path: "packages/workflow/tests/host/workflow-suspension.test.ts",
     reason:
-      "suspends and resumes a real run store through `runWorkflow()`, reading the node:sqlite database it settles; the workflow commands only exist on the Deno entrypoints, and workflow-host.test.ts asserts their refusal on every runtime",
+      "suspends and resumes a real run store through `runWorkflow()`, reading the node:sqlite database it settles; the run store opens on the Deno entrypoints alone",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/workflow-lifecycle-control.test.ts",
+    path: "packages/workflow/tests/host/workflow-lifecycle-control.test.ts",
     reason:
-      "drives `xmd workflow cancel` and `delete` against a real node:sqlite run store, which only the Deno entrypoints open; under Node and Bun the command refuses, and workflow-host.test.ts asserts that refusal on every runtime",
+      "cancels and deletes runs against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/workflow-fork.test.ts",
+    path: "packages/workflow/tests/host/workflow-fork.test.ts",
     reason:
-      "drives `xmd workflow fork` against a real node:sqlite run store, killing a child mid-commit and reading the run database it leaves; the command only exists on the Deno entrypoints, and the provider-neutral half — forkability and fork selection — runs on every runtime as packages/workflow/tests/workflow-fork.test.ts",
+      "forks runs against a real node:sqlite run store, killing a child mid-commit and reading the run database it leaves; the run store opens on the Deno entrypoints alone, and the provider-neutral half — forkability and fork selection — runs on every runtime as packages/workflow/tests/workflow-fork.test.ts",
     issue: "https://github.com/taras/executable.md/issues/368",
   },
   {
@@ -570,15 +588,15 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/workflow-inspection.test.ts",
+    path: "packages/workflow/tests/host/workflow-inspection.test.ts",
     reason:
-      "drives `xmd workflow status`, `list` and `history` against a real node:sqlite run store, which only the Deno entrypoints open; under Node and Bun the command refuses, and workflow-host.test.ts asserts that refusal on every runtime",
+      "reads status, list and history from a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
-    path: "packages/cli/tests/workflow-fetch.test.ts",
+    path: "packages/workflow/tests/host/workflow-fetch.test.ts",
     reason:
-      "kills a real `xmd workflow start` child and reads the node:sqlite run store it left behind; the workflow commands exist only on the Deno entrypoints, and the portable half of the same Fetch retention contract is packages/cli/tests/fetch-cli.test.ts",
+      "kills a real child starting a run and reads the node:sqlite run store it left behind; the run store opens on the Deno entrypoints alone, and the portable half of the same Fetch retention contract is packages/cli/tests/fetch-cli.test.ts",
     issue: "https://github.com/taras/executable.md/issues/456",
   },
   {
@@ -612,9 +630,9 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/681",
   },
   {
-    path: "packages/cli/tests/workflow-installation.test.ts",
+    path: "packages/workflow/tests/host/workflow-installation.test.ts",
     reason:
-      "opens a real node:sqlite run store through @executablemd/workflow/deno to drive runWorkflow() directly; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
+      "opens a real node:sqlite run store through packages/workflow/deno.ts to drive runWorkflow() directly; Bun has no node:sqlite at all and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
 ];
@@ -781,19 +799,19 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/testing-execution-host-native.test.ts",
     reason:
-      "its subject is the configured native Plugin an isolated run child initializes, which comes from @executablemd/git/deno and so from Workflow's storage adapter and node:sqlite. What a child does with the *selected* value — that a test root hands its host=\"run\" child what the host chose, reinstalled in the child's own scope after its working directory — is proven portably by packages/cli/tests/testing-execution-host.test.ts, which runs everywhere",
+      'its subject is the configured native Plugin an isolated run child initializes, which comes from @executablemd/git/deno and which only Deno and the compiled binary configure. What a child does with the *selected* value — that a test root hands its host="run" child what the host chose, reinstalled in the child\'s own scope after its working directory — is proven portably by packages/cli/tests/testing-execution-host.test.ts, which runs everywhere',
     issue: DERIVED_SCOPE,
   },
   {
     path: "packages/cli/tests/repl-repositories.test.ts",
     reason:
-      "drives the production entry host, which only Deno and the compiled binary register: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite. That Node and Bun start a REPL and perform ordinary File and Dir work without it is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
+      "drives the production entry host, which only Deno and the compiled binary register. That Node and Bun start a REPL and perform ordinary File and Dir work without it is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
     issue: DERIVED_SCOPE,
   },
   {
     path: "packages/cli/tests/repl-issues.test.ts",
     reason:
-      "drives the production entry issue host, which only Deno and the compiled binary select: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite. The durable envelope and its record encodings are provider-neutral and are proven on every runtime by packages/git/tests/issue-owned.test.ts; that a runtime selecting no entry host reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
+      "drives the production entry issue host, which only Deno and the compiled binary select. The durable envelope and its record encodings are provider-neutral and are proven on every runtime by packages/workflow/tests/git/issue-owned.test.ts; that a runtime selecting no entry host reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
     issue: DERIVED_SCOPE,
   },
   {
@@ -805,49 +823,49 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/retained-repository-pull-request.test.ts",
     reason:
-      "the subject is a REPL entry's native pull request: it clones a managed checkout and publishes to a real bare remote with real `git` children, holds that checkout's managed slot under a kernel-released exclusive advisory lock taken through the Deno runtime, and reaches a GitHub model over a loopback listener, so its module graph reaches @executablemd/git/deno and with it Workflow's storage adapter and node:sqlite. The saved request, the mixed Push and pull-request admission and the owner-specified worker are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-pull-request-records.test.ts and packages/git/tests/git-host-owned.test.ts; that a runtime without the provider refuses <PullRequest> and its evidence reads before any native or remote operation is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
+      "the subject is a REPL entry's native pull request: it clones a managed checkout and publishes to a real bare remote with real `git` children, holds that checkout's managed slot under a kernel-released exclusive advisory lock taken through the Deno runtime, and reaches a GitHub model over a loopback listener. The saved request, the mixed Push and pull-request admission and the owner-specified worker are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-pull-request-records.test.ts and packages/git/tests/git-host-owned.test.ts; that a runtime without the provider refuses <PullRequest> and its evidence reads before any native or remote operation is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/967",
   },
   {
     path: "packages/cli/tests/repl-project-items.test.ts",
     reason:
-      "exercises the production REPL entry installation and launches the Deno ordinary and workflow commands against a loopback GitHub. The Deno Git provider imports the Workflow node:sqlite adapter. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
+      "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
     issue: "https://github.com/taras/executable.md/issues/1552",
   },
   {
     path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
     reason:
-      "the subject is a REPL entry's checks watch through the production per-entry capability, which only Deno and the compiled binary select, against a GitHub model over a loopback listener: its module graph reaches @executablemd/git/deno and with it Workflow's storage adapter and node:sqlite. That workflow and ordinary runs refuse a watch before any request is proven by packages/git/tests/pull-request-read.test.ts and packages/git/tests/run-composition-remote.test.ts",
+      "the subject is a REPL entry's checks watch through the production per-entry capability, which only Deno and the compiled binary select, against a GitHub model over a loopback listener. That retained and ordinary runs refuse a watch before any request is proven by packages/workflow/tests/git/pull-request-read.test.ts and packages/git/tests/run-composition-remote.test.ts",
     issue: DERIVED_SCOPE,
   },
   {
     path: "packages/cli/tests/retained-repository-history.test.ts",
     reason:
-      "continues seven histories the merged implementation wrote through the production per-entry capability, so its module graph reaches @executablemd/git/deno — the native repository host, the GitHub issue adapter and Workflow's storage adapter with node:sqlite. The construction those histories are continued through is provider-neutral and is proven on every runtime by packages/git/tests/composition-component-binding.test.ts; the records themselves are proven everywhere by packages/cli/tests/retained-repository-push-records.test.ts and packages/git/tests/issue-owned.test.ts",
+      "continues seven histories the merged implementation wrote through the production per-entry capability, which only Deno and the compiled binary select. The construction those histories are continued through is provider-neutral and is proven on every runtime by packages/git/tests/composition-component-binding.test.ts; the records themselves are proven everywhere by packages/cli/tests/retained-repository-push-records.test.ts and packages/workflow/tests/git/issue-owned.test.ts",
     issue: "https://github.com/taras/executable.md/issues/181",
   },
   {
     path: "packages/cli/tests/repl-push.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, and its rows publish to a real bare remote with real `git` children. That a runtime selecting no entry capability reports no Git provider for <Git.Push /> is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
+      "drives the production per-entry capability, which only Deno and the compiled binary select, and its rows publish to a real bare remote with real `git` children. That a runtime selecting no entry capability reports no Git provider for <Git.Push /> is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
     issue: DERIVED_SCOPE,
   },
   {
     path: "packages/cli/tests/repl-directory-repository.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which checkout a REPL Git element's directory selects: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, which Bun cannot load, and its managed Repository and Worktree rows hold slots under a kernel-released exclusive advisory lock taken through the Deno runtime, which Node refuses. That a runtime selecting no entry capability reports no Git provider is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
+      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which checkout a REPL Git element's directory selects, and its managed Repository and Worktree rows hold slots under a kernel-released exclusive advisory lock taken through the Deno runtime, which Node refuses. That a runtime selecting no entry capability reports no Git provider is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/1720",
   },
   {
     path: "packages/cli/tests/repl-default-issue-tracker.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which tracker a REPL entry's bare <Issue> is filed in: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, which Bun cannot load. That a runtime selecting no entry capability reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
+      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which tracker a REPL entry's bare <Issue> is filed in. That a runtime selecting no entry capability reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/1815",
   },
   {
     path: "packages/cli/tests/explicit-issue-tracker-cli.test.ts",
     reason:
-      "runs `xmd run` and `xmd workflow start` against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the GitHub issue provider and the workflow run store exist only on the Deno entrypoints. That the shared <Issue> registration consults no default is provider-neutral and lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
+      "runs `xmd run` against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the GitHub issue provider exists only on the Deno entrypoints. That the shared <Issue> registration consults no default is provider-neutral and lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/1815",
   },
 ];

@@ -234,7 +234,7 @@ function publishSessionIdentity(session: Session, identity: AcpxSessionIdentity)
  *
  * Absent keeps the ordinary walk from the caller's directory toward the Git
  * repository root. A host that keys a session by something other than a path —
- * a workflow run, say — answers here instead, which is also where it refuses a
+ * one with its own run store, say — answers here instead, which is also where it refuses a
  * retained session it cannot continue: before ACPX is contacted, and therefore
  * before a turn could start against a replacement.
  *

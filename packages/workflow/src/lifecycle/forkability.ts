@@ -19,7 +19,7 @@
  * without establishing what happened at the remote, and continuing across it
  * would mean asking a provider the question the source could not answer.
  *
- * Forkability is therefore cumulative rather than per-event. `--at` selects a
+ * Forkability is therefore cumulative rather than per-event. `at` selects a
  * prefix, so a blocker introduced anywhere in that prefix blocks every later
  * checkpoint too, and each blocker names the earliest event that introduced it.
  *

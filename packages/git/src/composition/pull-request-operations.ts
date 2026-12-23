@@ -11,8 +11,8 @@
  *
  * The two profiles answer differently, which is why the seam exists.
  *
- * A workflow run retains a read as a durable effect and reconciles an upsert as
- * a Git-host effect, both keyed by its WorkflowRun and expansion, and it proves
+ * A retained run retains a read as a durable effect and reconciles an upsert as
+ * a Git-host effect, both keyed by its run and expansion, and it proves
  * publication by scanning its own journal for the matching successful
  * `<Git.Push>` record. A replayed run reaches nothing.
  *
@@ -70,7 +70,7 @@ export class PullRequestOperationsProviderError extends Error {
   constructor(operation: string) {
     super(
       `no pull-request provider is installed, so ${operation} cannot answer. The Deno and ` +
-        "compiled `xmd run` entrypoints install the ordinary one; a workflow host installs the " +
+        "compiled `xmd run` entrypoints install the ordinary one; a host that retains runs installs the " +
         "retained one for a live or partial execution.",
     );
   }

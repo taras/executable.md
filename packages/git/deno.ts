@@ -20,14 +20,7 @@ export {
   pullRequestAllowed,
   recognizesGitHubPullRequestUrl,
 } from "./src/deno/composition/pull-request-reads.ts";
-export { useGitHubPullRequests } from "./src/deno/composition/pull-request.ts";
 export type { GitHubPullRequestsOptions } from "./src/deno/composition/pull-request-reads.ts";
-export {
-  WORKSPACE_GIT_ADD,
-  WORKSPACE_GIT_SWITCH,
-  WORKSPACE_REPOSITORY,
-  WORKSPACE_WORKTREE,
-} from "./src/deno/composition/provider.ts";
 export {
   GITHUB,
   gitHubIssueTracker,
@@ -45,8 +38,6 @@ export type { GitHubIssuesOptions } from "./src/deno/issue/github.ts";
  * a package that could reach one of those could authorize a publication this
  * execution never made.
  */
-export { gitWorkspaceAttachment } from "./src/deno/attachment.ts";
-export type { GitWorkspaceOptions } from "./src/deno/attachment.ts";
 export { useRunComposition } from "./src/deno/run-composition/provider.ts";
 export type { RunCompositionOptions } from "./src/deno/run-composition/provider.ts";
 
@@ -92,6 +83,7 @@ export { gitPluginWithIssueOptions } from "./src/deno/issue/configuration.ts";
 export { useDenoGitHubIssues } from "./src/deno/issue/github-host.ts";
 export { useDenoRepositoryOperations } from "./src/deno/repository-operations.ts";
 export type { DenoRepositoryOperations } from "./src/deno/repository-operations.ts";
+export type { RepositoryInspection } from "./src/deno/composition/git.ts";
 export type { AmbientRepository } from "./src/deno/run-composition/ambient.ts";
 export {
   checkoutOf,
@@ -114,6 +106,7 @@ export type {
   CommitVerifier,
 } from "./src/deno/run-composition/verification.ts";
 export { lazily } from "./src/deno/run-composition/lazy.ts";
+export { useAdvisoryLock } from "./src/deno/run-composition/advisory-lock.ts";
 export { useLeases } from "./src/deno/run-composition/leases.ts";
 export type { Leases, SlotKind } from "./src/deno/run-composition/leases.ts";
 export { selectCheckout } from "./src/deno/run-composition/operations.ts";
@@ -121,4 +114,14 @@ export type { RegisteredCheckout } from "./src/deno/run-composition/operations.t
 export { selectionRegistry } from "./src/deno/selections.ts";
 export type { SelectionRegistry } from "./src/deno/selections.ts";
 
-export { ProjectGitHubSource, useReplProjectItems } from "./src/deno/composition/project-items.ts";
+export {
+  ProjectGitHubSource,
+  projectTarget,
+  useProjectItems,
+  useReplProjectItems,
+} from "./src/deno/composition/project-items.ts";
+export type { ProjectTarget, RetainedProjectReads } from "./src/deno/composition/project-items.ts";
+
+export { useRetainedGitHubReads } from "./src/deno/composition/retained-github-reads.ts";
+export type { RetainedGitHubReads } from "./src/deno/composition/retained-github-reads.ts";
+export type { CheckLogRetention } from "./src/deno/composition/github-check-log.ts";

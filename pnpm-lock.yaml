@@ -252,9 +252,6 @@ importers:
       '@executablemd/web':
         specifier: workspace:*
         version: link:../web
-      '@executablemd/workflow':
-        specifier: workspace:*
-        version: link:../workflow
       '@lezer/markdown':
         specifier: 1.8.1
         version: 1.8.1
@@ -390,9 +387,6 @@ importers:
       '@executablemd/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@executablemd/workflow':
-        specifier: workspace:*
-        version: link:../workflow
       effection:
         specifier: 4.1.0
         version: 4.1.0
@@ -583,6 +577,9 @@ importers:
       '@effectionx/fs':
         specifier: 0.3.0
         version: 0.3.0(effection@4.1.0)
+      '@executablemd/acp':
+        specifier: workspace:*
+        version: link:../acp
       '@executablemd/agent':
         specifier: workspace:*
         version: link:../agent
@@ -592,12 +589,46 @@ importers:
       '@executablemd/durable-streams':
         specifier: workspace:*
         version: link:../durable-streams
+      '@executablemd/git':
+        specifier: workspace:*
+        version: link:../git
       '@executablemd/runtime':
         specifier: workspace:*
         version: link:../runtime
       effection:
         specifier: 4.1.0
         version: 4.1.0
+      zod:
+        specifier: ^4.3.6
+        version: 4.6.7
+    devDependencies:
+      '@effectionx/converge':
+        specifier: 0.1.4
+        version: 0.1.4(effection@4.1.0)
+      '@effectionx/node':
+        specifier: 0.2.5
+        version: 0.2.5(effection@4.1.0)
+      '@effectionx/process':
+        specifier: 0.8.1
+        version: 0.8.1(effection@4.1.0)
+      '@effectionx/stream-helpers':
+        specifier: 0.8.3
+        version: 0.8.3(effection@4.1.0)
+      '@effectionx/timebox':
+        specifier: 0.4.3
+        version: 0.4.3(effection@4.1.0)
+      '@executablemd/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@executablemd/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@executablemd/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@executablemd/web':
+        specifier: workspace:*
+        version: link:../web
 
 packages:
 

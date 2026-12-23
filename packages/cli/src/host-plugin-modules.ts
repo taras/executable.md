@@ -16,9 +16,10 @@
 
 import { until } from "effection";
 import type { Operation } from "effection";
+import { exists, stat } from "@effectionx/fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * What one specifier names, decided before anything is resolved or loaded.
@@ -104,12 +105,37 @@ export function resolvePluginSpecifier(specifier: string, directory: string): UR
 }
 
 /**
+ * The entry module of a directory, by the host's package rule: the `"main"` its
+ * `package.json` names, or an `index` module when it names none.
+ */
+function directoryEntry(url: URL): URL {
+  const directory = fileURLToPath(url);
+  const from = createRequire(pathToFileURL(join(directory, "package.json")));
+  try {
+    return pathToFileURL(from.resolve(directory));
+  } catch (cause) {
+    throw new Error(
+      `${directory} is a directory with no Plugin entry module. Name the module in the "main" ` +
+        "field of its package.json, or select the module file itself.",
+      { cause },
+    );
+  }
+}
+
+/**
  * Import one selected module.
+ *
+ * A path naming a directory selects that directory's entry module, because
+ * `import()` refuses a directory. A path naming a file, or nothing at all, is
+ * imported as it was written, so a missing module reports its own path.
  *
  * Through `until`, so the load has the operation's lifetime rather than
  * outliving a cancelled command.
  */
 export function* importPluginModule(specifier: string, directory: string): Operation<unknown> {
   const url = resolvePluginSpecifier(specifier, directory);
-  return yield* until(import(url.href));
+  const local = classifyPluginSpecifier(specifier) !== "package" && url.protocol === "file:";
+  const entry =
+    local && (yield* exists(url)) && (yield* stat(url)).isDirectory() ? directoryEntry(url) : url;
+  return yield* until(import(entry.href));
 }

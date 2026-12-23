@@ -1,7 +1,7 @@
 # Embedded ACP adapter provenance
 
 This directory carries the maintained Codex tarball and the Claude preparation recipe. Every command that runs
-one of those providers — `xmd workflow`, `xmd run` and `xmd plan` — executes
+one of those providers — `xmd run` and `xmd plan` — executes
 those instead of the adapter `npx` would resolve.
 
 | Provider | Package | Version | Contracts |
@@ -20,8 +20,8 @@ Three facts XMD needs, none of which a published adapter reports.
 
 ### Which turn a Prompt completed
 
-A workflow Prompt retains which provider turn it completed
-(`specs/workflow-workspace-spec.md` §8.6). The identity can only come from the
+A Prompt can retain which provider turn it completed
+(`specs/acp-client-spec.md`). The identity can only come from the
 adapter, on the ACP `PromptResponse._meta` of the exact response that completed
 the turn — nothing else names it. Transcript text repeats, another turn's token
 is a different turn, a provider's current head is a later point, and prompt or

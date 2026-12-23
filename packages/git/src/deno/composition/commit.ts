@@ -21,41 +21,14 @@
  * keeps authored prose out of the run's own history.
  */
 import { type Operation } from "effection";
-import { getExpansion, sourceDescription } from "@executablemd/core";
-import type { EffectDescription, Json } from "@executablemd/durable-streams";
 import { createHash } from "node:crypto";
-import {
-  GitOperationInfrastructureError,
-  GitOperationProtocolError,
-} from "../../composition/errors.ts";
-import {
-  gitCommitResultJson,
-  parseGitCommitResult,
-  type GitCheckoutState,
-  type GitCommitMessageSource,
-  type GitCommitRequest,
-  type GitCommitResult,
-} from "../../composition/git-records.ts";
-import {
-  admitCommitMessage,
-  admitMessageSource,
-  COMMIT,
-} from "../../composition/components/GitCommit.ts";
-import type { WorkflowRunDatabase } from "@executablemd/workflow";
+import { GitOperationInfrastructureError } from "../../composition/errors.ts";
+import type { GitCheckoutState } from "../../composition/git-records.ts";
+import { COMMIT } from "../../composition/components/GitCommit.ts";
 import { commitIndex, readCommit, readCommitMessage, resolveCommit } from "./git.ts";
-import type { GitCommitIdentity, RepositoryHost } from "./host.ts";
-import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
+import type { GitCommitIdentity } from "./host.ts";
 import { gitRefused } from "./refusals.ts";
-import {
-  checkoutState,
-  gitOperationFingerprint,
-  performGitOperation,
-  type GitCheckout,
-} from "./operations.ts";
-import { checkoutPathAgrees } from "./identity.ts";
-
-/** The effect type one commit is recorded under. */
-export const WORKSPACE_GIT_COMMIT = "workspace_git_commit";
+import { checkoutState, type GitCheckout } from "./operations.ts";
 
 /** What a run retains about a message instead of the message. */
 export interface GitCommitMessageEvidence {
@@ -77,42 +50,6 @@ export function gitCommitMessageEvidence(message: string): GitCommitMessageEvide
     digest: createHash("sha256").update(bytes).digest("hex"),
     length: bytes.length,
   });
-}
-
-/**
- * How one commit is identified.
- *
- * Takes the admitted snapshot, like everything below it: `createGitCommit()` is
- * the only door, so nothing here can be handed a request whose values may still
- * change underneath it.
- *
- * The message itself takes part rather than its digest. The encoding is
- * injective over the values it covers, so a document edited to commit other
- * prose in the same place is a different effect and diverges rather than
- * replaying the previous one's SHA. What is deliberately absent is the time:
- * the second is captured while the effect runs, and an identity that included it
- * would make every replay a different effect from the one it is replaying.
- */
-function* describeCommit(admitted: GitCommitRequest): Operation<EffectDescription> {
-  const expansion = yield* getExpansion();
-  const configuration = gitOperationFingerprint([
-    admitted.repository.name,
-    admitted.repository.locatorFingerprint,
-    admitted.repository.requestedBase,
-    admitted.repository.creationCommit,
-    admitted.repository.primaryBranch,
-    admitted.repository.objectFormat,
-    admitted.repository.checkoutPath,
-    admitted.workingDirectory,
-    admitted.messageSource,
-    admitted.message,
-  ]);
-  return {
-    type: WORKSPACE_GIT_COMMIT,
-    name: `${expansion.id}:${admitted.repository.name}:${configuration}`,
-    configuration,
-    ...sourceDescription(expansion.position),
-  };
 }
 
 /** What the commit turned out to be, once the repository has been asked. */
@@ -144,7 +81,7 @@ export function* performCommit(
   /**
    * Who this commit is by, when it is not the fixed workflow identity.
    *
-   * Absent for a workflow run, whose retained Git state must not depend on
+   * Absent for a retained run, whose retained Git state must not depend on
    * whose machine it was made on. Present for an ordinary run, where the commit
    * lands in the caller's own checkout.
    */
@@ -227,79 +164,4 @@ export function* performCommit(
   }
 
   return { parent, tree: facts.tree, commit, committedAt };
-}
-
-function performGitCommit(
-  context: MutationContext,
-  host: RepositoryHost,
-  admitted: GitCommitRequest,
-  evidence: GitCommitMessageEvidence,
-): Operation<CompositionOutcome> {
-  return performGitOperation(
-    context,
-    host,
-    COMMIT,
-    { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
-    (checkout: GitCheckout, before: GitCheckoutState) =>
-      performCommit(checkout, before, admitted.message, evidence),
-    (checkout, before: GitCheckoutState, after: GitCheckoutState, performed: Committed): Json =>
-      gitCommitResultJson({
-        checkout: checkout.identity,
-        messageSource: admitted.messageSource,
-        messageDigest: evidence.digest,
-        messageLength: evidence.length,
-        parent: performed.parent,
-        tree: performed.tree,
-        commit: performed.commit,
-        committedAt: performed.committedAt,
-        before,
-        after,
-      }),
-  );
-}
-
-/** The whole of what `<Git.Commit>` asks for: one durable effect, exactly parsed. */
-export function* createGitCommit(
-  database: WorkflowRunDatabase,
-  host: RepositoryHost,
-  request: GitCommitRequest,
-): Operation<GitCommitResult> {
-  // Admission takes a snapshot, and the snapshot is what the operation runs on.
-  // A caller's request and the record inside it are its own objects, and this
-  // operation has suspension points — a transaction, several Git commands, an
-  // import — across which whoever handed them over can still change them.
-  // Reading them again later would let an effect identify one commit, hand Git
-  // the bytes of another and retain a digest of a third.
-  const source: GitCommitMessageSource = admitMessageSource(request.messageSource);
-  const admitted: GitCommitRequest = Object.freeze({
-    repository: Object.freeze({ ...request.repository }),
-    workingDirectory: request.workingDirectory,
-    message: admitCommitMessage(request.message),
-    messageSource: source,
-  });
-  const evidence = gitCommitMessageEvidence(admitted.message);
-
-  const outcome = yield* settled(
-    "git",
-    COMMIT,
-    database,
-    yield* describeCommit(admitted),
-    (context) => performGitCommit(context, host, admitted, evidence),
-  );
-  // Read for this request rather than merely read: a result whose checkout,
-  // message evidence or object graph does not describe this invocation is not
-  // this invocation's result, whatever else it is. The identity it names is then
-  // held to this provider's own paths, which is the half of it the shared
-  // protocol has no way to decide.
-  const result = parseGitCommitResult(outcome, {
-    repository: admitted.repository,
-    workingDirectory: admitted.workingDirectory,
-    messageSource: admitted.messageSource,
-    messageDigest: evidence.digest,
-    messageLength: evidence.length,
-  });
-  if (result === undefined || !checkoutPathAgrees(result.checkout, admitted.repository)) {
-    throw new GitOperationProtocolError(COMMIT);
-  }
-  return result;
 }

@@ -10,7 +10,7 @@
  *
  * The distinction matters because the two things have different owners. Whether
  * the request was refused is knowable only where the failure is raised, and only
- * core is there. Whether a refused request earns another turn is a workflow's
+ * core is there. Whether a refused request earns another turn is the caller's
  * policy, and core has no business holding an opinion about it.
  *
  * Public `<Evaluate>` throws on every failure, and that does not change here.

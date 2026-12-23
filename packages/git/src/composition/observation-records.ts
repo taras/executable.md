@@ -35,7 +35,7 @@
 import { until } from "effection";
 import type { Operation } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { members, text } from "./parse.ts";
 import {
   parseRepositoryIdentity,

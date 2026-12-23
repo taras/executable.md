@@ -1,6 +1,6 @@
 /**
  * Publish the contextual checkout's current branch to its Repository origin
- * (specs/workflow-workspace-spec.md §7.4).
+ * (specs/git-spec.md §3.4).
  *
  * The enclosing Repository and cwd select the checkout, including a linked
  * worktree reached through Dir. Remote, branch, commit, refspec and force are

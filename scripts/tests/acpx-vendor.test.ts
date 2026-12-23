@@ -41,6 +41,7 @@ const SEAMS: readonly string[] = [
   "XMD verified resume:",
   "XMD retained command:",
   "XMD tool activity identity:",
+  "XMD module origin:",
 ];
 
 /** How far an introduced line may sit from one that names the seam. */

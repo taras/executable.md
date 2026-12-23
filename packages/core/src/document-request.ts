@@ -4,7 +4,7 @@
  * `Execution.document` used to hand middleware the props and take back whatever
  * `DocumentResult` it returned. That made every handler authoritative: one could
  * answer without delegating and its invented result *was* the document. Nothing
- * authored ran, no root import was recorded, and a workflow installation that
+ * authored ran, no root import was recorded, and an installation that
  * prepares its run inside this layer never ran either — the journal ended up
  * holding one `Close` and nothing else.
  *

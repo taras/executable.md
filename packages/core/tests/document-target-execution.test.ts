@@ -1326,7 +1326,7 @@ describe("Tier TX — a terminal journal without its root import", () => {
 /**
  * Tier TX — definition identity is not middleware.
  *
- * Exact canonical target is workflow-definition identity, and identity may not
+ * Exact canonical target is document-definition identity, and identity may not
  * be decided by anything a document, a component, or an enclosing scope can
  * replace. A public `ReplayGuard` handler installed further out may decline to
  * call `next` — that is what composable policy is *for* — so a comparison

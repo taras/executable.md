@@ -4,10 +4,9 @@
  *
  * A Markdown test that runs another document runs it the way the production
  * command line would — the same root import, the same default components, the
- * same journal policy, the same workflow machinery. None of that belongs to
- * `@executablemd/testing`: this package would have to restate `xmd run` and
- * `xmd workflow` to own it, and a restatement is exactly what makes a test pass
- * against behavior nothing ships.
+ * same journal policy. None of that belongs to `@executablemd/testing`: this
+ * package would have to restate `xmd run` to own it, and a restatement is
+ * exactly what makes a test pass against behavior nothing ships.
  *
  * So this package owns the *request* and the CLI owns the answer. The
  * dependency already runs that way — `@executablemd/cli` depends on
@@ -18,8 +17,8 @@
  * The same reason canonical execution hands middleware an `ExecutionRequest`
  * rather than a `DocumentExecution` (`execution-request.ts` in core). A handler
  * that received the child could answer without delegating, and its invented
- * answer *would be* the child: no root imported, no journal written, no
- * workflow run recorded, and an assertion body that passed against nothing.
+ * answer *would be* the child: no root imported, no journal written, and an
+ * assertion body that passed against nothing.
  *
  * A handler here may read the profile, refuse by throwing, and delegate the
  * exact request. It returns nothing and nothing it returns is read.
@@ -39,28 +38,18 @@ import type { Json } from "@executablemd/core";
 import { detachChildConfiguration, detachJsonObject, frozen } from "./child-configuration.ts";
 import type { ChildConfiguration } from "./child-configuration.ts";
 
-/** The host profiles a test may select. */
-export type HostProfileName = "run" | "workflow";
+/** The host profile a test selects. */
+export type HostProfileName = "run";
 
 /** What the child's journal is, decided by the profile and the declarations. */
-export type JournalPolicy = "transient" | "diagnostic" | "workflow";
+export type JournalPolicy = "transient" | "diagnostic";
 
-/**
- * How one child execution ended.
- *
- * A run always settles. A workflow attempt may instead reach a durable wait,
- * which is neither a completed document nor a failed one — so it is a variant
- * rather than a `Result` carrying a special error.
- */
-export type ExecutionOutcome =
-  | { readonly kind: "settled"; readonly result: Result<Json> }
-  | { readonly kind: "suspended"; readonly runId: string; readonly suspensionId: string };
+/** How one child execution ended. */
+export type ExecutionOutcome = { readonly kind: "settled"; readonly result: Result<Json> };
 
 /** What one `<Execution>` asks its host for, after validation. */
 export interface HostProfileRequest {
   readonly host: HostProfileName;
-  /** `start` or `resume` under the workflow profile; absent under `run`. */
-  readonly action?: "start" | "resume";
   /** A document reference, resolved by the production root loader. */
   readonly target?: string;
   /** Inline markdown, run through the production `run -e` source path. */
@@ -217,19 +206,6 @@ export const ExecutionHost: Api<ExecutionHostApi> = createApi<ExecutionHostApi>(
   },
 });
 
-/**
- * One test-owned workflow run's storage, as the harness sees it.
- *
- * Opaque on purpose: the public run id is the only thing a test may learn. The
- * directory, the database and the append path stay inside the provider that
- * created them, so nothing authored can read or write a run's physical state —
- * or the user's configured run directory, which this never is.
- */
-export interface WorkflowRunScope {
-  /** The run id this scope executes under, generated when none was declared. */
-  readonly id: string;
-}
-
 /** What the harness hands a provider for one child, and nothing more. */
 export interface ChildInvocation {
   /** The profile the terminal recorded. */
@@ -252,11 +228,9 @@ export interface ChildInvocation {
    * its repository in would become something composed policy chose rather than
    * something the document did. So it travels on the private invocation the
    * terminal hands the trusted provider, where the same rule already keeps
-   * `run` and `chunk`.
+   * `chunk`.
    */
   readonly cwd: string;
-  /** The isolated workflow run this child belongs to, under the workflow profile. */
-  readonly run: WorkflowRunScope | undefined;
   /**
    * One rendered chunk of child output, as it arrives.
    *
@@ -286,16 +260,4 @@ export interface ChildSettlement {
  */
 export interface ExecutionHostProvider {
   runChild(invocation: ChildInvocation): Operation<ChildSettlement>;
-  /**
-   * Open isolated production workflow storage for one `<WorkflowRun>` scope.
-   *
-   * A resource: it is acquired in the invocation's frame and removed when that
-   * invocation is dismantled, so the physical root belongs to the test.
-   *
-   * Optional, because the workflow profile is a host capability rather than a
-   * harness one: an entrypoint that cannot execute workflow runs supplies no
-   * member here, and `<WorkflowRun>` refuses on that basis rather than on a
-   * refusal this package invented.
-   */
-  useWorkflowRun?(options: { readonly id?: string }): Operation<WorkflowRunScope>;
 }

@@ -503,7 +503,7 @@ export function storedBytes(row: Record<string, unknown> | undefined, column: st
 }
 
 const DEATH_CHILD = fileURLToPath(new URL("./executor-death-child.ts", import.meta.url));
-const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
+const REPOSITORY = fileURLToPath(new URL("../../../..", import.meta.url));
 
 /**
  * Leave `runId` the way a workflow executor that died leaves it.

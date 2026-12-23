@@ -22,7 +22,6 @@ import { readInputStream } from "./standard-input.ts";
 import { importPluginModule } from "./host-plugin-modules.ts";
 import type { UpgradeAssembly } from "./upgrade.ts";
 import { useMachineSessions } from "./session-coordinator.ts";
-import { useDenoWorkflowHost } from "./deno-workflow.ts";
 import { denoRunRepositories, selectReplEntryHost } from "./deno-repositories.ts";
 import { BundledRunPlugin } from "./run-profile.ts";
 import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
@@ -175,14 +174,12 @@ if (isReplSubmit(process.argv.slice(2))) {
     // can offer them, and passing them here is what lets an advertised session
     // be acted on at all — a host that offers none refuses rather than risking
     // two owners of one conversation.
-    // Helper mode receives neither this nor the workflow host: it is not the
-    // public CLI and assembles none of it.
+    // Helper mode does not receive this: it is not the public CLI.
     // The ordinary repository provider: managed checkouts under
     // `~/.xmd/repositories`, the ambient repository this command was run in,
     // and the two GitHub configurations this deployment authorizes. It is
-    // parameterized by the same credential-helper assembly the workflow host
-    // uses, because the program that is running is what knows how to re-invoke
-    // itself as one.
+    // parameterized by the credential-helper assembly, because the program that
+    // is running is what knows how to re-invoke itself as one.
     // The bundled Plugin this host runs with: the configured native variant,
     // selected before any command is dispatched. The shared command path reads
     // the value and imports no adapter, and an ordinary execution installs it
@@ -194,7 +191,6 @@ if (isReplSubmit(process.argv.slice(2))) {
       UPGRADE,
       (options) => readInputStream(process.stdin, options),
       importPluginModule,
-      () => useDenoWorkflowHost(HELPER, USAGE),
       { ...useMachineSessions(), usage: USAGE },
       // What this host selects for a REPL command, and what it installs for
       // one. The selection is the capability an entry runs with — its

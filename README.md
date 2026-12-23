@@ -25,7 +25,7 @@ Three documents own the rest:
 Follow a question into the [architecture reading map](architecture.md#reading-this-architecture):
 
 - [Execution and diagnostic journals](architecture.md#a-document-running): what
-  runs, what a Plan produces, and which journal can continue a workflow.
+  runs, what a Plan produces, and what a journal records.
 - [Partial and completed replay](architecture.md#replay-and-effect-transactions):
   why a historical file read survives a later deletion.
 - [Native Agent ownership](architecture.md#native-agent-sessions): handoff,
@@ -51,12 +51,10 @@ Locate the package that owns the behavior you are about to change:
 - `packages/runtime/` — the contextual host APIs — process, filesystem, env,
   config — that every other package reaches the host through.
 - `packages/durable-streams/` — the journal protocol, replay and divergence.
-- `packages/workflow/` — workflow runs, run storage, and the Workspace.
 - `packages/git/` — repository collaboration: `<Repository>`, `<Worktree>`,
   the `Git.*` operations, pull requests and issues, and the GitHub
   adapter behind them. It is the one Plugin `xmd` bundles, active by default for
-  the run-profile commands — `run`, `plan`, `syntax`, and `workflow start`,
-  `resume` and `fork`. The `xmd test` root is deliberately not one of them, so a
+  the run-profile commands — `run`, `plan` and `syntax`. The `xmd test` root is deliberately not one of them, so a
   test document may shadow these names; a nested `<Execution host="run">` child
   assembles the profile for itself.
 - `packages/testing/` and `packages/test-agent/` — `<Test>` and the
@@ -64,6 +62,9 @@ Locate the package that owns the behavior you are about to change:
   runtimes share.
 - `packages/acp/` and `packages/web/` — the coding agent bridge and the web
   form host.
+- `packages/workflow/` — a Plugin that keeps a document's run so it can stop and
+  resume. `xmd` does not include it. Load it with
+  `xmd --plugin=@executablemd/workflow`.
 - `scripts/` — this repository's own tooling: setup, builds, release targets,
   and the checks CI runs.
 - `specs/` — the specification each package is held to.

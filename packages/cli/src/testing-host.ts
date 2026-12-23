@@ -179,8 +179,6 @@ export function testingExecutionHost(settings: TestingHostSettings): ExecutionHo
     runChild(invocation: ChildInvocation): Operation<ChildSettlement> {
       return runProfileChild(invocation, settings);
     },
-    // No `useWorkflowRun`: this host answers the run profile. The workflow
-    // profile is a separate capability and `<WorkflowRun>` says so on its own.
   };
 }
 

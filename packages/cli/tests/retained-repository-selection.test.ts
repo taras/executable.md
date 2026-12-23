@@ -242,6 +242,16 @@ function countingOperations(
         yield* traced();
         return yield* operations.selectWorktree(slot, creation);
       },
+      *createWorktree(repositoryDirectory, checkoutDirectory, branch, base) {
+        yield* note("createWorktree");
+        yield* traced();
+        return yield* operations.createWorktree(
+          repositoryDirectory,
+          checkoutDirectory,
+          branch,
+          base,
+        );
+      },
       *ambientCheckout(from) {
         yield* note("ambientCheckout");
         return yield* operations.ambientCheckout(from);

@@ -13,7 +13,7 @@
  * Matching, URL validation and the operator's read ceiling are this adapter's
  * decisions and happen before anything is opened, so a target this host never
  * authorized leaves no trace. What happens to an *admitted* read is the host's
- * — an ordinary run performs it afresh, a workflow run retains it per run, a
+ * — an ordinary run performs it afresh, a retained run retains it per run, a
  * REPL entry retains it per occurrence. Handing the host a transport instead
  * would make it decide admission too, and would put the credential in its
  * hands to do it with.
@@ -93,7 +93,7 @@ export function denoPullRequestOperations(): DenoPullRequestOperations {
 
     *provider(origin: string, inputs: PullRequestInputs): Operation<GitHostProvider> {
       // Opened inside the attempt that asked, so the session ends with it. Publication
-      // uses the workflow GitHub endpoint setting.
+      // uses the configured GitHub endpoint.
       const access = yield* (yield* publication()).open();
       return pullRequestProvider(access, origin, inputs);
     },
@@ -113,7 +113,7 @@ export function* useReplGitHubSearch(
   locator: (selection: RepositorySelection) => Operation<string | undefined>,
 ): Operation<void> {
   // The REPL read policy: the same resolver, API base and authentication as
-  // this host's pull-request reads, and no workflow repository list.
+  // this host's pull-request reads, and no repository list.
   yield* useGitHubSearch(
     {},
     locator,

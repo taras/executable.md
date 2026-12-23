@@ -408,7 +408,7 @@ describe("PH6 — an empty selection contributes nothing", () => {
     // actually runs with — XMD's bundled prefix among them — is assembled by
     // the caller, in `assembleRunProfile()`, and is not this function's to
     // decide.
-    for (const command of ["run", "syntax", "plan", "workflow"]) {
+    for (const command of ["run", "syntax", "plan"]) {
       const assembly = yield* scoped(function* () {
         return yield* installPlugins([], { command, args: [command] });
       });

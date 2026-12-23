@@ -18,7 +18,6 @@ import { readInputStream } from "./standard-input.ts";
 import { importPluginModule } from "./host-plugin-modules.ts";
 import { compiledUpgradeAssembly } from "./compiled-upgrade.ts";
 import { useMachineSessions } from "./session-coordinator.ts";
-import { useDenoWorkflowHost } from "./deno-workflow.ts";
 import { denoRunRepositories, selectReplEntryHost } from "./deno-repositories.ts";
 import { BundledRunPlugin } from "./run-profile.ts";
 import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
@@ -135,8 +134,7 @@ if (isReplSubmit(process.argv.slice(2))) {
     // can offer them, and passing them here is what lets an advertised session
     // be acted on at all — a host that offers none refuses rather than risking
     // two owners of one conversation.
-    // Helper mode receives neither this nor the workflow host: it is not the
-    // public CLI and assembles none of it.
+    // Helper mode does not receive this: it is not the public CLI.
     // The ordinary repository provider, on the same terms the Deno entrypoint
     // installs it: the binary is Deno, and the helper assembly it hands over is
     // the one that names this executable rather than a module path.
@@ -151,7 +149,6 @@ if (isReplSubmit(process.argv.slice(2))) {
       UPGRADE,
       (options) => readInputStream(process.stdin, options),
       importPluginModule,
-      () => useDenoWorkflowHost(HELPER, USAGE),
       { ...useMachineSessions(), usage: USAGE },
       // What this host selects for a REPL command, and what it installs for
       // one. The selection is the capability an entry runs with — its

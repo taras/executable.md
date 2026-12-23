@@ -213,8 +213,8 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
 /**
  * What a publication does on a runtime with no entry capability.
  *
- * Node and Bun assemble none — the Deno adapter's module graph reaches
- * `node:sqlite`, which Bun has not got — so `<Git.Push />` there says no
+ * Node and Bun assemble none — only the Deno entrypoints configure the
+ * adapter — so `<Git.Push />` there says no
  * provider is installed rather than reaching a remote, and says it before
  * anything is contacted or any managed root is made.
  */

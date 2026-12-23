@@ -17,12 +17,10 @@
  * all read the run's own store, so there is no source capability for a host to
  * supply and no definition whose bytes live anywhere but in the run.
  *
- * `retainedWorkflowInstallation()` resolves no base and names no Git feature,
- * and that is now a statement about what a run needs rather than only about
- * this package's imports.
+ * `retainedWorkflowInstallation()` resolves no base and names no Git feature.
  *
  * ```ts
- * import { retainedWorkflowInstallation } from "@executablemd/workflow";
+ * import { retainedWorkflowInstallation } from "./mod.ts";
  * import { executeInstalled } from "@executablemd/core/host";
  *
  * const execution = yield* executeInstalled(
@@ -33,17 +31,13 @@
  *
  * A run's durable record lives behind the Workflow Run Storage Api, which
  * names no provider. The Deno host installs its own from
- * `@executablemd/workflow/deno`; nothing here imports it, and nothing here
+ * `deno.ts`; nothing here imports it, and nothing here
  * imports SQLite, Deno or any other host.
  *
- * ## What this package no longer owns
- *
- * Repository composition, the Git capability, issue and pull-request contracts
- * and the Git-host reconciliation engine belong to `@executablemd/git`, which
- * imports this package's public extension boundaries rather than the other way
- * round. A run's history still holds their retained records, and this package
- * still reads enough of one to decide whether a checkpoint can be forked — as
- * compatibility data, named by the strings a released build wrote.
+ * Repository composition and the Git capability belong to `@executablemd/git`,
+ * which imports nothing from here. A run's history holds their retained records,
+ * so this module reads enough of one to decide whether a checkpoint can be
+ * forked.
  */
 
 export { getWorkflowRun, retainedWorkflowInstallation } from "./src/run.ts";

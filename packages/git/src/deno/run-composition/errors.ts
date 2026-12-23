@@ -71,7 +71,7 @@ export class NoAmbientRepositoryError extends StaleInputError {
  *
  * A refusal a document can act on, in the same vocabulary `<Git.Commit>`
  * already speaks: it names the two commands that fix it. Substituting the
- * workflow identity instead would write a name nobody in this repository
+ * fixed identity instead would write a name nobody in this repository
  * recognizes, which is exactly what an ordinary run must not do — and it would
  * do it silently.
  *
@@ -97,7 +97,7 @@ export class UnresolvedGitIdentityError extends Error {
 /**
  * A branch this run has not published, or has published somewhere else.
  *
- * The ordinary run's counterpart to the journal scan a workflow run performs.
+ * The ordinary run's counterpart to the journal scan a retained run performs.
  * The evidence it reads is this provider instance's own record of a verified
  * `<Git.Push>`; nothing a document, a Context value or a previous `--journal`
  * file holds is admissible, which is why an execution that did not push refuses

@@ -3,9 +3,7 @@
  *
  * Being in `ActivePlugins` *is* having the default prefix, so a command that
  * executes no document must not carry the value at all — not even where the
- * Plugin would decline to declare anything for it. `xmd workflow` therefore
- * cannot be classified as a whole: `start`, `resume` and `fork` reach a
- * document, and `list`, `status` and the rest read runs and execute nothing.
+ * Plugin would decline to declare anything for it.
  *
  * The assembler is exercised with a loader that **throws**. A bundled value is
  * carried, never loaded, and the reserved selector names that value rather than
@@ -105,30 +103,15 @@ describe("the bundled run profile", () => {
       });
       return installed.installations.flatMap((one) => [...(one.admissions ?? [])]).length;
     };
-    // Both sides, so the third admission is specifically this command's rather
-    // than something every command happens to carry: `run` gets Git's two
-    // domain admissions, and `repl` gets those two with the entry-history one
-    // beside them, from inside the same contribution.
-    expect(`run: ${yield* admissions("run")}`).toBe("run: 2");
-    expect(`repl: ${yield* admissions("repl")}`).toBe("repl: 3");
-  });
-
-  it("carries it for the workflow actions that execute a document", function* () {
-    for (const action of ["start", "resume", "fork"]) {
-      const args = ["workflow", action, "flow.md"];
-      expect(`${action}: ${(yield* profile(args)).join(",")}`).toBe(`${action}: ${GIT}`);
-    }
-  });
-
-  it("carries it for no workflow action that only reads or manages runs", function* () {
-    for (const action of ["list", "status", "history", "export", "answer", "cancel", "delete"]) {
-      const args = ["workflow", action];
-      expect(`${action}: ${(yield* profile(args)).join(",")}`).toBe(`${action}: `);
-    }
+    // Both sides, so the admission is specifically this command's rather than
+    // something every command happens to carry: `run` reads no history back, and
+    // `repl` adds the entry-history admission inside the same contribution.
+    expect(`run: ${yield* admissions("run")}`).toBe("run: 0");
+    expect(`repl: ${yield* admissions("repl")}`).toBe("repl: 1");
   });
 
   it("carries it for neither the test root nor a command that runs nothing", function* () {
-    for (const args of [["test"], ["test", "suite.md"], ["upgrade"], ["workflow"]]) {
+    for (const args of [["test"], ["test", "suite.md"], ["upgrade"]]) {
       expect(`${args.join(" ")}: ${(yield* profile(args)).join(",")}`).toBe(`${args.join(" ")}: `);
     }
   });
@@ -179,7 +162,6 @@ describe("the bundled run profile", () => {
     ).toEqual([GIT]);
 
     // And it cannot turn a command that executes nothing into one that does.
-    expect(yield* profile(["--plugin", BUNDLED_SELECTOR, "workflow", "list"])).toEqual([]);
     expect(yield* profile(["--plugin", BUNDLED_SELECTOR, "test"])).toEqual([]);
   });
 

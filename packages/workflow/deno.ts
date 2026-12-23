@@ -5,13 +5,13 @@
  *
  * Keeping this behind its own entrypoint is what lets the shared package stay
  * provider-neutral. SQLite, run-id hashing, filesystem paths and Deno's own
- * behavior live here and nowhere above; `@executablemd/workflow` names none of
+ * behavior live here and nowhere above; `mod.ts` names none of
  * them, so another host can implement the same contract without this module
  * being loaded at all.
  *
  * ```ts
- * import { useWorkflowRunStorage } from "@executablemd/workflow/deno";
- * import { WorkflowRunStorage } from "@executablemd/workflow";
+ * import { useWorkflowRunStorage } from "./deno.ts";
+ * import { WorkflowRunStorage } from "./mod.ts";
  *
  * yield* useWorkflowRunStorage({ root: runsDirectory });
  *

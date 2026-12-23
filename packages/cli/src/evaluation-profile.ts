@@ -49,8 +49,8 @@
  *
  * This is ordinary property middleware: it asks what the scope around it
  * already offers and supplies the selection above only when that answer is
- * `undefined`. A host that stated its own — a workflow attachment, a test
- * harness, a plugin — keeps it, and a defined answer that is empty or malformed
+ * `undefined`. A host that stated its own — a test harness, a
+ * plugin — keeps it, and a defined answer that is empty or malformed
  * is preserved for core to refuse rather than quietly replaced with this one.
  * Two handlers compose normally; there is no contributor count, no automatic
  * union and no installation-array inspection.

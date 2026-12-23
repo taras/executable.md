@@ -5,9 +5,9 @@ import { Err } from "effection";
  * A document names files with a path relative to the contextual working
  * directory, and every one of those operations arrives here. What is on the
  * other side is a provider's choice: `xmd run` installs a host adapter that
- * resolves those paths in the caller's own filesystem, and `xmd workflow`
- * installs one that resolves them in a logical filesystem owned by a database
- * transaction. Neither is named in the components that call this Api, which is
+ * resolves those paths in the caller's own filesystem, and another
+ * host may install one that resolves them in a logical filesystem owned by a
+ * database transaction. Neither is named in the components that call this Api, which is
  * what lets one document mean the same thing under both.
  *
  * The operations are **semantic**, not primitive. `writeTextFile` is a whole
@@ -881,7 +881,7 @@ export function parseFileWriteSuccess(value: unknown): FileWriteSuccess | undefi
  * The terminal handler throws for every operation, including `checkFilePath`.
  * A default that reached the host would make an uninstalled provider
  * indistinguishable from an installed one, and the whole point of the boundary
- * is that a workflow run cannot silently touch the caller's filesystem.
+ * is that a run over a logical filesystem cannot silently touch the caller's filesystem.
  */
 const unavailableFiles: FilesHandler = {
   // deno-lint-ignore require-yield

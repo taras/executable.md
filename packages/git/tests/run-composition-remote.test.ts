@@ -50,7 +50,7 @@ import {
   useManagedRoot,
   useNamedOriginCheckout,
 } from "./support/run-composition.ts";
-import { stored } from "./support/pull-requests.ts";
+import { stored } from "./support/github.ts";
 import {
   GITHUB_LOCATOR,
   HEAD,

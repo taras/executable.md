@@ -1,0 +1,283 @@
+/**
+ * What `<PullRequest>` owns: one open pull request for one branch, exactly once.
+ *
+ * Built the way `<Git.Push>` is built, and for the same reason: a pull request
+ * belongs to a Git host, and no transaction here reaches one. So this reads
+ * everything it needs out of the Workspace, closes that transaction, proves
+ * locally that it is allowed to act at all, and only then reconciles one
+ * external effect through the shared Git-host state machine.
+ *
+ * ## Everything local happens first, and in this order
+ *
+ * 1. The request is detached, so nothing the caller does to its own objects
+ *    afterwards reaches the effect this describes.
+ * 2. One short read-only Workspace transaction authenticates the observed
+ *    Repository record and working directory against the retained rows and
+ *    exports the selected checkout family.
+ * 3. The transaction closes. Everything after it reads files.
+ * 4. The exported checkout is prepared and authenticated, and its current
+ *    branch and `HEAD` are read from it — never from a document.
+ * 5. Where the host's operator said the API lives is read, so a setting nobody
+ *    can use is refused here. No token is read and nothing is sent.
+ * 6. This run's own journal is read, and a compatible successful `<Git.Push>`
+ *    result is proven, before a token is read or a single request is sent.
+ *
+ * The order is the design. A pull request is a public statement, and every
+ * question that can be answered without making one is answered without making
+ * one — so a document that forgot to push, a checkout that moved, or a
+ * Repository context that was replaced is refused with the Git host never
+ * having heard of this run.
+ *
+ * ## What the provider is given, and what it is not
+ *
+ * The adapter needs to know which repository at which host, and what to
+ * authenticate with. Both stay in this module's own closure: public Git-host
+ * middleware sees the frozen JSON request #297 defines and no part of the
+ * locator, the endpoint, the credential or the transport. The durable request
+ * carries the Repository's filtered identity, the title, the body, the draft
+ * flag and the branch pair — no host path, no locator, no credential and
+ * nothing a provider said.
+ */
+
+import { scoped, type Operation } from "effection";
+import {
+  GitOperationInfrastructureError,
+  GitOperationProtocolError,
+  PullRequestAdmissionError,
+} from "@executablemd/git";
+import { PULL_REQUEST_ELEMENT } from "@executablemd/git";
+
+import {
+  parsePullRequestRecord,
+  PULL_REQUEST,
+  pullRequestInputsJson,
+  pullRequestNaturalKey,
+  pullRequestNaturalKeyJson,
+  type PullRequestInputs,
+  type PullRequestOutcome,
+  type PullRequestRequest,
+} from "@executablemd/git";
+import { admitPushEvidence } from "@executablemd/git";
+import { reconcileGitHostEffect } from "./git-host-effect.ts";
+import type { WorkflowRunDatabase } from "../../mod.ts";
+import { readWorkflowWorkspace } from "../../deno.ts";
+import { readWorkspaceMetadata } from "./repositories.ts";
+import type { ScratchDirectory } from "./scratch.ts";
+import { PullRequestAPI } from "@executablemd/git/api";
+import type { PullRequestResult } from "@executablemd/git";
+import type { DenoPullRequestOperations, SelectionRegistry } from "@executablemd/git/deno";
+import type { RepositoryRecord } from "@executablemd/git";
+import { GitOperationAdmissionError } from "@executablemd/git";
+import { GITHUB } from "@executablemd/git/deno";
+import { filteredRepositoryIdentity } from "@executablemd/git";
+import {
+  exportCheckoutFamily,
+  prepareCheckout,
+  selectGitCheckout,
+  type PreparedCheckout,
+  type GitOperations,
+  type LocalGit,
+} from "./operations.ts";
+
+/** Answers with the provider one upsert attempt reconciles through. */
+export type PullRequestPublication = Pick<DenoPullRequestOperations, "provider">;
+
+/**
+ * A refusal this orchestration makes, for something it could not establish.
+ *
+ * The adapter beside it has its own: each set answers for what it did, and
+ * neither reaches into the other to say it.
+ */
+function unusable(reason: string): never {
+  throw new GitOperationInfrastructureError(PULL_REQUEST_ELEMENT, reason);
+}
+
+/** What this invocation asks for: the branch the checkout is on, at its commit. */
+function* admitInputs(
+  operations: LocalGit,
+  checkout: PreparedCheckout,
+  admitted: PullRequestRequest,
+): Operation<PullRequestInputs> {
+  const headBranch = yield* operations.currentBranch(checkout.directory);
+  if (headBranch === undefined) {
+    throw new PullRequestAdmissionError(
+      "unnamed-branch",
+      "the checkout it selected has no branch checked out, so there is no head branch to open a " +
+        "pull request from — and a detached HEAD is not something this run could have published.",
+    );
+  }
+  const headSha = yield* operations.resolveCommit(checkout.directory, "HEAD");
+  if (headSha === undefined) {
+    unusable("the checkout it ran in did not report the commit its branch holds");
+  }
+  return Object.freeze({
+    repository: filteredRepositoryIdentity(admitted.repository),
+    number: admitted.number,
+    title: admitted.title,
+    body: admitted.body,
+    draft: admitted.draft,
+    headBranch,
+    headSha,
+    baseBranch: admitted.base,
+  });
+}
+
+/**
+ * The whole of what `<PullRequest>` asks for: one reconciled effect, exactly
+ * parsed.
+ *
+ * Ordered so that everything a later step trusts has already been proven: the
+ * retained rows and the export inside one short transaction, the exported
+ * checkout's identity outside it, the branch and commit from that checkout,
+ * this run's own proof that it published them, and only then a frozen request
+ * and a provider that can answer for it.
+ */
+export function* upsertPullRequest(
+  database: WorkflowRunDatabase,
+  useDirectory: ScratchDirectory,
+  useOperations: GitOperations,
+  request: PullRequestRequest,
+  publication: PullRequestPublication,
+): Operation<PullRequestOutcome> {
+  // Admission takes a snapshot, and the snapshot is what the operation runs on.
+  // A caller's request and the record inside it are its own objects, and this
+  // operation has suspension points across which whoever handed them over can
+  // still change them.
+  const admitted: PullRequestRequest = Object.freeze({
+    repository: Object.freeze({ ...request.repository }),
+    workingDirectory: request.workingDirectory,
+    number: request.number,
+    title: request.title,
+    body: request.body,
+    draft: request.draft,
+    base: request.base,
+  });
+
+  return yield* scoped(function* () {
+    const root = yield* useDirectory();
+    const operations = yield* useOperations();
+
+    // Held open for the export alone. Everything after this reads files, and a
+    // network round trip must never keep the run's database locked.
+    const prepared = yield* readWorkflowWorkspace(database, {}, function* (workspace) {
+      const selection = selectGitCheckout(
+        readWorkspaceMetadata(workspace.storage),
+        PULL_REQUEST_ELEMENT,
+        admitted,
+      );
+      return {
+        selection,
+        exported: yield* exportCheckoutFamily(workspace.filesystem, root, selection),
+      };
+    });
+    if (!prepared.ok) {
+      throw prepared.error;
+    }
+    const { selection, exported } = prepared.value;
+
+    const checkout = yield* prepareCheckout(
+      root,
+      operations,
+      selection,
+      exported,
+      PULL_REQUEST_ELEMENT,
+    );
+    const inputs = yield* admitInputs(operations, checkout, admitted);
+
+    // The exact retained locator, authenticated against its own fingerprint
+    // when the row was read, rather than a `remote.origin.url` out of a
+    // configuration file this run merely stores. It stays in the provider's
+    // closure and reaches no durable or public value.
+    const locator = selection.repository.locator;
+
+    // Asked for and released here, so an operator's unusable setting is reported
+    // in its own words and ahead of a branch nobody published. Inside the
+    // attempt its sentence would be withheld, and a replay would never read it.
+    yield* scoped(() => publication.provider(locator, inputs));
+
+    // Before a token is read and before anything is sent. What admits a pull
+    // request is this run's own record of publishing the branch, so a refusal
+    // here happens with the Git host never having been asked anything.
+    const events = yield* database.journal.readAll();
+    admitPushEvidence(events, inputs);
+
+    const record = yield* reconcileGitHostEffect(
+      {
+        kind: PULL_REQUEST,
+        inputs: pullRequestInputsJson(inputs),
+        naturalKey: pullRequestNaturalKeyJson(pullRequestNaturalKey(inputs)),
+      },
+      // One access session for this whole reconciliation, shared by its
+      // observations and its mutation, so a pull request is not created under
+      // one identity and observed under another. It closes with the attempt: a
+      // later attempt on an interrupted request opens its own.
+      () => publication.provider(locator, inputs),
+    );
+
+    // Read for this invocation rather than merely read. The shared engine has
+    // already held the record's request to the request being made; what is
+    // decided here is that its three JSON members describe this exact pull
+    // request and that the decision the engine recorded is one its pre-state
+    // supports.
+    const outcome = parsePullRequestRecord(record, inputs);
+    if (outcome === undefined) {
+      throw new GitOperationProtocolError(PULL_REQUEST_ELEMENT);
+    }
+    return outcome;
+  });
+}
+
+/**
+ * Install the workflow host's reconciled pull-request upsert.
+ *
+ * The upsert is unchanged in everything but where it is reached from: it still
+ * proves this run published the branch, still reconciles through the Git-host
+ * engine, and still refuses a pull request belonging to another Repository. The
+ * selection it is handed is resolved through the provider's own registry, never
+ * believed, which is the same rule every Git operation follows.
+ */
+export function* useGitHubPullRequests(
+  database: WorkflowRunDatabase,
+  useDirectory: ScratchDirectory,
+  useOperations: GitOperations,
+  publication: PullRequestPublication,
+  selections: SelectionRegistry<RepositoryRecord>,
+): Operation<void> {
+  yield* PullRequestAPI.around({
+    *upsert([pullRequest, upsert], next): Operation<PullRequestResult> {
+      const mine = upsert.provider === undefined || upsert.provider === GITHUB;
+      if (!mine) {
+        return yield* next(pullRequest, upsert);
+      }
+      const outcome = yield* upsertPullRequest(
+        database,
+        useDirectory,
+        useOperations,
+        {
+          // The record this provider itself holds for the selection, never the
+          // selection's own words: a Repository nobody selected is exactly what
+          // a replaced context would name.
+          repository: selections.authenticate(
+            upsert.repository,
+            () =>
+              new GitOperationAdmissionError(
+                PULL_REQUEST_ELEMENT,
+                "the Repository in scope is not one this run selected, so it names no retained " +
+                  "checkout",
+              ),
+          ),
+          workingDirectory: upsert.workingDirectory,
+          number: pullRequest.number,
+          title: pullRequest.title,
+          body: pullRequest.body,
+          draft: pullRequest.draft,
+          base: pullRequest.base,
+        },
+        // An upsert names a branch this run published rather than a URL a
+        // document wrote, so what the reads are allowed does not reach it.
+        publication,
+      );
+      return outcome.result;
+    },
+  });
+}

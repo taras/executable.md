@@ -16,15 +16,15 @@ The following table is a non-normative navigation aid.
 | Question | Start here | Owning specification or reference |
 | --- | --- | --- |
 | What runs, and can a diagnostic journal continue it? | [A document running](#a-document-running) | [Language specification](specs/executable-mdx-spec.md), [Plan command specification](specs/plan-command-spec.md) |
-| What does partial or completed replay restore after a write, read, and delete? | [A document running](#a-document-running), [Journal and Workspace](#journal-and-workspace) | [Workflow Workspace specification](specs/workflow-workspace-spec.md) |
-| Which packages own execution, persistence, and repository behavior? | [Component relationships](#component-relationships) | [Language specification](specs/executable-mdx-spec.md), [Workflow Workspace specification](specs/workflow-workspace-spec.md) |
+| What does partial or completed replay restore after a write, read, and delete? | [A document running](#a-document-running), [Journal and Workspace](#journal-and-workspace) | [Language specification](specs/executable-mdx-spec.md), [REPL specification](specs/repl-spec.md) |
+| Which packages own execution, persistence, and repository behavior? | [Component relationships](#component-relationships) | [Language specification](specs/executable-mdx-spec.md), [Git specification](specs/git-spec.md) |
 | Which values are live, retained, or available to a later entry? | [State](#state) | [Language specification](specs/executable-mdx-spec.md), [REPL specification](specs/repl-spec.md) |
 | What may middleware replace, and what remains canonical? | [Authority](#authority) | [Language specification](specs/executable-mdx-spec.md) |
 | When does an installed structural region run, and who cancels it? | [Resolution and extension](#resolution-and-extension), [Scopes and settlement](#scopes-and-settlement) | [Language specification: declared structural syntax](specs/executable-mdx-spec.md#declared-structural-syntax) |
 | Who owns a native Agent handoff, and what if its executable changes? | [Retained resources and exclusive owners](#retained-resources-and-exclusive-owners) | [Native Agent session launch specification](specs/native-agent-session-launch-spec.md) |
 | Why can Plan retry a refused candidate but stop on cleanup failure? | [Scopes and settlement](#scopes-and-settlement) | [Plan command specification](specs/plan-command-spec.md) |
 | How do failures, rendered output, and command retention relate? | [Expansion and outcomes](#expansion-and-outcomes), [Journal and Workspace](#journal-and-workspace) | [Language specification](specs/executable-mdx-spec.md), [Testing specification](specs/testing-spec.md) |
-| What can generated XMD do? | [Trust and permissions](#trust-and-permissions) | [Language specification](specs/executable-mdx-spec.md), [Workflow Workspace specification](specs/workflow-workspace-spec.md) |
+| What can generated XMD do? | [Trust and permissions](#trust-and-permissions) | [Language specification](specs/executable-mdx-spec.md) |
 | What does REPL history restore, and what belongs to the screen? | [Retained REPL history](#retained-repl-history), [Cancellation and attachment](#cancellation-and-attachment) | [REPL specification](specs/repl-spec.md) |
 | Which properties must another engine implementation preserve? | [Shared invariants](#shared-invariants) | [Language specification](specs/executable-mdx-spec.md) and the relevant feature specification |
 | Which documents state current behavior, and which explain earlier choices? | [Reading this architecture](#reading-this-architecture) | Specifications for behavior; [decisions](specs/decisions.md) and [vision](specs/markdown-agents-vision.md) for context |
@@ -35,15 +35,15 @@ Consider a document that writes a file, reads its contents, then deletes it. Eac
 
 An ordinary `xmd run` uses the caller’s environment. Its `--journal` is a new diagnostic trace; another CLI invocation starts a new execution.
 
-A workflow instead retains its definition bytes, props, journal, and filesystem state under a run ID. Several document executions may advance the same workflow run; each execution owns its own live scope and ongoing work.
+A host that retains execution supplies the journal it continues from. The REPL is one: several document executions may advance one retained history; each execution owns its own live scope and ongoing work.
 
 Partial replay rebuilds the live structure needed to continue and restores completed effects from their records. It then performs the first unrecorded work. Reaching a completed write or deletion does not perform it again.
 
 A completed root returns its retained output and result without expanding the document or attaching operational providers.
 
-The journal is historical; the Workspace is the current filesystem frontier. After the three steps above, replay restores the old read even though the file is absent. It does not refresh an observation to prove that an earlier effect happened.
+The journal is historical; the filesystem is what it is now. After the three steps above, replay restores the old read even though the file is absent. It does not refresh an observation to prove that an earlier effect happened.
 
-The [Workflow Workspace specification](specs/workflow-workspace-spec.md) owns continuation and effect transactions. A Plan is source for a program — producing or approving it does not run it;
+The [REPL specification](specs/repl-spec.md) owns what an entry retains and how it continues. A Plan is source for a program — producing or approving it does not run it;
 the [Plan command specification](specs/plan-command-spec.md) owns Plan
 production and diagnostic journals.
 
@@ -78,9 +78,7 @@ Canonical `@executablemd/core` owns document execution, expansion, component sel
 
 Providers answer those operations. Runtime entrypoints install the appropriate adapters; shared orchestration does not discover a runtime or borrow another host when a capability is absent.
 
-`@executablemd/workflow` adds run identity, retained storage, lifecycle, replay, and Workspace boundaries. It depends on Core, durable-streams, and runtime. Core imports neither Workflow nor Git.
-
-`@executablemd/git` owns repository composition, Git operations, Git-host behavior, issues, and pull requests. It extends Workflow through Workflow’s published boundaries; Workflow imports no Git feature. For [GitHub repository search](specs/workflow-workspace-spec.md#github-repository-search), the authenticated Repository selection supplies the target and the Git adapter applies the execution host's read policy.
+`@executablemd/git` owns repository composition, Git operations, Git-host behavior, issues, and pull requests. It depends on Core, durable-streams, and runtime; Core imports no Git feature. For [GitHub repository search](specs/git-spec.md#51-github-repository-search), the authenticated Repository selection supplies the target and the Git adapter applies the execution host's read policy.
 
 `@executablemd/agent` owns the Agent vocabulary over Core: the `Agent` Api,
 the Agent, Session and Prompt components, Prompt journaling, provider
@@ -92,7 +90,7 @@ the vocabulary, a provider and a held conversation through
 `@executablemd/agent/host`, and its generic `Plugin` and execution imports stay
 Core's. The components keep the origin `@executablemd/core` they had when Core
 shipped them, so authored documents and retained journals read the same. ACP,
-Workflow, Test Agent and the CLI import Agent's entries directly.
+Test Agent and the CLI import Agent's entries directly.
 
 An Agent provider supplies conversation behavior. The Agent proposes source; canonical generated evaluation admits and performs it. Provider conversation continuity has its own contract in the [ACP client specification](specs/acp-client-spec.md).
 
@@ -111,14 +109,14 @@ one of them.
 The CLI assembles these pieces for each command. The REPL remains a private CLI feature: its journal feeds a detached model, then resolved views and a mounted terminal tree. Typed actions return to the logical root.
 
 The [Language specification](specs/executable-mdx-spec.md) owns extension
-interfaces; the [Workflow Workspace specification](specs/workflow-workspace-spec.md),
+interfaces; the [Git specification](specs/git-spec.md),
 [REPL specification](specs/repl-spec.md) and
 [Testing specification](specs/testing-spec.md) own their host assemblies and
 harness contracts.
 
 ## State
 
-State has different writers and lifetimes. Bindings describe an expanding document; the journal records execution; the Workspace holds current filesystem state; retained history makes earlier outcomes readable after live resources end.
+State has different writers and lifetimes. Bindings describe an expanding document; the journal records execution; the filesystem holds current file state; retained history makes earlier outcomes readable after live resources end.
 
 ### Bindings and live values
 
@@ -136,23 +134,17 @@ The [Language specification](specs/executable-mdx-spec.md) owns binding and disc
 
 Canonical execution publishes effect outcomes to the journal. Storage and lifecycle providers retain run state under their own ownership checks. Readers parse retained records before using them.
 
-A workflow’s immutable identity includes its definition and normalized props. Retrieval locations, status, and accumulated history do not redefine the run. Resuming obtains source from retained bytes.
+A provider may own a logical Workspace whose mutations and journal outcomes commit together. Core supplies the seams that make that possible: a live operation publishes through the execution-owned coordinator, and the provider proves the journal it writes to is the execution's own. The acknowledged record and the filesystem then describe the same committed boundary. A provider that cannot prove its journal refuses before any transaction.
 
-One run store co-locates filtered journal history, filesystem roots and content, repository metadata, and Agent-session mappings. Filesystem content does not thereby become journal or training data.
-
-A Workspace-local effect commits its mutation, resulting root, and filtered journal outcome together. The acknowledged record and the filesystem frontier therefore describe the same committed boundary.
-
-External mutations cannot join that transaction. Their owning provider contract supplies reconciliation or idempotency; uncertainty does not establish safe permission to repeat a mutation.
+External mutations cannot join a local transaction. Their owning provider contract supplies reconciliation or idempotency; uncertainty does not establish safe permission to repeat a mutation.
 
 Git-host effects, Issue effects, and Agent Prompts have distinct provider contracts. Completed records restore their historical outcomes without contacting those providers. Live attempts acquire authentication for their own invocation.
 
 Agent Prompt usage is retained with the acknowledged Prompt under the producing execution's disclosure policy. Observation neither authorizes execution nor publishes an independent record. The [ACP client specification](specs/acp-client-spec.md#prompt-usage) owns the receiver's subscription lifetime and retained data.
 
-A compatible history fork creates another run from a retained prefix and checkpoint. It preserves inherited evidence and does not rewind external systems. An XMD artifact exports immutable evidence rather than a writable continuation of its source run.
-
 Command display and command retention are separate. Retained channels describe bytes received after enclosing host middleware; downstream display suppression does not alter that record.
 
-The [Workflow Workspace specification](specs/workflow-workspace-spec.md) owns storage, transactions, reconciliation, and forks. The [XMD artifact specification](specs/xmd-artifact-spec.md) owns exports; the [Language specification](specs/executable-mdx-spec.md) owns process retention and delivery limits.
+The [Git specification](specs/git-spec.md) owns reconciliation with a Git host. The [Language specification](specs/executable-mdx-spec.md) owns process retention and delivery limits.
 
 ### Retained REPL history
 
@@ -190,7 +182,7 @@ A Plugin is explicitly selected trusted code installed before root import. It co
 
 Engine structural syntax is recognized before component imports. The canonical protected tier fixes `Syntax`, `Evaluate`, `File`, `File.Delete`, `File.Patch`, and `Dir` ahead of host and author selections.
 
-Host reservations precede workflow bundles and ordinary component selection. Conflicting reservations fail admission; installation order does not choose between them. Open component names retain their ordinary substitution behavior: a
+Host reservations precede component bundles and ordinary component selection. Conflicting reservations fail admission; installation order does not choose between them. Open component names retain their ordinary substitution behavior: a
 repository component of a default's name wins over the installed default, and
 configuring a provider installs defaults without changing that precedence.
 
@@ -212,11 +204,11 @@ The host offers generated names and forms; owning declarations identify their be
 
 Configured Files and Fetch restrictions intersect and are checked against the effective request at the performing boundary. They do not implicitly govern subprocesses, native extensions, or every Git-host operation.
 
-Ordinary host file containment has its stated stable-namespace limits. Workflow file paths remain inside the run’s logical Workspace. Neither filesystem guarantee contains native commands.
+Ordinary host file containment has its stated stable-namespace limits. A provider over a logical filesystem keeps paths inside it. Neither filesystem guarantee contains native commands.
 
 Live protected input belongs to its producing owner. Journals and public observations receive safe views or receipts; mandatory field protection remains active when heuristic scanning is disabled.
 
-The [Language specification](specs/executable-mdx-spec.md) owns generated admission, permissions, and protected input. The [Workflow Workspace specification](specs/workflow-workspace-spec.md) owns workflow Agent isolation and provider ceilings.
+The [Language specification](specs/executable-mdx-spec.md) owns generated admission, permissions, and protected input. The [Git specification](specs/git-spec.md) owns the GitHub ceilings, and the [ACP client specification](specs/acp-client-spec.md) owns Agent permission profiles.
 
 ## Resource ownership
 
@@ -246,27 +238,23 @@ The [Language specification](specs/executable-mdx-spec.md) owns settlement order
 
 ### Retained resources and exclusive owners
 
-Retention and live ownership have different lifetimes. A workflow run survives its document executions; middleware and ongoing effects do not. An ordinary managed checkout survives release of its execution’s locks and evidence.
+Retention and live ownership have different lifetimes. Retained history survives the document executions that wrote it; middleware and ongoing effects do not. An ordinary managed checkout survives release of its execution’s locks and evidence.
 
 A storage lease belongs to the scope that opened it. The provider owns the underlying connection through joined provider teardown. Closing one lease does not invalidate another.
-
-The workflow executor holds the run’s exclusive executor lock through execution, cleanup, and committed lifecycle settlement. Connection serialization alone does not permit another executor to advance the run.
 
 Native Agent ownership separately protects a logical provider conversation. Construction provenance and executable metadata do not replace live ownership; release requires evidence that the owner’s work can no longer act.
 
 A conversation continues quietly on the executable the current environment selects. The provider must positively confirm the retained native identity before work that requires it. A missing or different assertion refuses without creating a replacement conversation. Executable version and digest do not decide admission. Existing routes and journal history remain unchanged; normal continuation creates no new version-history record.
 
-A released operating-system lock proves a previous local workflow executor is gone. It does not, by itself, prove native Agent backend quiescence or clear an unresolved ownership record.
+A released operating-system lock proves a previous local owner is gone. It does not, by itself, prove native Agent backend quiescence or clear an unresolved ownership record.
 
-The [Workflow Workspace specification](specs/workflow-workspace-spec.md) owns executor and storage lifetimes. The [Native Agent session launch specification](specs/native-agent-session-launch-spec.md) owns handoff, identity confirmation, and release proof; the [ACP client specification](specs/acp-client-spec.md#availability) owns executable selection and continuation.
+The [Git specification](specs/git-spec.md) owns managed checkout locks. The [Native Agent session launch specification](specs/native-agent-session-launch-spec.md) owns handoff, identity confirmation, and release proof; the [ACP client specification](specs/acp-client-spec.md#availability) owns executable selection and continuation.
 
 ### Cancellation and attachment
 
 Cancellation joins physical cleanup; it does not promise rollback of committed effects or undo external work. Terminal Stop and resumable interruption differ in what logical execution remains pending.
 
 An accepted terminal Stop joins authored finalization before cancelled completion. Resumable unwind releases physical resources while leaving unentered logical finalizers pending for continuation.
-
-The local workflow’s foreground process owns its live execution. Management cancellation refuses while another executor holds the lock; foreground interruption leaves resumable state.
 
 A REPL logical root outlives its screen connection. Detachment releases UI resources. Parent termination or explicit child Shutdown joins the headless children that parent owns.
 
@@ -278,7 +266,7 @@ across kinds; a local declaration overrides only the default it names, for
 the region that declared it, a per-call value always outranks a configured
 one, and a longer per-operation timeout still cannot outlive the run.
 
-The [Language specification](specs/executable-mdx-spec.md), [Workflow Workspace specification](specs/workflow-workspace-spec.md), and [REPL specification](specs/repl-spec.md) own their respective cancellation contracts.
+The [Language specification](specs/executable-mdx-spec.md) and [REPL specification](specs/repl-spec.md) own their respective cancellation contracts.
 
 ## Shared invariants
 

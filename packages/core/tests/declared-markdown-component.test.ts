@@ -12,7 +12,7 @@
  * reaches a document.
  *
  * **The name is reserved, not offered.** A declared component answers ahead of a
- * repository file, a workflow bundle and every registration, and
+ * repository file, a component bundle and every registration, and
  * `Component.importComponent` middleware may observe, delegate and refuse an
  * import without being able to answer one. What a document expands is the
  * definition canonical execution produced from the declared bytes.
@@ -530,7 +530,7 @@ describe("Tier DM — the name is claimed rather than offered", () => {
     expect(output).not.toContain("the registration ran.");
   });
 
-  it("DM11: a workflow component bundle cannot answer for it", function* () {
+  it("DM11: a component bundle cannot answer for it", function* () {
     const stream = yield* useJournalStream(ROOT_PATH);
     const output = yield* run(
       "<Policy />\n",
@@ -2685,7 +2685,7 @@ describe("Tier ED — the catalog answers for the set", () => {
     expect(message).not.toContain("the registered default ran.");
   });
 
-  it("ED5: a construct claims its name ahead of a workflow bundle member", function* () {
+  it("ED5: a construct claims its name ahead of a component bundle member", function* () {
     const catalog = yield* admitExecutionDeclarations([deck(), panel()], new Map());
     const bundle = installedBundle(
       [
@@ -2706,16 +2706,16 @@ describe("Tier ED — the catalog answers for the set", () => {
     const claimed = yield* selectComponent("Deck", {
       includes: [],
       declared: catalog,
-      workflow: bundle,
+      bundle,
     });
     expect(claimed).toEqual({ kind: "structural", origin: DECK_ORIGIN });
 
     // The control: the same bundle, with nothing declared, is what answers — so
     // the declaration is what moved the decision, and the bundle member is a
     // component rather than syntax wherever it does answer.
-    const bundled = yield* selectComponent("Deck", { includes: [], workflow: bundle });
-    expect(bundled.kind).toBe("workflow");
-    if (bundled.kind !== "workflow") {
+    const bundled = yield* selectComponent("Deck", { includes: [], bundle });
+    expect(bundled.kind).toBe("bundle");
+    if (bundled.kind !== "bundle") {
       throw new Error(`expected the bundle member, got ${bundled.kind}`);
     }
     expect(bundled.path).toBe("components/Deck.md");

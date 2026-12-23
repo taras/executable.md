@@ -21,7 +21,7 @@ function entry(runtime: string): string {
  * Which entrypoint `runCli` launches.
  *
  * Runtime detection belongs to this package and nowhere else (Code Rule 12), so
- * a suite whose subject differs by host — `xmd workflow`, which only the Deno
+ * a suite whose subject differs by host — `xmd repl`, which only the Deno
  * entrypoints support — asks here rather than reading a global of its own.
  */
 export function cliRuntime(): "deno" | "bun" | "node" {

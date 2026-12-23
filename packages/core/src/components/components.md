@@ -49,7 +49,7 @@ A mixed structural/component request refuses whole if any name is unknown.
 ### What the symbols describe
 
 The site, not the product. They reflect the host profile the execution is running
-under, its working directory and includes, the workflow bundle or declared
+under, its working directory and includes, the component bundle or declared
 components it is closed over, and any narrowing a trusted evaluation boundary
 applied. Two sites in one document can therefore answer differently, and that is
 the point: the answer is what *this* element may write.
@@ -327,7 +327,7 @@ milliseconds — or followed by `ms`, `s`, `m` or `min`, such as `500ms`, `30s` 
 `2147483647ms` (about 24 days); write consecutive `<Sleep />` elements for a
 longer wait.
 
-A completed wait is recorded, so a resumed run or a workflow fork passes it
+A completed wait is recorded, so a resumed run passes it
 without waiting again.
 
 ## Fetch

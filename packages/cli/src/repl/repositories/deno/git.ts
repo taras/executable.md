@@ -503,7 +503,7 @@ function* attempted(
  * itself reported; a `CompositionRefusal` carries a word from the Git
  * vocabulary this provider owns; and an absent ordinary identity is the host
  * saying it cannot name a committer. Keeping them apart is what stops a native
- * Add's ignored-path refusal from being rebuilt with the Workflow formatter's
+ * Add's ignored-path refusal from being rebuilt with the composition formatter's
  * sentence, which says the staging was discarded — nothing here discards
  * anything.
  *
