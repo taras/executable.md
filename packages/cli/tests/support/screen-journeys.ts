@@ -110,14 +110,24 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
   },
 };
 
-/** The selected work's Stop sits in the action row below the running activity. */
+/**
+ * The selected work's Stop sits in the action row below the running activity.
+ *
+ * The Sidekick's controls are drawn on that same row wherever both panes are,
+ * so this ends at the composer's edge.
+ */
 export const ROUND_RUNNING: ScreenScope = {
   within: {
     name: "the running Round action row",
     of: (reading) => {
       const activity = reading.rows.findLastIndex((row) => /[●‖] Round \d+  /.test(row));
       const top = activity < 0 ? 0 : activity + 1;
-      return { top, bottom: activity < 0 ? 0 : top + 1, left: 0, right: reading.size.columns };
+      return {
+        top,
+        bottom: activity < 0 ? 0 : top + 1,
+        left: 0,
+        right: reading.composer === undefined ? reading.size.columns : reading.composer.left - 1,
+      };
     },
   },
 };
@@ -128,21 +138,21 @@ export const LOOP = "∞";
 /** The Sidekick tray's filled buttons. */
 export const ENQUEUE = "Enqueue";
 export const SEND = "Send";
-export const STOP = "Stop";
+export const STOP = "Stop Sidekick";
 
 /**
- * The Sidekick tray's controls row: the one row directly above the composer's
- * edge, at or right of that edge. The titles Send and Stop are ordinary words,
- * so the row itself is the scope — the placeholder, the chat and the Round bar
- * all say them elsewhere.
+ * The Sidekick tray's controls: the rows directly below the composer's edge and
+ * above the timeline, at or right of that edge. Send is an ordinary word, so
+ * the rows themselves are the scope — the placeholder and the chat say it
+ * elsewhere.
  */
 export const TRAY_CONTROLS: ScreenScope = {
   within: {
-    name: "the Sidekick tray's controls row",
+    name: "the Sidekick tray's controls",
     of: (reading) =>
       reading.composer && {
-        top: reading.composer.top - 2,
-        bottom: reading.composer.top - 1,
+        top: reading.composer.bottom + 1,
+        bottom: reading.size.rows - 1,
         left: reading.composer.left - 1,
         right: reading.size.columns,
       },
@@ -704,7 +714,7 @@ export function* openConfigure(page: ReplPage): Operation<void> {
     throw new Error("this screen draws no Sidekick composer");
   }
   yield* page.press(configureLabel(screen), {
-    within: { ...composer, top: composer.top - 2, bottom: composer.top - 1 },
+    within: { ...composer, top: composer.bottom + 1, bottom: composer.bottom + 2 },
   });
   yield* page.until("Configure", (one) => one.shows("[refresh]"));
 }
@@ -721,7 +731,7 @@ export function configureLabel(reading: ScreenReading): string {
   const row =
     composer === undefined
       ? ""
-      : (reading.rows[composer.top - 2]?.slice(composer.left - 1, composer.right + 1) ?? "");
+      : (reading.rows[composer.bottom + 1]?.slice(composer.left - 1, composer.right + 1) ?? "");
   return row.trimStart().replace(/^>/, "").split(/ {2,}/)[0].trim();
 }
 

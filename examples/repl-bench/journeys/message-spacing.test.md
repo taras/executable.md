@@ -26,7 +26,16 @@
         <Terminal.WaitForText text={edge+"[S] Parcel list ready."} as="ready" />
         <Terminal.WaitForText text="│[U] Check the parcel." as="person" />
         <Terminal.WaitForText text={edge+"[S] Checking the parcel."} as="check" />
-        <Terminal.WaitForText text="Reading its label." at={{row:check.row+2,column:person.column+5}} />
+        {/* The narrow chat ends above that row, so one notch brings it in and one returns */}
+        <If condition={size[0] === 72}>
+          <Terminal.Scroll at={{row:check.row,column:person.column}} delta={1} />
+          <Terminal.WaitForText text="Reading its label." at={{row:check.row-1,column:person.column+5}} />
+          <Terminal.Scroll at={{row:check.row,column:person.column}} delta={-1} />
+          <Terminal.WaitForText text={edge+"[S] Checking the parcel."} at={check} />
+          <Else>
+            <Terminal.WaitForText text="Reading its label." at={{row:check.row+2,column:person.column+5}} />
+          </Else>
+        </If>
         <Each in={[ready.row+1,person.row+1,check.row+1]} let="gap">
           <Terminal.WaitForText text={blank} at={{row:gap,column:left}} />
         </Each>

@@ -94,7 +94,7 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
-            <Terminal.WaitForText text="└─" row={33} as="edge" />
+            <Terminal.WaitForText text="└─" at={{row:33,column:38}} as="edge" />
             <Terminal.WaitForText text="Discard" row={edge.row+1} as="discard" />
             <Terminal.WaitForText text="Submit" at={{row:discard.row,column:discard.column+9}} />
             <Terminal.WaitForText text="Format" at={{row:discard.row,column:discard.column-10}} />
@@ -745,7 +745,7 @@
             <AssertEquals actual={executions} expected={"tax\n"} />
             <Terminal.WaitForText text="1 ✓" as="firstRound" />
             <Terminal.Click at={firstRound} />
-            <Terminal.WaitForText text="Output" as="outputTab" />
+            <Terminal.WaitForText text="Output" row={2} as="outputTab" />
             <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
@@ -823,7 +823,7 @@
             <AssertEquals actual={executions} expected={"tax\n"} />
             <Terminal.WaitForText text="1 ✓" as="firstRound" />
             <Terminal.Click at={firstRound} />
-            <Terminal.WaitForText text="Output" as="outputTab" />
+            <Terminal.WaitForText text="Output" row={2} as="outputTab" />
             <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />

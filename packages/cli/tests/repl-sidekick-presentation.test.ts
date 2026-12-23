@@ -650,7 +650,7 @@ describe("Flow 1 composer presentation", () => {
     const send = empty.locate(SEND, TRAY_CONTROLS);
     const loop = empty.locate(LOOP, TRAY_CONTROLS);
     expect(loop.row).toBe(send.row);
-    expect(corner.row).toBe(send.row + 1);
+    expect(send.row).toBe((empty.composer?.bottom ?? 0) + 1);
     // The revised Flow 1 spec: only ∞, active cyan, immediately left of a
     // six-cell filled Send whose fill ends on the box's right edge column. The
     // toggle is its marker cell, its glyph and one cell, so one blank cell
@@ -688,9 +688,12 @@ describe("Flow 1 composer presentation", () => {
     expect(ink(ready.column - 1, ready.row).background).toBe(SPEC.buttonFill);
     expect(ink(ready.column - 2, ready.row).background).toBe(SPEC.pane);
 
-    // Keyboard focus on Send: the focus surface replaces the fill, with the
-    // title and the row unmoved and the cell before the title still blank.
-    yield* page.key("Alt+ArrowUp");
+    // Keyboard focus on Send, past the settings and the toggle: the focus surface
+    // replaces the fill, with the title and the row unmoved and the cell before
+    // the title still blank.
+    yield* page.key("Alt+ArrowDown");
+    yield* page.key("Alt+ArrowDown");
+    yield* page.key("Alt+ArrowDown");
     const focused = yield* page.until("keyboard focus on Send", (one) => one.focuses(SEND));
     expect(focused.locate(SEND, TRAY_CONTROLS)).toEqual(ready);
     expect(focused.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
@@ -732,8 +735,8 @@ describe("Flow 1 composer presentation", () => {
     expect(page.screen().focuses(LOOP)).toBe(true);
     // Neither key sent the draft.
     expect(composerHolds(page.screen(), "Hello World!")).toBe(true);
-    yield* page.key("Alt+ArrowDown");
-    yield* page.key("Alt+ArrowDown");
+    yield* page.key("Alt+ArrowUp");
+    yield* page.key("Alt+ArrowUp");
     yield* page.until("keyboard focus back in the composer", (one) => composerFocused(one));
     const text = typed.locate("Hello World!", COMPOSER_VALUE);
     expect(ink(text.column + "Hello World!".length, text.row).background).toBe(REPL_PALETTE.focus);
@@ -768,7 +771,10 @@ describe("Flow 1 composer beside waiting messages", () => {
       throw new Error("the mounted terminal has no screen");
     }
     const item = queued.locate("[U] waiting message");
-    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe(item.row + 1);
+    // The waiting row touches the message box from above and the controls touch
+    // it from below.
+    expect(queued.composer?.top).toBe(item.row + 2);
+    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe((queued.composer?.bottom ?? 0) + 1);
 
     const corner = composerAt(queued);
     const enqueue = queued.locate(ENQUEUE, TRAY_CONTROLS);
@@ -818,19 +824,17 @@ describe("Flow 1 composer beside waiting messages", () => {
     // The busiest staged row still fits one row at the medium size.
     const medium = yield* page.resize({ columns: 120, rows: 30 });
     busyRow(medium);
-    // The keyboard walks the controls as they are drawn: Enqueue, ∞, then Stop.
-    // The waiting message's X comes first from the composer, as it always has.
+    // The keyboard walks the controls as they are drawn: the settings, Stop
+    // Sidekick, ∞, then Enqueue below the message, and the waiting message's X
+    // above it.
     yield* focusMessage(page);
-    for (let step = 0; step < 4 && !page.screen().focuses(ENQUEUE); step++) {
-      const index = page.screen().index;
-      yield* page.key("Alt+ArrowUp");
-      yield* page.until("the next keyboard stop", (one) => one.index > index);
-    }
-    yield* page.until("keyboard focus on Enqueue", (one) => one.focuses(ENQUEUE));
-    for (const control of [LOOP, STOP]) {
-      yield* page.key("Alt+ArrowUp");
+    for (const control of ["scribe", STOP, LOOP, ENQUEUE]) {
+      yield* page.key("Alt+ArrowDown");
       yield* page.until(`keyboard focus on ${control}`, (one) => one.focuses(control));
     }
+    yield* focusMessage(page);
+    yield* page.key("Alt+ArrowUp");
+    yield* page.until("keyboard focus on the waiting message's X", (one) => one.focuses("X"));
     expect(page.screen().loop).toBe("pressed");
     page.repl.fake.releaseTurn();
   });
@@ -4372,8 +4376,8 @@ describe("Follow: the running command owns the mounted control", () => {
         yield* page.resize(size);
       }
       yield* page.until("checked Follow", (one) => one.loop === "pressed");
-      yield* page.key("Alt+ArrowUp");
-      yield* page.key("Alt+ArrowUp");
+      yield* page.key("Alt+ArrowDown");
+      yield* page.key("Alt+ArrowDown");
       yield* page.key("Enter");
       yield* page.until("keyboard unchecked Follow", (one) => one.loop === "released");
       yield* page.press(LOOP, TRAY_CONTROLS);

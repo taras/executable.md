@@ -139,6 +139,7 @@ import type {
 import {
   admitActions,
   admitRows,
+  endOf,
   capacityOf,
   NOTHING_ADMITTED,
   scrolled,
@@ -3950,7 +3951,7 @@ export function reduceRepl(
       // From the clamp the frame is showing, which is where a pending reveal
       // already put it — and the reveal is spent by this press, because the
       // window is now being moved by the person reading it.
-      const end = Math.max(0, window.total - window.capacity);
+      const end = endOf(window);
       const moved = action.kind === "jump-to-latest" ? end : scrolled(window, action.delta);
       return settled({
         ...state,
@@ -12766,6 +12767,11 @@ export const SESSIONS_WINDOW = "sessions";
  * offset meaning either would move whichever the reducer guessed.
  */
 export const SIDEKICK_WINDOW = "sidekick";
+
+/** The row the Sidekick's jump-to-latest control has between the chat and Message. */
+export function latestRow(region: ReplRegion): string {
+  return `box:${region}:sidekick:latest:row`;
+}
 export const DRAFT_WINDOW = "draft";
 /** The Entries catalog's window. */
 export const ENTRIES_WINDOW = "entries";
@@ -17004,22 +17010,6 @@ function workspaceControls(
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
-  items.push(
-    row(
-      "sidekick:configure",
-      context.configure?.text ?? configurationButtonLabel(state.configuring, reading),
-      {
-        select: "configure",
-        ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
-      },
-      styleOf("button-title"),
-      {
-        button: true,
-        ...(claim === "sidekick:configure" ? { focus: true } : {}),
-      },
-    ),
-  );
-
   const question = reading.question;
   if (question !== undefined) {
     items.push(
@@ -17030,54 +17020,6 @@ function workspaceControls(
         styleOf("waiting"),
         { ...(claim === "sidekick:answer" ? { focus: true } : {}) },
       ),
-    );
-  }
-  if (reading.busy) {
-    items.push(
-      row("sidekick:stop", "Stop", { select: "stop-sidekick" }, styleOf("stop-title"), {
-        button: true,
-      }),
-    );
-  }
-  // Described in the order drawn, which is the order the keyboard walks.
-  if (workspace.follow !== undefined) {
-    items.push(
-      // Only the glyph is drawn: its name and whether it is pressed travel
-      // with the control rather than as words on the row.
-      row(
-        "follow",
-        "∞",
-        { select: "toggle-follow", name: "loop", pressed: workspace.follow },
-        styleOf(workspace.follow ? "loop-on" : "loop-off"),
-        { button: true },
-      ),
-    );
-  }
-  items.push(
-    row(
-      "sidekick:send",
-      reading.busy ? "Enqueue" : "Send",
-      { select: "send-message" },
-      styleOf(state.message.length === 0 ? "inactive" : "button-title"),
-      { button: true },
-    ),
-  );
-  if (workspace.queueHeld !== undefined) {
-    items.push(
-      row(
-        "sidekick:resume",
-        "[Resume queue]",
-        { select: "resume-sidekick-queue" },
-        styleOf("navigate"),
-      ),
-    );
-  }
-  if (
-    context.jumpToLatest === true ||
-    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
-  ) {
-    items.push(
-      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate")),
     );
   }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
@@ -17191,6 +17133,14 @@ function workspaceControls(
       }
     }
   }
+  if (
+    context.jumpToLatest === true ||
+    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
+  ) {
+    items.push(
+      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate")),
+    );
+  }
   // The field has no label of its own: the box its value is drawn in is what
   // a person points at, and that box's edge is its focus mark.
   const claiming = claim === "sidekick:message";
@@ -17222,6 +17172,62 @@ function workspaceControls(
     } else {
       items.push(line(`sidekick:message:value:${at}`, own, styleOf("draft")));
     }
+  }
+  // Described in the order drawn, which is the order the keyboard walks: the
+  // controls follow the box they sit under.
+  items.push(
+    row(
+      "sidekick:configure",
+      context.configure?.text ?? configurationButtonLabel(state.configuring, reading),
+      {
+        select: "configure",
+        ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
+      },
+      styleOf("button-title"),
+      {
+        button: true,
+        ...(claim === "sidekick:configure" ? { focus: true } : {}),
+      },
+    ),
+  );
+  if (reading.busy) {
+    items.push(
+      row("sidekick:stop", "Stop Sidekick", { select: "stop-sidekick" }, styleOf("stop-title"), {
+        button: true,
+      }),
+    );
+  }
+  if (workspace.follow !== undefined) {
+    items.push(
+      // Only the glyph is drawn: its name and whether it is pressed travel
+      // with the control rather than as words on the row.
+      row(
+        "follow",
+        "∞",
+        { select: "toggle-follow", name: "loop", pressed: workspace.follow },
+        styleOf(workspace.follow ? "loop-on" : "loop-off"),
+        { button: true },
+      ),
+    );
+  }
+  items.push(
+    row(
+      "sidekick:send",
+      reading.busy ? "Enqueue" : "Send",
+      { select: "send-message" },
+      styleOf(state.message.length === 0 ? "inactive" : "button-title"),
+      { button: true },
+    ),
+  );
+  if (workspace.queueHeld !== undefined) {
+    items.push(
+      row(
+        "sidekick:resume",
+        "[Resume queue]",
+        { select: "resume-sidekick-queue" },
+        styleOf("navigate"),
+      ),
+    );
   }
   return items;
 }
@@ -17819,19 +17825,18 @@ function trayAllocation(
   if (workspace === undefined || workspace.queued.length === 0) {
     return undefined;
   }
-  const showLatest =
-    context.jumpToLatest === true || context.admission.windows.get(SIDEKICK_WINDOW)?.more === true;
+  const latest =
+    context.jumpToLatest === true || context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
+      ? 1
+      : 0;
   const wrapped = (id: string): number =>
     id === "tray" && context.headers?.has("header:tray-actions") === true
-      ? 2 +
-        (workspace.follow === undefined ? 0 : 1) +
-        (workspace.queueHeld === undefined ? 0 : 1) +
-        (showLatest ? 1 : 0)
+      ? 2 + (workspace.follow === undefined ? 0 : 1) + (workspace.queueHeld === undefined ? 0 : 1)
       : context.headers?.has(`header:${id}`) === true
         ? 2
         : 1;
   const composer =
-    COMPOSER_EDGES + messageValueRows(context).length + (context.queueStatus?.length ?? 0);
+    latest + COMPOSER_EDGES + messageValueRows(context).length + (context.queueStatus?.length ?? 0);
   const held = queueSequence(workspace, context.queue).length;
   const outletRows = profileFor(view.size) === "narrow" ? 2 : 0;
   const column = workspaceBodyRows(view.size) - wrapped("conversation") - 2 - extras - outletRows;
@@ -17940,13 +17945,7 @@ const WORKSPACE_HEADERS: readonly {
     // have — contributes no part, so the row is built from what is actually
     // there rather than from what a wider build would have put there.
     left: Object.freeze(["sidekick:configure"]),
-    right: Object.freeze([
-      "follow",
-      "sidekick:stop",
-      "sidekick:send",
-      "sidekick:resume",
-      "sidekick:latest",
-    ]),
+    right: Object.freeze(["follow", "sidekick:stop", "sidekick:send", "sidekick:resume"]),
   }),
 ]);
 
@@ -18051,10 +18050,7 @@ function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
  *
  * The texts are the ones the descriptions carry, read from a pass that has
  * described them — never spelled a second time here, which is how the row that
- * is measured and the row that is drawn stay the same row. When the described
- * tray includes `sidekick:latest`, both variants are returned — the baseline
- * row without it, and a `withLatest: true` variant with it — so preparation
- * measures both in one batch.
+ * is measured and the row that is drawn stay the same row.
  */
 export function workspaceHeaderLines(
   view: ReplView,
@@ -18064,7 +18060,6 @@ export function workspaceHeaderLines(
   readonly key: string;
   readonly text: string;
   readonly room: number;
-  readonly withLatest?: true;
 }[] {
   if (staged(view) === undefined) {
     return [];
@@ -18091,7 +18086,7 @@ export function workspaceHeaderLines(
   const said = (keys: readonly string[], gap: number): string =>
     keys.map((key) => text.get(key) ?? "").join(" ".repeat(gap));
 
-  const lines: { key: string; text: string; room: number; withLatest?: true }[] = [];
+  const lines: { key: string; text: string; room: number }[] = [];
   for (const header of WORKSPACE_HEADERS) {
     const leftKeys = present(headerKeysOf(header.left, screen.rows));
     const rightKeys = present(headerKeysOf(header.right, screen.rows));
@@ -18108,49 +18103,35 @@ export function workspaceHeaderLines(
         (sum, key) => sum + (key === "sidekick:configure" ? horizontalPaddingOf(BUTTON_PROPS) : 0),
         0,
       );
-      const pushTray = (trayRight: readonly string[], withLatest?: true): void => {
-        if (trayRight.length === 0) {
-          return;
-        }
-        const actionKeys = TRAY_BUTTON_KEYS.filter((key) => trayRight.includes(key));
-        const restKeys = trayRight.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
-        const rightOrdered = [...actionKeys, ...restKeys];
-        const rightText = said(rightOrdered, 1);
-        const actionPad = actionKeys.reduce(
-          (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
-          0,
-        );
-        const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
-        const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
-        const rightExtra =
-          actionPad +
-          Math.max(0, actionKeys.length - 1) * actionGap +
-          Math.max(0, rightGroups - 1) * header.gap -
-          Math.max(0, rightOrdered.length - 1);
-        const variant = withLatest ? { withLatest } : {};
-        // The wrapped actions row keeps a leading spacer and its gap.
-        lines.push({
-          key: "header:tray-actions",
-          text: rightText,
-          room: room - header.gap - rightExtra,
-          ...variant,
-        });
-        lines.push({
-          key: "header:tray",
-          // Two gaps, not one: the drawn row is the left group, the spacer that
-          // takes what is over, and the right group, and the engine puts its gap
-          // on both sides of that spacer.
-          text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
-          room: room - leftPad - rightExtra,
-          ...variant,
-        });
-      };
-      if (rightKeys.includes("sidekick:latest")) {
-        pushTray(rightKeys.filter((key) => key !== "sidekick:latest"));
-        pushTray(rightKeys, true);
-      } else {
-        pushTray(rightKeys);
-      }
+      const actionKeys = TRAY_BUTTON_KEYS.filter((key) => rightKeys.includes(key));
+      const restKeys = rightKeys.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
+      const rightOrdered = [...actionKeys, ...restKeys];
+      const rightText = said(rightOrdered, 1);
+      const actionPad = actionKeys.reduce(
+        (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
+        0,
+      );
+      const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
+      const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
+      const rightExtra =
+        actionPad +
+        Math.max(0, actionKeys.length - 1) * actionGap +
+        Math.max(0, rightGroups - 1) * header.gap -
+        Math.max(0, rightOrdered.length - 1);
+      // The wrapped actions row keeps a leading spacer and its gap.
+      lines.push({
+        key: "header:tray-actions",
+        text: rightText,
+        room: room - header.gap - rightExtra,
+      });
+      lines.push({
+        key: "header:tray",
+        // Two gaps, not one: the drawn row is the left group, the spacer that
+        // takes what is over, and the right group, and the engine puts its gap
+        // on both sides of that spacer.
+        text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
+        room: room - leftPad - rightExtra,
+      });
       continue;
     }
     const left = said(leftKeys, header.gap);
@@ -18405,12 +18386,7 @@ function workspacePresentation(input: {
       ];
     }
     if (id === "tray" && context.headers?.has("header:tray-actions") === true) {
-      const groups = [
-        ["follow"],
-        ["sidekick:stop", "sidekick:send"],
-        ["sidekick:resume"],
-        ["sidekick:latest"],
-      ]
+      const groups = [["follow"], ["sidekick:stop", "sidekick:send"], ["sidekick:resume"]]
         .map((keys) =>
           parts(headerKeysOf(keys, candidates), region, surface).map((one) =>
             one.key === "follow" ? box({ ...one, props: LOOP_PROPS }) : one,
@@ -18801,6 +18777,17 @@ function workspacePresentation(input: {
             }),
           ];
     const trayHeader = headerRows("tray", region, REPL_PALETTE.conversationSurface);
+    const jump = byKey("sidekick:latest").map((one) =>
+      box({
+        id: latestRow(region),
+        region,
+        props: partsRowProps(1, 0, room),
+        children: [
+          spacer(`box:${region}:${one.key}:space`, region),
+          part(one, region, REPL_PALETTE.conversationSurface),
+        ],
+      }),
+    );
     // The cue follows admission. The allocated viewport must still be present
     // in the earlier measurement, when neither a cue nor its rows are drawn.
     const showQueue = allocation !== undefined || queueRows.length > 0;
@@ -18813,6 +18800,7 @@ function workspacePresentation(input: {
       allocation?.tray ??
       (recovery.length > 0
         ? trayHeader.length +
+          jump.length +
           queueStatus.length +
           queueRows.length +
           (composer.length === 0 ? 0 : composerHeight + COMPOSER_EDGES)
@@ -18949,7 +18937,7 @@ function workspacePresentation(input: {
                   id: "box:tray:input",
                   region,
                   props: trayPartProps(WORKSPACE_LIST_GUTTER),
-                  children: [...trayHeader, ...composer],
+                  children: [...jump, ...composer, ...trayHeader],
                 }),
               ],
             }),

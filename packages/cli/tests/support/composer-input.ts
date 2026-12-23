@@ -115,8 +115,8 @@ export function composerOnScreen(screen: ColouredScreen | undefined): ComposerIn
 export type LoopState = "pressed" | "released";
 
 /**
- * The loop toggle's state on the controls row directly above the composer's
- * edge, or none where that row draws no `∞` in either of the toggle's inks.
+ * The loop toggle's state in the controls directly below the composer's edge,
+ * or none where they draw no `∞` in either of the toggle's inks.
  */
 export function loopState(
   cells: readonly (readonly string[])[],
@@ -126,8 +126,13 @@ export function loopState(
   if (composer === undefined) {
     return undefined;
   }
-  const row = composer.top - 2;
-  const column = (cells[row] ?? []).indexOf("∞");
+  let row = composer.bottom + 1;
+  let column = (cells[row] ?? []).indexOf("∞");
+  // Controls too wide for one row put the toggle on the next.
+  if (column < composer.left - 1) {
+    row += 1;
+    column = (cells[row] ?? []).indexOf("∞");
+  }
   if (column < composer.left - 1) {
     return undefined;
   }

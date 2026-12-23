@@ -12,14 +12,15 @@
     <ReplBench.WaitForText text="[answer sidekick]" present={false} />
     <ReplBench.WaitForText text="Automatic feedback · generating" />
     <ReplBench.Focus target="sidekick-composer" />
+    <Each in={["scripted","Stop Sidekick","∞","Enqueue"]} let="control">
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.WaitForText text={control} focused={true} bold={true} />
+    </Each>
     <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text="Enqueue" focused={true} bold={true} />
     <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text="∞" focused={true} bold={true} />
-    <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text="Stop" focused={true} bold={true} />
+    <ReplBench.WaitForText text="Stop Sidekick" focused={true} bold={true} />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text=" Stop " present={false} />
+    <ReplBench.WaitForText text="Stop Sidekick" present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." timeout="10s" />
     <ReplBench.SidekickStatus as="before" />
     <ReplBench.Resize columns={72} rows={20} />
@@ -34,7 +35,7 @@
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Fresh instruction reached the same chat." />
     <ReplBench.WaitForText text="Feedback receipt unknown." />
-    <ReplBench.WaitForText text=" Stop " present={false} />
+    <ReplBench.WaitForText text="Stop Sidekick" present={false} />
     <ReplBench.SidekickStatus as="after" />
     <AssertEquals actual={after.conversation} expected={before.conversation} />
     <AssertEquals actual={after.messages.length} expected={before.messages.length + 1} />

@@ -156,6 +156,7 @@ import {
   LABEL_ROOM,
   selectorName,
   selectorRoomOf,
+  latestRow,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -6647,7 +6648,17 @@ export function* commitReplFrame(
     boxes: drawnBoxesOf(root, nodeByKey, mounted),
     scrolls: presentation.manifest.viewports.flatMap((slot) => {
       const node = slot.owner === undefined ? undefined : nodeByKey.get(slot.owner);
-      return node === undefined || !mounted.has(node) ? [] : [{ id: slot.id, node }];
+      if (node === undefined || !mounted.has(node)) {
+        return [];
+      }
+      // The jump row takes the chat's last row from under a pointer that is
+      // already scrolling it, so the wheel there keeps moving the chat.
+      return slot.window === SIDEKICK_WINDOW
+        ? [
+            { id: slot.id, node },
+            { id: latestRow(slot.region), node },
+          ]
+        : [{ id: slot.id, node }];
     }),
     // Every region and every viewport, so where one landed is a fact the frame
     // carries rather than something a later caller works out again.
@@ -7034,12 +7045,8 @@ export function* prepareFrame(
   const configureLabel = workspace ? configureLabelOf(view) : undefined;
   const configureRoom = workspace ? configureRoomOf(widths) : undefined;
   let configure: ReplFittedLabel | undefined;
-  const headerContext: ReplPresentationContext = {
-    ...measuringAt(widths, false, undefined),
-    jumpToLatest: true,
-  };
+  const headerContext = measuringAt(widths, false, undefined);
   const wrapped = new Set<string>();
-  const lateWrapped = new Set<string>();
   const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
   const measureConfigure =
     configureLabel !== undefined &&
@@ -7056,11 +7063,7 @@ export function* prepareFrame(
     }
     for (const [index, line] of initialHeaders.entries()) {
       if (measuredHeaders.value[index] > line.room) {
-        if (line.withLatest) {
-          lateWrapped.add(line.key);
-        } else {
-          wrapped.add(line.key);
-        }
+        wrapped.add(line.key);
       }
     }
     if (measureConfigure && measuredHeaders.value[initialHeaders.length] > configureRoom) {
@@ -7421,9 +7424,11 @@ export function* prepareFrame(
     let drawer: ReplBounds | undefined;
     if (workspace && presentedDrawer(view)?.kind === "configure") {
       const trigger = layout.boundsOf(`box:${inspection}:sidekick:configure`);
+      const message = layout.boundsOf(`box:${inspection}:sidekick:message:outline`);
       const layer = layout.boundsOf("box:drawer:layer");
-      if (trigger !== undefined && layer !== undefined) {
-        const bottom = Math.floor(trigger.y);
+      if (trigger !== undefined && message !== undefined && layer !== undefined) {
+        // Above the message box rather than its own button, which is under it.
+        const bottom = Math.floor(message.y);
         const top = Math.max(
           Math.floor(layer.y),
           bottom - configurePanelHeight(view, widths.drawer, notices.value),
@@ -7590,30 +7595,31 @@ export function* prepareFrame(
       boundsOf: (id: string) => measured.boundsOf(id),
     });
   let admission = admitFrom(placed.manifest, geometry);
-  // `sidekick:latest` joins the tray only after chat admission proves newer
-  // rows lie below the viewport. Apply its precomputed wrap decision and
-  // re-measure viewport room so neither the tray nor the chat overflows.
+  // `sidekick:latest` takes a row above the composer only after chat admission
+  // proves newer rows lie below the viewport. Measure again with that row, so
+  // neither the tray nor the chat overflows.
   if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
     showJumpToLatest = true;
-    let trayChanged = false;
-    for (const key of lateWrapped) {
-      if (!wrapped.has(key)) {
-        wrapped.add(key);
-        trayChanged = true;
-      }
+    const nextPlacement = yield* placeAt(height);
+    if (!nextPlacement.ok) {
+      return nextPlacement;
     }
-    if (trayChanged || wrapped.has("header:tray-actions")) {
-      const nextPlacement = yield* placeAt(height);
-      if (!nextPlacement.ok) {
-        return nextPlacement;
-      }
-      placed = nextPlacement.value.presentation;
-      geometry = nextPlacement.value.measured;
-      configureDrawer = nextPlacement.value.configureDrawer;
-      if (nextPlacement.value.rows !== initialPlacement.value.rows) {
-        shown = messageSlice(nextPlacement.value.rows);
-      }
-      admission = admitFrom(placed.manifest, geometry);
+    placed = nextPlacement.value.presentation;
+    geometry = nextPlacement.value.measured;
+    configureDrawer = nextPlacement.value.configureDrawer;
+    if (nextPlacement.value.rows !== initialPlacement.value.rows) {
+      shown = messageSlice(nextPlacement.value.rows);
+    }
+    admission = admitFrom(placed.manifest, geometry);
+    const chatWindow = admission.windows.get(SIDEKICK_WINDOW);
+    if (chatWindow !== undefined) {
+      admission = Object.freeze({
+        ...admission,
+        windows: new Map(admission.windows).set(
+          SIDEKICK_WINDOW,
+          Object.freeze({ ...chatWindow, cue: 1 }),
+        ),
+      });
     }
   }
   const context: ReplPresentationContext = {

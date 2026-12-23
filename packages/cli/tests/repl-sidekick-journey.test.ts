@@ -6112,11 +6112,10 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       yield* reveal(
         page,
         "the narrow chat's round link",
-        (one) => one.shows("Round 1 · ✓ completed ›"),
+        (one) => one.shows("Round 1 · ✓ completed ›") && one.shows("Entrymark heading…"),
         inChat,
         "down",
       );
-      expect(page.screen().shows("Entrymark heading…")).toBe(true);
       expect(page.screen().shows("Entryend marker.")).toBe(false);
       yield* page.press("Round 1 · ✓ completed ›");
       yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));

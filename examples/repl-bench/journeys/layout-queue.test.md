@@ -78,7 +78,7 @@
 
         <Terminal.Focus target="sidekick-composer" />
         <Terminal.WaitForText text="∞" as="controls" />
-        <Terminal.WaitForText text="Stop" row={controls.row} />
+        <Terminal.WaitForText text="Stop Sidekick" row={controls.row} />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
         <Each in={["Wait for tax check.", "Send results later."]} let="message">
           <Terminal.Type text={message} />
@@ -89,7 +89,8 @@
         <Terminal.WaitForText text="[U] Send results later." as="secondWaiting" />
         <Terminal.WaitForText text="X" row={firstWaiting.row} />
         <AssertEquals actual={secondWaiting.row} expected={firstWaiting.row + 1} />
-        <AssertEquals actual={secondWaiting.row + 1} expected={controls.row} />
+        <Terminal.WaitForText text="┌" at={{row: secondWaiting.row + 1, column: firstWaiting.column - 2}} />
+        <Terminal.WaitForText text="└" at={{row: controls.row - 1, column: firstWaiting.column - 2}} />
         <Terminal.WaitForText text="QUEUE 2/" present={false} />
         <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} />
         <Terminal.WaitForText text="[R] Round 1 · ● running" as="running" />

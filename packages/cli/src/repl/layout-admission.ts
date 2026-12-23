@@ -34,6 +34,8 @@ export interface ReplWindow {
   readonly capacity: number;
   /** How many rows the reading holds in total. */
   readonly total: number;
+  /** The rows a control shown only while `more` holds takes from this window. */
+  readonly cue?: number;
   /** Whether anything is above the window. */
   readonly less: boolean;
   /** Whether anything is below it. */
@@ -105,6 +107,16 @@ export function admitRows(input: {
     less: from > 0,
     more: from + count < total,
   });
+}
+
+/**
+ * Where a window at its newest row starts.
+ *
+ * There the control that only stands while newer rows are below has gone, and
+ * its rows are the window's again.
+ */
+export function endOf(window: ReplWindow): number {
+  return Math.max(0, window.total - window.capacity - (window.more ? (window.cue ?? 0) : 0));
 }
 
 interface ReplWrappedItem {

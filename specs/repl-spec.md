@@ -1716,10 +1716,12 @@ The chat follows its newest messages. A message arriving, or a live preview
 growing, moves the window far enough to keep the latest rows at the bottom;
 earlier ones move up and stay reachable with the wheel and reading keys. Scrolling up is how you stop following, and that reading stays where you
 left it while messages continue to arrive and be saved — reaching the end again
-resumes following. The bottom-right `jump to latest` control appears while
-newer rows are below the current reading. Activating it shows the latest rows
-and resumes following. A turn chosen from Sessions takes precedence over
-following, and a previous chat stays where it was put while the current one
+resumes following. While newer rows are below the current reading,
+`jump to latest` stands at the right on a row of its own, directly on the top
+edge of the message box. That row comes from the chat, which has it back at its
+newest message, and the wheel over it scrolls the chat. Activating the control
+shows the latest rows and resumes following. A turn chosen from Sessions takes
+precedence over following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
 
@@ -1791,18 +1793,31 @@ its own.
 
 <a id="message-and-the-sidekick-tray"></a>
 
-Message is the input box at the foot of the Sidekick pane, above the fixed
-footer. The row above it holds the pane's controls on the pane's own
-unshaded surface (`#0a0c0e`). When Sidekick is idle, the row shows `∞`
-and **Send**. While Sidekick is working, the order is **Stop**, `∞`,
-**Enqueue**. The loop toggle is Follow. It draws only `∞`, is named
+Message is the input box at the foot of the Sidekick pane. The pane's controls
+are directly below it, with no blank row between, on the pane's own unshaded
+surface (`#0a0c0e`):
+
+```text
+                                                jump to latest
+┌─────────────────────────────────────────────────────────────┐
+│ Send sidekick a message                                     │
+└─────────────────────────────────────────────────────────────┘
+ gpt-6.2-sol medium                  Stop Sidekick  ∞  Enqueue
+```
+
+When Sidekick is idle, the controls end in `∞` and **Send**. While Sidekick is
+working, the order is **Stop Sidekick**, `∞`, **Enqueue**. The full label tells
+it from the Round's own **Stop** on the same row of the screen. Waiting messages
+and `jump to latest` are above the box. Controls too wide for one row take the
+rows below it, with the settings button first. Alt+Down walks from Message
+through them, and Alt+Up through the waiting messages. The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
 is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
 where it has focus. It takes three cells — a blank cell, the glyph and one
 more — with no fill, so one blank cell separates the glyph from each button.
 Stop, Send and Enqueue are filled rectangles (`#151d21`) with one cell of fill
-on either side of the full title. The composer action ends the row when
-`jump to latest` is absent. Stop's title is coral (`#c3756e`). Send and Enqueue are light
+on either side of the full title. The composer action ends the row. Stop
+Sidekick's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
 when the composer is empty. Focus puts the highlight surface under a control's
 cells and changes none of its text, so nothing moves.
@@ -4637,16 +4652,17 @@ entry may be asking at the same moment, neither answer can be taken for the
 other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
 
-The current Sidekick composer has one filled Configure button immediately above
+The current Sidekick composer has one filled Configure button immediately below
 the input at its left edge. The button shows only the saved model and effort,
 or the last confirmed settings when there is no saved request. It uses names
 from the connected agent's offers when known, and IDs otherwise. With neither
-setting, it identifies the agent. The idle loop and Send controls, or Stop, loop and
-Enqueue while working, stay grouped at the right.
+setting, it identifies the agent. The idle loop and Send controls, or Stop
+Sidekick, loop and Enqueue while working, stay grouped at the right.
 
-Configure opens immediately above the still-visible button, aligned with its
-left edge where room permits. The panel fits its content up to the available
-height and follows the button when the composer grows or the terminal resizes.
+Configure opens immediately above the message box, aligned with the button's
+left edge where room permits, so the message and the button both stay visible.
+The panel fits its content up to the available height and follows the box when
+the composer grows or the terminal resizes.
 Its fixed bottom row starts with filled Apply and Close, in that keyboard
 order, with one blank row above and one cell between the buttons. Refresh
 stays available at the other end of the row. The editable applied Agent name

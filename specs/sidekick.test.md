@@ -11,7 +11,7 @@
       <Repl.Sidekick.ReadComposer as="empty" />
       <AssertEquals actual={empty.rows.length} expected={3} msg="Empty editable rows inside the border" />
       <AssertEquals actual={empty.rows.map(row => row.trim())} expected={["Send sidekick a message", "", ""]} />
-      <Terminal.WaitForText text="∞" row={empty.top - 2} as="loop" />
+      <Terminal.WaitForText text="∞" row={empty.bottom + 1} as="loop" />
       <Terminal.WaitForText text="Send" row={loop.row} as="send" />
 
       <Each in={[1, 2, 3, 4, 5, 6, 7]} let="line">
@@ -26,8 +26,8 @@
         <Let as="height" value={Math.min(6, Math.max(3, line))} />
         <Let as="rows" value={Array.from({length: height}, (_, index) => index < line ? "L" + (Math.max(0, line - height) + index + 1) : "")} />
         <AssertEquals actual={{top: frame.top, bottom: frame.bottom, rows: frame.rows.map(row => row.trim())}} expected={{top: empty.bottom - height, bottom: empty.bottom, rows}} msg={"Displayed rows after typing line " + line} />
-        <Terminal.WaitForText text="∞" at={{row: frame.top - 2, column: loop.column}} />
-        <Terminal.WaitForText text="Send" at={{row: frame.top - 2, column: send.column}} />
+        <Terminal.WaitForText text="∞" at={loop} />
+        <Terminal.WaitForText text="Send" at={send} />
         <If condition={line === 7}>
           <AssertEquals actual={frame.caret?.row} expected={frame.bottom - 1} msg="The caret is visible on line seven" />
           <Terminal.Screenshot name="composer-overflow" />
@@ -61,8 +61,8 @@
         <Let as="height" value={Math.max(3, line - 1)} />
         <Let as="rows" value={Array.from({length: height}, (_, index) => index < line - 1 ? "L" + (index + 1) : "")} />
         <AssertEquals actual={{top: frame.top, bottom: frame.bottom, rows: frame.rows.map(row => row.trim())}} expected={{top: empty.bottom - height, bottom: empty.bottom, rows}} msg={"Displayed rows after deleting line " + line} />
-        <Terminal.WaitForText text="∞" at={{row: frame.top - 2, column: loop.column}} />
-        <Terminal.WaitForText text="Send" at={{row: frame.top - 2, column: send.column}} />
+        <Terminal.WaitForText text="∞" at={loop} />
+        <Terminal.WaitForText text="Send" at={send} />
       </Each>
 
       <Terminal.Key key="Ctrl+C" />
@@ -87,8 +87,8 @@
       <Repl.Sidekick.ReadComposer as="grown" />
       <AssertEquals actual={{top: grown.top, bottom: grown.bottom, rows: grown.rows.length, draft: grown.rows.map(row => row.trim()).join("")}} expected={{top: empty.top - 1, bottom: empty.bottom, rows: 4, draft: draft + extension}} />
       <AssertEquals actual={grown.caret?.row} expected={grown.bottom - 1} />
-      <Terminal.WaitForText text="∞" at={{row: loop.row - 1, column: loop.column}} />
-      <Terminal.WaitForText text="Send" at={{row: send.row - 1, column: send.column}} />
+      <Terminal.WaitForText text="∞" at={loop} />
+      <Terminal.WaitForText text="Send" at={send} />
       <Terminal.Screenshot name="composer-wrap-grown" />
 
       <Each in={Array.from(extension)} let="character">
@@ -424,7 +424,7 @@
             <Terminal.WaitForText text="[U] Hold this" count={1} />
             <Terminal.WaitForText text="[U] Hold this exchange." />
             <Terminal.WaitForText text="[S] working" />
-            <Terminal.WaitForText text="Stop" />
+            <Terminal.WaitForText text="Stop Sidekick" />
           </If>
           <If condition={reason === "saved-draft"}>
             <Terminal.Type text="Keep my draft" />
@@ -746,9 +746,9 @@
         <File path="queue-release">release</File>
         <Terminal.WaitForText text="Check the tax first. · sent with Round 1 result" />
         <Terminal.WaitForText text="Feedback receipt unknown." present={false} />
-        <Terminal.WaitForText text="Stop" as="stop" />
+        <Terminal.WaitForText text="Stop Sidekick" as="stop" />
         <Terminal.Click at={stop} />
-        <Terminal.WaitForText text=" Stop " present={false} />
+        <Terminal.WaitForText text="Stop Sidekick" present={false} />
         <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
         <Each in={[[160,36],[72,20]]} let="size">
           <Terminal.Resize columns={size[0]} rows={size[1]} />
@@ -803,7 +803,7 @@
         <Terminal.Type text="Hello World!" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[S] working" />
-        <Terminal.WaitForText text="Stop" row={controls.row} as="stop" />
+        <Terminal.WaitForText text="Stop Sidekick" row={controls.row} as="stop" />
         <Terminal.WaitForText text="∞" row={controls.row} as="loop" />
         <Terminal.WaitForText text="Enqueue" row={controls.row} as="emptyEnqueue" />
         <AssertEquals actual={stop.column < loop.column && loop.column < emptyEnqueue.column} expected={true} />
@@ -811,7 +811,9 @@
         <Terminal.Key key="Enter" />
         <Terminal.Click at={emptyEnqueue} />
         <Terminal.Focus target="sidekick-composer" />
-        <Terminal.WaitForText text="X" row={controls.row - 1} present={false} />
+        <Repl.Sidekick.ReadComposer as="box" />
+        <AssertEquals actual={box.bottom + 1} expected={controls.row} msg="The controls touch the message box from below" />
+        <Terminal.WaitForText text="X" row={box.top - 2} present={false} />
 
         <Terminal.Type text="Check the receipt." />
         <Terminal.Key key="Enter" />
@@ -834,7 +836,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." count={1} />
         <Terminal.WaitForText text="[U] Check the tax." count={1} />
         <AssertEquals actual={tax.row} expected={receipt.row + 1} />
-        <AssertEquals actual={tax.row + 1} expected={controls.row} />
+        <AssertEquals actual={tax.row + 2} expected={box.top} msg="The last waiting row touches the message box from above" />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
@@ -844,7 +846,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." present={false} />
         <Terminal.WaitForText text="[U] Check the tax." as="tax" />
         <Terminal.Screenshot name="queue-after-remove-first" />
-        <AssertEquals actual={tax.row + 1} expected={controls.row} />
+        <AssertEquals actual={tax.row + 2} expected={box.top} msg="The last waiting row touches the message box from above" />
 
         <Terminal.WaitForText text="X" row={tax.row} as="removeTax" />
         <Terminal.Click at={removeTax} />
@@ -852,7 +854,7 @@
         <Terminal.WaitForText text="[U] Check the tax." present={false} />
         <Terminal.WaitForText text="[U] Hello World!" count={1} />
         <Terminal.WaitForText text="[S] working" />
-        <Terminal.WaitForText text="Stop" row={controls.row} />
+        <Terminal.WaitForText text="Stop Sidekick" row={controls.row} />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
       </XMD.Repl>
     </XMD.Build>
@@ -869,7 +871,7 @@
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="1 ●" timeout="45s" />
           <If condition={size[0] === 72}>
-            <Terminal.WaitForText text="Stop  ∞  Enqueue" />
+            <Terminal.WaitForText text="Stop Sidekick  ∞  Enqueue" />
           </If>
           <Repl.Focus.Message />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
@@ -1102,7 +1104,7 @@ before allowing their replies to stream.
             <Terminal.Key key="Escape" />
           </If>
           <If condition={mode !== "failure"}>
-            <Terminal.WaitForText text="Stop" row={controls.row} as="stop" />
+            <Terminal.WaitForText text="Stop Sidekick" row={controls.row} as="stop" />
             <Terminal.Click at={stop} />
           </If>
           <Terminal.WaitForText text="Enqueue" row={controls.row} present={false} />
@@ -1499,7 +1501,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Unsent draft" />
         <Terminal.WaitForText text="Unsent draft" />
         <Repl.Sidekick.ReadComposer as="composer" />
-        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={composer.top - 2} as="opener" />
+        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={composer.bottom + 1} as="opener" />
         <Terminal.WaitForText text="∞" row={opener.row} as="loop" />
         <Terminal.WaitForText text="Send" row={opener.row} as="send" />
         <AssertEquals actual={opener.column < loop.column && loop.column < send.column} expected={true} />
@@ -1517,7 +1519,7 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="[configure" row={opener.row} present={false} />
         <Terminal.WaitForText text="Requested:" present={false} />
         <Terminal.WaitForText text="Verified:" present={false} />
-        <Terminal.WaitForText text="Apply" row={opener.row - 1} as="apply" />
+        <Terminal.WaitForText text="Apply" row={composer.top - 2} as="apply" />
         <Terminal.WaitForText text="Close" row={apply.row} as="close" />
         <AssertEquals actual={apply.column} expected={opener.column + 1} />
         <AssertEquals actual={close.column - apply.column} expected={8} />
@@ -1532,7 +1534,8 @@ before allowing their replies to stream.
 
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Apply" as="narrowApply" />
-        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={narrowApply.row + 1} />
+        <Terminal.WaitForText text="Unsent draft" row={narrowApply.row + 2} />
+        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={18} />
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="[refresh]" present={false} />
         <Terminal.Focus target="sidekick-composer" />
@@ -1543,9 +1546,9 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Draft 6" />
         <Repl.Sidekick.ReadComposer as="grown" />
         <AssertEquals actual={grown.rows.length} expected={6} />
-        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={grown.top - 2} as="raised" />
-        <Terminal.Click at={raised} />
-        <Terminal.WaitForText text="Apply" row={raised.row - 1} />
+        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={grown.bottom + 1} as="unmoved" />
+        <Terminal.Click at={unmoved} />
+        <Terminal.WaitForText text="Apply" row={grown.top - 2} />
         <Terminal.WaitForText text="Agent" />
         <Terminal.Screenshot name="configure-above-six-rows" />
         <Terminal.Key key="Escape" />
@@ -1931,7 +1934,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[S] working" />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
-            <Terminal.WaitForText text="Enqueue" row={first.row + 2} />
+            <Terminal.WaitForText text="Enqueue" row={first.row + 7} />
             <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
             <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} />
@@ -1958,7 +1961,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
-            <Terminal.WaitForText text="[Resume queue]" row={first.row + 2} as="resume" />
+            <Terminal.WaitForText text="[Resume queue]" row={first.row + 7} as="resume" />
             <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
             <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-reopened"} />
@@ -2059,7 +2062,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.WaitForText text="[S]" count={1} />
           <Terminal.Screenshot name={"pending-" + method + "-elapsed"} />
           <If condition={method === "Enter"}>
-            <Terminal.WaitForText text="Stop" row={controls.row} as="stop" />
+            <Terminal.WaitForText text="Stop Sidekick" row={controls.row} as="stop" />
             <Terminal.Click at={stop} />
             <Else>
               <File path="live-fail">release</File>
@@ -2098,8 +2101,11 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Log row 39" present={false} />
         <Terminal.WaitForText text="Log row 19" as="older" />
         <Terminal.WaitForText text="jump to latest" as="jump" />
+        <Terminal.WaitForText text="jump to latest" row={jump.row} endOfLine={true} />
         <Terminal.WaitForText text="∞" as="controls" />
-        <AssertEquals actual={jump.row === controls.row && jump.column > controls.column} expected={true} />
+        <Repl.Sidekick.ReadComposer as="box" />
+        <AssertEquals actual={jump.row + 2} expected={box.top} msg="jump to latest touches the message box from above" />
+        <AssertEquals actual={controls.row} expected={box.bottom + 1} />
         <Terminal.Screenshot name="jump-older" />
         <File path="live-next">release</File>
         ```sh exec
@@ -2791,7 +2797,7 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <ReplBench.WaitForText text="∞" as="follow" />
-      <ReplBench.WaitForText text="Stop" row={follow.row} as="stop" />
+      <ReplBench.WaitForText text="Stop Sidekick" row={follow.row} as="stop" />
       <ReplBench.Click at={stop} />
 
       <Loop max={300}>

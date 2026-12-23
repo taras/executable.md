@@ -890,6 +890,10 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.until("narrow Sidekick composer focused", (one) => one.composer?.focused === true);
     page.repl.fake.script({ reply: `<Output>${witnessText}</Output>\n` });
     yield* typed(page, "echo unicode");
+    yield* page.until(
+      "Send uncovered by the expired receipt",
+      (one) => !one.shows("Copied 5 characters"),
+    );
     yield* page.press(SEND, TRAY_CONTROLS);
     const narrowChat = yield* page.until(
       "Unicode witness in narrow Sidekick",

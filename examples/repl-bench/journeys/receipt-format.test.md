@@ -28,13 +28,14 @@
       <Terminal.WaitForText text="[R] Round 7 · ✓ completed" as="round" />
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
       <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+3,column: round.column+4}} />
-      <Terminal.WaitForText text="[S] Automatic feedback" at={{row:round.row+5,column:round.column}} as="automatic" />
       <If condition={size[0] === 160}>
+        <Terminal.WaitForText text="[S] Automatic feedback" at={{row:round.row+5,column:round.column}} as="automatic" />
         <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:automatic.row+1,column:automatic.column+4}} />
         <Else>
           <Terminal.Scroll at={round} delta={1} />
           <Terminal.WaitForText text="[S] Parcel lines recorded." />
           <Terminal.WaitForText text="[S] Automatic feedback" as="scrolled" />
+          <Terminal.WaitForText text="Round 7 result sent to Sidekick" row={scrolled.row-2} />
           <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:scrolled.row+1,column:scrolled.column+4}} />
         </Else>
       </If>

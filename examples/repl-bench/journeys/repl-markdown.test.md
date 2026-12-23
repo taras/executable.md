@@ -29,6 +29,7 @@
       <ReplBench.WaitForText text="(https://example.test/sidekick-target)" />
       <ReplBench.WaitForText text="• sidekick first item" />
       <ReplBench.WaitForText text="• [ ] sidekick task item" />
+      <ReplBench.Scroll delta={1} at={receipt} />
       <ReplBench.WaitForText text="Sidekick fixture end." />
 
       <ReplBench.Resize columns={72} rows={20} />

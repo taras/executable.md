@@ -68,7 +68,12 @@
         <AssertEquals actual={start.column} expected={marker.column+4} />
       </Each>
       <Repl.Focus.Message />
-      <Each in={["Send","∞","xmd-test-","[Start new chat]","[Use saved instruction]"]} let="focused">
+      <Each in={["xmd-test-","∞","Send"]} let="focused">
+        <Terminal.Key key="Alt+ArrowDown" />
+        <Terminal.WaitForText text={focused} focused={true} />
+      </Each>
+      <Repl.Focus.Message />
+      <Each in={["[Start new chat]","[Use saved instruction]"]} let="focused">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={focused} focused={true} />
       </Each>

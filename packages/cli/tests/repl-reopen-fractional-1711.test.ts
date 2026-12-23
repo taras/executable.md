@@ -225,13 +225,13 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
     const busyControls = expectWholeTrayControls(busyPresenter, busy, {
       "sidekick:configure": "claude-opus-4-6",
-      "sidekick:stop": "Stop",
+      "sidekick:stop": "Stop Sidekick",
       follow: "∞",
       "sidekick:send": "Enqueue",
       "sidekick:latest": "jump to latest",
     });
-    expect(busyControls.get("sidekick:configure")?.y).toBeLessThan(
-      busyControls.get("sidekick:latest")?.y ?? -1,
+    expect(busyControls.get("sidekick:latest")?.y).toBeLessThan(
+      busyControls.get("sidekick:configure")?.y ?? -1,
     );
     const busyViewport = viewportBounds(busy, SIDEKICK_WINDOW);
     if (busyViewport === undefined) {
@@ -275,11 +275,9 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
         "sidekick:send": "Send",
         "sidekick:latest": "jump to latest",
       });
-      if (size.columns < 160) {
-        expect(controls.get("sidekick:configure")?.y).toBeLessThan(
-          controls.get("sidekick:latest")?.y ?? -1,
-        );
-      }
+      expect(controls.get("sidekick:latest")?.y).toBeLessThan(
+        controls.get("sidekick:configure")?.y ?? -1,
+      );
     }
   });
 
@@ -332,8 +330,8 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       "sidekick:send": "Send",
     });
 
-    // Busy without Follow plus Resume queue and jump to latest needs 52 cells
-    // of actions plus 2 cells for the leading spacer gap (54 > 53).
+    // Resume queue joins the busy actions below the message box, and jump to
+    // latest keeps its own row above it.
     const splitLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
@@ -359,12 +357,12 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
     const splitControls = expectWholeTrayControls(presenter, split, {
       "sidekick:configure": "claude-opus-4-6",
-      "sidekick:stop": "Stop",
+      "sidekick:stop": "Stop Sidekick",
       "sidekick:send": "Enqueue",
       "sidekick:resume": "[Resume queue]",
       "sidekick:latest": "jump to latest",
     });
-    expect(splitControls.get("sidekick:latest")?.y).toBeGreaterThan(
+    expect(splitControls.get("sidekick:latest")?.y).toBeLessThan(
       splitControls.get("sidekick:resume")?.y ?? -1,
     );
     const splitViewport = viewportBounds(split, SIDEKICK_WINDOW);

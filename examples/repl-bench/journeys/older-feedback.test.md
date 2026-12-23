@@ -28,7 +28,7 @@
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="[R] Round 235 · × failed" />
           <Terminal.WaitForText text="Automatic feedback · generating" />
-          <Terminal.WaitForText text="Stop" as="stop" />
+          <Terminal.WaitForText text="Stop Sidekick" as="stop" />
           <Terminal.Click at={stop} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="failed" />
           <Terminal.WaitForText text="Feedback receipt unknown." at={{row:failed.row+1,column:failed.column+4}} />
