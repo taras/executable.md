@@ -1570,6 +1570,37 @@ export function workspaceWorkWidth(size: ReplTerminalSize, folded: boolean): num
   return Math.max(0, size.columns - left - right);
 }
 
+/** The narrowest Round column that shows Source and Output beside each other. */
+const SIDES_WIDTH = 121;
+
+/** Whether a frame's Round column has room for Source and Output beside each other. */
+export function sidesFit(size: ReplTerminalSize, folded: boolean): boolean {
+  return (workspaceWorkWidth(size, folded) ?? 0) >= SIDES_WIDTH;
+}
+
+/**
+ * How a Round column `inside` cells wide is shared between its two sides.
+ *
+ * Output's width includes the one-cell rule that starts it.
+ */
+export function sideWidths(inside: number): { readonly source: number; readonly output: number } {
+  const source = Math.floor(Math.max(0, inside - 1) / 2);
+  return { source, output: Math.max(0, inside - source) };
+}
+
+/** Source and Output in one row that takes the rest of the Round column. */
+export function sidesRowProps(inside: number): ReplBoxProps {
+  return { layout: { width: fixed(Math.max(0, inside)), height: grow(), direction: "ltr" } };
+}
+
+/** One side of a Round, with the rule that starts it when it is not the first. */
+export function sideProps(width: number, divided: boolean): ReplBoxProps {
+  return {
+    ...columnProps(width),
+    ...(divided ? { border: { color: terminalColour(REPL_PALETTE.sideDivider), left: 1 } } : {}),
+  };
+}
+
 /** The cells of the button that folds the Sessions and Transcript column. */
 const FOLD_CELLS = 3;
 

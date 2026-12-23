@@ -178,7 +178,7 @@ export interface ReplFitGeometry {
  * are far below one render, and a digest would trade a guarantee for a
  * cheaper comparison that is already cheap.
  */
-export interface ReplFitStore {
+export interface ReplFitStore extends ReplReadingFitStore {
   /**
    * The reading's written Output as formatted lines, held for the same
    * lifetime as its geometry: every frame builds the reading again, and a
@@ -186,6 +186,12 @@ export interface ReplFitStore {
    */
   readonly formatted: ReplMarkdownStore;
   readonly sourceInspections: ReplSourceInspectionStore;
+  /** The geometry of a Round's Source, while it is drawn beside its Output. */
+  readonly source: ReplReadingFitStore;
+}
+
+/** One reading's measured geometry, held for the next frame that shows it. */
+export interface ReplReadingFitStore {
   /** The geometry retained for these exact inputs, or none. */
   held(
     lines: readonly ReplReadingLine[],
@@ -298,8 +304,17 @@ export function createPlainFitStore(): ReplPlainFitStore {
   };
 }
 
-/** A store holding one reading's geometry, owned by whoever creates it. */
+/** A store holding what a Round pane's readings were fitted to, owned by whoever creates it. */
 export function createFitStore(): ReplFitStore {
+  return {
+    ...createReadingFitStore(),
+    formatted: createMarkdownStore(),
+    sourceInspections: createSourceInspectionStore(),
+    source: createReadingFitStore(),
+  };
+}
+
+function createReadingFitStore(): ReplReadingFitStore {
   let held:
     | {
         readonly shape: readonly Pick<ReplReadingLine, "text" | "depth" | "table" | "flowWords">[];
@@ -330,8 +345,6 @@ export function createFitStore(): ReplFitStore {
         one.flowWords === lines[at].flowWords,
     );
   return {
-    formatted: createMarkdownStore(),
-    sourceInspections: createSourceInspectionStore(),
     held(lines, room, size, columns = "status") {
       return same(lines, room, size, columns) ? held?.geometry : undefined;
     },
@@ -772,7 +785,7 @@ export function* prepareReading(
   size: ReplTerminalSize,
   lines: readonly ReplReadingLine[],
   room: number,
-  store?: ReplFitStore,
+  store?: ReplReadingFitStore,
   columns: ReplReadingColumns = "status",
 ): Operation<Result<ReplPreparedReading>> {
   const retained = store?.held(lines, room, size, columns);

@@ -728,7 +728,7 @@ The newest number instead returns to the present: it opens the newest Round's ow
 reading, from an older Round and from a frozen position alike. The reading pane
 names the Round and its status, the Transcript divider identifies the same Round,
 and its position shows its number out of the current total where the title row has
-[room for it](#source-and-output-on-the-title-row). The Output tab reads
+[room for it](#source-and-output-on-the-title-row). Output reads
 the same Round, and Source and Output keep their own scroll. A newer Round can
 finish while an older one is selected. The older reading keeps its address,
 scroll and focus.
@@ -3023,17 +3023,16 @@ written and something was recorded — never that anything is running now.
 Marked input is projected before command bytes enter the entry’s output buffer or undergo control escaping. The producing entry owns that privacy operation through provider cleanup after root Close and through Stop/join, preserving channel routing, selection and drafts.
 
 Selecting a completed Round opens its retained Output, except from the timeline's
-numbers, which open its Source. The
-switch immediately below the heading spans the interior width. Source occupies
-the left half and Output the right half. The selected tab is visibly marked.
-Pointer activation or Enter on a focused tab switches the content pane. Source
+numbers, which open its Source as described in the timeline rules. The
+[Round pane](#source-and-output-on-the-title-row) shows both readings when
+they fit. Otherwise a click or Enter on a focused tab switches readings. Source
 reads the admitted document, including the original text of an Evaluate.
 Output reads the Round's recorded result. Each reading keeps its own scroll
 position during navigation.
 
 The canonical addresses use the Round's entry path with `view=source` or
 `view=output`. Reopening either address against the same session selects that
-Round and tab. The next-entry draft stays available when the reader returns to
+Round and reading. When both are visible, the addressed reading takes focus. The next-entry draft stays available when the reader returns to
 the editor. Opening a completed Round performs no evaluation.
 
 At the live head, the active component document keeps the entry's already-emitted
@@ -3332,14 +3331,29 @@ enough for every reading a badge can hold — including a cleanup wait, which sa
 two things at once — so an element settling cannot reflow the document beside
 it.
 
-In a completed Round or a recorded Sidekick receipt, the document has two cells of
-padding on each side, and its first row is two rows below the Source and Output
-tabs, under the divider. Text wraps across the pane interior minus four
-cells. The pane boundaries enclose the document and the tab labels identify it.
+In a completed Round or a recorded Sidekick receipt, each reading has two cells
+of padding on each side. Text wraps within the remaining width and begins two
+rows below its tab or heading.
 
 ### Source and Output on the title row
 
-Source and Output end the row that names the Round, each as wide as its name with
+At 121 cells across the Round column, including its edge, Source and Output
+appear together. This starts at 268 terminal columns with Sessions open and
+220 with it folded. The Round number and status span both readings. Below the
+title rule, plain bold headings identify Source on the left and Output on the
+right. A one-cell vertical rule in `#1f2a31` separates them. Divide the interior
+after the rule equally, giving Output any extra cell. Drafts, questions,
+permission requests and individual step readings keep the full pane.
+
+Each side has its own reading stop and scroll position. Tab moves from Source
+to Output and Shift+Tab returns. Clicking a heading or its reading focuses that
+side. The wheel scrolls only the side under the pointer. When the column
+narrows, the last side focused or scrolled becomes the selected tab. Widening
+returns focus to the corresponding reading when its tab or text held focus.
+Folding Sessions applies the same rule and leaves the timeline available.
+A receipt opens on Output and keeps its Round links above the readings.
+
+Below 121 cells, Source and Output end the row that names the Round, each as wide as its name with
 three blank cells between them, and only those cells answer a click. A Round's
 title gives way to them. It drops the position first, then says the outcome
 in fewer cells: `Round 12 · ✓ completed`, then `Round 12 ✓ completed`, then

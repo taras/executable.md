@@ -41,7 +41,7 @@ export type ReplAction =
   | { readonly kind: "viewport-wheel"; readonly window: string; readonly direction: "up" | "down" }
   | {
       readonly kind: "reading-key";
-      readonly reading: "selected" | "chat" | "drawer" | "empty";
+      readonly reading: "selected" | "source" | "chat" | "drawer" | "empty";
       readonly key: "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" | "Home" | "End";
     }
   | { readonly kind: "noop" }
@@ -339,9 +339,10 @@ export type ReplAction =
    * Its own member for the same reason the other two are: the transcript's
    * reading, the catalog and a drawer's question can all be open at once, and
    * one action meaning whichever the reducer guessed would move a region the
-   * reader was not pointing at.
+   * reader was not pointing at. `side` names Source while it is drawn beside
+   * Output; otherwise the action moves the one reading the Round pane shows.
    */
-  | { readonly kind: "scroll-reading"; readonly delta: number }
+  | { readonly kind: "scroll-reading"; readonly delta: number; readonly side?: "source" }
   /** Move the Bindings pane's window over the selected scope's values. */
   | { readonly kind: "scroll-bindings"; readonly delta: number }
   /**

@@ -935,6 +935,10 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
     node.render(textOf(node.input, "label"));
     node.onInput((input) => node.render(textOf(input, "label")));
     node.claim((event) => {
+      if (event.kind === "pointer") {
+        const pressed = fields(node.input)?.["pressed"];
+        return typeof pressed === "string" ? { kind: "reveal", key: pressed } : undefined;
+      }
       if (event.kind !== "key") {
         return undefined;
       }
@@ -948,6 +952,7 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
       const reading = fields(node.input)?.["reading"];
       if (
         reading !== "selected" &&
+        reading !== "source" &&
         reading !== "chat" &&
         reading !== "drawer" &&
         reading !== "empty"

@@ -31,6 +31,11 @@ interface ReplRegionFacts {
   readonly history: boolean;
   /** Whether the frame routes one narrow outlet. */
   readonly narrow: boolean;
+  /**
+   * Whether a Round's Source and Output are beside each other, and whether the
+   * heading above them has a control of its own.
+   */
+  readonly sides?: { readonly heading: boolean } | undefined;
 }
 
 const TRANSCRIPT_REGION: ReplFocusRegion = Object.freeze({
@@ -41,6 +46,18 @@ const TRANSCRIPT_REGION: ReplFocusRegion = Object.freeze({
 export const SELECTED_REGION: ReplFocusRegion = Object.freeze({
   key: "selected",
   rank: 2,
+  axis: "vertical",
+});
+/** A Round's Source while it is drawn beside its Output. */
+const SOURCE_REGION: ReplFocusRegion = Object.freeze({
+  key: "source",
+  rank: 2.25,
+  axis: "vertical",
+});
+/** A Round's Output while it is drawn beside its Source. */
+const OUTPUT_REGION: ReplFocusRegion = Object.freeze({
+  key: "output",
+  rank: 2.5,
   axis: "vertical",
 });
 export const DRAFT_REGION: ReplFocusRegion = Object.freeze({
@@ -340,8 +357,14 @@ function screenPlacement(
   if (key.startsWith("round-tab:")) {
     return { region: selected, groups: [horizontal("round-reading")] };
   }
+  if (key === "source:anchor") {
+    // The way to the Round goes to Source when nothing above it takes focus.
+    return { region: facts.sides?.heading === false ? selected : SOURCE_REGION, entry: 0 };
+  }
   if (key === "reading:anchor") {
-    return { region: selected, entry: 1 };
+    return facts.sides === undefined
+      ? { region: selected, entry: 1 }
+      : { region: OUTPUT_REGION, entry: 0 };
   }
   if (key === "footer:input") {
     return { region: outlet(DRAFT_REGION, facts), entry: 0 };

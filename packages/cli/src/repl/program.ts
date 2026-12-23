@@ -149,6 +149,10 @@ import {
   refusedView,
   replacedAgent,
   stateFor,
+  SOURCE_BODY,
+  sideKeepingFocus,
+  sidesShown,
+  sideView,
   TRANSCRIPT_BODY,
   unavailable,
   viewFor,
@@ -289,6 +293,7 @@ import {
   extractSelectedText,
   hitEditor,
   hitReadablePane,
+  sideAt,
   readableHighlights,
   type ReplCommittedFrame,
   type ReplEditorHit,
@@ -3773,10 +3778,20 @@ function* drive(
           : state.restore;
       const candidate =
         route === state.route && restore === state.restore ? state : { ...state, route, restore };
-      const rawView =
+      const built =
         broken === undefined
           ? build(candidate, reading, at, sidekickReading(state))
           : refusedView(state, broken, at, focused);
+      // A new size can turn Source and Output from tabs into two sides or back.
+      // The one that was being read keeps focus.
+      const side =
+        candidate.restore === undefined && committedFrame !== undefined
+          ? sideKeepingFocus(committedFrame.view, built, holding)
+          : undefined;
+      const rawView =
+        side === undefined
+          ? built
+          : withView(built, { state: { ...candidate, restore: { kind: "reveal", key: side } } });
       const view = tabs.length === 0 ? rawView : withTabs(rawView, true);
       const canShowHints =
         view.refusal === undefined && profileFor(at) !== "too-small" && !inputHeld(view);
@@ -3896,7 +3911,10 @@ function* drive(
             turn.reply.failure === undefined;
         }
       }
-      if (focusMessage) {
+      const opening = state.route.tab;
+      if (opening !== undefined && sidesShown(yield* inputView(state, yield* screen.size()))) {
+        state = { ...state, restore: { kind: "reveal", key: `round-tab:${opening}` } };
+      } else if (focusMessage) {
         yield* focusShortcut("1", true);
       }
     }
@@ -4078,8 +4096,17 @@ function* drive(
             committedFrame !== undefined &&
             size.columns === rendered.size.columns &&
             size.rows === rendered.size.rows;
+          // Neither side holds a control of its own, so a press on one chooses it.
+          const side =
+            !valid || committedFrame === undefined
+              ? undefined
+              : sideAt(committedFrame, wake.event.at);
           const aimed =
-            !valid || rendered === undefined ? undefined : resolvePointer(rendered, wake.event.at);
+            !valid || rendered === undefined
+              ? undefined
+              : side === undefined
+                ? resolvePointer(rendered, wake.event.at)
+                : { kind: "pointer" as const, target: side, frame: rendered.tree };
           const editorHit =
             !valid || committedFrame === undefined
               ? undefined
@@ -4552,6 +4579,7 @@ function* drive(
       }
       presentedAt = showing();
       rendered = painted.rendered;
+      const previousFocus = committedFrame?.view.focused;
       rememberCommitted(painted);
       presenting = presentedDrawer(painted.view);
       let committed = painted;
@@ -4567,7 +4595,7 @@ function* drive(
       // A focus claim this commit satisfied is spent here, at the commit that
       // satisfied it: what the tree answers is the only thing that says whether
       // the control a claim named actually took it.
-      state = focusSettled(view, settledFocus, painted.admission);
+      state = focusSettled(view, settledFocus, painted.admission, previousFocus);
       if (settledFocus !== focused) {
         focused = settledFocus;
         const again = yield* draw();
@@ -7314,22 +7342,40 @@ export function* prepareFrame(
   // small publishes no transcript and no routed outlet, so there is no measured
   // region to fit one to. That is different from a pane too narrow to hold a
   // grapheme, which is a refusal and stays one.
+  const sides = sidesShown(view);
+  const shownReading = sides ? sideView(view, "output") : view;
   const reading =
     widths.surfaceBody < 1
       ? Ok(undefined)
       : yield* prepareReading(
           renderer,
           view.size,
-          selectedWorkLines(view, store?.formatted, store?.sourceInspections),
+          selectedWorkLines(shownReading, store?.formatted, store?.sourceInspections),
           widths.surfaceBody,
           store,
-          readingColumns(view),
+          readingColumns(shownReading),
+        );
+  const sourceBody = sides ? (widths.sourceBody ?? 0) : 0;
+  const sourceView = sourceBody < 1 ? undefined : sideView(view, "source");
+  const sourceReading =
+    sourceView === undefined
+      ? Ok(undefined)
+      : yield* prepareReading(
+          renderer,
+          view.size,
+          selectedWorkLines(sourceView, store?.formatted, store?.sourceInspections),
+          sourceBody,
+          store?.source,
+          readingColumns(sourceView),
         );
   // What this frame formatted is all the reading goes on holding.
   store?.formatted.settle();
   store?.sourceInspections.settle();
   if (!reading.ok) {
     return reading;
+  }
+  if (!sourceReading.ok) {
+    return sourceReading;
   }
   // A drawer row is one displayed row: fitting the presented question or
   // permission text before admission keeps wrapped content reachable.
@@ -7628,6 +7674,7 @@ export function* prepareFrame(
       manifest,
       widths,
       reading: reading.value,
+      sourceReading: sourceReading.value,
       preview: preview.value,
       chatSequence: chat.value,
       queue: queued.value,
@@ -7647,6 +7694,7 @@ export function* prepareFrame(
     entriesRows,
     capture: "capture",
     reading: reading.value,
+    sourceReading: sourceReading.value,
     preview: preview.value,
     chat: chat.value?.fitted,
     chatSequence: chat.value,
@@ -7923,6 +7971,9 @@ function widthsOf(manifest: ReplLayoutManifest, measured: ReplMeasured): ReplMea
     inspection: paneOf("inspection", "content"),
     // Each column's body, which is its pane less the gutter on each side.
     surfaceBody: bodyOf(TRANSCRIPT_BODY, "transcript", "content"),
+    sourceBody: manifest.contents.some((content) => content.id === SOURCE_BODY)
+      ? widthOf(measured, SOURCE_BODY)
+      : undefined,
     listBody: bodyOf(SIDEBAR_BODY, "sidebar", "content"),
     body: bodyOf(SIDEKICK_BODY, "inspection", "content"),
     drawer: Math.max(0, widthOf(measured, drawer?.id) - (drawer?.gutter ?? 0)),

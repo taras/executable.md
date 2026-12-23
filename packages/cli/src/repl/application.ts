@@ -150,6 +150,10 @@ import {
   workspaceInsideWidth,
   workspaceTranscriptWidth,
   workspaceWorkWidth,
+  sideProps,
+  sidesFit,
+  sidesRowProps,
+  sideWidths,
 } from "./layout.ts";
 import type {
   ReplBounds,
@@ -246,6 +250,7 @@ import type {
   ReplBindingsView,
   ReplDrawerRef,
   ReplLiveAvailability,
+  ReplRoundTab,
   ReplRoute,
   ReplSelection,
   ReplSidekickAvailability,
@@ -2922,6 +2927,16 @@ export function reduceRepl(
       if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
         return settled(withTabOffset(state, state.sidekickTab, next));
       }
+      if (action.window === SOURCE_WINDOW) {
+        return reduceRepl(
+          state,
+          { kind: "scroll-reading", side: "source", delta: next - window.from },
+          model,
+          live,
+          admission,
+          presented,
+        );
+      }
       if (action.window === QUEUE_WINDOW) {
         return settled({ ...state, viewports: Object.freeze({ ...state.viewports, queue: next }) });
       }
@@ -2951,9 +2966,11 @@ export function reduceRepl(
       const name =
         action.reading === "selected"
           ? READING_WINDOW
-          : action.reading === "chat"
-            ? SIDEKICK_WINDOW
-            : DRAWER_WINDOW;
+          : action.reading === "source"
+            ? SOURCE_WINDOW
+            : action.reading === "chat"
+              ? SIDEKICK_WINDOW
+              : DRAWER_WINDOW;
       const window = admission.windows.get(name);
       if (window === undefined || action.reading === "empty") {
         return settled(state);
@@ -2967,6 +2984,16 @@ export function reduceRepl(
               (action.key === "PageUp" || action.key === "PageDown"
                 ? Math.max(1, window.capacity - 1)
                 : 1);
+      if (action.reading === "source") {
+        return reduceRepl(
+          state,
+          { kind: "scroll-reading", side: "source", delta },
+          model,
+          live,
+          admission,
+          presented,
+        );
+      }
       const kind =
         action.reading === "selected"
           ? "scroll-reading"
@@ -4033,16 +4060,22 @@ export function reduceRepl(
       // that is showing. Which reading that is decides the offset this moves,
       // so selecting an earlier entry and scrolling it leaves the live entry's
       // own position where the reader left it.
-      const window = admission.windows.get(READING_WINDOW);
+      const window = admission.windows.get(
+        action.side === "source" ? SOURCE_WINDOW : READING_WINDOW,
+      );
       if (window === undefined) {
         return settled({ ...state, refusal: undefined });
       }
-      const key = entryReadingKeyOf(state, model);
+      // Beside each other, the side that moves is the side last used.
+      const used = admission.windows.has(SOURCE_WINDOW)
+        ? onSide(state, action.side ?? "output")
+        : state;
+      const key = entryReadingKeyOf(used, model);
       const from = scrolled(window, action.delta);
       const round = window.round;
       const row = round?.rows[from];
       return settled({
-        ...state,
+        ...used,
         viewports: Object.freeze({
           ...state.viewports,
           readings: Object.freeze({
@@ -7292,7 +7325,7 @@ export function focusClaim(view: ReplView): string | undefined {
     return undefined;
   }
   if (state.restore.kind === "reveal" || state.restore.kind === "focus") {
-    return state.restore.key;
+    return sideFocusKey(view, state.restore.key);
   }
   if (modalOpen(view)) {
     return undefined;
@@ -7420,8 +7453,18 @@ export function focusSettled(
    * one asking only whether a request is spent — leaves it out.
    */
   admission?: ReplAdmission,
+  previousFocus?: string,
 ): ReplState {
   let state = view.state;
+  // A wheel can move the other side without taking keyboard focus. Only a
+  // change of focus or an explicit press supersedes that choice.
+  if (
+    (focused === SOURCE_ANCHOR || focused === READING_ANCHOR) &&
+    (focused !== previousFocus || focusClaim(view) === focused) &&
+    sidesShown(view)
+  ) {
+    state = onSide(state, focused === SOURCE_ANCHOR ? "source" : "output");
+  }
   const readingWindow = admission?.windows.get(READING_WINDOW);
   if (readingWindow?.round !== undefined && readingWindow.capacity > 0) {
     const key = entryReadingKeyOf(state, view.model);
@@ -8909,7 +8952,19 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const receipt = selectedReceipt(view);
   if (inspectable && (model.entries.length > 0 || receipt !== undefined)) {
     const entry = workspaceEntry(view);
-    if (roundTabsShown(view)) {
+    if (sidesShown(view)) {
+      if (context.sourceReading !== undefined) {
+        items.push(
+          ...anchored(
+            readingRows(context.sourceReading, context, SOURCE_WINDOW),
+            SOURCE_ANCHOR,
+            "source",
+            view.focused,
+            true,
+          ),
+        );
+      }
+    } else if (roundTabsShown(view)) {
       for (const tab of ["source", "output"] as const) {
         const active = state.route.step === undefined && (state.route.tab ?? "output") === tab;
         items.push(
@@ -8927,7 +8982,13 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     }
     if (prepared !== undefined) {
       items.push(
-        ...anchored(readingRows(prepared, context), "reading:anchor", "selected", view.focused),
+        ...anchored(
+          readingRows(prepared, context, READING_WINDOW),
+          READING_ANCHOR,
+          "selected",
+          view.focused,
+          sidesShown(view),
+        ),
       );
     }
   }
@@ -9399,8 +9460,10 @@ function entryBindingRows(
 function anchored(
   rows: readonly Described[],
   key: string,
-  reading: "selected" | "chat" | "drawer" | "empty",
+  reading: "selected" | "source" | "chat" | "drawer" | "empty",
   focused: string | undefined,
+  /** Whether a press anywhere on the reading moves focus here. */
+  pressed = false,
 ): readonly Described[] {
   // A blank row between a request's buttons would be a stop with nothing in it.
   const at = rows.findIndex(
@@ -9419,7 +9482,7 @@ function anchored(
         description: describeNode<ReplAction>({
           key,
           component: READING,
-          input: { label: "", reading },
+          input: { label: "", reading, ...(pressed ? { pressed: key } : {}) },
         }),
       },
       ...rows,
@@ -9429,7 +9492,7 @@ function anchored(
     if (index !== at) {
       return one;
     }
-    return readingStop(one, key, reading, focused);
+    return readingStop(one, key, reading, focused, undefined, pressed);
   });
 }
 
@@ -9437,10 +9500,11 @@ function anchored(
 function readingStop(
   one: Described,
   key: string,
-  reading: "selected" | "chat" | "drawer" | "empty",
+  reading: "selected" | "source" | "chat" | "drawer" | "empty",
   focused: string | undefined,
   /** The buttons it stands beside, and whether it asks for focus as it appears. */
   beside?: { readonly group: string; readonly claims: boolean },
+  pressed = false,
 ): Described {
   const label = fields(readDescription(one.description).input)?.["label"];
   if (typeof label !== "string") {
@@ -9463,6 +9527,7 @@ function readingStop(
       input: {
         label: label || " ",
         reading,
+        ...(pressed ? { pressed: key } : {}),
         ...(beside === undefined ? {} : { buttonGroup: beside.group }),
       },
       ...(beside?.claims === true ? { focus: true } : {}),
@@ -9504,14 +9569,15 @@ function shown(
 function readingRows(
   prepared: ReplPreparedReading,
   context: ReplPresentationContext,
+  name: typeof READING_WINDOW | typeof SOURCE_WINDOW,
 ): readonly Described[] {
-  const window = context.admission.windows.get(READING_WINDOW);
+  const window = context.admission.windows.get(name);
   if (context.measuring || window === undefined) {
     return [];
   }
   return prepared.rows.slice(window.from, window.from + window.count).map((one) => {
     const runs = readingRuns(prepared, one);
-    return line(`reading:${one.key}`, runText(runs), one.style, runs);
+    return line(`${name}:${one.key}`, runText(runs), one.style, runs);
   });
 }
 
@@ -13577,6 +13643,20 @@ export const QUEUE_WINDOW = "queue";
 /** The entry reading's window: output and source together, in the transcript. */
 export const READING_WINDOW = "reading";
 
+/**
+ * A Round's Source, while it is drawn beside its Output.
+ *
+ * Output keeps the reading window, so the pane's one reading and its Output are
+ * the same window whichever way the pane is drawn.
+ */
+export const SOURCE_WINDOW = "source";
+
+/** The stop a Round's one reading, or its Output, is scrolled from. */
+export const READING_ANCHOR = "reading:anchor";
+
+/** The stop a Round's Source is scrolled from while it is beside the Output. */
+export const SOURCE_ANCHOR = "source:anchor";
+
 /** The Bindings pane's window, over the selected scope's values and answers. */
 const BINDINGS_WINDOW = "bindings";
 
@@ -13610,6 +13690,16 @@ export const SIDEKICK_BODY = "box:inspection:body";
  * one id.
  */
 export const TRANSCRIPT_BODY = "box:transcript:body";
+
+/** The inset body of a Round's Source, while it is drawn beside its Output. */
+export const SOURCE_BODY = "box:source:body";
+
+/** The two sides of a Round, by the ids a press is placed against. */
+export const SIDE_COLUMNS: readonly { readonly id: string; readonly anchor: string }[] =
+  Object.freeze([
+    Object.freeze({ id: "box:round-side:source", anchor: SOURCE_ANCHOR }),
+    Object.freeze({ id: "box:round-side:output", anchor: READING_ANCHOR }),
+  ]);
 
 /** The sidebar's inset body, which its two groups share the width of. */
 export const SIDEBAR_BODY = "box:sidebar:body";
@@ -13645,6 +13735,8 @@ export interface ReplMeasuredWidths {
    * which is the narrow outlet.
    */
   readonly surfaceBody: number;
+  /** The Source body's width while Source and Output are beside each other. */
+  readonly sourceBody?: number | undefined;
   /**
    * The sidebar's own body, inside the same gutter.
    *
@@ -13734,6 +13826,8 @@ export interface ReplPresentationContext {
    * which is why it describes none.
    */
   readonly reading: ReplPreparedReading | undefined;
+  /** The Round's Source, prepared the same way while it is beside the Output. */
+  readonly sourceReading?: ReplPreparedReading | undefined;
   /**
    * The open question's message, fitted to the drawer's own width.
    *
@@ -14033,6 +14127,8 @@ type ReplSlot =
   | "round-tabs"
   | "reading-fixed"
   | "reading"
+  /** A Round's Source while it is drawn beside its Output. */
+  | "source"
   | "transcript"
   | "inspection"
   /** The Bindings pane's view controls and heading, which stay above its window. */
@@ -14120,6 +14216,9 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key.startsWith("reading:")) {
     return "reading";
+  }
+  if (key.startsWith("source:")) {
+    return "source";
   }
   if (key.startsWith("line:")) {
     return "transcript";
@@ -14760,7 +14859,9 @@ export function presentationFor(
   const work =
     active && (!narrow || (view.state.route.surface === "entries" && !showingSidekick(view)));
   const composed: ReplDescription<ReplAction>[] = [];
+  const sides = work && sidesShown(view);
   const owners = [
+    ...(sides ? [{ slot: "source", window: SOURCE_WINDOW }] : []),
     ...(work ? [{ slot: "reading", window: READING_WINDOW }] : []),
     ...(active &&
     (narrow
@@ -14868,6 +14969,14 @@ export function presentationFor(
         {
           narrow: profileFor(view.size) === "narrow",
           history: screen.rows.some((one) => one.key.startsWith("rail:round:")),
+          sides: sides
+            ? {
+                heading: screen.items.some((one) => {
+                  const read = readDescription(one.description);
+                  return one.key.startsWith("work:") && isControl(read.component, read.input);
+                }),
+              }
+            : undefined,
         },
         (one) => {
           const read = readDescription(one);
@@ -14876,7 +14985,7 @@ export function presentationFor(
       );
   const requested =
     view.state.restore?.kind === "reveal"
-      ? view.state.restore.key
+      ? sideFocusKey(view, view.state.restore.key)
       : returnsToDraft(view)
         ? "footer:input"
         : undefined;
@@ -15704,6 +15813,8 @@ export function admissionFor(input: {
   readonly widths: ReplMeasuredWidths;
   /** The reading this frame fitted, which is what its window admits rows of. */
   readonly reading?: ReplPreparedReading | undefined;
+  /** The Round's Source, where this frame draws it beside the Output. */
+  readonly sourceReading?: ReplPreparedReading | undefined;
   /** The presented question or permission text, fitted before admission. */
   readonly preview?: readonly ReplFittedLine[] | undefined;
   /** The prepared chat, or none where this frame has no chat window. */
@@ -15793,18 +15904,21 @@ export function admissionFor(input: {
     }
     // The count first, because a window that follows its newest rows needs to
     // know where they end before it can say where it is.
-    const total = totalOf(
-      view,
-      widths,
-      reading,
-      preview,
-      queue,
-      notices,
-      details,
-      slot.window,
-      sequence,
-      sessions,
-    );
+    const total =
+      slot.window === SOURCE_WINDOW
+        ? (input.sourceReading?.rows.length ?? 0)
+        : totalOf(
+            view,
+            widths,
+            reading,
+            preview,
+            queue,
+            notices,
+            details,
+            slot.window,
+            sequence,
+            sessions,
+          );
     const rows =
       slot.window === DRAWER_WINDOW
         ? drawerContent(view, widths.drawer, preview, notices, details)?.content
@@ -16138,8 +16252,11 @@ function offsetOf(view: ReplView, window: string): number {
   if (window === SIDEKICK_WINDOW) {
     return view.state.viewports.sidekick[chatRead(view)] ?? 0;
   }
-  if (window === READING_WINDOW) {
-    return view.state.viewports.readings[entryReadingKeyOf(view.state, view.model)] ?? 0;
+  if (window === READING_WINDOW || window === SOURCE_WINDOW) {
+    const { state } = sidesShown(view)
+      ? sideView(view, window === SOURCE_WINDOW ? "source" : "output")
+      : view;
+    return view.state.viewports.readings[entryReadingKeyOf(state, view.model)] ?? 0;
   }
   if (window === BINDINGS_WINDOW) {
     return view.state.viewports.readings[bindingsReadingKeyOf(view.state)] ?? 0;
@@ -17402,7 +17519,10 @@ function workspaceHeadings(
   const receipt = selectedReceipt(view);
   if (receipt !== undefined) {
     items.push(line("work:crumbs", `Receipt · turn ${receipt.turn}`, styleOf("pane-heading")));
-    if (receipt.fileOutput !== undefined && view.state.route.tab !== "source") {
+    if (
+      receipt.fileOutput !== undefined &&
+      (view.state.route.tab !== "source" || sidesShown(view))
+    ) {
       items.push(
         row(
           "work:receipt:packet",
@@ -17486,7 +17606,9 @@ function workspaceHeadings(
     view.live.question === undefined &&
     state.style.role === "lifecycle-active" &&
     view.selection.ancestry.length <= 1;
+  const sides = sidesShown(view);
   const readingRound =
+    !sides &&
     (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
@@ -17504,7 +17626,7 @@ function workspaceHeadings(
   const separator = " › ";
   // Source and Output share this row, so the title says as much of the Round's
   // outcome as they leave room for. The timeline says all of it.
-  const beside = roundTabsShown(view) ? shown.width : undefined;
+  const beside = roundTabsShown(view) && !sides ? shown.width : undefined;
   // A label has a blank cell on each side, and a separator starts with its own.
   const fits = (name: string, state = "", leading = separator.length): boolean =>
     beside === undefined ||
@@ -17619,6 +17741,79 @@ function roundTabsShown(view: ReplView): boolean {
     !view.state.draftOpen &&
     view.state.route.scopes.length <= 1
   );
+}
+
+/**
+ * Whether this frame draws a finished Round's Source and Output beside each other.
+ *
+ * Decided by the room the Round column has, so nothing turns it on or off. One
+ * step's own text is a single reading and keeps the pane to itself.
+ */
+export function sidesShown(view: ReplView): boolean {
+  return (
+    view.refusal === undefined &&
+    view.restore === undefined &&
+    roundTabsShown(view) &&
+    view.roundDocument === undefined &&
+    view.state.route.step === undefined &&
+    sidesFit(view.size, sessionsFolded(view))
+  );
+}
+
+/** The state with this side as the one last used. */
+function onSide(state: ReplState, side: ReplRoundTab): ReplState {
+  return state.route.tab === side
+    ? state
+    : Object.freeze({ ...state, route: Object.freeze({ ...state.route, tab: side }) });
+}
+
+/** The view that reads one side of the Round, whichever was last used. */
+export function sideView(view: ReplView, side: ReplRoundTab): ReplView {
+  const state = onSide(view.state, side);
+  return state === view.state ? view : withView(view, { state });
+}
+
+/**
+ * The control a request for focus means in this frame.
+ *
+ * Source and Output are tabs over one reading or two readings of their own, and
+ * a request made for one arrangement names its side in the other.
+ */
+function sideFocusKey(view: ReplView, key: string): string {
+  if (!sidesShown(view)) {
+    return key === SOURCE_ANCHOR ? READING_ANCHOR : key;
+  }
+  return key === "round-tab:source"
+    ? SOURCE_ANCHOR
+    : key === "round-tab:output"
+      ? READING_ANCHOR
+      : key;
+}
+
+/**
+ * The side that keeps focus when a new size changes how the two are drawn.
+ *
+ * `held` is the control focused in `before`. None where the arrangement is the
+ * same, or where focus is somewhere else.
+ */
+export function sideKeepingFocus(
+  before: ReplView,
+  after: ReplView,
+  held: string | undefined,
+): string | undefined {
+  if (sidesShown(before) === sidesShown(after) || !roundTabsShown(after)) {
+    return undefined;
+  }
+  if (
+    profileFor(after.size) === "narrow" &&
+    (after.state.route.surface !== "entries" || showingSidekick(after))
+  ) {
+    return undefined;
+  }
+  if (held === READING_ANCHOR) {
+    return !sidesShown(before) && before.state.route.tab === "source" ? SOURCE_ANCHOR : held;
+  }
+  return held === SOURCE_ANCHOR || held?.startsWith("round-tab:") === true ? held : undefined;
 }
 
 /** How far apart Source and Output sit. */
@@ -19637,6 +19832,13 @@ function workspacePresentation(input: {
     }
     const left = parts(headerKeysOf(spec.left, candidates), region, surface);
     const right = parts(headerKeysOf(spec.right, candidates), region, surface);
+    if (id === "work" && sidesShown(view)) {
+      // One title stands over both sides, and the Round's status reads on from it.
+      const status = right.findIndex((one) => one.key === "work:state");
+      if (status >= 0) {
+        left.push(...right.splice(status, 1));
+      }
+    }
     if (id === "transcript" && right.length > 0) {
       const placement = foldPlacement(inside);
       return [
@@ -19928,28 +20130,66 @@ function workspacePresentation(input: {
         ? []
         : [...opening, spacer("box:round-bar:space", region), ...controls];
     const spaced = workspaceActivitySpacing(size) > 0;
-    const reading = [
-      ...headerRows("work", region, header, inside),
-      box({
-        id: `${body}:gutter`,
+    const sides = !editing && inside !== undefined && sidesShown(view);
+    const bodyOf = (side: "reading" | "source", width: number | undefined): ReplBox => {
+      const id = side === "source" ? SOURCE_BODY : body;
+      return box({
+        id: `${id}:gutter`,
         region,
-        props: workspaceBodyProps(BODY_GUTTER, 0, inside),
+        props: workspaceBodyProps(BODY_GUTTER, 0, width),
         children: [
           box({
-            id: body,
+            id,
             region,
             props: paneContentProps(),
             children: input.listColumn(
               region,
               "reading-fixed",
-              "reading",
-              READING_WINDOW,
+              side,
+              side === "source" ? SOURCE_WINDOW : READING_WINDOW,
               undefined,
-              context.widths?.surfaceBody,
+              side === "source" ? context.widths?.sourceBody : room,
             ),
           }),
         ],
-      }),
+      });
+    };
+    const sideOf = (id: string, title: string, width: number, divided: boolean): ReplBox => {
+      const within = width - (divided ? 1 : 0);
+      return box({
+        id,
+        region,
+        props: sideProps(width, divided),
+        children: [
+          box({
+            id: `${id}:heading`,
+            region,
+            props: headerRowProps(within, header),
+            text: `${" ".repeat(BODY_GUTTER)}${title}`,
+            style: styleOf("pane-heading"),
+          }),
+          box({ id: `${id}:gap`, region, props: partsRowProps(1, 0, within) }),
+          bodyOf(divided ? "reading" : "source", within),
+        ],
+      });
+    };
+    const split = sideWidths(inside ?? 0);
+    if (sides) {
+      contents.push({ region, id: SOURCE_BODY, kind: "body" });
+    }
+    const reading = [
+      ...headerRows("work", region, header, inside),
+      sides
+        ? box({
+            id: "box:round-sides",
+            region,
+            props: sidesRowProps(inside),
+            children: [
+              sideOf(SIDE_COLUMNS[0].id, "Source", split.source, false),
+              sideOf(SIDE_COLUMNS[1].id, "Output", split.output, true),
+            ],
+          })
+        : bodyOf("reading", inside),
     ];
     return [
       ...(editing

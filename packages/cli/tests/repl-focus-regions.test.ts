@@ -568,71 +568,76 @@ describe("REPL focus regions: owned composition invariants", () => {
 });
 
 describe("REPL focus regions: logical drawer reveal", () => {
-  it("a receipt opens on Output and keeps its Round link in place after focus settles", function* () {
-    const model = yield* journalModel(["# Round result\n\nResult output."]);
-    const entry = model.entries[0];
-    if (entry === undefined) {
-      throw new Error("the journal recorded no entry");
-    }
-    expect(entry.terminal?.output).toBeDefined();
-    const presenter = yield* usePresenter(NARROW);
-    const live = {
-      ...IDLE,
-      sidekick: {
-        ...IDLE.sidekick!,
-        availability: {
-          ...IDLE.sidekick!.availability,
-          receipts: [{ conversation: "owned", response: "r1", turn: 2 }],
-        },
-      },
-    };
-    let state = reduceRepl(
-      initialState("feedback"),
-      { kind: "select-pane", pane: "sidekick" },
-      model,
-      live,
-    ).state;
-    function* commit() {
-      const resolved = viewFor(state, model, live, NARROW, focused(presenter));
-      if (!resolved.ok) {
-        throw resolved.error;
+  for (const [size, target] of [
+    [NARROW, "round-tab:output"],
+    [{ columns: 268, rows: 45 }, "reading:anchor"],
+  ] as const) {
+    it(`At ${size.columns} columns a receipt opens on Output and keeps its Round link in place after focus settles`, function* () {
+      const model = yield* journalModel(["# Round result\n\nResult output."]);
+      const entry = model.entries[0];
+      if (entry === undefined) {
+        throw new Error("the journal recorded no entry");
       }
-      const view = withWorkspace(resolved.value, {
-        ...workspaceOf(model),
-        feedback: [
-          {
-            conversation: "owned",
-            response: "r1",
-            turn: 2,
-            source: 1,
-            text: "results",
-            key: "owned:r1:2",
-            label: "Round 1 result sent to Sidekick",
-            controls: ["REPL.EntryInput", "REPL.Submit"],
-            entries: [{ key: entry.key, round: entry.order }],
+      expect(entry.terminal?.output).toBeDefined();
+      const presenter = yield* usePresenter(size);
+      const live = {
+        ...IDLE,
+        sidekick: {
+          ...IDLE.sidekick!,
+          availability: {
+            ...IDLE.sidekick!.availability,
+            receipts: [{ conversation: "owned", response: "r1", turn: 2 }],
           },
-        ],
-      });
-      const shown = yield* presenter.commit(view);
-      state = focusSettled(view, focused(presenter), shown.committed.admission);
-      return shown;
-    }
-    yield* commit();
-    state = reduceRepl(
-      state,
-      { kind: "inspect-sidekick", target: "feedback", key: "owned:r1:2" },
-      model,
-      live,
-    ).state;
-    const opened = yield* commit();
-    expect(focused(presenter)).toBe("round-tab:output");
-    expect(presenter.grid.rows().join("\n")).toContain("results");
-    const link = opened.boundsOf(`work:receipt:${entry.key}`);
-    expect(link).toBeDefined();
-    const settled = yield* commit();
-    expect(focused(presenter)).toBe("round-tab:output");
-    expect(settled.boundsOf(`work:receipt:${entry.key}`)).toEqual(link);
-  });
+        },
+      };
+      let state = reduceRepl(
+        initialState("feedback"),
+        { kind: "select-pane", pane: "sidekick" },
+        model,
+        live,
+      ).state;
+      function* commit() {
+        const resolved = viewFor(state, model, live, size, focused(presenter));
+        if (!resolved.ok) {
+          throw resolved.error;
+        }
+        const view = withWorkspace(resolved.value, {
+          ...workspaceOf(model),
+          feedback: [
+            {
+              conversation: "owned",
+              response: "r1",
+              turn: 2,
+              source: 1,
+              text: "results",
+              key: "owned:r1:2",
+              label: "Round 1 result sent to Sidekick",
+              controls: ["REPL.EntryInput", "REPL.Submit"],
+              entries: [{ key: entry.key, round: entry.order }],
+            },
+          ],
+        });
+        const shown = yield* presenter.commit(view);
+        state = focusSettled(view, focused(presenter), shown.committed.admission);
+        return shown;
+      }
+      yield* commit();
+      state = reduceRepl(
+        state,
+        { kind: "inspect-sidekick", target: "feedback", key: "owned:r1:2" },
+        model,
+        live,
+      ).state;
+      const opened = yield* commit();
+      expect(focused(presenter)).toBe(target);
+      expect(presenter.grid.rows().join("\n")).toContain("results");
+      const link = opened.boundsOf(`work:receipt:${entry.key}`);
+      expect(link).toBeDefined();
+      const settled = yield* commit();
+      expect(focused(presenter)).toBe(target);
+      expect(settled.boundsOf(`work:receipt:${entry.key}`)).toEqual(link);
+    });
+  }
 });
 
 describe("REPL focus regions: background input ownership", () => {

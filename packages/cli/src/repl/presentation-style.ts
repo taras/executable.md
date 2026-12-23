@@ -399,6 +399,8 @@ export const REPL_PALETTE = Object.freeze({
   loopOn: 0x7ed3e8,
   /** The one-cell rule between two columns. */
   paneDivider: 0x1c252b,
+  /** The rule between a Round's Source and Output, fainter than a column's. */
+  sideDivider: 0x1f2a31,
   /** A message waiting behind the active exchange. */
   queued: 0xa4aeb6,
   /** The origin markers, converted from the reference's OKLCH to sRGB. */
