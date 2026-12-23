@@ -2598,12 +2598,12 @@ nonenumerable own property carrying its normalized sentence. Across loaded
 copies, the screen obtains both classification and displayed text from that
 same mark, never from a writable error name or an independent member.
 
-**A failed entry says what it failed with.** The reason the Journal recorded is
-drawn beside the compact outcome, on its own row, flattened to one line and cut to
-the region it is drawn in — the whole of it, introduction included. A reason is
-whatever the thing that failed said, and what failed may be a compiler; the
-unbounded text stays in the file, which is where something unbounded belongs. An
-entry that did not fail is given no failure text.
+**A failed entry says what it failed with.** The Round's heading carries
+`× failed`. Its Output follows the same rules as any other Round's and ends with
+the reason the Journal recorded, introduced by `failed: ` and wrapped to the pane.
+The reason comes last, after the rendered text and any command output shown there,
+whether the Round just failed, is an older one or was reopened from the file. The Output adds no section of its own for the task or for an agent's last
+message. An entry that did not fail is given no failure text.
 
 **A waiting permission is presented, not decided.** Permission belongs to
 Sessions. A live request that needs a person opens the Sessions permission drawer
@@ -2769,8 +2769,8 @@ the last entry the prefix admitted.
 Output says which of four things is true, and never two of them. Text still
 arriving is `Output · live`. The retained final result replaces it once and the
 label becomes `Output`. A root that settled having rendered nothing reads `No
-rendered output.` and then the outcome it closed with, and a recorded reason
-beside it. A prefix that retained no output for its entry reads `No entry
+rendered output.` and then the outcome it closed with. A recorded reason ends
+either reading. A prefix that retained no output for its entry reads `No entry
 output recorded at this checkpoint.` — never text borrowed from a later
 position or from a run still going. Output text is drawn as
 [written Markdown](#written-markdown-in-output-and-in-the-chat).

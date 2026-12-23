@@ -1450,9 +1450,52 @@ describe("the reading one entry is shown as", () => {
         inspected: false,
       });
       // One reading, two captioned sections, and the result is the first.
-      expect(Object.keys(reading)).toEqual(["output", "commands", "source"]);
+      expect(Object.keys(reading)).toEqual(["output", "commands", "failure", "source"]);
       expect(reading.output.caption).toBe("Output");
       expect(reading.source.caption).toBe("Source");
+    });
+
+    it("ends what a failed entry produced with its reason", function* () {
+      const read = (output: string, tab?: "source" | "output") =>
+        readingLines(
+          entryReading({
+            entry: entryOf("<Weigh />", {
+              terminal: Object.freeze({
+                ...settled("err", output),
+                message: "The parcel is lost.",
+              }),
+              settled: true,
+            }),
+            lifecycle: NO_LIFECYCLE,
+            live: "",
+            commandOutput: [{ channel: "stdout", text: "Scanned bay 6" }],
+            inspected: false,
+            tab,
+          }),
+        );
+      const texts = (lines: ReturnType<typeof read>) => lines.map((one) => one.text);
+
+      expect(texts(read("Two parcels weighed.", "output"))).toEqual([
+        "Two parcels weighed.",
+        "Command stdout",
+        "Scanned bay 6",
+        "failed: The parcel is lost.",
+      ]);
+      expect(read("Two parcels weighed.", "output").at(-1)?.style.role).toBe("failed-outcome");
+      expect(texts(read("", "output"))).toEqual([
+        "No rendered output.",
+        "closed err",
+        "Command stdout",
+        "Scanned bay 6",
+        "failed: The parcel is lost.",
+      ]);
+      // Untabbed, the reason still ends the output half rather than the source.
+      expect(texts(read("Two parcels weighed.")).slice(-3)).toEqual([
+        "failed: The parcel is lost.",
+        "Source",
+        "<Weigh />",
+      ]);
+      expect(texts(read("Two parcels weighed.", "source"))).toEqual(["<Weigh />"]);
     });
 
     it("reads nothing for a prefix that admitted no entry", function* () {
