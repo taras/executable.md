@@ -1083,9 +1083,10 @@ than 536,870,888 UTF-16 code units including its newline refuses with the
 record number and the limit.
 
 An interactive cold reopen identifies the execution and shows its reopen
-command, elapsed time and the status and duration of each restore phase. The
-clock starts when the attempt begins and stops on failure or when the requested
-reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
+command, elapsed time and the status and duration of each restore phase, each
+[written as every elapsed time is](#elapsed-time), so a phase that took less than a
+second reads `<1s`. The clock starts when the attempt begins and stops on failure or
+when the requested reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
 the owner asks the session to resume its final entry: on the first frame of a
 location at the head, and otherwise on the first frame after a return to the
 head. A location frozen at an earlier position presents its reading and starts
@@ -1962,9 +1963,12 @@ queue, the Sidekick's exchange and any admitted entry stay as they were. On an
 empty Message, Control-C leaves as it does everywhere else.
 
 Sending from the composer starts one pending Sidekick message in the chat.
-It shows a spinner and elapsed seconds starting at `working · 0s`. The status
-reports evaluation or a specific wait when the owner observes it. A live preview
-keeps the status with that response. Completion, Stop and failure settle the
+Its status is Sidekick's own row: a spinner, `Sidekick`, and what it is doing after
+a dot, starting at `⠋ Sidekick · working`. At the right end is the time of
+Sidekick's whole turn, which goes on when those words change, so
+`⠹ Sidekick · waiting for Round 667` can end in `22m 12s` when the wait itself is
+shorter. The status reports evaluation or a specific wait when the owner observes it.
+A live preview keeps the status with that response. Completion, Stop and failure settle the
 pending status. While Sidekick is working, you can compose the next message. Enter in Message
 or clicking Enqueue appends the nonempty draft once to the waiting queue and
 clears the composer. The active turn continues and the queue keeps admission
@@ -2247,7 +2251,9 @@ afterwards. The word carries the state without the color. The heading takes no
 focus. Each result adds one row below it, `↳` and a sentence, once its receiving
 turn completes, and that row is the result's own feedback row under the same
 receipt. It leaves out `[X]` and `result sent to Sidekick`. While the next turn
-runs, its `Automatic feedback · generating` status is the group's last line.
+runs, its `⠋ Sidekick · Automatic feedback · generating` status is the group's last
+line. Where that does not fit beside the turn's time, `Automatic feedback · ` is left
+out before anything is cut.
 
 A group begins with the first such result after a person's message, a Sidekick
 reply with Output or a Round, and the next one of those ends it. A reply that
@@ -2691,8 +2697,13 @@ A time that has stopped is written the same way without a zero at its end, `3m 1
 `30m`, and as `<1s` under one second. Text that a command or document prints keeps its
 own times.
 
-A time is drawn whole or not at all, always in grey (`#7b858d`). Where the row is too
-short, `Waiting for your answer` becomes `Waiting for you`, and the name of a command
+A time at the right end of any row belongs to whatever starts that row, and a time
+after a dot belongs to the words before it. The [Sidekick conversation](#round-links-and-current-prompt-status)
+follows the same rule. A Submit receipt keeps its exact seconds, because it is data
+Sidekick reads and a Round can take less than one.
+
+A time is drawn whole or not at all, always in grey (`#7b858d`). Where the running row
+is too short, `Waiting for your answer` becomes `Waiting for you`, and the name of a command
 or component ends in `…` while at least 8 cells of it are left. The time after the dot
 goes next, then the rest of the words, and the Round's time last. At 120×30
 **[Permission requested]** leaves too few cells for a Round's time of 10 seconds or
@@ -2994,6 +3005,9 @@ round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 for example `Round N · ✓ completed ›`. A Round with recorded Output shows
 its first nonblank line after its activity and before its receipts. The preview
 fits one terminal row and ends in an ellipsis if further lines or cells remain.
+While a Round runs, waits or is paused, its heading ends at the right with the
+[Round's whole time](#elapsed-time), in grey. The time is left out when this process
+did not see the Round start. A settled Round's heading has none.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
@@ -3008,7 +3022,8 @@ choice was made and whether the person or Sidekick decided it. None of these
 lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
-suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
+suffix `· Follow off, won’t continue`, which takes the next row without its dot where
+it does not fit beside the time. When the Round completes and the Sidekick
 skips continuation because Follow is off, the conversation keeps the plain
 note `Round n completed · not sent, because Follow is off` beside the
 inspectable result for the open REPL. The note reflects the decision at
@@ -3016,9 +3031,9 @@ settlement.
 
 During sequential Round work at the live head, Sidekick chat shows one read-only
 component path under the running Round that belongs to the displayed exchange. The line joins the
-ancestors with ` › ` and ends with elapsed whole seconds from the deepest
-active component's entry. Known Agent and Session display names appear in
-parentheses. When a child exits, the parent uses its original entry time,
+ancestors with ` › ` and ends with the [time](#elapsed-time) since the deepest
+active component's entry, after a dot and from the first second.
+Known Agent and Session display names appear in parentheses. When a child exits, the parent uses its original entry time,
 including the time spent in the child.
 
 A component invoked directly in the Sidekick response shows its path in that
@@ -3037,8 +3052,8 @@ The running round has no Prompt status row until its first canonical Prompt begi
 At the live head, the heading has one read-only child per observed Prompt, in
 the order the Prompts began. Each muted row begins under the first letter of the
 heading and shows the agent, logical session name when reported by the provider,
-activity and elapsed seconds. At 72×20 each row fits on one line and elides long
-text while keeping the elapsed time visible.
+activity and its [time](#elapsed-time) after a dot, from the first second.
+At 72×20 each row fits on one line and elides long text while keeping the elapsed time visible.
 
 Waiting begins when the canonical Prompt begins. The first nonempty text delta
 changes the waiting label to `streaming` and keeps the Prompt’s elapsed time.
@@ -3051,7 +3066,7 @@ Overlapping Prompts track these values independently.
 The REPL schedules timer redraws while the conversation window is visible.
 
 `Completed`, `Failed`, and `Stopped` replace the current label and freeze
-its elapsed seconds, including when that stage was waiting. Publication supplies
+its elapsed time, including when that stage was waiting. Publication supplies
 the canonical outcome and keeps the duration frozen at the provider's terminal
 event when one arrived. Entry Stop freezes unfinished Prompt rows when it begins
 stopping the entry. A sibling already terminal keeps its outcome and duration. The

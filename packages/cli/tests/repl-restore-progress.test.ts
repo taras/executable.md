@@ -262,10 +262,10 @@ describe("#1037 cold restore progress", () => {
     const progress = reading.join("\n");
     expect(progress).toContain(`resuming ${held.id}`);
     expect(progress).toContain(`xmd repl 'xmd://repl/${held.id}/entries/entry-155?view=sidekick'`);
-    expect(progress).toMatch(/elapsed \d+\.\ds/u);
-    expect(progress).toMatch(/✓  Resolve the location +\d+\.\ds/u);
-    expect(progress).toMatch(/✓  Open the session store +\d+\.\ds/u);
-    expect(progress).toMatch(/—  Restore rounds +\d+\.\ds/u);
+    expect(progress).toMatch(/elapsed \d+s/u);
+    expect(progress).toMatch(/✓  Resolve the location +(?:<1|\d+)s/u);
+    expect(progress).toMatch(/✓  Open the session store +(?:<1|\d+)s/u);
+    expect(progress).toMatch(/—  Restore rounds +\d+s/u);
     expect(progress).toMatch(/·  Restore the Sidekick conversation/u);
     bar(reading, 42, 155);
     const before = terminal.drawn;
@@ -277,7 +277,7 @@ describe("#1037 cold restore progress", () => {
     const pending = yield* shown(terminal, "Restoring Sidekick history · count not known yet");
     expect(pending.join("\n")).toContain("Restored rounds · 155 / 155");
     expect(pending.join("\n")).toContain("Saved messages are being read before the REPL can open.");
-    expect(pending.join("\n")).toMatch(/—  Restore the Sidekick conversation +\d+\.\ds/u);
+    expect(pending.join("\n")).toMatch(/—  Restore the Sidekick conversation +\d+s/u);
     expect(pending.join("\n")).not.toContain(PLACEHOLDER);
     bar(pending, 155, 155);
     sidekick.release();

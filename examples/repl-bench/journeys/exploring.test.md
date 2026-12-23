@@ -9,7 +9,7 @@
 
       {/* The first results are still being read, so the group has no row yet */}
       <Terminal.WaitForText text="[S] Exploring" as="first" />
-      <Terminal.WaitForText text="Automatic feedback · generating" row={first.row + 1} />
+      <Terminal.WaitForText text="Sidekick · Automatic feedback · generating" row={first.row + 1} />
       <File path="go-1">release</File>
       <Terminal.WaitForText text={'↳ Searched files for "Count zero"'} row={first.row + 1} />
 
@@ -18,7 +18,7 @@
         <Repl.Focus.Message />
         <Terminal.WaitForText text="[S] Exploring" as="active" />
         <Terminal.WaitForText text={'↳ Searched files for "Count zero"'} row={active.row + 1} />
-        <Terminal.WaitForText text="Automatic feedback · generating" row={active.row + 2} />
+        <Terminal.WaitForText text={size[0] === 120 ? "Sidekick · generating" : "Sidekick · Automatic feedback · generating"} row={active.row + 2} />
         <Terminal.WaitForText text="[S] Automatic feedback" present={false} />
         <Terminal.Screenshot name={"exploring-" + size.join("x")} />
       </Each>
@@ -80,9 +80,11 @@
       <Terminal.WaitForText text="[S] Explored" row={reply.row + 2} />
       <Terminal.WaitForText text="↳ Ran REPL.Bindings" row={reply.row + 3} />
       <AssertEquals actual={round.row > reply.row + 3} expected={true} />
-      {/* The first group's heading is one row above the chat */}
+      {/* The three groups take one row more than the chat has */}
       <Terminal.Scroll at={reply} delta={-1} />
-      <Terminal.WaitForText text="[S] Explored" count={3} />
+      <Terminal.WaitForText text="[S] Explored" count={2} />
+      <Terminal.WaitForText text={'↳ Searched files for "Count zero"'} as="searched" />
+      <Terminal.WaitForText text="[S] Explored" row={searched.row - 1} />
       <Terminal.Screenshot name="explored-boundaries-160x36" />
     </XMD.Repl>
   </TempDir>

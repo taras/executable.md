@@ -5424,6 +5424,13 @@ type ReplChatComposed =
       readonly tail?: string;
       /** What the row says instead where `text` takes more than one terminal line. */
       readonly short?: string;
+      /**
+       * How long whatever starts the row has taken, at the right end of its first
+       * terminal line. `text` is fitted to one line beside it.
+       */
+      readonly total?: string;
+      /** What follows `text` beside `total`, or takes the next line where both do not fit. */
+      readonly note?: { readonly text: string; readonly token: ReplPresentationRole };
       readonly key: string;
       readonly text: string;
       readonly style: ReplRowStyle;
@@ -6106,7 +6113,9 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     view.state.showUsage === true ? reading?.inspectUsage : undefined,
     reading?.setup?.phase,
     reading?.setup?.failure,
-    staging?.pendingStatus,
+    staging?.pendingStatus?.text,
+    staging?.pendingStatus?.total,
+    staging?.roundTotal,
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
@@ -6164,10 +6173,10 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   }
   const detail = staging?.componentActivity;
   if (detail !== undefined) {
-    facts.push(detail.entry, detail.reply, detail.label, detail.elapsed);
+    facts.push(detail.entry, detail.reply, detail.label, detail.time);
   }
   for (const slot of staging?.activity ?? []) {
-    facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.elapsed);
+    facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.time);
   }
   return facts;
 }
@@ -6283,7 +6292,13 @@ export function createChatPreparationStore(
       const fittedChat: ReplChatComposed[] = [];
       const statusFits = new Map<string, { text: string; tail: string; fitted: string }>();
       for (const one of chat) {
-        if (one.kind === "text" && one.short !== undefined) {
+        if (one.kind === "text" && one.total !== undefined) {
+          const timed = yield* fitTimedRow(renderer, view.size, one, one.total, room);
+          if (!timed.ok) {
+            return timed;
+          }
+          fittedChat.push(timed.value);
+        } else if (one.kind === "text" && one.short !== undefined) {
           let retained = previous?.statusFits.get(one.key);
           if (retained?.text !== one.text || retained.tail !== one.short) {
             const whole = yield* fitCells(renderer, view.size, one.text, "", room);
@@ -6479,6 +6494,73 @@ export function createChatPreparationStore(
       }
     },
   };
+}
+
+/**
+ * One row with the time of whatever starts it at its right end.
+ *
+ * The time is drawn whole. The words give up what they need to: first for their
+ * shorter spelling, then for the start of it. A note is never cut, because the
+ * end of it is what it is there to say.
+ */
+function* fitTimedRow(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  one: Extract<ReplChatComposed, { kind: "text" }>,
+  total: string,
+  room: number,
+): Operation<Result<ReplChatComposed>> {
+  const width = room - total.length - 2;
+  const role = one.style.role;
+  const note = one.note;
+  const spellings = [
+    ...(note === undefined ? [] : [{ words: one.text, beside: note.text }]),
+    { words: one.text, beside: "" },
+    ...(one.short === undefined ? [] : [{ words: one.short, beside: "" }]),
+  ];
+  let words = "";
+  let beside = "";
+  let cells = 0;
+  for (const spelling of spellings) {
+    const whole = `${spelling.words}${spelling.beside}`;
+    const fitted = yield* fitCells(renderer, size, whole, "", width);
+    if (!fitted.ok) {
+      return fitted;
+    }
+    const fits = fitted.value.text === whole;
+    words = fits ? spelling.words : fitted.value.text;
+    beside = fits ? spelling.beside : "";
+    cells = fitted.value.cells;
+    if (fits) {
+      break;
+    }
+  }
+  const gap = " ".repeat(Math.max(0, room - cells - total.length));
+  const lines: ReplMarkdownLine[] = [
+    {
+      text: `${words}${beside}${gap}${total}`,
+      runs: tokenRuns([
+        { text: words, token: role },
+        ...(note === undefined || beside === "" ? [] : [{ text: beside, token: note.token }]),
+        { text: gap, token: role },
+        { text: total, token: "metadata" },
+      ]),
+    },
+  ];
+  if (note !== undefined && beside === "") {
+    const text = `${CONTROL_ROOM}${MARKER_ROOM}${note.text.replace(/^ · /, "")}`;
+    lines.push({ text, runs: tokenRuns([{ text, token: note.token }]) });
+  }
+  return Ok(
+    Object.freeze({
+      ...one,
+      text: lines.map((line) => line.text).join("\n"),
+      lines,
+      short: undefined,
+      note: undefined,
+      total: undefined,
+    }),
+  );
 }
 
 /**
@@ -8069,8 +8151,10 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
   }
 
   const width = view.size.columns;
-  const elapsed = (started: number, finished = restore.at): string =>
-    `${(finished - started).toFixed(1)}s`;
+  const elapsed = (started: number, finished = restore.stopped ? restore.at : undefined): string =>
+    finished === undefined
+      ? elapsedTime(restore.at - started, "running")
+      : elapsedTime(finished - started, "finished");
   const fit = (text: string, room: number): string =>
     text.length <= room ? text : text.slice(0, room - 1) + "…";
   function write(key: string, text: string, role: ReplPresentationRole): void {
@@ -8082,7 +8166,13 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
     ` XMD REPL   resuming ${view.state.route.execution}`,
     width - time.length - 3,
   );
-  write("restore-header", heading.padEnd(width - time.length - 2) + time, "pane-heading");
+  const lead = heading.padEnd(width - time.length - 2);
+  items.push(
+    line("refusal:restore-header", lead + time, styleOf("pane-heading"), [
+      { text: lead, token: "pane-heading" },
+      { text: time, token: "metadata" },
+    ]),
+  );
   const command = restore.command;
   const commandWidth = width - 4;
   if (width >= 85) {
@@ -15954,6 +16044,10 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
     if (pending !== undefined && !window.more) {
       started.push(pending.started);
     }
+    const running = chatRoundStarted(view, workspace);
+    if (running !== undefined) {
+      started.push(running);
+    }
     for (const { activity } of chatActivity(view, workspace)) {
       if (activity.finished === undefined) {
         started.push(activity.started);
@@ -15967,7 +16061,9 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
-  readonly pendingStatus?: string;
+  readonly pendingStatus?: SidekickStatus;
+  /** How long the running Round has taken, where this process saw it start. */
+  readonly roundTotal?: string;
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -15975,7 +16071,7 @@ interface ReplChatStaging {
     entry: string;
     identity: string;
     label: string;
-    elapsed: number;
+    time: string;
   }[];
   readonly model: ReplModel;
   readonly live: ReplLive;
@@ -15991,12 +16087,36 @@ interface ReplChatComponentActivity {
   readonly entry: string;
   readonly reply?: string;
   readonly label: string;
-  readonly elapsed: number;
+  readonly time: string;
+}
+
+/** When the Round this conversation started and is still running began, if this process saw it. */
+function chatRoundStarted(view: ReplView, workspace: ReplWorkspace): number | undefined {
+  const last = view.model.entries.at(-1);
+  return view.live.running &&
+    view.state.route.at === undefined &&
+    last !== undefined &&
+    last.terminal === undefined &&
+    workspace.work.some((one) => one.entry === last.key)
+    ? view.live.roundStarted
+    : undefined;
 }
 
 const SIDEKICK_SPINNER = ["⠋", "⠙", "⠹", "⠸"];
 
-function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string | undefined {
+/** What the Sidekick's own turn is doing, and how long the whole turn has taken. */
+interface SidekickStatus {
+  readonly text: string;
+  readonly short?: string;
+  readonly total?: string;
+}
+
+const AUTOMATIC = "Automatic feedback · ";
+
+function pendingSidekickStatus(
+  view: ReplView,
+  workspace: ReplWorkspace,
+): SidekickStatus | undefined {
   const reading = view.live.sidekick;
   if (!reading?.current || !reading.busy) {
     return undefined;
@@ -16020,16 +16140,21 @@ function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string
         ? `waiting for Round ${entry.order}`
         : pending?.asked === "automatic"
           ? pending.phase === "pending"
-            ? "Automatic feedback · asking"
+            ? `${AUTOMATIC}asking`
             : pending.phase === "generating"
-              ? "Automatic feedback · generating"
-              : "Automatic feedback · evaluating reply"
+              ? `${AUTOMATIC}generating`
+              : `${AUTOMATIC}evaluating reply`
           : pending?.evaluating === true
             ? "evaluating reply"
             : "working";
-  const started = pending?.started ?? view.frameAt ?? 0;
-  const elapsed = elapsedSeconds(started, view.frameAt ?? started);
-  return `${phase} · ${elapsed}s ${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]}`;
+  const started = pending?.started;
+  const elapsed = started === undefined ? 0 : elapsedSeconds(started, view.frameAt ?? started);
+  const lead = `${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]} Sidekick · `;
+  return {
+    text: lead + phase,
+    ...(phase.startsWith(AUTOMATIC) ? { short: lead + phase.slice(AUTOMATIC.length) } : {}),
+    ...(started === undefined ? {} : { total: elapsedTime(elapsed, "running") }),
+  };
 }
 
 function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
@@ -16040,7 +16165,12 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const round = chatComponentActivity(view, workspace);
   const response = round === undefined ? chatResponseActivity(view, workspace) : undefined;
   const detail = round ?? response?.activity;
+  const roundStarted = chatRoundStarted(view, workspace);
   return {
+    roundTotal:
+      roundStarted === undefined || view.frameAt === undefined
+        ? undefined
+        : elapsedTime(elapsedSeconds(roundStarted, view.frameAt), "running"),
     componentActivity:
       detail === undefined
         ? undefined
@@ -16048,7 +16178,10 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             entry: detail.entry,
             reply: response?.reply,
             label: inertCommandText(detail.labels.join(" › ")).replaceAll("\n", " "),
-            elapsed: elapsedSeconds(detail.started, view.frameAt ?? detail.started),
+            time: elapsedTime(
+              elapsedSeconds(detail.started, view.frameAt ?? detail.started),
+              "running",
+            ),
           },
     pendingStatus: pendingSidekickStatus(view, workspace),
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
@@ -16061,10 +16194,10 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
         .filter(Boolean)
         .join(" · "),
       label: activity.label,
-      elapsed: Math.max(
-        0,
-        Math.floor((activity.finished ?? view.frameAt ?? activity.started) - activity.started),
-      ),
+      time:
+        activity.finished === undefined
+          ? elapsedTime((view.frameAt ?? activity.started) - activity.started, "running")
+          : elapsedTime(activity.finished - activity.started, "finished"),
     })),
     model: view.model,
     live: view.live,
@@ -16136,23 +16269,28 @@ function workComposed(
     const delivered = delivery?.entry === entry.key;
     const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${roundStateWord(state)}${running ? "" : " ›"}`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
-    const lines = suffix
-      ? [
-          {
-            text: label + suffix,
-            runs: tokenRuns([
-              { text: label, token: state.style.role },
-              { text: suffix, token: "waiting" },
-            ]),
-          },
-        ]
-      : undefined;
+    const total = running ? staging.roundTotal : undefined;
+    const lines =
+      suffix && total === undefined
+        ? [
+            {
+              text: label + suffix,
+              runs: tokenRuns([
+                { text: label, token: state.style.role },
+                { text: suffix, token: "waiting" },
+              ]),
+            },
+          ]
+        : undefined;
     found.push(
       Object.freeze({
         kind: "text" as const,
         key: `sidekick:work:${entry.key}`,
-        text: label + suffix,
+        text: total === undefined ? label + suffix : label,
         lines,
+        total,
+        note:
+          suffix && total !== undefined ? { text: suffix, token: "waiting" as const } : undefined,
         style: state.style,
         mark: WORK_MARK,
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
@@ -16176,7 +16314,7 @@ function workComposed(
           kind: "text",
           key: `sidekick:work:${entry.key}:activity:${status.key}`,
           text: `${CONTROL_ROOM}${MARKER_ROOM}${status.identity} · ${status.label}`,
-          tail: ` · ${status.elapsed}s`,
+          tail: ` · ${status.time}`,
           style: styleOf("metadata"),
         });
       }
@@ -16337,7 +16475,7 @@ function permissionReceipt(decision: ReplPermissionDecision): string {
  */
 function exploringTurn(
   reading: ReplSidekickReading,
-  pendingStatus: string | undefined,
+  pendingStatus: SidekickStatus | undefined,
 ): ReplSidekickChatRow | undefined {
   if (
     pendingStatus === undefined ||
@@ -16365,7 +16503,7 @@ function componentActivityRow(key: string, detail: ReplChatComponentActivity): R
     kind: "text",
     key: `${key}:component-activity`,
     text: `${CONTROL_ROOM}${MARKER_ROOM}${detail.label}`,
-    tail: ` · ${detail.elapsed}s`,
+    tail: ` · ${detail.time}`,
     style: styleOf("metadata"),
   };
 }
@@ -16714,20 +16852,23 @@ function workspaceChatComposed(
         item.kind === "preview" &&
         item.hasOutput,
     );
-    items.push(
+    const grouped =
       preview ||
-        heading !== undefined ||
-        staging.work.some(
-          (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
-        )
-        ? {
-            kind: "text",
-            key: "sidekick:status",
-            text: `${CONTROL_ROOM}${MARKER_ROOM}${staging.pendingStatus}`,
-            style: styleOf("waiting"),
-          }
-        : text("sidekick:status", staging.pendingStatus, styleOf("waiting"), SIDEKICK_MARK),
-    );
+      heading !== undefined ||
+      staging.work.some(
+        (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
+      );
+    const { text: said, short, total } = staging.pendingStatus;
+    const lead = `${CONTROL_ROOM}${MARKER_ROOM}`;
+    items.push({
+      kind: "text",
+      key: "sidekick:status",
+      text: lead + said,
+      ...(short === undefined ? {} : { short: lead + short }),
+      total,
+      style: styleOf("waiting"),
+      ...(grouped ? {} : { mark: SIDEKICK_MARK }),
+    });
   }
   const spaced: ReplChatComposed[] = [];
   for (const row of items) {

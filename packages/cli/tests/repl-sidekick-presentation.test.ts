@@ -1036,7 +1036,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
     yield* page.repl.fake.holdingTurns(1);
     expect(page.repl.fake.prompts).toHaveLength(1);
     expect(personMessages((yield* settledReading(page.repl)).chat)).toEqual(["ask"]);
-    yield* page.until("the Sidekick working", (one) => one.shows("[S] working"));
+    yield* page.until("the Sidekick working", (one) => one.shows("Sidekick · working"));
     expect(trayFound(page.screen(), STOP)).toBe(1);
     expect(trayFound(page.screen(), ENQUEUE)).toBe(1);
     expect(page.screen().found("Submit", { onRow: "Discard" })).toBe(1);
@@ -1370,7 +1370,9 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* chooseInlineRound(page, 1);
       yield* sendMessage(page, "review it");
       yield* filing.started();
-      yield* page.until("the reply evaluating", (one) => chatHas(one, "evaluating reply · "));
+      yield* page.until("the reply evaluating", (one) =>
+        chatHas(one, "Sidekick · evaluating reply"),
+      );
       yield* selectPane(page, "bindings");
       yield* draftText(page, "mine");
       const fed = page.repl.terminal.fed;
@@ -1393,7 +1395,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* selectPane(page, "sidekick");
       yield* page.until(
         "the notice and wait in its pane",
-        (one) => one.shows("Answer Sidekick") && chatHas(one, "waiting for your answer · "),
+        (one) => one.shows("Answer Sidekick") && chatHas(one, "Sidekick · waiting for your answer"),
       );
       expect(formOpen(page.screen())).toBe(false);
       expect(composerHolds(page.screen(), "review it")).toBe(false);

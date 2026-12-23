@@ -120,12 +120,12 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
-        <Terminal.WaitForText text="waiting for Round 1 · " row={round.row + 2} />
+        <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 2} />
         <Terminal.Screenshot name="round-before-prompt" />
 
         <File path="start">release</File>
         <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
-        <Terminal.WaitForText text="waiting for Round 1 · " row={round.row + 3} />
+        <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 3} />
         <Terminal.Screenshot name="round-waiting" />
 
         <File path="stream">release</File>
@@ -1291,7 +1291,8 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Round › Shell · 3s"} at={{row: work.row + 1, column: earlierBefore.column}} endOfLine={true} />
         <Terminal.WaitForText text="Round › Shell · 3s" at={{row: work.row + 1, column: work.column}} endOfLine={true} as="line" />
-        <Terminal.WaitForText text="waiting for Round 1 · 5s" at={{row: line.row + 1, column: work.column}} />
+        <Terminal.WaitForText text="⠙ Sidekick · waiting for Round 1" at={{row: line.row + 1, column: work.column}} />
+        <Terminal.WaitForText text="5s" row={line.row + 1} endOfLine={true} />
         <Terminal.Screenshot name="activity-round-shell" />
 
         The full Sidekick activity row holds only the Round shell label and elapsed time while the Round reading shows the command's stdout. When the shell exits, the same row returns to Round with its original elapsed time.
@@ -1446,7 +1447,8 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.WaitForText text="(preview): Checking now" as="comment" />
-        <Terminal.WaitForText text="evaluating reply · 3s ⠸" endOfLine={true} as="working" />
+        <Terminal.WaitForText text="⠸ Sidekick · evaluating reply" as="working" />
+        <Terminal.WaitForText text="3s" row={working.row} endOfLine={true} />
         <Terminal.WaitForText text="ReviewHold · " count={1} timeout="5s" />
         <Terminal.WaitForText text="ReviewHold · 2s" endOfLine={true} as="line" timeout="5s" />
         <Terminal.Region name="sidekick-composer">
@@ -2047,7 +2049,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
               <Terminal.Click at={send} />
             </Else>
           </If>
-          <Terminal.WaitForText text="[S] working · 0s ⠋" as="pending" />
+          <Terminal.WaitForText text="[S] ⠋ Sidekick · working" as="pending" />
+          <Terminal.WaitForText text="0s" row={pending.row} endOfLine={true} />
           <Terminal.Screenshot name={"pending-" + method + "-first-frame"} />
           <AssertEquals actual={pending.column >= pane.column} expected={true} />
           <Terminal.WaitForText text="[S]" count={1} />
@@ -2057,7 +2060,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           </Terminal.Region>
           <Repl.Focus.Message />
           <Terminal.Type text="Keep this draft." />
-          <Terminal.WaitForText text="[S] working · 1s ⠙" at={pending} />
+          <Terminal.WaitForText text="[S] ⠙ Sidekick · working" at={pending} />
+          <Terminal.WaitForText text="1s" row={pending.row} endOfLine={true} />
           <Terminal.WaitForText text="[S]" count={1} />
           <Terminal.Screenshot name={"pending-" + method + "-elapsed"} />
           <If condition={method === "Enter"}>
@@ -2070,7 +2074,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             </Else>
           </If>
           <Terminal.WaitForText text="Send" row={controls.row} />
-          <Terminal.WaitForText text="[S] working ·" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="Keep this draft." />
           </Terminal.Region>
