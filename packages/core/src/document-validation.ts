@@ -96,6 +96,7 @@ import type {
   ComponentElement,
   ComponentOrigin,
   ComponentRegistry,
+  ComponentSelection,
   InvocationForm,
   Json,
   PropsSchema,
@@ -351,7 +352,7 @@ interface LexicalContext {
   readonly insideSpawn: boolean;
   /** Whether the immediate parent is an `<Answers>`. */
   readonly underAnswers: boolean;
-  /** Whether the immediate parent is an `<Elicit>` that asks with fields. */
+  /** Whether the immediate parent is core's own `<Elicit>`, asking with fields. */
   readonly underFields: boolean;
   /**
    * The element this point is written directly inside, when one encloses it.
@@ -803,12 +804,25 @@ class ValidationState {
       if (segment.type !== "component") {
         continue;
       }
-      yield* this.#visit(segment, context);
-      yield* this.#walk(segment.children, childContext(segment, context));
+      const selected = yield* this.#select(segment.name);
+      yield* this.#visit(segment, selected, context);
+      yield* this.#walk(segment.children, childContext(segment, selected, context));
     }
   }
 
-  *#visit(segment: ComponentElement, context: LexicalContext): Operation<void> {
+  #select(name: string): Operation<ComponentSelection> {
+    return selectComponent(name, {
+      includes: this.#includes,
+      registry: this.#registry,
+      declared: this.#declarations,
+    });
+  }
+
+  *#visit(
+    segment: ComponentElement,
+    selected: ComponentSelection,
+    context: LexicalContext,
+  ): Operation<void> {
     const draft: DraftInvocation = {
       name: segment.name,
       ...(segment.position === undefined ? {} : { position: segment.position }),
@@ -819,12 +833,6 @@ class ValidationState {
       reasons: [],
     };
     this.#invocations.push(draft);
-
-    const selected = yield* selectComponent(segment.name, {
-      includes: this.#includes,
-      registry: this.#registry,
-      declared: this.#declarations,
-    });
 
     // The engine's own constructs only. An installation's is checked against
     // the contract it declared, below, and never through the hard-coded rules
@@ -992,7 +1000,7 @@ class ValidationState {
 
     if (selected.kind === "registered") {
       draft.origin = selected.origin;
-      const misused = yield* this.#fieldViolation(selected.definition.fn, segment, context);
+      const misused = yield* this.#fieldViolation(segment, selected, context);
       if (misused !== undefined) {
         draft.tokens.push(
           this.#draft(context.entry.ordinal, misused.code, {
@@ -1153,8 +1161,8 @@ class ValidationState {
    * document's own component of either name is held to its own contract.
    */
   *#fieldViolation(
-    implementation: unknown,
     segment: ComponentElement,
+    selected: ComponentSelection,
     context: LexicalContext,
   ): Operation<StructuralViolation | undefined> {
     const refuse = (message: string): StructuralViolation => ({
@@ -1162,21 +1170,16 @@ class ValidationState {
       source: segment.name,
       message,
     });
-    if (implementation === FormInput) {
+    if (selectsFunction(selected, FormInput)) {
       return context.underFields ? formInputViolation(segment) : refuse(strayFormInputMessage());
     }
-    if (implementation !== Elicit || !asksWithFields(segment)) {
+    if (!asksWithFields(segment, selected)) {
       return undefined;
     }
     if (!segment.children.some(isFormInput)) {
       return refuse(missingQuestionMessage());
     }
-    const field = yield* selectComponent(FORM_INPUT, {
-      includes: this.#includes,
-      registry: this.#registry,
-      declared: this.#declarations,
-    });
-    return field.kind === "registered" && field.definition.fn === FormInput
+    return selectsFunction(yield* this.#select(FORM_INPUT), FormInput)
       ? undefined
       : refuse(replacedFormInputMessage());
   }
@@ -1433,15 +1436,26 @@ function hasDynamicOperand(segment: ComponentElement): boolean {
   return "value" in segment.expressions;
 }
 
-/** Whether this is an `<Elicit>` written without a schema. */
-function asksWithFields(segment: ComponentElement): boolean {
+/** Whether a name selected this implementation, whatever the name is. */
+function selectsFunction(selected: ComponentSelection, fn: unknown): boolean {
+  return selected.kind === "registered" && selected.definition.fn === fn;
+}
+
+/** Whether this is core's own `<Elicit>`, written without a schema. */
+function asksWithFields(segment: ComponentElement, selected: ComponentSelection): boolean {
   return (
-    segment.name === "Elicit" && !("schema" in segment.props) && !("schema" in segment.expressions)
+    selectsFunction(selected, Elicit) &&
+    !("schema" in segment.props) &&
+    !("schema" in segment.expressions)
   );
 }
 
 /** The lexical facts one element's children are written under. */
-function childContext(segment: ComponentElement, context: LexicalContext): LexicalContext {
+function childContext(
+  segment: ComponentElement,
+  selected: ComponentSelection,
+  context: LexicalContext,
+): LexicalContext {
   const spawned = segment.name === "Spawn";
   return {
     entry: context.entry,
@@ -1458,7 +1472,7 @@ function childContext(segment: ComponentElement, context: LexicalContext): Lexic
     insideAll: context.insideAll || segment.name === "All",
     insideSpawn: context.insideSpawn || spawned,
     underAnswers: segment.name === "Answers",
-    underFields: asksWithFields(segment),
+    underFields: asksWithFields(segment, selected),
     enclosing: segment.name,
   };
 }

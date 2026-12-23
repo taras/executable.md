@@ -15,6 +15,7 @@ import { createQueue, scoped, spawn, withResolvers } from "effection";
 import type { Operation, Queue, Result } from "effection";
 
 import { collect } from "../src/collect.ts";
+import { content } from "../src/component-api.ts";
 import { registerComponents } from "../src/components/registration.ts";
 import { validateDocument } from "../src/document-validation.ts";
 import { inlineSource } from "../src/root-source.ts";
@@ -311,6 +312,40 @@ describe("Elicit fields: validation without running", () => {
 
   it("accepts a question asked with fields", function* () {
     expect(yield* diagnose(asking(VERSION, ROLLOUT))).toEqual([]);
+  });
+
+  it("reads fields only for core's own <Elicit>, as expansion does", function* () {
+    const source = `<Elicit>\n${VERSION}\n</Elicit>\n`;
+    const stray = "<Form.Input> declares a field only directly inside an <Elicit>";
+    const repository = { "Elicit.md": "REPOSITORY <Content />\n" };
+
+    expect((yield* runDocument(source, new InMemoryStream(), repository)).failure).toContain(stray);
+    const shadowed = yield* diagnose(source, repository);
+    expect(shadowed).toHaveLength(1);
+    expect(shadowed[0]).toContain(stray);
+
+    yield* scoped(function* () {
+      yield* registerComponents([
+        {
+          name: "Elicit",
+          origin: "test://elicit",
+          props: { type: "object", additionalProperties: false },
+          *fn() {
+            return yield* content();
+          },
+        },
+      ]);
+      expect((yield* runDocument(source)).failure).toContain(stray);
+      const registered = yield* diagnose(source);
+      expect(registered).toHaveLength(1);
+      expect(registered[0]).toContain(stray);
+    });
+
+    const both = { ...repository, "Form/Input.md": REPOSITORY_INPUT };
+    expect((yield* runDocument(source, new InMemoryStream(), both)).output).toContain(
+      "REPOSITORY Version",
+    );
+    expect(yield* diagnose(source, both)).toEqual([]);
   });
 
   it("reports what expansion refuses", function* () {

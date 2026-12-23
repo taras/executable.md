@@ -16,10 +16,18 @@
 
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { call, race, scoped } from "effection";
+import { call, Err, race, scoped } from "effection";
 import type { Operation } from "effection";
 import { DatabaseSync } from "node:sqlite";
-import { collect, execute, inlineSource, isJsonObject } from "@executablemd/core";
+import {
+  collect,
+  Elicitation,
+  ElicitationProviderError,
+  execute,
+  inlineSource,
+  isJsonObject,
+  registerComponents,
+} from "@executablemd/core";
 import type { Json } from "@executablemd/core";
 import type { DurableEvent, Yield } from "@executablemd/durable-streams";
 import type { WorkflowRunDatabase } from "../mod.ts";
@@ -150,6 +158,7 @@ function object(value: Json | undefined, what: string): Record<string, Json> {
 function suspending(
   database: WorkflowRunDatabase,
   source: string,
+  around?: Parameters<typeof runWorkflowDocument>[3],
 ): Operation<SuspensionNotice | undefined> {
   return scoped(function* () {
     const suspension = createSuspensionController({ database });
@@ -157,7 +166,7 @@ function suspending(
     yield* race([
       call(function* (): Operation<void> {
         try {
-          yield* suspension.own(runWorkflowDocument(database, source));
+          yield* suspension.own(runWorkflowDocument(database, source, {}, around));
         } catch {
           // A halted execution is how this suite ends; the journal is the claim.
         }
@@ -217,6 +226,43 @@ describe("Tier CK — the durable checkpoint", () => {
 
       expect(failure).toContain("<Elicit> in a workflow run needs schema={…}");
       expect(yield* requests(database)).toHaveLength(0);
+    });
+  });
+
+  it("CK2d: a request carrying a form is refused by the provider before it suspends", function* () {
+    yield* withRun(function* (database) {
+      const refused: unknown[] = [];
+      const notice = yield* suspending(database, "<Ask />\n", function* (execute) {
+        yield* registerComponents([
+          {
+            name: "Ask",
+            origin: "test://ask",
+            props: { type: "object", additionalProperties: false },
+            *fn() {
+              try {
+                yield* Elicitation.operations.elicit({
+                  message: "Which version?",
+                  schema: { type: "object", properties: { version: { type: "string" } } },
+                  form: {
+                    fields: [{ kind: "text", name: "version", label: "Version" }],
+                    accept: () => Err(new Error("no draft is submitted here")),
+                  },
+                });
+              } catch (error) {
+                refused.push(error);
+              }
+              return "";
+            },
+          },
+        ]);
+        return yield* execute();
+      });
+
+      expect(notice).toBe(undefined);
+      expect(yield* requests(database)).toHaveLength(0);
+      expect(refused).toHaveLength(1);
+      expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
+      expect(String(refused[0])).toContain("cannot hold <Form.Input> fields");
     });
   });
 

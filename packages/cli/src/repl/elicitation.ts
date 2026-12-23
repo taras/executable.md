@@ -464,6 +464,14 @@ export function* useReplElicitation(
   yield* Elicitation.around(
     {
       *elicit([request]: [ElicitationRequest]) {
+        // Before the schema is read: it judges the fields' answer and does not
+        // describe them, so a form drawn from it would not be the author's.
+        if (request.form !== undefined) {
+          throw new ElicitationProviderError(
+            "This REPL cannot show <Form.Input> fields, so nobody was asked. " +
+              "Ask with <Elicit schema={…}> here.",
+          );
+        }
         // The whole schema, before anything else happens. A refusal here has
         // asked nobody, moved no counter and published no drawer.
         const form = readQuestionForm(request.schema);
