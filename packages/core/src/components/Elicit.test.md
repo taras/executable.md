@@ -111,6 +111,27 @@ const stepSchema = { type: "object", properties: { step: { type: "string" } }, r
 <AssertEquals actual={[one.step, two.step, three.step]} expected={["first", "second", "third"]} />
 </Test>
 
+A document can write the fields instead of a schema. Each field's name is a
+property of the answer, and a number is a number. A supplied answer is typed JSON
+and is held to the same fields.
+
+<Test name="Fields bind a typed answer">
+
+<Answers>
+<Answer value={{ version: "1.2.0", rollout: 25 }} />
+
+<Elicit as="release">
+Which version ships, and to how many people?
+
+<Form.Input name="version" label="Version" required />
+<Form.Input name="rollout" label="Rollout" type="number" required />
+</Elicit>
+</Answers>
+
+<AssertEquals actual={release.version} expected="1.2.0" />
+<AssertEquals actual={release.rollout} expected={25} />
+</Test>
+
 An elicitation no matcher answers fails the whole test rather than producing a
 value, and `<Elicit>` is unmarked, so that failure is a thrown error rather than
 a raised segment `<AssertThrows>` could capture. It is asserted in

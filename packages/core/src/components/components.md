@@ -146,6 +146,21 @@ answer is validated against, so what comes back is the shape the document said
 it needed rather than free text a later step has to interpret. The answer binds
 through `as`.
 
+To ask with fields instead, leave `schema` out and write each field directly in
+the content:
+
+```mdx
+<Elicit as="release">
+Which version ships, and to how many people?
+
+<Form.Input name="version" label="Version" required />
+<Form.Input name="rollout" label="Rollout" type="number" required />
+</Elicit>
+```
+
+Here `{release.version}` is text and `{release.rollout}` is a number. The host
+has to be able to show fields; one that cannot refuses before anyone is asked.
+
 The question is asked once and retained. A run that resumes after the answer was
 given restores it rather than asking again, which is what makes a document with
 an elicitation in it safe to interrupt.
@@ -153,6 +168,26 @@ an elicitation in it safe to interrupt.
 How the question reaches a person is the host's: a terminal prompts, and another
 host may route it somewhere else entirely. The document states what it needs to
 know, not how to ask.
+
+## Form.Input
+
+Adds a field to the form an `<Elicit>` asks with.
+
+```mdx
+<Form.Input name="rollout" label="Rollout" type="number" required />
+```
+
+Write it directly in the content of an `<Elicit>` that has no `schema`. `name` is
+the property the answer holds it under, and `label` is what the person reads.
+`type` is `text`, a single line, or `number`; without it the field is text.
+
+A `required` field has to be filled in. One that is not required and was left
+untouched is absent from the answer.
+
+Fields are read before the rest of the content runs, so a mistake in one stops
+the question before the content has any effect. That is also why a field inside
+an `<If>` or another component is refused: it has to be written where the
+`<Elicit>` can read it.
 
 ## File
 

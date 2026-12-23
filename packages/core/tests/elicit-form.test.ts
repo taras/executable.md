@@ -14,9 +14,10 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 
 import { collect } from "../src/collect.ts";
-import { acceptDraft, fieldErrors, FormDraftError, prepareForm } from "../src/elicit-form.ts";
-import type { FormDraft, FormField, PreparedForm } from "../src/elicit-form.ts";
-import { ElicitValidationError, runPreparedElicitation } from "../src/elicit.ts";
+import { FormDraftError } from "../src/elicit-form.ts";
+import type { ElicitationForm, FormDraft, FormField } from "../src/elicit-form.ts";
+import { ElicitValidationError, prepareForm, runPreparedElicitation } from "../src/elicit.ts";
+import type { PreparedElicitation } from "../src/elicit.ts";
 import { Elicitation } from "../src/elicitation-api.ts";
 import { execute } from "../src/execute.ts";
 import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
@@ -47,8 +48,8 @@ const FIELDS: readonly FormField[] = [
 const DRAFT: FormDraft = { title: "Ship", count: "42", priority: "high", token: PASSWORD };
 const ANSWER = { title: "Ship", count: 42, notify: false, priority: "high", token: PASSWORD };
 
-function refused(form: PreparedForm, draft: FormDraft): FormDraftError {
-  const result = acceptDraft(form, draft);
+function refused(form: ElicitationForm, draft: FormDraft): FormDraftError {
+  const result = form.accept(draft);
   if (result.ok || !(result.error instanceof FormDraftError)) {
     throw new Error("expected the draft to be refused with field errors");
   }
@@ -68,11 +69,14 @@ function answering(answer: unknown): Operation<void> {
 }
 
 /** Ask the form's question of a provider that already holds a typed answer. */
-function askTyped(form: PreparedForm, answer: Json): Operation<Json | ElicitValidationError> {
+function askTyped(
+  prepared: PreparedElicitation,
+  answer: Json,
+): Operation<Json | ElicitValidationError> {
   return scoped(function* () {
     yield* answering(answer);
     try {
-      return yield* runPreparedElicitation(form.elicitation, "Fill this in.");
+      return yield* runPreparedElicitation(prepared, "Fill this in.");
     } catch (error) {
       if (error instanceof ElicitValidationError) {
         return error;
@@ -84,26 +88,26 @@ function askTyped(form: PreparedForm, answer: Json): Operation<Json | ElicitVali
 
 describe("form drafts", () => {
   it("decodes a draft into typed JSON, omitting untouched optional fields", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const { form } = yield* prepareForm(FIELDS);
 
-    expect(acceptDraft(form, DRAFT)).toEqual({ ok: true, value: ANSWER });
-    expect(acceptDraft(form, { ...DRAFT, note: "", limit: " -1.5e2 ", notify: true })).toEqual({
+    expect(form.accept(DRAFT)).toEqual({ ok: true, value: ANSWER });
+    expect(form.accept({ ...DRAFT, note: "", limit: " -1.5e2 ", notify: true })).toEqual({
       ok: true,
       value: { ...ANSWER, note: "", limit: -150, notify: true },
     });
   });
 
   it("reads a number field cleared back to blank as not entered", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const { form } = yield* prepareForm(FIELDS);
 
-    expect(acceptDraft(form, { ...DRAFT, limit: " " })).toEqual({ ok: true, value: ANSWER });
+    expect(form.accept({ ...DRAFT, limit: " " })).toEqual({ ok: true, value: ANSWER });
     expect(refused(form, { ...DRAFT, count: "" }).fields).toEqual([
       { name: "count", message: "Enter a number, such as 42 or 3.5." },
     ]);
   });
 
   it("names every required field that is missing, and never a checkbox", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const { form } = yield* prepareForm(FIELDS);
 
     expect(refused(form, {}).fields).toEqual([
       { name: "title", message: "Enter a value." },
@@ -114,7 +118,7 @@ describe("form drafts", () => {
   });
 
   it("reports one correction for each invalid value", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const { form } = yield* prepareForm(FIELDS);
     const cases: readonly [string, string | boolean, string][] = [
       ["title", "", "Enter a value."],
       ["title", "two\nlines", "Must be a single line."],
@@ -133,7 +137,7 @@ describe("form drafts", () => {
   });
 
   it("refuses a line break in a password without repeating what was entered", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const { form } = yield* prepareForm(FIELDS);
     for (const lineBreak of LINE_BREAKS) {
       const error = refused(form, { ...DRAFT, token: `${PASSWORD}${lineBreak}${PASSWORD}` });
 
@@ -143,7 +147,7 @@ describe("form drafts", () => {
   });
 
   it("keeps an entered password out of the errors its form reports", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const { form } = yield* prepareForm(FIELDS);
     const error = refused(form, { ...DRAFT, count: "many", extra: "x" });
 
     expect(error.fields).toHaveLength(2);
@@ -192,13 +196,13 @@ describe("typed form answers", () => {
   beforeAll(() => useTempFileCompiler());
 
   it("accepts a typed answer unchanged", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const prepared = yield* prepareForm(FIELDS);
 
-    expect(yield* askTyped(form, ANSWER)).toEqual(ANSWER);
+    expect(yield* askTyped(prepared, ANSWER)).toEqual(ANSWER);
   });
 
   it("judges typed JSON by the same field rules, coercing and defaulting nothing", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const prepared = yield* prepareForm(FIELDS);
     const { notify: _, ...unchecked } = ANSWER;
     const cases: readonly [Json, string | undefined, string][] = [
       [{ ...ANSWER, count: "42" }, "count", "Enter a number, such as 42 or 3.5."],
@@ -209,25 +213,24 @@ describe("typed form answers", () => {
       [PASSWORD, undefined, "Must be an object with one property per field."],
     ];
     for (const [answer, name, message] of cases) {
-      const failure = yield* askTyped(form, answer);
+      const failure = yield* askTyped(prepared, answer);
       if (!(failure instanceof ElicitValidationError)) {
         throw new Error("expected the typed answer to be refused");
       }
-      expect(fieldErrors(form, failure.issues)).toEqual([
-        name === undefined ? { message } : { name, message },
-      ]);
+      expect(failure.issues.map((issue) => issue.message)).toEqual([message]);
+      expect(failure.message).toContain(name === undefined ? "(root)" : `"/${name}"`);
       expect(failure.message + JSON.stringify(failure)).not.toContain(PASSWORD);
     }
   });
 
   it("binds an accepted draft through <Elicit> and records a receipt for its password", function* () {
-    const form = yield* prepareForm(FIELDS);
-    const accepted = acceptDraft(form, DRAFT);
+    const prepared = yield* prepareForm(FIELDS);
+    const accepted = prepared.form.accept(DRAFT);
     if (!accepted.ok) {
       throw accepted.error;
     }
     yield* answering(accepted.value);
-    const run = yield* runDocument(form, elicitElement);
+    const run = yield* runDocument(prepared, elicitElement);
 
     expect(run.output).toContain("42 false high");
     expect(run.output).toContain("[redacted]");
@@ -236,20 +239,20 @@ describe("typed form answers", () => {
   });
 
   it("takes a typed value from <Answers> and refuses an untyped one", function* () {
-    const form = yield* prepareForm(FIELDS);
-    expect((yield* runDocument(form, answered(ANSWER))).output).toContain("42 false high");
+    const prepared = yield* prepareForm(FIELDS);
+    expect((yield* runDocument(prepared, answered(ANSWER))).output).toContain("42 false high");
 
-    const { failure } = yield* runDocument(form, answered({ ...ANSWER, count: "42" }));
+    const { failure } = yield* runDocument(prepared, answered({ ...ANSWER, count: "42" }));
     expect(failure).toContain('"/count" must be number');
     expect(failure).not.toContain(PASSWORD);
   });
 
   it("refuses a password with a line break, withholding it from the failure and the journal", function* () {
-    const form = yield* prepareForm(FIELDS);
+    const prepared = yield* prepareForm(FIELDS);
     for (const lineBreak of LINE_BREAKS) {
       const answer = { ...ANSWER, token: `${PASSWORD}${lineBreak}${PASSWORD}` };
 
-      const answers = yield* runDocument(form, answered(answer));
+      const answers = yield* runDocument(prepared, answered(answer));
       expect(answers.failure).toContain('"/token" must match pattern');
       expect(answers.output + answers.failure).not.toContain(PASSWORD);
 
@@ -257,7 +260,7 @@ describe("typed form answers", () => {
       // a refusal records is read from a run whose source holds no password.
       const supplied = yield* scoped(function* () {
         yield* answering(answer);
-        return yield* runDocument(form, elicitElement);
+        return yield* runDocument(prepared, elicitElement);
       });
       expect(supplied.failure).toContain('"/token" must match pattern');
       expect(supplied.output + supplied.failure + supplied.journal).not.toContain(PASSWORD);
@@ -284,14 +287,14 @@ function answered(answer: Json): string {
 }
 
 function runDocument(
-  form: PreparedForm,
+  prepared: PreparedElicitation,
   body: string,
 ): Operation<{ output: string; failure: string; journal: string }> {
   return scoped(function* () {
     yield* useStubFs({
       "doc.md": [
         "```js eval",
-        `const schema = ${JSON.stringify(form.elicitation.schema)};`,
+        `const schema = ${JSON.stringify(prepared.schema)};`,
         "```",
         "",
         body,

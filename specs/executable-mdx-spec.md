@@ -3717,8 +3717,8 @@ nothing. A non-string is not an error — it is a value with no destination.
 
 Some components are core's own: `<Fail>` (§6.8.2), `<TempDir>` (§6.11),
 `<Json>`, `<Parse>` and `<SafeParse>` (§6.12), `<File>` (§6.13), `<File.Delete>`
-(§6.13.1), `<Dir>` (§6.13.2), `<Glob>` (§6.14), `<Fetch>` (§6.18), and
-`<CodeBlock>` (§6.19). Each is already in the module graph, so it ships in the
+(§6.13.1), `<Dir>` (§6.13.2), `<Glob>` (§6.14), `<Elicit>` and `<Form.Input>`
+(§6.16), `<Fetch>` (§6.18), and `<CodeBlock>` (§6.19). Each is already in the module graph, so it ships in the
 compiled binary and every published package without a search path or a bundling
 step, and a document invokes it with no `--include`.
 
@@ -10340,7 +10340,8 @@ Review the implementation plan and provide your decision.
 </Elicit>
 ```
 
-`schema` and `as` are required. `schema` is a draft-07 JSON Schema, as a
+`as` is required, and so is either `schema` or at least one
+[field](#asking-with-fields-forminput). `schema` is a draft-07 JSON Schema, as a
 structured value or as captured JSON text. The component declares a broad JSON
 return, so it renders nothing and `as` binds the validated answer. There is no
 `mode`, `provider`, or `uiSchema` prop, and no built-in approve, decline, or
@@ -10353,7 +10354,8 @@ changes no Markdown.
 
 Three steps happen in a fixed order, and the order is the contract:
 
-1. **The schema compiles.** A schema that cannot be used fails here — before the
+1. **The schema compiles**, whether the author wrote it or fields derived it. A
+   schema that cannot be used fails here — before the
    invocation content expands and before any provider is contacted, so an
    invalid schema produces no content effects and cannot open an interaction.
 2. **The invocation content expands.** What it renders is the request message.
@@ -10396,11 +10398,65 @@ An `<Answers>` region answers before the host's provider — it installs at
 `{ at: "min" }` in a nested scope — so a document that says what the answer is
 never reaches a person.
 
+<a id="asking-with-fields-forminput"></a>
+
+**Asking with fields: `<Form.Input>`.** A document may write the fields of a
+single-page form instead of a schema:
+
+```md
+<Elicit as="answer">
+Which version ships, and to how many people?
+
+<Form.Input name="version" label="Version" required />
+<Form.Input name="rollout" label="Rollout" type="number" required />
+</Elicit>
+```
+
+| Prop | Required | Value |
+|---|---|---|
+| `name` | yes | The answer property this field fills |
+| `label` | yes | What the person reads beside it |
+| `type` | no | `text` (the default), a single line, or `number` |
+| `required` | no | Whether the answer must hold it. Default `false` |
+
+The answer is an object with one property per field, and `as` on the `<Elicit>`
+captures the whole of it. A field is self-closing and takes neither `as` nor
+`slot`. The rest of the content, with the fields removed, is the request message.
+
+- A `text` answer is a string with no LF or CR. A required one is not empty.
+- A `number` answer is a finite JSON number.
+- An untouched field that is not required is absent. A text field that was
+  filled in and then cleared is the empty string; a number field cleared to blank
+  is absent.
+- No other property is accepted.
+
+Fields are read before step 1, in authored order. Their expression props resolve
+where the `<Elicit>` is written, so a field cannot read a binding the content
+makes. Core derives a draft-07 schema from them, carrying each label as a
+`title`, and that schema takes the place of an authored one from there on: it
+judges every answer, is retained beside the recorded answer, and is
+fingerprinted. Changing a label therefore changes the question.
+
+These refuse before the content expands and before a provider is contacted:
+neither a schema nor a direct field, a repeated name, and a field whose form or
+props are not accepted. A `<Form.Input>` anywhere else — outside an `<Elicit>`,
+inside another element, or in an `<Elicit>` that has a schema — is an error where
+it expands. `validateDocument()` reports the same mistakes, except a repeated
+name.
+
+Both names are ordinary defaults. Only core's own `<Elicit>` reads fields; a
+repository or host component of that name receives its children as content. A
+`Form.Input` that resolves to another component is not a field: under a schema it
+expands as that component, and without one the `<Elicit>` refuses. Generated XMD
+is not offered `Form.Input`, so a fragment asks with a schema (§5.3.3).
+
 **A host may answer another way.** A trusted host may resolve `Elicit` to an
 ordinary registration of its own. It asks the same question in the same three
 steps and reaches the same Elicitation Api, and it may retain the answer by its
 own durable protocol instead of an `elicit` record. A repository component of the
-same name still shadows it in its own scope.
+same name still shadows it in its own scope. The workflow host's registration
+takes a schema and refuses an `<Elicit>` asked with fields, because a waiting
+question is retained with its schema and presented from it.
 
 **A host installs behavior; a component stays ordinary.** Such an
 `Elicit` is one shape of that — an ordinary registration whose body reaches
@@ -10428,15 +10484,36 @@ validation, capture, recording and replay. Transport withdrawal removes the live
 interaction and supplies no schema answer. Child response notices are transient
 Prompt events and never enter reply text or durable Prompt records.
 
-The contextual provider receives the rendered request and the compiled schema,
-and nothing else:
+The contextual provider receives the rendered request, the compiled schema and,
+for a question asked with fields, the form. It receives nothing else:
 
 ```ts
 interface ElicitationRequest {
   message: string;
   schema: JsonObject;
+  form?: ElicitationForm;
+}
+
+interface ElicitationForm {
+  readonly fields: readonly FormField[];
+  accept(draft: FormDraft): Result<JsonObject>;
 }
 ```
+
+`fields` holds what the author declared, in authored order: each field's `kind`,
+`name`, `label` and whether it is required. A provider presents these. `schema`
+is derived from them and does not describe a form to draw.
+
+A provider that shows fields keeps the draft a person is editing, with text for a
+number and nothing for an untouched field. On submit it passes the draft to
+`accept`, which decodes it and judges it by the fields' own rules. `Ok` holds the
+typed answer to return. `Err` holds a `FormDraftError`, whose `fields` name each
+field to correct and how, without repeating what was entered. A refused draft
+changes nothing, so the same form stays open for correction. Core validates the
+returned answer again, as it does any provider's.
+
+A provider that cannot show fields refuses before it asks anyone. The WebForm
+provider and the REPL's form both do.
 
 It returns an unknown structured value through an Effection operation. It does
 not receive `as`, run identifiers, journal details, or component
@@ -10526,7 +10603,8 @@ answers, never what the body produces, and it adds nothing to what the
 Elicitation Api already does — each elicitation inside it is an ordinary one,
 judged by core against the *asking* component's schema before it binds, so a
 supplied value that does not fit fails exactly as a live provider's answer
-would. `<Answers>` validates nothing of its own beyond reading its matchers.
+would. An answer to a question asked with fields is typed JSON too: `25` answers a
+number field and `"25"` does not. `<Answers>` validates nothing of its own beyond reading its matchers.
 
 **`<Answer>` matchers.** A matcher carries a template and a value:
 

@@ -31,6 +31,11 @@ import Elicit, {
 } from "./Elicit.ts";
 import Cwd, { props as cwdProps, generated as cwdGenerated } from "./Cwd.ts";
 import TempDir, { props as tempDirProps } from "./TempDir.ts";
+import FormInput, {
+  FORM_INPUT,
+  forms as formInputForms,
+  props as formInputProps,
+} from "./FormInput.ts";
 import { form as failForm, props as failProps } from "./Fail.ts";
 import Fetch, { generated as fetchGenerated, props as fetchProps } from "./Fetch.ts";
 import { form as fileCopyForm, props as fileCopyProps } from "./FileCopy.ts";
@@ -180,7 +185,9 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
     {
       description:
         'Ask a person a structured question. `<Elicit schema={decision} as="answer">…</Elicit>` ' +
-        "shows the content as the request.",
+        "shows the content as the request. To ask with fields instead of a schema, leave " +
+        '`schema` out and write `<Form.Input name="version" label="Version" />` directly in ' +
+        "the content.",
       as: "Required. The validated answer, as a structured value.",
       context: "The request message the person is shown.",
     },
@@ -188,6 +195,21 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
       returns: parseJsonObject(elicitReturns),
       generated: elicitGenerated,
     },
+  ),
+  core(
+    FORM_INPUT,
+    FormInput,
+    parseJsonObject(formInputProps),
+    {
+      description:
+        "Add a field to the form an `<Elicit>` asks with. " +
+        '`<Form.Input name="rollout" label="Rollout" type="number" required />` is written ' +
+        "directly in the content of an `<Elicit>` that has no `schema`. `name` is the " +
+        "answer's property. A field left empty that is not `required` is absent from it.",
+      as: null,
+      context: null,
+    },
+    { forms: formInputForms },
   ),
   core(
     "Cwd",

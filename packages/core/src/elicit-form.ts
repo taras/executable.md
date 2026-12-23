@@ -1,26 +1,26 @@
 /**
- * A single-page form, as one elicitation.
+ * The fields of a single-page form, and what makes an answer to them valid.
  *
  * A form is a list of fields, and each field's name is a property of the JSON
- * answer. `prepareForm` derives a draft-07 schema from the fields and prepares
- * it as any other question, so the validator that judges an answer, the
- * protection of a password, and what a recording retains are the ones
- * `<Elicit>` already has.
+ * answer. `formSchema` derives a draft-07 schema from the fields, and
+ * `prepareForm` (`elicit.ts`) prepares it as any other question, so the
+ * validator that judges an answer, the protection of a password, and what a
+ * recording retains are the ones `<Elicit>` already has. A provider presents
+ * the fields themselves; the schema only judges.
  *
  * Two kinds of input reach that validator. A draft is what a person has entered
  * so far, where a number is still text and an untouched field is absent;
  * `acceptDraft` decodes it first. A typed answer, such as `<Answers>` supplies,
- * goes to `runPreparedElicitation` as it is, so `"42"` is not a number there.
+ * is judged as it is, so `"42"` is not a number there.
  *
  * No message here quotes what was entered, because it may be a password.
  */
 
+import type { ValidateFunction } from "ajv";
 import { Err, Ok } from "effection";
-import type { Operation, Result } from "effection";
+import type { Result } from "effection";
 
 import { ParseSchemaError, validateParsed } from "./components/parse-schema.ts";
-import { prepareElicitation } from "./elicit.ts";
-import type { PreparedElicitation } from "./elicit.ts";
 import { isJsonObject } from "./json.ts";
 import type { JsonObject } from "./types.ts";
 import type { NormalizedIssue } from "./validate.ts";
@@ -49,17 +49,25 @@ interface ChoiceField extends FieldText {
 
 export type FormField = EnteredField | CheckboxField | ChoiceField;
 
-export interface PreparedForm {
-  readonly fields: readonly FormField[];
-  readonly elicitation: PreparedElicitation;
-}
-
 /**
  * What a person has entered: text for a text, number or password field, the
  * chosen option's value for a choice, a boolean for a checkbox. A field nobody
  * has touched is absent.
  */
 export type FormDraft = Readonly<Record<string, string | boolean>>;
+
+/** The form a provider presents, in the order its author wrote the fields. */
+export interface ElicitationForm {
+  readonly fields: readonly FormField[];
+  /**
+   * Decode one submitted draft and judge it by the fields' own rules.
+   *
+   * The value is the finished answer to return from the provider. A refusal is
+   * a {@link FormDraftError} and changes nothing, so the same form can stay open
+   * while its person corrects it.
+   */
+  accept(draft: FormDraft): Result<JsonObject>;
+}
 
 export interface FieldError {
   /** Absent when the answer as a whole is wrong rather than one field. */
@@ -85,12 +93,13 @@ export class FormDraftError extends Error {
 const SINGLE_LINE = "^[^\\r\\n]*$";
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
-export function* prepareForm(fields: readonly FormField[]): Operation<PreparedForm> {
+/** The schema an answer to these fields satisfies. */
+export function formSchema(fields: readonly FormField[]): JsonObject {
   refuseRepeated(
     fields.map((field) => field.name),
     "field name",
   );
-  const schema: JsonObject = {
+  return {
     type: "object",
     properties: Object.fromEntries(fields.map((field) => [field.name, fieldSchema(field)])),
     required: fields
@@ -98,19 +107,22 @@ export function* prepareForm(fields: readonly FormField[]): Operation<PreparedFo
       .map((field) => field.name),
     additionalProperties: false,
   };
-  return { fields, elicitation: yield* prepareElicitation(schema) };
 }
 
 /**
- * Decode a draft and judge the result by the form's own schema.
+ * Decode a draft and judge the result by the validator compiled from the fields.
  *
  * Text that is not a number stays text, so the validator refuses it rather than
  * a second set of rules here. The accepted answer holds a password as entered;
  * `<Elicit>` protects it when it records the answer.
  */
-export function acceptDraft(form: PreparedForm, draft: FormDraft): Result<JsonObject> {
+export function acceptDraft(
+  fields: readonly FormField[],
+  validate: ValidateFunction,
+  draft: FormDraft,
+): Result<JsonObject> {
   const answer: JsonObject = { ...draft };
-  for (const { kind, name } of form.fields) {
+  for (const { kind, name } of fields) {
     const entered = Object.hasOwn(draft, name) ? draft[name] : undefined;
     if (kind === "checkbox" && entered === undefined) {
       answer[name] = false;
@@ -124,31 +136,35 @@ export function acceptDraft(form: PreparedForm, draft: FormDraft): Result<JsonOb
       }
     }
   }
-  const issues = validateParsed(form.elicitation.validate, answer);
-  return issues.length === 0 ? Ok(answer) : Err(new FormDraftError(fieldErrors(form, issues)));
+  const issues = validateParsed(validate, answer);
+  return issues.length === 0
+    ? Ok(answer)
+    : Err(
+        new FormDraftError(
+          fieldIssues(fields, issues).map((issue) => {
+            const name = issueField(issue);
+            return name === undefined
+              ? { message: issue.message }
+              : { name, message: issue.message };
+          }),
+        ),
+      );
 }
 
-/** What to correct, once per field, from the validator's issues with an answer. */
-export function fieldErrors(
-  form: PreparedForm,
+/** The validator's issues as what to correct, once per field. */
+export function fieldIssues(
+  fields: readonly FormField[],
   issues: readonly NormalizedIssue[],
-): readonly FieldError[] {
-  const errors = new Map<string | undefined, FieldError>();
+): NormalizedIssue[] {
+  const corrections = new Map<string | undefined, NormalizedIssue>();
   for (const issue of issues) {
     const name = issueField(issue);
-    if (errors.has(name)) {
-      continue;
-    }
-    const field = form.fields.find((candidate) => candidate.name === name);
-    if (name === undefined) {
-      errors.set(name, { message: "Must be an object with one property per field." });
-    } else if (field === undefined) {
-      errors.set(name, { name, message: "Is not a field of this form." });
-    } else {
-      errors.set(name, { name, message: correction(field, issue.keyword) });
+    if (!corrections.has(name)) {
+      const field = fields.find((candidate) => candidate.name === name);
+      corrections.set(name, { ...issue, message: correction(name, field, issue.keyword) });
     }
   }
-  return [...errors.values()];
+  return [...corrections.values()];
 }
 
 function fieldSchema(field: FormField): JsonObject {
@@ -205,7 +221,16 @@ function issueField(issue: NormalizedIssue): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
-function correction(field: FormField, keyword: string): string {
+function correction(
+  name: string | undefined,
+  field: FormField | undefined,
+  keyword: string,
+): string {
+  if (field === undefined) {
+    return name === undefined
+      ? "Must be an object with one property per field."
+      : "Is not a field of this form.";
+  }
   switch (field.kind) {
     case "checkbox":
       return "Must be true or false.";
