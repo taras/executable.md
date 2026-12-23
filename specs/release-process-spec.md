@@ -54,8 +54,7 @@ and both manifests are present.** That is the whole definition, and everything
 that selects release members uses it: the publish-workflow generator, the npm
 builder, `deno task bump`, both tag-time gates and the pull-request check.
 Membership is therefore the workspace and not a list — a new package joins by
-existing. `packages/test-support` and the members under `examples/` are private,
-and they stay at `0.0.0`.
+existing. `packages/test-support` is private, and it stays at `0.0.0`.
 
 Identity comes from `deno.json` because that is the name the packages actually
 publish under. Nothing requires the two manifests to agree about it, so a
@@ -182,7 +181,7 @@ tarballs. Verify it on the emitted manifest: after a `scripts/build-npm.ts` run,
 
 ### Building a package
 
-The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A prepared runtime's notice is no module, so the builder copies it beside the emitted modules it covers.
+The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A third party's notice is no module, so the builder copies it beside the emitted modules it covers: the prepared runtimes' notices and the licence of the vendored filesystem in `@executablemd/workflow`.
 
 One build serves both purposes, and it runs in two phases.
 
@@ -210,6 +209,14 @@ npm installs a local directory and on what that sibling's own build left in its
 `install-links=true` the dependent's install fails. Finalizing at the end is
 what makes the build independent of both. No install or type check runs after
 finalization begins.
+
+**A package that names `main` can be selected by name.** dnt writes an export map
+that answers the `import` condition alone. `xmd --plugin=<package>` resolves the
+name as `require` does, so that map would publish a Plugin nobody could select.
+For a member whose `package.json` names a `main` module, finalization adds a
+`default` condition to the root entry. It names the same module and comes last,
+so an importer gets what it got before. The build fails when such a member
+exports no root entry.
 
 **The result is publishable, or the build fails.** Before reporting success the
 builder inspects every generated manifest and refuses a dependency range

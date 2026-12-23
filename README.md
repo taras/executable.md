@@ -62,9 +62,9 @@ Locate the package that owns the behavior you are about to change:
   runtimes share.
 - `packages/acp/` and `packages/web/` — the coding agent bridge and the web
   form host.
-- `examples/workflow/` — a Plugin that keeps a document's run so it can stop and
-  resume. Load it with `xmd --plugin=./examples/workflow`; no published package
-  depends on it.
+- `packages/workflow/` — a Plugin that keeps a document's run so it can stop and
+  resume. `xmd` does not include it. Load it with
+  `xmd --plugin=@executablemd/workflow`.
 - `scripts/` — this repository's own tooling: setup, builds, release targets,
   and the checks CI runs.
 - `specs/` — the specification each package is held to.

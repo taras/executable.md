@@ -43,6 +43,7 @@
         "@executablemd/test-agent": "workspace:*",
         "@executablemd/test-support": "workspace:*",
         "@executablemd/testing": "workspace:*",
+        "@executablemd/workflow": "workspace:*",
         "@termless/core": "0.10.2",
         "@termless/xtermjs": "0.10.2",
         "@types/node": "^22.0.0",
@@ -54,31 +55,6 @@
         "tar-stream": "3.2.0",
         "tsx": "^4.19.0",
         "typescript": "^5.0.0",
-      },
-    },
-    "examples/workflow": {
-      "name": "executablemd-workflow-example",
-      "version": "0.0.0",
-      "dependencies": {
-        "@effectionx/context-api": "0.6.0",
-        "@effectionx/converge": "0.1.4",
-        "@effectionx/fs": "0.3.0",
-        "@effectionx/node": "0.2.5",
-        "@effectionx/process": "0.8.1",
-        "@effectionx/stream-helpers": "0.8.3",
-        "@effectionx/timebox": "0.4.3",
-        "@executablemd/acp": "workspace:*",
-        "@executablemd/agent": "workspace:*",
-        "@executablemd/cli": "workspace:*",
-        "@executablemd/core": "workspace:*",
-        "@executablemd/durable-streams": "workspace:*",
-        "@executablemd/git": "workspace:*",
-        "@executablemd/runtime": "workspace:*",
-        "@executablemd/test-support": "workspace:*",
-        "@executablemd/testing": "workspace:*",
-        "@executablemd/web": "workspace:*",
-        "effection": "4.1.0",
-        "zod": "^4.3.6",
       },
     },
     "packages/acp": {
@@ -275,6 +251,33 @@
         "react-dom": "19.2.0",
       },
     },
+    "packages/workflow": {
+      "name": "@executablemd/workflow",
+      "version": "0.15.0",
+      "dependencies": {
+        "@effectionx/context-api": "0.6.0",
+        "@effectionx/fs": "0.3.0",
+        "@executablemd/acp": "workspace:*",
+        "@executablemd/agent": "workspace:*",
+        "@executablemd/core": "workspace:*",
+        "@executablemd/durable-streams": "workspace:*",
+        "@executablemd/git": "workspace:*",
+        "@executablemd/runtime": "workspace:*",
+        "effection": "4.1.0",
+        "zod": "^4.3.6",
+      },
+      "devDependencies": {
+        "@effectionx/converge": "0.1.4",
+        "@effectionx/node": "0.2.5",
+        "@effectionx/process": "0.8.1",
+        "@effectionx/stream-helpers": "0.8.3",
+        "@effectionx/timebox": "0.4.3",
+        "@executablemd/cli": "workspace:*",
+        "@executablemd/test-support": "workspace:*",
+        "@executablemd/testing": "workspace:*",
+        "@executablemd/web": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
@@ -426,6 +429,8 @@
     "@executablemd/testing": ["@executablemd/testing@workspace:packages/testing"],
 
     "@executablemd/web": ["@executablemd/web@workspace:packages/web"],
+
+    "@executablemd/workflow": ["@executablemd/workflow@workspace:packages/workflow"],
 
     "@floating-ui/core": ["@floating-ui/core@1.8.0", "", { "dependencies": { "@floating-ui/utils": "^0.2.12" } }, "sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ=="],
 
@@ -996,8 +1001,6 @@
     "esprima": ["esprima@4.0.1", "", { "bin": { "esparse": "./bin/esparse.js", "esvalidate": "./bin/esvalidate.js" } }, "sha512-eGuFFw7Upda+g4p+QHvnW0RyTX/SVeJBDM/gCtMARO0cLuT2HcEKnTPvhjV6aGeqrCB/sbNop0Kszm0jsaWU4A=="],
 
     "events-universal": ["events-universal@1.0.1", "", { "dependencies": { "bare-events": "^2.7.0" } }, "sha512-LUd5euvbMLpwOF8m6ivPCbhQeSiYVNb8Vs0fQ8QjXo0JTkEHpz8pxdQf0gStltaPpw0Cca8b39KxvK9cfKRiAw=="],
-
-    "executablemd-workflow-example": ["executablemd-workflow-example@workspace:examples/workflow"],
 
     "expect": ["expect@30.3.0", "", { "dependencies": { "@jest/expect-utils": "30.3.0", "@jest/get-type": "30.1.0", "jest-matcher-utils": "30.3.0", "jest-message-util": "30.3.0", "jest-mock": "30.3.0", "jest-util": "30.3.0" } }, "sha512-1zQrciTiQfRdo7qJM1uG4navm8DayFa2TgCSRlzUyNkhcJ6XUZF3hjnpkyr3VhAqPH7i/9GkG7Tv5abz6fqz0Q=="],
 

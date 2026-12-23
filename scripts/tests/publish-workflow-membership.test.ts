@@ -304,3 +304,27 @@ describe("tag-time version gates", () => {
     expect(named).toEqual([]);
   });
 });
+
+/**
+ * An optional Plugin stays optional only while nothing `xmd` ships depends on
+ * it. A manifest edge would bring its runtime to every install.
+ */
+describe("an optional Plugin", () => {
+  it("is published, and no other member depends on it at run time", function* () {
+    const plugin = "@executablemd/workflow";
+    const dependents: string[] = [];
+    const names: string[] = [];
+    for (const { dir, name } of yield* publishableMembers(repoRoot)) {
+      const manifest = JSON.parse(yield* readTextFile(new URL(`${dir}/package.json`, repoRoot)));
+      names.push(name);
+      for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+        if (manifest[field]?.[plugin] !== undefined) {
+          dependents.push(`${name} ${field}`);
+        }
+      }
+    }
+
+    expect(names).toContain(plugin);
+    expect(dependents).toEqual([]);
+  });
+});

@@ -129,6 +129,9 @@ importers:
       '@executablemd/testing':
         specifier: workspace:*
         version: link:packages/testing
+      '@executablemd/workflow':
+        specifier: workspace:*
+        version: link:packages/workflow
       '@termless/core':
         specifier: 0.10.2
         version: 0.10.2
@@ -162,66 +165,6 @@ importers:
       typescript:
         specifier: ^5.0.0
         version: 5.9.3
-
-  examples/workflow:
-    dependencies:
-      '@effectionx/context-api':
-        specifier: 0.6.0
-        version: 0.6.0(effection@4.1.0)
-      '@effectionx/converge':
-        specifier: 0.1.4
-        version: 0.1.4(effection@4.1.0)
-      '@effectionx/fs':
-        specifier: 0.3.0
-        version: 0.3.0(effection@4.1.0)
-      '@effectionx/node':
-        specifier: 0.2.5
-        version: 0.2.5(effection@4.1.0)
-      '@effectionx/process':
-        specifier: 0.8.1
-        version: 0.8.1(effection@4.1.0)
-      '@effectionx/stream-helpers':
-        specifier: 0.8.3
-        version: 0.8.3(effection@4.1.0)
-      '@effectionx/timebox':
-        specifier: 0.4.3
-        version: 0.4.3(effection@4.1.0)
-      '@executablemd/acp':
-        specifier: workspace:*
-        version: link:../../packages/acp
-      '@executablemd/agent':
-        specifier: workspace:*
-        version: link:../../packages/agent
-      '@executablemd/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
-      '@executablemd/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@executablemd/durable-streams':
-        specifier: workspace:*
-        version: link:../../packages/durable-streams
-      '@executablemd/git':
-        specifier: workspace:*
-        version: link:../../packages/git
-      '@executablemd/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
-      '@executablemd/test-support':
-        specifier: workspace:*
-        version: link:../../packages/test-support
-      '@executablemd/testing':
-        specifier: workspace:*
-        version: link:../../packages/testing
-      '@executablemd/web':
-        specifier: workspace:*
-        version: link:../../packages/web
-      effection:
-        specifier: 4.1.0
-        version: 4.1.0
-      zod:
-        specifier: ^4.3.6
-        version: 4.6.7
 
   packages/acp:
     dependencies:
@@ -625,6 +568,67 @@ importers:
       react-dom:
         specifier: 19.2.0
         version: 19.2.0(react@19.2.0)
+
+  packages/workflow:
+    dependencies:
+      '@effectionx/context-api':
+        specifier: 0.6.0
+        version: 0.6.0(effection@4.1.0)
+      '@effectionx/fs':
+        specifier: 0.3.0
+        version: 0.3.0(effection@4.1.0)
+      '@executablemd/acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@executablemd/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@executablemd/core':
+        specifier: workspace:*
+        version: link:../core
+      '@executablemd/durable-streams':
+        specifier: workspace:*
+        version: link:../durable-streams
+      '@executablemd/git':
+        specifier: workspace:*
+        version: link:../git
+      '@executablemd/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      effection:
+        specifier: 4.1.0
+        version: 4.1.0
+      zod:
+        specifier: ^4.3.6
+        version: 4.6.7
+    devDependencies:
+      '@effectionx/converge':
+        specifier: 0.1.4
+        version: 0.1.4(effection@4.1.0)
+      '@effectionx/node':
+        specifier: 0.2.5
+        version: 0.2.5(effection@4.1.0)
+      '@effectionx/process':
+        specifier: 0.8.1
+        version: 0.8.1(effection@4.1.0)
+      '@effectionx/stream-helpers':
+        specifier: 0.8.3
+        version: 0.8.3(effection@4.1.0)
+      '@effectionx/timebox':
+        specifier: 0.4.3
+        version: 0.4.3(effection@4.1.0)
+      '@executablemd/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@executablemd/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@executablemd/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@executablemd/web':
+        specifier: workspace:*
+        version: link:../web
 
 packages:
 

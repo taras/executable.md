@@ -4908,21 +4908,6 @@
       ]
     },
     "members": {
-      "examples/workflow": {
-        "packageJson": {
-          "dependencies": [
-            "npm:@effectionx/context-api@0.6.0",
-            "npm:@effectionx/converge@0.1.4",
-            "npm:@effectionx/fs@0.3.0",
-            "npm:@effectionx/node@0.2.5",
-            "npm:@effectionx/process@0.8.1",
-            "npm:@effectionx/stream-helpers@0.8.3",
-            "npm:@effectionx/timebox@0.4.3",
-            "npm:effection@4.1.0",
-            "npm:zod@^4.3.6"
-          ]
-        }
-      },
       "packages/acp": {
         "dependencies": [
           "npm:@agentclientprotocol/sdk@2.15.0",
@@ -5133,6 +5118,21 @@
             "npm:rehype-stringify@10.0.1",
             "npm:remark-rehype@11.1.2",
             "npm:remark@15.0.1"
+          ]
+        }
+      },
+      "packages/workflow": {
+        "packageJson": {
+          "dependencies": [
+            "npm:@effectionx/context-api@0.6.0",
+            "npm:@effectionx/converge@0.1.4",
+            "npm:@effectionx/fs@0.3.0",
+            "npm:@effectionx/node@0.2.5",
+            "npm:@effectionx/process@0.8.1",
+            "npm:@effectionx/stream-helpers@0.8.3",
+            "npm:@effectionx/timebox@0.4.3",
+            "npm:effection@4.1.0",
+            "npm:zod@^4.3.6"
           ]
         }
       },

@@ -91,14 +91,14 @@
         "@/*": ["../../site/*"]
       }
     },
-    "examples/workflow": {
+    "packages/workflow": {
       "entry": [
         "{plugin,mod,deno}.ts",
         "tests/**/*.test.ts",
         "tests/**/fixtures/**/*.{ts,tsx,js}",
         "tests/**/*-child.ts"
       ],
-      "project": ["**/*.{ts,tsx,js,jsx}", "!vendor/**"],
+      "project": ["**/*.{ts,tsx,js,jsx}", "!vendor/**", "!npm/**"],
       "paths": {
         "@executablemd/acp": ["../../packages/acp/mod.ts"],
         "@executablemd/acp/embedded-adapters": ["../../packages/acp/embedded-adapters.ts"],

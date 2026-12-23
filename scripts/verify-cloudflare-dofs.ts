@@ -11,7 +11,7 @@ import { z } from "zod";
 const repositoryRoot = dirname(fileURLToPath(import.meta.url));
 const root =
   Deno.args[0] === undefined
-    ? join(repositoryRoot, "../examples/workflow/vendor/cloudflare-computer-dofs")
+    ? join(repositoryRoot, "../packages/workflow/vendor/cloudflare-computer-dofs")
     : resolve(Deno.args[0]);
 const manifestPath = join(root, "MANIFEST.json");
 

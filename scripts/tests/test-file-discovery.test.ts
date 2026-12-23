@@ -38,7 +38,7 @@ const OUTSIDE_NAMES = new Set([".git", "node_modules", "npm", ".xmd-eval", "dist
 const OUTSIDE_PATHS = new Set([
   "scripts/tests/fixtures",
   "packages/web/generated",
-  "examples/workflow/vendor",
+  "packages/workflow/vendor",
   "site/vendor",
 ]);
 

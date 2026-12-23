@@ -1,0 +1,11 @@
+{
+  "name": "@executablemd/workflow",
+  "version": "0.15.0",
+  "license": "MIT",
+  "exports": {
+    ".": "./plugin.ts"
+  },
+  "publish": {
+    "exclude": ["!vendor/cloudflare-computer-dofs/generated/**/*.d.ts"]
+  }
+}
