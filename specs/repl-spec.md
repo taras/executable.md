@@ -3007,7 +3007,10 @@ its first nonblank line after its activity and before its receipts. The preview
 fits one terminal row and ends in an ellipsis if further lines or cells remain.
 While a Round runs, waits or is paused, its heading ends at the right with the
 [Round's whole time](#elapsed-time), in grey. The time is left out when this process
-did not see the Round start. A settled Round's heading has none.
+did not see the Round start. A completed or failed Round keeps its time there,
+[frozen](#elapsed-time) once the Round's work has come down, such as `3m 20s`. The
+time is the process's own and is not saved, so after a reopen the Rounds from before
+have none. An interrupted Round's heading has no time.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 

@@ -424,6 +424,14 @@ export interface ReplSession {
    */
   readonly entryStarted: number | undefined;
   /**
+   * How many seconds each entry this process started took, by its key.
+   *
+   * Counted until everything the entry held has come down, which is when
+   * {@link live} ends. Kept in memory alone, so an entry an earlier process
+   * started has none.
+   */
+  readonly entrySeconds: ReadonlyMap<string, number>;
+  /**
    * The entry running in this process and what it has printed, or none.
    *
    * The process's own fact rather than the screen's reading of it. See
@@ -905,6 +913,7 @@ function* start(
     /** How the last entry to finish finished. */
     let finished: Result<unknown> | undefined;
     const executions = new Map<string, ReplEntryExecution>();
+    const entrySeconds = new Map<string, number>();
     yield* ensure(() => {
       executions.clear();
     });
@@ -1140,6 +1149,7 @@ function* start(
       get entryStarted() {
         return live && positioned ? running?.startedAt : undefined;
       },
+      entrySeconds,
       get printing(): ReplPrinting | undefined {
         // The task's own key, so the text is credited to the entry that is
         // actually producing it. `live` is what ends it: a task whose entry
@@ -1815,7 +1825,10 @@ function* start(
         // and the Agent attachment all come down first, and only then does the
         // session say it is no longer live. The two readings that describe
         // work in flight go with it, because by now there is none.
-        yield* ensure(() => {
+        yield* ensure(function* () {
+          if (startedAt !== undefined) {
+            entrySeconds.set(key, (yield* ReplClock.operations.now()) - startedAt);
+          }
           live = false;
           lifecycle.close(key);
           // Said on the ordinary path, because nothing else will: an entry

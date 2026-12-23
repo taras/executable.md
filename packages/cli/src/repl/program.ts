@@ -4713,6 +4713,7 @@ function liveOf(
     pausable: session.controller !== undefined,
     running: session.live,
     roundStarted: session.entryStarted,
+    roundSeconds: session.entrySeconds,
     agent: session.agent,
     lifecycle: session.lifecycle,
     componentActivity: session.activity?.activity(),

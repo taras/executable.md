@@ -226,6 +226,48 @@ describe("1048 — selected chat preparation", () => {
     expect(results[1]).toBe(results[0]);
   });
 
+  it("measures no finished Round's heading again while other rows change", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 12, 1);
+    const view = typingView(read, WIDE);
+    const renderer = yield* useReplRenderer(WIDE);
+    const measure = renderer.measure;
+    let measured = 0;
+    renderer.measure = (ops, dimensions) => {
+      measured++;
+      return measure(ops, dimensions);
+    };
+    const counts: number[] = [];
+    for (const known of [0, 12]) {
+      const roundSeconds = new Map(
+        read.model.entries.slice(0, known).map((entry) => [entry.key, 200]),
+      );
+      const activity = { agent: "Reviewer", label: "Running focused tests", started: 1000 };
+      const slot = { key: "probe", entry: read.model.entries[0].key, order: 0, activity };
+      const slots = [{ ...slot, last: undefined, durable: undefined }];
+      const sample = {
+        ...view,
+        live: { ...view.live, roundSeconds, agent: { ...view.live.agent, slots } },
+        frameAt: 1000,
+      };
+      const store = createChatPreparationStore(createPlainFitStore());
+      const warm = yield* store.prepare(sample, renderer, 68);
+      if (!warm.ok) {
+        throw warm.error;
+      }
+      measured = 0;
+      const next = yield* store.prepare({ ...sample, frameAt: 1001 }, renderer, 68);
+      if (!next.ok) {
+        throw next.error;
+      }
+      counts.push(measured);
+      expect(
+        next.value.rows.filter((row) => row.kind === "text" && row.label.endsWith("  3m 20s")),
+      ).toHaveLength(known);
+    }
+    expect(counts[1]).toBe(counts[0]);
+  });
+
   it("shows a permission receipt on the first frame after the decision", function* () {
     const page = yield* useReplPage({ size: WIDE });
     const read = yield* generateTypingHistory(page, 1, 1);

@@ -337,6 +337,8 @@ export interface ReplLive {
    * Absent for a Round an earlier process started, because no record holds it.
    */
   readonly roundStarted?: number;
+  /** How many seconds each Round this process started and finished took, by its key. */
+  readonly roundSeconds?: ReadonlyMap<string, number>;
   /**
    * What this process knows about Agent work no record holds yet.
    *
@@ -5890,7 +5892,10 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
     before.mark?.text !== next.mark?.text ||
     before.mark?.role !== next.mark?.role ||
     before.tail !== next.tail ||
-    before.short !== next.short
+    before.short !== next.short ||
+    before.total !== next.total ||
+    before.note?.text !== next.note?.text ||
+    before.note?.token !== next.note?.token
   ) {
     return false;
   }
@@ -6115,7 +6120,6 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     reading?.setup?.failure,
     staging?.pendingStatus?.text,
     staging?.pendingStatus?.total,
-    staging?.roundTotal,
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
@@ -6159,6 +6163,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       one.message,
       one.entry,
       one.settled,
+      staging?.roundTotals.get(one.entry),
       view.state.showUsage === true ? one.usageLine : undefined,
       entry?.key,
       entry?.order,
@@ -6234,6 +6239,7 @@ export function createChatPreparationStore(
         readonly renderer: ReplRenderer;
         readonly prefix: SettledChatPrefix | undefined;
         readonly statusFits: ReadonlyMap<string, { text: string; tail: string; fitted: string }>;
+        readonly timedRows: ReadonlyMap<string, TimedRow>;
       }
     | undefined;
   const tables: ReplTableLayouts = new WeakMap();
@@ -6291,13 +6297,19 @@ export function createChatPreparationStore(
       formatted.settle();
       const fittedChat: ReplChatComposed[] = [];
       const statusFits = new Map<string, { text: string; tail: string; fitted: string }>();
+      const timedRows = new Map<string, TimedRow>();
       for (const one of chat) {
         if (one.kind === "text" && one.total !== undefined) {
-          const timed = yield* fitTimedRow(renderer, view.size, one, one.total, room);
-          if (!timed.ok) {
-            return timed;
+          let retained = previous?.timedRows.get(one.key);
+          if (retained === undefined || !sameSettledChatItem(retained.composed, one)) {
+            const fitted = yield* fitTimedRow(renderer, view.size, one, one.total, room);
+            if (!fitted.ok) {
+              return fitted;
+            }
+            retained = { composed: one, fitted: fitted.value };
           }
-          fittedChat.push(timed.value);
+          timedRows.set(one.key, retained);
+          fittedChat.push(retained.fitted);
         } else if (one.kind === "text" && one.short !== undefined) {
           let retained = previous?.statusFits.get(one.key);
           if (retained?.text !== one.text || retained.tail !== one.short) {
@@ -6480,6 +6492,7 @@ export function createChatPreparationStore(
           rows: view.size.rows,
           sequence,
           statusFits,
+          timedRows,
         };
         liveCuts = live;
         complete = true;
@@ -6494,6 +6507,12 @@ export function createChatPreparationStore(
       }
     },
   };
+}
+
+/** A row as it was composed, and as it was fitted beside its time. */
+interface TimedRow {
+  readonly composed: ReplChatComposed;
+  readonly fitted: ReplChatComposed;
 }
 
 /**
@@ -16062,8 +16081,8 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly pendingStatus?: SidekickStatus;
-  /** How long the running Round has taken, where this process saw it start. */
-  readonly roundTotal?: string;
+  /** How long each Round here has taken, by its key, where this process saw it start. */
+  readonly roundTotals: ReadonlyMap<string, string>;
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -16090,16 +16109,46 @@ interface ReplChatComponentActivity {
   readonly time: string;
 }
 
-/** When the Round this conversation started and is still running began, if this process saw it. */
+/**
+ * When the Round this conversation started and this process still runs began.
+ *
+ * A Round whose outcome is recorded still counts here until its work has come
+ * down, as it does in the running row.
+ */
 function chatRoundStarted(view: ReplView, workspace: ReplWorkspace): number | undefined {
   const last = view.model.entries.at(-1);
   return view.live.running &&
     view.state.route.at === undefined &&
     last !== undefined &&
-    last.terminal === undefined &&
+    last.terminal?.status !== "cancelled" &&
     workspace.work.some((one) => one.entry === last.key)
     ? view.live.roundStarted
     : undefined;
+}
+
+/** The whole time of every Round this conversation started, where this process knows it. */
+function chatRoundTotals(view: ReplView, workspace: ReplWorkspace): ReadonlyMap<string, string> {
+  const totals = new Map<string, string>();
+  const seconds = view.live.roundSeconds;
+  if (seconds !== undefined && seconds.size > 0) {
+    const started = new Set(workspace.work.map((one) => one.entry));
+    for (const { key, terminal } of view.model.entries) {
+      const took = seconds.get(key);
+      if (
+        took !== undefined &&
+        started.has(key) &&
+        (terminal?.status === "ok" || terminal?.status === "err")
+      ) {
+        totals.set(key, elapsedTime(took, "finished"));
+      }
+    }
+  }
+  const running = chatRoundStarted(view, workspace);
+  const last = view.model.entries.at(-1);
+  if (running !== undefined && last !== undefined && view.frameAt !== undefined) {
+    totals.set(last.key, elapsedTime(elapsedSeconds(running, view.frameAt), "running"));
+  }
+  return totals;
 }
 
 const SIDEKICK_SPINNER = ["⠋", "⠙", "⠹", "⠸"];
@@ -16165,12 +16214,8 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const round = chatComponentActivity(view, workspace);
   const response = round === undefined ? chatResponseActivity(view, workspace) : undefined;
   const detail = round ?? response?.activity;
-  const roundStarted = chatRoundStarted(view, workspace);
   return {
-    roundTotal:
-      roundStarted === undefined || view.frameAt === undefined
-        ? undefined
-        : elapsedTime(elapsedSeconds(roundStarted, view.frameAt), "running"),
+    roundTotals: chatRoundTotals(view, workspace),
     componentActivity:
       detail === undefined
         ? undefined
@@ -16269,7 +16314,7 @@ function workComposed(
     const delivered = delivery?.entry === entry.key;
     const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${roundStateWord(state)}${running ? "" : " ›"}`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
-    const total = running ? staging.roundTotal : undefined;
+    const total = staging.roundTotals.get(entry.key);
     const lines =
       suffix && total === undefined
         ? [
