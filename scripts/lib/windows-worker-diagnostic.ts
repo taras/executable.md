@@ -15,14 +15,15 @@ const diagnosticKey = Symbol.for("executable.md:pr1843-diagnostic");
 const diagnosticState = globalThis[diagnosticKey] ??= { start: performance.now(), sequence: 0, aliases: new WeakMap(), next: 0, requests: new WeakMap(), starts: new WeakMap(), pending: new Map() };
 function diagnostic(event, owner, value = null) {
   const state = diagnosticState;
-  if (!process.env.XMD_WINDOWS_DIAGNOSTIC || state.sequence > 4096) return;
+  const incomplete = event === "observation:incomplete-close";
+  if (!process.env.XMD_WINDOWS_DIAGNOSTIC || (!incomplete && state.sequence > 4096)) return;
   if (owner && !state.aliases.has(owner)) state.aliases.set(owner, ++state.next);
   const sequence = ++state.sequence;
   if (owner && !state.starts.has(owner)) state.starts.set(owner, performance.now());
   try {
     // Synchronous persistence preserves the last observation on forced termination.
     // oxlint-disable-next-line local/no-sync-filesystem
-    diagnosticAppend(process.env.XMD_WINDOWS_DIAGNOSTIC, JSON.stringify({ sequence, ms: Math.round(performance.now() - state.start), elapsed: owner ? Math.round(performance.now() - state.starts.get(owner)) : null, event: sequence === 4097 ? "truncated" : event, owner: owner ? state.aliases.get(owner) : null, value }) + "\\n");
+    diagnosticAppend(process.env.XMD_WINDOWS_DIAGNOSTIC, JSON.stringify({ sequence, ms: Math.round(performance.now() - state.start), elapsed: owner ? Math.round(performance.now() - state.starts.get(owner)) : null, event: sequence === 4097 && !incomplete ? "truncated" : event, owner: owner ? state.aliases.get(owner) : null, value }) + "\\n");
   } catch {}
 }
 function diagnosticChild(kind, child, owner) {
@@ -62,6 +63,7 @@ export function instrumentWindowsWorker(path: string, source: string): string {
   const file = basename(path);
   if (file === "bun-host.ts") {
     return (
+      RECORDER +
       'import { ensure as diagnosticEnsure, until as diagnosticUntil } from "effection";\n' +
       replace(
         source,
@@ -70,9 +72,22 @@ export function instrumentWindowsWorker(path: string, source: string): string {
         // Registered first: product teardown finishes before observation joins, and main exits last.
         yield* diagnosticEnsure(function* () {
           const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
-          while (observed?.pending.size) {
-            for (const child of observed.pending.keys()) { child.ref(); }
-            yield* diagnosticUntil(Promise.all(observed.pending.values()));
+          if (!observed?.pending.size) { return; }
+          // One timer holds the event loop; child reference state is never changed.
+          let timer;
+          const expired = new Promise(resolve => { timer = setTimeout(() => resolve(true), 1000); });
+          try {
+            while (observed.pending.size) {
+              const timedOut = yield* diagnosticUntil(Promise.race([
+                Promise.all(observed.pending.values()).then(() => false), expired,
+              ]));
+              if (timedOut) {
+                diagnostic("observation:incomplete-close", null, observed.pending.size);
+                break;
+              }
+            }
+          } finally {
+            clearTimeout(timer);
           }
         });`,
       )

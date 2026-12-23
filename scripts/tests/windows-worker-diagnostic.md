@@ -15,9 +15,13 @@ worker row uses the ordinary build and is unchanged. A separate row builds with
 60-second deadline, isolated environment, empty cache, unreachable registry and
 success assertions. A build-only substitution in `bun-host.ts` registers an
 Effection teardown before CLI work starts. Product teardown runs first; then the
-diagnostic references and awaits pending child close observers, including helpers
-ACPX unreferences, before Effection performs its hard exit. Effection retains
-ownership of the exit status. Normal production entrypoints are unchanged.
+diagnostic observes pending child close promises for at most one second total,
+including helpers ACPX unreferences, before Effection performs its hard exit.
+One timer holds the event loop; child references are never acquired or changed.
+The timer is cleared on both completion and expiry. Effection retains ownership
+of the exit status. Expiry records `observation:incomplete-close` with the count
+of unresolved observers, not a claim of closure. The observation budget does not
+limit product cleanup or replace its process termination policy. Normal production entrypoints are unchanged.
 Outer cancellation retains the existing process-tree cleanup; the diagnostic
 makes no stronger claim about that Windows adapter. ACPX helper budgets,
 cleanup decisions, arguments and response handling remain unchanged.
@@ -29,8 +33,9 @@ exit codes, counts, booleans and fixed signal names. Aliases are local objects,
 not process or session IDs. Wire IDs are held only in memory to match replies.
 No payloads, process rows, paths, commands, environment values or error messages
 are recorded. Writes are synchronous so an observation survives termination;
-write failures are ignored without changing the worker result. At most 4097
-records are written, with the last marked `truncated`.
+write failures are ignored without changing the worker result. Ordinary events
+are capped at 4097 records, with the last marked `truncated`. One additional
+incomplete-close record is reserved so expiry is visible even after truncation.
 
 `PR1843 diagnostic JSONL` prints from test scope teardown before the temporary
 file is removed, including after a timeout if process cleanup returns. The native
@@ -87,23 +92,28 @@ compiled diagnostic entrypoint that registers a real child pending until joined.
 It asserts `pending-at-join`, `child-close`, then `exit-after-close`, preserving
 both success (0) and failure (1) exit statuses. A test-only hard-exit wrapper joins
 the child even on regression and records if hard exit was requested too early.
-The ordinary standalone rows still execute.
+A third control supplies eight withheld close promises backed only by doubles.
+It requires the compiled CLI to finish with its original failure status before a
+three-second safety watchdog releases them, print the unresolved count, leave
+reference counts unchanged, and clear the observation timer. No real child is
+created by that control. The ordinary standalone rows still execute.
 
 Original evidence stays under
 `artifacts/bun-1832-windows/ci-1843/`, including
 `astra-worker-timeout/report.md` and `158993329693.clean`. Local implementation
 logs are under `/private/tmp/pr1843-native-diagnostic/`; correction evidence is
-under `/private/tmp/pr1843-diagnostic-correction/`. First-failure logs are retained.
+under `/private/tmp/pr1843-diagnostic-correction/`. The observation-budget
+correction and its first-failure log are under `/private/tmp/pr1843-diagnostic-budget/`.
+All earlier evidence is retained.
 The correction receipt supersedes the original receipt's post-import join and
 PowerShell timeout guarantees. The native cause remains unresolved until the
 maintainer runs the
 Windows job and returns its `PR1843` records to the Problem solver. No remote CI,
 push or PR metadata change is part of this implementation.
 
-Once the cause is identified, revert the correction commit first, then
-`ea485d7b592c6c5257973fc11a5471b0e27a0c48` (the original diagnostic commit).
-The correction SHA is recorded in the correction receipt. Together these reverts
-remove the diagnostic
-build option and on-load substitutions, this helper module and handoff, the three
-additional suite rows and their imports/environment option, and the temporary
+Once the cause is identified, revert the observation-budget correction (SHA in
+its receipt), then `7b5f15fbba624d4b0201cc47dcaa76a002e9b22e`, then
+`ea485d7b592c6c5257973fc11a5471b0e27a0c48`. These three reverts remove the
+diagnostic build option and substitutions, helper module and handoff, four
+additional suite rows and their imports/environment option, and temporary
 release-spec paragraph. Keep the original worker row and structured-argv repair.

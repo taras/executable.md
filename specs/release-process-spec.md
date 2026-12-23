@@ -822,8 +822,9 @@ row and runs the same fixture with the same isolation, assertions and 60-second
 deadline. In-memory build substitutions observe ACPX stages without changing
 vendor files or the ordinary executable. Bounded, sanitized timing records print
 to the CI log when test teardown runs, including after timeout cleanup returns.
-A build-only host substitution joins pending close observers before Effection's
-hard exit. The existing Windows process adapter's timeout cleanup is unchanged;
+A build-only host substitution observes pending closure for one second total
+before Effection's hard exit, recording the unresolved count on expiry without
+changing the command's exit status or child references. The existing Windows process adapter's timeout cleanup is unchanged;
 a timeout alone does not prove closure or bounded cleanup.
 [The diagnostic handoff](../scripts/tests/windows-worker-diagnostic.md) describes
 interpretation, limitations and removal.

@@ -432,9 +432,12 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
           observed.pending.delete(child);
           resolve();
         }));
-        observed.pending.set(child, close);
+        observed.pending.set(child, { then(resolve, reject) {
+          record(closed ? "join-too-late" : "pending-at-join");
+          child.stdin.end();
+          return close.then(resolve, reject);
+        } });
         const ref = child.ref.bind(child);
-        child.ref = () => { record(closed ? "join-too-late" : "pending-at-join"); child.stdin.end(); return ref(); };
         child.unref();
         // The fallback joins the real child even when testing the broken hard-exit ordering.
         const exit = process.exit.bind(process);
@@ -460,6 +463,69 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       expect(result.code).toBe(failure ? 1 : 0);
       expect(yield* readTextFile(trace)).toBe("pending-at-join\nchild-close\nexit-after-close\n");
     }
+  });
+
+  itDiagnostic("bounds withheld close observation without changing CLI failure", function* () {
+    const directory = yield* useTempDirectory("xmd-diagnostic-budget-");
+    const executable = join(directory, WINDOWS ? "xmd.exe" : "xmd");
+    yield* compileBun({ output: executable, windowsWorkerDiagnostic: true });
+    const trace = join(directory, "trace.jsonl");
+    const plugin = join(directory, "withheld.mjs");
+    yield* writeTextFile(
+      plugin,
+      `
+      const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
+      // No real processes: the watchdog makes even the broken observer test finite.
+      const setTimer = globalThis.setTimeout;
+      const clearTimer = globalThis.clearTimeout;
+      let budgetTimer;
+      let timerCleared = false;
+      globalThis.setTimeout = (fn, delay, ...args) => {
+        const timer = setTimer(fn, delay, ...args);
+        if (delay === 1000) { budgetTimer = timer; }
+        return timer;
+      };
+      globalThis.clearTimeout = timer => {
+        if (timer === budgetTimer) { timerCleared = true; }
+        clearTimer(timer);
+      };
+      let refs = 0;
+      let released = false;
+      let release;
+      const closed = new Promise(resolve => { release = resolve; });
+      for (let index = 0; index < 8; index++) {
+        const child = { ref() { refs++; }, unref() { refs--; } };
+        observed.pending.set(child, closed);
+      }
+      const watchdog = setTimeout(() => {
+        released = true;
+        observed.pending.clear();
+        release();
+      }, 3000);
+      const exit = process.exit.bind(process);
+      process.exit = code => {
+        clearTimeout(watchdog);
+        console.log(JSON.stringify({ released, refs, code, timerCleared }));
+        exit(code);
+      };
+      export default { name: "withheld-close", *install() { throw new Error("controlled failure"); } };
+    `,
+    );
+    yield* writeTextFile(join(directory, "empty.md"), "ready\n");
+    const result = yield* scoped(function* () {
+      yield* Stdio.around({ *stdout() {}, *stderr() {} });
+      return yield* exec(shellQuote(executable), {
+        arguments: ["run", "empty.md", "--raw", `--plugin=${plugin}`],
+        cwd: directory,
+        env: { XMD_WINDOWS_DIAGNOSTIC: trace },
+      }).join();
+    });
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('"released":false,"refs":0,"code":1,"timerCleared":true');
+    const records = yield* readTextFile(trace);
+    expect(records).toContain('"event":"observation:incomplete-close","owner":null,"value":8');
+    expect(records).not.toContain('"event":"helper:close"');
+    console.log("PR1843 withheld-close JSONL\n" + records);
   });
 
   it("stops a command the document gave up on", function* () {
