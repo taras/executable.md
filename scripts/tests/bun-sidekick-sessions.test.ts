@@ -4,10 +4,10 @@
  *
  * Both executables run as a person runs them: a real terminal, a real history
  * and the machine-wide session namespace, all beneath a `HOME` of the row's own.
- * The packaged Claude adapter is real; what it launches is the scripted CLI in
- * `packages/acp/tests/fixtures`, which records the conversation each process was
- * started for. That record is what says a turn continued the chat instead of
- * beginning another one.
+ * The packaged Claude and Codex adapters are real; what each launches is a
+ * scripted CLI in `packages/acp/tests/fixtures`, which records the conversation
+ * every process began or resumed. That record is what says a turn continued the
+ * chat instead of beginning another one.
  *
  * The peer needs `deno` on PATH and fails without it: a chat Bun created itself
  * proves nothing about the ones people already have.
@@ -44,7 +44,7 @@ import { SEND } from "../../packages/cli/tests/support/screen-journeys.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const FAKE_CLAUDE = join(ROOT, "packages/acp/tests/fixtures/fake-claude-cli.cjs");
+const FIXTURES = join(ROOT, "packages/acp/tests/fixtures");
 
 /** Loading an entrypoint, and installing the packaged adapter on a first turn. */
 const REACH_MS = 90_000;
@@ -58,10 +58,63 @@ const REPLY = "Scripted answer.";
 
 /** What one conversation's process was started for, or was asked. */
 interface ProviderEvent {
-  readonly event: string;
+  readonly event: "started" | "prompt";
   readonly session: string;
   readonly resumed?: boolean;
 }
+
+/** One scripted agent: what its CLI is told, and how to read what it recorded. */
+interface Provider {
+  prepare(directory: string): Operation<Record<string, string>>;
+  readonly log: string;
+  event(line: Record<string, unknown>): ProviderEvent | undefined;
+}
+
+const CLAUDE: Provider = {
+  *prepare(directory) {
+    return {
+      CLAUDE_CODE_EXECUTABLE: join(FIXTURES, "fake-claude-cli.cjs"),
+      FAKE_CLAUDE_LOG: join(directory, "events.jsonl"),
+      FAKE_CLAUDE_STATE_DIR: directory,
+      FAKE_CLAUDE_HOLD: join(directory, "hold"),
+      FAKE_CLAUDE_REPLY: `<Output>${REPLY}</Output>`,
+    };
+  },
+  log: "events.jsonl",
+  event({ event, session, resumed }) {
+    return event === "started" || event === "prompt"
+      ? { event, session: String(session), resumed: resumed === true }
+      : undefined;
+  },
+};
+
+const CODEX: Provider = {
+  *prepare(directory) {
+    yield* ensureDir(join(directory, "holders"));
+    yield* ensureDir(join(directory, "replies"));
+    for (const turn of [1, 2, 3]) {
+      yield* writeTextFile(join(directory, "replies", `${turn}.txt`), `<Output>${REPLY}</Output>`);
+    }
+    return {
+      CODEX_PATH: join(FIXTURES, "fake-codex-app-server.cjs"),
+      FAKE_CODEX_WRITERS: directory,
+    };
+  },
+  log: "events.jsonl",
+  event({ event, thread }) {
+    const session = String(thread);
+    switch (event) {
+      case "thread/start":
+        return { event: "started", session, resumed: false };
+      case "thread/resume":
+        return { event: "started", session, resumed: true };
+      case "turn/accepted":
+        return { event: "prompt", session };
+      default:
+        return undefined;
+    }
+  },
+};
 
 type Xmd = readonly string[];
 
@@ -81,25 +134,22 @@ interface Machine {
   hold(held: boolean): Operation<void>;
 }
 
-function* useMachine(): Operation<Machine> {
+function* useMachine(agent: "claude" | "codex"): Operation<Machine> {
+  const provider = agent === "claude" ? CLAUDE : CODEX;
   const home = yield* until(realpath(yield* useTempDirectory("xmd-bun-chat-")));
   const project = join(home, "project");
-  const state = join(home, "claude-state");
+  const state = join(home, "provider");
   yield* ensureDir(project);
   yield* ensureDir(state);
-  const log = join(home, "claude.log");
-  const hold = join(home, "claude-hold");
+  const log = join(state, provider.log);
+  const hold = join(state, "hold");
   const pidFile = join(home, "xmd.pid");
   const sessions = join(home, ".acpx", "xmd-native-sessions", "v1");
   const denoDir = JSON.parse(
     (yield* exec("deno", { arguments: ["info", "--json"], cwd: home }).expect()).stdout,
   ).denoDir;
   const settings: Record<string, string> = {
-    CLAUDE_CODE_EXECUTABLE: FAKE_CLAUDE,
-    FAKE_CLAUDE_LOG: log,
-    FAKE_CLAUDE_STATE_DIR: state,
-    FAKE_CLAUDE_HOLD: hold,
-    FAKE_CLAUDE_REPLY: `<Output>${REPLY}</Output>`,
+    ...(yield* provider.prepare(state)),
     DENO_DIR: String(denoDir),
     // npm writes its own upgrade notice over the screen otherwise.
     NPM_CONFIG_UPDATE_NOTIFIER: "false",
@@ -121,7 +171,7 @@ function* useMachine(): Operation<Machine> {
         "repl",
         ...(location === undefined ? [] : [location]),
         "--sidekick-agent",
-        "claude",
+        agent,
         "--deny-all",
       ];
       const assigned = Object.entries(settings).map(
@@ -159,8 +209,7 @@ function* useMachine(): Operation<Machine> {
       return (yield* readTextFile(log))
         .split("\n")
         .filter((line) => line !== "")
-        .map((line) => JSON.parse(line))
-        .filter((one) => one.event === "started" || one.event === "prompt");
+        .flatMap((line) => provider.event(JSON.parse(line)) ?? []);
     },
     digest,
     *ownership() {
@@ -285,20 +334,22 @@ describe("a retained Sidekick chat across xmd builds", () => {
     bun = [binary];
   });
 
-  it("standalone Bun continues a chat Deno created, and Deno continues it again", function* () {
-    const machine = yield* useMachine();
-    const created = yield* ask(machine, deno, 1);
-    const route = yield* machine.route();
-    const continued = yield* ask(machine, bun, 2, created);
-    expect(yield* machine.ownership()).toMatchObject({ state: "idle", release: "quiesced" });
-    yield* ask(machine, deno, 3, continued);
-    yield* expectOneConversation(machine);
-    // How the chat was constructed is stated once, by the build that did it.
-    expect(yield* machine.route()).toBe(route);
-  });
+  for (const agent of ["claude", "codex"] as const) {
+    it(`standalone Bun continues a ${agent} chat Deno created, and Deno continues it again`, function* () {
+      const machine = yield* useMachine(agent);
+      const created = yield* ask(machine, deno, 1);
+      const route = yield* machine.route();
+      const continued = yield* ask(machine, bun, 2, created);
+      expect(yield* machine.ownership()).toMatchObject({ state: "idle", release: "quiesced" });
+      yield* ask(machine, deno, 3, continued);
+      yield* expectOneConversation(machine);
+      // How the chat was constructed is stated once, by the build that did it.
+      expect(yield* machine.route()).toBe(route);
+    });
+  }
 
   it("a live owner excludes the other build, and a killed one is recovered explicitly", function* () {
-    const machine = yield* useMachine();
+    const machine = yield* useMachine("claude");
     const location = yield* ask(machine, deno, 1);
     const digest = yield* machine.digest();
     const inspect = ["session", "ownership", "--key-digest", digest, "--json"];

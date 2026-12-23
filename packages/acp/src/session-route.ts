@@ -387,7 +387,8 @@ export interface SessionRouteIO {
   mkdir(path: string, options: { recursive: boolean; mode: number }): Promise<unknown>;
   writeTextFile(path: string, data: string, options: { mode: number }): Promise<unknown>;
   readTextFile(path: string): Promise<string>;
-  open(path: string, options: Record<string, boolean>): Promise<unknown>;
+  /** Make what `path` holds durable, and settle with nothing left open. */
+  flush(path: string): Promise<void>;
   link(from: string, to: string): Promise<unknown>;
   remove(path: string): Promise<unknown>;
 }
@@ -407,7 +408,17 @@ function routeHost(): SessionRouteIO | undefined {
     mkdir: (path, options) => Promise.resolve(mkdir(path, options)),
     writeTextFile: (path, data, options) => Promise.resolve(writeTextFile(path, data, options)),
     readTextFile: (path) => Promise.resolve(readTextFile(path)) as Promise<string>,
-    open: (path, options) => Promise.resolve(open(path, options)),
+    flush: (path) =>
+      Promise.resolve(open(path, { read: true })).then((value) => {
+        const file = hostFile(value);
+        return file?.sync().then(
+          () => file.close(),
+          (cause: unknown) => {
+            file.close();
+            throw cause;
+          },
+        );
+      }),
     link: (from, to) => Promise.resolve(link(from, to)),
     remove: (path) => Promise.resolve(remove(path)),
   };
@@ -442,6 +453,28 @@ function exists(cause: unknown): boolean {
     (typeof cause === "object" && cause !== null && Reflect.get(cause, "code") === "EEXIST") ||
     (cause instanceof Error && cause.name === "AlreadyExists")
   );
+}
+
+/**
+ * Host work that a cancelled publication waits for.
+ *
+ * The caller holds the session's ownership until this publication ends. A write,
+ * flush or link still running after that would act on a session someone else may
+ * own by then.
+ */
+function joined<T>(start: () => Promise<T>): Operation<T> {
+  return scoped(function* () {
+    let running: Promise<T> | undefined;
+    yield* ensure(function* () {
+      if (running) {
+        yield* until(running);
+      }
+    });
+    running = start();
+    const value = yield* until(running);
+    running = undefined;
+    return value;
+  });
 }
 
 /** Whether this host can keep durable routes at all. */
@@ -513,14 +546,6 @@ export function createSessionRouteStoreFromIO(
     return route;
   }
 
-  function* flush(path: string): Operation<void> {
-    const opened = hostFile(yield* until(host.open(path, { read: true })));
-    if (opened) {
-      yield* until(opened.sync());
-      opened.close();
-    }
-  }
-
   return {
     *read(key) {
       yield* prepared();
@@ -563,12 +588,12 @@ export function createSessionRouteStoreFromIO(
 
         // Complete and durable before anything can observe it: a reader that
         // found a half-written winner would be reading a session nobody has.
-        yield* until(
+        yield* joined(() =>
           host.writeTextFile(staging, serializeAgentSessionRoute(candidate), { mode: 0o600 }),
         );
-        yield* flush(staging);
+        yield* joined(() => host.flush(staging));
 
-        const linked = yield* until(
+        const linked = yield* joined(() =>
           host.link(staging, path).then(
             () => true,
             (cause: unknown) => {
@@ -580,7 +605,7 @@ export function createSessionRouteStoreFromIO(
           ),
         );
         if (linked) {
-          yield* flush(directory);
+          yield* joined(() => host.flush(directory));
           return candidate;
         }
 

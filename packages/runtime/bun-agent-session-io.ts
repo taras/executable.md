@@ -6,10 +6,18 @@
  * namespace and exclude each other in it.
  */
 
-import { constants, mkdir, open, rename, rm } from "node:fs/promises";
+import { closeSync, constants, open, read, write } from "node:fs";
+import { mkdir, rename, rm } from "node:fs/promises";
 import process from "node:process";
+import { promisify } from "node:util";
+import type { AgentSessionHost } from "./agent-session-coordinator.ts";
 import { createBunDescriptorLock } from "./bun-descriptor-lock.ts";
+import { createAgentSessionHostFromIO } from "./deno-agent-session-coordinator.ts";
 import type { AgentSessionHostIO } from "./deno-agent-session-coordinator.ts";
+
+const openDescriptor = promisify(open);
+const readDescriptor = promisify(read);
+const writeDescriptor = promisify(write);
 
 /** Bun 1.5 is the first version `xmd` supports owning sessions on. */
 function supportedBun(): boolean {
@@ -44,20 +52,46 @@ export function createBunAgentSessionHostIO(): AgentSessionHostIO | undefined {
     rename: (from, to) => rename(from, to),
     remove: (path) => rm(path),
     open: (path, options) =>
-      open(path, openFlags(options), typeof options.mode === "number" ? options.mode : 0o666).then(
-        (handle) => ({
-          read: (bytes) =>
-            handle
-              .read(bytes, 0, bytes.length, null)
-              .then(({ bytesRead }) => (bytesRead === 0 ? null : bytesRead)),
-          write: (bytes) => handle.write(bytes).then(({ bytesWritten }) => bytesWritten),
-          tryLock: (exclusive) => Promise.resolve().then(() => lock.tryLock(handle.fd, exclusive)),
-          unlock: () => Promise.resolve().then(() => lock.unlock(handle.fd)),
-          sync: () => handle.sync().then(() => lock.flush(handle.fd)),
-          // Content is flushed and the lock released before anyone closes, so a
-          // close that fails has nothing left to report.
-          close: () => void handle.close().catch(() => {}),
-        }),
-      ),
+      openDescriptor(
+        path,
+        openFlags(options),
+        typeof options.mode === "number" ? options.mode : 0o666,
+      ).then((descriptor) => ({
+        read: (bytes) =>
+          readDescriptor(descriptor, bytes, 0, bytes.length, null).then(({ bytesRead }) =>
+            bytesRead === 0 ? null : bytesRead,
+          ),
+        write: (bytes) =>
+          writeDescriptor(descriptor, bytes).then(({ bytesWritten }) => bytesWritten),
+        tryLock: (exclusive) => Promise.resolve().then(() => lock.tryLock(descriptor, exclusive)),
+        unlock: () => Promise.resolve().then(() => lock.unlock(descriptor)),
+        sync: () => lock.sync(descriptor),
+        close() {
+          // Closing is what releases a lock that could not be unlocked, and the
+          // session is free to its next owner the moment this returns. An
+          // asynchronous close would leave the kernel refusing that owner.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          closeSync(descriptor);
+        },
+      })),
+  };
+}
+
+/** One Bun host's sessions, and the durability its other session state needs. */
+export interface BunAgentSessionHost extends AgentSessionHost {
+  /** Make what `path` holds durable, whether it is a file or a directory. */
+  flush(path: string): Promise<void>;
+}
+
+/** This machine's agent sessions under `root`, or nothing where Bun cannot own one. */
+export function createBunAgentSessionHost(root: string): BunAgentSessionHost | undefined {
+  const io = createBunAgentSessionHostIO();
+  if (io === undefined) {
+    return undefined;
+  }
+  return {
+    ...createAgentSessionHostFromIO(root, io),
+    flush: (path) =>
+      io.open(path, { read: true }).then((file) => file.sync().finally(() => file.close())),
   };
 }

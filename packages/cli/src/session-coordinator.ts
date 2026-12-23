@@ -14,11 +14,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-  createAgentSessionHostFromIO,
-  createBunAgentSessionHostIO,
-  createDenoAgentSessionHost,
-} from "@executablemd/runtime";
+import { createBunAgentSessionHost, createDenoAgentSessionHost } from "@executablemd/runtime";
 import type {
   AgentSessionCoordinator,
   AgentSessionHost,
@@ -84,11 +80,11 @@ export function useMachineSessions(): MachineSessionAssembly {
  * lock to own one with, and refuse as {@link unassembledMachineSessions} does.
  */
 export function useBunMachineSessions(): MachineSessionAssembly {
-  const io = createBunAgentSessionHostIO();
   const root = sessionCoordinatorRoot();
-  return io === undefined
+  const host = createBunAgentSessionHost(root);
+  return host === undefined
     ? unassembledMachineSessions()
-    : assembled(createAgentSessionHostFromIO(root, io), createBunSessionRouteStore(root, io));
+    : assembled(host, createBunSessionRouteStore(root, host));
 }
 
 function assembled(

@@ -15,6 +15,7 @@ import {
   createDenoAgentSessionHostIO,
 } from "../../packages/runtime/deno-agent-session-coordinator.ts";
 import { createBunAgentSessionHostIO } from "../../packages/runtime/bun-agent-session-io.ts";
+import type { AgentSessionHostIO } from "../../packages/runtime/deno-agent-session-coordinator.ts";
 import type { AgentSessionHost, AgentSessionKey } from "@executablemd/runtime";
 
 export const SESSION: AgentSessionKey = {
@@ -58,11 +59,16 @@ export function useLockFiles(): Operation<void> {
   });
 }
 
-/** The production session coordinator over this runtime's own file locks. */
-export function advisorySessionHost(root: string): AgentSessionHost {
+/** The files this runtime's production coordinator owns sessions through. */
+export function advisorySessionIO(): AgentSessionHostIO {
   const io = createDenoAgentSessionHostIO() ?? createBunAgentSessionHostIO();
   if (!io) {
     throw new Error("this host owns no agent session");
   }
-  return createAgentSessionHostFromIO(root, io);
+  return io;
+}
+
+/** The production session coordinator over this runtime's own file locks. */
+export function advisorySessionHost(root: string): AgentSessionHost {
+  return createAgentSessionHostFromIO(root, advisorySessionIO());
 }

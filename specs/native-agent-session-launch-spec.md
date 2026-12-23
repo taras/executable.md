@@ -853,9 +853,10 @@ glibc Linux take the same `flock` on the same lease that Deno does and write the
 same records and routes, so a session one runtime owns is busy to the other, a
 session one abandoned needs the same explicit recovery from the other, and a
 conversation one constructed continues under the other on its original route.
-On macOS a flush is complete only when the drive has emptied its cache, which
-Deno's file synchronization asks for and Bun's does not, so the Bun host asks
-for it itself.
+On macOS a flush is `F_FULLFSYNC`, which also empties the drive's cache; it is
+what Deno's file synchronization is and Bun's is not, so the Bun host makes that
+call itself. A filesystem that cannot perform it fails the publication on every
+host, and none settles for a weaker flush.
 
 Node builds no coordinator, and neither does an earlier Bun, Bun on Windows, or
 Bun on a Linux with another C library. Such a host has no cross-process advisory
