@@ -87,6 +87,7 @@ import {
   answered,
   applied,
   askingFor,
+  answerSidekickRow,
   elicitWithdrawn,
   ENTRIES_WINDOW,
   entriesRowCount,
@@ -7662,7 +7663,8 @@ export function* prepareFrame(
         ...admission,
         windows: new Map(admission.windows).set(
           SIDEKICK_WINDOW,
-          Object.freeze({ ...chatWindow, cue: 1 }),
+          // A row a waiting question already keeps takes nothing more from the chat.
+          Object.freeze({ ...chatWindow, cue: answerSidekickRow(view) ? 0 : 1 }),
         ),
       });
     }

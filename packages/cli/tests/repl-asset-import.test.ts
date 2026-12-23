@@ -423,7 +423,7 @@ describe("mounted asset import", () => {
     repl.fake.script({ reply: invocation(source, "assets/mock.html") });
     repl.fake.script({ reply: "<Output>Imported.</Output>" });
     yield* sendMessage(page, "Import this file");
-    yield* page.until("the import question", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("the import question", (one) => one.shows("Answer Sidekick"));
     yield* openQuestion(page);
     expect(page.screen().shows("( ) Import")).toBe(true);
     expect(page.screen().shows("( ) Decline")).toBe(true);
@@ -434,7 +434,7 @@ describe("mounted asset import", () => {
     yield* page.press("[close]", { after: "Answer" });
     yield* page.until(
       "closed unanswered form",
-      (one) => !formOpen(one) && one.shows("[answer sidekick]"),
+      (one) => !formOpen(one) && one.shows("Answer Sidekick"),
     );
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
@@ -534,7 +534,7 @@ describe("mounted asset import", () => {
       const repl = page.repl;
       repl.fake.script({ reply: invocation(source, "assets/held.bin") });
       yield* sendMessage(page, "Import");
-      yield* page.until("approval pending", (one) => one.shows("[answer sidekick]"));
+      yield* page.until("approval pending", (one) => one.shows("Answer Sidekick"));
       yield* openQuestion(page);
       yield* chooseOption(page, "Import");
       yield* submitForm(page);
@@ -788,17 +788,17 @@ describe("asset import acknowledgement and independent owners", () => {
     yield* page.until("entry question", (one) => one.shows("Answer"));
     page.repl.fake.script({ reply: invocation(source, "assets/never.bin") });
     yield* sendMessage(page, "Import");
-    yield* page.until("import question", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("import question", (one) => one.shows("Answer Sidekick"));
     yield* openQuestion(page);
     yield* page.press("[close]");
     yield* page.until(
       "closed pending import",
-      (one) => !formOpen(one) && one.shows("[answer sidekick]"),
+      (one) => !formOpen(one) && one.shows("Answer Sidekick"),
     );
     yield* stopSidekick(page);
     yield* page.until(
       "joined unanswered import",
-      (one) => sidekickIdle(one) && !one.shows("[answer sidekick]"),
+      (one) => sidekickIdle(one) && !one.shows("Answer Sidekick"),
     );
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);

@@ -196,8 +196,8 @@ describe("wheel real consumers", () => {
     yield* intoComposer(page);
     yield* typed(page, "question please");
     yield* page.key("Enter");
-    yield* page.until("Sidekick waiting", (one) => one.shows("[answer sidekick]"));
-    yield* page.press("[answer sidekick]");
+    yield* page.until("Sidekick waiting", (one) => one.shows("Answer Sidekick"));
+    yield* page.press("Answer Sidekick");
     yield* page.until("Sidekick form", (one) => one.shows("[submit]"));
     yield* typed(page, "held-value");
     yield* key(page, "Tab");
@@ -223,9 +223,9 @@ describe("wheel real consumers", () => {
     yield* page.key("Escape");
     yield* page.until(
       "closed held question",
-      (one) => one.focuses("[answer sidekick]") && !one.shows("[submit]"),
+      (one) => one.focuses("Answer Sidekick") && !one.shows("[submit]"),
     );
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("reopened held value", (one) => one.shows("held-value"));
     expect(page.screen().shows("[submit]")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(1);

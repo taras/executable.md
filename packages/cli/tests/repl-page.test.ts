@@ -405,8 +405,8 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     page.repl.fake.script({
       reply: `<Elicit schema={${JSON.stringify(REVIEW)}} as="answer">Approve the plan?</Elicit>\n`,
     });
-    yield* asked(page, "review it", "[answer sidekick]");
-    yield* page.press("[answer sidekick]");
+    yield* asked(page, "review it", "Answer Sidekick");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the form", (one) => one.shows("[submit]"));
 
     // First editable value -> second field label -> second editable value.

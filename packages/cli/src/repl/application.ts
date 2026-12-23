@@ -3389,7 +3389,9 @@ export function reduceRepl(
       const owning = surfaceForDrawer(action.drawer);
       const crossing = owning !== state.route.surface;
       return navigate(
-        state,
+        // One question is open at a time, and one left open behind a pane nobody
+        // is reading would come back by itself once this one closed.
+        action.drawer.kind === "live-elicit" ? hidingAsking(state) : state,
         model,
         {
           ...state.route,
@@ -3606,6 +3608,8 @@ export function reduceRepl(
       const closed = navigate(state, model, { ...state.route, drawers: remaining }, live);
       // Dismissing the question's drawer discards what was typed into it. It is
       // not an answer, and keeping it would offer it again as though it were.
+      // While the Sidekick is asking too, closing this one is how somebody
+      // reaches the other, so what they typed here waits for them.
       return closing.kind === "live-elicit"
         ? {
             ...closed,
@@ -3613,7 +3617,7 @@ export function reduceRepl(
             // drawer again, or to the draft the question stood in place of.
             state: Object.freeze({
               ...closed.state,
-              form: EMPTY_FORM,
+              form: live.sidekick?.question === undefined ? EMPTY_FORM : state.form,
               restore: Object.freeze({ kind: "asked" }),
             }),
           }
@@ -5268,7 +5272,9 @@ export function elicitWithdrawn(state: ReplState): ReplState {
   }
   const remaining = state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit");
   if (remaining.length === state.route.drawers.length) {
-    return state;
+    // Closed, and it may still hold what was typed. The next question starts
+    // empty.
+    return state.form === EMPTY_FORM ? state : Object.freeze({ ...state, form: EMPTY_FORM });
   }
   return Object.freeze({
     ...state,
@@ -7476,6 +7482,17 @@ function selected(on: boolean): string {
   return on ? "* " : "  ";
 }
 
+/** What follows a tab's label while the Sidekick asks something behind it. */
+const QUESTION_MARK = " ?";
+
+/** That tab's label with the mark in the waiting colour. */
+function askingRuns(label: string, token: ReplPresentationRole): readonly ReplTokenRun[] {
+  return tokenRuns([
+    { text: label, token },
+    { text: QUESTION_MARK, token: "waiting" },
+  ]);
+}
+
 /**
  * The word beside Pause for a live entry, or none when Pause has no place.
  *
@@ -8355,14 +8372,19 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // In a narrow frame the two share the top bar with Sidekick. In a sidebar each
   // heading stays with the list it names, which is where a reader looks for it.
   if (narrow) {
+    const label = `${selected(showSidekick)}Sidekick`;
+    const asks = workspace !== undefined && !showSidekick && askingOutOfSight(view);
     items.push(toEntries);
     items.push(
       row(
         "surface:sidekick",
-        `${selected(showSidekick)}Sidekick`,
+        asks ? label + QUESTION_MARK : label,
         { select: "pane", pane: "sidekick" },
         styleOf("pane-heading", { selected: showSidekick }),
-        workspace === undefined ? {} : { button: true },
+        {
+          ...(workspace === undefined ? {} : { button: true }),
+          ...(asks ? { runs: askingRuns(label, "pane-heading") } : {}),
+        },
       ),
     );
   }
@@ -8492,13 +8514,21 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     for (const tab of workspace === undefined ? [...tabs].reverse() : tabs) {
       const waiting =
         tab.pane === "sidekick" && !tab.active && live.sidekick?.question !== undefined;
+      const role = tab.active ? "pane-heading" : "metadata";
       items.push(
         row(
           tab.key,
-          waiting ? `${tab.label} (question)` : tab.label,
+          !waiting
+            ? tab.label
+            : workspace === undefined
+              ? `${tab.label} (question)`
+              : tab.label + QUESTION_MARK,
           { select: "pane", pane: tab.pane },
-          styleOf(tab.active ? "pane-heading" : "metadata", { selected: tab.active }),
-          workspace === undefined ? {} : { button: true },
+          styleOf(role, { selected: tab.active }),
+          {
+            ...(workspace === undefined ? {} : { button: true }),
+            ...(waiting && workspace !== undefined ? { runs: askingRuns(tab.label, role) } : {}),
+          },
         ),
       );
     }
@@ -8709,8 +8739,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (
     live.question !== undefined &&
     state.route.at === undefined &&
-    // The open question holds its own way out, so nothing offers to open it again.
-    (workspace !== undefined ? !entryQuestionOpen(view) : offering("footer:asked"))
+    // The open question holds its own way out, so nothing offers to open another.
+    (workspace !== undefined ? !questionOpen(view) : offering("footer:asked"))
   ) {
     items.push(
       row(
@@ -10464,9 +10494,13 @@ function presentedAsking(
   // form is still *held* underneath — its question is waiting and its values are
   // typed — and none of that makes it the thing on the screen. Answering
   // otherwise gave History's rows the Sidekick's own controls.
-  if (view.selection.drawers.length > 0) {
-    return undefined;
-  }
+  return view.selection.drawers.length > 0 ? undefined : heldAsking(view);
+}
+
+/** The Sidekick's form this view holds open, whatever is in front of it. */
+function heldAsking(
+  view: ReplView,
+): { readonly held: ReplAsking; readonly question: ReplSidekickQuestion } | undefined {
   const held = view.state.asking;
   const question = view.live.sidekick?.question;
   if (held === undefined || !held.open || question === undefined || question.key !== held.key) {
@@ -10575,6 +10609,47 @@ function presentedInspection(view: ReplView): ReplInspection | undefined {
 /** Whether the running Round's own question is what this view has open. */
 function entryQuestionOpen(view: ReplView): boolean {
   return view.selection.drawers.at(-1)?.kind === "live-elicit";
+}
+
+/**
+ * Whether either question is open, including one a permission request covers.
+ *
+ * The Round's and the Sidekick's are each offered by a button of their own, and
+ * while one is open neither button is drawn.
+ */
+function questionOpen(view: ReplView): boolean {
+  const held = view.state.permissionReturn?.route.drawers ?? [];
+  return (
+    [...view.selection.drawers, ...held].some((drawer) => drawer.kind === "live-elicit") ||
+    heldAsking(view) !== undefined
+  );
+}
+
+/** Whether the pane is showing the conversation its Sidekick question belongs to. */
+function conversationShown(view: ReplView): boolean {
+  return showingSidekick(view) && view.tabBody === undefined;
+}
+
+/** Whether the Sidekick is asking something in a conversation this frame does not show. */
+function askingOutOfSight(view: ReplView): boolean {
+  return view.live.sidekick?.question !== undefined && !conversationShown(view);
+}
+
+/**
+ * Whether the row above the message box belongs to a waiting Sidekick question.
+ *
+ * It stays while a question is open and its button is not drawn, so opening and
+ * closing one moves no row of the conversation.
+ */
+export function answerSidekickRow(view: ReplView): boolean {
+  const reading = view.live.sidekick;
+  return (
+    staged(view) !== undefined &&
+    reading?.question !== undefined &&
+    reading.refusal === undefined &&
+    reading.current &&
+    conversationShown(view)
+  );
 }
 
 /**
@@ -12909,7 +12984,7 @@ export const SESSIONS_WINDOW = "sessions";
  */
 export const SIDEKICK_WINDOW = "sidekick";
 
-/** The row the Sidekick's jump-to-latest control has between the chat and Message. */
+/** The row between the chat and Message: Answer Sidekick at its left, jump to latest at its right. */
 export function latestRow(region: ReplRegion): string {
   return `box:${region}:sidekick:latest:row`;
 }
@@ -17242,18 +17317,6 @@ function workspaceControls(
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
-  const question = reading.question;
-  if (question !== undefined) {
-    items.push(
-      row(
-        "sidekick:answer",
-        "[answer sidekick]",
-        { select: "sidekick-question", question: question.key },
-        styleOf("waiting"),
-        { ...(claim === "sidekick:answer" ? { focus: true } : {}) },
-      ),
-    );
-  }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
   for (const [at, one] of (context.queueStatus ?? []).entries()) {
     items.push(
@@ -17284,10 +17347,7 @@ function workspaceControls(
     // without the controls that will sit around the viewport is the capacity
     // of a region nobody is going to draw.
     const beside = items.filter(
-      (one) =>
-        one.key === "sidekick:back" ||
-        one.key === "sidekick:answer" ||
-        one.key.startsWith("sidekick:recovery:"),
+      (one) => one.key === "sidekick:back" || one.key.startsWith("sidekick:recovery:"),
     ).length;
     const overflowing = trayAllocation(view, context, beside) !== undefined;
     // Which rows this pass puts in the tray.
@@ -17364,6 +17424,17 @@ function workspaceControls(
         );
       }
     }
+  }
+  if (reading.question !== undefined && answerSidekickRow(view) && !questionOpen(view)) {
+    items.push(
+      row(
+        "sidekick:answer",
+        "Answer Sidekick",
+        { select: "sidekick-question", question: reading.question.key },
+        styleOf("waiting"),
+        { button: true, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
+      ),
+    );
   }
   if (
     context.jumpToLatest === true ||
@@ -17991,7 +18062,7 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
  * it on a fraction of a cell.
  *
  * The window is bounded by {@link WORKSPACE_QUEUE_ROWS} and by what the column
- * has left once its heading, the blank row above its body, the chat's own two
+ * has left once its heading, the blank row above its body, the chat's own
  * controls and one row of chat are taken. Eight is a maximum rather than a
  * promise: a narrower column allows fewer, and one with no room allows none,
  * which admits no queue rows at all.
@@ -18009,7 +18080,9 @@ function trayAllocation(
     return undefined;
   }
   const latest =
-    context.jumpToLatest === true || context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
+    context.jumpToLatest === true ||
+    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true ||
+    answerSidekickRow(view)
       ? 1
       : 0;
   const wrapped = (id: string): number =>
@@ -18141,6 +18214,7 @@ function statedButton(key: string, text: string): boolean {
     key === DETAILS_BUTTON ||
     key === USAGE_CONTROL ||
     key === "footer:asked" ||
+    key === "sidekick:answer" ||
     key === "sessions:heading" ||
     key === "entries:heading" ||
     key === "surface:sidekick" ||
@@ -18495,6 +18569,20 @@ function workspacePresentation(input: {
           ];
     if (left.length === 0 && right.length === 0) {
       return [];
+    }
+    // The mark takes the cells between this tab and the next, so no tab moves
+    // when a question arrives or goes.
+    if (id === "conversation" && left.length > 1 && askingOutOfSight(view)) {
+      left.splice(
+        0,
+        2,
+        box({
+          id: `box:${region}:tab:asking`,
+          region,
+          props: fittedRowProps(0),
+          children: left.slice(0, 2),
+        }),
+      );
     }
     // The ids the accepted frame published, so a header that still fits one row
     // is the same box it always was. The tray is a row of its own block rather
@@ -18911,10 +18999,9 @@ function workspacePresentation(input: {
       );
     }
     const queueViewport = `box:${QUEUE_WINDOW}:viewport`;
-    // The rows this body draws besides its chat and that chat's two controls.
+    // The rows this body draws besides its chat.
     const recovery = startingWith("sidekick:recovery:");
-    const extras =
-      byKey("sidekick:back").length + recovery.length + byKey("sidekick:answer").length;
+    const extras = byKey("sidekick:back").length + recovery.length;
     const allocation = trayAllocation(view, context, extras);
     if ((held?.queued.length ?? 0) > 0 && (allocation !== undefined || queueRows.length > 0)) {
       viewports.push(
@@ -18969,17 +19056,22 @@ function workspacePresentation(input: {
             }),
           ];
     const trayHeader = headerRows("tray", region, REPL_PALETTE.conversationSurface);
-    const jump = byKey("sidekick:latest").map((one) =>
-      box({
-        id: latestRow(region),
-        region,
-        props: partsRowProps(1, 0, room),
-        children: [
-          spacer(`box:${region}:${one.key}:space`, region),
-          part(one, region, REPL_PALETTE.conversationSurface),
-        ],
-      }),
-    );
+    const latest = byKey("sidekick:latest");
+    const jump =
+      latest.length === 0 && !answerSidekickRow(view)
+        ? []
+        : [
+            box({
+              id: latestRow(region),
+              region,
+              props: partsRowProps(1, 0, room),
+              children: [
+                ...byKey("sidekick:answer").map((one) => part(one, region)),
+                spacer(`box:${region}:sidekick:latest:space`, region),
+                ...latest.map((one) => part(one, region, REPL_PALETTE.conversationSurface)),
+              ],
+            }),
+          ];
     // The cue follows admission. The allocated viewport must still be present
     // in the earlier measurement, when neither a cue nor its rows are drawn.
     const showQueue = allocation !== undefined || queueRows.length > 0;
@@ -19084,7 +19176,6 @@ function workspacePresentation(input: {
             children: [
               ...(tabColumn ?? input.chatColumn(region)),
               ...byKey("sidekick:back").map((one) => rowBox(one, region, room)),
-              ...byKey("sidekick:answer").map((one) => rowBox(one, region, room)),
               ...recovery.map((one) => rowBox(one, region, room)),
             ],
           }),
@@ -19406,9 +19497,28 @@ function workspacePresentation(input: {
                         box({
                           id: "box:identity:views",
                           props: viewSwitcherProps(REPL_PALETTE.chromeSurface),
-                          children: ["sessions:heading", "entries:heading", "surface:sidekick"]
-                            .flatMap(byKey)
-                            .map((one) => part(one, undefined)),
+                          children: [
+                            ...["sessions:heading", "entries:heading"]
+                              .flatMap(byKey)
+                              .map((one) => part(one, undefined)),
+                            box({
+                              id: "box:identity:views:sidekick",
+                              props: fittedRowProps(0),
+                              children: [
+                                ...byKey("surface:sidekick").map((one) => part(one, undefined)),
+                                // Kept free for the mark, so the views stay in
+                                // place when a question arrives.
+                                ...(askingOutOfSight(view) && !showingSidekick(view)
+                                  ? []
+                                  : [
+                                      box({
+                                        id: "box:identity:views:mark",
+                                        props: statedPartProps(QUESTION_MARK.length),
+                                      }),
+                                    ]),
+                              ],
+                            }),
+                          ],
                         }),
                       ]
                     : []),

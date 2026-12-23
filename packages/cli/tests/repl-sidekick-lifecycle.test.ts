@@ -1670,7 +1670,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
     yield* openQuestion(page);
 
@@ -1693,11 +1693,11 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
       // change keeps both.
       yield* page.press("[close]");
       yield* page.until("the form closing", (one) => !formOpen(one));
-      expect(page.screen().shows("[answer sidekick]")).toBe(true);
+      expect(page.screen().shows("Answer Sidekick")).toBe(true);
       yield* selectPane(page, "bindings");
       yield* selectPane(page, "sidekick");
-      yield* page.until("the notice still in the pane", (one) => one.shows("[answer sidekick]"));
-      yield* page.press("[answer sidekick]");
+      yield* page.until("the notice still in the pane", (one) => one.shows("Answer Sidekick"));
+      yield* page.press("Answer Sidekick");
       yield* page.until("the form reopening", () => formOpen(page.screen()));
       // Exactly what was in it: the choice, the partial reason and what the
       // schema said about it.
@@ -1841,13 +1841,13 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
 
     // The Sidekick's own, opened from its own pane and answered through its own
     // form. Its enum offers values the entry's does not, so an answer that
     // reached the other form could not be mistaken for this one.
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
     expect(page.screen().shows("choice: yes | no")).toBe(true);
     yield* page.type("yes");
@@ -1896,10 +1896,10 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
     // Open, and half filled in, so Stop is reaching a form somebody is using.
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
     yield* page.type("yes");
 
@@ -1908,7 +1908,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* stopSidekick(page);
     yield* page.until("Stop joining and the Sidekick coming to rest", (one) => sidekickIdle(one));
     expect(page.screen().shows("Shall I go on?")).toBe(false);
-    expect(page.screen().shows("[answer sidekick]")).toBe(false);
+    expect(page.screen().shows("Answer Sidekick")).toBe(false);
     expect(page.screen().loop).toBe("pressed");
 
     // Nothing was answered and nothing followed: the intent stands with no
@@ -1949,9 +1949,9 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the new form", (one) => formOpen(one) && one.shows("Asking again."));
     // Empty: no option is marked at all, which is what an untouched form of
     // this shape looks like. Read from the markers rather than from the field
@@ -2011,9 +2011,9 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the form opening", (one) => formOpen(one) && one.shows("Shall I?"));
     yield* page.type("ye");
 
@@ -2058,7 +2058,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       host,
       location: `xmd://repl/${execution}/entries`,
     });
-    expect(againPage.screen().shows("[answer sidekick]")).toBe(false);
+    expect(againPage.screen().shows("Answer Sidekick")).toBe(false);
     expect(againPage.screen().shows("Shall I?")).toBe(false);
     expect(againPage.screen().shows("[close]")).toBe(false);
     // And the chat it does project holds what the stopped process wrote.
@@ -2088,7 +2088,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       expect(composerHolds(page.screen(), "behind the form")).toBe(true);
       // The form covers the message box, so the box holds text nobody can see
       // or reach while the form is open.
-      yield* page.press("[answer sidekick]");
+      yield* page.press("Answer Sidekick");
       yield* page.until("the form over the typed message", (one) => formOpen(one));
       page.repl.terminal.feed("\x03");
     });

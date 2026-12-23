@@ -18,7 +18,7 @@
     <Terminal.WaitForText text="XMD REPL" at={{row:0,column:3}} />
     <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
     <Terminal.WaitForText text="Rounds" row={0} as="rounds" />
-    <AssertEquals actual={sidekick.column + "* Sidekick".length} expected={70} />
+    <AssertEquals actual={sidekick.column + "* Sidekick".length} expected={68} />
     <Terminal.WaitForText text="SIDEKICK" row={1} />
     <Terminal.WaitForText text="+ New Round" present={false} />
     <Terminal.WaitForText text="kept-message" />

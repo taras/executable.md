@@ -1318,11 +1318,11 @@ function* pendingQuestion(
 ): Operation<void> {
   page.repl.fake.script({ reply: askingReply(message, schema) });
   yield* sendMessage(page, "ask");
-  yield* page.until("the question notice", (one) => one.shows("[answer sidekick]"));
+  yield* page.until("the question notice", (one) => one.shows("Answer Sidekick"));
 }
 
 function* openedQuestion(page: ReplPage): Operation<void> {
-  yield* page.press("[answer sidekick]");
+  yield* page.press("Answer Sidekick");
   yield* page.until("the question form", (one) => one.shows("[submit]"));
 }
 
@@ -1378,9 +1378,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* draftText(page, "mine");
       const fed = page.repl.terminal.fed;
       filing.release();
-      yield* page.until("the question announcing without input", (one) =>
-        one.shows("SIDEKICK (question)"),
-      );
+      yield* page.until("the question announcing without input", (one) => one.shows("SIDEKICK ?"));
       expect(page.repl.terminal.fed).toBe(fed);
       expect(composerShown(page.screen())).toBe(false);
       expect(page.screen().shows("[submit]")).toBe(false);
@@ -1398,7 +1396,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* selectPane(page, "sidekick");
       yield* page.until(
         "the notice and wait in its pane",
-        (one) => one.shows("[answer sidekick]") && chatHas(one, "waiting for your answer · "),
+        (one) => one.shows("Answer Sidekick") && chatHas(one, "waiting for your answer · "),
       );
       expect(page.screen().shows("[submit]")).toBe(false);
       expect(composerHolds(page.screen(), "review it")).toBe(false);
@@ -1432,7 +1430,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     yield* page.key("Escape");
     yield* page.until(
       "the held question beside a returned History launcher",
-      (one) => one.shows("[answer sidekick]") && !one.shows("[submit]") && historyLauncher(one),
+      (one) => one.shows("Answer Sidekick") && !one.shows("[submit]") && historyLauncher(one),
     );
     yield* openedQuestion(page);
     expect(historyCovered(page.screen())).toBe(true);
@@ -1444,7 +1442,7 @@ describe("Sidekick question announcement and modal ownership", () => {
   it("Q-P2: control — with no form open, inline History leaves the question waiting", function* () {
     const page = yield* filledQuestion();
     yield* closeDrawer(page);
-    yield* page.until("the question notice", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("the question notice", (one) => one.shows("Answer Sidekick"));
     // The submitted Round is the one selected, so its number opens its steps
     // on the line above the timeline.
     expect(newestNumber(page.screen())).toBe(1);
@@ -1453,7 +1451,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       (one.rows.at(-2) ?? "").includes("No recorded steps"),
     );
     expect(page.repl.outcome()).toBeUndefined();
-    expect(page.screen().shows("[answer sidekick]")).toBe(true);
+    expect(page.screen().shows("Answer Sidekick")).toBe(true);
     expect(page.screen().shows("[submit]")).toBe(false);
   });
 });
@@ -1484,7 +1482,7 @@ describe("PV3/PV4: question and Configure editing", () => {
     yield* page.key("Escape");
     yield* page.until(
       "the held question notice",
-      (one) => one.shows("[answer sidekick]") && !one.shows("[submit]"),
+      (one) => one.shows("Answer Sidekick") && !one.shows("[submit]"),
     );
     yield* openedQuestion(page);
     yield* page.type("?");
@@ -1831,7 +1829,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
 function assertReadOnly(reading: ScreenReading): void {
   expect(reading.shows("[Back to current chat]")).toBe(true);
   expect(composerShown(reading)).toBe(false);
-  for (const absent of ["[configure", "Retry", "[answer sidekick]"]) {
+  for (const absent of ["[configure", "Retry", "Answer Sidekick"]) {
     expect(reading.shows(absent)).toBe(false);
   }
   expect(trayFound(reading, SEND)).toBe(0);
@@ -2232,7 +2230,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
         )
       );
     });
-    for (const absent of ["Approve the plan?", "[submit]", "[answer sidekick]"]) {
+    for (const absent of ["Approve the plan?", "[submit]", "Answer Sidekick"]) {
       expect(page.screen().shows(absent)).toBe(false);
     }
     expect(composerShown(page.screen())).toBe(false);
@@ -2240,7 +2238,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     expect(sidekickShows(page.screen(), "Older answer.")).toBe(true);
     yield* draftText(page, "my entry");
     yield* backToCurrent(page);
-    yield* page.until("the question notice coming home", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("the question notice coming home", (one) => one.shows("Answer Sidekick"));
     expect(page.screen().shows("[submit]")).toBe(false);
     yield* openedQuestion(page);
     yield* page.type("appr");
@@ -2352,7 +2350,7 @@ function* questionThroughKeyboard(explicit: boolean): Operation<ReplPage> {
     expect(draftShows(screen, "ask")).toBe(false);
   }
   yield* sendComposed(page);
-  yield* page.until("the question notice", (one) => one.shows("[answer sidekick]"));
+  yield* page.until("the question notice", (one) => one.shows("Answer Sidekick"));
   yield* openedQuestion(page);
   yield* page.type("partial");
   yield* page.until("the partial answer", (one) => one.shows("message: partial"));
@@ -2457,7 +2455,7 @@ describe("Sidekick drawers across every supported size", () => {
     yield* draftText(page, "mine");
     yield* pendingQuestion(page, "Fill this in.", LONG_SCHEMA);
     yield* compose(page, "later");
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until(
       "the long form opening",
       (one) => one.shows("Fill this in.") && one.shows("one:"),
@@ -2490,16 +2488,16 @@ describe("Sidekick drawers across every supported size", () => {
     }
     expect(page.screen().found("mine", DRAFT_VALUE)).toBe(1);
     yield* page.press("[close]");
-    yield* page.until("the question notice returning", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("the question notice returning", (one) => one.shows("Answer Sidekick"));
     expect(page.screen().shows("[close]")).toBe(false);
     yield* selectPane(page, "bindings");
-    for (const absent of ["[close]", "[answer sidekick]", "Fill this in."]) {
+    for (const absent of ["[close]", "Answer Sidekick", "Fill this in."]) {
       expect(page.screen().shows(absent)).toBe(false);
     }
     yield* selectPane(page, "sidekick");
     expect(page.screen().shows("[close]")).toBe(false);
     expect(composerHolds(page.screen(), "later")).toBe(true);
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the same partial form reopening", (one) => one.shows("one: first"));
     expect(yield* finishDraft(page)).toBe("mine");
   });
@@ -4088,7 +4086,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* sendComposed(page);
     yield* page.until(
       "the question's own notice",
-      (one) => one.shows("[answer sidekick]") && !one.shows("[close]"),
+      (one) => one.shows("Answer Sidekick") && !one.shows("[close]"),
     );
     yield* openedQuestion(page);
     yield* page.type("half up, to the cent");

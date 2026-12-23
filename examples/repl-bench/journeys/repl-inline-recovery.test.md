@@ -9,7 +9,7 @@
     <ReplBench.Type text="keep-answer" />
     <ReplBench.WaitForText text="= keep-answer" />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="[answer sidekick]" present={false} />
+    <ReplBench.WaitForText text="Answer Sidekick" present={false} />
     <ReplBench.WaitForText text="Automatic feedback · generating" />
     <ReplBench.Focus target="sidekick-composer" />
     <Each in={["scripted","Stop Sidekick","∞","Enqueue"]} let="control">

@@ -565,7 +565,8 @@ and what the document renders after it changes because of the recorded answer
 rather than because of anything this process remembered. An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
 it belongs to. Escape closes the drawer without answering and discards what was
-typed into it — an *entry's* drawer, whose own close works this way and whose
+typed into it — an *entry's* drawer, whose own close works this way unless the
+[Sidekick is waiting too](#the-sidekicks-question) and whose
 rule the Sidekick's form does not share; the question stays open, so **Answer**
 is back in the timeline and activating it opens the drawer again. An answer the schema accepts ends
 the question, and the drawer goes with it: it leaves the screen and it leaves the
@@ -580,7 +581,7 @@ Round at work, so that row, Pause, Stop and the other panes stay in view. At
 is being written it stands in the editor's place, and the draft waits behind it:
 an accepted answer, Close and Escape each bring the editor back with focus, and
 with its text, caret and scroll as they were. None of them submits or discards
-the draft. **Answer** is not on the screen while the question it opens is.
+the draft. **Answer** is not on the screen while a question is open.
 
 A question belongs to the entry that is asking it, which is read on the Rounds
 surface. Activating **Answer** therefore goes to that surface, selects the
@@ -1721,8 +1722,8 @@ editable value. Escape closes the top drawer.
 
 Permission close settles its denial before restoring its waiting turn, or the
 modal it interrupted; entry
-question close discards its values, Sidekick question close keeps them, and
-Configure close discards unapplied choices. Successful answers retain their own
+question close discards its values unless the Sidekick is waiting too, Sidekick
+question close keeps them, and Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
 restoration. The rows around the body stay where they are — **XMD REPL** stays
 reachable from inside an open drawer, where it belongs to that drawer. The
@@ -1758,9 +1759,11 @@ growing, moves the window far enough to keep the latest rows at the bottom;
 earlier ones move up and stay reachable with the wheel and reading keys. Scrolling up is how you stop following, and that reading stays where you
 left it while messages continue to arrive and be saved — reaching the end again
 resumes following. While newer rows are below the current reading,
-`jump to latest` stands at the right on a row of its own, directly on the top
-edge of the message box. That row comes from the chat, which has it back at its
-newest message, and the wheel over it scrolls the chat. Activating the control
+`jump to latest` stands at the right of the row directly on the top edge of the
+message box. A waiting Sidekick question has **Answer Sidekick** at the left of
+that row. The row comes from the chat, which has it back at its newest message
+when no Sidekick question waits, and the wheel over it scrolls the chat.
+Activating `jump to latest`
 shows the latest rows and resumes following. A turn chosen from Sessions takes
 precedence over following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
@@ -1839,7 +1842,7 @@ are directly below it, with no blank row between, on the pane's own unshaded
 surface (`#0a0c0e`):
 
 ```text
-                                                jump to latest
+ Answer Sidekick                                jump to latest
 ┌─────────────────────────────────────────────────────────────┐
 │ Send sidekick a message                                     │
 └─────────────────────────────────────────────────────────────┘
@@ -1848,10 +1851,11 @@ surface (`#0a0c0e`):
 
 When Sidekick is idle, the controls end in `∞` and **Send**. While Sidekick is
 working, the order is **Stop Sidekick**, `∞`, **Enqueue**. The full label tells
-it from the Round's own **Stop** on the same row of the screen. Waiting messages
-and `jump to latest` are above the box. Controls too wide for one row take the
+it from the Round's own **Stop** on the same row of the screen. Waiting messages,
+**Answer Sidekick** and `jump to latest` are above the box. Controls too wide for one row take the
 rows below it, with the settings button first. Alt+Down walks from Message
-through them, and Alt+Up through the waiting messages. The loop toggle is Follow. It draws only `∞`, is named
+through them, and Alt+Up through **Answer Sidekick** and the waiting messages.
+The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
 is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
 where it has focus. It takes three cells — a blank cell, the glyph and one
@@ -2546,16 +2550,18 @@ row and follows the round bar directly whenever the bar is visible.
 At the wide and medium sizes the top bar holds **XMD REPL** alone, in every
 state. At the narrow size it also holds the view switcher at its right end:
 Sessions, Rounds and Sidekick, in that order, with `*` before the view on the
-screen. The switcher keeps its place whichever view is showing. It is reached
-first by Tab and by digit 9, while **XMD REPL** stays last in the cycle. The
-top bar says nothing about a Round at any size.
+screen. The two cells after Sidekick stay free for the mark a waiting question puts
+there, an amber `?` (`#c99a3f`), so the switcher keeps its place whichever view
+is showing and whatever is waiting. It is reached first by Tab and by digit 9,
+while **XMD REPL** stays last in the cycle. The top bar says nothing about a
+Round at any size.
 
 **+ New Round** belongs to the Round pane, so at the narrow size only the Rounds
 view shows it. Digit 4 goes there from the other two. Each view starts directly
 below the top bar. While a permission waits, Sessions and Sidekick
 show **[Permission requested]** on a row above their own tabs,
 because the bar that holds it belongs to the Round pane. The row goes when
-nothing waits. A question adds no row to any view: **Answer** is in the timeline.
+nothing waits. A Round's question adds no row to any view: **Answer** is in the timeline.
 
 What a Round is doing is said once, on the row directly above the Round's
 actions. It names the Round, what it is doing now, and how long that has taken:
@@ -4729,9 +4735,17 @@ starts. Removing a message or starting it takes it out of the queue that a
 later Exit can save. Requests from attachments and automatic work end with
 their live owner. An unexpected process loss saves no queue.
 
-A reply may ask a question, and it is answered in the Sidekick's own pane. When
-one is waiting, the pane says so and offers one control that opens its form; the
-Sidekick's tab says so too while that pane is the hidden one. Arrival announces
+<a id="the-sidekicks-question"></a>
+
+A reply may ask a question, and it is answered in the Sidekick's own pane. While
+one waits, **Answer Sidekick** is directly above the message box, with its left
+edge on the box's, and opens the form. While the conversation is hidden, the
+control that shows it has an amber `?` after its name: the top bar's **Sidekick**
+in the other views at the narrow size, and the pane's own **SIDEKICK** tab with
+Todo or Bindings in front. The mark is part of that control and takes cells kept
+free for it, so no tab moves when a question arrives or ends. Activating the
+control shows the conversation and its button and opens no question. A saved
+earlier chat has neither the button nor the row. Arrival announces
 and nothing more: it changes no selected tab, no route, no History position, no
 focus and neither composer, and it opens nothing. Opening is a deliberate act,
 and only that act opens it.
@@ -4762,6 +4776,16 @@ its own designated feedback. The two owners stay independent throughout: an
 entry may be asking at the same moment, neither answer can be taken for the
 other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
+
+When both wait, **Answer** is in the timeline and **Answer Sidekick** above the
+message box, each with the same name and place it has alone. One question is open
+at a time and neither button is drawn while one is, so the other is reached by
+closing or answering the one in front. The row of **Answer Sidekick** stays
+blank meanwhile, and the chat keeps its place. Afterwards the button of whatever
+still waits is back; a question never opens because another one ended. Answering,
+closing or stopping either leaves the other waiting with everything typed into
+it. The Round's question also keeps its values through its own close while the
+Sidekick is waiting too, because closing is the way from one to the other.
 
 The current Sidekick composer has one filled Configure button immediately below
 the input at its left edge. The button shows only the saved model and effort,

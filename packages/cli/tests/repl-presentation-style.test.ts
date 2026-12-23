@@ -796,7 +796,7 @@ function* reachOutcomes(size: ReplTerminalSize): Operation<ReplPage> {
   yield* page.repl.fake.holdingTurns(1);
   page.repl.fake.script({ reply: `${ROUNDING_QUESTION}\n` });
   yield* sendMessage(page, "fifth request");
-  yield* page.until("the Sidekick's question", (reading) => reading.shows("[answer sidekick]"));
+  yield* page.until("the Sidekick's question", (reading) => reading.shows("Answer Sidekick"));
   return page;
 }
 
@@ -6383,7 +6383,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
 
       // The question announces itself where it can be answered, and answering it
       // is a control rather than a sentence.
-      expect({ where, asked: page.screen().shows("[answer sidekick]") }).toEqual({
+      expect({ where, asked: page.screen().shows("Answer Sidekick") }).toEqual({
         where,
         asked: true,
       });

@@ -508,7 +508,7 @@ export function useDriver(options: Launch) {
             }
             case "open-sidekick-answer": {
               const { timeout = ACTION_TIMEOUT } = command;
-              const answer = yield* waitFor({ text: "[answer sidekick]", unique: true, timeout });
+              const answer = yield* waitFor({ text: "Answer Sidekick", unique: true, timeout });
               if (answer === null || lastFrame().sidekickAnswerFocused) {
                 throw new Error("Expected a pending Sidekick question with its editor closed");
               }

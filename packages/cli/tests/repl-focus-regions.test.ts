@@ -656,12 +656,12 @@ describe("REPL focus regions: background input ownership", () => {
     yield* typed(page, "ab界");
     yield* key(page, "ArrowLeft");
     page.repl.fake.releaseTurn();
-    yield* page.until("background question announced", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("background question announced", (one) => one.shows("Answer Sidekick"));
     yield* page.type("!");
     yield* page.until("Message kept its middle caret", (one) => one.shows("ab!界"));
     expect(page.screen().shows("kept draft")).toBe(true);
     expect(page.screen().shows("[close]")).toBe(false);
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("question opened", (one) => one.shows("[submit]"));
     yield* page.key("Escape");
     yield* page.until("question closed", (one) => !one.shows("[close]"));

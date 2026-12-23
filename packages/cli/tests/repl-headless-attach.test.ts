@@ -917,7 +917,7 @@ describe("headless live UI", () => {
       });
       yield* attachChildUi(held.reference.sessionId);
     });
-    yield* visible(terminal.terminal, "[answer sidekick]");
+    yield* visible(terminal.terminal, "Answer Sidekick");
     const retainedOutput = yield* requestAttachment(held.path, {
       method: "entry",
       entry: 1,
@@ -960,12 +960,12 @@ describe("headless live UI", () => {
     yield* visible(terminal.terminal, "sharedToken =");
     yield* visible(terminal.terminal, "same-live-child-binding");
     yield* click("SIDEKICK");
-    yield* visible(terminal.terminal, "[answer sidekick]");
+    yield* visible(terminal.terminal, "Answer Sidekick");
 
     expect((yield* attachmentDescriptor(held.path)).conversation).toBe(
       held.descriptor.conversation,
     );
-    yield* click("[answer sidekick]");
+    yield* click("Answer Sidekick");
     yield* visible(terminal.terminal, "[submit]");
     yield* visible(terminal.terminal, "Shared conditional question.");
     yield* visible(terminal.terminal, "Enter answers");

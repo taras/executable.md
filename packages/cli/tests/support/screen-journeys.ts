@@ -667,7 +667,7 @@ export function formOpen(reading: ScreenReading): boolean {
 
 /** Open the Sidekick's own question and wait for the form it draws. */
 export function* openQuestion(page: ReplPage): Operation<void> {
-  yield* page.press("[answer sidekick]");
+  yield* page.press("Answer Sidekick");
   yield* page.until(
     "the question's editable field owning input",
     (one) => formOpen(one) && one.shows("Enter answers"),
