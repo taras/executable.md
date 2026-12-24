@@ -28,6 +28,7 @@ export interface AgentSessionHostFile {
 
 export interface AgentSessionHostIO {
   mkdir(path: string, options: { recursive: boolean; mode: number }): Promise<unknown>;
+  /** `flushed` opens what is already there only to `sync` it, which a directory needs too. */
   open(path: string, options: Record<string, boolean | number>): Promise<AgentSessionHostFile>;
   rename(from: string, to: string): Promise<unknown>;
   remove(path: string): Promise<unknown>;
@@ -79,6 +80,11 @@ function file(value: unknown): AgentSessionHostFile {
   };
 }
 
+/** Windows flushes only a handle that may write; a POSIX directory opens only for reading. */
+function flushOptions(host: object): { read: boolean; write: boolean } {
+  return { read: true, write: Reflect.get(Object(Reflect.get(host, "build")), "os") === "windows" };
+}
+
 /** Native IO is exported only here so host tests can gate the real operations. */
 export function createDenoAgentSessionHostIO(): AgentSessionHostIO | undefined {
   const host: unknown = Reflect.get(globalThis, "Deno");
@@ -94,7 +100,8 @@ export function createDenoAgentSessionHostIO(): AgentSessionHostIO | undefined {
   }
   return {
     mkdir: (path, options) => Promise.resolve(mkdir(path, options)),
-    open: (path, options) => Promise.resolve(open(path, options)).then(file),
+    open: (path, options) =>
+      Promise.resolve(open(path, options.flushed ? flushOptions(host) : options)).then(file),
     rename: (from, to) => Promise.resolve(rename(from, to)),
     remove: (path) => Promise.resolve(remove(path)),
   };
@@ -245,7 +252,7 @@ export function createAgentSessionHostFromIO(
           if (replaced && !synced && !syncStarted) {
             if (!directory) {
               yield* pending(
-                () => io.open(ownership, { read: true }),
+                () => io.open(ownership, { read: true, flushed: true }),
                 (value) => {
                   directory = value;
                 },
@@ -311,7 +318,7 @@ export function createAgentSessionHostFromIO(
           },
         );
         yield* pending(
-          () => io.open(ownership, { read: true }),
+          () => io.open(ownership, { read: true, flushed: true }),
           (value) => {
             directory = value;
           },

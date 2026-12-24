@@ -404,12 +404,15 @@ function routeHost(): SessionRouteIO | undefined {
     return undefined;
   }
   const [mkdir, writeTextFile, readTextFile, open, link, remove] = calls as HostCall[];
+  // Windows flushes only a handle that may write, and a POSIX directory opens
+  // only for reading.
+  const write = Reflect.get(Object(Reflect.get(found, "build")), "os") === "windows";
   return {
     mkdir: (path, options) => Promise.resolve(mkdir(path, options)),
     writeTextFile: (path, data, options) => Promise.resolve(writeTextFile(path, data, options)),
     readTextFile: (path) => Promise.resolve(readTextFile(path)) as Promise<string>,
     flush: (path) =>
-      Promise.resolve(open(path, { read: true })).then((value) => {
+      Promise.resolve(open(path, { read: true, write })).then((value) => {
         const file = hostFile(value);
         return file?.sync().then(
           () => file.close(),

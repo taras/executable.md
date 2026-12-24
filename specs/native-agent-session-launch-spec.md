@@ -842,24 +842,28 @@ each hold "the" session:
   routes/<same-digest>.json
 ```
 
-Directories are `0700` and files `0600`; lease sidecars are never unlinked. The
+Directories are `0700` and files `0600`; on Windows, which has no such modes, they
+take the access list of the user's profile. Lease sidecars are never unlinked. The
 record has the single current shape described below. Missing or extra members
 refuse rather than read partially; ownership has no format discriminator.
 It holds no instructions, credential, cwd, executable path, argv, environment,
 transcript, or temporary path — the digest is the only name in the namespace.
 
-They share that namespace, not only its layout. Bun 1.5 and later on macOS and
-glibc Linux take the same `flock` on the same lease that Deno does and write the
-same records and routes, so a session one runtime owns is busy to the other, a
+They share that namespace, not only its layout. Bun 1.5 and later on macOS, glibc
+Linux and Windows x64 take the same kernel lock on the same lease that Deno does
+— `flock`, or on Windows an exclusive byte-range lock over the whole file — and
+write the same records and routes, so a session one runtime owns is busy to the other, a
 session one abandoned needs the same explicit recovery from the other, and a
 conversation one constructed continues under the other on its original route.
 On macOS a flush is `F_FULLFSYNC`, which also empties the drive's cache; it is
 what Deno's file synchronization is and Bun's is not, so the Bun host makes that
 call itself. A filesystem that cannot perform it fails the publication on every
-host, and none settles for a weaker flush.
+host, and none settles for a weaker flush. Windows flushes only a handle that may
+write, so there each host opens a record, a route and the directory naming them
+for writing before it flushes them.
 
-Node builds no coordinator, and neither does an earlier Bun, Bun on Windows, or
-Bun on a Linux with another C library. Such a host has no cross-process advisory
+Node builds no coordinator, and neither does an earlier Bun, Bun on Windows for
+Arm, or Bun on a Linux with another C library. Such a host has no cross-process advisory
 lock to take, and none is emulated: a pid, heartbeat, or stale-file timeout
 calls a paused process dead and admits two owners. So every advertised
 session, prompt, launch and incomplete replay refuses there with

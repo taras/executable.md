@@ -1086,12 +1086,15 @@ answer an eval block's imports, and each confirms that version after its
 installs and before its tests. `measure-test-weights.yml` pins the same one,
 because it runs the same corpus.
 
-The required `standalone-bun` job is a `fail-fast: false` matrix of the macOS and
-Linux release targets, each on its own native runner. It alone runs
-`scripts/tests/bun-standalone.test.ts`, `scripts/tests/advisory-lock.test.ts` and
-`scripts/tests/bun-sidekick-sessions.test.ts` under Bun, so all three are
+The required `standalone-bun` job is a `fail-fast: false` matrix of the release
+targets, each on its own native runner. It alone runs
+`scripts/tests/bun-standalone.test.ts`, `scripts/tests/advisory-lock.test.ts`,
+`scripts/tests/bun-session-ownership.test.ts` and
+`scripts/tests/bun-sidekick-sessions.test.ts` under Bun, so all four are
 excluded from the Bun shards; the Deno shards keep the second. Each suite runs
-even when an earlier one fails, so each row reports all three. It needs the required `standalone-bun-inputs` job, which prepares
+even when an earlier one fails, so each row reports all of its own. The last suite
+drives POSIX terminals and signals, and the Windows row does not run it. The job
+needs the required `standalone-bun-inputs` job, which prepares
 the generated modules every row embeds. The [release process
 spec](release-process-spec.md#the-standalone-bun-build) states what a row proves.
 

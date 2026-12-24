@@ -1,4 +1,4 @@
-import { printedLocation } from "./repl-files-journey.ts";
+import { click, printedLocation } from "./repl-files-journey.ts";
 /**
  * The one real-terminal journey an entry's issues rest on.
  *
@@ -91,26 +91,6 @@ function* holding(path: string, content: string): Operation<void> {
     }
     yield* sleep(200);
   }
-}
-
-/**
- * Activate the control holding this text with a pointer.
- *
- * The pointer selects the named offered value without submitting the form.
- */
-export function* click(pty: Pty, text: string): Operation<void> {
-  const screen = yield* pty.shows();
-  const row = screen.findIndex((line) => line.includes(text));
-  if (row < 0) {
-    throw new Error(
-      `nothing on this screen holds ${JSON.stringify(text)} to click. screen=` +
-        JSON.stringify(screen.map((one) => one.trimEnd())),
-    );
-  }
-  const column = (screen[row] ?? "").indexOf(text) + 1;
-  yield* pty.type(`\u001b[<0;${column};${row + 1}M`);
-  yield* pty.type(`\u001b[<0;${column};${row + 1}m`);
-  yield* sleep(300);
 }
 
 /** Wait for the command to end, and answer with its status. */

@@ -6,14 +6,14 @@
  *   bun scripts/record-bun-host.ts <release target> <bun version>
  *
  * A CI row names its target and its runner separately. Without this, a runner
- * label that moved to another architecture, or a Bun running translated under
- * Rosetta, would report one target's result under another's name.
+ * label that moved to another architecture, or a Bun its system translates, would
+ * report one target's result under another's name.
  */
 
 import { exec, Stdio } from "@effectionx/process";
 import { exit, main } from "effection";
 import type { Operation } from "effection";
-import { cpus, release } from "node:os";
+import { cpus, release, version } from "node:os";
 import process from "node:process";
 
 import { releaseTargetFor } from "../packages/cli/src/release-targets.ts";
@@ -25,14 +25,40 @@ function* answer(command: string, ...args: string[]): Operation<string> {
   return result.stdout.trim();
 }
 
-/** The system a standalone executable links against: macOS itself, or glibc. */
+/** The system a standalone executable links against: macOS or Windows itself, or glibc. */
 function* system(): Operation<string> {
+  if (process.platform === "win32") {
+    return version();
+  }
   return process.platform === "darwin"
     ? `macOS ${yield* answer("sw_vers", "-productVersion")}`
     : yield* answer("getconf", "GNU_LIBC_VERSION");
 }
 
+/** An x64 Bun on Windows for Arm reports x64 for itself, so the machine is asked. */
+function windowsTranslates(): boolean {
+  const ffi: unknown = process.getBuiltinModule("bun:ffi");
+  const dlopen: unknown = Reflect.get(Object(ffi), "dlopen");
+  if (typeof dlopen !== "function") {
+    return true;
+  }
+  const { symbols } = dlopen("kernel32.dll", {
+    GetCurrentProcess: { args: [], returns: "i64" },
+    IsWow64Process2: { args: ["i64", "ptr", "ptr"], returns: "i32" },
+  });
+  const emulated = new Uint16Array(4);
+  const machine = new Uint16Array(4);
+  const IMAGE_FILE_MACHINE_AMD64 = 0x8664;
+  return (
+    symbols.IsWow64Process2(symbols.GetCurrentProcess(), emulated, machine) === 0 ||
+    machine[0] !== IMAGE_FILE_MACHINE_AMD64
+  );
+}
+
 function* translated(): Operation<boolean> {
+  if (process.platform === "win32") {
+    return windowsTranslates();
+  }
   if (process.platform !== "darwin") {
     return false;
   }
@@ -55,7 +81,7 @@ main(function* (args) {
   console.log(
     [
       `target:  ${target}`,
-      `host:    ${host}${emulated ? " (translated by Rosetta)" : ""}`,
+      `host:    ${host}${emulated ? " (translated)" : ""}`,
       `system:  ${yield* system()}, kernel ${release()}`,
       `cpu:     ${cpus()[0]?.model ?? "unknown"}`,
       `bun:     ${bun} at ${process.execPath}`,

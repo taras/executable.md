@@ -6,7 +6,8 @@
  * still compiles and still prints its version. So every row runs the executable
  * from a temporary directory with no `node_modules`, no `HOME` of this
  * machine's, and a `PATH` with nothing on it, so no installed runtime can stand
- * in for the one it carries.
+ * in for the one it carries. On Windows that `PATH` is the system's own directory,
+ * which holds none either and which stopping a command needs.
  *
  * Bun can also install a package it cannot resolve, which would let a build that
  * carries too little pass wherever npm answers. Every row therefore has an empty
@@ -14,8 +15,11 @@
  *
  * `xmd` reads every document through its WebAssembly boundary module and draws
  * the REPL through its WebAssembly terminal engine; neither has a fallback. The
- * agent sessions it owns through the kernel's lock have a suite of their own,
- * `bun-sidekick-sessions.test.ts`.
+ * agent sessions it owns through the kernel's lock have suites of their own,
+ * `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts`.
+ *
+ * The REPL row needs a POSIX terminal, so on Windows this suite runs no terminal
+ * engine.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
@@ -27,6 +31,7 @@ import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
@@ -76,6 +81,50 @@ const HOST_MODULES = [
   "",
 ].join("\n");
 
+const WINDOWS = process.platform === "win32";
+
+/** A command that would outlast every row, for a document to give up on. */
+const ENDLESS = WINDOWS ? ["ping", "-n", "600", "127.0.0.1"] : ["/bin/sleep", "600"];
+
+const ABANDONED = [
+  "```js eval",
+  'import { exec } from "@executablemd/runtime";',
+  "const outcome = yield* (function* () {",
+  "  try {",
+  `    yield* exec({ command: ${JSON.stringify(ENDLESS)}, timeout: 1000 });`,
+  '    return "finished";',
+  "  } catch (error) {",
+  "    return error.message;",
+  "  }",
+  "})();",
+  "```",
+  "",
+  "{outcome}",
+  "",
+].join("\n");
+
+/** The whole environment of a run in `directory`: its home and nothing installed. */
+function environment(directory: string): Record<string, string> {
+  if (!WINDOWS) {
+    return { PATH: directory, HOME: directory };
+  }
+  const system = process.env.SystemRoot ?? "C:\\Windows";
+  // Windows PowerShell finds commands through a module analysis cache, which a
+  // host may keep outside the profile replaced here. Without it, a launch
+  // analyses the installed modules again. It is data, and adds nothing to PATH.
+  const analysisCache = process.env.PSModuleAnalysisCachePath;
+  return {
+    PATH: join(system, "System32"),
+    SystemRoot: system,
+    USERPROFILE: directory,
+    LOCALAPPDATA: directory,
+    APPDATA: directory,
+    TEMP: directory,
+    TMP: directory,
+    ...(analysisCache === undefined ? {} : { PSModuleAnalysisCachePath: analysisCache }),
+  };
+}
+
 interface Elsewhere {
   /** Where a row runs: a directory with no checkout above it. */
   readonly directory: string;
@@ -87,7 +136,7 @@ interface Elsewhere {
 }
 
 function* build(assets?: readonly string[]): Operation<string> {
-  const binary = join(yield* useTempDirectory("xmd-bun-standalone-"), "xmd");
+  const binary = join(yield* useTempDirectory("xmd-bun-standalone-"), WINDOWS ? "xmd.exe" : "xmd");
   yield* compileBun({ output: binary, ...(assets === undefined ? {} : { assets }) });
   return binary;
 }
@@ -105,10 +154,10 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
     packages,
     *run(args) {
       const attempt = yield* timebox(TIMEOUT, () =>
-        exec(binary, {
+        exec(shellQuote(binary), {
           arguments: [...args],
           cwd: directory,
-          env: { PATH: directory, HOME: directory, ...packages },
+          env: { ...environment(directory), ...packages },
         }).join(),
       );
       if (attempt.timeout) {
@@ -223,11 +272,11 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
     );
     const served = yield* timebox(TIMEOUT, function* () {
-      const form = yield* exec(binary, {
+      const form = yield* exec(shellQuote(binary), {
         arguments: ["run", "form.md"],
         cwd: xmd.directory,
         // No command to open a browser with, so the form only prints its URL.
-        env: { PATH: xmd.directory, HOME: xmd.directory, ...xmd.packages },
+        env: { ...environment(xmd.directory), PATH: xmd.directory, ...xmd.packages },
       });
       const output = yield* form.stderr;
       const decoder = new TextDecoder();
@@ -265,7 +314,21 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(run.code).toBe(0);
   });
 
-  it("reopens a retained REPL session in another process", function* () {
+  it("stops a command the document gave up on", function* () {
+    const xmd = yield* useElsewhere(binary);
+    yield* writeTextFile(join(xmd.directory, "abandoned.md"), ABANDONED);
+    // Windows stops one through an addon and a helper program the build embeds.
+    const run = yield* xmd.run(["run", "abandoned.md", "--raw"]);
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toContain("timed out");
+    expect((yield* until(readdir(xmd.directory))).filter((name) => name.includes("ctrlc"))).toEqual(
+      [],
+    );
+  });
+
+  const itInTerminal = WINDOWS ? it.skip : it;
+
+  itInTerminal("reopens a retained REPL session in another process", function* () {
     const { cache, packages } = yield* useElsewhere(binary);
     // The journey runs this line in a shell of its own, so what isolates the
     // other rows' environment is assigned on the line. Its entry runs a `bash`
@@ -273,7 +336,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const settings = Object.entries({ PATH: "/usr/bin:/bin", ...packages }).map(
       ([name, value]) => `${name}=${shellQuote(value)}`,
     );
-    yield* replMountsJourney((args) => [...settings, shellQuote(binary), ...args].join(" "));
+    yield* replMountsJourney((args) =>
+      [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
+    );
     expect(yield* until(readdir(cache))).toEqual([]);
   });
 });

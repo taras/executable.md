@@ -133,6 +133,7 @@ function job(value: unknown, label: string): Job {
 const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-standalone.test.ts",
   "scripts/tests/advisory-lock.test.ts",
+  "scripts/tests/bun-session-ownership.test.ts",
   "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
 
@@ -718,21 +719,14 @@ describe("the standalone Bun job", () => {
     return include.map((row, index) => stringRecord(row, `${id} include[${index}]`));
   }
 
-  it("covers every release target but Windows, each on its own native runner", function* () {
+  it("covers every release target, each on its own native runner", function* () {
     const parsed = yield* workflow();
     const standalone = matrixJob(parsed, JOB);
     const covered = rows(standalone, JOB);
-    const unix = (target: string) => RELEASE_TARGETS[target]?.os !== "win32";
 
-    expect(covered.map((row) => row.target).sort()).toEqual(
-      Object.keys(RELEASE_TARGETS).filter(unix).sort(),
-    );
-    expect(covered).toHaveLength(4);
-    expect(covered).toEqual(
-      rows(matrixJob(parsed, "filesystem-contract"), "filesystem-contract").filter((row) =>
-        unix(row.target ?? ""),
-      ),
-    );
+    expect(covered.map((row) => row.target).sort()).toEqual(Object.keys(RELEASE_TARGETS).sort());
+    expect(covered).toHaveLength(5);
+    expect(covered).toEqual(rows(matrixJob(parsed, "filesystem-contract"), "filesystem-contract"));
     expect(standalone.runsOn).toBe("${{ matrix.runner }}");
     expect(standalone.strategy?.failFast).toBe(false);
     expect(standalone.if).toBeUndefined();
@@ -748,15 +742,21 @@ describe("the standalone Bun job", () => {
 
     const runs = steps.flatMap((step) => (step.run === undefined ? [] : [step]));
     expect(runs.map((step) => step.run)).toEqual([
+      "git config --global core.autocrlf false",
       "bun install",
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
-    // One suite's failure still leaves the others' results to be read.
+    // One suite's failure still leaves the others' results to be read, and only
+    // the suite that needs a POSIX terminal is left out anywhere.
+    const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
-      ...Array.from({ length: 3 }, () => undefined),
-      ...Array.from({ length: 2 }, () => "${{ !cancelled() && steps.host.outcome == 'success' }}"),
+      ...Array.from({ length: 4 }, () => undefined),
+      ...Array.from({ length: 2 }, () => `\${{ ${reached} }}`),
+      `\${{ ${reached} && runner.os != 'Windows' }}`,
     ]);
+    // The Windows image would otherwise rewrite the Markdown the build embeds.
+    expect(steps[0]?.run).toBe("git config --global core.autocrlf false");
   });
 
   /**

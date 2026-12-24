@@ -12,11 +12,15 @@
  * A Bun host also compiles the peer, because an executable that carries Bun
  * reaches `bun:ffi` through what it embeds. That executable is a probe of the
  * lock and not `xmd`, which takes it for agent sessions alone;
- * `bun-sidekick-sessions.test.ts` drives that one.
+ * `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` drive that
+ * one.
+ *
+ * On Windows the same rows run against its own lock. `xmd upgrade` is left out
+ * there, because it replaces no Windows executable and so owns none.
  */
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliRuntime } from "@executablemd/test-support/launch";
+import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exec } from "@effectionx/process";
 import type { Process } from "@effectionx/process";
@@ -51,6 +55,7 @@ import {
   advisorySessionHost,
   advisorySessionIO,
   SESSION,
+  suspendWindowsProcess,
   useLockFiles,
 } from "./advisory-lock-hosts.ts";
 
@@ -61,9 +66,11 @@ type Launcher = Runtime | "standalone";
 
 const HOST: Runtime = cliRuntime() === "bun" ? "bun" : "deno";
 
+const WINDOWS = process.platform === "win32";
+
 const PEER = fileURLToPath(new URL("./fixtures/advisory-lock-peer.ts", import.meta.url));
 const NATIVE_SPAWN = fileURLToPath(
-  new URL("./fixtures/advisory-lock-native-spawn.ts", import.meta.url),
+  new URL(`./fixtures/advisory-lock-${WINDOWS ? "windows" : "native"}-spawn.ts`, import.meta.url),
 );
 const SESSION_OWNER = fileURLToPath(
   new URL("./fixtures/advisory-session-owner.ts", import.meta.url),
@@ -112,7 +119,7 @@ function firstLine(child: Process): Operation<string> {
 function usePeer(runtime: Launcher, script: string, args: string[]): Operation<Peer> {
   return resource<Peer>(function* (provide) {
     const { command: executable, arguments: argv } = command(runtime, script, args);
-    const child = yield* exec(executable, { arguments: argv });
+    const child = yield* exec(shellQuote(executable), { arguments: argv });
     let ended = false;
     function* kill(): Operation<void> {
       if (!ended) {
@@ -130,12 +137,20 @@ function usePeer(runtime: Launcher, script: string, args: string[]): Operation<P
     yield* provide({
       report: yield* firstLine(child),
       *suspend() {
+        if (WINDOWS) {
+          suspendWindowsProcess(child.pid, true);
+          return;
+        }
         process.kill(child.pid, "SIGSTOP");
         while (!(yield* processState(child.pid)).startsWith("T")) {
           yield* sleep(10);
         }
       },
       resume: () => {
+        if (WINDOWS) {
+          suspendWindowsProcess(child.pid, false);
+          return;
+        }
         process.kill(child.pid, "SIGCONT");
       },
       kill,
@@ -146,6 +161,17 @@ function usePeer(runtime: Launcher, script: string, args: string[]): Operation<P
 function* processState(pid: number): Operation<string> {
   const result = yield* exec("ps", { arguments: ["-o", "stat=", "-p", String(pid)] }).join();
   return result.stdout.trim();
+}
+
+function* alive(pid: number): Operation<boolean> {
+  if (!WINDOWS) {
+    return (yield* processState(pid)) !== "";
+  }
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
 }
 
 function* attempt(
@@ -166,7 +192,9 @@ interface Owner {
   claim(dir: string): Operation<Answer>;
 }
 
-const OWNERS: Owner[] = [
+const SESSION_LEASE = join("leases", `${agentSessionKeyDigest(SESSION)}.lease`);
+
+const EVERY_OWNER: Owner[] = [
   {
     name: "a managed Git checkout",
     lockFile: (dir) => join(dir, "checkout.lock"),
@@ -188,10 +216,12 @@ const OWNERS: Owner[] = [
   },
   {
     name: "a native agent session",
-    lockFile: (dir) => join(dir, "leases", `${agentSessionKeyDigest(SESSION)}.lease`),
+    lockFile: (dir) => join(dir, SESSION_LEASE),
     claim: claimSession,
   },
 ];
+
+const OWNERS = EVERY_OWNER.filter((owner) => !WINDOWS || owner.name !== "xmd upgrade");
 
 const TARGET = RELEASE_TARGETS[0]!;
 
@@ -336,7 +366,7 @@ function describeExclusion(peer: Runtime): void {
       process.kill(descendant, "SIGKILL");
     });
     yield* holder.kill();
-    expect(yield* processState(descendant)).not.toBe("");
+    expect(yield* alive(descendant)).toBe(true);
     expect(yield* attempt(peer, path)).toBe("held");
   });
 }
@@ -405,7 +435,7 @@ describe("advisory locks between processes of this runtime", () => {
     } catch (error) {
       raised = String(error);
       // Nothing may run between the owner settling and the next one asking.
-      const next = locking().openSync(OWNERS[3]!.lockFile(root), {
+      const next = locking().openSync(join(root, SESSION_LEASE), {
         read: true,
         write: true,
         create: true,
@@ -419,8 +449,10 @@ describe("advisory locks between processes of this runtime", () => {
 
   it("a flush the filesystem cannot perform raises instead of settling for less", function* () {
     // A device has nothing to flush. Deno's own sync refuses it, on macOS where
-    // a plain `fsync` would have answered that it worked.
-    const file = yield* until(advisorySessionIO().open("/dev/null", { read: true }));
+    // a plain `fsync` would have answered that it worked. Windows refuses any
+    // file, a directory included, that was not opened to be written.
+    const path = WINDOWS ? yield* useTempDirectory("xmd-lock-") : "/dev/null";
+    const file = yield* until(advisorySessionIO().open(path, { read: true }));
     const outcome = yield* until(
       file.sync().then(
         () => "flushed",
@@ -429,6 +461,17 @@ describe("advisory locks between processes of this runtime", () => {
     );
     file.close();
     expect(outcome).toBe("raised");
+  });
+
+  it("a record and the directory naming it are flushed through what is opened to be flushed", function* () {
+    const root = yield* useTempDirectory("xmd-lock-");
+    const io = advisorySessionIO();
+    const record = join(root, "record.json");
+    (yield* until(io.open(record, { write: true, createNew: true, mode: 0o600 }))).close();
+    for (const path of [record, root]) {
+      const file = yield* until(io.open(path, { read: true, flushed: true }));
+      yield* until(file.sync().finally(() => file.close()));
+    }
   });
 
   it("a lock the operating system cannot take raises instead of reading as contention", function* () {
@@ -479,6 +522,58 @@ function useScriptedFlock(
   });
 }
 
+const STATUS_FILE_LOCK_CONFLICT = 0xc000_0054 | 0;
+const STATUS_LOCK_NOT_GRANTED = 0xc000_0055 | 0;
+
+/** A Windows x64 Bun whose kernel answers from a script, and what it was asked. */
+function useScriptedWindows(
+  answers: unknown[],
+  handle: (descriptor: number) => unknown = (descriptor) => BigInt(0x100 + descriptor),
+): Operation<Record<string, unknown>[]> {
+  return resource<Record<string, unknown>[]>(function* (provide) {
+    const calls: Record<string, unknown>[] = [];
+    const symbols = {
+      uv_get_osfhandle: handle,
+      NtLockFile(...args: any[]) {
+        const [held, event, apc, context, , offset, length, , immediately, exclusive] = args;
+        expect([event, apc, context]).toEqual([null, null, null]);
+        calls.push({
+          call: "NtLockFile",
+          handle: held,
+          offset: offset[0],
+          length: length[0],
+          waits: immediately !== 1,
+          exclusive: exclusive === 1,
+        });
+        return answers.shift();
+      },
+      NtUnlockFile(held: bigint, _completion: unknown, offset: any, length: any) {
+        calls.push({ call: "NtUnlockFile", handle: held, offset: offset[0], length: length[0] });
+        return answers.shift();
+      },
+    };
+    const held = ["platform", "arch", "getBuiltinModule"].map(
+      (name) => [name, Object.getOwnPropertyDescriptor(process, name)] as const,
+    );
+    yield* ensure(() => {
+      for (const [name, descriptor] of held) {
+        Reflect.deleteProperty(process, name);
+        if (descriptor) {
+          Object.defineProperty(process, name, descriptor);
+        }
+      }
+    });
+    for (const [name, value] of [
+      ["platform", "win32"],
+      ["arch", "x64"],
+      ["getBuiltinModule", () => ({ dlopen: () => ({ symbols }) })],
+    ] as const) {
+      Object.defineProperty(process, name, { configurable: true, value });
+    }
+    yield* provide(calls);
+  });
+}
+
 function scriptedLock() {
   const lock = createBunDescriptorLock();
   if (!lock) {
@@ -499,14 +594,14 @@ if (HOST === "bun") {
       });
       expect(yield* attempt("bun", path)).toBe("refused");
       yield* holder.kill();
-      expect(yield* processState(descendant)).not.toBe("");
+      expect(yield* alive(descendant)).toBe(true);
       expect(yield* attempt("bun", path)).toBe("held");
     });
 
     it("a standalone lock probe excludes other processes until it is gone", function* () {
       const dir = yield* useTempDirectory("xmd-lock-");
-      const probe = join(dir, "lock-probe");
-      yield* exec(process.execPath, {
+      const probe = join(dir, WINDOWS ? "lock-probe.exe" : "lock-probe");
+      yield* exec(shellQuote(process.execPath), {
         arguments: ["build", "--compile", PEER, "--outfile", probe],
       }).expect();
       const path = join(dir, "checkout.lock");
@@ -519,78 +614,141 @@ if (HOST === "bun") {
       yield* holder.kill();
       expect(yield* attempt("standalone", path, "exclusive", probe)).toBe("held");
     });
+  });
 
-    it("an interrupted lock is asked for again", function* () {
-      yield* useScriptedFlock([[-1, EINTR], [0], [-1, EINTR], [-1, EWOULDBLOCK], [-1, EINTR], [0]]);
-      const lock = scriptedLock();
-      expect(lock.tryLock(3, true)).toBe(true);
-      expect(lock.tryLock(3, true)).toBe(false);
-      lock.unlock(3);
-    });
-
-    it("a flush that failed leaves no descriptor open", function* () {
-      const host = createBunAgentSessionHost(yield* useTempDirectory("xmd-lock-"))!;
-      // The system hands out the lowest free number, so a leak moves it.
-      function* lowest(): Operation<number> {
-        const handle = yield* until(open("/dev/null"));
-        const { fd } = handle;
-        yield* until(handle.close());
-        return fd;
-      }
-      const before = yield* lowest();
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const failed = yield* until(
-          host.flush("/dev/null").then(
-            () => false,
-            () => true,
-          ),
-        );
-        expect(failed).toBe(true);
-      }
-      expect(yield* lowest()).toBe(before);
-    });
-
-    it("a session record is flushed once, out of a macOS drive's own cache", function* () {
-      const flushed: number[] = [];
-      yield* useScriptedFlock([], 0, (_descriptor, command) => {
-        flushed.push(command);
-        return 0;
-      });
-      const io = createBunAgentSessionHostIO();
-      const path = join(yield* useTempDirectory("xmd-lock-"), "record.json");
-      const file = yield* until(io!.open(path, { write: true, createNew: true, mode: 0o600 }));
-      yield* until(file.sync());
-      file.close();
-      const F_FULLFSYNC = 51;
-      expect(flushed).toEqual(process.platform === "darwin" ? [F_FULLFSYNC] : []);
-    });
-
-    it("a system whose C library is another one has no lock rather than a failure", function* () {
-      const original = process.getBuiltinModule;
-      yield* ensure(() => {
-        process.getBuiltinModule = original;
-      });
-      const dlopen = () => {
-        throw new Error("libc.so.6: cannot open shared object file");
-      };
-      Reflect.set(process, "getBuiltinModule", () => ({ dlopen }));
-      expect(createBunDescriptorLock()).toBe(undefined);
-    });
-
-    const unexplained: [string, NativeAnswer, number][] = [
-      ["reports no reason", [-1, 0], 0],
-      ["leaves an earlier contention's reason in place", [-1], EWOULDBLOCK],
-      ["reports another reason", [-1, EBADF], 0],
-      ["answers something else", [undefined, EWOULDBLOCK], 0],
-    ];
-    for (const [name, answer, stale] of unexplained) {
-      it(`a failed call that ${name} is neither a lock nor contention`, function* () {
-        yield* useScriptedFlock([answer, answer], stale);
+  if (!WINDOWS) {
+    describe("the Bun descriptor lock over a scripted C library", () => {
+      it("an interrupted lock is asked for again", function* () {
+        yield* useScriptedFlock([
+          [-1, EINTR],
+          [0],
+          [-1, EINTR],
+          [-1, EWOULDBLOCK],
+          [-1, EINTR],
+          [0],
+        ]);
         const lock = scriptedLock();
-        expect(() => lock.tryLock(3, true)).toThrow("advisory lock call");
-        expect(() => lock.unlock(3)).toThrow("advisory lock call");
+        expect(lock.tryLock(3, true)).toBe(true);
+        expect(lock.tryLock(3, true)).toBe(false);
+        lock.unlock(3);
+      });
+
+      it("a flush that failed leaves no descriptor open", function* () {
+        const host = createBunAgentSessionHost(yield* useTempDirectory("xmd-lock-"))!;
+        // The system hands out the lowest free number, so a leak moves it.
+        function* lowest(): Operation<number> {
+          const handle = yield* until(open("/dev/null"));
+          const { fd } = handle;
+          yield* until(handle.close());
+          return fd;
+        }
+        const before = yield* lowest();
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const failed = yield* until(
+            host.flush("/dev/null").then(
+              () => false,
+              () => true,
+            ),
+          );
+          expect(failed).toBe(true);
+        }
+        expect(yield* lowest()).toBe(before);
+      });
+
+      it("a session record is flushed once, out of a macOS drive's own cache", function* () {
+        const flushed: number[] = [];
+        yield* useScriptedFlock([], 0, (_descriptor, command) => {
+          flushed.push(command);
+          return 0;
+        });
+        const io = createBunAgentSessionHostIO();
+        const path = join(yield* useTempDirectory("xmd-lock-"), "record.json");
+        const file = yield* until(io!.open(path, { write: true, createNew: true, mode: 0o600 }));
+        yield* until(file.sync());
+        file.close();
+        const F_FULLFSYNC = 51;
+        expect(flushed).toEqual(process.platform === "darwin" ? [F_FULLFSYNC] : []);
+      });
+
+      it("a system whose C library is another one has no lock rather than a failure", function* () {
+        const original = process.getBuiltinModule;
+        yield* ensure(() => {
+          process.getBuiltinModule = original;
+        });
+        const dlopen = () => {
+          throw new Error("libc.so.6: cannot open shared object file");
+        };
+        Reflect.set(process, "getBuiltinModule", () => ({ dlopen }));
+        expect(createBunDescriptorLock()).toBe(undefined);
+      });
+
+      const unexplained: [string, NativeAnswer, number][] = [
+        ["reports no reason", [-1, 0], 0],
+        ["leaves an earlier contention's reason in place", [-1], EWOULDBLOCK],
+        ["reports another reason", [-1, EBADF], 0],
+        ["answers something else", [undefined, EWOULDBLOCK], 0],
+      ];
+      for (const [name, answer, stale] of unexplained) {
+        it(`a failed call that ${name} is neither a lock nor contention`, function* () {
+          yield* useScriptedFlock([answer, answer], stale);
+          const lock = scriptedLock();
+          expect(() => lock.tryLock(3, true)).toThrow("advisory lock call");
+          expect(() => lock.unlock(3)).toThrow("advisory lock call");
+        });
+      }
+    });
+  }
+
+  describe("the Bun descriptor lock over a scripted Windows kernel", () => {
+    const WHOLE_FILE = 0xffff_ffff_ffff_ffffn;
+
+    it("takes and releases the whole-file range Deno does, on the descriptor's own handle", function* () {
+      const calls = yield* useScriptedWindows([0, 0, 0]);
+      const lock = scriptedLock();
+      expect(lock.tryLock(5, true)).toBe(true);
+      expect(lock.tryLock(5, false)).toBe(true);
+      lock.unlock(5);
+      const range = { handle: 0x105n, offset: 0n, length: WHOLE_FILE };
+      expect(calls).toEqual([
+        { call: "NtLockFile", ...range, waits: false, exclusive: true },
+        { call: "NtLockFile", ...range, waits: false, exclusive: false },
+        { call: "NtUnlockFile", ...range },
+      ]);
+    });
+
+    it("reads only the two lock conflicts Deno does as contention", function* () {
+      yield* useScriptedWindows([STATUS_LOCK_NOT_GRANTED, STATUS_FILE_LOCK_CONFLICT]);
+      const lock = scriptedLock();
+      expect(lock.tryLock(5, true)).toBe(false);
+      expect(lock.tryLock(5, true)).toBe(false);
+    });
+
+    const unexplained: [string, unknown][] = [
+      ["is still pending", 0x103],
+      ["names a closed handle", 0xc000_0008 | 0],
+      ["is denied", 0xc000_0022 | 0],
+      ["answers nothing", undefined],
+    ];
+    for (const [name, answer] of unexplained) {
+      it(`a call that ${name} is neither a lock nor contention`, function* () {
+        yield* useScriptedWindows([answer, answer]);
+        const lock = scriptedLock();
+        expect(() => lock.tryLock(5, true)).toThrow("advisory lock call");
+        expect(() => lock.unlock(5)).toThrow("advisory lock call");
       });
     }
+
+    it("asks the kernel for nothing when a descriptor has no handle", function* () {
+      for (const missing of [-1n, -2n, undefined]) {
+        yield* scoped(function* () {
+          const calls = yield* useScriptedWindows([0, 0], () => missing);
+          const lock = scriptedLock();
+          expect(() => lock.tryLock(5, true)).toThrow("no Windows handle");
+          expect(() => lock.unlock(5)).toThrow("no Windows handle");
+          expect(calls).toEqual([]);
+        });
+      }
+    });
   });
 
   describe("advisory locks shared with a required Deno process", () => {

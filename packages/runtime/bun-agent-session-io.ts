@@ -26,6 +26,11 @@ function supportedBun(): boolean {
 }
 
 function openFlags(options: Record<string, boolean | number>): number {
+  if (options.flushed) {
+    // Windows flushes only what it may write, and a POSIX directory opens only
+    // for reading.
+    return process.platform === "win32" ? constants.O_RDWR : constants.O_RDONLY;
+  }
   const access = options.write
     ? options.read
       ? constants.O_RDWR
@@ -41,6 +46,9 @@ function openFlags(options: Record<string, boolean | number>): number {
 /**
  * This host's session files, or nothing where it cannot own a session: outside
  * Bun, before Bun 1.5, and wherever the kernel's descriptor lock is absent.
+ *
+ * Windows reads a file's mode only for whether it is read-only. What keeps these
+ * files private there is the access list they inherit from the user's profile.
  */
 export function createBunAgentSessionHostIO(): AgentSessionHostIO | undefined {
   const lock = supportedBun() ? createBunDescriptorLock() : undefined;
@@ -92,6 +100,8 @@ export function createBunAgentSessionHost(root: string): BunAgentSessionHost | u
   return {
     ...createAgentSessionHostFromIO(root, io),
     flush: (path) =>
-      io.open(path, { read: true }).then((file) => file.sync().finally(() => file.close())),
+      io
+        .open(path, { read: true, flushed: true })
+        .then((file) => file.sync().finally(() => file.close())),
   };
 }

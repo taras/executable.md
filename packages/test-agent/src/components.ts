@@ -22,7 +22,11 @@ import { Component, getExpansion, raise, registerComponents, tryContent } from "
 import { registerAgentProvider } from "@executablemd/agent/api";
 import { installPromptFailurePolicy, useProviderInstallation } from "@executablemd/agent/host";
 import type { ErrorSegment, Json, PropsSchema, Segment } from "@executablemd/core";
-import { createMemorySessionRouteStore, createPartitionedAcpxProvider } from "@executablemd/acp";
+import {
+  agentCommandIdentity,
+  createMemorySessionRouteStore,
+  createPartitionedAcpxProvider,
+} from "@executablemd/acp";
 import type {
   AcpxProvider,
   AgentSessionRoute,
@@ -262,7 +266,10 @@ export function* provisionPartition(options: {
       return route;
     }
     const pinned = bySessionKey.get(route.sessionKey);
-    if (!pinned || route.agent !== workerAgentCommand(workerCommand, pinned.scenario.route)) {
+    if (
+      !pinned ||
+      route.agent !== agentCommandIdentity(workerAgentCommand(workerCommand, pinned.scenario.route))
+    ) {
       return route;
     }
     const scenario = pinned.scenario;

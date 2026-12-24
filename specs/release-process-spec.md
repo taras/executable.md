@@ -814,7 +814,15 @@ the browser client, a worker relaunch and a reopened REPL session. No runtime is
 on the executable's `PATH`, its package cache is empty and its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a
-fallback. The executable needs no native addon.
+fallback.
+
+On macOS and Linux the executable needs no native addon. On Windows it carries
+one: `@effectionx/process` stops a child through `ctrlc-windows`, an addon that
+runs a helper program. That package finds both files by a path it computes, which
+Bun does not embed, and an executable without the addon fails before its first
+line. The build names both files literally. The executable writes the helper to a
+temporary directory for each use and removes it afterwards. One suite row gives up
+on a running command, which on Windows works only through both.
 
 `ci.yml`'s `standalone-bun` job builds and runs it on the machine each of these
 release targets runs on, with Bun 1.5.0:
@@ -825,11 +833,16 @@ release targets runs on, with Bun 1.5.0:
 | `x86_64-apple-darwin` | `macos-15-intel` |
 | `x86_64-unknown-linux-gnu` | `ubuntu-24.04` |
 | `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` |
+| `x86_64-pc-windows-msvc` | `windows-2025` |
 
 `scripts/record-bun-host.ts` prints each row's target, system, processor and Bun,
-and refuses a machine or a Bun that is not the one the row names. The rows cover
-glibc Linux and no other. `x86_64-pc-windows-msvc` has no row, so nothing here
-says the executable runs on Windows.
+and refuses a machine or a Bun that is not the one the row names, including an x64
+Bun its system translates. The rows cover glibc Linux and no other. Every row
+checks out line endings unchanged, because the executable embeds Markdown.
+
+The Windows row leaves out what needs a POSIX terminal: the reopened REPL session
+and the Sidekick suite below. It therefore says nothing about the REPL or its
+terminal engine on Windows.
 
 The same job runs `scripts/tests/advisory-lock.test.ts`: real processes contend
 for the operating system's lock, Bun against Bun and Bun against Deno. It also
@@ -837,8 +850,15 @@ compiles a lock probe with Bun and runs that executable against itself. The prob
 is separate from `xmd`, which takes the lock for agent sessions alone; Git
 checkouts and `xmd upgrade` still have no Bun lock to select.
 
-`scripts/tests/bun-sidekick-sessions.test.ts` proves the executable's own
-ownership on every row. It moves a retained Claude and a retained Codex Sidekick
+`scripts/tests/bun-session-ownership.test.ts` proves the executable's own
+ownership on every row, with no terminal and no agent. A Deno process and a Bun
+process each own one session in turn. While either does, both the Deno `xmd` and
+the executable inspect the session and neither can recover it. Once the owner is
+killed, the build of the other runtime recovers it. A session's construction route
+is the first one published, whichever runtime reads it.
+
+`scripts/tests/bun-sidekick-sessions.test.ts` moves a real chat on every macOS and
+Linux row. It moves a retained Claude and a retained Codex Sidekick
 chat from Deno to the executable and back in real terminals. With a Claude turn
 held open, each build asks for the session; the owner is then killed and its
 session recovered. Both packaged adapters are real and install from npm; the

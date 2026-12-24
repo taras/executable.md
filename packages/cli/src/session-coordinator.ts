@@ -76,8 +76,9 @@ export function useMachineSessions(): MachineSessionAssembly {
  * The same profile on Bun, over the same namespace, so a session one runtime
  * owns is busy to the other and one it created is continued by the other.
  *
- * Bun before 1.5, Windows, and a Linux whose C library is not glibc have no
- * lock to own one with, and refuse as {@link unassembledMachineSessions} does.
+ * Bun before 1.5, Windows on another processor than x64, and a Linux whose C
+ * library is not glibc have no lock to own one with, and refuse as
+ * {@link unassembledMachineSessions} does.
  */
 export function useBunMachineSessions(): MachineSessionAssembly {
   const root = sessionCoordinatorRoot();
