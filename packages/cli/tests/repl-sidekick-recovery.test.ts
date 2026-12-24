@@ -1,4 +1,5 @@
 import type { PromptRecord } from "@executablemd/agent/host";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { PLACEMENT } from "../src/repl/entry-placement.ts";
 import { useSidekickOwner } from "../src/repl/sidekick/owner.ts";
 import { rootReads } from "../src/repl/sidekick/requests.ts";
@@ -5522,17 +5523,35 @@ describe("resume retention and mounted retained recovery corrections", () => {
     );
     held.host.fake.identity("a different native conversation");
     const prompts = held.host.fake.prompts.length;
-    yield* sendMessage(page, "Do not send to a different conversation.");
-    yield* page.until("the identity refusal", (one) =>
-      one.shows("reopened a different native conversation"),
-    );
+    const text = "Do not send to a different conversation.";
+    yield* sendMessage(page, text);
+    const prefix = '× session "';
+    const refused = yield* page.until("the inline session refusal", (one) => one.shows(prefix));
+    const { column, row } = refused.locate(prefix);
+    expect(page.repl.terminal.screen?.styleAt(column, row).foreground).toBe(REPL_PALETTE.failure);
+    const summary = refused.rows[row]!.slice(column).trimEnd();
+    expect(summary.endsWith("…")).toBe(true);
+
+    // The split pane clips the session key. A short terminal gives the same
+    // notice the whole tab width, including the reason that prevented dispatch.
+    yield* page.resize({ columns: 240, rows: 24 });
+    const reason = `× session "${held.session}" reopened a different native conversation`;
+    const expanded = yield* page.until("the identity refusal", (one) => one.shows(reason));
+    expect(expanded.shows(summary.slice(0, -1))).toBe(true);
     expect(held.host.fake.prompts).toHaveLength(prompts);
-    const reading = project(yield* readSidekickRecords(held.chat.location.sidekick));
+    const records = yield* readSidekickRecords(held.chat.location.sidekick);
+    expect(records.at(-1)).toMatchObject({
+      kind: "message",
+      conversation: held.conversation,
+      text,
+    });
+    const reading = project(records);
     const request = reading.requests.at(-1);
     if (request?.message === undefined) {
       throw new Error("The refused request was not retained");
     }
     expect(reading.recoveryPending).toBe(false);
+    expect(request.turn).toBeUndefined();
     expect(request.payloadUnreconstructable).toBe(undefined);
     expect(retryable(reading, held.conversation, request.message).ok).toBe(false);
   });
