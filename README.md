@@ -129,7 +129,7 @@ deno task lint      # oxlint + oxfmt
 deno task check     # typecheck
 deno task check:jsr # JSR publishability dry run
 deno task test      # the full Deno suite
-deno task verify    # the whole applicable battery, concurrently
+deno task verify    # prove a build and its readers share one checkout safely
 ```
 
 ## Setup
@@ -143,7 +143,10 @@ deno task xmd run README.md#Setup
 
 Select it after changing a dependency, or whenever you want the checkout
 restored on its own without building or testing. It executes `deno task setup`,
-the preamble block above and the only command that installs dependencies.
+the preamble block above and the only command that installs a contributor
+checkout's dependencies. CI's native Bun rows install into fresh checkouts of
+their own, through [the native dependency
+phase](specs/release-process-spec.md#the-native-dependency-phase).
 Setup owns both dependency layouts — `node_modules/` and Deno's global cache —
 and prepares them in the order their union resolves in: the pinned Markdown
 boundary module, Deno's frozen install
@@ -197,8 +200,9 @@ deno task xmd run README.md#Test
 ```
 
 Testing comes in two levels, and this heading is the parent of both: Focused is
-the evidence a change offers for review, and Complete is the battery that
-decides whether it merges.
+the evidence a change offers for review, and Complete proves that a build and
+the runtimes reading beside it leave one checkout intact. The required CI checks
+decide whether a change merges.
 
 ### Focused
 
@@ -254,24 +258,26 @@ deno task xmd test examples/adversarial-implementation/tests/Implementation.test
 
 ### Complete
 
-Run the complete applicable battery concurrently, yielding delivery
-verification and proof that the worktree it ran in is unchanged.
+Run a build while Deno, Node and Bun read what it rebuilds, yielding proof that
+they share a checkout and that the worktree is unchanged.
 
 ```bash
 deno task xmd run README.md#Test/Complete
 ```
 
-It runs `deno task verify`, the same checks CI requires: every applicable
-command starts at once, they are reported in a fixed order however they finish,
-and the first failure's output is printed in full.
+It runs `deno task verify`. One producer rebuilds the browser bundle while a
+consumer under each runtime resolves packages, reads them and imports the bundle,
+from before the build starts until after it ends. Participants are reported in a
+fixed order however they finish, and the first failure's output is printed in
+full. It runs no test suite, lint or typecheck; [CI
+does](specs/decisions.md#dec-014-composability-proves-ownership-not-correctness-a-second-time).
 
 ```bash timeout=30m exec
 deno task verify
 ```
 
-`verify` compares tracked files afterwards and fails if any command moved one,
-so a green result is also evidence that the battery left the repository exactly
-as it found it.
+`verify` compares tracked files, `node_modules` and `deno.lock` afterwards and
+fails if any of them moved.
 
 ## Bootstrap
 

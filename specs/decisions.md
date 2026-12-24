@@ -30,6 +30,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Repository identity read from a checkout | [DEC-029](#dec-029-a-retaining-host-can-read-what-a-repository-says-it-is); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Project reads under a host's own policy | [DEC-030](#dec-030-a-retaining-host-can-install-project-reads-under-its-own-policy); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Pull-request reads, search and check logs retained by a run | [DEC-031](#dec-031-one-installer-gives-a-retaining-host-its-github-reads); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
+| Bun installs in the native rows | [DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install); [the release process specification](release-process-spec.md#the-native-dependency-phase) owns current behavior. |
 
 ---
 
@@ -1339,3 +1340,45 @@ The Product Owner approved exactly these three names.
 `owner()` names a run only. A host cannot state its own list, endpoint or
 transport, so a suite that substitutes GitHub does it through a private
 installer beside the public one. The REPL's installers do not change.
+
+## DEC-032: The native Bun rows validate the lock before a frozen install
+
+**Status:** Decided
+
+**Date:** 2026-12-23
+
+### Context
+
+The five `standalone-bun` rows ran a bare `bun install`. With a dependency removed
+from one manifest it exits zero and rewrites `bun.lock`. `--frozen-lockfile` also
+exits zero and follows the edited manifest: the member loses its own link, and
+the unchanged lock no longer describes the tree. The member may still resolve the
+package through the root's link, so a row can pass with the declaration missing.
+
+### Decision
+
+The rows run one command, `scripts/setup-bun-deps.ts`. It compares every
+workspace manifest with `bun.lock` in both directions, then runs one frozen,
+isolated install with scripts disabled into a checkout that has no
+`node_modules`. It is the dependency phase of setup and nothing more: `deno task
+setup` remains the only way to prepare a contributor's worktree.
+
+### Alternatives
+
+- `--frozen-lockfile` alone does not see a removal.
+- Installing and comparing afterwards would fetch and link a stale tree first.
+- Installing over an existing tree would relink it, and a relinked tree hides what
+  a fresh one lacks.
+- Reading `bun.lock` through its existing Zod schema needs an installed package to
+  decide whether to install.
+
+### Consequences
+
+Every native row fails before it downloads a package when a member is added or
+removed, or a compared manifest field changes, and `bun.lock` does not follow. The
+compared fields are `name`, `version`, `bin`, `dependencies` and
+`devDependencies`, so a version bump is included. The manifest fields the
+specification lists as unsupported, and any lock shape outside its table, are
+refused until support is added. Edits that change neither the lock nor the
+install, such as to `exports`, pass. A failed checkout is discarded and never
+repaired.
