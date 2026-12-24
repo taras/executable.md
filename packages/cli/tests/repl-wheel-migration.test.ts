@@ -141,10 +141,6 @@ describe("wheel remaining migration journeys", () => {
     yield* intoDraft(page);
     yield* page.type("draft-held");
     yield* page.until("draft", (one) => one.shows("draft-held"));
-    yield* page.key("Ctrl+G");
-    yield* page.type("3");
-    yield* page.type("\x075");
-    yield* page.until("selected work", (one) => !one.shows("New round draft"));
     // The oldest Round, from inline History, then its first nested call from
     // the location that names it.
     yield* chooseInlineRound(page, 1);
@@ -157,8 +153,8 @@ describe("wheel remaining migration journeys", () => {
     }
     const location = nestedLocation(left.value.location, model, 1, "Checklist");
     page = yield* useReplPage({ host, size, location });
-    yield* page.key("Ctrl+G");
-    yield* page.type("5");
+    yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* page.until("nested selection", (one) => one.shows("› Checklist"));
     yield* page.until("nested output", (one) => one.shows("Nested work 00"));
     const nested = page.screen().locate("Nested work 00");

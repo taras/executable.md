@@ -2377,9 +2377,11 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             <Terminal.Screenshot name={"file-"+label+"-160"} />
             <Terminal.WaitForText text="Recorded packet" as="raw" />
             <Terminal.Click at={raw} />
+            <Terminal.WaitForText text="## REPL.File.Read" />
             <Terminal.WaitForText text="Source" as="fileTabs" />
             <Terminal.WaitForText text="## REPL.File.Read" at={{row:fileTabs.row+2,column:39}} />
             <Terminal.Click at={fileTabs} />
+            <Terminal.WaitForText text={"<Output>I’ll check the "+label+" label."} />
             <Terminal.WaitForText text="Source" as="savedTabs" />
             <Terminal.WaitForText text="━━━━━━" row={savedTabs.row+1} />
             The saved response begins with its own empty line.
@@ -2397,7 +2399,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Click at={tab} />
           <Terminal.Key key="ArrowRight" />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Second parcel: green ribbon." at={{row:tab.row+3,column:39}} />
+          <Terminal.WaitForText text="labels/second.md" column={39} as="filePath" />
+          <Terminal.WaitForText text="Second parcel: green ribbon." at={{row:filePath.row+1,column:39}} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <AssertEquals actual={output.location} expected={chosen.location.replace("view=source","view=output")} />
