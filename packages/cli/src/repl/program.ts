@@ -301,7 +301,7 @@ import {
   type ReplReadableHit,
   type ReplSelectionPoint,
 } from "./selection.ts";
-import { caretFor, moveCaret } from "./caret.ts";
+import { caretFor, caretRow, moveCaret, moveCaretFromRows } from "./caret.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
 import { projectRepl } from "./model.ts";
@@ -3008,7 +3008,13 @@ function* drive(
           editor.caret.value === state.draft &&
           caret.offset !== editor.caret.offset
         ) {
-          moved = { ...action, caret: moveCaret(caret, action.key, editor.rows) };
+          let fitted;
+          if (action.key === "ArrowLeft" || action.key === "ArrowRight") {
+            const active = caretRow(editor.rows, caret.offset, caret.backward);
+            const neighbors = editor.rows.slice(Math.max(0, active - 1), active + 2);
+            fitted = moveCaretFromRows(caret, action.key, neighbors);
+          }
+          moved = { ...action, caret: fitted ?? moveCaret(caret, action.key, editor.rows) };
         }
       }
       if (action?.kind === "viewport-wheel" && action.window === DRAFT_WINDOW) {

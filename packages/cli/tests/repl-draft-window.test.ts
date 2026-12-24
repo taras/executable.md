@@ -91,6 +91,17 @@ describe("draft window", () => {
     expect(carets).toBe(1);
     expect(page.screen().shows("DRAFT-END-119")).toBe(true);
   });
+  it("moves across rows and graphemes from the current caret in a horizontal burst", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+    yield* intoDraft(page);
+    page.repl.terminal.feed("\x1b[200~first\nsecond\nthird\n👍🏽Z\x1b[201~");
+    const end = yield* page.until("the last line", (one) => one.shows("│ 👍🏽Z"));
+    // Move back to the end of "first", beyond the painted caret’s neighbors.
+    page.repl.terminal.feed("\x1b[D".repeat(16) + "\x1b[C".repeat(3) + "!");
+    yield* page.after(end.index);
+    expect(page.screen().shows("│ se!cond")).toBe(true);
+    expect(page.screen().shows("│ 👍🏽Z")).toBe(true);
+  });
   it("scrolls from the new caret when arrows and wheel arrive in one burst", function* () {
     const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
     yield* intoDraft(page);
