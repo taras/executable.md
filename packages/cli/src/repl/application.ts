@@ -1521,7 +1521,7 @@ export interface ReplState {
   readonly recovering?: ReplRecovering;
   /** Why the last action changed nothing, or none. */
   readonly refusal: string | undefined;
-  readonly refusalOwner?: "round" | "sidekick";
+  readonly refusalOwner?: "round" | "sidekick" | `tab:${string}`;
   /**
    * The pending permission request this screen has selected, or none.
    *
@@ -20040,7 +20040,10 @@ function workspacePresentation(input: {
     ];
   };
 
-  const actionNotice = (region: ReplRegion, owner: "round" | "sidekick"): ReplBox[] =>
+  const actionNotice = (
+    region: ReplRegion,
+    owner: NonNullable<ReplState["refusalOwner"]>,
+  ): ReplBox[] =>
     context.actionRefusal === undefined || (view.state.refusalOwner ?? "round") !== owner
       ? []
       : [
@@ -20495,7 +20498,9 @@ function workspacePresentation(input: {
           }),
         ],
       }),
-      ...(showing && plugin === undefined ? actionNotice(region, "sidekick") : []),
+      ...(showing
+        ? actionNotice(region, plugin === undefined ? "sidekick" : `tab:${plugin.id}`)
+        : []),
       ...(tray.length === 0 && composer.length === 0
         ? []
         : [

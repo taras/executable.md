@@ -3036,8 +3036,12 @@ function* drive(
         if (tab !== undefined && transition !== undefined) {
           const id = tab.id;
           function* apply(update: TabTransition) {
-            if (update.refusal !== undefined || update.clearRefusal === true) {
-              state = { ...state, refusal: update.refusal, refusalOwner: "sidekick" };
+            const refusalOwner = `tab:${id}` as const;
+            if (
+              update.refusal !== undefined ||
+              (update.clearRefusal === true && state.refusalOwner === refusalOwner)
+            ) {
+              state = { ...state, refusal: update.refusal, refusalOwner };
               refusedByReadiness = false;
             }
             if (
@@ -7030,7 +7034,8 @@ export function* prepareFrame(
   let actionRefusal: string | undefined;
   if (workspace && view.state.refusal !== undefined) {
     // The Round buttons span both readings. Leave a cell at either edge.
-    const room = view.state.refusalOwner === "sidekick" ? widths.body : widths.surface - 2;
+    const room =
+      (view.state.refusalOwner ?? "round") === "round" ? widths.surface - 2 : widths.body;
     const fitted = yield* fitCells(
       renderer,
       view.size,

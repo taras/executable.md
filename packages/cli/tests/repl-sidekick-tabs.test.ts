@@ -361,8 +361,20 @@ describe("Public Sidekick tabs", () => {
       yield* page.key("Enter");
       yield* page.until("typed completion", (screen) => screen.shows("ALPHA NEW saved success"));
       expect(alpha.counts.perform).toBe(1);
+      const composerBeforeRefusal = page.screen().composer;
       yield* page.press("alpha fail");
-      yield* page.until("known refusal is displayed", (screen) => screen.shows("Probe refused"));
+      yield* page.until("known refusal is displayed", (screen) => screen.shows("× Probe refused"));
+      expect(page.screen().composer).toEqual(composerBeforeRefusal);
+      yield* page.press("BETA");
+      yield* page.until("second tab is active", (screen) => screen.shows("beta-00"));
+      expect(page.screen().shows("Probe refused")).toBe(false);
+      yield* page.press("SIDEKICK", { onRow: "BETA" });
+      yield* page.until("Conversation is active", (screen) => screen.composer?.focused === true);
+      expect(page.screen().shows("Probe refused")).toBe(false);
+      yield* page.press("ALPHA NEW");
+      yield* page.until("returning reveals the current refusal", (screen) =>
+        screen.shows("× Probe refused"),
+      );
       expect(alpha.counts.perform).toBe(2);
       expect(page.screen().shows("ALPHA NEW saved success")).toBe(true);
       yield* page.press("alpha edit:");
