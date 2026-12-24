@@ -5168,8 +5168,8 @@ reached.
 What is typed into it is kept. An answer the schema rejects leaves the same
 question waiting with every value where it was typed and says what is wrong;
 closing the form, or going to another pane and coming back, keeps the question,
-the values and those messages — and brings the form back only when it is opened
-again. A field named `message` or `draft` edits that form and neither composer.
+the values and those messages, except a password and its message — and brings the
+form back only when it is opened again. A field named `message` or `draft` edits that form and neither composer.
 A different question starts with an empty form, because values typed for one
 question are not an answer to another, and a question that ends takes its form
 with it. None of this is in the location or in any record: it is a fact about

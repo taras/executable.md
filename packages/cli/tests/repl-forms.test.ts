@@ -969,6 +969,41 @@ describe("F2 — invalid stays open; valid is exact", () => {
     expect(kept.state.form.values["token"]).toBe("7319");
   });
 
+  it("F2: hiding a schema's form takes a password's caret and error with it", function* () {
+    const asked = yield* askingFor({
+      type: "object",
+      properties: {
+        feedback: { type: "string" },
+        token: { type: "string", writeOnly: true },
+      },
+      additionalProperties: false,
+    });
+    const live = asking(asked.question);
+    const typed = yield* drive(opened(live), live, [
+      { kind: "type", text: "half written", field: "feedback" },
+      { kind: "type", text: "test secret", field: "token" },
+    ]);
+    const refused = {
+      ...typed.state,
+      form: {
+        ...typed.state.form,
+        messages: [
+          { field: "feedback", message: "too short" },
+          { field: "token", message: "too long" },
+          { field: undefined, message: "not together" },
+        ],
+      },
+    };
+    const { form } = (yield* drive(refused, live, [{ kind: "close-drawer" }])).state;
+    expect(form.values).toEqual({ feedback: "half written" });
+    expect(Object.keys(form.carets ?? {})).toEqual(["feedback"]);
+    expect(form.messages).toEqual([
+      { field: "feedback", message: "too short" },
+      { field: undefined, message: "not together" },
+    ]);
+    expect(JSON.stringify(form)).not.toContain("test secret");
+  });
+
   it("F2: an astral scalar survives typing, and one erase removes one scalar", function* () {
     const asked = yield* askingFor(DETAILS_SCHEMA);
     const live = asking(asked.question);
