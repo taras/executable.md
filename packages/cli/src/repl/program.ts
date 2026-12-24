@@ -7935,13 +7935,17 @@ function* prepareNotices(
       models.map((one) => ({ text: one.text, keep: "" })),
       Math.floor(available / 2),
     );
-    if (!names.ok) return names;
+    if (!names.ok) {
+      return names;
+    }
     const sizes = yield* measureCellWidths(
       renderer,
       view.size,
       names.value.map((one) => one.text),
     );
-    if (!sizes.ok) return sizes;
+    if (!sizes.ok) {
+      return sizes;
+    }
     const longest = Math.max(...sizes.value);
     const ids = yield* fitCellsTogether(
       renderer,
@@ -7949,7 +7953,9 @@ function* prepareNotices(
       models.map((one) => ({ text: one.key.slice(prefix.length), keep: "" })),
       available - longest,
     );
-    if (!ids.ok) return ids;
+    if (!ids.ok) {
+      return ids;
+    }
     for (const [i, model] of models.entries()) {
       prepared.set(model.key, {
         lines: [names.value[i].text, " ".repeat(3 + longest - sizes.value[i]) + ids.value[i].text],

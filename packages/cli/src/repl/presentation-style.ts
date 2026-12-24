@@ -530,8 +530,12 @@ export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undef
   if (style.role === "answer-title") {
     return REPL_PALETTE.answerSurface;
   }
-  if (style.role === "configure-agent") return REPL_PALETTE.formFieldSurface;
-  if (style.role === "configure-model" && !focused) return undefined;
+  if (style.role === "configure-agent") {
+    return REPL_PALETTE.formFieldSurface;
+  }
+  if (style.role === "configure-model" && !focused) {
+    return undefined;
+  }
   if (focused || (style.selected && style.control !== "tab")) {
     return REPL_PALETTE.highlightSurface;
   }

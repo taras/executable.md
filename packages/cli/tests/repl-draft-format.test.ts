@@ -156,6 +156,7 @@ describe("Format as one edit", () => {
     const refused = act(malformed, { kind: "format-draft" }, model);
     expect(refused).toEqual({
       ...malformed,
+      refusalOwner: "round",
       refusal: "Format: Incomplete XMD element <Session> at 2:1",
     });
   });
@@ -361,8 +362,12 @@ describe("the mounted Round editor", () => {
       expect(shown.rows[row]).toMatch(/ Undo format +Discard +Submit/);
       expect(shown.shows(DETAILS_BUTTON)).toBe(true);
       // The row naming the Round at work stands between the two groups.
-      expect(shown.rows[row + 1]).toContain("● Round 1");
-      const controls = row + 2;
+      if (size === MEDIUM) {
+        expect(shown.rows[row + 1]).toContain("────────");
+      }
+      const running = row + (size === MEDIUM ? 2 : 1);
+      expect(shown.rows[running]).toContain("● Round 1");
+      const controls = running + (size === MEDIUM ? 2 : 1);
       expect(shown.rows[controls]).toMatch(/Pause +Stop/);
       yield* page.press("Stop", { onRow: shown.rows[controls] });
       yield* page.until("the Round stopped", (one) => !one.shows("Stop"));

@@ -40,7 +40,7 @@ import { close, fit, open, text } from "../../generated/tty/mod.js";
 import type { Op } from "../../generated/tty/mod.js";
 import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
-import type { ReplMeasured, ReplRenderer } from "./renderer.ts";
+import type { ReplRenderer } from "./renderer.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplReadingLine, ReplSourceInspectionStore } from "./source-reading.ts";
 import { createSourceInspectionStore, READING_STATUSES } from "./source-reading.ts";

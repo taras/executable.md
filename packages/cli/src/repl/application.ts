@@ -158,7 +158,6 @@ import {
 import type {
   ReplBounds,
   ReplBox,
-  ReplBoxProps,
   ReplLayoutManifest,
   ReplRegion,
   ReplViewportSlot,
@@ -183,7 +182,7 @@ import type { EntryRestoreProgress } from "./paged-history.ts";
 import { placeScreen } from "./screen-regions.ts";
 import type { ReplControlKind, ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
-import { HEAD_LABELS, NO_NAVIGATION, numbered } from "./navigation.ts";
+import { NO_NAVIGATION } from "./navigation.ts";
 import { entryKey } from "./entries.ts";
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
@@ -4474,7 +4473,9 @@ export function reduceRepl(
       if (!state.configuring.open) {
         return refuse(state, "Configure is not open.", "sidekick");
       }
-      if (!canRefresh(state.configuring, live.sidekick)) return settled(state);
+      if (!canRefresh(state.configuring, live.sidekick)) {
+        return settled(state);
+      }
       return {
         state: Object.freeze({
           ...state,
@@ -4561,7 +4562,9 @@ export function reduceRepl(
         return refuse(state, "Configure is not open.", "sidekick");
       }
       const held = state.configuring;
-      if (held.agent === "") return settled(state);
+      if (held.agent === "") {
+        return settled(state);
+      }
       const current = live.sidekick?.agent;
       if (held.agent !== "" && current !== undefined && held.agent !== current) {
         // A different agent is a different conversation, explicitly. The old
@@ -12464,7 +12467,9 @@ function configureContent(
   if (models.length || !view.workspace?.queued.length || profileFor(view.size) !== "narrow") {
     gap("agent");
   }
-  if (!models.length) content.push(configureLine("drawer:configure:model-empty", "Model", []));
+  if (!models.length) {
+    content.push(configureLine("drawer:configure:model-empty", "Model", []));
+  }
   for (const [at, choice] of models.entries()) {
     const key = `drawer:configure:model:${choice.id}`;
     const fitted = notices?.get(key)?.lines;
@@ -12497,7 +12502,9 @@ function configureContent(
       ),
     );
   }
-  if (models.length) gap("models");
+  if (models.length) {
+    gap("models");
+  }
   const levels = offered?.effort;
   if (!models.length || !levels || levels.model !== held.model || !levels.levels.length) {
     content.push(configureLine("drawer:configure:effort-empty", "Effort", []));
@@ -18641,7 +18648,9 @@ function workspaceControls(
       { button: true },
     ),
   );
-  if (reading.busy && presentedConfiguring(view) === undefined) items.push(sidekickStop());
+  if (reading.busy && presentedConfiguring(view) === undefined) {
+    items.push(sidekickStop());
+  }
   if (workspace.queueHeld !== undefined) {
     items.push(
       row(
@@ -19601,8 +19610,6 @@ function workspacePresentation(input: {
   const size = view.size;
   const profile = profileFor(size);
   const outlet = profile === "narrow";
-  /** Whether this frame is the accepted wide screen, whose row placement is reviewed. */
-  const accepted = profile === "wide";
   const of = (slot: ReplSlot): readonly ReplCandidate[] =>
     candidates.filter((candidate) => candidate.slot === slot);
   const byKey = (key: string): readonly ReplCandidate[] =>
