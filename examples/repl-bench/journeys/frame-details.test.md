@@ -236,6 +236,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Count parcels." /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text={'." /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="1 ✓" row={over[3] - 1} />
