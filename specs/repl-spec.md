@@ -5165,11 +5165,11 @@ waiting on can be stopped from in front of it. The way out of the form is its ow
 close, exactly as an entry's drawer is left before anything behind it can be
 reached.
 
-What is typed into it is kept. An answer the schema rejects leaves the same
-question waiting with every value where it was typed and says what is wrong;
-closing the form, or going to another pane and coming back, keeps the question,
-the values and those messages, except a password and its message — and brings the
-form back only when it is opened again. A field named `message` or `draft` edits that form and neither composer.
+An answer the schema rejects leaves the question waiting with its draft and
+shows what needs fixing. Going to another pane keeps the draft and its errors.
+Closing the form keeps ordinary values and their errors, and clears passwords
+and their errors. The form reappears when opened again. A field named `message`
+or `draft` edits the form and neither composer.
 A different question starts with an empty form, because values typed for one
 question are not an answer to another, and a question that ends takes its form
 with it. None of this is in the location or in any record: it is a fact about
