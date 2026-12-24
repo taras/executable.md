@@ -25,6 +25,7 @@ import { AdapterManifest } from "../lib/adapter-manifest.ts";
 import { ClaudeRecipe } from "../lib/claude-recipe.ts";
 import { sha256 } from "../lib/claude-snapshot-module.ts";
 import { embeddedAdapterIdentities } from "@executablemd/acp/embedded-adapters";
+import { claudeArchive } from "./claude-archive.ts";
 
 const VENDOR = "packages/acp/vendor/adapters";
 
@@ -252,6 +253,42 @@ describe("Tier AD — embedded ACP adapter snapshots", () => {
     expect(sha256(yield* until(readFile(join(VENDOR, "claude/sdk-transform.mjs"))))).toBe(
       recipe.transformSha256,
     );
+  });
+  it("AD8: Claude's tar headers and terms are the reviewed ones, whichever runtime packed them", function* () {
+    const recipe = ClaudeRecipe.parse(
+      JSON.parse(yield* until(readFile(join(VENDOR, "claude/recipe.json"), "utf8"))),
+    );
+    const snapshot = embeddedAdapterIdentities().find((entry) => entry.provider === "claude");
+    if (!snapshot) {
+      throw new Error("Claude snapshot missing");
+    }
+    const members = claudeArchive(Buffer.from(snapshot.base64, "base64"));
+
+    const names = [...members.keys()];
+    expect(names).toHaveLength(33);
+    expect(names).toEqual([...names].sort());
+    for (const [name, { mode, uid, gid, mtime, type }] of members) {
+      expect({ name, mode, uid, gid, mtime, type }).toEqual({
+        name,
+        mode: name === "package/dist/index.js" ? 0o755 : 0o644,
+        uid: 0,
+        gid: 0,
+        mtime: 0,
+        type: "0",
+      });
+    }
+
+    const text = (path: string): string | undefined =>
+      members.get(`package/${path}`)?.bytes.toString("utf8");
+    expect(text("package.json")).toBe(JSON.stringify(recipe.metadata, null, 2) + "\n");
+    for (const path of ["LICENSE", "SDK-NOTICE.md"]) {
+      expect(text(path)).toBe(yield* until(readFile(join(VENDOR, "claude", path), "utf8")));
+    }
+    // One SDK, the repaired one, and no declarations beside it.
+    expect(names.filter((name) => /sdk\.(?:mjs|d\.)/.test(name))).toEqual([
+      "package/dist/sdk/sdk.mjs",
+    ]);
+    expect(names.filter((name) => /\.d\.m?ts$/.test(name))).toEqual([]);
   });
   it("H5/H6: Codex carries its reviewed source build and no Codex CLI dependency", function* () {
     const snapshot = (yield* manifest()).find((entry) => entry.provider === "codex");
