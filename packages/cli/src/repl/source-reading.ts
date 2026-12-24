@@ -312,6 +312,7 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
           caption: `Command ${chunk.channel}`,
           captionStyle: styleOf("pane-heading", { inspected: request.inspected }),
           lines: commandLines(
+            chunk,
             chunk.text,
             `command:${index}`,
             styleOf("output", { inspected: request.inspected }),
@@ -412,6 +413,7 @@ function failureLines({ entry, inspected }: ReplReadingRequest): readonly ReplRe
   const terminal = entry.terminal;
   return terminal?.status === "err" && terminal.message !== undefined
     ? commandLines(
+        terminal,
         `failed: ${terminal.message}`,
         "output:reason",
         styleOf("failed-outcome", { inspected }),
@@ -419,7 +421,12 @@ function failureLines({ entry, inspected }: ReplReadingRequest): readonly ReplRe
     : Object.freeze([]);
 }
 
-/** Fit-ready lines for the caller text, entered invocations and their bodies. */
+/**
+ * Fit-ready lines for the caller text, entered invocations and their bodies.
+ *
+ * The prose around the delimiters, with what settled calls returned in it, is
+ * what the Round's Output becomes, so it reads terminal styles as Output does.
+ */
 export function documentLines(
   passages: readonly RoundPassage[],
   formatted?: ReplMarkdownStore,
@@ -440,7 +447,7 @@ export function documentLines(
     const delimiter = call ?? part.closes;
     const lines = delimiter
       ? delimiterLines(plain(text, part.key, styleOf("source")), delimiter, "source")
-      : written(text, part.key, styleOf("output"), formatted);
+      : written(text, part.key, styleOf("output"), formatted, false, true);
     return lines.map((one, i) => ({
       ...one,
       key: part.lineKeys?.[i] ?? (i === 0 ? part.key : one.key),
@@ -519,21 +526,53 @@ function written(
   );
 }
 
-/** What a command wrote, line by line, in the colours and weight it wrote it in. */
+/**
+ * What a command wrote, line by line, in the colours and weight it wrote it in.
+ *
+ * A live command's text is read again on every frame that shows it, so each
+ * reading is held by the frozen record its text came from — a command's chunk
+ * or the entry's result — until that record is replaced or let go.
+ */
 function commandLines(
+  owner: object,
   text: string,
   prefix: string,
   style: ReplRowStyle,
 ): readonly ReplReadingLine[] {
+  const held = commandReadings.get(owner);
+  if (
+    held?.text === text &&
+    held.prefix === prefix &&
+    held.style.role === style.role &&
+    held.style.selected === style.selected &&
+    held.style.inspected === style.inspected
+  ) {
+    return held.lines;
+  }
   const read = styledCommandText(text);
   let from = 0;
-  const lines = read.text.split("\n").map((one) => {
-    const runs = tokenRuns(styledParts(read, from, from + one.length, style.role));
-    from += one.length + 1;
-    return { text: one, runs };
-  });
-  return unobserved(lines, prefix, style);
+  const lines = unobserved(
+    read.text.split("\n").map((one) => {
+      const runs = tokenRuns(styledParts(read, from, from + one.length, style.role));
+      from += one.length + 1;
+      return { text: one, runs };
+    }),
+    prefix,
+    style,
+  );
+  commandReadings.set(owner, { text, prefix, style, lines });
+  return lines;
 }
+
+const commandReadings = new WeakMap<
+  object,
+  {
+    readonly text: string;
+    readonly prefix: string;
+    readonly style: ReplRowStyle;
+    readonly lines: readonly ReplReadingLine[];
+  }
+>();
 
 /** Display lines as reading lines nothing has been observed in. */
 function unobserved(

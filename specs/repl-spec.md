@@ -3083,9 +3083,13 @@ captured diagnostics and saved output. It changes display copies only; captured
 values, retained channel strings and source bytes remain intact.
 
 Colour and weight are the exception, because they are how a test run marks what
-failed. Command stdout and stderr, an entry's rendered Output and the reason a
-failed entry ends with read each SGR sequence (`ESC [`, digits and semicolons,
-`m`) as a style and leave the sequence out of the text:
+failed. Command stdout and stderr, the reason a failed entry ends with, and
+rendered output read each SGR sequence (`ESC [`, digits and semicolons, `m`) as
+a style and leave the sequence out of the text. Rendered output is an entry's
+Output — live, settled and reopened — the prose of a running Round's document
+with what its settled calls returned, the first Output line a Round shows in
+the Sidekick chat, and the agent's side of the chat: its previews, its replies
+and what an unfinished or failed turn had said.
 
 | SGR | Drawn as |
 | --- | --- |
@@ -3097,17 +3101,21 @@ failed entry ends with read each SGR sequence (`ESC [`, digits and semicolons,
 
 Any other SGR number draws nothing, and another foreground colour ends the one
 in force. A style runs across line breaks until something ends it, and each
-command section and each reason starts without one. The styles lie over the
-roles written Markdown gives the same text. Under `NO_COLOR` bold remains and
+command section, each reason and each body starts without one. The styles lie
+over the roles written Markdown gives the same text. Under `NO_COLOR` bold remains and
 the words, counts and times are the same. Copying the reading copies the text
 drawn; the recorded output keeps the sequences.
 
-Rendered Output can also hold a log whose escapes were already spelled out as
-`\x1b[31m`. It reads that spelling as the same style in ordinary text. In a
-Markdown code span or block, or after another backslash, the spelling is an
-example and stays as written. Command stdout and stderr read only the escape
-bytes, so a command that prints source shows the source. Source, recorded
-packets and chat bodies read no terminal styles.
+Rendered output can also hold a log whose escapes were already spelled out as
+`\x1b[31m`. It reads that spelling as the same style, and the two spellings are
+one run of styles in the order they were written, so a reset in either ends a
+style the other began. In a Markdown code span or fence, or after another
+backslash, the spelling is an example and stays as written. Indented lines are
+not an example: a test report indents its diffs and nested steps, and their
+spellings are read like the bytes would be. Command stdout and stderr read only
+the escape bytes, so a command that prints source shows the source. Source, a
+person's messages, recorded packets, step snapshots and raw inspection read no
+terminal styles.
 
 Source is the exact text the entry admitted. Beside each row is a rail saying
 which region the row is in, and against the pane's right inner edge is the
@@ -3144,7 +3152,8 @@ round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 14% green tint. A settled Round keeps its number and shows its outcome,
 for example `Round N · ✓ completed ›`. A Round that waits for a person says so in
 amber: `Round N · ? waiting for permission` or `Round N · ? waiting for your answer`. A Round with recorded Output shows
-its first nonblank line after its activity and before its receipts. The preview
+its first nonblank line after its activity and before its receipts, in the
+terminal styles its Output draws that line in. The preview
 fits one terminal row and ends in an ellipsis if further lines or cells remain.
 While a Round runs, waits or is paused, its heading ends at the right with the
 [Round's whole time](#elapsed-time), in grey. The time is left out when this process
@@ -3324,7 +3333,7 @@ same layout.
 
 The command-text conversion above makes every displayed run of both bodies inert
 before the Markdown is read, so a carriage return cannot become a line break and
-a control sequence stays readable text. The terminal styles Output reads are
+a control sequence stays readable text. The terminal styles a body reads are
 taken out at the same point, so none of their characters is read as Markdown.
 
 Formatting changes display copies only. It draws exactly the body its owner
@@ -3338,12 +3347,16 @@ drawn from its own body.
 A cold reopen draws the retained body. Source, command stdout and stderr,
 recorded feedback, title and headline
 previews, an entry's work rows in the chat, the Draft and the composer keep their
-own presentation.
+own presentation; a Round's Output preview there reads only the terminal styles
+above.
 
 A body is read again only when its text changes. The selected reading and the
 chat each hold the bodies their latest frame drew, so a Draft or composer edit
-reads none, and a streamed delta reads the one reply it changed. A body that
-changes, closes or leaves the view is let go at the next frame.
+reads none, and a streamed delta reads the one reply it changed. A growing
+preview reuses the parse of the lines it had already completed, terminal styles
+included, and draws each delta in the styles its settled reply has. A body that
+changes, closes or leaves the view is let go at the next frame. Command stdout
+and stderr are read again only when their text grows.
 
 ## Everything on this screen was measured
 

@@ -200,7 +200,7 @@ import { roundDocument, roundSources, scopeOccurrence } from "./round-document.t
 import type { SidekickFeedback } from "./sidekick/model.ts";
 import { replyFailureText } from "./sidekick/model.ts";
 import type { SidekickRoundDelivery } from "./sidekick/history.ts";
-import { inertCommandText } from "./command-output.ts";
+import { inertCommandText, styledParts } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
 import type { ReplReading, ReplSourceInspectionStore } from "./source-reading.ts";
 import {
@@ -211,7 +211,7 @@ import {
   fitPlain,
   slicedRuns,
 } from "./fitting.ts";
-import { createMarkdownStore, markdownLines } from "./markdown.ts";
+import { createMarkdownStore, markdownLines, styledOutputText } from "./markdown.ts";
 import type { ReplCellLine, ReplFittedCells, ReplTableLayouts } from "./fitting.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
 import type { ReplPlainFitStore, ReplReadingColumns, ReplRowCut } from "./fitting.ts";
@@ -5675,7 +5675,7 @@ function sidekickComposedRows(
           item.text,
           item.incomplete === true ? styleOf("failed-outcome") : styleOf("waiting"),
           "",
-          { streamKey: item.incomplete === true ? undefined : item.key },
+          { streamKey: item.incomplete === true ? undefined : item.key, terminalStyles: true },
         ),
       );
       metadata();
@@ -5717,7 +5717,9 @@ function sidekickComposedRows(
         // source projects. Said after the reason, because the reason is why
         // there is no more of it.
         items.push(
-          chatBody(formatted, `sidekick:${item.key}:said`, "  ", item.text, styleOf("source")),
+          chatBody(formatted, `sidekick:${item.key}:said`, "  ", item.text, styleOf("source"), "", {
+            terminalStyles: true,
+          }),
         );
       }
       if (asked !== undefined && reading.current) {
@@ -5741,7 +5743,9 @@ function sidekickComposedRows(
         // And what it had already rendered, after the reason, because the
         // reason is why there is no more of it.
         items.push(
-          chatBody(formatted, `sidekick:${item.key}:said`, "  ", item.text, styleOf("output")),
+          chatBody(formatted, `sidekick:${item.key}:said`, "  ", item.text, styleOf("output"), "", {
+            terminalStyles: true,
+          }),
         );
       }
       metadata();
@@ -5765,7 +5769,7 @@ function sidekickComposedRows(
         item.text,
         styleOf("output"),
         "",
-        { showDestinations: true },
+        { showDestinations: true, terminalStyles: true },
       ),
     );
     metadata();
@@ -5833,14 +5837,17 @@ function chatBody(
     readonly mark?: ReplOriginMark;
     readonly showDestinations?: boolean;
     readonly streamKey?: string;
+    /** Whether the body reads terminal styles, as an agent's text and Output do. */
+    readonly terminalStyles?: boolean;
     readonly suffix?: string;
     readonly action?: { readonly [name: string]: Json };
   } = {},
 ): ReplChatComposed {
   const showDestinations = marked.showDestinations === true;
+  const terminalStyles = marked.terminalStyles === true;
   const source =
-    formatted?.lines(body, style.role, showDestinations, marked.streamKey) ??
-    markdownLines(body, style.role, showDestinations);
+    formatted?.lines(body, style.role, showDestinations, marked.streamKey, false, terminalStyles) ??
+    markdownLines(body, style.role, showDestinations, false, terminalStyles);
   const prefixed =
     formatted?.prefix(source, style.role, lead, gutter) ??
     prefixChatBody(source, style.role, lead, gutter);
@@ -6387,8 +6394,8 @@ export function createChatPreparationStore(
 ): ReplChatPreparationStore {
   const prefixed = new WeakMap<readonly ReplMarkdownLine[], ReturnType<typeof prefixChatBody>>();
   const chatMarkdown: ChatMarkdown = {
-    lines: (source, role, showDestinations, streamKey) =>
-      formatted.lines(source, role, showDestinations, streamKey),
+    lines: (source, role, showDestinations, streamKey, settledDocument, terminalStyles) =>
+      formatted.lines(source, role, showDestinations, streamKey, settledDocument, terminalStyles),
     prefix(source, role, lead, gutter) {
       const held = prefixed.get(source);
       if (
@@ -6516,7 +6523,14 @@ export function createChatPreparationStore(
             retained = { text: one.text, tail: one.tail, fitted: fitted.value.text };
           }
           statusFits.set(one.key, retained);
-          fittedChat.push({ ...one, text: retained.fitted, tail: undefined });
+          const line = one.lines?.length === 1 ? one.lines[0] : undefined;
+          fittedChat.push({
+            ...one,
+            text: retained.fitted,
+            tail: undefined,
+            lines:
+              line === undefined ? one.lines : [cutLine(line, retained.fitted, one.style.role)],
+          });
         } else {
           fittedChat.push(one);
         }
@@ -6761,6 +6775,35 @@ function* fitTimedRow(
       total: undefined,
     }),
   );
+}
+
+/**
+ * A one-line row's runs once fitting has cut its text. What the two still
+ * share keeps its runs, and what fitting put after that is in `role`.
+ */
+function cutLine(
+  line: ReplMarkdownLine,
+  fitted: string,
+  role: ReplPresentationRole,
+): ReplMarkdownLine {
+  if (line.text === fitted) {
+    return line;
+  }
+  let shared = 0;
+  while (shared < fitted.length && fitted[shared] === line.text[shared]) {
+    shared += 1;
+  }
+  const parts: ReplTokenRun[] = [];
+  let at = 0;
+  for (const run of line.runs) {
+    if (at >= shared) {
+      break;
+    }
+    parts.push({ text: run.text.slice(0, shared - at), token: run.token });
+    at += run.text.length;
+  }
+  parts.push({ text: fitted.slice(shared), token: role });
+  return { text: fitted, runs: tokenRuns(parts) };
 }
 
 /**
@@ -16756,13 +16799,27 @@ function workComposed(
     }
     const output = chatBlockBody(entry.terminal?.output ?? "");
     if (output !== "") {
+      // The first line in the colours the Round's Output draws it in.
       const end = output.indexOf("\n");
-      const first = end < 0 ? output : output.slice(0, end);
+      const first = styledOutputText(end < 0 ? output : output.slice(0, end));
+      const lead = `${CONTROL_ROOM}${MARKER_ROOM}`;
+      const more = end < 0 ? "" : "…";
+      const text = `${lead}${first.text}${more}`;
       found.push({
         kind: "text",
         key: `sidekick:work:${entry.key}:output`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}${inertCommandText(first)}${end < 0 ? "" : "…"}`,
+        text,
         tail: "",
+        lines: [
+          {
+            text,
+            runs: tokenRuns([
+              { text: lead, token: "output" },
+              ...styledParts(first, 0, first.text.length, "output"),
+              { text: more, token: "output" },
+            ]),
+          },
+        ],
         style: styleOf("output"),
       });
     }
@@ -17115,7 +17172,11 @@ function workspaceChatComposed(
           chatBlockBody(item.text),
           item.incomplete === true ? styleOf("failed-outcome") : styleOf("waiting"),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
-          { mark: SIDEKICK_MARK, streamKey: item.incomplete === true ? undefined : item.key },
+          {
+            mark: SIDEKICK_MARK,
+            streamKey: item.incomplete === true ? undefined : item.key,
+            terminalStyles: true,
+          },
         ),
       );
     } else if (item.kind === "saved") {
@@ -17161,6 +17222,7 @@ function workspaceChatComposed(
             chatBlockBody(item.text),
             styleOf("source"),
             `${CONTROL_ROOM}${MARKER_ROOM}`,
+            { terminalStyles: true },
           ),
         );
       } else if (item.kind !== "incomplete" && item.hasOutput) {
@@ -17172,6 +17234,7 @@ function workspaceChatComposed(
             chatBlockBody(item.text),
             styleOf("output"),
             `${CONTROL_ROOM}${MARKER_ROOM}`,
+            { terminalStyles: true },
           ),
         );
       }
@@ -17205,6 +17268,7 @@ function workspaceChatComposed(
           {
             mark: SIDEKICK_MARK,
             showDestinations: true,
+            terminalStyles: true,
             action:
               item.request !== undefined && saved !== undefined
                 ? inspectionAction("exchange", saved.key)

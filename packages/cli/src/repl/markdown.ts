@@ -25,9 +25,10 @@
  * one written line is one logical line, and wrapping stays with the measured
  * fitting every reading already uses.
  *
- * An entry's Output can hold what a command printed, so its reader asks for
- * terminal styles: the colour and weight written there are read off before the
- * grammar sees the text and laid over the roles the Markdown gave it.
+ * An entry's Output and the agent's side of a chat can hold what a command
+ * printed, so their readers ask for terminal styles: the colour and weight
+ * written there are read off before the grammar sees the text and laid over the
+ * roles the Markdown gave it.
  *
  * A reading that prepares the same body every frame holds its formatted lines
  * in a {@link ReplMarkdownStore}.
@@ -35,13 +36,7 @@
 
 import { Autolink, parser, Table, TaskList } from "@lezer/markdown";
 import type { InlineContext } from "@lezer/markdown";
-import {
-  inertCommandText,
-  styledCommandText,
-  styledParts,
-  styledRole,
-  withSpelledStyles,
-} from "./command-output.ts";
+import { inertCommandText, styledCommandText, styledParts, styledRole } from "./command-output.ts";
 import type { ReplStyledText } from "./command-output.ts";
 import { tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
@@ -84,7 +79,7 @@ type ReplMarkdownAlignment = "left" | "center" | "right";
  * A frame formats the same bodies as the frame before it unless one of them
  * changed: a Draft keystroke changes none, and a streamed delta changes one.
  * This answers a body asked for before with the lines it was formatted into,
- * compared by exact text, role and destination display, and keeps only what the owner's latest
+ * compared by exact text, role, destination display and terminal styles, and keeps only what the owner's latest
  * preparation asked for — so a body that changed, closed or went out of view is
  * dropped at the next {@link settle}, and nothing outlives the owner. A live
  * preview can offer its previous tree to the next append. Its lines are still
@@ -125,29 +120,33 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
         if (prior?.streamKey === streamKey && prior.key === key) {
           current = prior;
         } else if (found === undefined) {
-          const text = inertCommandText(source);
-          const end = prior?.fragmentEnd ?? 0;
-          const fragments =
+          const grown =
             prior !== undefined &&
             prior.streamKey === streamKey &&
             prior.role === role &&
             prior.showDestinations === showDestinations &&
-            end >= 1024 &&
+            prior.terminalStyles === terminalStyles &&
             source.length > prior.source.length &&
             source.startsWith(prior.source)
-              ? [{ from: 0, to: end, offset: 0, tree: prior.tree, openStart: false, openEnd: true }]
+              ? prior
               : undefined;
-          const tree = parsePreview(text, fragments);
-          found = renderMarkdown({ text }, tree, role, showDestinations, settledDocument);
+          const { read, scanned } = terminalStyles
+            ? styledOutput(source, (text) => parsePreview(text, reusable(grown?.scanned, text)))
+            : { read: { text: inertCommandText(source) }, scanned: undefined };
+          const tree =
+            scanned?.text === read.text
+              ? scanned.tree
+              : parsePreview(read.text, reusable(grown?.drawn, read.text));
+          found = renderMarkdown(read, tree, role, showDestinations, settledDocument);
           current = {
             streamKey,
             key,
             role,
             showDestinations,
+            terminalStyles,
             source,
-            tree,
-            // Lezer checks this boundary for a newline before looking for reusable blocks.
-            fragmentEnd: text.lastIndexOf("\n") + 1,
+            drawn: { text: read.text, tree },
+            scanned,
           };
         }
       }
@@ -176,28 +175,65 @@ export function markdownLines(
   settledDocument = false,
   terminalStyles = false,
 ): readonly ReplMarkdownLine[] {
-  const read = terminalStyles ? styledOutput(source) : { text: inertCommandText(source) };
-  return renderMarkdown(read, parseMarkdown(read.text), role, showDestinations, settledDocument);
+  if (!terminalStyles) {
+    const text = inertCommandText(source);
+    return renderMarkdown({ text }, parseMarkdown(text), role, showDestinations, settledDocument);
+  }
+  const { read, scanned } = styledOutput(source);
+  const tree = scanned?.text === read.text ? scanned.tree : parseMarkdown(read.text);
+  return renderMarkdown(read, tree, role, showDestinations, settledDocument);
+}
+
+/** Text with its terminal styles read off, as the Markdown formatting reads them. */
+export function styledOutputText(source: string): ReplStyledText {
+  return styledOutput(source).read;
 }
 
 /**
- * Output with its terminal styles read off. A sequence spelled out in a code
- * span or block is an example somebody wrote and stays the text it is.
+ * Text with its terminal styles read off, and the parse of its text where
+ * finding the examples in it took one.
+ *
+ * A sequence spelled out in a code span or a fence is an example somebody
+ * wrote and stays the text it is. Indented code is not an example: a test
+ * report indents its diffs and nested steps, and that is all it means by it.
  */
-function styledOutput(source: string): ReplStyledText {
-  const read = styledCommandText(source);
-  if (!read.text.includes("\\x1b[")) {
-    return read;
-  }
-  const code = new Uint8Array(read.text.length);
-  parseMarkdown(read.text)
-    .cursor()
-    .iterate(({ name, from, to }) => {
-      if (name === "InlineCode" || name === "FencedCode" || name === "CodeBlock") {
+function styledOutput(
+  source: string,
+  parse: (text: string) => Tree = (text) => parseMarkdown(text),
+): { readonly read: ReplStyledText; readonly scanned: Parsed | undefined } {
+  const scans: Parsed[] = [];
+  const read = styledCommandText(source, (text) => {
+    const tree = parse(text);
+    scans.push({ text, tree });
+    const code = new Uint8Array(text.length);
+    tree.cursor().iterate(({ name, from, to }) => {
+      if (name === "InlineCode" || name === "FencedCode") {
         code.fill(1, from, to);
       }
     });
-  return withSpelledStyles(read, (at) => code[at] === 1);
+    return (at) => code[at] === 1;
+  });
+  return { read, scanned: scans[0] };
+}
+
+type Tree = ReturnType<typeof MARKDOWN.parse>;
+
+/** One text and the tree it parsed to. */
+interface Parsed {
+  readonly text: string;
+  readonly tree: Tree;
+}
+
+/**
+ * The part of an earlier parse a longer text can reuse: its completed lines,
+ * where the new text still starts with them.
+ */
+function reusable(parsed: Parsed | undefined, text: string) {
+  // Lezer checks this boundary for a newline before looking for reusable blocks.
+  const end = (parsed?.text.lastIndexOf("\n") ?? -1) + 1;
+  return parsed !== undefined && end >= 1024 && text.startsWith(parsed.text.slice(0, end))
+    ? [{ from: 0, to: end, offset: 0, tree: parsed.tree, openStart: false, openEnd: true }]
+    : undefined;
 }
 
 interface PreviewParse {
@@ -205,14 +241,17 @@ interface PreviewParse {
   readonly key: string;
   readonly role: ReplPresentationRole;
   readonly showDestinations: boolean;
+  readonly terminalStyles: boolean;
   readonly source: string;
-  readonly tree: ReturnType<typeof MARKDOWN.parse>;
-  readonly fragmentEnd: number;
+  /** The text drawn and its tree. */
+  readonly drawn: Parsed;
+  /** The text the examples were found in, before any spelled sequence was read. */
+  readonly scanned: Parsed | undefined;
 }
 
 function renderMarkdown(
   { text, styles }: ReplStyledText,
-  tree: ReturnType<typeof MARKDOWN.parse>,
+  tree: Tree,
   role: ReplPresentationRole,
   showDestinations: boolean,
   settledDocument: boolean,

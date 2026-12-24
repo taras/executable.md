@@ -2804,8 +2804,77 @@ describe("1342 written Markdown as display lines", () => {
     ]);
   });
 
-  it("leaves a chat body's terminal styles as the text they are", function* () {
+  it("leaves terminal styles as text where the reader asks for none, as a person's message does", function* () {
     expect(markdownShown("\x1b[31mFAILED\x1b[0m")).toEqual(["\\x1b[31mFAILED\\x1b[0m"]);
+  });
+
+  it("styles a test report's indented diff whether its escapes are bytes or spelled out", function* () {
+    const report = [
+      "\x1b[31mERRORS\x1b[0m",
+      "",
+      "    \x1b[31m[Diff]\x1b[0m Actual / \x1b[32mExpected\x1b[0m",
+      "    \x1b[31m-   3\x1b[0m",
+      "    \x1b[32m+   4\x1b[0m",
+    ].join("\n");
+    const drawn = [
+      ["failed-outcome:ERRORS"],
+      [],
+      [
+        "markdown-code:    ",
+        "failed-outcome:[Diff]",
+        "markdown-code: Actual / ",
+        "successful-outcome:Expected",
+      ],
+      ["markdown-code:    ", "failed-outcome:-   3"],
+      ["markdown-code:    ", "successful-outcome:+   4"],
+    ];
+    expect(outputRoles(report)).toEqual(drawn);
+    expect(outputRoles(report.replaceAll("\x1b", "\\x1b"))).toEqual(drawn);
+    // A fence is an example somebody wrote, and keeps its spelling.
+    const fenced = "```\n    \\x1b[31m-   3\\x1b[0m\n```";
+    expect(outputRoles(fenced)[1]).toEqual(["markdown-code:    \\x1b[31m-   3\\x1b[0m"]);
+  });
+
+  it("reads the bytes and the spelling as one run of styles", function* () {
+    expect(outputRoles("\x1b[31mred\\x1b[0m plain \\x1b[32mgreen\x1b[39m plain")).toEqual([
+      ["failed-outcome:red", "output: plain ", "successful-outcome:green", "output: plain"],
+    ]);
+  });
+
+  it("styles a running Round's prose and what its settled calls returned", function* () {
+    const lines = documentLines([
+      { key: "prose", text: "Ran: \x1b[31mFAILED\x1b[0m | `\\x1b[32m` kept", indent: "" },
+    ]);
+    expect(lines.map((line) => line.runs.map((run) => `${run.token}:${run.text}`))).toEqual([
+      [
+        "output:Ran: ",
+        "failed-outcome:FAILED",
+        "output: | ",
+        "markdown-code:\\x1b[32m",
+        "output: kept",
+      ],
+    ]);
+  });
+
+  it("reads a command's styles beside its tabs, once for as long as its text is held", function* () {
+    const chunk = Object.freeze({
+      channel: "stdout" as const,
+      text: "\x1b[31ma\tb\x1b[0m\tc\r\n\x1b[1mbold\x1b[22m",
+    });
+    const read = () =>
+      entryReading({
+        entry: entryOf("x", {}),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+        inspected: false,
+        commandOutput: [chunk],
+      }).commands?.[0]?.lines ?? [];
+    const first = read();
+    expect(first.map((line) => line.runs.map((run) => `${run.token}:${run.text}`))).toEqual([
+      ["failed-outcome:a\\x09b", "output:\\x09c\\x0d"],
+      ["markdown-strong:bold"],
+    ]);
+    expect(read()).toBe(first);
   });
 
   it("keeps a code span's line break as a line break", function* () {
@@ -2997,6 +3066,44 @@ describe("incremental Markdown for a live preview", () => {
     expect(after?.tree).toBe(before?.tree);
     expect(after?.nextSibling?.name).toBe("SetextHeading2");
     expect(heading.runs).toEqual([{ text: "Title", token: "source-heading" }]);
+  });
+
+  it("streams terminal styles as the settled body draws them, reusing completed lines", function* () {
+    const parsed: Parameters<typeof parseMarkdown>[1][] = [];
+    const store = createMarkdownStore((text, fragments) => {
+      parsed.push(fragments);
+      return parseMarkdown(text, fragments);
+    });
+    const report = "\\x1b[32mok\\x1b[0m step\n".repeat(200) + "\n";
+    const frames = [
+      report + "\\x1b[31mFAI",
+      report + "\\x1b[31mFAILED\\x1b[0m | `\\x1b[31m",
+      report + "\\x1b[31mFAILED\\x1b[0m | `\\x1b[31m` is red\n",
+      report + "\\x1b[31mFAILED\\x1b[0m | `\\x1b[31m` is red\n\x1b[90m(3s)\x1b[0m",
+    ];
+    for (const text of frames) {
+      expect(store.lines(text, "waiting", false, "reply", false, true)).toEqual(
+        markdownLines(text, "waiting", false, false, true),
+      );
+      store.settle();
+    }
+    const last = store.lines(frames[3], "waiting", false, "reply", false, true);
+    expect(last[0].runs).toEqual([
+      { text: "ok", token: "successful-outcome" },
+      { text: " step", token: "waiting" },
+    ]);
+    expect(last.at(-2)?.runs.map((run) => run.token)).toEqual([
+      "failed-outcome",
+      "waiting",
+      "markdown-code",
+      "waiting",
+    ]);
+    expect(last.at(-1)?.runs).toEqual([{ text: "(3s)", token: "metadata" }]);
+    // Each frame parses to find the examples, then the text it draws. Every
+    // frame after the first reused the report's completed lines for both.
+    expect(parsed).toHaveLength(8);
+    expect(parsed.slice(0, 2)).toEqual([undefined, undefined]);
+    expect(parsed.slice(2).every((one) => one !== undefined)).toBe(true);
   });
 
   it("starts fresh for a replacement, presentation change, different reply or closed preview", function* () {

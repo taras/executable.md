@@ -11,10 +11,11 @@ export interface ReplCommandOutput {
 }
 
 export function inertCommandText(text: string): string {
-  return text.replace(
-    /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g,
-    (control) => `\\x${control.charCodeAt(0).toString(16).padStart(2, "0")}`,
-  );
+  return text.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, spelledControl);
+}
+
+function spelledControl(control: string): string {
+  return `\\x${control.charCodeAt(0).toString(16).padStart(2, "0")}`;
 }
 
 /**
@@ -26,7 +27,7 @@ export interface ReplStyledText {
   readonly styles?: Uint8Array;
 }
 
-const SEQUENCE = /\x1b\[([0-9;]*)m/g;
+const SEQUENCE_OR_CONTROL = /\x1b\[([0-9;]*)m|[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
 /** The same sequence spelled out. A second backslash says the text means the spelling. */
 const SPELLED_SEQUENCE = /(?<!\\)\\x1b\[([0-9;]*)m/g;
 
@@ -35,57 +36,79 @@ const RED = 2;
 const GREEN = 4;
 const GRAY = 6;
 
-/** Captured text with its SGR sequences read as styles and every other control inert. */
-export function styledCommandText(source: string): ReplStyledText {
-  const read = takeStyles({ text: source }, SEQUENCE);
-  const text = inertCommandText(read.text);
-  if (read.styles === undefined || text.length === read.text.length) {
-    return { text, styles: read.styles };
-  }
-  const styles = new Uint8Array(text.length);
-  let to = 0;
-  for (let at = 0; at < read.text.length; at += 1) {
-    const from = to;
-    to += inertCommandText(read.text[at]).length;
-    styles.fill(read.styles[at], from, to);
-  }
-  return { text, styles };
+/** Where one sequence stood in the display text, and its parameters. */
+interface StyleChange {
+  readonly at: number;
+  readonly parameters: string;
 }
 
-/** Read the spelled-out sequences too, except those starting where `literal` says. */
-export function withSpelledStyles(
-  read: ReplStyledText,
-  literal: (at: number) => boolean,
+/**
+ * Captured text with its SGR sequences read as styles and every other control
+ * inert.
+ *
+ * With `examples`, a sequence spelled out as `\x1b[…m` is read as well. It is
+ * asked once, with the text the escape bytes were taken out of, and answers
+ * which spellings start inside an example and stay as written. The two
+ * spellings are one run of styles, in the order they were written.
+ */
+export function styledCommandText(
+  source: string,
+  examples?: (text: string) => (at: number) => boolean,
 ): ReplStyledText {
-  return takeStyles(read, SPELLED_SEQUENCE, literal);
-}
-
-function takeStyles(
-  read: ReplStyledText,
-  sequence: RegExp,
-  literal?: (at: number) => boolean,
-): ReplStyledText {
-  const found = [...read.text.matchAll(sequence)].filter((one) => !literal?.(one.index));
-  if (found.length === 0) {
-    return read;
-  }
-  const styles = new Uint8Array(read.text.length);
+  let changes: StyleChange[] = [];
   let text = "";
   let from = 0;
-  let style = 0;
-  const take = (to: number) => {
-    for (let at = from; at < to; at += 1) {
-      styles[text.length + at - from] = style || (read.styles?.[at] ?? 0);
+  for (const one of source.matchAll(SEQUENCE_OR_CONTROL)) {
+    text += source.slice(from, one.index);
+    if (one[1] === undefined) {
+      text += spelledControl(one[0]);
+    } else {
+      changes.push({ at: text.length, parameters: one[1] });
     }
-    text += read.text.slice(from, to);
-  };
-  for (const one of found) {
-    take(one.index);
-    style = styleAfter(style, one[1]);
     from = one.index + one[0].length;
   }
-  take(read.text.length);
-  return { text, styles: styles.subarray(0, text.length) };
+  text = from === 0 ? source : text + source.slice(from);
+  if (examples !== undefined && text.includes("\\x1b[")) {
+    const example = examples(text);
+    const spelled = [...text.matchAll(SPELLED_SEQUENCE)].filter((one) => !example(one.index));
+    if (spelled.length > 0) {
+      const merged: StyleChange[] = [];
+      let kept = "";
+      let removed = 0;
+      let next = 0;
+      let cursor = 0;
+      // A byte sequence written inside a spelling lands where the spelling did.
+      const keep = (at: number, parameters: string) =>
+        merged.push({ at: Math.max(at - removed, merged.at(-1)?.at ?? 0), parameters });
+      for (const one of spelled) {
+        for (; next < changes.length && changes[next].at <= one.index; next += 1) {
+          keep(changes[next].at, changes[next].parameters);
+        }
+        kept += text.slice(cursor, one.index);
+        keep(one.index, one[1]);
+        removed += one[0].length;
+        cursor = one.index + one[0].length;
+      }
+      for (; next < changes.length; next += 1) {
+        keep(changes[next].at, changes[next].parameters);
+      }
+      text = kept + text.slice(cursor);
+      changes = merged;
+    }
+  }
+  if (changes.length === 0) {
+    return { text };
+  }
+  const styles = new Uint8Array(text.length);
+  let style = 0;
+  let at = 0;
+  for (const change of changes) {
+    styles.fill(style, at, change.at);
+    style = styleAfter(style, change.parameters);
+    at = change.at;
+  }
+  styles.fill(style, at);
+  return { text, styles };
 }
 
 function styleAfter(style: number, parameters: string): number {
