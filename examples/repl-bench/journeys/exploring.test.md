@@ -80,9 +80,9 @@
       <Terminal.WaitForText text="[S] Explored" row={reply.row + 2} />
       <Terminal.WaitForText text="↳ Ran REPL.Bindings" row={reply.row + 3} />
       <AssertEquals actual={round.row > reply.row + 3} expected={true} />
-      {/* The three groups take one row more than the chat has */}
+      {/* One tick up reaches the start of the chat, where all three headings are in view */}
       <Terminal.Scroll at={reply} delta={-1} />
-      <Terminal.WaitForText text="[S] Explored" count={2} />
+      <Terminal.WaitForText text="[S] Explored" count={3} />
       <Terminal.WaitForText text={'↳ Searched files for "Count zero"'} as="searched" />
       <Terminal.WaitForText text="[S] Explored" row={searched.row - 1} />
       <Terminal.Screenshot name="explored-boundaries-160x36" />
