@@ -53,7 +53,7 @@
     <Terminal.Key key="Home" />
     <Terminal.WaitForText text="Parcel 1" at={{row:6,column:137}} />
     <Terminal.Resize columns={157} rows={45} />
-    <Terminal.WaitForText text="Output" row={2} bold={true} />
+    <Terminal.WaitForText text="Output" at={{row:2,column:80}} bold={true} />
     <Terminal.WaitForText text="Source" row={2} as="tab" />
     <Terminal.Click at={tab} />
     <Terminal.WaitForText text="Source" row={2} bold={true} />
