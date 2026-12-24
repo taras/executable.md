@@ -3186,11 +3186,17 @@ export function reduceRepl(
         state.inspection?.kind === "event"
           ? { ...state, inspection: undefined, conversationReturn: undefined }
           : state;
+      // The live Round can be visible before a location names its scope.
+      // Its already selected timeline number deliberately does nothing.
+      const latest = model.entries.at(-1);
       const moved = navigate(
         hidingAsking(cleared),
         model,
         {
           ...state.route,
+          ...(!sidekick && state.route.scopes.length === 0 && state.route.at === undefined && latest
+            ? { scopes: [latest.key] }
+            : {}),
           right: sidekick ? "sidekick" : "bindings",
           view: sidekick ? "sidekick" : undefined,
         },

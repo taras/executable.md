@@ -522,7 +522,10 @@ describe("REPL original admission and terminal exit claims", () => {
     const page = yield* referencePage();
     yield* pasteDraft(page, "<Nowhere />");
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the admission refusal", (one) => one.shows("Nowhere") && one.shows("!"));
+    yield* page.until(
+      "the admission refusal",
+      (one) => one.shows("Nowhere") && one.shows("× this entry cannot run here"),
+    );
     expect(yield* journalRecords(page)).toEqual([]);
     expect(page.screen().found("<Nowhere />", DRAFT_VALUE)).toBe(1);
     expect(route(yield* leaveWithLocation(page)).draft).toBe("<Nowhere />");
@@ -1135,7 +1138,7 @@ function* authoredWork(): Operation<{ invoked: number }> {
 
 /** The row above the Round's actions that says what the Round at work is doing. */
 function roundStatusOf(one: ScreenReading): string {
-  return one.rows.find((row) => /[●‖] Round \d+  /.test(row)) ?? "";
+  return one.rows.find((row) => /[●?‖] Round \d+  /.test(row)) ?? "";
 }
 
 function* pausedAt(page: ReplPage, phase: string): Operation<void> {
@@ -1184,7 +1187,7 @@ describe("REPL original pause-before-admission boundaries", () => {
       expect(yield* journalRecords(page)).toEqual([]);
       if (size.columns === WIDE.columns) {
         yield* focusRegion(page, "4");
-        yield* intoDraft(page, ["Tab", "Tab", "ArrowLeft"]);
+        yield* intoDraft(page, ["Tab", "Tab", "ArrowRight"]);
         yield* page.until("Pause focused", (one) => one.focuses("Pause"));
         yield* page.key("Enter");
       } else {
@@ -1207,7 +1210,7 @@ describe("REPL original pause-before-admission boundaries", () => {
     yield* gate.install();
     const page = yield* useReplPage({ host, size: WIDE });
     yield* pasteDraft(page, yield* referenceSource());
-    yield* page.type("\t\t\r\x1b[D\r");
+    yield* page.type("\t\t\r\x1b[C\r");
     yield* gate.reached;
     yield* pausedAt(page, "Pausing…");
     expect(page.repl.outcome()).toBeUndefined();
@@ -1722,6 +1725,10 @@ describe("REPL original first-use paths and question ownership", () => {
           expect(drawerOpen(page.screen())).toBe(false);
           expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
           yield* sessions(page);
+          if (size.columns === 72) {
+            yield* page.press("Rounds");
+            yield* page.until("the Round outlet", (one) => one.rows[2].includes("Round 1"));
+          }
           yield* chooseInlineRound(page, 1);
           yield* draftText(page, "entry two");
           const admission = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints[0];

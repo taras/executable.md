@@ -1035,6 +1035,9 @@ config = {"mode":"draft"}
 kept = "same"
 ```
 
+When the live reading shows the newest Round without an explicit selection,
+opening Bindings selects that Round for inspection. A saved selection keeps its scope.
+
 When there are more values than the pane has rows, the choices and the heading
 stay where they are and the values scroll beneath them, like any other list
 here: the arrow keys bring the next value into view, the wheel moves them, and a

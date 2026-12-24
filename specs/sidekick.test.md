@@ -424,7 +424,7 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="[U] Hold this" count={1} />
             <Terminal.WaitForText text="[U] Hold this exchange." />
-            <Terminal.WaitForText text="[S] working" />
+            <Terminal.WaitForText text="Sidekick · working" />
             <Terminal.WaitForText text="Stop Sidekick" />
           </If>
           <If condition={reason === "saved-draft"}>
@@ -1508,37 +1508,39 @@ before allowing their replies to stream.
         <AssertEquals actual={opener.column < loop.column && loop.column < send.column} expected={true} />
         <Terminal.Click at={opener} />
         <Terminal.WaitForText text="Agent" focused={true} />
-        <Terminal.WaitForText text="(fixture-balanced)" as="modelId" />
-        <Terminal.WaitForText text="Agent" row={modelId.row - 1} as="agentLabel" />
+        <Terminal.WaitForText text="fixture-balanced" as="modelId" />
+        <Terminal.WaitForText text="Agent" row={modelId.row - 2} as="agentLabel" />
         <Terminal.WaitForText text="Model" row={modelId.row} as="modelLabel" />
-        <Terminal.WaitForText text="Balanced (fixture-balanced)" row={modelLabel.row} as="firstModel" />
-        <Terminal.WaitForText text="Fast (fixture-fast)" row={modelLabel.row + 1} as="secondModel" />
+        <Terminal.WaitForText text="Balanced" row={modelLabel.row} as="firstModel" />
+        <Terminal.WaitForText text="Fast" row={modelLabel.row + 1} as="secondModel" />
+        <Terminal.WaitForText text="fixture-fast" at={{row:secondModel.row,column:modelId.column}} />
         <Terminal.WaitForText text={agent} row={agentLabel.row} as="agentValue" />
         <AssertEquals actual={agentLabel.column} expected={modelLabel.column} />
-        <AssertEquals actual={agentValue.column} expected={firstModel.column} msg="Agent and Model values start in the same column" />
+        <AssertEquals actual={agentValue.column} expected={firstModel.column - 1} msg="Agent text starts one cell inside the field beside the radio column" />
         <AssertEquals actual={firstModel.column} expected={secondModel.column} />
-        <Terminal.WaitForText text="[configure" row={opener.row} present={false} />
+        <Terminal.WaitForText text="sidekick-config-peer.cjs" at={opener} />
         <Terminal.WaitForText text="Requested:" present={false} />
         <Terminal.WaitForText text="Verified:" present={false} />
-        <Terminal.WaitForText text="Apply" row={opener.row - 1} as="apply" />
+        <Terminal.WaitForText text="Apply" row={opener.row - 2} as="apply" />
         <Terminal.WaitForText text="Close" row={apply.row} as="close" />
-        <AssertEquals actual={apply.column} expected={opener.column + 1} />
-        <AssertEquals actual={close.column - apply.column} expected={8} />
+        <Terminal.WaitForText text="Refresh" row={apply.row} as="refresh" />
+        <AssertEquals actual={refresh.column} expected={opener.column} />
+        <AssertEquals actual={apply.column - close.column} expected={8} />
         <Terminal.Key key="Tab" />
         <Terminal.WaitForText text="Apply" focused={true} row={apply.row} />
         <Terminal.Key key="Tab" />
         <Terminal.WaitForText text="Close" focused={true} row={apply.row} />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[refresh]" />
+        <Terminal.WaitForText text="Refresh" />
 
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Apply" as="narrowApply" />
-        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={narrowApply.row + 1} />
-        <Terminal.WaitForText text="Unsent draft" row={narrowApply.row + 3} />
+        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={narrowApply.row + 2} />
+        <Terminal.WaitForText text="Unsent draft" row={narrowApply.row + 4} />
         <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.Focus target="sidekick-composer" />
         <Each in={[2, 3, 4, 5, 6]} let="line">
           <Terminal.Key key="Ctrl+J" />
@@ -1549,11 +1551,11 @@ before allowing their replies to stream.
         <AssertEquals actual={grown.rows.length} expected={6} />
         <Terminal.WaitForText text="sidekick-config-peer.cjs" row={grown.top - 2} as="raised" />
         <Terminal.Click at={raised} />
-        <Terminal.WaitForText text="Apply" row={raised.row - 1} />
+        <Terminal.WaitForText text="Apply" row={raised.row - 2} />
         <Terminal.WaitForText text="Agent" />
         <Terminal.Screenshot name="configure-above-six-rows" />
         <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.WaitForText text="Draft 6" />
       </XMD.Repl>
     </TempDir>
@@ -1571,9 +1573,9 @@ before allowing their replies to stream.
       <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
         <Terminal.WaitForText text="sidekick-config-peer.cjs" as="opener" />
         <Terminal.Click at={opener} />
-        <Terminal.WaitForText text="Balanced (fixture-balanced)" as="balanced" />
+        <Terminal.WaitForText text="Balanced" as="balanced" />
         <Terminal.Click at={balanced} />
-        <Terminal.WaitForText text="[refresh]" as="refresh" />
+        <Terminal.WaitForText text="Refresh" as="refresh" />
         <Terminal.Click at={refresh} />
         <Terminal.WaitForText text="Medium" as="medium" />
         <Terminal.Click at={medium} />
@@ -1583,12 +1585,12 @@ before allowing their replies to stream.
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Balanced Medium" row={opener.row} as="applied" />
         <AssertEquals actual={applied.column} expected={opener.column} />
-        <Terminal.WaitForText text="Configure" row={applied.row} present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Pending: fixture-balanced · medium" count={1} />
         <Terminal.WaitForText text="Reading what this agent offers" present={false} />
         <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.Focus target="sidekick-composer" />
         <Terminal.Type text="Confirm the selected settings." />
         <Terminal.WaitForText text="Send" row={applied.row} as="send" />
@@ -1596,34 +1598,34 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Fixture confirmed." />
         <Terminal.WaitForText text="Send" row={applied.row} />
         <Terminal.Click at={applied} />
-        <Terminal.WaitForText text="Balanced (fixture-balanced)" />
+        <Terminal.WaitForText text="fixture-balanced" />
         <Terminal.WaitForText text="Pending:" present={false} />
 
-        <Terminal.WaitForText text="Plain (fixture-plain)" as="plain" />
+        <Terminal.WaitForText text="Plain" as="plain" />
         <Terminal.Click at={plain} />
         <Terminal.Click at={refresh} />
-        <Terminal.WaitForText text="Plain (fixture-plain)" />
-        <Terminal.WaitForText text="Effort Medium" present={false} />
+        <Terminal.WaitForText text="fixture-plain" />
+        <Terminal.WaitForText text="◉ Medium" present={false} />
         <Terminal.WaitForText text="Pending:" present={false} />
         <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.WaitForText text="Balanced Medium" />
         <Terminal.Click at={applied} />
-        <Terminal.WaitForText text="Balanced (fixture-balanced)" />
+        <Terminal.WaitForText text="fixture-balanced" />
         <Terminal.WaitForText text="Agent" focused={true} />
         <Terminal.Key key="End" />
         <Terminal.Type text="-unlisted" />
         <Terminal.WaitForText text="-unlisted" />
-        <Terminal.WaitForText text="Balanced (fixture-balanced)" present={false} />
-        <Terminal.WaitForText text="starts a new conversation" />
+        <Terminal.WaitForText text="fixture-balanced" present={false} />
+        <Terminal.WaitForText text="Start new chat" />
         <Terminal.Key key="Tab" />
         <Terminal.Key key="Tab" />
         <Terminal.WaitForText text="Close" focused={true} />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.WaitForText text="Balanced Medium" />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Balanced (fixture-balanced)" />
+        <Terminal.WaitForText text="fixture-balanced" />
         <Terminal.WaitForText text="-unlisted" present={false} />
       </XMD.Repl>
     </TempDir>
@@ -1642,12 +1644,12 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="sidekick-config-peer.cjs" as="opener" />
         <Terminal.Click at={opener} />
         <Terminal.WaitForText text="Agent" focused={true} />
-        <Terminal.WaitForText text="This agent offers no model choice." />
+        <Terminal.WaitForText text="Reading what" present={false} />
         <Terminal.WaitForText text="Apply" as="apply" />
-        <Terminal.WaitForText text="Model" present={false} />
-        <Terminal.WaitForText text="Effort" present={false} />
+        <Terminal.WaitForText text="Model" bold={true} />
+        <Terminal.WaitForText text="Effort" bold={true} />
         <Terminal.Click at={apply} />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
         <Terminal.WaitForText text="sidekick-config-peer.cjs" at={opener} />
       </XMD.Repl>
     </TempDir>
@@ -1667,11 +1669,11 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="sidekick-config-peer.cjs" as="opener" />
           <Terminal.Click at={opener} />
           <If condition={prior}>
-            <Terminal.WaitForText text="Balanced (fixture-balanced)" as="balanced" />
+            <Terminal.WaitForText text="Balanced" as="balanced" />
             <Terminal.Click at={balanced} />
             <Terminal.WaitForText text="Apply" as="initialApply" />
             <Terminal.Click at={initialApply} />
-            <Terminal.WaitForText text="[refresh]" present={false} />
+            <Terminal.WaitForText text="Refresh" present={false} />
             <Terminal.Focus target="sidekick-composer" />
             <Terminal.Type text="Establish a confirmed model." />
             <Terminal.WaitForText text="Send" row={opener.row} as="firstSend" />
@@ -1680,9 +1682,9 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="Send" row={opener.row} />
             <Terminal.Click at={opener} />
           </If>
-          <Terminal.WaitForText text="Fast (fixture-fast)" as="fast" />
+          <Terminal.WaitForText text="Fast" as="fast" />
           <Terminal.Click at={fast} />
-          <Terminal.WaitForText text="[refresh]" as="refresh" />
+          <Terminal.WaitForText text="Refresh" as="refresh" />
           <Terminal.Click at={refresh} />
           <Terminal.WaitForText text="High" as="high" />
           <Terminal.WaitForText text="Low" row={high.row} as="low" />
@@ -1691,7 +1693,7 @@ before allowing their replies to stream.
           <Terminal.Click at={high} />
           <Terminal.WaitForText text="Apply" as="apply" />
           <Terminal.Click at={apply} />
-          <Terminal.WaitForText text="[refresh]" present={false} />
+          <Terminal.WaitForText text="Refresh" present={false} />
           <File path="provider-mode">refuse</File>
           <Terminal.Focus target="sidekick-composer" />
           <Terminal.Type text="Ask with a refused model." />
@@ -1725,7 +1727,7 @@ before allowing their replies to stream.
         <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent="bench-session-peer">
           <Terminal.Type text={invoice} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] working" />
+          <Terminal.WaitForText text="Sidekick · working" />
           <Terminal.Type text={subtotal} />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
@@ -1742,7 +1744,7 @@ before allowing their replies to stream.
           <AssertEquals actual={again} expected={held} />
           <File path="invoice-outcome.md">fail</File>
           <Terminal.WaitForText text="Click X or press Esc" />
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
           <Terminal.WaitForText text="[Resume queue]" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
@@ -1758,7 +1760,7 @@ before allowing their replies to stream.
           <Terminal.Click at={{row: noticeRetry.row, column: noticeRetry.column + 2}} />
           <Terminal.WaitForText text="[S] Invoice acknowledged." />
 
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
           <Terminal.WaitForText text="[Resume queue]" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
@@ -1776,7 +1778,7 @@ before allowing their replies to stream.
           <Terminal.Click at={resume} />
           <Terminal.WaitForText text="[S] Subtotal acknowledged." />
 
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.Screenshot name="resumed" />
@@ -1806,7 +1808,7 @@ before allowing their replies to stream.
         <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent="bench-session-peer">
           <Terminal.Type text={invoice} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] working" />
+          <Terminal.WaitForText text="Sidekick · working" />
           <Terminal.Type text={subtotal} />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
@@ -1823,7 +1825,7 @@ before allowing their replies to stream.
           <AssertEquals actual={again} expected={held} />
           <File path="invoice-outcome.md">fail</File>
           <Terminal.WaitForText text="Click X or press Esc" />
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
           <Terminal.WaitForText text="[Resume queue]" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
@@ -1842,7 +1844,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="dismissed" />
           <Terminal.WaitForText text="Click X or press Esc" present={false} />
 
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
@@ -1862,7 +1864,7 @@ before allowing their replies to stream.
           <Terminal.Click at={send} />
           <Terminal.WaitForText text="[S] Shipping acknowledged." />
 
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
@@ -1880,7 +1882,7 @@ before allowing their replies to stream.
           <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
           <Terminal.WaitForText text="[S] Invoice acknowledged." />
 
-          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
@@ -1912,7 +1914,7 @@ before allowing their replies to stream.
             <AssertEquals actual={empty} expected={[]} />
             <Terminal.Type text="Hello World!" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[S] working" />
+            <Terminal.WaitForText text="Sidekick · working" />
             <Loop max={200}>
               <ReplBench.SidekickProvider.Requests method="session/prompt" as="seen" />
               <If condition={seen.length > 0}><Break /></If>
@@ -1932,7 +1934,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
             <Terminal.Type text="Draft gamma." />
             <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
-            <Terminal.WaitForText text="[S] working" />
+            <Terminal.WaitForText text="Sidekick · working" />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
             <Terminal.WaitForText text="Enqueue" row={first.row + 3} />
@@ -1994,7 +1996,7 @@ before allowing their replies to stream.
               <Terminal.Key key="Enter" />
               <Terminal.WaitForText text="Received Fresh delta." />
             </If>
-            <Terminal.WaitForText text="[S] working" present={false} />
+            <Terminal.WaitForText text="Sidekick · working" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-settled"} />
             <ReplBench.SidekickProvider.Requests method="session/prompt" as="settledCalls" />
             <AssertEquals actual={settledCalls.slice(0, 1)} expected={initialCalls} />
@@ -3210,7 +3212,7 @@ waiting in Submit.
         <XMD.Repl sidekick-agent={scratch + "/peer.md"} columns={160} rows={36} waitTimeout="15s" expectExit={true} as="closed">
           <Terminal.Type text="Hold queue." />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] working" />
+          <Terminal.WaitForText text="Sidekick · working" />
           <Terminal.Type text="Local cobalt." />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="[U] Local cobalt." />
@@ -3267,7 +3269,7 @@ waiting in Submit.
                         time.sleep(0.05)
                     PYTHON
                     ```
-                    <Terminal.WaitForText text="[S] working" present={false} />
+                    <Terminal.WaitForText text="Sidekick · working" present={false} />
                     <Terminal.Screenshot name="delivered" as="frame" />
                     <File path="frame-path">{frame}</File>
                     ```sh exec
@@ -3528,7 +3530,7 @@ Generated pass.
         <Repl.Focus.Message />
         <Terminal.Type text="Run it." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[S] working" />
+        <Terminal.WaitForText text="Sidekick · working" />
         <Repl.Focus.Draft />
         <Terminal.Type text=" by hand" />
         <Terminal.WaitForText text="│ </If> by hand" />

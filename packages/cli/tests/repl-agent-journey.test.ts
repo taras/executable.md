@@ -2005,7 +2005,7 @@ function sessionTurns(one: ScreenReading): string[] {
 
 /** Both Plan prompts reuse one recorded participant. Read its long replies through the terminal. */
 function* readPlanTurns(page: ReplPage): Operation<void> {
-  yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
+  yield* page.press("Sessions", { onRow: "Transcript" });
   yield* page.until("the Plan participant", (frame) => frame.shows("Scripted-agent · xmd-plan:"));
   yield* page.press("Scripted-agent · xmd-plan:");
   yield* page.until("the Plan feed", (frame) => frame.shows("Clear"));
@@ -2047,7 +2047,7 @@ function* openSelector(page: ReplPage): Operation<void> {
 
 function offeredConversations(one: ScreenReading): string[] {
   return one.rows
-    .map((row) => (row.split("│", 1)[0] ?? "").trim().replace(/^>\s*/, ""))
+    .map((row) => (row.split("│", 1)[0] ?? "").trim().replace(/^▎\s*/, ""))
     .filter((row) => /^[A-Za-z0-9_-]+ · (?![●×■] )/.test(row) && !row.includes("Clear"));
 }
 
@@ -2064,7 +2064,7 @@ function* chooseConversation(page: ReplPage, name: string): Operation<void> {
 }
 
 function* chooseEveryConversation(page: ReplPage): Operation<void> {
-  yield* page.press("Clear", { within: { top: 0, bottom: 5, left: 0, right: 36 } });
+  yield* page.press("Clear");
   yield* page.until("the whole chronology", (one) => !one.shows("Clear"));
 }
 

@@ -34,7 +34,7 @@ export function identityQuiet(rows: readonly string[]): boolean {
  * A frame that does not draw the Round pane draws no such row.
  */
 export function roundStatusRow(row: string): boolean {
-  return /(?:^|│)\s*(?:[●‖] Round \d+|Round \d+  unfinished|Reading history)\b/.test(row);
+  return /(?:^|│)\s*(?:[●?‖] Round \d+|Round \d+  unfinished|Reading history)\b/.test(row);
 }
 
 /**

@@ -698,8 +698,9 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
     throw new Error("the Round editor is closed");
   }
   const actions = reading.locate("Discard").row;
-  // The row above the actions says what a Round at work is doing, below the editor.
-  const bar = roundStatusRow(reading.rows[actions - 1] ?? "") ? actions - 1 : actions;
+  // A refusal or compact running status can separate the editor from its actions.
+  const above = reading.rows[actions - 1] ?? "";
+  const bar = roundStatusRow(above) || above.includes("× ") ? actions - 1 : actions;
   const bottomEdge = /└─+┘/.exec(reading.rows[bar - 1]);
   if (bottomEdge === null) {
     throw new Error("the open Round editor has no bottom border");

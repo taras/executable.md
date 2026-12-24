@@ -421,7 +421,7 @@
             </Terminal.Region>
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
-            <Terminal.WaitForText text="[S] working" present={false} />
+            <Terminal.WaitForText text="Sidekick · working" present={false} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="Send sidekick a message" />
             </Terminal.Region>
