@@ -63,6 +63,7 @@ import {
 } from "../elicit-journal.ts";
 import { prepareElicitation, prepareForm, runPreparedElicitation } from "../elicit.ts";
 import type { PreparedElicitation } from "../elicit.ts";
+import { markFormImplementation } from "./form-implementation.ts";
 import type { FormField } from "../elicit-form.ts";
 import type { Json, PropsSchema, ReturnsSchema } from "../types.ts";
 import type { Expansion } from "../expansion.ts";
@@ -107,6 +108,8 @@ export const returns = {
 export default function* Elicit(props: Record<string, Json>): Operation<unknown> {
   return yield* ask(yield* prepareElicitation(props.schema));
 }
+
+markFormImplementation(Elicit, "Elicit");
 
 /**
  * The same question asked with fields.

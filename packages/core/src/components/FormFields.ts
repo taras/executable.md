@@ -9,11 +9,12 @@
  *
  * Every name is an ordinary default. A document whose `Form.Input` is another
  * component has written that component and not a field, so what a name resolved
- * to is compared with the function here instead of trusting the name.
+ * to must carry the declaration's own mark.
  */
 
 import type { Operation } from "effection";
 
+import { markFormImplementation } from "./form-implementation.ts";
 import type { FormField } from "../elicit-form.ts";
 import { isBlankText } from "../structural-rules.ts";
 import type { StructuralViolation } from "../structural-rules.ts";
@@ -96,6 +97,10 @@ export const FORM_ELEMENTS: ReadonlyMap<string, FormElement> = new Map<string, F
   [FORM_SECRET, { fn: FormSecret, props: fieldProps, form: "self-closing" }],
   [FORM_ITEM, { fn: FormItem, props: itemProps, form: "self-closing" }],
 ]);
+
+for (const [name, element] of FORM_ELEMENTS) {
+  markFormImplementation(element.fn, name);
+}
 
 export function strayMessage(name: string): string {
   return name === FORM_ITEM

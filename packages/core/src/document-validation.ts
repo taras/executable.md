@@ -82,7 +82,6 @@ import {
   switchStructure,
 } from "./structural-rules.ts";
 import type { StructuralViolation } from "./structural-rules.ts";
-import Elicit from "./components/Elicit.ts";
 import {
   FORM_ELEMENTS,
   FORM_ITEM,
@@ -94,6 +93,7 @@ import {
   replacedMessage,
   strayMessage,
 } from "./components/FormFields.ts";
+import { isFormImplementation } from "./components/form-implementation.ts";
 import type {
   ComponentDefinition,
   ComponentElement,
@@ -1449,20 +1449,19 @@ function hasDynamicOperand(segment: ComponentElement): boolean {
 }
 
 /** Whether a name selected this implementation, whatever the name is. */
-function selectsFunction(selected: ComponentSelection, fn: unknown): boolean {
-  return selected.kind === "registered" && selected.definition.fn === fn;
+function selectsFormImplementation(selected: ComponentSelection, name: string): boolean {
+  return selected.kind === "registered" && isFormImplementation(selected.definition.fn, name);
 }
 
 /** Whether a name selected core's own form element of that name. */
 function isFormElement(selected: ComponentSelection, name: string): boolean {
-  const element = FORM_ELEMENTS.get(name);
-  return element !== undefined && selectsFunction(selected, element.fn);
+  return FORM_ELEMENTS.has(name) && selectsFormImplementation(selected, name);
 }
 
 /** Whether this is core's own `<Elicit>`, written without a schema. */
 function asksWithFields(segment: ComponentElement, selected: ComponentSelection): boolean {
   return (
-    selectsFunction(selected, Elicit) &&
+    selectsFormImplementation(selected, "Elicit") &&
     !("schema" in segment.props) &&
     !("schema" in segment.expressions)
   );
