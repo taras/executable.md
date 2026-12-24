@@ -434,8 +434,9 @@ export type ReplAction =
       readonly request: string;
       readonly option: string;
     }
-  /** Dismiss the selected request, which denies it while the session runs on. */
+  /** Deny a selected request whose provider offered no reject choice. */
   | { readonly kind: "deny-permission"; readonly request: string }
+  /** Hide the selected request while it is still pending. */
   | { readonly kind: "dismiss-permission"; readonly request: string }
   /**
    * Ask the Sidekick to decide this one pending request.

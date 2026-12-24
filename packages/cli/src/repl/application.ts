@@ -3562,16 +3562,8 @@ export function reduceRepl(
         if (configuring) {
           return closedConfigure(state);
         }
-        // Escape with no route drawer open closes the Sidekick's form, which is
-        // the only other thing that holds focus. The question stays pending and
-        // the values stay typed: hiding a form is not abandoning an answer.
         if (asking !== undefined) {
-          return settled({
-            ...state,
-            asking: Object.freeze({ ...asking.held, open: false }),
-            restore: Object.freeze({ kind: "sidekick-answer" }),
-            refusal: undefined,
-          });
+          return reduceRepl(state, { kind: "close-sidekick-question" }, model, live);
         }
         if (state.conversationReturn !== undefined && state.inspection?.kind === "event") {
           return reduceRepl(

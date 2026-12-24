@@ -384,11 +384,7 @@ function rawInspectionRows(frame: ReplCommittedFrame): readonly RawSelectableRow
     if (child.control || child.key === undefined) {
       continue;
     }
-    if (
-      child.key === "drawer:empty" ||
-      child.key === "drawer:permission:anchor" ||
-      child.key === "drawer:permission:dismissal"
-    ) {
+    if (child.key === "drawer:empty" || child.key === "drawer:permission:anchor") {
       continue;
     }
     const bounds = boxBounds(frame, child);
