@@ -3,8 +3,8 @@
  * backpressure, resize notifications and scope-owned release stay portable.
  * Runtime-named factories supply their host operations without runtime detection.
  *
- * An entrypoint installs this only for the REPL, keeping `@bomb.sh/tty` and raw
- * mode off other command paths.
+ * An entrypoint installs this for the REPL and for a question `xmd run` asks,
+ * keeping raw mode off every other command path.
  */
 
 import {

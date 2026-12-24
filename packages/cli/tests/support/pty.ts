@@ -27,11 +27,12 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ensure, type Operation, scoped, sleep, withResolvers } from "effection";
 
+import type { ReplTerminalSize } from "../../src/repl/terminal.ts";
 import type { FocusedLabel } from "./focused-control.ts";
 import { DETACH, DETAILS_BUTTON, EXIT, readyForRound, frameOpened } from "./repl-frame.ts";
 import { readScreen, usedRows } from "./terminal-screen.ts";
 
-/** The window the pty is given, which is a size this REPL draws at. */
+/** The window a pty has unless a row asks for another, which is a size the REPL draws at. */
 export const WINDOW = { columns: 160, rows: 36 };
 
 /** What this row printed when it ended, so a status can be read off the screen. */
@@ -246,8 +247,8 @@ export function terminalDataHome(home: string): string {
   return join(home, "share");
 }
 
-/** Whichever allocator this host can drive. */
-function* allocate(line: string, home: string): Operation<Pty> {
+/** Whichever allocator this host can drive, with a window of this size. */
+function* allocate(line: string, home: string, window: ReplTerminalSize = WINDOW): Operation<Pty> {
   // One shell line, run by whichever allocator's own `sh -c`: the data root is
   // isolated so this row cannot read or write the history of whoever ran it, the
   // window is sized *inside* the pty because one allocated by a parent that is
@@ -256,21 +257,21 @@ function* allocate(line: string, home: string): Operation<Pty> {
   const inside = [
     `export HOME=${shellQuote(home)}`,
     `export XDG_DATA_HOME=${shellQuote(terminalDataHome(home))}`,
-    `stty rows ${WINDOW.rows} cols ${WINDOW.columns}`,
+    `stty rows ${window.rows} cols ${window.columns}`,
     line,
     `printf '${SENTINEL}%s\\n' "$?"`,
   ].join("; ");
 
   if ((yield* attempted("tmux", ["-V"])).ok) {
-    return yield* tmuxPty(inside, home);
+    return yield* tmuxPty(inside, home, window);
   }
   const flavour = yield* attempted("script", ["--version"]);
   if (flavour.ok && flavour.output.includes("util-linux")) {
-    return yield* relayedPty("script", ["-q", "-c", inside, "/dev/null"]);
+    return yield* relayedPty("script", ["-q", "-c", inside, "/dev/null"], window);
   }
   if ((yield* attempted("python3", ["-c", "import pty"])).ok) {
     const relay = "import pty, sys; pty.spawn(sys.argv[1:])";
-    return yield* relayedPty("python3", ["-c", relay, "/bin/sh", "-c", inside]);
+    return yield* relayedPty("python3", ["-c", relay, "/bin/sh", "-c", inside], window);
   }
   throw new Error(
     "this host can drive neither `tmux`, util-linux `script` nor Python's `pty`, so the " +
@@ -299,7 +300,7 @@ function* allocate(line: string, home: string): Operation<Pty> {
  * size or a `default-shell` from whoever's `~/.tmux.conf` is foreign state this
  * row would otherwise be reading.
  */
-function* tmuxPty(inside: string, home: string): Operation<Pty> {
+function* tmuxPty(inside: string, home: string, window: ReplTerminalSize): Operation<Pty> {
   const name = `xmd-pty-${randomBytes(6).toString("hex")}`;
   const socket = join(home, "tmux.sock");
   /** Every tmux invocation for this row's own server, configured by nobody. */
@@ -325,9 +326,9 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
       "-s",
       name,
       "-x",
-      String(WINDOW.columns),
+      String(window.columns),
       "-y",
-      String(WINDOW.rows),
+      String(window.rows),
       "-c",
       process.cwd(),
       // Held open after the command ends, because tmux takes the pane away with
@@ -343,7 +344,7 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
         // longer one fails here, which is a condition of this row's own making
         // rather than anything tmux can explain.
         `socket=${socket} (${socket.length} of the 104 bytes a unix socket path may use), ` +
-        `session=${name}, window=${WINDOW.columns}x${WINDOW.rows}.`,
+        `session=${name}, window=${window.columns}x${window.rows}.`,
     );
   }
   /** The screen, or the reason there is no reading it — never a blank one. */
@@ -368,7 +369,7 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
     },
     *focused(): Operation<readonly FocusedLabel[]> {
       const styled = (yield* captured("-N", "-e")).trimEnd().replaceAll("\n", "\r\n");
-      return readScreen(WINDOW, [styled], (screen) => screen.focused());
+      return readScreen(window, [styled], (screen) => screen.focused());
     },
     *type(bytes: string): Operation<void> {
       // Literal, so what the decoder receives is what a keyboard sends.
@@ -390,7 +391,7 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
 }
 
 /** A pty a command relays, whose screen has to be reassembled from what it wrote. */
-function* relayedPty(command: string, args: string[]): Operation<Pty> {
+function* relayedPty(command: string, args: string[], window: ReplTerminalSize): Operation<Pty> {
   const owned = yield* ownedChild(() =>
     spawnChild(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
@@ -404,11 +405,11 @@ function* relayedPty(command: string, args: string[]): Operation<Pty> {
     },
     // deno-lint-ignore require-yield
     *shows(): Operation<string[]> {
-      return replayed(owned.written());
+      return replayed(window, owned.written());
     },
     // deno-lint-ignore require-yield
     *focused(): Operation<readonly FocusedLabel[]> {
-      return readScreen(WINDOW, [owned.written()], (screen) => screen.focused());
+      return readScreen(window, [owned.written()], (screen) => screen.focused());
     },
     // deno-lint-ignore require-yield
     *type(bytes: string): Operation<void> {
@@ -416,7 +417,7 @@ function* relayedPty(command: string, args: string[]): Operation<Pty> {
     },
     // deno-lint-ignore require-yield
     *status(): Operation<number | undefined> {
-      const found = readScreen(WINDOW, [owned.written()], (screen) => screen.buffer())
+      const found = readScreen(window, [owned.written()], (screen) => screen.buffer())
         .join("\n")
         .match(new RegExp(`${SENTINEL}([0-9]+)`));
       return found === null ? undefined : Number(found[1]);
@@ -428,8 +429,8 @@ function* relayedPty(command: string, args: string[]): Operation<Pty> {
  * What the terminal shows: everything the relay wrote, on a screen of this
  * pty's size. Pointer coordinates refer only to the visible viewport.
  */
-function replayed(written: string): string[] {
-  return readScreen(WINDOW, [written], (screen) => usedRows(screen.rows()));
+function replayed(window: ReplTerminalSize, written: string): string[] {
+  return readScreen(window, [written], (screen) => usedRows(screen.rows()));
 }
 
 /** Wait until the screen shows this text, or say what it shows instead. */

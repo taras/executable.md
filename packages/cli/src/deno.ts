@@ -23,7 +23,9 @@ import { importPluginModule } from "./host-plugin-modules.ts";
 import type { UpgradeAssembly } from "./upgrade.ts";
 import { useMachineSessions } from "./session-coordinator.ts";
 import { denoRunRepositories, selectReplEntryHost } from "./deno-repositories.ts";
-import { BundledRunPlugin } from "./run-profile.ts";
+import { BundledRunPlugin, RunTerminal } from "./run-profile.ts";
+import { useDenoReplTerminal } from "./deno-repl-terminal.ts";
+import { nodeInputStream } from "./repl/terminal-host.ts";
 import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import type { PromptUsageHost } from "@executablemd/acp";
@@ -185,6 +187,9 @@ if (isReplSubmit(process.argv.slice(2))) {
     // the value and imports no adapter, and an ordinary execution installs it
     // in its own scope.
     yield* BundledRunPlugin.set(denoRunRepositories(HELPER));
+    // One run can ask more than one question, and the stream Deno offers over
+    // its own standard input cannot be read again once a reader let it go.
+    yield* RunTerminal.set(() => useDenoReplTerminal(() => nodeInputStream(process.stdin)));
     yield* runXmd(
       args,
       useDenoService,

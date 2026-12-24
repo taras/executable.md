@@ -143,6 +143,12 @@ export interface ReplDrawRequest {
   /** Seconds since the last frame, for the engine's transitions. */
   readonly deltaTime: number;
   readonly pointer: { readonly x: number; readonly y: number; readonly down: boolean } | undefined;
+  /**
+   * Whether to write whole rows with line breaks between them, rather than what
+   * changed at its place on the screen. For a frame drawn under other output,
+   * which does not know which row of the screen it starts on.
+   */
+  readonly lines?: true;
 }
 
 /** What one committed render produced. Its bytes and bounds are its own. */
@@ -246,7 +252,16 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
       *draw(input) {
         const ids = idsOf(input.ops);
         const published = publishedGeometry(input);
-        let attempt = attempted(drawing, input.ops, ids, input.pointer, undefined, published);
+        const { lines } = input;
+        let attempt = attempted(
+          drawing,
+          input.ops,
+          ids,
+          input.pointer,
+          undefined,
+          published,
+          lines,
+        );
         let recovered = false;
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
@@ -259,7 +274,15 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
             createTerm({ width: input.size.columns, height: input.size.rows }),
           );
           built = { ...built, drawing: built.drawing + 1 };
-          const again = attempted(drawing, input.ops, ids, input.pointer, undefined, published);
+          const again = attempted(
+            drawing,
+            input.ops,
+            ids,
+            input.pointer,
+            undefined,
+            published,
+            lines,
+          );
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
@@ -387,11 +410,12 @@ function attempted(
   pointer: { readonly x: number; readonly y: number; readonly down: boolean } | undefined,
   measuredBounds?: Map<string, ReplBounds>,
   published?: PublishedGeometry,
+  lines?: true,
 ): Attempted {
   let result;
   try {
     result = term.render([...ops], {
-      row: 1,
+      ...(lines === true ? { mode: "line" as const } : { row: 1 }),
       deltaTime: 0,
       ...(pointer === undefined ? {} : { pointer: { ...pointer } }),
     });

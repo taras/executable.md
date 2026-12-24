@@ -81,23 +81,41 @@ export function replModes(): Setting {
     alternateBuffer({ clear: true }),
     cursor(false),
     mouseTracking(),
-    {
-      apply: new TextEncoder().encode("\x1b[?2004h"),
-      revert: new TextEncoder().encode("\x1b[?2004l"),
-    },
-    // Level 1: disambiguated escape codes, which is what makes a lone Escape
-    // decidable at all on terminals that support it.
-    progressiveInput(1),
+    BRACKETED_PASTE,
+    progressiveInput(KEYBOARD_LEVEL),
   );
 }
 
+/**
+ * The modes one question takes under the output of a command.
+ *
+ * The output stays where it is and can still be scrolled and selected, so this
+ * takes neither the alternate buffer nor the mouse.
+ */
+export function promptModes(): Setting {
+  return settings(cursor(false), BRACKETED_PASTE, progressiveInput(KEYBOARD_LEVEL));
+}
+
+const BRACKETED_PASTE: Setting = {
+  apply: new TextEncoder().encode("\x1b[?2004h"),
+  revert: new TextEncoder().encode("\x1b[?2004l"),
+};
+
+// Disambiguated escape codes, which is what makes a lone Escape decidable at all
+// on terminals that support it.
+const KEYBOARD_LEVEL = 1;
+
 /** Open the terminal for the calling scope. */
-export function useReplScreen(options?: { readonly escLatency?: number }): Operation<ReplScreen> {
+export function useReplScreen(options?: {
+  readonly escLatency?: number;
+  /** What to take and give back, where that is not a full screen. */
+  readonly modes?: Setting;
+}): Operation<ReplScreen> {
   return resource<ReplScreen>(function* (provide) {
     const decoder = yield* useReplDecoder(
       options?.escLatency === undefined ? {} : { escLatency: options.escLatency },
     );
-    const modes = replModes();
+    const modes = options?.modes ?? replModes();
 
     let restored = false;
     // Registered before the modes are applied, so a cancellation in between

@@ -9,6 +9,7 @@
  * rows, not of a screenshot.
  */
 
+import { EMPTY_FORM } from "../src/repl/question-form.ts";
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { Err, Ok, race, scoped, sleep, spawn, withResolvers } from "effection";
@@ -30,7 +31,6 @@ import {
   answered,
   answerRefused,
   describeApplication,
-  EMPTY_FORM,
   focusClaim,
   focusSettled,
   initialState,

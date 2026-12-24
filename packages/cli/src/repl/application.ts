@@ -39,16 +39,7 @@ import { FOLLOW_RUNNING_COMPONENT, type ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
-import {
-  boundaries,
-  caretFor,
-  eraseAt,
-  insertAt,
-  maskedCaret,
-  reindentedCaret,
-  selectedText,
-  unmaskedCaret,
-} from "./caret.ts";
+import { boundaries, caretFor, reindentedCaret, selectedText } from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
@@ -189,7 +180,7 @@ import {
 } from "./presentation-style.ts";
 import type { EntryRestoreProgress } from "./paged-history.ts";
 import { placeScreen } from "./screen-regions.ts";
-import type { ReplControlKind, ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
+import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { NO_NAVIGATION } from "./navigation.ts";
 import { entryKey } from "./entries.ts";
@@ -282,7 +273,7 @@ import type {
 } from "./model.ts";
 import { elapsedTime } from "./elapsed-time.ts";
 import { CHECKED } from "./elicitation.ts";
-import type { ReplFormField, ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
+import type { ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAgentReading,
   ReplAgentSlot,
@@ -300,9 +291,7 @@ import {
   DRAWER,
   READING,
   FIELD,
-  fieldParts,
   fieldLabel,
-  FIELD_EDGE,
   fieldText,
   controlRoomOf,
   controlText,
@@ -310,7 +299,44 @@ import {
   REFUSAL,
   SELECT_ROW,
 } from "./components/rows.ts";
-import type { ReplAction, ReplFieldPurpose } from "./components/actions.ts";
+import type { ReplAction } from "./components/actions.ts";
+import {
+  drawerLine,
+  field,
+  fittedField,
+  fittedFieldRuns,
+  isControl,
+  line,
+  requesting,
+  row,
+  type Described,
+} from "./described-row.ts";
+import {
+  authoredRowsAt,
+  blankRow,
+  chosenForm,
+  controlKey,
+  editedCaret,
+  editedForm,
+  EMPTY_FORM,
+  fieldWidth,
+  FORM_SUBMIT,
+  formNotices,
+  formProblems,
+  formRowBox,
+  formRows,
+  messageRows,
+  NOTICE_INDENT,
+  refusedForm,
+  requiredNow,
+} from "./question-form.ts";
+import type {
+  DrawerRow,
+  ReplDrawerNotice,
+  ReplFormMessage,
+  ReplFormState,
+  ReplPreparedNotices,
+} from "./question-form.ts";
 import { NO_LIFECYCLE } from "./lifecycle.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
 
@@ -1060,29 +1086,6 @@ export const NO_AGENT: ReplAgentReading = Object.freeze({
   slots: Object.freeze([]),
 });
 
-/** One thing the last submission said was wrong, as a reader sees it. */
-export interface ReplFormMessage {
-  /** The field it belongs to, or none for the object as a whole. */
-  readonly field: string | undefined;
-  readonly message: string;
-}
-
-/**
- * Form state is process-local and discarded when the question ends.
- * Values are keyed by field so editing one cannot overwrite another.
- */
-export interface ReplFormState {
-  readonly carets?: Readonly<Record<string, ReplCaret>>;
-  /** What has been typed into each field so far, by field name. */
-  readonly values: Readonly<Record<string, string>>;
-  /** Which field text and Backspace act on, or none yet. */
-  readonly field: string | undefined;
-  /** What the last submission was told was wrong. */
-  readonly messages: readonly ReplFormMessage[];
-  /** How far the read-only message region has been scrolled, in lines. */
-  readonly offset: number;
-}
-
 /**
  * What one explicit inspection advertised, and what it was read for.
  *
@@ -1199,17 +1202,6 @@ export interface ReplAsking {
   readonly open: boolean;
   readonly form: ReplFormState;
 }
-
-/** The button that submits an open form. */
-const FORM_SUBMIT = "drawer:form:submit";
-
-/** A form nobody has touched. */
-export const EMPTY_FORM: ReplFormState = Object.freeze({
-  values: Object.freeze({}),
-  field: undefined,
-  messages: Object.freeze([]),
-  offset: 0,
-});
 
 /**
  * Which control focus goes back to, because the drawer that held it went.
@@ -2228,21 +2220,13 @@ export function answerRefused(
   question: ReplQuestionForm | undefined,
   messages: readonly ReplFormMessage[],
 ): ReplState {
-  const first =
-    question?.authored === true
-      ? question.fields.find((one) => messages.some((message) => message.field === one.name))
-      : undefined;
+  const { form, reveal } = refusedForm(question, state.form, messages);
   return Object.freeze({
     ...state,
-    form: Object.freeze({ ...state.form, messages: Object.freeze([...messages]) }),
-    ...(first === undefined
+    form,
+    ...(reveal === undefined
       ? {}
-      : {
-          restore: Object.freeze({
-            kind: "reveal" as const,
-            key: controlKey(first, state.form.values),
-          }),
-        }),
+      : { restore: Object.freeze({ kind: "reveal" as const, key: reveal }) }),
   });
 }
 
@@ -4375,25 +4359,13 @@ function reduced(
       if (!answering || live.question === undefined) {
         return refuse(state, "nothing is being asked right now.");
       }
-      const field = live.question.form.fields.find((one) => one.name === action.field);
-      if (field === undefined) {
-        return refuse(state, "this question has no such field.");
-      }
-      // Never a value the question did not offer: a stray identifier puts
-      // nothing into the form rather than something the schema will reject.
-      if (field.choices === undefined || !field.choices.includes(action.option)) {
-        return refuse(state, "this field does not offer that value.");
+      const chosen = chosenForm(live.question.form, state.form, action);
+      if (!chosen.ok) {
+        return refuse(state, chosen.error.message);
       }
       return settled({
         ...state,
-        // Going on from the option already chosen takes it along rather than
-        // letting it go.
-        form:
-          action.next !== undefined &&
-          action.next !== formOptionKey(field.name, action.option) &&
-          state.form.values[field.name] === action.option
-            ? state.form
-            : choosing(live.question.form, state.form, field, action.option),
+        form: chosen.value,
         ...(action.next === undefined
           ? {}
           : { restore: Object.freeze({ kind: "reveal", key: action.next }) }),
@@ -4453,18 +4425,15 @@ function reduced(
       if (asking === undefined || asking.key !== action.question) {
         return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
-      const field = asking.question.form.fields.find((one) => one.name === action.field);
-      if (field === undefined) {
-        return refuse(state, "this question has no such field.", "sidekick");
-      }
-      if (field.choices === undefined || !field.choices.includes(action.option)) {
-        return refuse(state, "this field does not offer that value.", "sidekick");
+      const chosen = chosenForm(asking.question.form, asking.held.form, action);
+      if (!chosen.ok) {
+        return refuse(state, chosen.error.message, "sidekick");
       }
       return settled({
         ...state,
         asking: Object.freeze({
           ...asking.held,
-          form: choosing(asking.question.form, asking.held.form, field, action.option),
+          form: chosen.value,
         }),
         refusal: undefined,
       });
@@ -4872,18 +4841,8 @@ function editCaret(
       return refuse(state, "this field is no longer presented for its owner.");
     }
   }
-  const change = (value: string, saved: ReplCaret | undefined): ReplCaret => {
-    const caret = caretFor(value, saved);
-    if (action.kind === "type") {
-      return insertAt(caret, action.text);
-    }
-    if (action.kind === "erase") {
-      return eraseAt(caret);
-    }
-    return action.caret?.value === value ? caretFor(value, action.caret) : caret;
-  };
   if (configuring) {
-    const caret = change(state.configuring.agent, state.configuring.caret);
+    const caret = editedCaret(action, state.configuring.agent, state.configuring.caret);
     const next =
       caret.value === state.configuring.agent
         ? state
@@ -4893,40 +4852,24 @@ function editCaret(
   if (asking !== undefined || answering) {
     const form = asking?.held.form ?? state.form;
     const question = asking?.question.form ?? live.question?.form;
-    const declared = question?.fields ?? [];
-    const field =
-      action.field === undefined
-        ? (declared.find((one) => one.name === form.field) ?? declared[0])
-        : declared.find((one) => one.name === action.field);
-    if (question === undefined || field === undefined) {
+    if (question === undefined) {
       return refuse(state, "this question has no such field.");
     }
-    if (field.choices !== undefined) {
-      return refuse(state, "this field is answered by choosing one of its options.");
+    const next = editedForm(question, form, action);
+    if (!next.ok) {
+      return refuse(state, next.error.message);
     }
-    const value = form.values[field.name] ?? "";
-    const moved =
-      action.kind === "move-caret" && question.authored === true && field.secret === true
-        ? action.caret
-        : undefined;
-    const caret =
-      moved === undefined ? change(value, form.carets?.[field.name]) : unmaskedCaret(value, moved);
-    // Erasing in an authored line that is already empty edits nothing: writing it
-    // would turn a field nobody touched into one somebody cleared.
-    const untouched = question.authored === true && caret.value === value;
-    const next =
-      action.kind === "move-caret" || untouched ? form : written(form, field.name, caret.value);
-    const edited = { ...next, field: field.name, carets: { ...next.carets, [field.name]: caret } };
+    const edited = next.value;
     return asking === undefined
       ? settled({ ...state, form: edited })
       : settled({ ...state, asking: { ...asking.held, form: edited } });
   }
   if (action.field === MESSAGE_FIELD) {
-    const caret = change(state.message, state.messageCaret);
+    const caret = editedCaret(action, state.message, state.messageCaret);
     const next = action.kind === "move-caret" ? state : messaging(state, caret.value).state;
     return settled({ ...next, messageCaret: caret });
   }
-  const caret = change(state.draft, state.draftCaret);
+  const caret = editedCaret(action, state.draft, state.draftCaret);
   const next = action.kind === "move-caret" ? state : drafting(state, caret.value).state;
   return settled({ ...next, draftCaret: caret });
 }
@@ -5265,41 +5208,6 @@ function hiddenForm(question: ReplQuestionForm | undefined, held: ReplFormState)
       held.messages.filter((one) => one.field === undefined || !secrets.has(one.field)),
     ),
   });
-}
-
-/** One field's value replaced, leaving every other field alone. */
-function written(form: ReplFormState, field: string, value: string): ReplFormState {
-  const carets = { ...form.carets };
-  delete carets[field];
-  return Object.freeze({
-    carets,
-    ...form,
-    values: Object.freeze({ ...form.values, [field]: value }),
-    messages: Object.freeze(form.messages.filter((message) => message.field !== field)),
-  });
-}
-
-/**
- * One option of a choice field activated: chosen, or let go again.
- *
- * It only fills the form in. Offering the whole object here would send a form
- * the moment its choices satisfied the schema, with its other optional fields
- * still to be reached. Letting go leaves the field absent rather than empty,
- * because an empty string is not one of the values it accepts.
- */
-function choosing(
-  question: ReplQuestionForm,
-  held: ReplFormState,
-  field: ReplFormField,
-  option: string,
-): ReplFormState {
-  const chosen = written(held, field.name, option);
-  if (held.values[field.name] !== option || requiredNow(question, held.values, field)) {
-    return chosen;
-  }
-  const values = { ...chosen.values };
-  delete values[field.name];
-  return Object.freeze({ ...chosen, values: Object.freeze(values) });
 }
 
 /**
@@ -7352,109 +7260,6 @@ function chunked(text: string, width: number): readonly string[] {
 }
 
 /**
- * A cell the layout can place, with the key its description was given and what
- * the row means.
- *
- * `style` travels with the row because this is where the facts that decide it
- * are: the record's kind, the entry's terminal status, whether the route is
- * pointing at this row. A later pass reading the finished string could only
- * guess, and guessing from text is how arbitrary document output comes to be
- * drawn as a failure because it happens to contain a word.
- */
-interface Described {
-  readonly key: string;
-  readonly description: ReplDescription<ReplAction>;
-  readonly style: ReplRowStyle;
-  /**
-   * The stretches this row's text is made of, where its characters mean
-   * different things.
-   *
-   * Built here, with the text, from the same pieces — so the runs spell exactly
-   * what the row draws. A row whose characters all mean one thing carries none.
-   */
-  readonly runs?: readonly ReplTokenRun[];
-}
-
-/**
- * One row's label as runs, padded to the room it has, the padding reading as the
- * row does.
- *
- * The same arithmetic `pad` does, in runs: a row is padded so that what it draws
- * is exactly as wide as the box it was measured in, and the cells it pads with
- * belong to the row rather than to whatever its last stretch happened to be.
- */
-function padded(
-  parts: readonly ReplTokenRun[],
-  room: number,
-  token: ReplPresentationRole,
-): readonly ReplTokenRun[] {
-  const text = runText(parts);
-  if (room < 1 || text.length >= room) {
-    return parts;
-  }
-  return tokenRuns([...parts, { text: "".padEnd(room - text.length, " "), token }]);
-}
-
-function row(
-  key: string,
-  label: string,
-  select: { readonly [name: string]: ReplViewData },
-  style: ReplRowStyle,
-  options: {
-    readonly focus?: true;
-    /** The key this frame restores focus to, for the row that turns out to be it. */
-    readonly claim?: string | undefined;
-    /** What this row's label is made of, where it is made of more than one thing. */
-    readonly runs?: readonly ReplTokenRun[];
-    /** Whether this control is drawn as a filled button, with one cell in front of its label. */
-    readonly button?: true;
-    /** Whether this control is as wide as its label and the cell on each side of it. */
-    readonly inline?: true;
-    /** What kind of control this is, where being a button or a row does not say. */
-    readonly kind?: ReplControlKind;
-    /** Whether its label starts one cell in, on a row as wide as its pane. */
-    readonly near?: true;
-    readonly personRule?: boolean;
-  } = {},
-): Described {
-  const claims = options.focus === true || options.claim === key;
-  // The cells around the label are their own stretches, so focus emphasizes the
-  // label alone.
-  const inline = options.inline === true;
-  const prefix =
-    inline || options.button === true || options.near === true || options.personRule === true
-      ? " "
-      : "  ";
-  const runs = tokenRuns([
-    { text: prefix, token: "control-room" },
-    ...(options.personRule === true ? [{ text: "│", token: "person-rule" as const }] : []),
-    ...(options.runs ?? [{ text: label, token: style.role }]),
-    ...(inline ? [{ text: " ", token: "control-room" as const }] : []),
-  ]);
-  return {
-    key,
-    style: controlStyle(
-      style,
-      options.kind ?? (inline || options.button === true ? "button" : "row"),
-    ),
-    runs,
-    description: describeNode<ReplAction>({
-      key,
-      component: SELECT_ROW,
-      input: {
-        label,
-        ...select,
-        ...(options.button === true ? { button: true } : {}),
-        ...(inline ? { inline: true } : {}),
-        ...(options.near === true ? { near: true } : {}),
-        ...(options.personRule === true ? { personRule: true } : {}),
-      },
-      ...(claims ? { focus: true } : {}),
-    }),
-  };
-}
-
-/**
  * Whether the question that just closed stood in the Round editor's place.
  *
  * What comes back then is the draft somebody was in the middle of, rather than
@@ -7937,20 +7742,6 @@ function preparingState(preparing: ReplPreparing | undefined): string | undefine
   return preparing.requested ? "pausing" : "preparing";
 }
 
-function line(
-  key: string,
-  label: string,
-  style: ReplRowStyle,
-  runs?: readonly ReplTokenRun[],
-): Described {
-  return {
-    key,
-    style,
-    ...(runs === undefined ? {} : { runs }),
-    description: describeNode<ReplAction>({ key, component: LINE, input: { label } }),
-  };
-}
-
 /**
  * What the execution is doing, and what that means for submitting.
  *
@@ -8421,106 +8212,6 @@ function guidanceParts(
         ? [{ text: "Enter submits", required: true }]
         : [];
   return [...said, ...enter, { text: "Type here" }, move];
-}
-
-/**
- * A row of a drawer, padded so the drawer covers what it is in front of.
- *
- * A renderer writes what changed, so a row that only writes its own text leaves
- * whatever was underneath it visible from where its text ends — and a modal you
- * can read the transcript through is not a modal.
- */
-function drawerLine(
-  key: string,
-  label: string,
-  width: number,
-  style: ReplRowStyle,
-  /** What the label is made of, where it is made of more than one thing. */
-  runs?: readonly ReplTokenRun[],
-): Described {
-  const text = width < 1 ? label : label.padEnd(width, " ");
-  if (runs === undefined) {
-    return line(key, text, style);
-  }
-  return line(key, text, style, padded(runs, text.length, style.role));
-}
-
-function edgeToken(invalid: boolean | undefined): ReplPresentationRole {
-  return invalid === true ? "form-edge-invalid" : "form-edge";
-}
-
-function field(
-  key: string,
-  prompt: string,
-  text: string,
-  purpose: ReplFieldPurpose,
-  style: ReplRowStyle,
-  options: {
-    readonly focus?: true;
-    readonly here?: string | undefined;
-    readonly caret?: ReplCaret;
-    /** The form field this line edits, for a line that edits one. */
-    readonly field?: string;
-    /** The Sidekick question this line answers, for a line that answers one. */
-    readonly question?: string;
-    /** What the value on this line is, for a line showing something classified. */
-    readonly classify?: (value: string) => readonly ReplTokenRun[];
-    /**
-     * Whether this field's value is drawn in rows of its own beneath it.
-     *
-     * The row is then its name alone. One field still:
-     * the value, the focus and the hold on the keyboard are all this node's,
-     * and the rows below it are read rather than reached.
-     */
-    readonly block?: true;
-    /** Whether the last submission refused what this field holds. */
-    readonly invalid?: boolean;
-    /** The control Enter goes on to, for a line Enter does not submit. */
-    readonly next?: string;
-    readonly tab?: Readonly<Record<string, ReplViewData>>;
-  } = {},
-): Described {
-  const parts = fieldParts(prompt, options.block === true ? "" : text);
-  const runs = tokenRuns([
-    { text: parts.room, token: "control-room" },
-    {
-      text: parts.prompt,
-      token: prompt === FIELD_EDGE ? edgeToken(options.invalid) : style.role,
-    },
-    ...(options.block === true
-      ? []
-      : [
-          { text: parts.earlier, token: style.role },
-          ...(options.classify === undefined
-            ? [{ text: parts.value, token: style.role }]
-            : options.classify(parts.value)),
-        ]),
-  ]);
-  return {
-    key,
-    style: controlStyle(style, "row"),
-    runs,
-    description: describeNode<ReplAction>({
-      key,
-      component: FIELD,
-      input: {
-        prompt,
-        text,
-        purpose,
-        ...options.tab,
-        caret: caretFor(text, options.caret).offset,
-        ...(options.caret?.backward === true ? { backward: true } : {}),
-        ...(options.caret?.column === undefined ? {} : { column: options.caret.column }),
-        ...(options.invalid === true ? { invalid: true } : {}),
-        ...(options.block === undefined ? {} : { block: options.block }),
-        ...(options.field === undefined ? {} : { field: options.field }),
-        ...(options.question === undefined ? {} : { question: options.question }),
-        ...(options.next === undefined ? {} : { next: options.next }),
-        ...(options.here === key ? { focused: true } : {}),
-      },
-      ...(options.focus === undefined ? {} : { focus: options.focus }),
-    }),
-  };
 }
 
 /**
@@ -11940,30 +11631,6 @@ interface DrawerContent {
  * many rows there are to window. A second counter is how a clamp comes to
  * disagree with the list it is clamping.
  */
-/**
- * The rows a question's message is read in.
- *
- * The frame's fitted rows where it prepared them, and the logical lines where
- * it has not — the pass that measures the drawer's width cannot already have
- * fitted text to it. An unfitted pass describes no window content anyway, so
- * the fallback is what a measurement sees and never what a reader does.
- */
-function messageRows(
-  question: { readonly message: string },
-  preview: readonly ReplFittedLine[] | undefined,
-): readonly { readonly text: string; readonly runs: readonly ReplTokenRun[] }[] {
-  if (preview !== undefined) {
-    return preview.map((one) => ({
-      text: " ".repeat(one.indent) + one.text,
-      runs:
-        one.indent === 0
-          ? one.runs
-          : tokenRuns([{ text: " ".repeat(one.indent), token: "punctuation" }, ...one.runs]),
-    }));
-  }
-  return question.message.split("\n").map((text) => ({ text, runs: sourceRuns(text) }));
-}
-
 function drawerContent(
   view: ReplView,
   width: number,
@@ -12118,33 +11785,34 @@ function drawerContent(
 }
 
 /**
- * One row of a drawer's ordered content, and what it would take to focus it.
- *
- * A field's first stop, its editable line or one of its options, is built
- * unfocused and the request is placed afterwards, once the window is known:
- * focusing a row that scrolled out would put focus where nothing is drawn, and
- * which row is first inside the window is not something the loop that builds
- * them can see.
+ * The rows of the authored field whose control is at `at`, from its name to its
+ * last error, or none where the row there is no such control.
  */
-interface DrawerRow {
-  readonly described: Described;
-  readonly companions?: readonly Described[];
-  readonly field?: { readonly name: string; readonly value: string };
+function authoredFieldRows(
+  view: ReplView,
+  rows: readonly (DrawerRow | ReplSessionRow)[],
+  at: number,
+): { readonly from: number; readonly to: number } | undefined {
+  const row = rows[at];
+  if (presentedForm(view)?.form.authored !== true || row === undefined || !("field" in row)) {
+    return undefined;
+  }
+  return authoredRowsAt(
+    rows.map((one) => ("described" in one ? one.described.key : "")),
+    at,
+    row.field?.name,
+  );
 }
 
-/**
- * A question's form as ordered drawer rows, for whichever owner asked it.
- *
- * One builder for both, because a form is a form: the complete message, the
- * description, every field with its annotation and its options or its editable
- * line, every validation message and Submit are the same rows in the same order.
- * What differs is only which question an activation names — the entry's actions
- * mean "the question this session is asking", and the Sidekick's carry the key
- * of the exact question they were drawn for.
- *
- * The keys stay the drawer's own, because one drawer is presented at a time and
- * the frame places rows by the slot their key names.
- */
+/** The last of the error rows right under this row, or the row itself. */
+function lastErrorRow(rows: readonly (DrawerRow | ReplSessionRow)[], at: number): number {
+  const below = rows
+    .slice(at + 1)
+    .findIndex((one) => !("described" in one && one.described.key.startsWith("drawer:invalid:")));
+  return below < 0 ? rows.length - 1 : at + below;
+}
+
+/** One question's form in a drawer, for whichever owner asked it. */
 function formContent(
   question: { readonly message: string; readonly form: ReplQuestionForm },
   held: ReplFormState,
@@ -12163,350 +11831,18 @@ function formContent(
   readonly entering: boolean;
   readonly content: readonly DrawerRow[];
 } {
-  const form = question.form;
-  const content: DrawerRow[] = [];
-  if (form.title !== undefined && form.title !== question.message) {
-    content.push({
-      described: drawerLine("drawer:form:title", form.title, width, styleOf("form-label")),
-    });
-  }
-  for (const [offset, part] of messageRows(question, preview).entries()) {
-    content.push({
-      described: drawerLine(
-        `drawer:message:${offset}`,
-        part.text,
-        width,
-        styleOf("source"),
-        part.runs,
-      ),
-    });
-  }
-  if (form.description !== undefined) {
-    content.push(
-      ...flushRows("drawer:form:about", form.description, width, styleOf("field-hint"), notices),
-    );
-  }
-  // The same rule inside the modal: the first control claims focus when the
-  // drawer opens, and afterwards traversal inside the drawer owns it.
-  const entering =
-    focused === undefined ||
-    (!focused.startsWith("drawer:") &&
-      focused !== "footer:exit" &&
-      focused !== DETAILS_BUTTON &&
-      focused !== DETAILS_EXIT);
-  const errors = held.messages.map((message, offset) => ({ message, offset }));
-  for (const [at, one] of form.fields.entries()) {
-    const entered = held.values[one.name] ?? "";
-    const next = form.authored === true ? nextControl(form, held.values, at) : undefined;
-    // A schema's protected value says only that there is one. An authored
-    // password shows a dot for each character, so its caret has a place to be.
-    const hidden =
-      one.secret === true && form.authored === true
-        ? maskedCaret(caretFor(entered, held.carets?.[one.name]))
-        : undefined;
-    const value = hidden?.value ?? (one.secret && entered.length > 0 ? "********" : entered);
-    const required = requiredNow(form, held.values, one);
-    // A protected choice marks no option, so its own row says it is answered.
-    const masked = one.choices !== undefined && one.secret === true ? value : "";
-    const own = errors.filter(({ message }) => message.field === one.name);
-    if (content.length > 0) {
-      content.push(blankRow(`drawer:field:${one.name}:above`, width));
-    }
-    if (one.checkbox === true) {
-      content.push(checkboxRow(one, held, width, next));
-      if (one.description !== undefined) {
-        const help = fieldAboutKey(one.name);
-        content.push(
-          ...flushRows(help, one.description, width, styleOf("field-hint"), notices, NOTICE_INDENT),
-        );
-      }
-      for (const { message, offset } of own) {
-        content.push(...errorRows(offset, message.message, width, notices));
-      }
-      continue;
-    }
-    const named = fieldNameRuns(one, required, masked, width);
-    const naming = `drawer:field:${one.name}`;
-    content.push({
-      described:
-        one.choices === undefined && form.authored !== true
-          ? row(
-              naming,
-              runText(named),
-              asking === undefined
-                ? { select: "form-field", field: one.name }
-                : { select: "sidekick-form-field", field: one.name, question: asking },
-              styleOf("form-label"),
-              { runs: named, near: true },
-            )
-          : line(naming, runText(named), styleOf("form-label"), named),
-    });
-    if (one.description !== undefined) {
-      content.push(
-        ...flushRows(
-          fieldAboutKey(one.name),
-          one.description,
-          width,
-          styleOf("field-hint"),
-          notices,
-        ),
-      );
-    }
-    if (one.choices !== undefined) {
-      content.push(...choiceRows(one, one.choices, held, width, asking, next));
-    } else {
-      // The one editable line for this field, which is where text and Backspace
-      // land while it has focus.
-      content.push({
-        described: field(
-          formLineKey(one.name),
-          FIELD_EDGE,
-          value,
-          asking === undefined ? "answer" : "sidekick-answer",
-          styleOf("form-value"),
-          {
-            here: focused,
-            field: one.name,
-            caret: hidden ?? held.carets?.[one.name],
-            ...(own.length === 0 ? {} : { invalid: true }),
-            ...(next === undefined ? {} : { next }),
-            ...(asking === undefined ? {} : { question: asking }),
-          },
-        ),
-        field: { name: one.name, value },
-      });
-    }
-    for (const { message, offset } of own) {
-      content.push(...errorRows(offset, message.message, width, notices));
-    }
-  }
-  // What no field of this form holds is about the answer as a whole.
-  const rest = errors.filter(({ message }) => !namesField(form, message));
-  if (rest.length > 0) {
-    content.push(blankRow("drawer:form:rest", width));
-  }
-  for (const { message, offset } of rest) {
-    content.push(...errorRows(offset, invalidText(message), width, notices));
-  }
   return {
     title: asker === undefined ? "Round asks" : `${asker} asks`,
     titleStyle: styleOf("form-label"),
-    entering,
-    content,
-  };
-}
-
-/** The key of the line one field's text goes into. */
-function formLineKey(name: string): string {
-  return `drawer:value:${name}`;
-}
-
-function formOptionKey(name: string, option: string): string {
-  return `drawer:choice:${name}:${option}`;
-}
-
-/** The option of a field that focus enters on: the chosen one, or the first. */
-function enteringOption(choices: readonly string[], chosen: string | undefined): string {
-  return chosen !== undefined && choices.includes(chosen) ? chosen : choices[0];
-}
-
-/** The control of one field that focus enters on. */
-function controlKey(field: ReplFormField, values: Readonly<Record<string, string>>): string {
-  return field.choices === undefined
-    ? formLineKey(field.name)
-    : formOptionKey(field.name, enteringOption(field.choices, values[field.name]));
-}
-
-/**
- * The rows of the authored field whose control is at `at`, from its name to its
- * last error, or none where the row there is no such control.
- */
-function authoredFieldRows(
-  view: ReplView,
-  rows: readonly (DrawerRow | ReplSessionRow)[],
-  at: number,
-): { readonly from: number; readonly to: number } | undefined {
-  const row = rows[at];
-  if (presentedForm(view)?.form.authored !== true || row === undefined || !("field" in row)) {
-    return undefined;
-  }
-  const keys = rows.map((one) => ("described" in one ? one.described.key : ""));
-  const name = keys.indexOf(`drawer:field:${row.field?.name}`);
-  const after = keys.findIndex(
-    (key, index) =>
-      index > at &&
-      ((key.startsWith("drawer:field:") && key.endsWith(":above")) || key === "drawer:form:rest"),
-  );
-  return { from: name < 0 ? at : name, to: after < 0 ? rows.length - 1 : after - 1 };
-}
-
-/** Where Enter goes from one authored field: the next one, and Submit after the last. */
-function nextControl(
-  form: ReplQuestionForm,
-  values: Readonly<Record<string, string>>,
-  at: number,
-): string {
-  const next = form.fields[at + 1];
-  return next === undefined ? FORM_SUBMIT : controlKey(next, values);
-}
-
-/** Whether a message is about a field this form shows. */
-function namesField(form: ReplQuestionForm, message: ReplFormMessage): boolean {
-  return form.fields.some((one) => one.name === message.field);
-}
-
-/**
- * How many things the last submission left to fix.
- *
- * One for each field that was refused and one for each message about the answer
- * as a whole. It stands beside the buttons, because the errors move with the
- * fields and can be outside the window.
- */
-function formProblems(form: ReplQuestionForm, held: ReplFormState): number {
-  const fields = new Set(
-    held.messages.filter((one) => namesField(form, one)).map((one) => one.field),
-  );
-  return fields.size + held.messages.filter((one) => !namesField(form, one)).length;
-}
-
-/** The last of the error rows right under this row, or the row itself. */
-function lastErrorRow(rows: readonly (DrawerRow | ReplSessionRow)[], at: number): number {
-  const below = rows
-    .slice(at + 1)
-    .findIndex((one) => !("described" in one && one.described.key.startsWith("drawer:invalid:")));
-  return below < 0 ? rows.length - 1 : at + below;
-}
-
-function blankRow(key: string, width: number): DrawerRow {
-  return { described: drawerLine(key, " ", width, styleOf("metadata")) };
-}
-
-/** A field's name, whether it has to be answered and any masked answer, padded to the whole row. */
-function fieldNameRuns(
-  one: ReplFormField,
-  required: boolean,
-  masked: string,
-  width: number,
-): readonly ReplTokenRun[] {
-  return padded(
-    tokenRuns([
-      { text: one.title ?? one.name, token: "form-label" },
-      { text: required ? "  " : "", token: "control-room" },
-      { text: required ? "Required" : "", token: "field-hint" },
-      { text: masked === "" ? "" : "  ", token: "control-room" },
-      { text: masked, token: "field-value" },
-    ]),
-    width,
-    "control-room",
-  );
-}
-
-/** One error, marked once, with every later row under the first one's text. */
-function errorRows(
-  offset: number,
-  text: string,
-  width: number,
-  notices: ReplPreparedNotices | undefined,
-): readonly DrawerRow[] {
-  const key = `drawer:invalid:${offset}`;
-  const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
-  return prepared.map((one, at) => ({
-    described: drawerLine(
-      at === 0 ? key : `${key}:${at}`,
-      at === 0 ? `× ${one.slice(NOTICE_INDENT.length)}` : one,
-      width,
-      styleOf("failed-outcome"),
-    ),
-  }));
-}
-
-/** What stands before an option, chosen and not. */
-const CHOSEN = "◉";
-const OFFERED = "○";
-
-/**
- * Every option of one choice field, each as its own control.
- *
- * The options are the whole of it. They say what the field accepts and which of
- * them is chosen, so nothing beside them repeats either, and there is no line to
- * type an option's name into. The chosen one is a mark rather than a surface,
- * because the surface is what says where focus is.
- */
-function choiceRows(
-  one: ReplFormField,
-  choices: readonly string[],
-  held: ReplFormState,
-  width: number,
-  asking: string | undefined,
-  /** The control Enter goes on to, for an authored field. */
-  next: string | undefined,
-): readonly DrawerRow[] {
-  const value = held.values[one.name];
-  // A protected answer is not said on the screen, and a mark beside the option
-  // would say it.
-  const chosen = one.secret === true ? undefined : value;
-  const enters = enteringOption(choices, chosen);
-  return choices.map((option, at) => {
-    const mark = option === chosen ? CHOSEN : OFFERED;
-    const runs = padded(
-      tokenRuns([
-        { text: mark, token: option === chosen ? "option-chosen" : "field-hint" },
-        { text: ` ${one.labels?.[at] ?? option}`, token: "form-option" },
-      ]),
-      width,
-      "control-room",
-    );
-    return {
-      described: row(
-        formOptionKey(one.name, option),
-        runText(runs),
-        {
-          ...(next === undefined ? {} : { next }),
-          ...(asking === undefined
-            ? { select: "form-choice", field: one.name, option }
-            : { select: "sidekick-form-choice", field: one.name, option, question: asking }),
-          ...(option === enters ? { enters: true } : {}),
-        },
-        styleOf("form-option"),
-        { runs, near: true },
-      ),
-      ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
-    };
-  });
-}
-
-/** A checkbox: its label beside its box, on the one row that is its control. */
-function checkboxRow(
-  one: ReplFormField,
-  held: ReplFormState,
-  width: number,
-  next: string | undefined,
-): DrawerRow {
-  const checked = held.values[one.name] === CHECKED;
-  const runs = padded(
-    tokenRuns([
-      { text: checked ? "☑" : "☐", token: checked ? "option-chosen" : "field-hint" },
-      { text: ` ${one.title ?? one.name}`, token: "form-label" },
-    ]),
-    width,
-    "control-room",
-  );
-  return {
-    described: row(
-      formOptionKey(one.name, CHECKED),
-      runText(runs),
-      {
-        select: "form-choice",
-        field: one.name,
-        option: CHECKED,
-        checkbox: true,
-        enters: true,
-        ...(next === undefined ? {} : { next }),
-      },
-      styleOf("form-option"),
-      { runs, near: true },
-    ),
-    field: { name: one.name, value: checked ? CHECKED : "" },
+    // The same rule inside the modal: the first control claims focus when the
+    // drawer opens, and afterwards traversal inside the drawer owns it.
+    entering:
+      focused === undefined ||
+      (!focused.startsWith("drawer:") &&
+        focused !== "footer:exit" &&
+        focused !== DETAILS_BUTTON &&
+        focused !== DETAILS_EXIT),
+    content: formRows(question, held, width, preview, focused, asking, notices),
   };
 }
 
@@ -12530,18 +11866,6 @@ function configurationSummary(settings: SessionConfiguration | undefined): strin
  * Where there is no saved verification this says so rather than borrowing the
  * request to stand in for it.
  */
-/**
- * One notice this Configure drawer says: the row key it is drawn under and the
- * whole text it says, before anything has decided how many rows that takes.
- */
-export interface ReplDrawerNotice {
-  readonly key: string;
-  readonly text: string;
-}
-
-/** The indent a drawer notice is set in from the drawer's own edge. */
-export const NOTICE_INDENT = "  ";
-
 /**
  * The provider labels and notices to fit in the open drawer.
  *
@@ -12571,34 +11895,6 @@ export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
   }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
-}
-
-/** The key of a field's own description in the form. */
-function fieldAboutKey(name: string): string {
-  return `drawer:field:${name}:about`;
-}
-
-/** What an invalid answer was told, naming the field it is about. */
-function invalidText(message: ReplFormState["messages"][number]): string {
-  return message.field === undefined ? message.message : `${message.field}: ${message.message}`;
-}
-
-/** The sentences in a question's form that may need more rows than one. */
-function formNotices(form: ReplQuestionForm, held: ReplFormState): readonly ReplDrawerNotice[] {
-  return [
-    ...(form.description === undefined
-      ? []
-      : [{ key: "drawer:form:about", text: form.description }]),
-    ...form.fields.flatMap((one) =>
-      one.description === undefined
-        ? []
-        : [{ key: fieldAboutKey(one.name), text: one.description }],
-    ),
-    ...held.messages.map((message, offset) => ({
-      key: `drawer:invalid:${offset}`,
-      text: namesField(form, message) ? message.message : invalidText(message),
-    })),
-  ];
 }
 
 function replacingAgent(held: ReplConfiguring, reading: ReplSidekickReading | undefined): boolean {
@@ -12881,21 +12177,6 @@ function askingContent(
     entering: built.entering,
     content: built.content,
   };
-}
-
-/**
- * One row of a drawer's ordered content, and what it would take to focus it.
- *
- * A field's first stop, its editable line or one of its options, is built
- * unfocused and the focus request is placed afterwards, once the window is known:
- * focusing a row that scrolled out would put focus where nothing is drawn, and
- * which row is first inside the window is not something the loop that builds
- * them can see.
- */
-interface DrawerRow {
-  readonly described: Described;
-  readonly companions?: readonly Described[];
-  readonly field?: { readonly name: string; readonly value: string };
 }
 
 /**
@@ -13556,28 +12837,6 @@ function padControl(label: string, width: number): string {
 /** The two cells `controlText()` puts in front of a control's label. */
 export const LABEL_ROOM = 2;
 
-/**
- * Whether this field is required as the form currently stands.
- *
- * The root's own `required`, plus whatever the one conditional adds while its
- * field holds the value it tests for. Presentation only — what actually decides
- * is the compiled schema, which judges the assembled object.
- */
-export function requiredNow(
-  form: ReplQuestionForm,
-  values: Readonly<Record<string, string>>,
-  field: ReplFormField,
-): boolean {
-  if (field.required) {
-    return true;
-  }
-  const condition = form.condition;
-  if (condition === undefined || values[condition.field] !== condition.equals) {
-    return false;
-  }
-  return condition.requires.some((one) => one.name === field.name);
-}
-
 function detailLines(key: string, value: Json, style: ReplRowStyle) {
   return (JSON.stringify(value, undefined, 2) ?? "null").split("\n").map((text, offset) => ({
     key: `${key}:${offset}`,
@@ -13631,19 +12890,6 @@ function detailRows(
 }
 
 /**
- * The rows one notice was fitted onto, keyed by the row it is drawn under.
- *
- * Prepared by the pass that has the drawer's measured interior and the engine
- * to ask about graphemes; consumed here, so row counting, the window's
- * admission, its scroll offsets and the final descriptions are all the same
- * answer rather than four.
- */
-export type ReplPreparedNotices = ReadonlyMap<
-  string,
-  { readonly lines: readonly string[]; readonly cells?: number }
->;
-
-/**
  * Say one notice in a drawer, on the rows the frame fitted it onto.
  *
  * A drawer row is one row, so a notice longer than the drawer's interior has
@@ -13667,26 +12913,6 @@ function noticeRows(
   const rows = prepared === undefined ? [`${NOTICE_INDENT}${text}`] : prepared;
   return rows.map((row, offset) => ({
     described: drawerLine(offset === 0 ? key : `${key}:${offset}`, row, width, style),
-  }));
-}
-
-/** The same rows for a sentence that starts at the drawer's own edge. */
-function flushRows(
-  key: string,
-  text: string,
-  width: number,
-  style: ReplRowStyle,
-  notices?: ReplPreparedNotices,
-  indent = "",
-): readonly DrawerRow[] {
-  const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
-  return prepared.map((row, offset) => ({
-    described: drawerLine(
-      offset === 0 ? key : `${key}:${offset}`,
-      `${indent}${row.slice(NOTICE_INDENT.length)}`,
-      width,
-      style,
-    ),
   }));
 }
 
@@ -14653,34 +13879,8 @@ function measurementTextOf(component: ReplComponent<ReplAction>, input: ReplView
   return label;
 }
 
-/**
- * Whether one row is a control.
- *
- * Read from what the row *is* — the component it was described with — rather
- * than from how its key happens to be spelled. A turn's own facts, a retained
- * audit, the location somebody copies and the reason the last action changed
- * nothing are lines, and a line has nothing to activate; every control answers
- * Enter, so a pointer on one asks for exactly what Enter there asks for.
- *
- * Spelling could never have decided this. A conversation key carries a provider
- * session key and a field key carries a field name, so a conversation called
- * `text` or a field called `stop` would have lost its pointer to a rule about
- * suffixes — and a row that draws a control and refuses the pointer is a control
- * that is not one.
- */
-function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): boolean {
-  if (component === SELECT_ROW || component === FIELD) {
-    return true;
-  }
-  // A refusal is a control only when it offers somewhere to go back to.
-  return component === REFUSAL && fields(input)?.["back"] !== undefined;
-}
-
 /** A question's own buttons, in the order they end the drawer's last row. */
 const FORM_ACTIONS: ReadonlySet<string> = new Set(["drawer:sidekick:stop", "drawer:form:submit"]);
-
-/** The least cells a text field of an answer form is wide, its edge included. */
-const FIELD_CELLS = 29;
 
 /**
  * The heading, the rule under it and everything below, for whichever drawer is open.
@@ -14841,26 +14041,6 @@ function actionBox(candidate: ReplCandidate): ReplBox {
   });
 }
 
-/**
- * How wide a form's text field is drawn.
- *
- * Compact, and wider for an answer that needs it, so no part of an answer is
- * hidden while the pane has cells left.
- */
-function fieldWidth(
-  key: string,
-  width: number | undefined,
-  editors: ReplPresentationContext["editors"],
-): number | undefined {
-  if (width === undefined || width < 1) {
-    return width;
-  }
-  const editor = editors?.get(key);
-  const cells = Math.max(0, ...(editor?.rows ?? []).map((one) => one.stops.at(-1)?.column ?? 0));
-  // The edge, the cell after it, and the caret after the last character.
-  return Math.min(width, Math.max(FIELD_CELLS, FIELD_EDGE.length + cells + 1));
-}
-
 function drawerBoxes(
   candidates: readonly ReplCandidate[],
   width: number | undefined,
@@ -14897,23 +14077,7 @@ function drawerBoxes(
         "drawer",
         filled ? fieldWidth(candidate.key, width, editors) : width,
       );
-      if (!form) {
-        boxes.push(one);
-      } else if (filled) {
-        // Its fill starts at the field's own edge, not in the cell before it.
-        boxes.push(
-          box({
-            id: `${one.id}:row`,
-            region: "drawer",
-            props: formRowProps(width),
-            children: [one],
-          }),
-        );
-      } else if (candidate.style.control === "row") {
-        boxes.push(box({ ...one, props: rowProps(width && width + DRAWER_INSET) }));
-      } else {
-        boxes.push(box({ ...one, props: formRowProps(width) }));
-      }
+      boxes.push(form ? formRowBox(one, width) : one);
     }
   }
   return boxes.map((one) => {
@@ -14977,11 +14141,6 @@ function editorDescription(
   const read = readDescription(description);
   const editor = context.editors.get(read.key);
   const input = fields(read.input);
-  const prompt = input?.["prompt"];
-  const shown =
-    editor === undefined || typeof prompt !== "string" || input?.["block"] === true
-      ? undefined
-      : fieldLabel(prompt) + editor.display[editor.active].text;
   return describeNode<ReplAction>({
     key: read.key,
     component: read.component,
@@ -14989,8 +14148,7 @@ function editorDescription(
       editor === undefined
         ? read.input
         : {
-            ...input,
-            caret: editor.caret.offset,
+            ...fields(fittedField(read.input, editor)),
             // draftFrom is set by the horizontal Round fit. Its source stops
             // are intact even when the active row or its neighbors are clipped.
             ...(read.key === "footer:input" &&
@@ -14999,10 +14157,6 @@ function editorDescription(
             input["text"] === editor.caret.value
               ? { roundCaretRows: true }
               : {}),
-            caretRows: editor.rows
-              .slice(Math.max(0, editor.active - 1), editor.active + 2)
-              .map((row) => ({ stops: row.stops.map((stop) => ({ ...stop })) })),
-            ...(shown === undefined ? {} : { shown }),
           },
     layout: read.layout,
     children: read.children.map((child) => editorDescription(child, context)),
@@ -15016,31 +14170,10 @@ function editorRuns(
   context: ReplPresentationContext,
 ): readonly ReplTokenRun[] | undefined {
   const read = readDescription(description);
-  const input = fields(read.input);
   const editor = context.editors?.get(read.key);
-  const prompt = input?.["prompt"];
-  if (editor !== undefined && typeof prompt === "string" && input?.["block"] !== true) {
-    const own = editor.display[editor.active];
-    const agent = input?.["purpose"] === "configure-agent";
-    const role = input?.["purpose"] === "draft" ? "draft" : "field-value";
-    const lead: readonly ReplTokenRun[] = agent
-      ? [
-          { text: " ", token: "control-room" },
-          { text: prompt.slice(0, -1), token: "configure-agent" },
-          { text: " ", token: "configure-agent-value" },
-        ]
-      : prompt === FIELD_EDGE
-        ? [{ text: prompt, token: edgeToken(input?.["invalid"] === true) }]
-        : [
-            { text: fieldLabel(prompt).slice(0, 1), token: "control-room" },
-            { text: fieldLabel(prompt).slice(1), token: role },
-          ];
-    return tokenRuns([
-      ...lead,
-      ...own.runs.map<ReplTokenRun>((run) =>
-        agent && run.token !== "caret" ? { ...run, token: "configure-agent-value" } : run,
-      ),
-    ]);
+  const own = editor === undefined ? undefined : fittedFieldRuns(read.input, editor);
+  if (own !== undefined) {
+    return own;
   }
   for (const [prefix, key, count] of [
     ["draft:value:", "footer:input", context.draft?.length ?? 0],
@@ -15062,24 +14195,6 @@ function editorRuns(
     return own?.runs;
   }
   return undefined;
-}
-
-/** The same descriptions, where the control named asks for focus and no other does. */
-function requesting(
-  one: ReplDescription<ReplAction>,
-  key: string | undefined,
-): ReplDescription<ReplAction> {
-  const read = readDescription(one);
-  return describeNode<ReplAction>({
-    key: read.key,
-    component: read.component,
-    input: read.input,
-    layout: read.layout,
-    children: read.children.map((child) => requesting(child, key)),
-    ...(read.modal ? { modal: true } : {}),
-    ...(read.key === key ? { focus: true } : {}),
-    ...(read.navigation === undefined ? {} : { navigation: read.navigation }),
-  });
 }
 
 /**

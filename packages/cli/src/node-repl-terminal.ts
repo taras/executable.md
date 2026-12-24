@@ -4,8 +4,8 @@
  * Named for its runtime because every line of it is a Node capability: the
  * stream's own reported width and height, `setRawMode` on the tty read stream,
  * the `SIGWINCH` process event, and the two writes. Nothing registers it —
- * `node.ts` installs it when the REPL opens, so an ordinary `xmd run` never
- * touches raw mode.
+ * `node.ts` installs it when the REPL opens, or when an `xmd run` asks a question
+ * in its terminal, so a run that asks nothing never touches raw mode.
  *
  * Standard input is a single source, so one subscriber consumes it; a second
  * would be a second decoder racing the first for the same bytes, which is not

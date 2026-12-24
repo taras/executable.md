@@ -44,10 +44,12 @@ import type { ReplRenderer } from "./renderer.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplReadingLine, ReplSourceInspectionStore } from "./source-reading.ts";
 import { createSourceInspectionStore, READING_STATUSES } from "./source-reading.ts";
-import { runText, tokenRuns } from "./description.ts";
+import { fieldLabel, textOf } from "./components/rows.ts";
+import { fields, runText, tokenRuns } from "./description.ts";
 import { createMarkdownStore } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
-import type { ReplTokenRun } from "./description.ts";
+import type { ReplTokenRun, ReplViewData } from "./description.ts";
+import { sourceRuns } from "./presentation-text.ts";
 
 /** What a reading could not be fitted into. */
 export class ReplFitRefusal extends Error {
@@ -1956,4 +1958,41 @@ export function* fitEditor(
     active,
     ...(horizontalLeft === undefined ? {} : { left: horizontalLeft }),
   });
+}
+
+/** One described field's value, fitted beside its prompt in the room it is given. */
+export function* fitField(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  described: ReplViewData,
+  room: number,
+): Operation<Result<ReplEditor>> {
+  const input = fields(described);
+  const value = textOf(described, "text");
+  const offset = input?.["caret"];
+  const column = input?.["column"];
+  const prefix = yield* fitCells(
+    renderer,
+    size,
+    fieldLabel(textOf(described, "prompt")),
+    "",
+    Number.POSITIVE_INFINITY,
+  );
+  if (!prefix.ok) {
+    return prefix;
+  }
+  return yield* fitEditor(
+    renderer,
+    size,
+    {
+      value,
+      offset: typeof offset === "number" ? offset : value.length,
+      ...(typeof column === "number" ? { column } : {}),
+      ...(input?.["backward"] === true ? { backward: true } : {}),
+    },
+    room - prefix.value.cells,
+    input?.["focused"] === true,
+    undefined,
+    input?.["purpose"] === "draft" ? sourceRuns : undefined,
+  );
 }
