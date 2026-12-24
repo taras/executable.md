@@ -17,8 +17,6 @@ import { join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { instrumentWindowsWorker } from "./windows-worker-diagnostic.ts";
-
 import { EMBEDDED_ASSETS } from "./compile.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -129,8 +127,6 @@ export interface BunCompileRequest {
   readonly output: string;
   /** What it carries beside its module graph; every packaged asset by default. */
   readonly assets?: readonly string[];
-  /** Temporary PR #1843 test build; never enabled by the release entrypoint. */
-  readonly windowsWorkerDiagnostic?: boolean;
 }
 
 /** Compile one standalone executable for this platform with the running Bun. */
@@ -170,28 +166,6 @@ export function* compileBun(request: BunCompileRequest): Operation<void> {
               load: (module: Module) => Promise<{ contents: string; loader: string } | undefined>,
             ): void;
           }) {
-            if (request.windowsWorkerDiagnostic) {
-              build.onLoad(
-                { filter: /[\\/]packages[\\/]cli[\\/]src[\\/]bun-host\.ts$/ },
-                async ({ path }) => ({
-                  contents: instrumentWindowsWorker(
-                    path,
-                    await scope.run(() => readTextFile(path)),
-                  ),
-                  loader: "ts",
-                }),
-              );
-              build.onLoad(
-                { filter: /[\\/]vendor[\\/]acpx[\\/]generated[\\/].*\.js$/ },
-                async ({ path }) => ({
-                  contents: instrumentWindowsWorker(
-                    path,
-                    await scope.run(() => readTextFile(path)),
-                  ),
-                  loader: "js",
-                }),
-              );
-            }
             if (process.platform === "win32") {
               build.onLoad({ filter: /[\\/]ctrlc-windows[\\/]lib[\\/]index\.js$/ }, async () => ({
                 contents: WINDOWS_CONSOLE_ADDON,

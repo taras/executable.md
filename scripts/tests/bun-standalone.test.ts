@@ -35,14 +35,13 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
-import { exec, Stdio } from "@effectionx/process";
+import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { until, ensure, scoped } from "effection";
+import { until } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
-import { instrumentWindowsWorker } from "../lib/windows-worker-diagnostic.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 
@@ -142,7 +141,7 @@ function* build(assets?: readonly string[]): Operation<string> {
   return binary;
 }
 
-function* useElsewhere(binary: string, diagnostic = false): Operation<Elsewhere> {
+function* useElsewhere(binary: string): Operation<Elsewhere> {
   const directory = yield* useTempDirectory("xmd-bun-elsewhere-");
   const cache = yield* useTempDirectory("xmd-bun-cache-");
   const packages = {
@@ -158,11 +157,7 @@ function* useElsewhere(binary: string, diagnostic = false): Operation<Elsewhere>
         exec(shellQuote(binary), {
           arguments: [...args],
           cwd: directory,
-          env: {
-            ...environment(directory),
-            ...packages,
-            ...(diagnostic ? { XMD_WINDOWS_DIAGNOSTIC: join(directory, "diagnostic.jsonl") } : {}),
-          },
+          env: { ...environment(directory), ...packages },
         }).join(),
       );
       if (attempt.timeout) {
@@ -317,221 +312,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const run = yield* xmd.run(["test", "test-agent/README.md", "--reporter=failures"]);
     expect(run.stderr).toContain("2 passed | 0 failed");
     expect(run.code).toBe(0);
-  });
-
-  const itDiagnostic = WINDOWS || process.env.XMD_WINDOWS_DIAGNOSTIC_TEST === "1" ? it : it.skip;
-  itDiagnostic("records temporary native worker diagnostics for PR #1843", function* () {
-    const diagnosticBinary = join(
-      yield* useTempDirectory("xmd-diagnostic-build-"),
-      WINDOWS ? "xmd.exe" : "xmd",
-    );
-    yield* compileBun({ output: diagnosticBinary, windowsWorkerDiagnostic: true });
-    const xmd = yield* useElsewhere(diagnosticBinary, true);
-    const trace = join(xmd.directory, "diagnostic.jsonl");
-    yield* writeTextFile(trace, "");
-    // Registered after temporary directories, so even timeout evidence prints before removal.
-    yield* ensure(function* () {
-      console.log("PR1843 diagnostic JSONL\n" + (yield* readTextFile(trace)));
-    });
-    yield* until(
-      cp(join(ROOT, "smoke-test/test-agent"), join(xmd.directory, "test-agent"), {
-        recursive: true,
-      }),
-    );
-    yield* scoped(function* () {
-      yield* Stdio.around({ *stdout() {}, *stderr() {} });
-      const run = yield* xmd.run(["test", "test-agent/README.md", "--reporter=failures"]);
-      expect(run.stderr.includes("2 passed | 0 failed")).toBe(true);
-      expect(run.code).toBe(0);
-    });
-    const records = yield* readTextFile(trace);
-    for (const stage of [
-      "availability:exit",
-      "spawn:ready",
-      "rpc:initialize:response",
-      "rpc:session/new:response",
-      "rpc:session/prompt:response",
-      "snapshot:",
-      "shutdown:retired",
-      "worker:close",
-    ]) {
-      expect(records).toContain(stage);
-    }
-    expect(yield* until(readdir(xmd.cache))).toEqual([]);
-  });
-
-  itDiagnostic("retains helper timeout and close evidence without leaking output", function* () {
-    const directory = yield* useTempDirectory("xmd-diagnostic-negative-");
-    const vendor = yield* readTextFile(
-      join(ROOT, "packages/acp/vendor/acpx/generated/agent-registry-a37d3da6.js"),
-    );
-    const helper = vendor.slice(
-      vendor.indexOf("async function runTimedExecFile("),
-      vendor.indexOf("function normalizeAgentCommandInput("),
-    );
-    const source = `
-      import { execFile as nativeExecFile } from "node:child_process";
-      const closes = [];
-      function execFile(...args) {
-        const child = nativeExecFile(...args);
-        closes.push(new Promise(resolve => child.once("close", resolve)));
-        return child;
-      }
-      ${instrumentWindowsWorker("agent-registry-a37d3da6.js", helper)}
-      try {
-        await runTimedExecFile(process.execPath, ["-e", "console.log('PRIVATE_SENTINEL')"]);
-        try {
-          await runTimedExecFile(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { timeoutMs: 50 });
-          process.exitCode = 1;
-        } catch (error) {
-          if (error.code !== "ETIMEDOUT") process.exitCode = 2;
-        }
-      } finally {
-        await Promise.all(closes);
-      }
-    `;
-    const script = join(directory, "helper.mjs");
-    const trace = join(directory, "trace.jsonl");
-    yield* writeTextFile(script, source);
-    yield* scoped(function* () {
-      yield* Stdio.around({ *stdout() {}, *stderr() {} });
-      const result = yield* exec(shellQuote(process.execPath), {
-        arguments: [script],
-        env: { XMD_WINDOWS_DIAGNOSTIC: trace, PSModuleAnalysisCachePath: "PRIVATE_SENTINEL" },
-      }).join();
-      expect(result.code).toBe(0);
-      // A failed diagnostic write must leave the helper's result unchanged.
-      const unwritable = yield* exec(shellQuote(process.execPath), {
-        arguments: [script],
-        env: { XMD_WINDOWS_DIAGNOSTIC: directory },
-      }).join();
-      expect(unwritable.code).toBe(0);
-    });
-    const records = yield* readTextFile(trace);
-    expect(records).toContain("helper:answer");
-    expect(records).toContain("helper:timeout");
-    expect(records.match(/helper:close/g)?.length).toBe(2);
-    expect(records.match(/"event":"helper:start","owner":\d+,"value":true/g)?.length).toBe(2);
-    expect(records).not.toContain("PRIVATE_SENTINEL");
-    console.log("PR1843 negative JSONL\n" + records);
-  });
-
-  itDiagnostic("joins a pending child before the compiled CLI hard exit", function* () {
-    const directory = yield* useTempDirectory("xmd-diagnostic-exit-");
-    const executable = join(directory, WINDOWS ? "xmd.exe" : "xmd");
-    yield* compileBun({ output: executable, windowsWorkerDiagnostic: true });
-    for (const failure of [false, true]) {
-      const trace = join(directory, `exit-${failure}.txt`);
-      const plugin = join(directory, `pending-${failure}.mjs`);
-      yield* writeTextFile(
-        plugin,
-        `
-        import { spawn } from "node:child_process";
-        import { appendFileSync } from "node:fs";
-        const record = text => appendFileSync(${JSON.stringify(trace)}, text + "\\n");
-        const child = spawn(${JSON.stringify(process.execPath)}, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] });
-        let closed = false;
-        const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
-        const close = new Promise(resolve => child.once("close", () => {
-          closed = true;
-          record("child-close");
-          observed.pending.delete(child);
-          resolve();
-        }));
-        observed.pending.set(child, { then(resolve, reject) {
-          record(closed ? "join-too-late" : "pending-at-join");
-          child.stdin.end();
-          return close.then(resolve, reject);
-        } });
-        const ref = child.ref.bind(child);
-        child.unref();
-        // The fallback joins the real child even when testing the broken hard-exit ordering.
-        const exit = process.exit.bind(process);
-        process.exit = code => {
-          record(closed ? "exit-after-close" : "exit-before-close");
-          child.stdin.end();
-          ref();
-          close.then(() => exit(code));
-        };
-        export default { name: "pending-child", *install() {
-          ${failure ? 'throw new Error("controlled failure");' : "return { components: [] };"}
-        } };
-      `,
-      );
-      yield* writeTextFile(join(directory, "empty.md"), "ready\n");
-      const result = yield* scoped(function* () {
-        yield* Stdio.around({ *stdout() {}, *stderr() {} });
-        return yield* exec(shellQuote(executable), {
-          arguments: ["run", "empty.md", "--raw", `--plugin=${plugin}`],
-          cwd: directory,
-        }).join();
-      });
-      expect(result.code).toBe(failure ? 1 : 0);
-      expect(yield* readTextFile(trace)).toBe("pending-at-join\nchild-close\nexit-after-close\n");
-    }
-  });
-
-  itDiagnostic("bounds withheld close observation without changing CLI failure", function* () {
-    const directory = yield* useTempDirectory("xmd-diagnostic-budget-");
-    const executable = join(directory, WINDOWS ? "xmd.exe" : "xmd");
-    yield* compileBun({ output: executable, windowsWorkerDiagnostic: true });
-    const trace = join(directory, "trace.jsonl");
-    const plugin = join(directory, "withheld.mjs");
-    yield* writeTextFile(
-      plugin,
-      `
-      const observed = globalThis[Symbol.for("executable.md:pr1843-diagnostic")];
-      // No real processes: the watchdog makes even the broken observer test finite.
-      const setTimer = globalThis.setTimeout;
-      const clearTimer = globalThis.clearTimeout;
-      let budgetTimer;
-      let timerCleared = false;
-      globalThis.setTimeout = (fn, delay, ...args) => {
-        const timer = setTimer(fn, delay, ...args);
-        if (delay === 1000) { budgetTimer = timer; }
-        return timer;
-      };
-      globalThis.clearTimeout = timer => {
-        if (timer === budgetTimer) { timerCleared = true; }
-        clearTimer(timer);
-      };
-      let refs = 0;
-      let released = false;
-      let release;
-      const closed = new Promise(resolve => { release = resolve; });
-      for (let index = 0; index < 8; index++) {
-        const child = { ref() { refs++; }, unref() { refs--; } };
-        observed.pending.set(child, closed);
-      }
-      const watchdog = setTimeout(() => {
-        released = true;
-        observed.pending.clear();
-        release();
-      }, 3000);
-      const exit = process.exit.bind(process);
-      process.exit = code => {
-        clearTimeout(watchdog);
-        console.log(JSON.stringify({ released, refs, code, timerCleared }));
-        exit(code);
-      };
-      export default { name: "withheld-close", *install() { throw new Error("controlled failure"); } };
-    `,
-    );
-    yield* writeTextFile(join(directory, "empty.md"), "ready\n");
-    const result = yield* scoped(function* () {
-      yield* Stdio.around({ *stdout() {}, *stderr() {} });
-      return yield* exec(shellQuote(executable), {
-        arguments: ["run", "empty.md", "--raw", `--plugin=${plugin}`],
-        cwd: directory,
-        env: { XMD_WINDOWS_DIAGNOSTIC: trace },
-      }).join();
-    });
-    expect(result.code).toBe(1);
-    expect(result.stdout).toContain('"released":false,"refs":0,"code":1,"timerCleared":true');
-    const records = yield* readTextFile(trace);
-    expect(records).toContain('"event":"observation:incomplete-close","owner":null,"value":8');
-    expect(records).not.toContain('"event":"helper:close"');
-    console.log("PR1843 withheld-close JSONL\n" + records);
   });
 
   it("stops a command the document gave up on", function* () {
