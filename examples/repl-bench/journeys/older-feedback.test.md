@@ -20,8 +20,11 @@
           <Terminal.Type text="Save the label colour." />
           <Terminal.Key key="Enter" />
           <Repl.Sidekick.OpenAnswer />
-          <Terminal.Type text="amber" />
+          <Terminal.WaitForText text="○ amber" focused={true} />
           <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="◉ amber" focused={true} />
+          <Terminal.WaitForText text="Submit to Sidekick" as="submitAnswer" />
+          <Terminal.Click at={submitAnswer} />
           <Terminal.WaitForText text="The saved label is amber." />
           <Repl.Focus.Message />
           <Terminal.Type text="Inspect the earlier run." />
