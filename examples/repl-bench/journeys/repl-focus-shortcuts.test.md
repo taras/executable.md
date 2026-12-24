@@ -68,10 +68,9 @@
         </Catch>
       </Try>
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="move focus · Esc closes" present={false} />
+      <Terminal.WaitForText text=" 4 " row={1} bold={true} present={false} />
       <Terminal.Type text="-kept" />
       <Terminal.WaitForText text="│ narrow-draft-kept" />
-      <Terminal.Key key="Home" />
 
       <Repl.Focus.Transcript />
       <Repl.Focus.SelectedWork />
@@ -94,10 +93,11 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="narrow-message-kept" />
       </Terminal.Region>
-      <Repl.Focus.Draft />
-      <Terminal.WaitForText text="+ New Round" focused={true} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Key key="Ctrl+G" />
+      <Terminal.WaitForText text=" 5 " row={1} bold={true} />
+      <Terminal.Key key="5" />
       <Terminal.WaitForText text="New round draft" focused={true} />
+      <Terminal.Key key="Home" />
       <Terminal.Type text="^" />
       <Terminal.WaitForText text="│ ^narrow-draft-kept" />
     </ReplBench>

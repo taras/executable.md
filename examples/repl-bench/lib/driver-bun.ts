@@ -473,7 +473,7 @@ export function useDriver(options: Launch) {
                   send(keyToAnsi(parseKey("Ctrl+G")));
                 }
                 return yield* wait(
-                  "the numbered focus hints",
+                  `the numbered focus hints for shortcut [${command.digit}]`,
                   (frame) => frame.focusHints(),
                   timeout,
                 );
