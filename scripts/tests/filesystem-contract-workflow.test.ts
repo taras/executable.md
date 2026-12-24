@@ -45,6 +45,7 @@ interface Row {
 
 interface ContractJob {
   runsOn: string;
+  shell: unknown;
   rows: Row[];
   commands: string[];
 }
@@ -65,8 +66,11 @@ function* job(): Operation<ContractJob> {
     throw new Error(`${JOB}.steps is not an array`);
   }
 
+  const defaults = object(contract.defaults, `${JOB}.defaults`);
+
   return {
     runsOn: string(contract["runs-on"], `${JOB}.runs-on`),
+    shell: object(defaults.run, `${JOB}.defaults.run`).shell,
     rows: include.map((entry, index) => {
       const row = object(entry, `${JOB}.strategy.matrix.include[${index}]`);
       return {
@@ -94,6 +98,10 @@ describe("the filesystem contract matrix", () => {
     const runners = contract.rows.map((row) => row.runner);
     expect(new Set(runners).size).toEqual(runners.length);
     expect(contract.runsOn).toEqual("${{ matrix.runner }}");
+  });
+
+  it("runs every command in Bash, which Windows does not default to", function* () {
+    expect((yield* job()).shell).toEqual("bash");
   });
 
   it("names a runner whose platform matches its target", function* () {
