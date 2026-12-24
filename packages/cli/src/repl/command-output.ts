@@ -176,7 +176,7 @@ export function styledParts(
   if (styles === undefined || from === to) {
     return [{ text: text.slice(from, to), token: role }];
   }
-  const parts = [];
+  const parts: { readonly text: string; readonly token: ReplPresentationRole }[] = [];
   for (let start = from; start < to; ) {
     let end = start + 1;
     while (end < to && styles[end] === styles[start]) {
