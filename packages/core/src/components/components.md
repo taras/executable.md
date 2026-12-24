@@ -135,9 +135,9 @@ different text, or chooses components the admission was not granted under.
 
 Asks a person a structured question and returns their answer.
 
-```mdx
+```xmd
 <Elicit schema={decision} as="answer">
-Which release should ship first?
+  Which release should ship first?
 </Elicit>
 ```
 
@@ -149,12 +149,12 @@ through `as`.
 To ask with fields instead, leave `schema` out and write each field directly in
 the content:
 
-```mdx
+```xmd
 <Elicit as="release">
-Which version ships, and to how many people?
+  Which version ships, and to how many people?
 
-<Form.Input name="version" label="Version" required />
-<Form.Input name="rollout" label="Rollout" type="number" required />
+  <Form.Input name="version" label="Version" required />
+  <Form.Input name="rollout" label="Rollout" type="number" required />
 </Elicit>
 ```
 
@@ -173,7 +173,7 @@ know, not how to ask.
 
 Adds a field to the form an `<Elicit>` asks with.
 
-```mdx
+```xmd
 <Form.Input name="rollout" label="Rollout" type="number" required />
 ```
 
@@ -195,7 +195,7 @@ an `<If>` or another component is refused: it has to be written where the
 
 Asks for one of several choices, in the form an `<Elicit>` asks with.
 
-```mdx
+```xmd
 <Form.Select1 name="channel" label="Channel" required>
   <Form.Item label="Early access" value="beta" />
   <Form.Item label="Everyone" value="stable" />
@@ -211,7 +211,7 @@ and is absent when nobody chose and the field is not required.
 
 Adds a choice to a `<Form.Select1>`, directly inside it.
 
-```mdx
+```xmd
 <Form.Item label="Early access" value="beta" />
 ```
 
@@ -222,11 +222,11 @@ choices of one field may share either.
 
 Asks for a password, in the form an `<Elicit>` asks with.
 
-```mdx
+```xmd
 <Elicit as="access">
-Which token publishes this?
+  Which token publishes this?
 
-<Form.Secret name="token" label="Release token" required />
+  <Form.Secret name="token" label="Release token" required />
 </Elicit>
 ```
 

@@ -6,7 +6,35 @@
       <XMD.Repl columns={size[0]} rows={size[1]} expectExit={true} as="closed">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text={'<Elicit as="release">\nWhich release ships?\n\n<Form.Select1 name="channel" label="Channel" help="Who can install this version." required>\n<Form.Item label="Early access" value="beta" />\n<Form.Item label="Everyone" value="stable" />\n</Form.Select1>\n<Form.Input name="notify" label="Notify the team" help="Sends a message when publishing starts." type="boolean" />\n<Form.Secret name="token" label="Release token" help="Used once for this release." required />\n</Elicit>\n\n<Json value={release} />\n\n```bash exec as="measured"\nprintf %s \'{release.token}\' | wc -c | tr -d " \\n"\n```\n\nToken length: {measured.stdout}\n\n<Elicit as="note">\nAnything to add?\n\n<Form.Input name="text" label="Release note" />\n</Elicit>'} />
+        <Let as="formSource" select="code">
+          ````xmd
+          <Elicit as="release">
+            Which release ships?
+
+            <Form.Select1 name="channel" label="Channel" help="Who can install this version." required>
+              <Form.Item label="Early access" value="beta" />
+              <Form.Item label="Everyone" value="stable" />
+            </Form.Select1>
+            <Form.Input name="notify" label="Notify the team" help="Sends a message when publishing starts." type="boolean" />
+            <Form.Secret name="token" label="Release token" help="Used once for this release." required />
+          </Elicit>
+
+          <Json value={release} />
+
+          ```bash exec as="measured"
+          printf %s '{release.token}' | wc -c | tr -d " \n"
+          ```
+
+          Token length: {measured.stdout}
+
+          <Elicit as="note">
+            Anything to add?
+
+            <Form.Input name="text" label="Release note" />
+          </Elicit>
+          ````
+        </Let>
+        <Terminal.Type text={formSource} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
@@ -107,10 +135,10 @@
 
       {/* What was saved has the choice and no password */}
       <Let as="saved" select="stdout">
-```bash exec
-grep -rlF stable "{closed.resume.home}" | wc -l | xargs test 0 -lt && echo choice
-grep -rlF dummy-7319 "{closed.resume.home}" || echo no password
-```
+        ```bash exec
+        grep -rlF stable "{closed.resume.home}" | wc -l | xargs test 0 -lt && echo choice
+        grep -rlF dummy-7319 "{closed.resume.home}" || echo no password
+        ```
       </Let>
       <AssertStringIncludes actual={saved} expected="choice" />
       <AssertStringIncludes actual={saved} expected="no password" />

@@ -4,7 +4,7 @@
  *
  * ```md
  * <Elicit schema={responseSchema} as="response">
- * Review the implementation plan and provide your decision.
+ *   Review the implementation plan and provide your decision.
  * </Elicit>
  * ```
  *
@@ -13,10 +13,10 @@
  *
  * ```md
  * <Elicit as="release">
- * Which version ships, and to how many people?
+ *   Which version ships, and to how many people?
  *
- * <Form.Input name="version" label="Version" required />
- * <Form.Input name="rollout" label="Rollout" type="number" required />
+ *   <Form.Input name="version" label="Version" required />
+ *   <Form.Input name="rollout" label="Rollout" type="number" required />
  * </Elicit>
  * ```
  *

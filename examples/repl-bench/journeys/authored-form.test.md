@@ -5,7 +5,27 @@
       <XMD.Repl columns={size[0]} rows={size[1]} expectExit={true} as="closed">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text={'<Elicit as="release">\nWhich release ships?\n\n<Form.Input name="version" label="Version" required />\n<Form.Input name="rollout" label="Rollout" type="number" required />\n</Elicit>\n\n<Elicit as="note">\nAnything to add?\n\n<Form.Input name="text" label="Release note" />\n</Elicit>\n\n<Json value={release} />\n\n<Json value={note} />'} />
+        <Let as="formSource" select="code">
+          ```xmd
+          <Elicit as="release">
+            Which release ships?
+
+            <Form.Input name="version" label="Version" required />
+            <Form.Input name="rollout" label="Rollout" type="number" required />
+          </Elicit>
+
+          <Elicit as="note">
+            Anything to add?
+
+            <Form.Input name="text" label="Release note" />
+          </Elicit>
+
+          <Json value={release} />
+
+          <Json value={note} />
+          ```
+        </Let>
+        <Terminal.Type text={formSource} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
@@ -135,7 +155,23 @@
   <XMD.Repl columns={72} rows={20}>
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
-    <Terminal.Type text={'<Elicit as="stops">\nHow many parcels at each stop?\n\n' + ["Harbour","Station","Market","Mill","Quarry","Depot"].map((one) => '<Form.Input name="' + one.toLowerCase() + '" label="' + one + '" type="number" required />').join("\n") + '\n</Elicit>\n\n<Json value={stops} />'} />
+    <Let as="formSource" select="code">
+      ```xmd
+      <Elicit as="stops">
+        How many parcels at each stop?
+
+        <Form.Input name="harbour" label="Harbour" type="number" required />
+        <Form.Input name="station" label="Station" type="number" required />
+        <Form.Input name="market" label="Market" type="number" required />
+        <Form.Input name="mill" label="Mill" type="number" required />
+        <Form.Input name="quarry" label="Quarry" type="number" required />
+        <Form.Input name="depot" label="Depot" type="number" required />
+      </Elicit>
+
+      <Json value={stops} />
+      ```
+    </Let>
+    <Terminal.Type text={formSource} />
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
     <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
