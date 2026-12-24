@@ -4,8 +4,8 @@
  * Named for its runtime because every line of it is a Deno capability: the
  * console size, raw mode on the standard input descriptor, `SIGWINCH`, and the
  * two writes. Nothing registers it — `deno.ts` installs it when the REPL opens,
- * so an ordinary `xmd run` never touches raw mode or the terminal's modes at
- * all.
+ * or when an `xmd run` asks a question in its terminal, so a run that asks
+ * nothing never touches raw mode or the terminal's modes at all.
  *
  * The capabilities are read off the host rather than named, because this package
  * is typechecked under Node as well and a module that names `Deno` does not
@@ -16,13 +16,16 @@
  * something this REPL does.
  */
 
-import type { Operation } from "effection";
+import type { Operation, Stream } from "effection";
 import { denoTerminalSurface } from "./deno-terminal-surface.ts";
 import { installReplTerminal, writeAllTo } from "./repl/terminal-host.ts";
 import type { ReplTerminalSize } from "./repl/terminal.ts";
 
 /** Install the Deno-backed terminal for the calling scope. */
-export function* useDenoReplTerminal(): Operation<void> {
+export function* useDenoReplTerminal(
+  /** Where the keys come from, for a caller that opens this terminal more than once. */
+  input?: () => Stream<Uint8Array, void>,
+): Operation<void> {
   const host = denoTerminalSurface();
   if (host === undefined) {
     throw new Error("this host is not Deno, so it has no Deno terminal to install");
@@ -51,7 +54,7 @@ export function* useDenoReplTerminal(): Operation<void> {
     setRaw(raw: boolean): void {
       host.setRaw(raw);
     },
-    input: () => host.input(),
+    input: input ?? (() => host.input()),
     onResize: (listener: () => void) => host.onResize(listener),
   });
 }

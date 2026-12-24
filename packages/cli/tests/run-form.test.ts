@@ -1,0 +1,280 @@
+/**
+ * Who is asked, and who has the terminal, while a run asks with fields
+ * (spec §6.16.1).
+ *
+ * Each row runs a document in this process over a recorded terminal, so it can
+ * change the window's size, end the input, or have something else want the
+ * keyboard. What a person sees of the real command is in `run-form-pty.test.ts`.
+ */
+
+import { Agent, type PermissionRequest } from "@executablemd/agent/api";
+import {
+  collect,
+  Elicitation,
+  execute,
+  inlineSource,
+  useTempFileCompiler,
+} from "@executablemd/core";
+import { InMemoryStream } from "@executablemd/durable-streams";
+import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
+import { expect } from "@executablemd/test-support/expect";
+import { type Operation, sleep, spawn, type Task } from "effection";
+import { ReplTerminal, type ReplTerminalSize } from "../src/repl/terminal.ts";
+import { createRunDisplay, installRunDisplay, type RunDisplay } from "../src/run-display.ts";
+import { installRunForms } from "../src/run-form.ts";
+import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
+
+const VERSION = [
+  '<Elicit as="release">',
+  "Which version ships to the people who asked to have it before anyone else does?",
+  "",
+  '<Form.Input name="version" label="Version" required />',
+  "</Elicit>",
+  "",
+  "Ship {release.version}.",
+].join("\n");
+
+const APART = [
+  "<All>",
+  "<Spawn>",
+  "",
+  '<Elicit as="one">',
+  "The first question?",
+  "",
+  '<Form.Input name="value" label="Value" />',
+  "</Elicit>",
+  "",
+  "</Spawn>",
+  "<Spawn>",
+  "",
+  '<Elicit as="two">',
+  "The second question?",
+  "",
+  '<Form.Secret name="value" label="Value" />',
+  "</Elicit>",
+  "",
+  "</Spawn>",
+  "</All>",
+].join("\n");
+
+const SCHEMA = [
+  '<Elicit schema={{ type: "object", properties: { version: { type: "string" } } }} as="release">',
+  "Which version ships?",
+  "</Elicit>",
+  "",
+  "Ship {release.version}.",
+].join("\n");
+
+const PERMISSION: PermissionRequest = {
+  session: { sessionKey: "session", cwd: "/" },
+  toolCall: { toolCallId: "call", title: "Run a command", kind: "execute" },
+  options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+};
+
+interface Host {
+  readonly terminal: ReturnType<typeof recordingTerminal>["terminal"];
+  readonly display: RunDisplay;
+  /** What the provider beneath was asked, for a question with no fields. */
+  readonly beneath: string[];
+  /** How often a question took the host's terminal. */
+  taken(): number;
+  /** Everything written while the terminal was being given back. */
+  left(): string;
+  rows(): string[];
+}
+
+/** What `xmd run` installs, over a recorded terminal. */
+function* useHost(size?: ReplTerminalSize): Operation<Host> {
+  const recording = recordingTerminal(size);
+  const beneath: string[] = [];
+  const display = createRunDisplay();
+  let taken = 0;
+  let left = "";
+  yield* recording.install();
+  yield* ReplTerminal.around({
+    writeNow([bytes], next) {
+      left += new TextDecoder().decode(bytes);
+      next(bytes);
+    },
+  });
+  yield* installRunDisplay(display);
+  yield* Elicitation.around(
+    {
+      // deno-lint-ignore require-yield
+      *elicit([request]) {
+        beneath.push(request.message.trim());
+        return { version: "3.0.0" };
+      },
+    },
+    { at: "min" },
+  );
+  // deno-lint-ignore require-yield
+  yield* installRunForms(display, function* () {
+    taken += 1;
+  });
+  const { terminal } = recording;
+  return {
+    terminal,
+    display,
+    beneath,
+    taken: () => taken,
+    left: () => left,
+    rows: () => terminal.screen?.rows() ?? [],
+  };
+}
+
+function* ran(source: string): Operation<string> {
+  return String(
+    yield* collect(yield* execute({ ...inlineSource(source), stream: new InMemoryStream() })),
+  );
+}
+
+function running(source: string): Operation<Task<string>> {
+  return spawn(() => ran(source));
+}
+
+function shows(host: Host, text: string): Operation<void> {
+  return awaited(`the screen showing ${text}`, () =>
+    host.rows().some((line) => line.includes(text)),
+  );
+}
+
+describe("xmd run: asking in the terminal", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  it("draws the form again at each size, with its draft", function* () {
+    const host = yield* useHost({ columns: 48, rows: 24 });
+    const run = yield* running(VERSION);
+    yield* shows(host, "Submit");
+    host.terminal.feed("2.4.0");
+    yield* shows(host, "▎ 2.4.0");
+
+    for (const size of [
+      { columns: 100, rows: 24 },
+      { columns: 100, rows: 8 },
+      { columns: 120, rows: 30 },
+    ]) {
+      const { drawn } = host.terminal;
+      host.terminal.resized(size);
+      yield* host.terminal.after(drawn);
+      yield* shows(host, "Submit");
+      const text = host.rows().join("\n");
+      expect(text.match(/\? Which version/g)).toHaveLength(1);
+      expect(text.match(/▎ 2\.4\.0/g)).toHaveLength(1);
+    }
+
+    // This emulator moves the cursor down for each row that wraps below it, and
+    // leaves the top of the earlier drawing above the new one. Only what is
+    // drawn last says anything here.
+    const { drawn } = host.terminal;
+    host.terminal.resized({ columns: 40, rows: 30 });
+    yield* host.terminal.after(drawn);
+    const narrowed = host.rows();
+    const from = narrowed.findLastIndex((line) => line.startsWith("? "));
+    expect(narrowed.slice(from).join(" ")).toMatch(/else does\?.*▎ 2\.4\.0.*Submit.*Ctrl\+C stop/);
+
+    host.terminal.feed("\r\r");
+    expect(yield* run).toContain("Ship 2.4.0.");
+    expect(host.left()).toContain("Version 2.4.0");
+    expect([host.terminal.readers, host.terminal.listeners]).toEqual([0, 0]);
+    expect(host.terminal.raw).toEqual([true, false]);
+  });
+
+  it("fills the field and the button to their own width", function* () {
+    const host = yield* useHost({ columns: 100, rows: 24 });
+    const run = yield* running(VERSION);
+    yield* shows(host, "Submit");
+    host.terminal.feed("2.4.0");
+    yield* shows(host, "▎ 2.4.0");
+    const { screen } = host.terminal;
+    if (screen === undefined) {
+      throw new Error("the recorded terminal has no screen");
+    }
+    /** The cells of a row that are filled apart from the form's own background. */
+    const filled = (text: string): readonly [number, number] => {
+      const row = host.rows().findIndex((line) => line.includes(text));
+      const fills = Array.from(
+        { length: 100 },
+        (_, column) => screen.styleAt(column, row).background,
+      );
+      return [
+        fills.findIndex((one) => one !== fills[0]),
+        fills.findLastIndex((one) => one !== fills[0]),
+      ];
+    };
+    expect(filled("▎ 2.4.0")).toEqual([2, 30]);
+    expect(filled(" Submit")).toEqual([91, 98]);
+    yield* run.halt();
+  });
+
+  it("shows questions asked together one after the other", function* () {
+    const host = yield* useHost();
+    const run = yield* running(APART);
+    yield* shows(host, "Submit");
+    yield* sleep(50);
+    // Nothing says which of two siblings asks first.
+    const other = host.rows().join("\n").includes("The first question?") ? "second" : "first";
+    expect(host.rows().join("\n")).not.toContain(`The ${other} question?`);
+    expect(host.terminal.readers).toBe(1);
+
+    host.terminal.feed("typed\r\r");
+    yield* shows(host, `The ${other} question?`);
+    expect(host.terminal.readers).toBe(1);
+    host.terminal.feed("typed\r\r");
+    yield* run;
+    expect(host.left().match(/✓/g)).toHaveLength(2);
+  });
+
+  it("makes a permission prompt wait for the question on the screen", function* () {
+    const host = yield* useHost();
+    const asked: number[] = [];
+    yield* Agent.around(
+      {
+        // deno-lint-ignore require-yield
+        *requestPermission() {
+          asked.push(host.terminal.readers);
+          return { outcome: "cancelled" };
+        },
+      },
+      { at: "min" },
+    );
+    const run = yield* running(VERSION);
+    yield* shows(host, "Submit");
+
+    const cancelled = yield* spawn(() => Agent.operations.requestPermission(PERMISSION));
+    const permission = yield* spawn(() => Agent.operations.requestPermission(PERMISSION));
+    yield* sleep(20);
+    yield* cancelled.halt();
+    yield* sleep(20);
+    expect(asked).toEqual([]);
+
+    host.terminal.feed("2.4.0\r\r");
+    yield* run;
+    yield* permission;
+    expect(asked).toEqual([0]);
+  });
+
+  it("leaves a question with a schema to the provider beneath, and the terminal alone", function* () {
+    const host = yield* useHost();
+    expect(yield* ran(SCHEMA)).toContain("Ship 3.0.0.");
+    expect(host.beneath).toEqual(["Which version ships?"]);
+    expect(host.taken()).toBe(0);
+    expect(host.terminal.raw).toEqual([]);
+  });
+
+  it("fails without an answer when the terminal closes", function* () {
+    const host = yield* useHost();
+    const failed = yield* spawn(function* () {
+      try {
+        return yield* ran(VERSION);
+      } catch (error) {
+        return String(error);
+      }
+    });
+    yield* shows(host, "Submit");
+    host.terminal.end();
+    expect(yield* failed).toContain("The terminal closed before this question was answered");
+    expect(host.left()).toContain("Stopped. No answer was submitted.");
+    expect([host.terminal.readers, host.terminal.listeners]).toEqual([0, 0]);
+  });
+});

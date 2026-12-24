@@ -14,6 +14,8 @@ import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
 import { useBunComponentModuleLoader } from "@executablemd/core/host/bun";
 import { useBunRepl } from "./bun-repl.ts";
+import { useBunReplTerminal } from "./bun-repl-terminal.ts";
+import { RunTerminal } from "./run-profile.ts";
 import { readInputStream } from "./standard-input.ts";
 import { importPluginModule } from "./host-plugin-modules.ts";
 import type { UpgradeAssembly } from "./upgrade.ts";
@@ -103,6 +105,7 @@ export async function runBunHost(host: BunHost): Promise<void> {
       // any of them: a Repository, Worktree, Git, Issue or PullRequest operation
       // reports an absent provider before a local or remote change could happen.
       // `xmd syntax` still describes one language everywhere.
+      yield* RunTerminal.set(useBunReplTerminal);
       yield* runXmd(
         args,
         useBunService,

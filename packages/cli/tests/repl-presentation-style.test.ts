@@ -1,3 +1,5 @@
+import { EMPTY_FORM } from "../src/repl/question-form.ts";
+import type { ReplFormMessage } from "../src/repl/question-form.ts";
 import { tabHeader } from "../src/repl/tabs.ts";
 import { presentationFor } from "../src/repl/application.ts";
 import type { ReplBox } from "../src/repl/layout.ts";
@@ -45,7 +47,6 @@ import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
 import type { ReplModel } from "../src/repl/model.ts";
 import { EntrySegmentStream } from "../src/repl/entries.ts";
 import {
-  EMPTY_FORM,
   guidanceSentence,
   initialState,
   NO_AGENT,
@@ -62,7 +63,6 @@ import type { ReplQuestion } from "../src/repl/elicitation.ts";
 import { encodeLocation } from "../src/repl/route.ts";
 import type {
   ReplAction,
-  ReplFormMessage,
   ReplLive,
   ReplSidekickChatRow,
   ReplSidekickReading,

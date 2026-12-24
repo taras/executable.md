@@ -516,13 +516,14 @@ type Judgement =
   | Extract<ReplFormOutcome, { readonly kind: "invalid" }>;
 
 /** One question as this REPL asks it: what it shows, and what judges a draft. */
-interface Presented {
+export interface Presented {
   readonly message: string;
   readonly form: ReplQuestionForm;
   judge(values: Readonly<Record<string, string>>): Judgement;
 }
 
-function authoredQuestion(message: string, form: ElicitationForm): Presented {
+/** The question an author asked with fields, as every terminal asks it. */
+export function authoredQuestion(message: string, form: ElicitationForm): Presented {
   return {
     // The lines between the author's last words and the fields are not words.
     message: message.trimEnd(),

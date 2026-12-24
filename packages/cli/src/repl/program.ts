@@ -1,3 +1,5 @@
+import { fitNotices, NOTICE_INDENT, requiredNow } from "./question-form.ts";
+import type { ReplFormMessage, ReplPreparedNotices } from "./question-form.ts";
 import { roundSources } from "./round-document.ts";
 import {
   SIDEKICK_TAB_WINDOW,
@@ -128,10 +130,8 @@ import {
   CONFIGURE_LABEL_WIDTH,
   configureLabelOf,
   drawerNoticesOf,
-  requiredNow,
   configurePanelHeight,
   roundEditorVisible,
-  NOTICE_INDENT,
   queueTextWidth,
   QUEUE_TEXT,
   queueLinesOf,
@@ -173,13 +173,11 @@ import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
 import type { ReplFormOutcome, ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAction,
-  ReplFormMessage,
   ReplIntent,
   ReplLive,
   ReplMeasuredWidths,
   ReplPreparing,
   ReplPresentation,
-  ReplPreparedNotices,
   ReplPresentationContext,
   ReplPresented,
   ReplRestorePhase,
@@ -260,6 +258,7 @@ import {
   fitPlain,
   measureCellWidths,
   fitEditor,
+  fitField,
   prepareReading,
 } from "./fitting.ts";
 import type { ReplEditor, ReplFittedLabel, ReplFitStore, ReplPlainFitStore } from "./fitting.ts";
@@ -285,7 +284,7 @@ import {
   shortcutRoute,
 } from "./screen-regions.ts";
 import type { ReplDescribedView, ReplDescription, ReplInputEvent } from "./description.ts";
-import { FIELD, fieldLabel } from "./components/rows.ts";
+import { FIELD } from "./components/rows.ts";
 import { COPY_RECEIPT_SECONDS, copyReceiptLabel, ReplClipboard } from "./clipboard.ts";
 import type { ReplPointerAt } from "./input.ts";
 import {
@@ -7858,30 +7857,7 @@ export function* prepareFrame(
       editors.set(field.key, cached.value);
       return Ok(undefined);
     }
-    const prefix = yield* fitCells(
-      renderer,
-      view.size,
-      fieldLabel(prompt),
-      "",
-      Number.POSITIVE_INFINITY,
-    );
-    if (!prefix.ok) {
-      return prefix;
-    }
-    const editor = yield* fitEditor(
-      renderer,
-      view.size,
-      {
-        value,
-        offset,
-        ...(typeof column === "number" ? { column } : {}),
-        ...(input?.["backward"] === true ? { backward: true } : {}),
-      },
-      room - prefix.value.cells,
-      focused,
-      undefined,
-      input?.["purpose"] === "draft" ? sourceRuns : undefined,
-    );
+    const editor = yield* fitField(renderer, view.size, field.input, room);
     if (!editor.ok) {
       return editor;
     }
@@ -8017,46 +7993,41 @@ function* prepareNotices(
     key.startsWith("drawer:configure:effort:") ||
     key.startsWith("drawer:permission:choice:") ||
     key === "drawer:permission:delegate";
-  for (const inline of [false, true]) {
-    const lines = notices.filter(
-      (one) => !one.key.startsWith(prefix) && choice(one.key) === inline,
-    );
-    if (lines.length === 0) {
-      continue;
-    }
+  const sentences = yield* fitNotices(
+    renderer,
+    view.size,
+    notices.filter((one) => !one.key.startsWith(prefix) && !choice(one.key)),
+    indent,
+    room,
+  );
+  if (!sentences.ok) {
+    return sentences;
+  }
+  const choices = notices.filter((one) => !one.key.startsWith(prefix) && choice(one.key));
+  if (choices.length > 0) {
     const inset =
       view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH + 4;
-    const fitted = yield* fitPlain(
-      renderer,
-      view.size,
-      lines,
-      inline ? Math.max(1, width - inset) : room,
-    );
+    const fitted = yield* fitPlain(renderer, view.size, choices, Math.max(1, width - inset));
     if (!fitted.ok) {
       return fitted;
     }
     const first = fitted.value.filter((one) => !one.continuation);
-    const measured = inline
-      ? yield* measureCellWidths(
-          renderer,
-          view.size,
-          first.map((one) => one.text),
-        )
-      : Ok([]);
+    const measured = yield* measureCellWidths(
+      renderer,
+      view.size,
+      first.map((one) => one.text),
+    );
     if (!measured.ok) {
       return measured;
     }
     for (const [index, one] of first.entries()) {
-      const cells = measured.value[index];
-      prepared.set(one.line, { lines: [], ...(cells === undefined ? {} : { cells }) });
+      prepared.set(one.line, { lines: [], cells: measured.value[index] });
     }
     for (const one of fitted.value) {
-      prepared
-        .get(one.line)
-        ?.lines.push(inline ? one.text : `${indent}${" ".repeat(one.indent)}${one.text}`);
+      prepared.get(one.line)?.lines.push(one.text);
     }
   }
-  return Ok(prepared);
+  return Ok(new Map([...sentences.value, ...prepared]));
 }
 
 /** Which region's width the text that must fit one is bounded by. */

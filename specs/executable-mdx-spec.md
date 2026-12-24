@@ -10543,7 +10543,8 @@ changes nothing, so the same form stays open for correction. Core validates the
 returned answer again, as it does any provider's.
 
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
-them for [a Round's own question](repl-spec.md#a-question-asked-with-fields). The
+them for [a Round's own question](repl-spec.md#a-question-asked-with-fields), and
+`xmd run` shows them [in its terminal](#fields-in-the-terminal-of-a-run). The
 WebForm provider, the REPL's Sidekick and a child REPL refuse them.
 
 It returns an unknown structured value through an Effection operation. It does
@@ -10565,9 +10566,10 @@ When no provider is installed, `<Elicit>` fails immediately with a
 `no elicitation provider configured` printed error. There is no fallback
 interaction and no silent skip.
 
-Provider selection happens only through this Api. `xmd run` composes the WebForm
-implementation as its current provider, so an `<Elicit>` under the CLI opens the
-same loopback form `<WebForm>` serves. An embedding application installs the
+Provider selection happens only through this Api. `xmd run` asks a question with
+fields in its terminal and composes the WebForm implementation for every other,
+so an `<Elicit>` with a schema opens the same loopback form `<WebForm>` serves.
+An embedding application installs the
 provider it wants. A document says what an answer is with an `<Answers>` region
 (§6.16.2), which is a provider like any other and needs no host; a test that
 must *observe* an elicitation — what message it carried, what schema — installs
@@ -10584,7 +10586,8 @@ somebody who is not coming; with none installed it fails immediately, and an
 `<Answers>` region (§6.16.2) is how a test says what the answer is.
 
 A nested `host="run"` child is a run profile, so without explicit child
-configuration it retains that profile's WebForm provider. One `<Answers>` in the
+configuration it retains that profile's WebForm provider, and refuses a question
+asked with fields: the terminal is its parent's. One `<Answers>` in the
 declaration prefix of the owning `<Execution>` instead supplies a
 non-delegating matcher provider for that child alone. An unmatched request fails
 there and never opens the form; a sibling execution receives a fresh matcher
@@ -10594,6 +10597,45 @@ The elicitation path is also callable by a host directly — `elicit({ message,
 schema })`, or the `prepareElicitation`/`runPreparedElicitation` split when the
 caller needs compilation to happen before it renders its message. That is what
 lets a command elicit with no document executing.
+
+<a id="fields-in-the-terminal-of-a-run"></a>
+
+**Fields in the terminal of a run.** `xmd run` draws the form under the output so
+far, and the document waits at the question. The first line of the message is the
+heading, after a `?`, and the rest of it is above the fields. The controls, their
+keys and their errors are those of
+[the REPL's drawer](repl-spec.md#a-question-asked-with-fields): Enter goes to the
+next field, only **Submit** checks the form, and a refused Submit keeps what was
+typed and moves to the first field in error. Tab goes between the fields and
+**Submit**. A line under the form names the keys for the field in use.
+
+| Act | What happens |
+| --- | --- |
+| Enter on **Submit** | Checks every field and, when all of them hold, answers |
+| Ctrl+C | Stops the run, which exits 130. The question gets no answer; the ones answered before it stay recorded |
+| Escape | Nothing. There is no **Cancel** and no **Close** |
+| The mouse | Nothing in the form. The terminal keeps it, for scrolling and selecting |
+
+In a window too short for the whole form, the heading and **Submit** stay and the
+fields scroll between them. Beside **Submit** is how many fields are out of sight
+each way, and how many have to be corrected.
+
+When the question is over, a short summary takes the form's place: `✓`, the
+heading and each answer by its label, or `×` when the run was stopped. A password
+is **provided, hidden** there. It is never drawn, only `•` for each character.
+The output goes on under the summary.
+
+Other parts of the document may still be running while the form is open. What they
+print is shown in order when the question is over. Questions asked together are
+shown one after another, and an Agent's permission prompt waits for the form too.
+
+The form needs a terminal as both the run's input and its output. Without one the
+question fails before anyone is asked, and the error says to use a terminal or an
+`<Answers>` region, which needs none. A run that asks nothing with fields never
+changes the terminal's modes, and one that did restores them however it ends.
+
+A terminal wraps what is already on it when its window is made narrower. Some
+then keep part of the earlier drawing above the form or in the scrollback.
 
 #### 6.16.2 Supplying answers from the document: `<Answers>`
 

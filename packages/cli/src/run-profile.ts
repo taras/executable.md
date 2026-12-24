@@ -53,6 +53,17 @@ export const BUNDLED_SELECTOR = "git";
 export const BUNDLED_PLUGIN: Plugin = replRepositoryPlugin(gitPlugin);
 
 /**
+ * How this host installs the terminal `xmd run` asks its questions in.
+ *
+ * Stated by the runtime entrypoint and called when a question opens, so a run
+ * that asks nothing never changes the terminal it runs in. A host that states
+ * none has no terminal to ask in, and the question says so.
+ */
+export const RunTerminal: Context<() => Operation<void>> = createContext<() => Operation<void>>(
+  "executablemd.cli.runTerminal",
+);
+
+/**
  * The bundled Plugin this host runs with.
  *
  * One selection, made by the runtime entrypoint before any command is

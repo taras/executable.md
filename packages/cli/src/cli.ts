@@ -172,7 +172,9 @@ import {
   syntaxSymbols,
   useCommandSyntax,
 } from "./syntax.ts";
-import { assembleRunProfile, BundledRunPlugin } from "./run-profile.ts";
+import { assembleRunProfile, BundledRunPlugin, RunTerminal } from "./run-profile.ts";
+import { createRunDisplay, installRunDisplay, type RunDisplay } from "./run-display.ts";
+import { installRunForms } from "./run-form.ts";
 import type { PluginModuleLoader } from "./plugin-loader.ts";
 import { commandOptions, installPlugins, NO_PLUGINS } from "./plugin-host.ts";
 import type { CommandPlugins } from "./plugin-host.ts";
@@ -1501,6 +1503,8 @@ export interface DocumentMode {
    * scope, which is the one place a second installation is correct.
    */
   plugins?: CommandPlugins;
+  /** What this run writes through, where a question can be on the same screen. */
+  display?: RunDisplay;
   /**
    * The progress report and failure journals of the `xmd test` command running
    * this document, captured before it runs.
@@ -1665,6 +1669,8 @@ function* runDocument(
     installElicitation: installWebElicitation,
   });
 
+  const display = mode.display ?? createRunDisplay();
+
   // Wire --verbose observability via Signal.
   // FileStream.onAppend fires after each persist; the signal fans out
   // to the stderr writer below. Persistence is handled by FileStream
@@ -1681,7 +1687,7 @@ function* runDocument(
   const writer = signal
     ? yield* spawn(function* () {
         for (const event of yield* each(signal)) {
-          console.error(summarizeEvent(event));
+          yield* display.err(`${summarizeEvent(event)}\n`);
           yield* each.next();
         }
       })
@@ -1714,7 +1720,9 @@ function* runDocument(
     yield* Stdio.around(
       {
         *stdout([bytes]) {
-          process.stderr.write(bytes);
+          yield* display.show(bytes, function* () {
+            process.stderr.write(bytes);
+          });
         },
       },
       { at: "min" },
@@ -1823,12 +1831,12 @@ function* runDocument(
   const fullOutput = yield* forEach(function* (chunk: string) {
     if (valueRoot || discarded) {
       if (verbose && !discarded) {
-        process.stderr.write(chunk);
+        yield* display.err(chunk);
       }
       return;
     }
     if (process.stdout.isTTY) {
-      process.stdout.write(chunk);
+      yield* display.out(chunk);
     }
   }, execution.output);
 
@@ -3048,17 +3056,22 @@ function* dispatch(
       announceSecretDetection(config.secretDetection);
       const result = yield* scoped(function* (): Operation<Result<void>> {
         yield* useAbsolutePermission(config.allowAbsolute);
-        // `<Elicit>` reaches a person through the browser form, and `xmd run`
-        // is the command a person is sitting in front of. Composed here, in the
+        // `<Elicit>` reaches a person, and `xmd run` is the command a person is
+        // sitting in front of: a question written with fields in the terminal,
+        // and one asked with a schema in a browser form. Composed here, in the
         // scope this profile assembles around its own document, because that is
         // what owning the question *is*: a host that answers installs a
         // provider, and one that does not installs none. Nothing downstream
         // reads a profile, so nothing downstream can read one wrong.
+        const display = createRunDisplay();
+        yield* installRunDisplay(display);
         yield* installWebElicitation();
+        yield* installRunForms(display, yield* RunTerminal.get());
         return yield* runScopedDocument(
           { ...config, root, retainProcessOutput: keepsProcessOutput(config.journal) },
           {
             testing: false,
+            display,
             plugins,
             props: props.value,
             // Only `xmd run` receives it. Every other command assembles none of

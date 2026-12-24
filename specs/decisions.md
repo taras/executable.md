@@ -1524,12 +1524,16 @@ children, as `<Scenario>` reads its steps.
 ### Consequences
 
 A provider has to be able to show fields. The REPL shows them for a Round's own
-question. The browser form, a Sidekick's question, a child REPL and workflow runs
-refuse them before anyone is asked, so in those places a document that asks with
-fields needs an `<Answers>` region.
-The REPL checks an authored form only on Submit, moves on with Enter, and keeps
-its values when it is closed. A form drawn from a schema keeps its earlier rules,
-where Enter submits and Close discards, so nothing that already asks changes.
+question, and `xmd run` shows them in the terminal it runs in. The browser form, a
+Sidekick's question, a child REPL and workflow runs refuse them before anyone is
+asked, so in those places a document that asks with fields needs an `<Answers>`
+region. So does `xmd run` without a terminal.
+`xmd run` asks with a schema in the browser as before, so one document may ask in
+both places.
+An authored form is checked only on Submit and moves on with Enter, in the REPL
+and in `xmd run` alike. Enter still submits a form drawn from a schema. Closing
+either form in the REPL keeps its values. In `xmd run` a form cannot be closed:
+Ctrl+C stops the run without an answer.
 A password's value is cleared whenever its form leaves the screen, and only it is
 asked for again when an unfinished document is resumed.
 A checkbox cannot be required, because an unchecked one is an answer.
