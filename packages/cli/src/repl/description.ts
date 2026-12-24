@@ -153,11 +153,6 @@ export type ReplInputEvent =
       readonly kind: "pointer";
       readonly target: string;
       readonly frame: number;
-      /**
-       * The second primary activation of this same mounted target within the
-       * repeat interval, as the root counted it. Absent on every other.
-       */
-      readonly repeat?: true;
     }
   | {
       readonly kind: "wheel";

@@ -1,4 +1,5 @@
 import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
+import { ROUND_EDITOR } from "./focused-control.ts";
 
 /**
  * The inside of the Sidekick composer's box, and how its edge is drawn.
@@ -20,8 +21,9 @@ export interface ComposerInput {
  *
  * Layout evidence rather than any text inside the box, so an empty draft, its
  * placeholder and a typed draft are found the same way: a closed box whose
- * whole edge is drawn in the focus colour or the muted one. The Round editor's
- * outline and a drawer's frame use neither. The lowest such box ending above
+ * whole edge uses focus ink, muted ink or no colour in monochrome. The
+ * Round editor's box has its name above it, over a divider.
+ * The lowest such box ending above
  * `bottom` is the composer, which the layout keeps above the footer.
  */
 export function composerInput(
@@ -36,7 +38,7 @@ export function composerInput(
     // asking what it holds, and only a corner's colour can decide anything.
     for (let left = line.indexOf("└"); left >= 0; left = line.indexOf("└", left + 1)) {
       const colour = edge(last, left);
-      if (colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted) {
+      if (colour !== undefined && colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted) {
         continue;
       }
       const found = closedBox(cells, edge, colour, last, left, surface);
@@ -51,7 +53,7 @@ export function composerInput(
 function closedBox(
   cells: readonly (readonly string[])[],
   edge: (row: number, column: number) => number | undefined,
-  colour: number,
+  colour: number | undefined,
   last: number,
   left: number,
   surface?: (row: number, column: number) => number | undefined,
@@ -70,6 +72,9 @@ function closedBox(
     right += 1;
   }
   if (right === left + 1 || !drawn(first, right, "┐")) {
+    return undefined;
+  }
+  if ((cells[first - 2] ?? []).slice(left, right).join("").includes(ROUND_EDITOR)) {
     return undefined;
   }
   for (let row = first + 1; row < last; row += 1) {
@@ -115,8 +120,30 @@ export function composerOnScreen(screen: ColouredScreen | undefined): ComposerIn
 export type LoopState = "pressed" | "released";
 
 /**
- * The loop toggle's state on the controls row directly above the composer's
- * edge, or none where that row draws no `∞` in either of the toggle's inks.
+ * The first row of the Sidekick's controls, which end directly above the
+ * composer's edge.
+ *
+ * The settings button starts them at the left. Controls too wide for one row put
+ * the others on rows of their own below it, with nothing at the left.
+ */
+export function controlsTop(
+  cells: readonly (readonly string[])[],
+  composer: ComposerInput,
+): number {
+  let row = composer.top - 2;
+  const starts = (at: number) =>
+    (cells[at] ?? [])
+      .slice(composer.left - 1, composer.left + 2)
+      .some((cell) => cell.trim() !== "");
+  while (row > 0 && !starts(row)) {
+    row -= 1;
+  }
+  return row;
+}
+
+/**
+ * The loop toggle's state in the controls directly above the composer's edge,
+ * or none where they draw no `∞` in either of the toggle's inks.
  */
 export function loopState(
   cells: readonly (readonly string[])[],
@@ -126,15 +153,21 @@ export function loopState(
   if (composer === undefined) {
     return undefined;
   }
-  const row = composer.top - 2;
-  const column = (cells[row] ?? []).indexOf("∞");
+  let row = controlsTop(cells, composer);
+  let column = (cells[row] ?? []).lastIndexOf("∞");
+  // Controls too wide for one row put the toggle on the next.
+  if (column < composer.left - 1) {
+    row += 1;
+    column = (cells[row] ?? []).lastIndexOf("∞");
+  }
   if (column < composer.left - 1) {
     return undefined;
   }
   const ink = edge(row, column);
-  return ink === REPL_PALETTE.loopOn
+  // Focus fills the toggle, and its ink on that fill still tells the two apart.
+  return ink === REPL_PALETTE.loopOn || ink === REPL_PALETTE.filledInk
     ? "pressed"
-    : ink === REPL_PALETTE.muted
+    : ink === REPL_PALETTE.muted || ink === REPL_PALETTE.inactiveAction
       ? "released"
       : undefined;
 }

@@ -3,9 +3,9 @@
  *
  * Opening History once measured a row per retained position, and a long
  * history at a tall window filled the engine's measured-word storage before
- * anything could be drawn. Inline History measures only what its one row
- * holds: one page of Round numbers placed inside the History map, with `‹` and
- * `›` turning to the pages either side of it.
+ * anything could be drawn. The timeline measures only what its one row holds:
+ * one page of Round numbers and the newest one after it, with `‹` and `›`
+ * turning to the pages either side.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
@@ -24,7 +24,6 @@ import {
 import type { ReplAction, ReplLive, ReplState, ReplView } from "../src/repl/application.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplModel } from "../src/repl/model.ts";
-import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
@@ -52,13 +51,15 @@ function largeHistory(): Operation<ReplModel> {
   );
 }
 
-/** Every Round History offers numbers for: all but the newest, which is Live. */
+/** Every Round the timeline divides into pages: all but the newest, which every page ends with. */
 const EARLIER = Array.from({ length: ROUNDS - 1 }, (_, at) => at + 1);
 
+/** The numbers of the page shown, without the newest one after them. */
 function numbersOf(placed: readonly { readonly key: string }[]): number[] {
   return placed
     .filter((one) => one.key.startsWith("rail:round:"))
-    .map((one) => Number(one.key.slice("rail:round:".length)));
+    .map((one) => Number(one.key.slice("rail:round:".length)))
+    .filter((order) => order !== ROUNDS);
 }
 
 function viewOf(
@@ -127,15 +128,11 @@ function labelOf(presenter: Presenter, observed: Observed, key: string): string 
   return presenter.grid.textIn(bounds).join(" ").trim();
 }
 
-/** The rail's controls, each one row high on the footer row, side by side inside the map. */
-function assertPlacedInMap(
+/** The timeline's controls, each one row high on the last row, side by side to its end. */
+function assertPlaced(
   observed: Observed,
   size: ReplTerminalSize,
 ): readonly { readonly key: string; readonly x: number; readonly width: number }[] {
-  const map = observed.regionOf("box:history:map");
-  if (map === undefined) {
-    throw new Error("box:history:map was not measured");
-  }
   const rail = observed.keys.filter((key) => key.startsWith("rail:"));
   expect(rail.length).toBeGreaterThan(0);
   const placed = rail.map((key) => {
@@ -144,39 +141,31 @@ function assertPlacedInMap(
       throw new Error(`${key} was mounted and not placed`);
     }
     expect([key, bounds.y, bounds.height]).toEqual([key, size.rows - 1, 1]);
-    expect(bounds.x).toBeGreaterThanOrEqual(map.x);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(map.x + map.width);
     return { key, x: bounds.x, width: bounds.width };
   });
   // In the order they were described, none overlapping the next.
   for (const [at, one] of placed.slice(1).entries()) {
     expect(one.x).toBeGreaterThanOrEqual(placed[at].x + placed[at].width);
   }
+  // A row that pages is filled: it starts at the first cell and ends at the last.
+  const last = placed.at(-1);
+  expect([placed[0].x, (last?.x ?? 0) + (last?.width ?? 0)]).toEqual([0, size.columns]);
   return placed;
 }
 
 describe("History over a long retained history", () => {
-  it("H1: draws one page of numbers inside the map at 316x120 and reaches Round 1", function* () {
+  it("H1: draws one page of numbers across the row at 316x120 and reaches Round 1", function* () {
     const model = yield* largeHistory();
     expect(model.entries.length).toBe(ROUNDS);
     const presenter = yield* usePresenter(TALL);
     const closed = initialState("public-history-capacity");
     const first = yield* presenter.commit(viewOf(closed, model, TALL));
     const again = yield* presenter.commit(viewOf(closed, model, TALL));
-    expect(first.keys.filter((key) => key === "footer:history")).toHaveLength(1);
-    const heading = first.boundsOf("footer:history");
-    if (heading === undefined) {
-      throw new Error("this frame drew no History control");
-    }
-    expect(heading.x).toBe(0);
-    // Nobody has chosen a Round at the head, so the heading still says History.
-    expect(presenter.grid.textIn(heading).join(" ").trim()).toBe("History");
-    expect(presenter.grid.styleAt(heading.x + heading.width - 1, heading.y).background).toBe(
-      REPL_PALETTE.buttonSurface,
-    );
-    const placed = assertPlacedInMap(again, TALL);
+    const placed = assertPlaced(again, TALL);
     expect(again.keys).toEqual(first.keys);
-    // Only the newest page is mounted, ending at the Round before Live.
+    expect(placed.at(-1)?.key).toBe(`rail:round:${ROUNDS}`);
+    expect(labelOf(presenter, again, `rail:round:${ROUNDS}`)).toBe(`${ROUNDS} ✓`);
+    // Only the newest page is mounted beside it.
     const shown = numbersOf(placed);
     expect(shown.at(-1)).toBe(ROUNDS - 1);
     expect(shown.length).toBeLessThan(ROUNDS - 1);
@@ -194,7 +183,7 @@ describe("History over a long retained history", () => {
         LIVE,
       ).state;
       frame = yield* presenter.commit(viewOf(state, model, TALL));
-      assertPlacedInMap(frame, TALL);
+      assertPlaced(frame, TALL);
     }
     const byKey = yield* keyAction(presenter, state, model, TALL, "rail:round:1");
     const byPointer = yield* pointerAction(
@@ -219,7 +208,7 @@ describe("History over a long retained history", () => {
       let frame = yield* presenter.commit(viewOf(state, model, size));
       const seen: number[] = [];
       for (;;) {
-        const shown = numbersOf(assertPlacedInMap(frame, size));
+        const shown = numbersOf(assertPlaced(frame, size));
         expect(shown.length).toBeGreaterThan(0);
         seen.unshift(...shown);
         if (!frame.keys.includes("rail:older")) {
@@ -264,34 +253,28 @@ describe("History over a long retained history", () => {
         expect(start.route.scopes).toEqual(["entry-150"]);
       }
       const newest = yield* commit(start);
-      // Live is there throughout, so the row the numbers share keeps one width.
-      expect(newest.keys).toContain("footer:live");
+      expect(newest.keys).toContain(`rail:round:${ROUNDS}`);
       const paged = reduce(start, yield* pointerAction(presenter, newest, "rail:older"));
       const before = yield* commit(paged);
       expect(before.keys).toContain("rail:newer");
-      const page = assertPlacedInMap(before, NARROW).filter((one) =>
-        one.key.startsWith("rail:round:"),
-      );
-      expect(page.length).toBeGreaterThan(1);
-      const target = page[page.length - 1].key;
-      const order = Number(target.slice("rail:round:".length));
-      expect(order).toBeLessThan(numbersOf(assertPlacedInMap(newest, NARROW))[0] ?? 0);
+      const page = assertPlaced(before, NARROW);
+      const shown = numbersOf(page);
+      expect(shown.length).toBeGreaterThan(1);
+      const order = shown[shown.length - 1];
+      const target = `rail:round:${order}`;
+      expect(order).toBeLessThan(numbersOf(assertPlaced(newest, NARROW))[0] ?? 0);
 
       const selected = reduce(paged, yield* pointerAction(presenter, before, target));
       expect(selected.route.scopes).toEqual([`entry-${order}`]);
-      expect(selected.restore).toEqual({ kind: "reveal", key: "footer:history" });
+      expect(selected.restore).toEqual({ kind: "reveal", key: target });
       const reading = yield* commit(selected);
-      expect(focusedKey(presenter)).toBe("footer:history");
-      expect(labelOf(presenter, reading, "footer:history")).toBe(`Round ${order}`);
-      expect(reading.keys).toContain("footer:live");
-      // The same page in the same places.
-      expect(
-        assertPlacedInMap(reading, NARROW).filter((one) => one.key.startsWith("rail:round:")),
-      ).toEqual(page);
-      // And Enter on the heading, where focus now is, opens its steps.
-      expect(
-        yield* keyAction(presenter, selected, model, NARROW, "footer:history", "Enter"),
-      ).toEqual({ kind: "history-steps", entry: `entry-${order}`, open: true });
+      expect(focusedKey(presenter)).toBe(target);
+      // The same page in the same places, with the newest number after it.
+      expect(assertPlaced(reading, NARROW)).toEqual(page);
+      expect(reading.keys).toContain(`rail:round:${ROUNDS}`);
+      // And Enter on the number, where focus still is, asks for nothing.
+      const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
+      expect(entered.ok && entered.value.outcome === "action").toBe(false);
     });
   }
 

@@ -10,7 +10,6 @@ import {
   chooseInlineRound,
   composerHolds,
   intoComposer,
-  liveLabel,
   pressLive,
   sidekickIdle,
 } from "./support/screen-journeys.ts";
@@ -143,7 +142,6 @@ describe("Sidekick work links while editing Message", () => {
       "the first outcome read without the newer links",
       (row) =>
         readsHistoryPosition(row) &&
-        liveLabel(row) !== undefined &&
         newerLinksGone(row) &&
         composerHolds(row, "retained unsent text"),
     );

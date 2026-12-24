@@ -21,7 +21,17 @@ import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import { awaited } from "./support/mounted-repl.ts";
-import { draftShows, intoDraft, RAIL, railMark } from "./support/screen-journeys.ts";
+import {
+  chooseOption,
+  draftShows,
+  fieldShows,
+  formOpen,
+  intoDraft,
+  intoSecondField,
+  RAIL,
+  railMark,
+  submitForm,
+} from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-page.test.ts";
 
@@ -167,7 +177,6 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("keep this draft")).toBe(true);
     expect(narrow.found("Submit", ROUND_BAR)).toBe(1);
-    expect(narrow.found("History")).toBe(0);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
     // The scope that named the Sidekick's Send is refused here, saying which
@@ -384,7 +393,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     });
 
     yield* page.press("scribe");
-    yield* page.until("Configure", (one) => one.shows("[refresh]"));
+    yield* page.until("Configure", (one) => one.shows("Refresh"));
     // Agent is the drawer's fixed Content entry.
     for (let press = 0; press < "scribe".length; press += 1) {
       const before = page.screen().index;
@@ -392,13 +401,13 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
       yield* page.until("the screen after a Backspace", (one) => one.index > before);
     }
     yield* typed(page, "scrivener");
-    expect(page.screen().shows("Agent  scrivener")).toBe(true);
-    expect(page.screen().shows("Agent  scribe")).toBe(false);
+    expect(page.screen().shows("Agent   scrivener")).toBe(true);
+    expect(page.screen().shows("Agent   scribe")).toBe(false);
 
     // What the drawer then offers is the outcome a replacement has: this agent
     // has its own settings, so the way to adopt it is a conversation of its own.
-    expect(page.screen().shows("scrivener has its own settings.")).toBe(true);
-    expect(page.screen().shows("Apply starts a new conversation.")).toBe(true);
+    expect(page.screen().shows("scrivener has its own settings.")).toBe(false);
+    expect(page.screen().shows("Start new chat")).toBe(true);
   });
 
   it("answers the second field of a question form and submits it", function* () {
@@ -406,29 +415,28 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     page.repl.fake.script({
       reply: `<Elicit schema={${JSON.stringify(REVIEW)}} as="answer">Approve the plan?</Elicit>\n`,
     });
-    yield* asked(page, "review it", "[answer sidekick]");
-    yield* page.press("[answer sidekick]");
-    yield* page.until("the form", (one) => one.shows("[submit]"));
+    yield* asked(page, "review it", "Answer Sidekick");
+    yield* page.press("Answer Sidekick");
+    yield* page.until("the form", (one) => formOpen(one));
 
-    // First editable value -> second field label -> second editable value.
-    yield* page.key("Alt+ArrowDown");
-    yield* page.key("Alt+ArrowDown");
+    yield* intoSecondField(page);
     yield* typed(page, "okay");
     const answered = page.screen();
-    expect(answered.rows.some((row) => row.includes("*message: okay"))).toBe(true);
-    expect(answered.rows.some((row) => row.includes("*decision: okay"))).toBe(false);
+    expect(fieldShows(answered, "message", "okay")).toBe(true);
+    expect(answered.occurrences("okay")).toBe(1);
 
     // Submitted with the required choice still unmade, the form keeps what was
     // typed and says what is missing rather than answering.
-    yield* page.press("[submit]");
+    yield* submitForm(page);
     const refused = yield* page.until("the form saying what is missing", (one) =>
       one.shows("must have required property"),
     );
-    expect(refused.rows.some((row) => row.includes("*message: okay"))).toBe(true);
+    expect(fieldShows(refused, "message", "okay")).toBe(true);
 
     // Making the choice the refusal named completes the answer: the form goes
     // and the Sidekick carries on with what it was given.
-    yield* page.press("( ) approve");
-    yield* page.until("the form being answered", (one) => !one.shows("[submit]"));
+    yield* chooseOption(page, "approve");
+    yield* submitForm(page);
+    yield* page.until("the form being answered", (one) => !formOpen(one));
   });
 });

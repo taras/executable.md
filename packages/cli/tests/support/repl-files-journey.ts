@@ -223,7 +223,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // before it settled, which the transcript marks; what it *bound* is read in
     // the drawer after the reopen below, because the prompt is rendered where it
     // is answered rather than on the surface behind it.
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
 
     // Left through Exit REPL, with the question still open.
     yield* leaveRepl(first);
@@ -240,7 +240,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     yield* replOpened(second, REACH_MS);
     // The question is offered again, which is what says the unfinished entry
     // started once rather than being replayed into a settled state.
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // And no completed operation ran again: a replayed write would have
     // overwritten the shell's edit, a replayed delete would have removed the
@@ -254,14 +254,15 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // *pointer* last selected rather than the line holding focus, so an enum is
     // what a pointer alone can settle. Reported as a non-blocking observation;
     // it is not this feature's behavior.
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // The prompt the drawer renders carries the binding the completed read
     // produced — `first`, from a record — while the file on disk says `second`.
     // A replayed read would have bound the new text, and this is where that
     // would show.
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 
@@ -481,7 +482,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* holding(join(working, "note.md"), "first");
     yield* removed(join(working, "obsolete.md"));
     expect(yield* exists(join(working, "after.md"))).toBe(false);
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
 
     yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
@@ -493,7 +494,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
 
     const second = yield* allocate(outside(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // No completed operation ran again — the selection included. A reselected
     // placement would have reached a selector; a replayed write would have
@@ -503,10 +504,11 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     expect(yield* readTextFile(join(working, "obsolete.md"))).toBe("back again");
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 
@@ -611,7 +613,7 @@ export function replOrdinaryFileWork(repl: ReplCommand): Operation<void> {
     // entry is waiting rather than because it has not got there yet.
     expect(yield* exists(join(checkout, "after.md"))).toBe(false);
 
-    yield* showing(pty, "[answer]", ACT_MS);
+    yield* showing(pty, "Answer", ACT_MS);
     yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
@@ -844,7 +846,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // The prefix ran: the file is there, the commit was made, and the write
     // after the question is not.
     yield* holding(join(working, "note.md"), "first");
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
     const recorded = yield* gitSaid(working, ["rev-parse", "HEAD"], home);
     expect(recorded).toMatch(/^[0-9a-f]{40}$/);
@@ -885,7 +887,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // No completed operation ran again, and no `git` ran at all — not a
     // `write-tree`, not a `git var`, not a `rev-parse`.
@@ -895,11 +897,12 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     expect(yield* gitSaid(working, ["write-tree"], home)).toBe(theirIndex);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // The saved object id, which describes the earlier commit rather than
     // today's HEAD.
-    yield* showing(second, `Recorded commit: ${recorded}`, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* showingAcross(second, `Recorded commit: ${recorded}`, ACT_MS);
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 

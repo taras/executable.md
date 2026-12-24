@@ -54,7 +54,14 @@ import { runGit } from "./support/fixture-git.ts";
 import { gitPlugin } from "@executablemd/git";
 import { replRepositoryPlugin } from "../src/repl/repositories/plugin.ts";
 import { ReplHost } from "../src/repl/host.ts";
-import { initialState, reduceRepl, selectedWorkLines, viewFor } from "../src/repl/application.ts";
+import {
+  initialState,
+  reduceRepl,
+  selectedWorkLines,
+  stateFor,
+  viewFor,
+} from "../src/repl/application.ts";
+import { encodeLocation } from "../src/repl/route.ts";
 import { roundSteps } from "../src/repl/model.ts";
 import { openReplSession, submitReplEntry } from "../src/repl/session.ts";
 import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
@@ -697,13 +704,13 @@ describe("how a REPL entry gets its repository behavior", () => {
       const steps = roundSteps(entry);
       expect(steps.map((one) => one.label)).toEqual(["source", "generated", "File"]);
       const step = steps[2];
-      const openedStep = reduceRepl(
-        selected.state,
-        { kind: "history-step", marker: step.marker },
-        model,
-        live,
+      const addressed = stateFor(
+        encodeLocation({ ...selected.state.route, tab: undefined, step: step.marker }),
       );
-      const shown = viewFor(openedStep.state, model, live, size);
+      if (!addressed.ok) {
+        throw addressed.error;
+      }
+      const shown = viewFor(addressed.value, model, live, size);
       if (!shown.ok) {
         throw shown.error;
       }

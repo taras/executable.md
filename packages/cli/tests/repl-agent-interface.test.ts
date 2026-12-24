@@ -2130,18 +2130,19 @@ describe("U3 — what each accepted frame mounts, and nothing else", () => {
           cycle.push(keyed(tree) ?? "");
           yield* tree.dispatch({ kind: "key", key: "Tab" });
         }
-        expect(cycle).toEqual(["drawer:permission:choice:once", "drawer:close", "footer:exit"]);
+        expect(cycle).toEqual(["drawer:permission:anchor", "drawer:close", "footer:exit"]);
+        // Focus opens on the reading, and coming round again enters at the choices.
         expect(keyed(tree)).toBe("drawer:permission:choice:once");
         yield* tree.dispatch({ kind: "key", key: "Backtab" });
         expect(keyed(tree)).toBe("footer:exit");
         expect(modal.targetable("footer:exit")).toBe(true);
-        // History offers no launcher under a modal: nothing mounted, placed or aimed at.
-        expect(modal.keys.filter((key) => key.startsWith("footer:history"))).toEqual([]);
+        // The timeline offers nothing under a modal: nothing mounted, placed or aimed at.
+        expect(modal.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
         expect(
           tree
             .mounted()
             .map((id) => tree.keyOf(id))
-            .filter((key) => key?.startsWith("footer:history")),
+            .filter((key) => key?.startsWith("rail:")),
         ).toEqual([]);
         // And a pointer at what the drawer covers reaches nothing.
         const blocked = yield* tree.dispatch({
@@ -2261,7 +2262,7 @@ describe("U4 — the loop wakes for Agent work", () => {
       yield* page.until("the permission drawer", (one) => drawerOpen(one));
       expect(terminal.presented.length).toBeGreaterThan(beforeAsking);
       expect(terminal.fed).toBe(keystrokes);
-      expect(page.screen().shows("Escape or close denies")).toBe(true);
+      expect(page.screen().shows("Escape denies this request")).toBe(true);
       expect(terminal.fed).toBe(keystrokes);
       expect(stub.outcomes.size).toBe(0);
 
@@ -2964,7 +2965,7 @@ describe("U7 — the permission drawer is windowed", () => {
 
         const reached: string[] = [];
         let at = opened;
-        for (let press = 0; press < 20; press += 1) {
+        for (let press = 0; press < 2 * MANY_CHOICES.length; press += 1) {
           const view = reading(at, session, NARROW);
           const frame = yield* drawn(tree, view);
           for (const choice of MANY_CHOICES) {
@@ -3018,9 +3019,12 @@ describe("U7 — the permission drawer is windowed", () => {
       },
     ));
 
-  it("U7: closing a scrolled drawer denies exactly once", () =>
+  it("U7: closing a scrolled drawer answers nothing, and Escape denies exactly once", () =>
     captureReplEntry(
-      { owner: OWNER, name: "U7: closing a scrolled drawer denies exactly once" },
+      {
+        owner: OWNER,
+        name: "U7: closing a scrolled drawer answers nothing, and Escape denies exactly once",
+      },
       "agent-interface",
       INLINE_SOURCE_PATH,
       function* (entry) {
@@ -3059,13 +3063,28 @@ describe("U7 — the permission drawer is windowed", () => {
         const tree = yield* useReplTree<ReplAction>();
         const view = reading(at, session, NARROW);
         const frame = yield* drawn(tree, view);
-        // Still there, whatever the window is showing, and it denies this request
-        // rather than meaning "this changed nothing".
+        // Still there, whatever the window is showing, and it hides this request
+        // without answering it.
         const closing = yield* pointed(tree, frame, "drawer:close");
         expect(closing).toEqual({ kind: "dismiss-permission", request: request.key });
-        const dismissed = reduceRepl(
+        const hidden = reduceRepl(
           at,
           closing,
+          session.model,
+          liveReading(session),
+          yield* admissionOf(at, session, NARROW),
+        );
+        expect(hidden.intent.kind).toBe("none");
+        expect(hidden.state.refusal).toBeUndefined();
+        expect(hidden.state.permission).toBeUndefined();
+        expect(hidden.state.route.drawers).toEqual([]);
+        expect(hidden.state.viewports.permission).toBe(0);
+        expect(session.agent.requests.map((one) => one.key)).toEqual([request.key]);
+        expect(stub.outcomes.size).toBe(0);
+
+        const dismissed = reduceRepl(
+          at,
+          { kind: "close-drawer" },
           session.model,
           liveReading(session),
           yield* admissionOf(at, session, NARROW),
@@ -3937,7 +3956,8 @@ describe("EU1 — selecting an entry moves the transcript locus and nothing else
  * On a free screen the request opens the existing Sessions drawer by itself,
  * naming the asking turn, its call and the provider's own choices, with focus on
  * its reading rather than on a choice. Under another modal, or while a person is
- * typing unfinished text, that input keeps focus; `Permission requested` opens
+ * typing unfinished text, that input keeps focus. `Permission requested` in the
+ * modal, or Answer in the timeline, opens
  * the live request, and settling it returns to the interrupted input. Presenting
  * a request never answers it. No current provider reports when its Prompt
  * timeout started, so no countdown is drawn.
@@ -4010,7 +4030,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* pasteDraft(page, TIMED_REVIEW);
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("the tool request", (one) => one.shows("Allow this tool request?"));
-    yield* page.press("additional confirmation");
+    yield* page.press("confirmation");
     yield* answered(stub, "opaque-id");
     expect(stub.outcomes.get("opaque-id")).toEqual({ outcome: "selected", optionId: "second" });
     yield* leave(page);
@@ -4230,10 +4250,10 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         expect(draftShows(page.screen(), TYPED)).toBe(true);
 
         // 2. The request arrives while the draft is being typed. Unfinished
-        // text holds the drawer back: the request is offered as `Permission
-        // requested`, keys keep reaching the draft, and nothing is decided.
+        // text holds the drawer back: the request is offered as Answer in the
+        // timeline, keys keep reaching the draft, and nothing is decided.
         stub.start(REVIEWER);
-        yield* page.until("the request offered", (one) => one.shows("[Permission requested]"));
+        yield* page.until("the request offered", (one) => one.shows("Answer"));
         expect(drawerOpen(page.screen())).toBe(false);
         yield* draftText(page, "+");
         const KEPT = `${TYPED}+`;
@@ -4243,7 +4263,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
 
         // 3. Opening it is the person's act, and then one choice answers it once
         // through the ordinary controls and the one authority.
-        yield* page.press("[Permission requested]");
+        yield* page.press("Answer");
         yield* page.until("the permission drawer", (one) => drawerOpen(one));
         expect(stub.outcomes.size).toBe(0);
         yield* page.press(ALLOW_ONCE);
@@ -4278,7 +4298,10 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // And what the first entry came to, read where this screen states it.
         if (size.columns === NARROW.columns) {
           yield* page.press("Sessions", TABS);
-          yield* page.until("the receipt History rail", (one) => railMark(one, 1) === RAIL.ok);
+          yield* page.until(
+            "Sessions above the timeline",
+            (one) => !one.shows(DRAFT) && railMark(one, 1) === RAIL.ok,
+          );
         }
         expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
         if (size.columns === NARROW.columns) {
@@ -4875,7 +4898,7 @@ describe("PV4: History reveals the chosen Round's group in the visible Transcrip
     const ranges = yield* act({
       kind: "history-page",
       anchor: entry.order,
-      focus: "footer:history",
+      focus: "rail:round:1",
     });
     expect(transcriptFrom(ranges)).toBe(latest);
     expect(state().viewports.transcriptFollowing?.["*"] ?? true).toBe(true);

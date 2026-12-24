@@ -107,6 +107,11 @@ export function admitRows(input: {
   });
 }
 
+/** Where a window at its newest row starts. */
+export function endOf(window: ReplWindow): number {
+  return Math.max(0, window.total - window.capacity);
+}
+
 interface ReplWrappedItem {
   readonly index: number;
   readonly from: number;

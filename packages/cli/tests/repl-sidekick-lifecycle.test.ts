@@ -69,35 +69,39 @@ import type { MountedRepl } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
-  ROUND_RUNNING,
   answerField,
+  chooseOption,
+  applyConfigure,
   chooseOffered,
   closeConfigure,
-  applyConfigure,
-  composerShown,
   composerHolds,
+  composerShown,
+  dismissFailureNotice,
   DRAFT,
   draftHolds,
   draftShows,
   draftText,
+  drawerOpen,
+  fieldShows,
   formOpen,
   intoComposer,
   intoSecondField,
   openConfigure,
   openQuestion,
   pasteDraft,
+  pressClose,
+  ROUND_RUNNING,
   saidByPerson,
   saidBySidekick,
   selectPane,
-  dismissFailureNotice,
   sendMessage,
   sidekickIdle,
   sidekickShows,
+  STOP,
   stopSidekick,
   submitForm,
-  typed,
   trayFound,
-  STOP,
+  typed,
 } from "./support/screen-journeys.ts";
 
 import {
@@ -1330,7 +1334,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       // Admitted rather than offered: an edit before admission would withdraw it.
       yield* page.until(
         "the entry running",
-        (one) => one.shows("› Round 1") && one.shows("● Running"),
+        (one) => one.rows[2].includes("Round 1") && one.shows("● Round 1  "),
       );
       yield* draftText(page, draft);
     }
@@ -1399,7 +1403,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       // Nothing else moved: the Draft, the running entry, the queue and the one
       // request the agent accepted are exactly as they were.
       expect(draftShows(cleared, "kept draft")).toBe(true);
-      expect(cleared.shows("Round 1 running")).toBe(true);
+      expect(cleared.shows("● Round 1  ")).toBe(true);
       const held = (yield* settledReading(repl)).model.entries;
       expect(held.map((entry) => [entry.key, entry.terminal])).toEqual([["entry-1", undefined]]);
       expect(cleared.rows.find((row) => /\sX\s*$/.test(row))).toBe(queue);
@@ -1670,7 +1674,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
     yield* openQuestion(page);
 
@@ -1686,23 +1690,23 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     // and not the Sidekick's own composer, which still holds what was typed
     // into it.
     yield* answerField(page, "message", "ok");
-    expect(page.screen().shows("message: ok")).toBe(true);
+    expect(fieldShows(page.screen(), "message", "ok")).toBe(true);
 
     if (interrupted) {
       // Away, and back. Closing hides the form and keeps the question; the pane
       // change keeps both.
-      yield* page.press("[close]");
+      yield* pressClose(page);
       yield* page.until("the form closing", (one) => !formOpen(one));
-      expect(page.screen().shows("[answer sidekick]")).toBe(true);
+      expect(page.screen().shows("Answer Sidekick")).toBe(true);
       yield* selectPane(page, "bindings");
       yield* selectPane(page, "sidekick");
-      yield* page.until("the notice still in the pane", (one) => one.shows("[answer sidekick]"));
-      yield* page.press("[answer sidekick]");
+      yield* page.until("the notice still in the pane", (one) => one.shows("Answer Sidekick"));
+      yield* page.press("Answer Sidekick");
       yield* page.until("the form reopening", () => formOpen(page.screen()));
       // Exactly what was in it: the choice, the partial reason and what the
       // schema said about it.
-      expect(page.screen().shows("decision: approve")).toBe(true);
-      expect(page.screen().shows("message: ok")).toBe(true);
+      expect(page.screen().shows("◉ approve")).toBe(true);
+      expect(fieldShows(page.screen(), "message", "ok")).toBe(true);
     }
 
     // Long enough now, submitted through its own control. A reopened form has
@@ -1713,9 +1717,9 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     }
     yield* page.type("ay");
     yield* page.until("the message field holding the complete answer", (one) =>
-      one.shows("message: okay"),
+      fieldShows(one, "message", "okay"),
     );
-    expect(page.screen().shows("message: okay")).toBe(true);
+    expect(fieldShows(page.screen(), "message", "okay")).toBe(true);
     yield* submitForm(page);
 
     yield* page.until("the reply answering once the question was", (one) =>
@@ -1723,7 +1727,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     );
     // The form and its way in are both gone, because the question is.
     expect(formOpen(page.screen())).toBe(false);
-    expect(page.screen().shows("[answer]")).toBe(false);
+    expect(page.screen().shows("Answer")).toBe(false);
 
     const read = yield* settledReading(repl);
     return {
@@ -1834,24 +1838,24 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question announcing itself", (one) => one.shows("Answer"));
 
     yield* sendMessage(page, "go on?");
     yield* page.until("the Sidekick's question announcing itself", (one) =>
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
 
     // The Sidekick's own, opened from its own pane and answered through its own
     // form. Its enum offers values the entry's does not, so an answer that
     // reached the other form could not be mistaken for this one.
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
-    expect(page.screen().shows("choice: yes | no")).toBe(true);
-    yield* page.type("yes");
-    yield* page.key("Enter");
+    expect(page.screen().shows("○ no")).toBe(true);
+    yield* chooseOption(page, "yes");
+    yield* submitForm(page);
 
     yield* page.until("the reply hearing it", (one) => saidBySidekick(one, "Sidekick heard yes."));
 
@@ -1859,17 +1863,17 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // from its announcement rather than from its text — the entry's source is
     // drawn in the transcript, so its words are on the screen either way.
     expect(formOpen(page.screen())).toBe(false);
-    yield* page.until("the entry's question still waiting", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question still waiting", (one) => one.shows("Answer"));
 
     // And answered independently, with its own values, producing its own result.
-    yield* page.press("[answer]");
+    yield* page.press("Answer");
     yield* page.until(
       "the entry's own form",
       (one) => formOpen(one) && one.shows("The entry is asking."),
     );
-    expect(page.screen().shows("choice: left | right")).toBe(true);
-    yield* page.type("left");
-    yield* page.key("Enter");
+    expect(page.screen().shows("○ right")).toBe(true);
+    yield* chooseOption(page, "left");
+    yield* submitForm(page);
     yield* page.until("the entry rendering what it was told", (one) =>
       one.shows("Entry said left."),
     );
@@ -1889,26 +1893,26 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question announcing itself", (one) => one.shows("Answer"));
 
     yield* sendMessage(page, "go on?");
     yield* page.until("the Sidekick's question announcing itself", (one) =>
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
     // Open, and half filled in, so Stop is reaching a form somebody is using.
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
-    yield* page.type("yes");
+    yield* chooseOption(page, "yes");
 
     // Stop, through its own control. The form was open; it goes without an
     // answer.
     yield* stopSidekick(page);
     yield* page.until("Stop joining and the Sidekick coming to rest", (one) => sidekickIdle(one));
     expect(page.screen().shows("Shall I go on?")).toBe(false);
-    expect(page.screen().shows("[answer sidekick]")).toBe(false);
+    expect(page.screen().shows("Answer Sidekick")).toBe(false);
     expect(page.screen().loop).toBe("pressed");
 
     // Nothing was answered and nothing followed: the intent stands with no
@@ -1928,13 +1932,13 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     expect(repl.fake.prompts).toHaveLength(1);
 
     // The entry's question is still there, and still answerable.
-    yield* page.press("[answer]");
+    yield* page.press("Answer");
     yield* page.until(
       "the entry's own form",
       (one) => formOpen(one) && one.shows("The entry is asking."),
     );
-    yield* page.type("right");
-    yield* page.key("Enter");
+    yield* chooseOption(page, "right");
+    yield* submitForm(page);
     yield* page.until("the entry rendering what it was told", (one) =>
       one.shows("Entry said right."),
     );
@@ -1949,15 +1953,14 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the new form", (one) => formOpen(one) && one.shows("Asking again."));
     // Empty: no option is marked at all, which is what an untouched form of
-    // this shape looks like. Read from the markers rather than from the field
-    // row, whose label collides with the line naming what the field accepts.
-    expect(page.screen().shows("(x)")).toBe(false);
-    expect(page.screen().shows("( ) yes")).toBe(true);
+    // this shape looks like.
+    expect(page.screen().shows("◉")).toBe(false);
+    expect(page.screen().shows("○ yes")).toBe(true);
   });
 });
 
@@ -2003,7 +2006,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
+    yield* page.until("the entry's question announcing itself", (one) => one.shows("Answer"));
 
     // And the Sidekick's, opened and half filled in.
     yield* sendMessage(page, "shall you?");
@@ -2011,11 +2014,11 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       // The notice this screen gives: the control that opens the question, in
       // the pane that owns it. The prose naming the agent belongs to the
       // screen this one replaced.
-      one.shows("[answer sidekick]"),
+      one.shows("Answer Sidekick"),
     );
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("the form opening", (one) => formOpen(one) && one.shows("Shall I?"));
-    yield* page.type("ye");
+    yield* chooseOption(page, "yes");
 
     const restored = repl.terminal.resets;
     yield* leave(page);
@@ -2058,9 +2061,9 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       host,
       location: `xmd://repl/${execution}/entries`,
     });
-    expect(againPage.screen().shows("[answer sidekick]")).toBe(false);
+    expect(againPage.screen().shows("Answer Sidekick")).toBe(false);
     expect(againPage.screen().shows("Shall I?")).toBe(false);
-    expect(againPage.screen().shows("[close]")).toBe(false);
+    expect(drawerOpen(againPage.screen())).toBe(false);
     // And the chat it does project holds what the stopped process wrote.
     expect(saidByPerson(againPage.screen(), "shall you?")).toBe(true);
     expect(host.fake.ensured).toHaveLength(before.ensured);
@@ -2081,14 +2084,14 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
 
   it("MQ5: Control-C over the form leaves, even with a message typed behind it", function* () {
     yield* leavingWithQuestions(function* (page: ReplPage): Operation<void> {
-      yield* page.press("[close]");
+      yield* pressClose(page);
       yield* page.until("the form closing", (one) => !formOpen(one));
       yield* intoComposer(page);
       yield* typed(page, "behind the form");
       expect(composerHolds(page.screen(), "behind the form")).toBe(true);
       // The form covers the message box, so the box holds text nobody can see
       // or reach while the form is open.
-      yield* page.press("[answer sidekick]");
+      yield* page.press("Answer Sidekick");
       yield* page.until("the form over the typed message", (one) => formOpen(one));
       page.repl.terminal.feed("\x03");
     });

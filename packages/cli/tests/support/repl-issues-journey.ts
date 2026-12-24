@@ -163,7 +163,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
     const mark = server.issues[0]?.body ?? "";
 
     // And the write after the question has not happened.
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
 
     yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
@@ -211,16 +211,17 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
       home,
     );
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
     expect(creates(server)).toBe(1);
     expect(yield* exists(join(home, "after.md"))).toBe(false);
 
     // Answered through the real drawer, which is where the prompt is rendered.
     // What it carries is the URL the completed read bound — from a record, in a
     // process whose credential this tracker rejects.
-    yield* click(second, "[answer]");
-    yield* showing(second, `Recorded issue: ${TRACKER}/issues/1`, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "Answer");
+    yield* showingAcross(second, `Recorded issue: ${TRACKER}/issues/1`, ACT_MS);
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // One new suffix effect, executed on the answer and nothing before it: the
@@ -299,7 +300,7 @@ export function replIssuesAdoptionJourney(repl: ReplCommand): Operation<void> {
     expect(server.issues[0]?.body ?? "").toBe(mark);
 
     // Printed output precedes Elicit: its answer control moves Exit in the footer.
-    yield* showing(second, "[answer]", ACT_MS);
+    yield* showing(second, "Answer", ACT_MS);
     yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
   });

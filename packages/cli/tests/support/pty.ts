@@ -363,7 +363,8 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
   return {
     finalOutput: () => captured("-J"),
     *shows(): Operation<string[]> {
-      return (yield* captured("-N")).split("\n");
+      // The capture ends every row with a newline, the last one included.
+      return (yield* captured("-N")).replace(/\n$/, "").split("\n");
     },
     *focused(): Operation<readonly FocusedLabel[]> {
       const styled = (yield* captured("-N", "-e")).trimEnd().replaceAll("\n", "\r\n");
@@ -615,12 +616,8 @@ const RAIL_MARKS: Readonly<Record<string, string>> = Object.freeze({
 /**
  * Wait until the History rail says this entry reached this outcome.
  *
- * The compact History band marks the newest entry as N Live.
- *
- * Read after the heading, which is `History` or the chosen `Round N`, so the
- * heading's own number is not taken for an entry; and up to the rule, which is
- * where the rail ends and the sentence beside it begins: a number past that
- * belongs to the sentence and not to an entry.
+ * Read from the row of numbers alone, which starts with one or with the `‹`
+ * that turns to older ones.
  */
 function* settledEntry(
   pty: Pty,
@@ -629,16 +626,11 @@ function* settledEntry(
   within: number,
 ): Operation<void> {
   const mark = RAIL_MARKS[outcome];
-  const found = new RegExp(`(?:^|\\s|>)${order}(?: Live)?\\s*${mark}`);
+  const found = new RegExp(`(?:^|\\s|>)${order} ${mark}`);
   const deadline = Date.now() + within;
   while (true) {
     const screen = yield* pty.shows();
-    const railed = screen.some((line) => {
-      const heading = /^\s*>?\s*(?:History|Round \d+)\b/.exec(line);
-      return heading === null
-        ? false
-        : found.test(line.slice(heading[0].length).split("\u2500\u2500")[0] ?? "");
-    });
+    const railed = screen.some((line) => /^\s*>?\s*(?:‹|\d+ \S)/.test(line) && found.test(line));
     if (railed) {
       return;
     }
@@ -655,8 +647,8 @@ function* settledEntry(
 /**
  * Wait until this process owns none of entry `order`'s work any more.
  *
- * The identity header says nothing beside its button only then: while the
- * recorded close is still unwinding it says `Round N settling`, and a rail mark
+ * Check both the outcome and the Round's status row. While the
+ * recorded close is still unwinding it says `Round N  settling`, and a rail mark
  * is drawn as soon as the outcome is recorded, so the mark alone does not wait
  * for it.
  */

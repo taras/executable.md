@@ -134,7 +134,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     // The prefix ran: the file is there, the commit was made, the branch was
     // published, and the write after the question is not there.
     yield* holding(join(working, "notes.md"), "ready");
-    yield* showing(first, "waiting for an answer", ACT_MS);
+    yield* showing(first, "Waiting for you", ACT_MS);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
     const published = yield* gitSaid(working, ["rev-parse", "HEAD"], home);
     expect(published).toMatch(/^[0-9a-f]{40}$/);
@@ -163,7 +163,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // The acknowledged publication did not happen again: no `git` ran at all,
     // and the destination still holds the commit that was published rather
@@ -173,11 +173,12 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     expect(yield* gitSaid(working, ["rev-parse", "HEAD"], home)).toBe(advanced);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // The saved commit, which describes what was published rather than where
     // the branch is now.
-    yield* showing(second, `Published commit: ${published}`, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* showingAcross(second, `Published commit: ${published}`, ACT_MS);
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // The suffix write executed, for the first time, on the answer — and

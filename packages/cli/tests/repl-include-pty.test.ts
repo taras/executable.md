@@ -28,6 +28,7 @@ import {
   readyFor,
 } from "./support/pty.ts";
 import { printedLocation } from "./support/repl-files-journey.ts";
+import { nestedLocation } from "./support/screen-journeys.ts";
 import { identityQuiet } from "./support/repl-frame.ts";
 import type { Pty } from "./support/pty.ts";
 
@@ -132,14 +133,14 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
   for (let at = 0; at < `<${name} />`.length; at += 1) {
     yield* pty.type("\x7f");
   }
-  // Clearing the source removes the document refusal from the identity header.
+  // Editing the source clears the refusal above Submit.
   const deadline = Date.now() + ACT_MS;
   while (true) {
     const screen = yield* pty.shows();
     const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
-      /^\s*Round \d+\b/.test(screen[bar + 1] ?? "") &&
+      /^\s*(?:\d+ \S\s*)*$/.test(screen[bar + 2] ?? "") &&
       (yield* pty.focused()).some((one) => one.text.includes("New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
       identityQuiet(screen) &&
@@ -362,40 +363,24 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* pty.type(`\x1b[<0;${column + 1};${row + 1}m`);
       yield* sleep(150);
     }
-    /** Open the Round's recorded steps from the innermost breadcrumb. */
-    function* openSteps(pty: Pty): Operation<void> {
-      const screen = yield* pty.shows();
-      const heading = screen.find((line) => /› Round 1/.test(line));
-      if (!heading) {
-        throw new Error(`the selected work breadcrumb is missing: ${JSON.stringify(screen)}`);
-      }
-      yield* activateLabel(pty, heading.slice(heading.lastIndexOf("›")).trim().split(/ {2,}/)[0]);
-      yield* showing(pty, "OwnerLeaf #2", ACT_MS);
-      // The steps are on the History row; no Entries catalog opens.
-      expect((yield* pty.shows()).some((line) => line.includes("1. [ok]"))).toBe(false);
+    /** Read the nested call this location names, with its own answer. */
+    function* inspectCall(pty: Pty, expected: string): Operation<void> {
+      yield* showing(pty, "› OwnerLeaf", ACT_MS);
+      yield* showingAcross(pty, '<OwnerWrapper input="first"', ACT_MS);
+      yield* showingAcross(pty, '<OwnerWrapper input="second"', ACT_MS);
+      yield* activateLabel(pty, "BINDINGS");
+      yield* activateLabel(pty, "answered");
+      yield* showing(pty, "[close]", ACT_MS);
+      yield* showing(pty, JSON.stringify(expected), ACT_MS);
+      yield* pty.type("\x1b");
+      yield* sleep(150);
     }
-    function* inspect(pty: Pty): Operation<void> {
-      for (const [index, expected] of ["first", "second"].entries()) {
-        // Each call to the nested component is its own recorded step.
-        yield* openSteps(pty);
-        yield* activateLabel(pty, `OwnerLeaf #${index + 1}`);
-        yield* showing(pty, "› OwnerLeaf", ACT_MS);
-        yield* showingAcross(pty, '<OwnerWrapper input="first"', ACT_MS);
-        yield* showingAcross(pty, '<OwnerWrapper input="second"', ACT_MS);
-        yield* activateLabel(pty, "BINDINGS");
-        yield* activateLabel(pty, "answered");
-        yield* showing(pty, "[close]", ACT_MS);
-        yield* showing(pty, JSON.stringify(expected), ACT_MS);
-        yield* pty.type("\x1b");
-        yield* sleep(150);
-      }
-      // The Round heading returns to the Round's own reading.
-      yield* activateLabel(pty, "› Round 1");
+    function* inspectRound(pty: Pty): Operation<void> {
       yield* showing(pty, "first/second", ACT_MS);
       // The entry's own result is its Output; the pane opens on its Input.
-      yield* showing(pty, "entry-1 Input", ACT_MS);
+      yield* showing(pty, "Round 1 input", ACT_MS);
       yield* activateInBindings(pty, "Output");
-      yield* showing(pty, "entry-1 Output", ACT_MS);
+      yield* showing(pty, "Round 1 output", ACT_MS);
       for (const name of ["first", "second"]) {
         yield* activateInBindings(pty, name);
         yield* showing(pty, "[close]", ACT_MS);
@@ -403,10 +388,6 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
         yield* pty.type("\x1b");
         yield* sleep(150);
       }
-      // The saved location names the second nested call.
-      yield* openSteps(pty);
-      yield* activateLabel(pty, "OwnerLeaf #2");
-      yield* showing(pty, "› OwnerLeaf", ACT_MS);
     }
     function* finish(pty: Pty): Operation<string> {
       yield* activateLabel(pty, "XMD REPL");
@@ -430,24 +411,24 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       retained = yield* completed(pty, history, 1);
       expect(modelOf(retained).terminal?.output?.trim()).toBe("first/second");
       expect(yield* readTextFile(join(workspace, "provider-calls.txt"))).toBe("first\nsecond\n");
-      yield* inspect(pty);
+      yield* activateLabel(pty, "BINDINGS");
+      yield* inspectRound(pty);
       location = yield* finish(pty);
     });
     yield* rm(includes, { recursive: true });
-    yield* scoped(function* () {
-      const pty = yield* allocate(line([location]), home);
-      yield* readyFor(pty, 2, REACH_MS);
-      // The saved component location reopens read-only on its own reading.
-      yield* showing(pty, "› OwnerLeaf", ACT_MS);
-      yield* activateLabel(pty, "BINDINGS");
-      yield* activateLabel(pty, "answered");
-      yield* showing(pty, "[close]", ACT_MS);
-      yield* showing(pty, JSON.stringify("second"), ACT_MS);
-      yield* pty.type("\x1b");
-      yield* sleep(150);
-      yield* inspect(pty);
-      yield* finish(pty);
-    });
+    // Each call of the nested component reopens read-only from its own location.
+    for (const [occurrence, expected] of ["first", "second"].entries()) {
+      yield* scoped(function* () {
+        const saved = nestedLocation(location, modelOf(retained), 1, "OwnerLeaf", occurrence);
+        const pty = yield* allocate(line([saved]), home);
+        yield* readyFor(pty, 2, REACH_MS);
+        yield* inspectCall(pty, expected);
+        // The Round's own name in the trail returns to its reading.
+        yield* activateLabel(pty, "Round 1");
+        yield* inspectRound(pty);
+        yield* finish(pty);
+      });
+    }
     expect(yield* readTextFile(history)).toBe(retained);
     expect(yield* readTextFile(join(workspace, "provider-calls.txt"))).toBe("first\nsecond\n");
     expect(modelOf(yield* readTextFile(history))).toEqual(modelOf(retained));

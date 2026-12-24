@@ -112,7 +112,7 @@ export function* prepareRun(
   cwd: string,
   size: Size,
   args: string[],
-  options: { home?: string; scenario?: string; attachment?: string } & (
+  options: { home?: string; scenario?: string; attachment?: string; noColor?: boolean } & (
     | { build: PreparedBuild; command?: never }
     | { build?: never; command: string[] }
   ),
@@ -143,6 +143,7 @@ export function* prepareRun(
     home: options.home ?? join(directory, "home"),
     scenario: options.scenario,
     attachment: options.attachment,
+    ...(options.noColor === true ? { noColor: true } : {}),
     args,
   };
   yield* writeTextFile(

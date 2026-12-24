@@ -16,7 +16,7 @@ function ink(colour: number, text: string): string {
 
 /** A label drawn the way the control holding focus is. */
 function focusedLabel(text: string): string {
-  return paint(REPL_PALETTE.highlightSurface, `\x1b[1;4m${text}`);
+  return paint(REPL_PALETTE.focus, `\x1b[1m${ink(REPL_PALETTE.filledInk, text)}`);
 }
 
 /** Three rows of a box drawn with one edge colour, holding this text, at this indent. */
@@ -41,11 +41,7 @@ Deno.test("finds the composer's bordered input whatever it holds, and reads focu
     [REPL_PALETTE.focus, "Hello World!", true],
     [REPL_PALETTE.muted, "Hello World!", false],
   ] satisfies readonly (readonly [number, string, boolean])[]) {
-    const { backend, screen } = screenOf([
-      "   ∞   Send ",
-      ...boxed(edge, held, 1, 40),
-      "  History",
-    ]);
+    const { backend, screen } = screenOf(["   ∞   Send ", ...boxed(edge, held, 1, 40), "  1 ✓"]);
     try {
       assert.deepEqual(screen.box("sidekick-composer"), { top: 2, bottom: 3, left: 2, right: 40 });
       assert.equal(screen.composerFocused, focused);
@@ -95,6 +91,36 @@ Deno.test("reads the complete focus legend without treating document text as sho
   }
 });
 
+Deno.test("reads a screen drawn without colour from its text and its underline", () => {
+  const backend = createXtermBackend({ cols: size.columns, rows: size.rows });
+  try {
+    backend.feed(
+      encoder.encode("  XMD REPL   1 4 move focus · Esc closes\r\n [1] \x1b[1;4mRounds\x1b[0m\r\n"),
+    );
+    const screen = viewport(backend, size, true);
+    assert.equal(screen.ready, true);
+    assert.deepEqual(screen.focusHints(), ["1", "4"]);
+    assert.equal(screen.holdsFocus({ row: 1, column: 5 }), true);
+    assert.equal(screen.holdsFocus({ row: 1, column: 2 }), false);
+    assert.equal(viewport(backend, size).ready, false);
+  } finally {
+    backend.destroy();
+  }
+});
+
+Deno.test("does not take the Round editor's box for the composer", () => {
+  const { backend, screen } = screenOf([
+    "   New round draft",
+    "─".repeat(42),
+    ...boxed(REPL_PALETTE.focus, "<Greeting />", 1, 40),
+  ]);
+  try {
+    assert.equal(screen.box("sidekick-composer"), undefined);
+  } finally {
+    backend.destroy();
+  }
+});
+
 Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () => {
   const backend = createXtermBackend({ cols: size.columns, rows: size.rows });
   try {
@@ -106,13 +132,37 @@ Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () =>
     backend.feed(encoder.encode(`${identity}\r\n${notice}\r\n`));
     assert.equal(viewport(backend, size).sidekickControl(), undefined);
 
-    const surfaces =
-      paint(REPL_PALETTE.paneHeaderSurface, "     Sessions      Entries  ") +
-      paint(REPL_PALETTE.highlightSurface, "  * Sidekick");
+    const surfaces = paint(REPL_PALETTE.chromeSurface, "     Sessions      Rounds      Sidekick");
     backend.feed(encoder.encode(surfaces));
-    assert.deepEqual(viewport(backend, size).sidekickControl(), { row: 2, column: 32 });
+    assert.deepEqual(viewport(backend, size).sidekickControl(), { row: 2, column: 31 });
   } finally {
     backend.destroy();
+  }
+});
+
+Deno.test("finds the Transcript pane beside its fold button, and none once it is folded", () => {
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    "",
+    " Sessions  Transcript  ‹│  Round 1",
+    "───────────━━━━━━━━━━───│─────────",
+    "   [A] Parcels           │ Counted",
+  ]);
+  try {
+    assert.deepEqual(screen.box("transcript"), {
+      left: 0,
+      right: 24,
+      top: 3,
+      bottom: size.rows,
+    });
+  } finally {
+    backend.destroy();
+  }
+  const folded = screenOf([" XMD REPL    Sessions   Transcript", "", "   Round 1  │   SIDEKICK"]);
+  try {
+    assert.equal(folded.screen.box("transcript"), undefined);
+  } finally {
+    folded.backend.destroy();
   }
 });
 
@@ -124,17 +174,17 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
     divider(" Sessions   Transcript", "Round 1 › Totals", " SIDEKICK"),
     divider("Sales tax", "Merchandise subtotal: $20.00", "unrelated"),
     divider("", "Sales tax: $1.60", ""),
-    divider("", "          Read cart.md · ● Running", ""),
-    divider("", " + New Round                  Stop", ""),
-    " [History]",
+    divider("", "● Round 1  Read cart.md        12s", ""),
+    divider("", " + New Round           Pause  Stop", ""),
+    " 1 ⠋",
   ]);
   try {
     assert.deepEqual(screen.readRoundPane(), {
       heading: "Round 1 › Totals",
       body: "Merchandise subtotal: $20.00\nSales tax: $1.60",
-      bar: "Read cart.md · ● Running",
-      actions: "+ New Round                  Stop",
-      // Running directly above Stop, both one cell inside the pane's last column.
+      bar: "● Round 1  Read cart.md",
+      actions: "+ New Round           Pause  Stop",
+      // The running time directly above Stop, both one cell inside the pane's last column.
       right: 59,
       barEnd: { row: 4, column: 58 },
       actionsEnd: { row: 5, column: 58 },
@@ -148,13 +198,14 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
 Deno.test("reads a narrow pinned definition beneath a wrapped heading and above the settled toolbar", () => {
   const { backend, screen } = screenOf([
     " XMD REPL",
-    "    Sessions    * Rounds      Sidekick",
+    "    Sessions      Rounds      Sidekick",
+    "                  ━━━━━━",
     "   › DemoTotals   " + focusedLabel("› DemoSalesTax"),
     "                                                   " + ink(REPL_PALETTE.focus, "Completed"),
     "",
     "  │  Sales tax: $1.60",
     "  + New Round",
-    " History   1 ✓",
+    "   1 ✓",
   ]);
   try {
     const pane = screen.readRoundPane();
@@ -163,8 +214,8 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
       "› DemoTotals › DemoSalesTax                                                    Completed",
     );
     assert.equal(pane.body, "\n  │  Sales tax: $1.60");
-    assert.deepEqual(pane.focus, { row: 2, column: 18 });
-    assert.deepEqual(pane.control, { row: 3, column: 51 });
+    assert.deepEqual(pane.focus, { row: 3, column: 18 });
+    assert.deepEqual(pane.control, { row: 4, column: 51 });
     assert.equal(pane.controlForeground, REPL_PALETTE.focus);
   } finally {
     backend.destroy();

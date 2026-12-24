@@ -157,6 +157,7 @@ const wait = z.object({
   timeout: z.string().optional(),
   at: point.optional(),
   row: z.int().nonnegative().optional(),
+  column: z.int().nonnegative().optional(),
   count: z.int().nonnegative().optional(),
   present: z.boolean().optional(),
   bold: z.boolean().optional(),
@@ -166,6 +167,7 @@ const wait = z.object({
 const bench = size.partial().extend({
   expectExit: z.boolean().default(false),
   waitTimeout: z.string().optional(),
+  noColor: z.boolean().default(false),
   scenario: z.string().min(1).optional(),
   "sidekick-agent": z.string().min(1).optional(),
   entryPermissionFixture: z.boolean().default(false),
@@ -243,6 +245,7 @@ function* mountedRepl(
   if (
     (yield* PrepareProviderRequests.get()) !== undefined ||
     wanted.expectExit ||
+    wanted.noColor ||
     wanted.scenario !== undefined ||
     wanted["sidekick-agent"] !== undefined ||
     wanted.entryPermissionFixture ||
@@ -427,6 +430,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
     home: resume?.home ?? home,
     scenario,
     attachment,
+    noColor: wanted.noColor,
     ...implementation,
   });
   yield* Stdio.around(
@@ -555,6 +559,7 @@ const replLaunch = {
     ...dimensions,
     expectExit: boolean,
     waitTimeout: string,
+    noColor: boolean,
     scenario: string,
     "sidekick-agent": string,
     entryPermissionFixture: boolean,
@@ -860,6 +865,7 @@ const terminalActions = [
       timeout: string,
       at: cell,
       row: integer,
+      column: integer,
       count: integer,
       present: boolean,
       bold: boolean,

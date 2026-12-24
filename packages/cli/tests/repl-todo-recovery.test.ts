@@ -57,7 +57,12 @@ describe("TODO logical runtime recovery", () => {
     const reopened = yield* useReplPage({ host: first.repl, location: outcome.value.location });
     yield* intoComposer(reopened);
     yield* reopened.press("TODO", { onRow: "SIDEKICK" });
-    yield* reopened.until("saved checklist on reopen", (one) => one.shows("current after close"));
+    yield* reopened.until(
+      "saved checklist on reopen, its completed items hidden",
+      (one) => one.shows("▸ Completed 1") && !one.shows("current after close"),
+    );
+    yield* reopened.press("▸ Completed 1");
+    yield* reopened.until("saved completed item", (one) => one.shows("☑ current after close"));
     expect(initialized).toBe(2);
     expect(reopened.repl.fake.prompts).toHaveLength(1);
     reopened.repl.fake.script({ reply: "<Output>explicit after reopen</Output>" });

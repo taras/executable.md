@@ -41,7 +41,7 @@ export type ReplAction =
   | { readonly kind: "viewport-wheel"; readonly window: string; readonly direction: "up" | "down" }
   | {
       readonly kind: "reading-key";
-      readonly reading: "selected" | "chat" | "drawer" | "empty";
+      readonly reading: "selected" | "source" | "chat" | "drawer" | "empty";
       readonly key: "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" | "Home" | "End";
     }
   | { readonly kind: "noop" }
@@ -160,26 +160,8 @@ export type ReplAction =
    * focus to `focus`. The reading stays as it is.
    */
   | { readonly kind: "history-page"; readonly anchor: number; readonly focus: string }
-  | { readonly kind: "history-step"; readonly marker: string }
-  /** Browse the page of the steps line that begins at the step `first`. */
-  | { readonly kind: "history-step-page"; readonly first: string }
   /** Read this Round's Source from History. */
   | { readonly kind: "history-round"; readonly entry: string; readonly order: number }
-  /** Show or put away the selected Round's recorded steps, without reading anything. */
-  | { readonly kind: "history-steps"; readonly entry: string; readonly open: boolean }
-  /**
-   * Show one Round's recorded steps on the History row.
-   *
-   * Presentation only: the reading, location, drafts and filter stay as they
-   * are, and nothing is submitted, appended or asked of a provider.
-   */
-  | { readonly kind: "open-round-steps"; readonly entry: string }
-  /** Read one recorded nested occurrence and keep the Round's steps showing. */
-  | {
-      readonly kind: "history-scope";
-      readonly scopes: readonly string[];
-      readonly marker: string;
-    }
   | { readonly kind: "select-surface"; readonly surface: ReplSurface }
   /**
    * Read one of the two right-hand panes.
@@ -236,7 +218,11 @@ export type ReplAction =
    */
   | {
       readonly kind: "go-live";
-      readonly round?: { readonly entry: string; readonly settled: boolean };
+      readonly round?: {
+        readonly entry: string;
+        readonly order: number;
+        readonly settled: boolean;
+      };
     }
   | { readonly kind: "pause" }
   | { readonly kind: "continue" }
@@ -353,9 +339,10 @@ export type ReplAction =
    * Its own member for the same reason the other two are: the transcript's
    * reading, the catalog and a drawer's question can all be open at once, and
    * one action meaning whichever the reducer guessed would move a region the
-   * reader was not pointing at.
+   * reader was not pointing at. `side` names Source while it is drawn beside
+   * Output; otherwise the action moves the one reading the Round pane shows.
    */
-  | { readonly kind: "scroll-reading"; readonly delta: number }
+  | { readonly kind: "scroll-reading"; readonly delta: number; readonly side?: "source" }
   /** Move the Bindings pane's window over the selected scope's values. */
   | { readonly kind: "scroll-bindings"; readonly delta: number }
   /**
@@ -408,6 +395,10 @@ export type ReplAction =
   | { readonly kind: "all-sessions" }
   /** Switch between the peer Sessions and Transcript tabs. */
   | { readonly kind: "select-conversation-tab"; readonly tab: "sessions" | "transcript" }
+  /** Fold the Sessions and Transcript column away, leaving its tabs as buttons in the top bar. */
+  | { readonly kind: "fold-sessions" }
+  /** Bring that column back on one of its tabs, with focus in it. */
+  | { readonly kind: "open-sessions"; readonly tab: "sessions" | "transcript" }
   /** Open a Round's Output in the shared Source/Output reader from a Round divider. */
   | { readonly kind: "open-round-output"; readonly entry: string; readonly fromKey?: string }
   /** Open a recorded Transcript event for inspection in the center pane or owning Round. */
@@ -431,7 +422,12 @@ export type ReplAction =
    */
   | { readonly kind: "conversation-tab"; readonly tab: "sessions" | "transcript" }
   /** Open the drawer over the one pending permission request this key names. */
-  | { readonly kind: "select-permission"; readonly request: string }
+  | {
+      readonly kind: "select-permission";
+      readonly request: string;
+      /** Whether the Round editor comes back once the request is over. */
+      readonly draft?: true;
+    }
   /** Answer the selected request with one option the provider offered. */
   | {
       readonly kind: "choose-permission";

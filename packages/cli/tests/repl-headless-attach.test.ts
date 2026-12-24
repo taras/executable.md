@@ -16,6 +16,7 @@ import { useReplScreen } from "../src/repl/screen.ts";
 import { Reply, SidekickTransport } from "../src/sidekick-acp/protocol.ts";
 import { applied, physical, presentation } from "../src/headless/ui-schema.ts";
 import { attachmentDescriptor, requestAttachment } from "../src/sidekick-acp/client.ts";
+import { FORM_SUBMIT } from "./support/screen-journeys.ts";
 import { useHeadlessFixture, START_CHILD, promptChild } from "./support/headless-repl.ts";
 import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
@@ -26,7 +27,7 @@ import { withResolvers } from "effection";
 import { XmdResponse } from "@executablemd/acp";
 import { childAddressPath } from "../src/headless/host.ts";
 import { pairedLocation, readSidekickRecords } from "../src/repl/sidekick/history.ts";
-import { focusedOn } from "./support/focused-control.ts";
+import { focusedOn, openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-headless-attach.test.ts";
 
@@ -114,7 +115,7 @@ describe("987 — fresh child recovery reference", () => {
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });
       yield* visible(terminal.terminal, "Rounds", frames);
-      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Rounds"))) {
+      if (openTab(terminal.terminal.screen?.rows() ?? [], "Rounds")) {
         yield* click(terminal.terminal, "Sidekick");
       }
       yield* visible(terminal.terminal, "[Start new chat]", frames);
@@ -141,11 +142,7 @@ describe("987 — fresh child recovery reference", () => {
         { columns: 72, rows: 20 },
       ]) {
         terminal.terminal.resized(size);
-        yield* visible(
-          terminal.terminal,
-          size.columns === 160 ? "Transcript" : "* Sidekick",
-          frames,
-        );
+        yield* visible(terminal.terminal, size.columns === 160 ? "Transcript" : "━━━━━━━━", frames);
         const marker = yield* locate(terminal.terminal, "[S] Saved instruction:", frames);
         for (const label of [
           "A saved recovery decision needs your confirmation.",
@@ -937,7 +934,7 @@ describe("headless live UI", () => {
       });
       yield* attachChildUi(held.reference.sessionId);
     });
-    yield* visible(terminal.terminal, "[answer sidekick]");
+    yield* visible(terminal.terminal, "Answer Sidekick");
     const retainedOutput = yield* requestAttachment(held.path, {
       method: "entry",
       entry: 1,
@@ -966,38 +963,37 @@ describe("headless live UI", () => {
       entry: 1,
       status: "completed",
     });
-    // Live is the only selector for the newest Round.
-    yield* click("1 Live");
+    yield* click("1 ✓");
     yield* visible(terminal.terminal, {
-      name: "the History button relabelled Round 1",
-      on: (shown) => /^\s*Round 1\s/.test(shown.screen?.rows().at(-1) ?? ""),
+      name: "Round 1 in the Round pane",
+      on: (shown) => shown.screen?.rows()[2]?.includes("Round 1") === true,
     });
     yield* click("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
-    yield* visible(terminal.terminal, "entry-1 Input");
+    yield* visible(terminal.terminal, "Round 1 input");
     yield* held.input.ready(terminal.terminal);
     const outputTab = locateInBindings(terminal.terminal, "Output");
     yield* held.input.input(terminal.terminal, pointerPress(outputTab));
     yield* visible(terminal.terminal, "sharedToken =");
     yield* visible(terminal.terminal, "same-live-child-binding");
     yield* click("SIDEKICK");
-    yield* visible(terminal.terminal, "[answer sidekick]");
+    yield* visible(terminal.terminal, "Answer Sidekick");
 
     expect((yield* attachmentDescriptor(held.path)).conversation).toBe(
       held.descriptor.conversation,
     );
-    yield* click("[answer sidekick]");
-    yield* visible(terminal.terminal, "[submit]");
+    yield* click("Answer Sidekick");
+    yield* visible(terminal.terminal, FORM_SUBMIT);
     yield* visible(terminal.terminal, "Shared conditional question.");
-    yield* visible(terminal.terminal, "Enter answers");
-    yield* click("( ) approve");
-    yield* visible(terminal.terminal, "(x) approve");
-    yield* click("[submit]");
+    yield* visible(terminal.terminal, "Enter chooses");
+    yield* click("○ approve");
+    yield* visible(terminal.terminal, "◉ approve");
+    yield* click(" Submit");
     yield* visible(terminal.terminal, "must have required property 'reason'");
     yield* visible(terminal.terminal, "Shared conditional question.");
     expect(held.root.session.elicitation.pending).toBe(pending);
     yield* held.input.ready(terminal.terminal);
-    const retainedSubmit = yield* locate(terminal.terminal, "[submit]");
+    const retainedSubmit = yield* locate(terminal.terminal, " Submit");
     holdSubmit = retainedSubmit;
     pressAt(terminal.terminal, retainedSubmit);
     const lateUiPacket = yield* interceptedSubmit.operation;
@@ -1029,7 +1025,7 @@ describe("headless live UI", () => {
     pressAt(terminal.terminal, retainedSubmit);
     yield* terminal.terminal.after(afterStaleTarget);
     yield* visible(terminal.terminal, "Shared question completed.");
-    expect(terminal.terminal.screen?.rows().join("\n")).not.toContain("[submit]");
+    expect(terminal.terminal.screen?.rows().join("\n")).not.toContain(FORM_SUBMIT);
     expect(held.root.session.elicitation.pending).toBeUndefined();
     const stale = XmdResponse.parse(
       yield* requestAttachment(held.path, {

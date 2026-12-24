@@ -1,9 +1,4 @@
-import {
-  footerHeading,
-  headingFocused,
-  liveLabel,
-  submitTranscriptTurns,
-} from "./support/screen-journeys.ts";
+import { newestNumber, numberFocused, submitTranscriptTurns } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -103,7 +98,7 @@ function* typed(page: ReplPage, text: string): Operation<void> {
 
 describe("wheel bursts in one input chunk", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("overflowing History keeps its heading through resize and keyboard access", function* () {
+  it("an overflowing timeline keeps the newest Round through resize and keyboard access", function* () {
     const page = yield* useReplPage({ size: SIZE });
     yield* generateTypingHistory(page, 120, 1);
     const numbers = (one: ScreenReading) =>
@@ -112,29 +107,30 @@ describe("wheel bursts in one input chunk", () => {
       if (size !== SIZE) {
         yield* page.resize(size);
       }
-      expect(footerHeading(page.screen())).toBe("History");
-      expect(liveLabel(page.screen())).toBe("120 Live");
+      expect(newestNumber(page.screen())).toBe(120);
       expect(page.screen().shows("XMD REPL")).toBe(true);
-      // The pointer on the heading focuses a number and reads nothing.
-      yield* page.press("History", HISTORY_ROW);
-      yield* page.until("a Round number focused", (one) => /^\d+ \S/.test(one.focusedAt(-1) ?? ""));
-      // The newest Round is Live alone, so the numbers stop before it; the older
-      // page control shows the page before this one.
+      // The newest Round ends every page, and the older page control shows the
+      // numbers before the ones here.
+      if (!band(page.screen()).includes("‹")) {
+        const first = numbers(page.screen())[0];
+        yield* page.press("›", HISTORY_ROW);
+        yield* page.until("a newer page", (one) => numbers(one)[0] > first);
+      }
       const shown = numbers(page.screen());
-      expect(shown.length).toBeGreaterThan(0);
-      expect(shown.includes(120)).toBe(false);
+      expect(shown.length).toBeGreaterThan(1);
+      expect(shown.at(-1)).toBe(120);
       yield* page.press("‹", HISTORY_ROW);
-      yield* page.until("the older page", (one) => Math.max(...numbers(one)) < Math.min(...shown));
-      // The keyboard reaches the same heading, which focuses a number again.
-      for (let stop = 0; stop < 30 && !headingFocused(page.screen()); stop++) {
+      yield* page.until(
+        "the older page",
+        (one) => Math.max(...numbers(one).slice(0, -1)) < Math.min(...shown),
+      );
+      expect(newestNumber(page.screen())).toBe(120);
+      // The keyboard reaches a number whichever page is drawn.
+      for (let stop = 0; stop < 30 && !numberFocused(page.screen()); stop++) {
         yield* page.key("Tab");
         yield* sleep(30);
       }
-      expect(headingFocused(page.screen())).toBe(true);
-      yield* page.key("Enter");
-      yield* page.until("keyboard reaches a number", (one) =>
-        /^\d+ \S/.test(one.focusedAt(-1) ?? ""),
-      );
+      expect(numberFocused(page.screen())).toBe(true);
     }
   });
 
@@ -207,19 +203,17 @@ describe("wheel bursts in one input chunk", () => {
     yield* page.until("retained Message caret", (one) => one.shows("message-kept!"));
   });
 
-  it("a tick that clears a staged refusal moves the next one within the freed capacity", function* () {
+  it("a tick clears a Round refusal without changing chat capacity", function* () {
     // Each dotted segment is one probed path segment, so each stays within a file name.
     const name = ["Unknown", "Missing", "Absent"].map((at) => at + "Component".repeat(27));
     const request = `<${name.join(".")} />`;
-    const refusal = "! this entry cannot run here: Cannot resolve component:";
+    const refusal = "× this entry cannot run here:";
     const cell = { column: 140, row: 13 };
 
     function* endpoints(move: typeof burst) {
       return yield* scoped(function* () {
         const page = yield* useReplPage({ size: SIZE });
         yield* generateTypingHistory(page, 2, 1, false, 80);
-        // The name alone wraps the staged refusal past the searched paths, which
-        // vary by platform, so clearing it frees more rows than one tick moves.
         yield* intoDraft(page);
         yield* page.type(request);
         const drafted = yield* page.until("the unknown component in Draft", (one) =>
@@ -229,12 +223,11 @@ describe("wheel bursts in one input chunk", () => {
         yield* page.press("Submit", { onRow: "Discard" });
         const refused = yield* page.until("the staged refusal", (one) => one.shows(refusal));
         const start = tailLines(refused);
-        expect(start.length + 2).toBeLessThan(before.length);
+        expect(start).toEqual(before);
 
         yield* move(page, "up", cell, 2);
         expect(page.screen().shows(refusal)).toBe(false);
         const end = tailLines(page.screen());
-        expect(end.length).toBeGreaterThan(start.length);
         expect(end[0]).not.toBe(start[0]);
         return { start, end };
       });
@@ -248,7 +241,7 @@ describe("wheel bursts in one input chunk", () => {
     yield* submitTranscriptTurns(page, 18);
     yield* intoComposer(page);
     yield* page.key("Tab");
-    yield* page.until("History focused", headingFocused);
+    yield* page.until("the timeline focused", (one) => numberFocused(one));
     yield* page.key("Tab");
     yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
     yield* page.key("Tab");

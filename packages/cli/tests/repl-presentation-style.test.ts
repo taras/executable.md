@@ -122,7 +122,7 @@ import { readDescription } from "../src/repl/description.ts";
 import type { ReplDescription } from "../src/repl/description.ts";
 import { measuringContext, useCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
-import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
@@ -142,10 +142,10 @@ import {
   entrySettles,
   intoComposer,
   intoDraft,
-  liveLabel,
+  newestNumber,
+  pressNumber,
   ROUND_RUNNING,
   openBindingDrawer,
-  openRoundSteps,
   pressLive,
   retainBinding,
   pasteDraft,
@@ -158,6 +158,7 @@ import {
   sidekickStopShown,
   trayFound,
   typed,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 import { useReplTree } from "../src/repl/reconcile.ts";
 import { createFitStore, createPlainFitStore, fitPlain } from "../src/repl/fitting.ts";
@@ -579,26 +580,31 @@ function metadataKey(observed: Observed): string {
 /** The parameter a terminal is sent for underline, as the screen reports it. */
 const UNDERLINE = 4;
 
-/** Every mounted row drawn as the control holding focus. */
+/** Whether a control's row is filled with the focus colour behind its own text. */
+function filled(grid: TerminalGrid, bounds: ReplBounds): boolean {
+  const text = textOf(grid, bounds);
+  const at = bounds.x + text.length - text.trimStart().length;
+  const cell = grid.styleAt(at, bounds.y);
+  return (
+    cell.background === REPL_PALETTE.focus &&
+    cell.foreground === REPL_PALETTE.filledInk &&
+    cell.attrs.includes(BOLD)
+  );
+}
+
+/** Every mounted row drawn as the control holding focus: filled, or with an edge. */
 function focusedRows(observed: Observed, grid: TerminalGrid): string[] {
-  const found: string[] = [];
-  for (const key of observed.keys) {
+  return observed.keys.filter((key) => {
     const bounds = observed.boundsOf(key);
     if (bounds === undefined) {
-      continue;
+      return false;
     }
-    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
-      if (grid.at(x, bounds.y) === " ") {
-        continue;
-      }
-      const cell = grid.styleAt(x, bounds.y);
-      if (cell.background === REPL_PALETTE.highlightSurface && cell.attrs.includes(UNDERLINE)) {
-        found.push(key);
-      }
-      break;
-    }
-  }
-  return found;
+    return (
+      filled(grid, bounds) ||
+      (grid.at(bounds.x, bounds.y) === "▎" &&
+        grid.styleAt(bounds.x, bounds.y).foreground === REPL_PALETTE.focus)
+    );
+  });
 }
 
 /** The key holding focus now, as the program reads it into the next view. */
@@ -740,7 +746,7 @@ function* exchange(page: ReplPage, order: number, one: Exchange): Operation<void
     yield* page.until(
       `Round ${order} waiting for an answer with its Draft Stop`,
       (reading) =>
-        reading.shows(`Round ${order} waiting for an answer`) &&
+        reading.shows(`Round ${order}  Waiting for you`) &&
         reading.found("Stop", ROUND_RUNNING) === 1,
     );
     yield* page.press("Stop", ROUND_RUNNING);
@@ -794,7 +800,7 @@ function* reachOutcomes(size: ReplTerminalSize): Operation<ReplPage> {
   yield* page.repl.fake.holdingTurns(1);
   page.repl.fake.script({ reply: `${ROUNDING_QUESTION}\n` });
   yield* sendMessage(page, "fifth request");
-  yield* page.until("the Sidekick's question", (reading) => reading.shows("[answer sidekick]"));
+  yield* page.until("the Sidekick's question", (reading) => reading.shows("Answer Sidekick"));
   return page;
 }
 
@@ -876,7 +882,7 @@ function groundsOf(observed: Observed, grid: TerminalGrid): (number | undefined)
   ];
 }
 
-/** The four rows every size keeps: identity, body, readiness and History. */
+/** The parts every size keeps: identity, body and History. */
 function chromeOf(observed: Observed): Record<string, ReplBounds> {
   return {
     identity: regionOf(observed, "box:identity"),
@@ -886,17 +892,19 @@ function chromeOf(observed: Observed): Record<string, ReplBounds> {
 }
 
 /**
- * What the specification gives every size: three rows of chrome around the body,
+ * What the specification gives every size: rows of chrome around the body,
  * words in each of them, and nothing placed or drawn past the screen.
  */
 function expectChrome(presenter: Presenter, observed: Observed, size: ReplTerminalSize): void {
   const where = `${size.columns}x${size.rows}`;
   const { grid } = presenter;
+  const identity = size.columns < 80 ? 2 : 1;
   expect({ where, chrome: chromeOf(observed) }).toEqual({
     where,
     chrome: {
-      identity: { x: 0, y: 0, width: size.columns, height: 1 },
-      body: { x: 0, y: 1, width: size.columns, height: size.rows - 2 },
+      identity: { x: 0, y: 0, width: size.columns, height: identity },
+      // The narrow top bar holds the view tabs, and their divider lies below it.
+      body: { x: 0, y: identity, width: size.columns, height: size.rows - 2 - identity },
       history: { x: 0, y: size.rows - 1, width: size.columns, height: 1 },
     },
   });
@@ -921,14 +929,12 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
   expect({
     where,
     identity: shown("box:identity").includes("XMD REPL"),
-    // The heading says History until a Round is selected, then names it.
-    history: /\b(History|Round \d+)\b/.test(shown("box:history")),
-    status: /Round \d+ running/.test(shown("box:identity")),
+    history: /^\s*\d+ \S/.test(shown("box:history")),
     controls: [
-      within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
+      within(placed(observed, "rail:round:1"), regionOf(observed, "box:history")),
       within(placed(observed, "identity:repl"), regionOf(observed, "box:identity")),
     ],
-  }).toEqual({ where, identity: true, history: true, status: true, controls: [true, true] });
+  }).toEqual({ where, identity: true, history: true, controls: [true, true] });
 }
 
 /** Whether every placed control is whole, inside the screen and clear of the others. */
@@ -972,7 +978,8 @@ function columnsOf(observed: Observed): Record<string, ReplBounds> {
 
 function expectRoundBar(observed: Observed, column: ReplBounds): void {
   const bar = regionOf(observed, "box:round-bar");
-  expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y);
+  // The timeline's divider stands between them.
+  expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y - 1);
   // New Round sits at the round bar's left edge at every size while the editor is closed.
   expect(within(placed(observed, "draft:new"), bar)).toBe(true);
   expect(placed(observed, "draft:new").x).toBe(bar.x);
@@ -987,7 +994,7 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
  * Bindings/Sidekick pane at the two wide sizes, one routed surface at the
  * narrow one, each under the identity row and above the compact History row. The numbers are the specification's — the
  * first composition at 160x36 gives the columns 36, 54 and 70 cells, dividers
- * included, a body of 34 rows and a final round bar; 120x30 follows it and 72x20
+ * included, a body of 33 rows and a final round bar; 120x30 follows it and 72x20
  * routes one surface. A region comes from the frame the command presented, and
  * a cell comes from the terminal that frame was written to; no row is compared
  * with a stored picture.
@@ -995,15 +1002,15 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
 describe("REPL appearance - the shipping profiles' geometry", () => {
   beforeAll(() => useTempFileCompiler());
 
-  it("160x36: columns of 36, 54 and 70, a body of 34 rows and a final round bar", function* () {
+  it("160x36: columns of 36, 54 and 70, a body of 33 rows and a final round bar", function* () {
     const model = yield* runningReading();
     const presenter = yield* usePresenter(WIDE);
     const observed = yield* presenter.commit(stagedView(model, WIDE));
     expectChrome(presenter, observed, WIDE);
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 36, height: 34 },
-      transcript: { x: 36, y: 1, width: 54, height: 34 },
-      inspection: { x: 90, y: 1, width: 70, height: 34 },
+      sidebar: { x: 0, y: 1, width: 36, height: 33 },
+      transcript: { x: 36, y: 1, width: 54, height: 33 },
+      inspection: { x: 90, y: 1, width: 70, height: 33 },
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
     expect(placement(observed, WIDE)).toEqual({
@@ -1020,9 +1027,9 @@ describe("REPL appearance - the shipping profiles' geometry", () => {
     const observed = yield* presenter.commit(stagedView(model, MEDIUM));
     expectChrome(presenter, observed, MEDIUM);
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 24, height: 28 },
-      transcript: { x: 24, y: 1, width: 40, height: 28 },
-      inspection: { x: 64, y: 1, width: 56, height: 28 },
+      sidebar: { x: 0, y: 1, width: 24, height: 27 },
+      transcript: { x: 24, y: 1, width: 40, height: 27 },
+      inspection: { x: 64, y: 1, width: 56, height: 27 },
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
     expect(placement(observed, MEDIUM)).toEqual({
@@ -1038,7 +1045,7 @@ describe("REPL appearance - the shipping profiles' geometry", () => {
     const presenter = yield* usePresenter(SMALL);
     const observed = yield* presenter.commit(stagedView(model, SMALL));
     expectChrome(presenter, observed, SMALL);
-    expect(regionOf(observed, "box:content")).toEqual({ x: 0, y: 1, width: 72, height: 18 });
+    expect(regionOf(observed, "box:content")).toEqual({ x: 0, y: 2, width: 72, height: 16 });
     expect([observed.regionOf("box:sidebar"), observed.regionOf("box:inspection")]).toEqual([
       undefined,
       undefined,
@@ -1153,8 +1160,8 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
     });
     const work = yield* presenter.commit(viewOf());
     // This running Round has no projected reading, so its header offers no
-    // Follow; the footer's activity row says it runs.
-    expect(inkIn(work, grid, "box:round-activity", "● Running").foreground).toBe(
+    // Follow; the row above its actions says it runs.
+    expect(inkIn(work, grid, "box:round-activity", "● Round 3").foreground).toBe(
       LIFECYCLE.active.colour,
     );
     const grounds = groundsOf(work, grid);
@@ -1460,7 +1467,7 @@ describe("REPL presentation: selection and focus are two different facts", () =>
     expect(inkOf(grid, selected).foreground).toBe(REPL_PALETTE.success);
     expect(focusedRows(observed, grid)).toEqual(["sessions:heading"]);
     const heading = placed(observed, "sessions:heading");
-    expect(inkOf(grid, heading).attrs).toContain(BOLD);
+    expect(inkOfSpan(grid, heading, "Sessions").attrs).toContain(BOLD);
     expect(inkOf(grid, selected).attrs).not.toContain(UNDERLINE);
 
     // And the whole reading survives with the colour thrown away.
@@ -1491,9 +1498,12 @@ describe("REPL presentation: selection and focus are two different facts", () =>
 
     const selected = placed(observed, "entry:entry-1");
     // The selected row keeps its marker, its outcome colour and its surface, and
-    // gains the weight and underline of focus.
-    expect(inkOf(grid, selected).foreground).toBe(REPL_PALETTE.success);
-    expect(inkOf(grid, selected).attrs).toEqual(expect.arrayContaining([BOLD, UNDERLINE]));
+    // gains the weight of focus and an edge, with no underline while there is colour.
+    expect(grid.at(selected.x, selected.y)).toBe("▎");
+    const marker = inkOfSpan(grid, selected, "[ok]");
+    expect(marker.foreground).toBe(REPL_PALETTE.success);
+    expect(marker.attrs).toContain(BOLD);
+    expect(marker.attrs).not.toContain(UNDERLINE);
     for (let x = selected.x; x < selected.x + selected.width; x += 1) {
       expect(grid.styleAt(x, selected.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
@@ -1831,7 +1841,7 @@ describe("REPL presentation: the panes a reading is laid out in", () => {
       expect(draft.height).toBe(1);
       expect(draft.width).toBe(size.columns);
       const text = textOf(grid, draft);
-      expect(text.startsWith(" > Draft: ")).toBe(true);
+      expect(text.startsWith("▎> Draft: ")).toBe(true);
       expect(focusedRows(observed, grid)).toEqual(["footer:input"]);
       expect(text).toContain("third line");
 
@@ -2063,7 +2073,7 @@ describe("REPL presentation: what a drawer says it is showing", () => {
     // reader can tell what acts from what explains before reading either.
     for (const key of ["drawer:close"]) {
       const bounds = placed(observed, key);
-      expect(grid.styleAt(bounds.x, bounds.y).background).toBe(REPL_PALETTE.highlightSurface);
+      expect(filled(grid, bounds)).toBe(true);
     }
     // And exactly one of them is the one a keystroke reaches.
     expect(focusedRows(observed, grid)).toEqual(["drawer:close"]);
@@ -2399,9 +2409,9 @@ function inkOfSpan(grid: TerminalGrid, bounds: ReplBounds, span: string, from = 
 function messageRows(observed: Observed): readonly ReplBounds[] {
   const found: ReplBounds[] = [];
   for (let offset = 0; ; offset += 1) {
-    const bounds = observed.boundsOf(
-      offset === 0 ? "drawer:reading:anchor" : `drawer:message:${offset}`,
-    );
+    const own = observed.boundsOf(`drawer:message:${offset}`);
+    // The first row of a form is where its reading is held, whatever that row says.
+    const bounds = own ?? (offset === 0 ? observed.boundsOf("drawer:reading:anchor") : undefined);
     if (bounds === undefined) {
       return found;
     }
@@ -2420,11 +2430,16 @@ describe("REPL presentation: what the characters of a reading are", () => {
     const observed = yield* presenter.commit(reading(state, model, asking(question), WIDE));
     const { grid } = presenter;
 
-    // The whole example, preserved exactly: three rows, each holding the line
-    // it was given and nothing the screen added to it.
+    // The whole example, preserved exactly under the form's own title: three
+    // rows, each holding the line it was given behind the one cell a form keeps for focus.
     const rows = messageRows(observed);
+    expect(textOf(grid, placed(observed, "drawer:reading:anchor")).trimEnd()).toBe(
+      " Project details",
+    );
     expect(rows.length).toBe(SOURCE_EXAMPLE.length);
-    expect(rows.map((bounds) => textOf(grid, bounds).trimEnd())).toEqual([...SOURCE_EXAMPLE]);
+    expect(rows.map((bounds) => textOf(grid, bounds).trimEnd())).toEqual(
+      SOURCE_EXAMPLE.map((line) => ` ${line}`),
+    );
 
     // A heading is the whole line, and it is a heading: its own colour, bold.
     const [heading, elicit, plan] = rows;
@@ -2512,7 +2527,7 @@ describe("REPL presentation: what the characters of a reading are", () => {
     const draft = placed(observed, "footer:input");
     // Every character, in order, with the row's own name in front of it: a
     // classifier that dropped the half-written attribute would be editing input.
-    expect(textOf(grid, draft).trimEnd()).toBe(` > Draft: ${unfinished}`);
+    expect(textOf(grid, draft).trimEnd()).toBe(`▎> Draft: ${unfinished}`);
     expect(inkOfSpan(grid, draft, "<").foreground).toBe(SYNTAX.del);
     expect(inkOfSpan(grid, draft, "Elicit").foreground).toBe(SEMANTIC.active);
     expect(inkOfSpan(grid, draft, "as").foreground).toBe(SYNTAX.attr);
@@ -2539,8 +2554,8 @@ describe("REPL presentation: focus weights the row without repainting it", () =>
     const { grid } = presenter;
 
     const draft = placed(observed, "footer:input");
-    // Nothing is written in front of the row to say it is focused.
-    expect(textOf(grid, draft).trimEnd()).toBe(` > Draft: ${typed}`);
+    // Only the edge, in the row's first cell, says it is focused.
+    expect(textOf(grid, draft).trimEnd()).toBe(`▎> Draft: ${typed}`);
     // Everything keeps the colour it had, and gains the weight focus adds: a
     // focus that repainted the row would make all of these one colour.
     expect(grid.styleAt(draft.x + 1, draft.y).foreground).toBe(SEMANTIC.src);
@@ -2884,7 +2899,7 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     expect(textOf(grid, placed(observed, "sessions:heading"))).toContain("Sessions");
     // The right column says what it is through the tab that is selected, which
     // is the accepted default pane for an empty screen.
-    expect(inkOf(grid, placed(observed, "tab:sidekick")).foreground).toBe(SEMANTIC.intro);
+    expect(inkOf(grid, placed(observed, "tab:sidekick")).foreground).toBe(SEMANTIC.out);
   });
 
   it("P1-T3: a question drawer is bounded, named as waiting, and read in groups", function* () {
@@ -2906,61 +2921,79 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     if (rect === undefined) {
       throw new Error("this frame published no drawer region");
     }
-    // One cell of rule along the top of the rectangle, inside it, across it.
+    // The heading names who asks, bright rather than in the waiting colour, on
+    // the rectangle's first row with the way out at that row's end.
+    const title = placed(observed, "drawer:open");
+    expect(title.y).toBe(rect.y);
+    expect(title.x).toBe(rect.x + 1);
+    expect(textOf(grid, title)).toMatch(/^Round \d+ asks$/);
+    expect(inkOfSpan(grid, title, "asks").foreground).toBe(SEMANTIC.out);
+    expect(inkOfSpan(grid, title, "asks").attrs).toContain(REFERENCE_BOLD);
+    const wayOut = placed(observed, "drawer:close");
+    expect(wayOut.y).toBe(title.y);
+    expect(wayOut.x + wayOut.width).toBe(rect.x + rect.width - 1);
+    // One rule under it, across the whole rectangle, in the panes' edge colour.
     for (let x = rect.x; x < rect.x + rect.width; x += 1) {
-      const style = grid.styleAt(x, rect.y);
-      expect([x, style.foreground, style.background]).toEqual([x, SEMANTIC.hold, SURFACE.drawer]);
+      const style = grid.styleAt(x, rect.y + 1);
+      expect([x, style.foreground, style.background]).toEqual([
+        x,
+        REPL_PALETTE.chromeEdge,
+        SURFACE.drawer,
+      ]);
     }
 
-    // The title is inside the rectangle, below the rule, inset from its side —
-    // so it cannot be read as one more line of what the drawer is covering.
-    const title = placed(observed, "drawer:open");
-    expect(title.y).toBe(rect.y + 1);
-    expect(title.x).toBe(rect.x + 1);
-    expect(title.x + title.width).toBe(rect.x + rect.width - 1);
-    expect(textOf(grid, title).trimEnd()).toBe("Project details");
-    // A question nobody has answered yet says so before a word of it is read.
-    expect(inkOfSpan(grid, title, "Project details").foreground).toBe(SEMANTIC.hold);
-    expect(inkOfSpan(grid, title, "Project details").attrs).toContain(REFERENCE_BOLD);
-
-    // A field's name, what it means and what is in it are three readings.
+    // A field's name, what it means and what is in it are three rows, and each
+    // starts in the same column.
     const named = placed(observed, "drawer:field:project");
-    expect(inkOfSpan(grid, named, "*Project name:").foreground).toBe(SEMANTIC.label);
-    expect(inkOfSpan(grid, named, "Northstar").foreground).toBe(SEMANTIC.out);
+    expect(textOf(grid, named).trimEnd()).toBe(" Project name  Required");
+    expect(inkOfSpan(grid, named, "Project name").foreground).toBe(SEMANTIC.out);
+    expect(inkOfSpan(grid, named, "Project name").attrs).toContain(REFERENCE_BOLD);
+    expect(inkOfSpan(grid, named, "Required").foreground).toBe(SEMANTIC.dim);
     const hint = placed(observed, "drawer:field:project:about");
+    expect(textOf(grid, hint).trimEnd()).toBe(" Name your project.");
     expect(inkOfSpan(grid, hint, "Name your project.").foreground).toBe(SEMANTIC.dim);
     const edited = placed(observed, "drawer:value:project");
+    // The name and its help keep one cell in front of their text, so both start below
+    // the title, and so does the field's edge.
+    expect([named.x, hint.x, edited.x]).toEqual([title.x - 1, title.x - 1, title.x]);
+    expect([hint.y, edited.y]).toEqual([named.y + 1, named.y + 2]);
     expect(inkOfSpan(grid, edited, "Northstar").foreground).toBe(SEMANTIC.out);
-    // The row text goes into sits on the surface that says so, whole width.
-    for (let x = edited.x; x < edited.x + edited.width; x += 1) {
-      expect(grid.styleAt(x, edited.y).background).toBe(REPL_PALETTE.highlightSurface);
-    }
-    // The second field's group reads the same way, with its own words.
+    // The field is compact and keeps its fill while it holds focus.
+    expect(edited.width).toBe(29);
+    const fill = Array.from({ length: edited.width }, (_, at) => edited.x + at).filter(
+      (x) => grid.styleAt(x, edited.y).background === REPL_PALETTE.formFieldSurface,
+    );
+    expect(fill).toHaveLength(edited.width);
+    // The answer it holds was refused, so its edge says so.
+    expect(textOf(grid, edited).startsWith("▎ Northstar")).toBe(true);
+    expect(grid.styleAt(edited.x, edited.y).foreground).toBe(SEMANTIC.exit);
+    // The second field reads the same way.
     const second = placed(observed, "drawer:field:description");
-    expect(inkOfSpan(grid, second, "*One-sentence description:").foreground).toBe(SEMANTIC.label);
-    expect(
-      inkOfSpan(grid, second, "A lightweight workspace for coordinating coding agents.").foreground,
-    ).toBe(SEMANTIC.out);
+    expect(textOf(grid, second).trimEnd()).toBe(" One-sentence description  Required");
     expect(
       inkOfSpan(grid, placed(observed, "drawer:field:description:about"), "Describe its purpose.")
         .foreground,
     ).toBe(SEMANTIC.dim);
 
-    // What the last submission was told, in the accent a refusal has.
+    // What the last submission was told, right under the field it is about, and
+    // how many of them there are beside the button.
     const invalid = placed(observed, "drawer:invalid:0");
-    expect(textOf(grid, invalid)).toContain("project is required");
+    expect(invalid.y).toBe(edited.y + 1);
+    expect(textOf(grid, invalid).trimEnd()).toBe(" × project is required");
+    expect(textOf(grid, placed(observed, "drawer:form:count"))).toBe("× 1 to fix");
     expect(inkOfSpan(grid, invalid, "project is required").foreground).toBe(SEMANTIC.exit);
     // And the way to answer is still there, on a control's own surface.
     const submit = placed(observed, "drawer:form:submit");
-    expect(textOf(grid, submit)).toContain("[submit]");
-    expect(grid.styleAt(submit.x, submit.y).background).toBe(SURFACE.input);
+    expect(textOf(grid, submit)).toMatch(/Submit to Round \d+/);
+    expect(inkOfSpan(grid, submit, "Submit").foreground).toBe(REPL_PALETTE.focus);
+    expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
 
     // Every cell of the rectangle is the drawer's, the unused ones included.
     const own: readonly number[] = [
+      REPL_PALETTE.buttonSurface,
+      REPL_PALETTE.formFieldSurface,
       SURFACE.drawer,
-      RETAINED.selectedSurface,
-      SURFACE.field,
-      SURFACE.input,
+      REPL_PALETTE.focus,
     ];
     for (let y = rect.y; y < rect.y + rect.height; y += 1) {
       for (let x = rect.x; x < rect.x + rect.width; x += 1) {
@@ -2991,10 +3024,10 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
       // The cells the longer value reached and the shorter one does not: still
       // the row's own surface, with nothing of the longer value left in them.
       const edited = placed(after, "drawer:value:description");
-      // Its unfocused marker, its name and the one character left in it.
-      expect(textOf(presenter.grid, edited).trimEnd()).toBe("   = x");
+      // Its edge and the one character left in it.
+      expect(textOf(presenter.grid, edited).trimEnd()).toBe("▎ x");
       for (let x = edited.x; x < edited.x + edited.width; x += 1) {
-        expect(presenter.grid.styleAt(x, edited.y).background).toBe(SURFACE.field);
+        expect(presenter.grid.styleAt(x, edited.y).background).toBe(REPL_PALETTE.formFieldSurface);
       }
       const closed = yield* presenter.commit(
         reading(stateWith({ restore: { kind: "reveal", key: "footer:input" } }), model, live, WIDE),
@@ -3151,13 +3184,14 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     );
     const { grid } = presenter;
 
-    const row = placed(observed, "drawer:reading:anchor");
+    const row = placed(observed, "drawer:message:0");
     const written = textOf(grid, row).replace(/\s+$/, "");
     // Whatever the row shows is a prefix of the line it was given, with no gap
     // where a stretch wrapped away: every written cell is the next character of
     // the source, in order.
     expect(written.length).toBeGreaterThan(40);
-    expect(OVERFLOWING.startsWith(written)).toBe(true);
+    expect(written.startsWith(" ")).toBe(true);
+    expect(OVERFLOWING.startsWith(written.slice(1))).toBe(true);
     expect(written).not.toContain("  ");
 
     // And every visible character still reads as the thing it is. A row drawn
@@ -3196,7 +3230,7 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     const { grid } = presenter;
 
     const draft = placed(observed, "footer:input");
-    expect(textOf(grid, draft).startsWith(" > Draft: <Plan")).toBe(true);
+    expect(textOf(grid, draft).startsWith("▎> Draft: <Plan")).toBe(true);
     expect(focusedRows(observed, grid)).toEqual(["footer:input"]);
     expect(inkOfSpan(grid, draft, "Plan").foreground).toBe(SYNTAX.tag);
     expect(inkOfSpan(grid, draft, '"draft"').foreground).toBe(SYNTAX.str);
@@ -3207,9 +3241,8 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     const model = yield* settledAndFailed();
     const question = yield* askingWith(DETAILS_SCHEMA, SOURCE_EXAMPLE.join("\n"));
     const presenter = yield* usePresenter(NARROW);
-    // The frozen values. At this size the second field's row is wider than the
-    // drawer, which is exactly where a single-colour fallback painted the
-    // visible value as though it were the field's name.
+    // The frozen values. At this size the second field's answer is wider than the
+    // compact field, so the field is drawn wide enough to hold more of it.
     let filled = answering(stateWith({}), {
       project: "Northstar",
       description: "A lightweight workspace for coordinating coding agents.",
@@ -3220,7 +3253,7 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     // the drawer's own window action, against the admission each frame
     // measured, so the row asserted below is one a reader would be looking at.
     for (let press = 0; press < 40; press += 1) {
-      if (observed.boundsOf("drawer:field:description") !== undefined) {
+      if (observed.boundsOf("drawer:value:description") !== undefined) {
         break;
       }
       const view = reading(filled, model, live, NARROW);
@@ -3236,11 +3269,14 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     const { grid } = presenter;
 
     const named = placed(observed, "drawer:field:description");
-    expect(textOf(grid, named)).toContain("*One-sentence description:");
-    expect(textOf(grid, named)).toContain("A lightweight");
-    expect(inkOfSpan(grid, named, "*One-sentence description:").foreground).toBe(SEMANTIC.label);
-    expect(inkOfSpan(grid, named, "A lightweight").foreground).toBe(SEMANTIC.out);
-    expect(inkOfSpan(grid, named, "A lightweight").foreground).not.toBe(SEMANTIC.label);
+    expect(textOf(grid, named).trimEnd()).toBe(" One-sentence description  Required");
+    expect(inkOfSpan(grid, named, "One-sentence description").attrs).toContain(REFERENCE_BOLD);
+    const held = placed(observed, "drawer:value:description");
+    expect(held.width).toBeGreaterThan(29);
+    expect(textOf(grid, held)).toContain("agents.");
+    expect(inkOfSpan(grid, held, "agents.").foreground).toBe(SEMANTIC.out);
+    expect(inkOfSpan(grid, held, "agents.").attrs).not.toContain(REFERENCE_BOLD);
+    expect(grid.styleAt(held.x, held.y).foreground).toBe(SEMANTIC.dim);
   });
 
   it("P1-T1: a row the drawer does hold is read the same way", function* () {
@@ -3429,7 +3465,7 @@ describe("Tier TE kernel — pane roles, edges and routed outlets", () => {
             expect([where, key, grid.styleAt(placed(observed, key).x, band.y).background]).toEqual([
               where,
               key,
-              key === tab.row ? REPL_PALETTE.highlightSurface : ACCEPTED_SURFACE.rightHeader,
+              ACCEPTED_SURFACE.rightHeader,
             ]);
           }
 
@@ -3545,12 +3581,11 @@ describe("Tier TE kernel — pane roles, edges and routed outlets", () => {
           const other = tab.row === "tab:sidekick" ? "tab:bindings" : "tab:sidekick";
           expect([where, inkOf(grid, placed(observed, tab.row)).foreground]).toEqual([
             where,
-            SEMANTIC.intro,
+            SEMANTIC.out,
           ]);
-          expect([
-            where,
-            inkOf(grid, placed(observed, other)).foreground === SEMANTIC.intro,
-          ]).toEqual([where, false]);
+          expect([where, inkOf(grid, placed(observed, other)).foreground === SEMANTIC.out]).toEqual(
+            [where, false],
+          );
           for (const key of [tab.row, other]) {
             expect([
               where,
@@ -4672,17 +4707,18 @@ describe("Tier UH — horizontal pane tabs and the gap above each column heading
         expect([where, observed.keys.includes("inspection:heading")]).toEqual([where, false]);
 
         // Which one is selected, and separately where the next keystroke lands:
-        // one surface under both, and only the focused one underlined.
+        // the open tab is bright on the header's own surface, and only the focused
+        // one is filled.
         expect([where, inkOf(grid, placed(observed, active)).foreground]).toEqual([
           where,
-          SEMANTIC.intro,
+          SEMANTIC.out,
         ]);
         expect([where, focusedRows(observed, grid)]).toEqual([where, [idle]]);
         for (const key of [active, idle]) {
           expect([where, key, grid.styleAt(placed(observed, key).x, band.y).background]).toEqual([
             where,
             key,
-            REPL_PALETTE.highlightSurface,
+            key === idle ? REPL_PALETTE.focus : ACCEPTED_SURFACE.rightHeader,
           ]);
         }
 
@@ -4770,10 +4806,14 @@ describe("Tier UH — horizontal pane tabs and the gap above each column heading
         }
       }
 
-      // The lower Entries heading is the column's second reading rather than
+      // The lower Rounds heading is the column's second reading rather than
       // the top of a fourth column, so it takes no gap of its own.
       const sessions = placed(observed, "sessions:heading");
       const entries = placed(observed, "entries:heading");
+      expect([where, (grid.textIn(entries)[0] ?? "").replace("*", "").trim()]).toEqual([
+        where,
+        "Rounds",
+      ]);
       expect([where, entries.y > sessions.y]).toEqual([where, true]);
 
       // And the room below is the engine's own remainder: the footer still has
@@ -5269,7 +5309,7 @@ describe("Tier BP5 — header space, the inset title and pane navigation", () =>
 });
 
 /** The four outcomes the screen's words give an entry, as the words themselves. */
-const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● Running"] as const;
+const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● Round 4"] as const;
 
 /** The rows a long line was wrapped across, rejoined with one space where each row ended. */
 function wrappedRows(rows: readonly string[], start: string): string[] {
@@ -5289,7 +5329,7 @@ function wrappedRows(rows: readonly string[], start: string): string[] {
 
 /** The trail the Round pane is read through, wherever this size draws it. */
 function trailOf(reading: ScreenReading): string {
-  return reading.rows.filter((row) => /› (?:Entry|Round) \d/.test(row)).join(" ");
+  return reading.rows[2] ?? "";
 }
 
 /** The lines the checkpoint Draft holds, each of which the field draws as its own row. */
@@ -5525,9 +5565,9 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     // C1: the rows above, inside and below the body, and the three columns.
     expectChrome(presenter, observed, WIDE);
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 36, height: 34 },
-      transcript: { x: 36, y: 1, width: 54, height: 34 },
-      inspection: { x: 90, y: 1, width: 70, height: 34 },
+      sidebar: { x: 0, y: 1, width: 36, height: 33 },
+      transcript: { x: 36, y: 1, width: 54, height: 33 },
+      inspection: { x: 90, y: 1, width: 70, height: 33 },
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
 
@@ -5562,7 +5602,10 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(observed.keys).not.toContain("follow");
     const sidekickStop = placed(observed, "sidekick:stop");
     expect(sidekickStop.y).toBe(placed(observed, "sidekick:send").y);
-    expect(placed(observed, "sidekick:message").y).toBeGreaterThan(sidekickStop.y);
+    expect(textOf(grid, sidekickStop)).toContain("Stop Sidekick");
+    // The controls touch the top of the message box.
+    const messageBox = regionOf(observed, "box:inspection:sidekick:message:outline");
+    expect(sidekickStop.y + sidekickStop.height).toBe(messageBox.y);
 
     // Mounted controls are whole, inside the screen, and never overlap.
     expect(placement(observed, WIDE)).toEqual({
@@ -5609,20 +5652,18 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       );
     }
 
-    // The Draft owns focus across its interior. The gold heading draws the cue
-    // above it without adding another input target.
+    // The Draft owns focus across its interior, and its box is drawn in the
+    // focus colour while it does. The heading above it adds no input target.
     expect(focusKeyOf(presenter)).toBe("footer:input");
     expect(input).toEqual(draftBox);
     const draftHeading = regionOf(editing, "box:round-editor:heading");
     expect(textOf(grid, draftHeading)).toContain("New round draft");
     expect(inkOfSpan(grid, draftHeading, "round").attrs).toContain(BOLD);
-    expect(grid.styleAt(draftHeading.x + draftHeading.width - 1, draftHeading.y).background).toBe(
-      REPL_PALETTE.highlightSurface,
-    );
+    expect(grid.styleAt(draftBox.x - 1, draftBox.y - 1).foreground).toBe(REPL_PALETTE.focus);
     const submit = placed(editing, "draft:send");
     const discard = placed(editing, "draft:close");
     expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
-    expect(grid.styleAt(discard.x, discard.y).background).not.toBe(REPL_PALETTE.buttonSurface);
+    expect(grid.styleAt(discard.x, discard.y).background).toBe(REPL_PALETTE.buttonSurface);
     expect(submit.x - (discard.x + discard.width)).toBe(1);
     const message = placed(editing, "sidekick:message");
     expect(grid.styleAt(message.x, message.y).attrs.includes(BOLD)).toBe(false);
@@ -5641,17 +5682,9 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(inkIn(observed, grid, "box:tray", "Also say").foreground).not.toBe(askedInk);
   });
 
-  /**
-   * #1781: the Round heading opens the selected Round's recorded steps.
-   *
-   * The staged screen has no Entries catalog. The steps are a *presentation*
-   * on the History row: opening them selects nothing, putting them away
-   * changes nothing, and only activating a step moves the reading.
-   */
-  it("A6: the Round heading opens recorded steps on History, and only a step navigates", function* () {
+  it("A6: choosing Rounds keeps both texts, and the heading and number being read ask for nothing", function* () {
     const page = yield* reachWorkspace(WIDE);
     yield* typedInto(page);
-    const band = (reading: ScreenReading) => reading.rows.at(-1) ?? "";
     const holding = function* (): Operation<Record<string, unknown>> {
       yield* intoDraft(page);
       const reading = page.screen();
@@ -5659,10 +5692,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         draft: DRAFT_LINES.map((line) => reading.found(line, DRAFT_VALUE)),
         message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
         filter: reading.shows("All sessions ▾"),
-        frozen: reading.shows("reading earlier"),
-        // Wherever the frame placed it: the open editor moves the footer's
-        // controls to the header row at medium.
-        resume: reading.rows.some((row) => /(?:^|\s)\d+ Live\b/.test(row)),
+        frozen: reading.shows("Reading history"),
+        newest: newestNumber(reading),
       };
     };
     const leaveEditor = function* (): Operation<void> {
@@ -5681,75 +5712,37 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     for (const size of [WIDE, MEDIUM, SMALL]) {
       const where = `${size.columns}x${size.rows}`;
       if (size !== WIDE) {
-        // The steps are a reading somebody opened, not a property of the frame
-        // that drew them: they are still open when the window changes size.
         const resized = yield* page.resize(size);
-        expect([where, /^\s*Round 2\s/.test(band(resized))]).toEqual([where, true]);
+        expect([where, newestNumber(resized)]).toEqual([where, 2]);
         yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
       }
       const kept = yield* holding();
 
-      // There is no catalog on the screen, before or after opening the steps.
-      expect([where, drawerOpen(page.screen())]).toEqual([where, false]);
-      expect([where, page.screen().shows("entry-1")]).toEqual([where, false]);
-
-      // The control a person presses asks for the Round's steps, on History.
-      yield* openRoundSteps(page);
-      const opened = page.screen();
-      expect([where, opened.rows.at(-2)?.includes("Checklist")]).toEqual([where, true]);
-      expect([where, drawerOpen(opened), opened.shows("entry-1")]).toEqual([where, false, false]);
-
-      // A nested occurrence, by its own step. The reading moves to that exact
-      // entry and child, and the steps stay on the History row.
-      yield* page.press("Checklist", { onRow: opened.rows.at(-2) ?? "" });
-      yield* page.until("the nested reading", (one) => trailOf(one).includes("Checklist"));
-      expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
-      expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
-      // The reading is inside the newest Round. Live stands beside History on
-      // the wide footer; where the open editor owns the row it is offered only
-      // as a way back, and there is none to take from inside the newest Round.
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: size === WIDE }]);
-      // The editor hides the History footer at smaller sizes. Read the same
-      // selection with room for the numbered Live.
-      const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
-      expect(liveLabel(withFooter)).toBeDefined();
-      expect([where, /^\s*Round 2\s/.test(band(withFooter))]).toEqual([where, true]);
-      expect(withFooter.shows("reading earlier")).toBe(false);
-      if (size !== WIDE) {
-        yield* page.resize(size);
-      }
-
       // An older Round, from inline History.
       yield* leaveEditor();
       yield* chooseInlineRound(page, 1);
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
-      expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
-      // Nothing a person was holding moved, by either route: both texts, the
-      // conversation filter and the history position stand. Round 1 is older
-      // than the head's newest Round, and the numbered Live goes back to it.
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
-      // And putting the steps away chooses nothing. The Round being read is the
-      // one that was being read before they opened.
-      yield* openRoundSteps(page);
-      yield* page.press("Round 1", { onRow: band(page.screen()) });
-      yield* page.until(
-        "the steps hidden",
-        (one) =>
-          !one.rows.at(-2)?.includes("No recorded steps") && !one.rows.at(-2)?.includes("source"),
-      );
-      expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
+      // Its heading and its number, once or twice, leave it as it is.
+      yield* page.press("Round 1", { onRow: trailOf(page.screen()) });
+      yield* pressNumber(page, 1);
+      yield* pressNumber(page, 1);
+      yield* sleep(100);
+      expect([where, trailOf(page.screen()).includes("Round 1")]).toEqual([where, true]);
+      expect([where, drawerOpen(page.screen())]).toEqual([where, false]);
+      expect([where, page.screen().rows.at(-2)?.includes("source")]).toEqual([where, false]);
+      // Nothing a person was holding moved: both texts, the conversation
+      // filter and the history position stand.
+      expect([where, yield* holding()]).toEqual([where, kept]);
 
       if (size !== SMALL) {
         yield* leaveEditor();
         yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
-        yield* openRoundSteps(page);
       }
     }
-    // Opening is navigation and nothing else: no provider work, no append, no
+    // Choosing is navigation and nothing else: no provider work, no append, no
     // submission, at any size.
     expect(yield* standing()).toEqual(began);
   });
@@ -5779,7 +5772,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     yield* page.press("Sessions", { onRow: "Transcript" });
     yield* page.until(
       "participating session row in Sessions tab",
-      (reading) => reading.shows("── Round 4") && reading.shows("Scribe ·"),
+      (reading) => groupHeaded(reading, 4) && reading.shows("Scribe ·"),
     );
     yield* page.press("Scribe ·", { within: { left: 0, right: 36, top: 1, bottom: 35 } });
     yield* page.until("active filter with Clear", (reading) => reading.shows("Clear"));
@@ -6056,11 +6049,13 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
   beforeEach(journalBeforeEach(OWNER));
   beforeAll(() => useTempFileCompiler());
 
-  it("reuses frame History marks and visible runs while widths and later frames stay independent", function* () {
+  it("places the same timeline from the frame's prepared reading as from a fresh one", function* () {
     const model = yield* runningReading();
     const base = stagedView(model, WIDE);
-    const mapOf = (box: ReplBox): ReplBox | undefined =>
-      box.id === "box:history:map" ? box : box.children.map(mapOf).find((one) => one !== undefined);
+    const timelineBox = (box: ReplBox): ReplBox | undefined =>
+      box.id === "box:history"
+        ? box
+        : box.children.map(timelineBox).find((one) => one !== undefined);
     const renderer = yield* useReplRenderer(WIDE);
     const variants: ReplView[] = [
       base,
@@ -6075,120 +6070,20 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
         },
       },
     ];
-    let previous: readonly unknown[] | undefined;
-    for (const candidate of variants) {
-      let navigationReads = 0;
-      const view = {
-        ...candidate,
-        navigation: {
-          ...candidate.navigation,
-          get checkpoints() {
-            navigationReads += 1;
-            return candidate.navigation.checkpoints;
-          },
-        },
-      };
+    for (const view of variants) {
       const prepared = yield* prepareFrame(renderer, view);
       if (!prepared.ok) {
         throw prepared.error;
       }
       const { context } = prepared.value;
-      const runs = context.historyRuns;
-      if (runs === undefined) {
-        throw new Error("History preparation is missing");
-      }
-      expect(runs()).not.toBe(previous);
-      previous = runs();
-      const reads = navigationReads;
-      runs(9999);
-      runs(9998);
-      expect(navigationReads).toBe(reads);
-      for (const width of [undefined, 1, 12, 1000, 12]) {
-        const bounded = {
-          ...context,
-          wideHistoryMap: width,
-          historySplit: { map: width ?? 1000, actions: 0 },
-        };
-        const first = mapOf(presentationFor(view, bounded).manifest.root);
-        const repeated = mapOf(presentationFor(view, bounded).manifest.root);
-        const fresh = mapOf(
-          presentationFor(view, { ...bounded, historyRuns: undefined }).manifest.root,
-        );
-        expect(first).toBeDefined();
-        expect(first?.runs).toBe(repeated?.runs);
-        expect(first).toEqual(fresh);
-      }
-      expect(runs(1)).toBe(runs(1));
-      if (view.state.draftOpen) {
-        expect(
-          runs(1)
-            .map((one) => one.text)
-            .join(""),
-        ).toBe("");
-        expect(
-          runs(1000)
-            .map((one) => one.text)
-            .join(""),
-        ).toContain("✎");
-      }
+      expect(context.timeline).toBeDefined();
+      const reused = timelineBox(presentationFor(view, context).manifest.root);
+      const fresh = timelineBox(
+        presentationFor(view, { ...context, timeline: undefined }).manifest.root,
+      );
+      expect(reused).toBeDefined();
+      expect(reused).toEqual(fresh);
     }
-  });
-
-  it("reuses the History split only for the same measured inputs", function* () {
-    const model = yield* runningReading();
-    const view = stagedView(model, WIDE);
-    const underlying = yield* useReplRenderer(WIDE);
-    let inputs: string[] = [];
-    const renderer: typeof underlying = {
-      ...underlying,
-      *measure(ops, size) {
-        if (ops.some((op) => "id" in op && op.id === "box:probe:history")) {
-          inputs.push(JSON.stringify([size.columns, size.rows, ops]));
-        }
-        return yield* underlying.measure(ops, size);
-      },
-    };
-    const draft = { ...view, state: { ...view.state, draftOpen: true } };
-    const medium = { ...view, size: MEDIUM };
-    const selected = {
-      ...view,
-      state: {
-        ...view.state,
-        route: { ...view.state.route, at: view.navigation.checkpoints[0]?.marker },
-      },
-    };
-    const store = createFitStore();
-    let previous: string | undefined;
-    let hits = 0;
-    let misses = 0;
-    for (const next of [view, view, draft, draft, medium, medium, selected, selected]) {
-      renderer.resize(next.size);
-      inputs = [];
-      const cold = yield* prepareFrame(renderer, next);
-      if (!cold.ok) {
-        throw cold.error;
-      }
-      expect(inputs).toHaveLength(1);
-      const key = inputs[0];
-      inputs = [];
-      const warm = yield* prepareFrame(renderer, next, store);
-      if (!warm.ok) {
-        throw warm.error;
-      }
-      if (key === previous) {
-        expect(inputs).toEqual([]);
-        hits++;
-      } else {
-        expect(inputs).toEqual([key]);
-        misses++;
-      }
-      previous = key;
-      expect(warm.value.context.historySplit).toEqual(cold.value.context.historySplit);
-      expect(warm.value.context.wideHistoryMap).toEqual(cold.value.context.wideHistoryMap);
-      expect(warm.value.context.historyGap).toEqual(cold.value.context.historyGap);
-    }
-    expect(hits).toBeGreaterThanOrEqual(4);
-    expect(misses).toBeGreaterThanOrEqual(3);
   });
 
   it("A2: every size places whole controls inside the frame and keeps its routes", function* () {
@@ -6197,8 +6092,8 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
       const where = `${size.columns}x${size.rows}`;
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(stagedView(model, size));
-      // Three rows of chrome at every size: the identity row above the body,
-      // then the compact History row and the guidance row below it; whole cells,
+      // Chrome at every size: the identity row above the body, then the
+      // timeline under its divider; whole cells,
       // inside the frame, and no two controls over one another.
       expectChrome(presenter, observed, size);
       expect({ where, placed: placement(observed, size) }).toEqual({
@@ -6216,9 +6111,9 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     // takes the remainder because it is the column whose room is spent on a
     // reserved rail and badge column before a reader sees any source.
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 24, height: 28 },
-      transcript: { x: 24, y: 1, width: 40, height: 28 },
-      inspection: { x: 64, y: 1, width: 56, height: 28 },
+      sidebar: { x: 0, y: 1, width: 24, height: 27 },
+      transcript: { x: 24, y: 1, width: 40, height: 27 },
+      inspection: { x: 64, y: 1, width: 56, height: 27 },
     });
 
     // What that buys is source room, measured through the reading's own
@@ -6375,7 +6270,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     yield* page.press("Rounds", { onRow: "Sessions" });
     const entries = page.screen();
     expect(entries.shows("New round draft")).toBe(true);
-    expect(entries.found("Stop", { onRow: "Discard" })).toBe(1);
+    expect(entries.found("Stop", { onRow: "Pause" })).toBe(1);
     for (const control of ["Sessions", "Rounds"]) {
       expect({ control, shown: entries.shows(control) }).toEqual({ control, shown: true });
     }
@@ -6441,7 +6336,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size === SMALL) {
         yield* page.press("Rounds", { onRow: "Sessions" });
       }
-      yield* page.until("the running Round status", (one) => one.shows("● Running"));
+      yield* page.until("the running Round status", (one) => one.shows("● Round 4  "));
       outcomesNow(page, inks);
       if (size === SMALL) {
         yield* page.press("Sessions", { onRow: "Rounds" });
@@ -6484,13 +6379,13 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
         roles: [
           inks.get("✓ completed")?.foreground,
           inks.get("× failed")?.foreground,
-          inks.get("● Running")?.foreground,
+          inks.get("● Round 4")?.foreground,
         ],
       }).toEqual({ where, roles: [SEMANTIC.tick, SEMANTIC.exit, SEMANTIC.active] });
 
       // The question announces itself where it can be answered, and answering it
       // is a control rather than a sentence.
-      expect({ where, asked: page.screen().shows("[answer sidekick]") }).toEqual({
+      expect({ where, asked: page.screen().shows("Answer Sidekick") }).toEqual({
         where,
         asked: true,
       });
@@ -6560,6 +6455,120 @@ describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
   });
 });
 
+describe("REPL presentation: the Round draft's and the running Round's buttons", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  /** Every button on the draft's row and the running Round's, by its label. */
+  function buttonsOf(page: ReplPage, labels: readonly string[]) {
+    const screen = page.screen();
+    return labels.map((label) => {
+      const at = screen.locate(label, {
+        onRow: ["Pause", "Resume", "Stop"].includes(label) ? "   Stop" : "Discard",
+      });
+      const cells = Array.from({ length: label.length + 2 }, (_, index) =>
+        inkAt(page, { row: at.row, column: at.column - 1 + index }),
+      );
+      const beside = [-2, label.length + 1].map(
+        (offset) => inkAt(page, { row: at.row, column: at.column + offset }).background,
+      );
+      return {
+        label,
+        at: [at.row, at.column],
+        fills: [...new Set(cells.map((one) => one.background))],
+        inks: [...new Set(cells.slice(1, -1).map((one) => one.foreground))],
+        bold: cells.slice(1, -1).every((one) => one.attrs.includes(BOLD)),
+        apart: beside.every((one) => one !== cells[0]?.background),
+      };
+    });
+  }
+
+  const drawnAs = (label: string, fill: number, ink: number, bold = false) => ({
+    label,
+    fills: [fill],
+    inks: [ink],
+    bold,
+    apart: true,
+  });
+  const { buttonSurface, buttonTitle, focus, filledInk, inactiveAction, stopTitle } = REPL_PALETTE;
+  const resting = (label: string) =>
+    drawnAs(
+      label,
+      buttonSurface,
+      label === "Submit" ? focus : label === "Stop" ? stopTitle : buttonTitle,
+    );
+  const disabled = (label: string) => drawnAs(label, buttonSurface, inactiveAction);
+  const focused = (label: string) => drawnAs(label, focus, filledInk, true);
+
+  for (const size of [WIDE, MEDIUM, SMALL]) {
+    it(`share one fill and keep their cells at ${size.columns}x${size.rows}`, function* () {
+      const page = yield* useReplPage({ size });
+      const places = new Map<string, unknown>();
+      /** What the buttons look like now, after checking that none of them moved. */
+      const look = (labels: readonly string[]) =>
+        buttonsOf(page, labels).map(({ at, ...drawn }) => {
+          expect([drawn.label, at]).toEqual([drawn.label, places.get(drawn.label) ?? at]);
+          places.set(drawn.label, at);
+          return drawn;
+        });
+
+      page.repl.fake.script({ held: true, reply: "Checked." });
+      yield* pasteDraft(page, `${AGENT_TAIL}\nThe total is checked.`);
+      yield* page.press("Submit");
+      yield* page.until("Round 1 running", (one) => one.found("Stop", ROUND_RUNNING) === 1);
+      yield* page.repl.fake.holdingTurns(1);
+
+      // An empty draft has nothing to format or submit.
+      yield* intoDraft(page);
+      const all = ["Format", "Discard", "Submit", "Pause", "Stop"];
+      expect(look(all)).toEqual([
+        disabled("Format"),
+        resting("Discard"),
+        disabled("Submit"),
+        resting("Pause"),
+        resting("Stop"),
+      ]);
+
+      yield* pasteDraft(page, "<Total>\nChecked\n</Total>");
+      expect(look(all)).toEqual(all.map(resting));
+
+      // The arrows walk a group of buttons, and Tab goes on to the next group.
+      yield* page.press("Format");
+      yield* page.until("Undo format", (one) => one.shows("Undo format"));
+      yield* page.key("Tab");
+      yield* page.until("Discard focused", (one) => one.focuses("Discard"));
+      yield* page.key("ArrowLeft");
+      const undoing = ["Undo format", "Discard", "Submit", "Pause", "Stop"];
+      for (const [label, next] of [
+        ["Undo format", "ArrowRight"],
+        ["Discard", "Tab"],
+        ["Submit", "ArrowRight"],
+        ["Pause", "ArrowRight"],
+        ["Stop", undefined],
+      ] as const) {
+        yield* page.until(`${label} focused`, (one) => one.focuses(label));
+        expect(look(undoing)).toEqual(
+          undoing.map((one) => (one === label ? focused(one) : resting(one))),
+        );
+        if (next !== undefined) {
+          yield* page.key(next);
+        }
+      }
+
+      // Asked to pause, the button says so until there is something to resume.
+      yield* page.press("Pause");
+      yield* page.until("Pausing", (one) => one.shows("Pausing…"));
+      yield* intoDraft(page);
+      yield* page.until("the draft focused", (one) => one.focuses("New round draft"));
+      expect(look(["Pause", "Stop"])).toEqual([disabled("Pause"), resting("Stop")]);
+      page.repl.fake.releaseTurn();
+      yield* page.until("Paused", (one) => one.shows("Resume"));
+      expect(look(["Resume", "Stop"])).toEqual([resting("Resume"), resting("Stop")]);
+      yield* page.press("Resume");
+      yield* page.until("Round 1 settled", (one) => !one.shows("Resume") && !one.shows("Pause"));
+    });
+  }
+});
+
 describe("REPL presentation: the screen says what is placed", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("keeps the shell and its readable surfaces at the supported sizes", function* () {
@@ -6571,20 +6580,17 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    // The History map, empty: its head and the launcher, with nothing to open.
-    expect(wide.found("── HEAD", HISTORY_ROW)).toBe(1);
-    expect(wide.found("History", HISTORY_ROW)).toBe(1);
+    // The timeline has nothing to number before a Round is admitted.
+    expect(wide.rows.at(-1)?.trim()).toBe("");
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
     const medium = yield* page.resize(MEDIUM);
     expect(medium.shows("XMD REPL")).toBe(true);
-    expect(medium.shows("History")).toBe(false);
     expect(medium.focuses("New round draft")).toBe(true);
 
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);
-    expect(narrow.shows("History")).toBe(false);
     expect(narrow.found("Submit", { onRow: "Discard" })).toBe(1);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
@@ -6647,7 +6653,7 @@ describe("REPL presentation: the screen says what is placed", () => {
     }
     const observed = yield* presenter.commit(withWorkspace(view.value, workspaceOf(model)));
     const draft = observed.regionOf("box:round-editor:body");
-    const history = observed.regionOf("box:history:map");
+    const history = observed.regionOf("box:history");
     if (draft === undefined || history === undefined) {
       throw new Error("the empty frame did not publish its Draft and History surfaces");
     }

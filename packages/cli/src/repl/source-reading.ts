@@ -122,6 +122,8 @@ export interface ReplReading {
   readonly tab?: "source" | "output" | undefined;
   readonly output: ReplReadingSection;
   readonly commands?: readonly ReplReadingSection[];
+  /** Why the entry failed, which ends everything it produced. */
+  readonly failure?: readonly ReplReadingLine[];
   readonly source: ReplReadingSection;
 }
 
@@ -160,6 +162,7 @@ export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
       caption(`command:${index}`, section),
       ...section.lines,
     ]),
+    ...(reading.failure ?? []),
     ...(reading.tab === "output"
       ? []
       : [caption("source", reading.source), ...reading.source.lines]),
@@ -316,6 +319,7 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
         }),
       ),
     ),
+    failure: request.tab === "source" ? Object.freeze([]) : failureLines(request),
     source:
       request.tab === "source"
         ? documentSource(
@@ -384,27 +388,31 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
         ? "failed-outcome"
         : "waiting";
   const said = terminal.status === "cancelled" ? "cancelled" : `closed ${terminal.status}`;
-  // The reason, and only where there is one to give. An `ok`, a cancellation and
-  // an entry that never settled have no reason to show, and inventing text for
-  // them would describe a failure that did not happen. Its own row, so the
-  // outcome and the reason are two rows a window can move rather than one row
-  // this pane has to break in the middle.
-  const reason =
-    terminal.status === "err" && terminal.message !== undefined
-      ? plain(
-          `failed: ${terminal.message}`,
-          "output:reason",
-          styleOf("failed-outcome", { inspected }),
-        )
-      : [];
   return Object.freeze({
     caption: "No rendered output.",
     captionStyle: styleOf("metadata", { inspected }),
-    lines: Object.freeze([
-      ...plain(said, "output:outcome", styleOf(outcome, { inspected })),
-      ...reason,
-    ]),
+    lines: plain(said, "output:outcome", styleOf(outcome, { inspected })),
   });
+}
+
+/**
+ * Why this entry failed, and only where there is a reason to give.
+ *
+ * An `ok`, a cancellation and an entry that never settled have no reason to
+ * show, and inventing text for them would describe a failure that did not
+ * happen. It is apart from the Output because an entry can render something
+ * and then fail, and the reason follows what it rendered and what its commands
+ * wrote.
+ */
+function failureLines({ entry, inspected }: ReplReadingRequest): readonly ReplReadingLine[] {
+  const terminal = entry.terminal;
+  return terminal?.status === "err" && terminal.message !== undefined
+    ? plain(
+        `failed: ${terminal.message}`,
+        "output:reason",
+        styleOf("failed-outcome", { inspected }),
+      )
+    : Object.freeze([]);
 }
 
 /** Fit-ready lines for the caller text, entered invocations and their bodies. */

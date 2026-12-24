@@ -677,8 +677,8 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       yield* pty.type(BURST);
       yield* showing(pty, BURST, LEAVE_MS);
 
-      // History, then the XMD REPL button after it, whose details hold the exit.
-      for (const bytes of ["\x078", "\t", "\r"]) {
+      // The Transcript, then the XMD REPL button before it, whose details hold the exit.
+      for (const bytes of ["\x072", "\x1b[Z", "\r"]) {
         yield* pty.type(bytes);
         yield* sleep(100);
       }
@@ -716,7 +716,6 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       // in that frame — would still be on the screen, which is why this is
       // asserted before the location is counted rather than instead of it.
       expect(after).not.toContain("XMD REPL");
-      expect(after).not.toContain("History");
 
       // And exactly one location, which is the one the command printed for a
       // caller to come back with.
@@ -777,7 +776,6 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
 
       const after = (yield* pty.shows()).join("\n");
       expect(after).not.toContain("XMD REPL");
-      expect(after).not.toContain("History");
 
       const printed = after.match(/xmd:\/\/repl\//g) ?? [];
       expect(printed).toHaveLength(1);

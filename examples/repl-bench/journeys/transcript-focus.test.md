@@ -11,13 +11,13 @@
         <Terminal.WaitForText text={'[south]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="1 Live ✓" row={35} />
+        <Terminal.WaitForText text="1 ✓" row={35} />
 
         {/* Clear with no remembered unfiltered message focuses the Transcript tab */}
-        <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="── Round 1" as="sessionsR1" />
+          <Terminal.WaitForText text="1 " column={3} as="sessionsR1" />
           <Terminal.WaitForText text="Codex · route review" row={sessionsR1.row + 2} as="southRow" />
         </Terminal.Region>
         <Terminal.Click at={southRow} />
@@ -26,7 +26,7 @@
         </Terminal.Region>
         <Terminal.Click at={firstClear} />
         <Terminal.WaitForText text="Clear" present={false} />
-        <Terminal.WaitForText text="Transcript" focused={true} row={1} />
+        <Terminal.WaitForText text="Transcript" focused={true} row={2} />
 
         {/* Remember a message in the unfiltered Transcript */}
         <Terminal.Region name="transcript">
@@ -65,7 +65,7 @@
         {/* Switching tabs keeps each tab's own focus */}
         <Terminal.Click at={sessionsTab} />
         <Terminal.WaitForText text="Codex · route review" focused={true} row={southRow.row} />
-        <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+        <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
         <Terminal.WaitForText text="[A] Read the south manifest." focused={true} row={southMsg.row} />
       </XMD.Repl>
@@ -83,7 +83,7 @@
         <Terminal.WaitForText text={'12. [north]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitBatch" />
         <Terminal.Click at={submitBatch} />
-        <Terminal.WaitForText text="1 Live ✓" row={29} />
+        <Terminal.WaitForText text="1 ✓" row={29} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
@@ -112,10 +112,10 @@
         <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
 
         {/* A tab switch returns to the same message at the same row */}
-        <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.WaitForText text="Codex · route review" />
-        <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+        <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
         <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
         <Terminal.WaitForText text="jump to latest" count={1} />
@@ -128,7 +128,7 @@
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="3 acknowledged." />
         </Terminal.Region>
-        <Terminal.WaitForText text="2 Live ✓" row={29} />
+        <Terminal.WaitForText text="2 ✓" row={29} />
       </XMD.Repl>
     </Terminal>
   </TempDir>
@@ -140,13 +140,13 @@
       <XMD.Repl plugins={[fixtures + "/parcel-sessions.ts"]} waitTimeout="15s">
         <Each
           in={[
-            { prompt: "Count the northbound parcels. [north]", settled: "1 Live ✓" },
-            { prompt: "Read the south manifest. [south]", settled: "2 Live ✓" },
-            { prompt: "Compare north dispatch label. [north]", settled: "3 Live ✓" },
-            { prompt: "Compare south depot label. [south]", settled: "4 Live ✓" },
-            { prompt: "Recount: Count the northbound parcels. [north]", settled: "5 Live ✓" },
-            { prompt: "Read the south manifest again. [south]", settled: "6 Live ✓" },
-            { prompt: "Final dispatch note. [north]", settled: "7 Live ✓" },
+            { prompt: "Count the northbound parcels. [north]", settled: "1 ✓" },
+            { prompt: "Read the south manifest. [south]", settled: "2 ✓" },
+            { prompt: "Compare north dispatch label. [north]", settled: "3 ✓" },
+            { prompt: "Compare south depot label. [south]", settled: "4 ✓" },
+            { prompt: "Recount: Count the northbound parcels. [north]", settled: "5 ✓" },
+            { prompt: "Read the south manifest again. [south]", settled: "6 ✓" },
+            { prompt: "Final dispatch note. [north]", settled: "7 ✓" },
           ]}
           let="round"
         >
@@ -160,11 +160,11 @@
         </Each>
 
         {/* Filter to the north session, whose Rounds 2, 4 and 6 hold no messages */}
-        <Terminal.WaitForText text="Sessions" row={1} as="surface" />
+        <Terminal.WaitForText text="Sessions" row={0} as="surface" />
         <Terminal.Click at={surface} />
         <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
-        <Terminal.WaitForText text="── Round 1" as="r1" />
+        <Terminal.WaitForText text="1 " column={3} as="r1" />
         <Terminal.WaitForText text="Codex · route review" row={r1.row + 1} as="north" />
         <Terminal.Click at={north} />
         <Terminal.WaitForText text="Clear" />
@@ -178,16 +178,16 @@
 
         <Each
           in={[
-            "── Round 7",
-            "── Round 6",
+            "7 ",
+            "6 ",
             "[A] Recount: Count the north",
-            "── Round 5",
-            "── Round 4",
+            "5 ",
+            "4 ",
             "[A] Compare north dispatch",
-            "── Round 3",
-            "── Round 2",
+            "3 ",
+            "2 ",
             "[A] Count the northbound",
-            "── Round 1",
+            "1 ",
           ]}
           let="focused"
         >
@@ -199,14 +199,14 @@
         <Each
           in={[
             "[A] Count the northbound",
-            "── Round 2",
-            "── Round 3",
+            "2 ",
+            "3 ",
             "[A] Compare north dispatch",
-            "── Round 4",
-            "── Round 5",
+            "4 ",
+            "5 ",
             "[A] Recount: Count the north",
-            "── Round 6",
-            "── Round 7",
+            "6 ",
+            "7 ",
             "[A] Final dispatch note.",
           ]}
           let="focused"
@@ -214,7 +214,7 @@
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text={focused} focused={true} />
         </Each>
-        <Terminal.WaitForText text="── Round 1" present={false} />
+        <Terminal.WaitForText text="1 " column={3} present={false} />
       </XMD.Repl>
     </Terminal>
   </TempDir>

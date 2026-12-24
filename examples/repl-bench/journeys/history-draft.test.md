@@ -14,7 +14,7 @@
             <Terminal.WaitForText text="Submit" focused={true} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text={receipt} />
-            <Terminal.WaitForText text={receipt === "Amber" ? "1 Live ✓" : "2 Live ✓"} row={size.rows-1} />
+            <Terminal.WaitForText text={receipt === "Amber" ? "1 ✓" : "2 ✓"} row={size.rows-1} />
           </Each>
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
@@ -24,28 +24,26 @@
           <Terminal.Key key="Home" />
           <Terminal.Type text="red " />
           <Terminal.WaitForText text="│ red blue" />
-          <Terminal.WaitForText text="Round 2" row={size.rows-1} present={false} />
           <Terminal.Screenshot name="draft-before" />
           <Terminal.Key key="Ctrl+G" />
           <Terminal.WaitForText text="[3] Round" />
           <Terminal.Key key="3" />
-          <Terminal.WaitForText text="Round 2" row={size.rows-1} />
-          <Terminal.WaitForText text="›" focused={true} />
+          <Terminal.WaitForText text="Round 2" row={2} focused={true} />
           <Repl.Focus.History />
-          <Terminal.WaitForText text="Round 2" focused={true} row={size.rows-1} />
-          <Terminal.Key key="ArrowRight" />
+          <Terminal.WaitForText text="2 ✓" focused={true} row={size.rows-1} />
+          <Terminal.Key key="ArrowLeft" />
           <Terminal.WaitForText text="1" focused={true} row={size.rows-1} />
           <Terminal.Screenshot name="inline-choice" />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Round 1 · ✓ completed" />
+          <Terminal.WaitForText text="Round 1" row={2} as="title" />
           <Terminal.WaitForText text="Source" as="source" />
-          <Terminal.WaitForText text="<Output>Amber</Output>" at={{row:source.row+2,column:source.column}} />
+          <Terminal.WaitForText text="<Output>Amber</Output>" at={{row:source.row+2,column:title.column}} />
           <Terminal.Screenshot name="older-source" />
           <Repl.Focus.Draft />
           <Terminal.WaitForText text="+ New Round" />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="New round draft" focused={true} as="heading" />
-          <Terminal.WaitForText text="┌" row={heading.row+1} as="left" />
+          <Terminal.WaitForText text="┌" row={heading.row+2} as="left" />
           <Terminal.WaitForText text="┐" row={left.row} as="right" />
           <Terminal.WaitForText text={"│"+" red blue".padEnd(right.column-left.column-1)+"│"} row={left.row+1} />
           <Terminal.Key key="X" />

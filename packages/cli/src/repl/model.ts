@@ -1425,7 +1425,7 @@ function fileReadOf(event: Yield): Pick<ReplRecord, "fileRead"> {
 }
 
 /**
- * One recorded step of a Round.
+ * One recorded step of a Round, which a saved location can name.
  *
  * A nested occurrence carries the scope path that addresses its saved reading;
  * every other step is addressed by its marker.

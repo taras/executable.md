@@ -18,7 +18,13 @@ import {
   type TabEditorFit,
   type createTabListFit,
 } from "./tab-fitting.ts";
-import { turnUsage, usageSummary, type ReplUsage } from "./usage.ts";
+import {
+  explorationOf,
+  explores,
+  type ReplExploration,
+  type ReplResponseOperation,
+} from "./exploring.ts";
+import { turnUsageInDetails, turnUsageSummary, usageSummary, type ReplUsage } from "./usage.ts";
 /**
  * Own screen state and reduce semantic actions against one resolved model prefix
  * and this process's live overlay. Components receive detached view data, with
@@ -74,6 +80,9 @@ import {
   CONTROL_PROPS,
   detailsProps,
   drawerLayerProps,
+  formBodyProps,
+  formHeadingProps,
+  conversationTabsPlacement,
   sidekickNoticeProps,
   sidekickNoticeWidth,
   routeDrawerRect,
@@ -105,16 +114,28 @@ import {
   roundEditorOutlineProps,
   composerOutlineProps,
   COMPOSER_EDGES,
+  dividerRowProps,
+  TRAY_DIVIDER_ROWS,
   composerInputProps,
   trayPartProps,
   SPACER_PROPS,
-  statedActionRowProps,
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
   roundFooterWidth,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
+  workspaceActivitySpacing,
+  workspaceBarRows,
   workspaceBodyRows,
+  WORKSPACE_HISTORY_ROWS,
+  workspaceHeadingGap,
+  ANSWER_SIDEKICK_ROW_CELLS,
+  DIVIDER_TAIL_CELLS,
+  WORKSPACE_QUEUE_GAP,
+  workspaceQueueMessages,
+  workspaceTopRows,
+  DRAWER_INSET,
+  formRowProps,
   TAB_GAP,
   TAB_INSET,
   BUTTON_GAP,
@@ -124,15 +145,19 @@ import {
   workspaceBodyProps,
   workspaceColumnProps,
   workspaceConversationWidth,
+  viewSwitcherProps,
   workspaceHeaderProps,
   workspaceInsideWidth,
   workspaceTranscriptWidth,
   workspaceWorkWidth,
+  sideProps,
+  sidesFit,
+  sidesRowProps,
+  sideWidths,
 } from "./layout.ts";
 import type {
   ReplBounds,
   ReplBox,
-  ReplBoxProps,
   ReplLayoutManifest,
   ReplRegion,
   ReplViewportSlot,
@@ -140,17 +165,24 @@ import type {
 import {
   admitActions,
   admitRows,
+  endOf,
   capacityOf,
   NOTHING_ADMITTED,
   scrolled,
 } from "./layout-admission.ts";
 import type { ReplAdmission, ReplWindow } from "./layout-admission.ts";
-import { ORDINARY, REPL_PALETTE, styleOf, terminalColour } from "./presentation-style.ts";
+import {
+  controlStyle,
+  ORDINARY,
+  REPL_PALETTE,
+  styleOf,
+  terminalColour,
+} from "./presentation-style.ts";
 import type { EntryRestoreProgress } from "./paged-history.ts";
 import { placeScreen } from "./screen-regions.ts";
-import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
+import type { ReplControlKind, ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
-import { HEAD_LABELS, NO_NAVIGATION, numbered } from "./navigation.ts";
+import { NO_NAVIGATION } from "./navigation.ts";
 import { entryKey } from "./entries.ts";
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
@@ -217,6 +249,7 @@ import type {
   ReplBindingsView,
   ReplDrawerRef,
   ReplLiveAvailability,
+  ReplRoundTab,
   ReplRoute,
   ReplSelection,
   ReplSidekickAvailability,
@@ -233,6 +266,7 @@ import type {
   ReplRow,
   ReplScope,
 } from "./model.ts";
+import { elapsedTime } from "./elapsed-time.ts";
 import type { ReplFormField, ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAgentReading,
@@ -241,6 +275,8 @@ import type {
   ReplLivePermission,
   ReplLiveTurn,
   ReplLiveTurnState,
+  ReplPermissionDecision,
+  ReplToolCall,
 } from "./agent.ts";
 import type { ExpansionState } from "./expansion.ts";
 import type { ReplTree } from "./reconcile.ts";
@@ -251,7 +287,9 @@ import {
   FIELD,
   fieldParts,
   fieldLabel,
+  FIELD_EDGE,
   fieldText,
+  controlRoomOf,
   controlText,
   LINE,
   REFUSAL,
@@ -272,6 +310,8 @@ export interface ReplLive {
   /** The question waiting right now, or none. */
   readonly question: ReplQuestion | undefined;
   readonly expansion: ExpansionState;
+  /** When expansion entered that state, in seconds of this process's clock. */
+  readonly expansionStarted?: number;
   /** Whether this process holds the continuations, and so may pause at all. */
   readonly pausable: boolean;
   /**
@@ -299,6 +339,14 @@ export interface ReplLive {
    * refuse. Readiness is a fact about both halves, and this is the live half.
    */
   readonly running: boolean;
+  /**
+   * When the running Round started, in seconds of this process's clock.
+   *
+   * Absent for a Round an earlier process started, because no record holds it.
+   */
+  readonly roundStarted?: number;
+  /** How many seconds each Round this process started and finished took, by its key. */
+  readonly roundSeconds?: ReadonlyMap<string, number>;
   /**
    * What this process knows about Agent work no record holds yet.
    *
@@ -446,6 +494,8 @@ export interface ReplSidekickTurnRow {
   readonly response?: string;
   readonly source?: string;
   readonly controls?: readonly string[];
+  /** Every command this turn's response ran, in the order it ran them. */
+  readonly operations?: readonly ReplResponseOperation[];
   readonly key: string;
   /** The chat this turn belongs to, which is what activating it opens. */
   readonly conversation: string;
@@ -570,6 +620,7 @@ export interface ReplSidekickReading {
   readonly uncertainFeedback?: readonly string[];
   readonly savedRecovery?: { readonly id: string; readonly text: string };
   readonly busy: boolean;
+  readonly inspectionBlocked?: boolean;
   readonly pending?: {
     readonly started: number;
     readonly response?: string;
@@ -1381,6 +1432,8 @@ export interface ReplState {
     readonly from: number;
   };
   readonly conversationTab?: "sessions" | "transcript";
+  /** Whether the Sessions and Transcript column is folded away. In no location and no record. */
+  readonly sessionsFolded?: boolean;
   readonly conversationFocus?: Readonly<{
     readonly sessions?: string;
     readonly transcript?: Readonly<Record<string, string>>;
@@ -1397,14 +1450,16 @@ export interface ReplState {
   /**
    * The route a permission drawer interrupted, held while that request is answered.
    *
-   * Set only when the request opened over another modal. The interrupted
-   * modal's typed values stay in their own state members; this is how the
-   * screen returns to it once the request is settled or withdrawn.
+   * Set when the request opened over another modal, or from Answer over the
+   * Round editor. What was typed there stays in its own state members; this is
+   * how the screen returns to it once the request is settled or withdrawn.
    */
   readonly permissionReturn?: {
     readonly route: ReplRoute;
     /** The control that held focus in the interrupted modal, where known. */
     readonly focus?: string;
+    /** Whether the Round editor is what it returns to. */
+    readonly draft?: true;
   };
   /**
    * The Round whose group inline History asked the visible Sessions or
@@ -1466,7 +1521,7 @@ export interface ReplState {
   readonly recovering?: ReplRecovering;
   /** Why the last action changed nothing, or none. */
   readonly refusal: string | undefined;
-  readonly refusalPosition?: { readonly reason: string; readonly from: number } | undefined;
+  readonly refusalOwner?: "round" | "sidekick" | `tab:${string}`;
   /**
    * The pending permission request this screen has selected, or none.
    *
@@ -1525,12 +1580,6 @@ export interface ReplState {
    * page follows the selected Round, or the newest Rounds as they are admitted.
    */
   readonly historyPage?: number;
-  /**
-   * The Round whose recorded steps are shown above History, and the first step
-   * of the page of them being browsed, as its {@link historyStepKey}. Shown only
-   * while that Round is read.
-   */
-  readonly historySteps?: { readonly entry: string; readonly first?: string };
   /**
    * Whether the Bindings pane reads the selected entry's Input or its Output.
    *
@@ -1810,6 +1859,8 @@ interface ReplAssociatedWork {
 interface ReplRecordedFeedback extends SidekickFeedback {
   readonly key: string;
   readonly label: string;
+  /** What the response did to find something out, where that is all it did. */
+  readonly exploration?: ReplExploration;
   readonly fileOutput?: string;
   readonly containingSource?: string;
   readonly controls: readonly string[];
@@ -1951,7 +2002,10 @@ function recordedFeedback(
   const entries = new Map(model.entries.map((entry) => [entry.key, entry.order]));
   const turns = new Map(reading.turns.map((turn) => [turn.key, turn]));
   const used = new Map(
-    reading.turns.map((turn) => [`${turn.conversation}:${turn.turn}`, turn.usageLine]),
+    reading.turns.map((turn) => [
+      `${turn.conversation}:${turn.turn}`,
+      turn.usageLine === undefined ? undefined : turnUsageSummary(turn.usage),
+    ]),
   );
   const links = new Map<string, { key: string; round: number }[]>();
   for (const item of work) {
@@ -1978,10 +2032,15 @@ function recordedFeedback(
           : controls.length > 0
             ? "Control result sent to Sidekick"
             : "Feedback sent to Sidekick";
+    const containingSource = origin?.turn === packet.source ? origin.source : undefined;
     return Object.freeze({
       ...packet,
       key: receiptKey(packet),
-      containingSource: origin?.turn === packet.source ? origin.source : undefined,
+      containingSource,
+      exploration:
+        linked.length > 0
+          ? undefined
+          : explorationOf(origin?.operations, { source: containingSource, packet: packet.text }),
       fileOutput: controls.includes("REPL.File.Read") ? fileReceiptOutput(packet.text) : undefined,
       label,
       controls,
@@ -2227,6 +2286,22 @@ export function permissionWithdrawn(state: ReplState): ReplState {
 }
 
 /**
+ * The state after somebody closed the drawer over a request that is still waiting.
+ *
+ * Nothing was answered, so what comes back is the draft or modal the request
+ * interrupted, or else the button that opens it again.
+ */
+function permissionHidden(state: ReplState): ReplState {
+  const hidden = permissionWithdrawn(state);
+  return Object.freeze({
+    ...hidden,
+    restore:
+      state.permissionReturn === undefined ? Object.freeze({ kind: "asked" }) : hidden.restore,
+    refusal: undefined,
+  });
+}
+
+/**
  * The submitting Sidekick reply and Round a pending request may be delegated from.
  *
  * Only while that reply's Submit is still waiting on the Round whose turn asked.
@@ -2246,6 +2321,9 @@ export function delegationOrigin(
   return work === undefined ? undefined : { entry, message: work.message };
 }
 
+/** Where focus starts in the permission form. */
+const PERMISSION_ANCHOR = "drawer:permission:anchor";
+const PERMISSION_SPACE = "drawer:permission:space:";
 const DELEGATE_BUTTON = "drawer:permission:delegate";
 const DELEGATE_LABEL = "Let Sidekick decide";
 
@@ -2322,7 +2400,11 @@ function permissionReturned(state: ReplState): ReplState {
     permission: undefined,
     route: held.route,
     restore:
-      held.focus === undefined ? undefined : Object.freeze({ kind: "reveal", key: held.focus }),
+      held.draft === true
+        ? Object.freeze({ kind: "asked" })
+        : held.focus === undefined
+          ? undefined
+          : Object.freeze({ kind: "reveal", key: held.focus }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
     refusal: undefined,
   });
@@ -2338,11 +2420,16 @@ function permissionReturned(state: ReplState): ReplState {
  * requests do not reach it.
  */
 export function permissionPresentable(state: ReplState, focused?: string): boolean {
-  // Unfinished text somebody is typing is occupied too: the request is offered
-  // as `Permission requested` rather than taking the keys mid-word.
+  // Unfinished text somebody is typing is occupied too: the request waits for
+  // Answer in the timeline rather than taking the keys mid-word.
+  // A question that just closed over the editor is giving it back, which the
+  // focus of the last frame does not say yet.
+  const returning =
+    state.draftOpen === true &&
+    (state.restore?.kind === "asked" || state.restore?.kind === "answered");
   const typingDraft =
     state.draft.length > 0 &&
-    (focused === "footer:input" || focused?.startsWith("draft:value:") === true);
+    (returning || focused === "footer:input" || focused?.startsWith("draft:value:") === true);
   const typingMessage =
     state.message.length > 0 &&
     (focused === "sidekick:message" || focused?.startsWith("sidekick:message:value:") === true);
@@ -2487,16 +2574,6 @@ export function stateFor(location: string): Result<ReplState> {
       // the conversation it names, not somebody else's open chooser.
       filtering: false,
       bindingsView: "input",
-      // A location that names a recorded step reopens with the steps it was
-      // chosen from showing, on the page that holds it.
-      ...(route.step === undefined || route.scopes[0] === undefined
-        ? {}
-        : {
-            historySteps: Object.freeze({
-              entry: route.scopes[0],
-              first: historyStepKey(route.step),
-            }),
-          }),
     }),
   );
 }
@@ -2727,9 +2804,12 @@ export function wheelDestination(
   key: string,
 ): number {
   // A short queue can have hidden rows on both sides even when both edges
-  // are fewer than three rows apart.
+  // are fewer than three rows apart. A step longer than its window would pass
+  // over a message without showing it.
   const step =
-    key === QUEUE_WINDOW ? Math.min(3, Math.max(1, window.total - window.capacity - 1)) : 3;
+    key === QUEUE_WINDOW
+      ? Math.max(1, Math.min(3, window.capacity, window.total - window.capacity - 1))
+      : 3;
   const requested = scrolled(window, direction === "up" ? -step : step);
   const focus = window.focus;
   return focus === undefined
@@ -2803,7 +2883,7 @@ export function reduceRepl(
         return settled(state);
       }
       if (state.message !== "" && state.message !== saved.text) {
-        return refuse(state, "Clear Message before using the saved instruction.");
+        return refuse(state, "Clear Message before using the saved instruction.", "sidekick");
       }
       return settled({
         ...messaging(state, saved.text).state,
@@ -2838,14 +2918,18 @@ export function reduceRepl(
       if (next === window.from) {
         return settled(given);
       }
-      if (action.window === HEADER_REFUSAL_WINDOW && given.refusal !== undefined) {
-        return settled({
-          ...given,
-          refusalPosition: { reason: given.refusal, from: next },
-        });
-      }
       if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
         return settled(withTabOffset(state, state.sidekickTab, next));
+      }
+      if (action.window === SOURCE_WINDOW) {
+        return reduceRepl(
+          state,
+          { kind: "scroll-reading", side: "source", delta: next - window.from },
+          model,
+          live,
+          admission,
+          presented,
+        );
       }
       if (action.window === QUEUE_WINDOW) {
         return settled({ ...state, viewports: Object.freeze({ ...state.viewports, queue: next }) });
@@ -2876,9 +2960,11 @@ export function reduceRepl(
       const name =
         action.reading === "selected"
           ? READING_WINDOW
-          : action.reading === "chat"
-            ? SIDEKICK_WINDOW
-            : DRAWER_WINDOW;
+          : action.reading === "source"
+            ? SOURCE_WINDOW
+            : action.reading === "chat"
+              ? SIDEKICK_WINDOW
+              : DRAWER_WINDOW;
       const window = admission.windows.get(name);
       if (window === undefined || action.reading === "empty") {
         return settled(state);
@@ -2892,6 +2978,16 @@ export function reduceRepl(
               (action.key === "PageUp" || action.key === "PageDown"
                 ? Math.max(1, window.capacity - 1)
                 : 1);
+      if (action.reading === "source") {
+        return reduceRepl(
+          state,
+          { kind: "scroll-reading", side: "source", delta },
+          model,
+          live,
+          admission,
+          presented,
+        );
+      }
       const kind =
         action.reading === "selected"
           ? "scroll-reading"
@@ -2927,9 +3023,6 @@ export function reduceRepl(
         state: Object.freeze({
           ...routed.state,
           draftOpen: true,
-          // The steps line belongs to a Round chosen for reading; the draft is
-          // the next Round, so its row does not keep them open.
-          historySteps: undefined,
           inspection:
             routed.state.inspection?.kind === "event" ? undefined : routed.state.inspection,
           conversationReturn: undefined,
@@ -3093,11 +3186,17 @@ export function reduceRepl(
         state.inspection?.kind === "event"
           ? { ...state, inspection: undefined, conversationReturn: undefined }
           : state;
+      // The live Round can be visible before a location names its scope.
+      // Its already selected timeline number deliberately does nothing.
+      const latest = model.entries.at(-1);
       const moved = navigate(
         hidingAsking(cleared),
         model,
         {
           ...state.route,
+          ...(!sidekick && state.route.scopes.length === 0 && state.route.at === undefined && latest
+            ? { scopes: [latest.key] }
+            : {}),
           right: sidekick ? "sidekick" : "bindings",
           view: sidekick ? "sidekick" : undefined,
         },
@@ -3238,7 +3337,6 @@ export function reduceRepl(
                       key: "work:crumbs",
                     }
                   : chosen.state.restore,
-              historySteps: undefined,
               pinnedDocument,
               inspection: undefined,
               conversationReturn: undefined,
@@ -3252,32 +3350,6 @@ export function reduceRepl(
         ...state,
         historyPage: action.anchor,
         restore: { kind: "reveal", key: action.focus },
-      });
-    case "history-step-page":
-      return state.historySteps === undefined
-        ? settled(state)
-        : settled({
-            ...state,
-            historySteps: { ...state.historySteps, first: action.first },
-            restore: { kind: "reveal", key: action.first },
-          });
-    case "history-step":
-      return navigate(
-        state,
-        model,
-        {
-          ...state.route,
-          tab: undefined,
-          step: action.marker,
-          scopes: state.historySteps ? [state.historySteps.entry] : state.route.scopes,
-        },
-        live,
-      );
-    case "history-steps":
-      return settled({
-        ...state,
-        historySteps: action.open ? { entry: action.entry } : undefined,
-        restore: { kind: "reveal", key: "footer:history" },
       });
     case "history-round": {
       const chosen = reduceRepl(
@@ -3299,46 +3371,9 @@ export function reduceRepl(
         ...sourced.state,
         // The page stays the one holding this Round, whatever is admitted later.
         historyPage: action.order,
-        historySteps: state.historySteps?.entry === action.entry ? state.historySteps : undefined,
-        // Focus moves to the heading, now naming this Round, so Enter opens its
-        // steps and the numbers stay where they are.
-        restore: { kind: "reveal", key: "footer:history" },
+        // Focus stays on the number, so the arrows walk on from it.
+        restore: { kind: "reveal", key: roundNumberKey(action.order) },
         roundReveal: { entry: action.entry },
-      });
-    }
-    case "open-round-steps": {
-      // The selected Round's recorded steps, on the History row. At a frozen
-      // position the model is that prefix, so only what it admitted is listed.
-      const round = model.entries.find((one) => one.key === action.entry);
-      if (round === undefined) {
-        return settled(state);
-      }
-      const step = roundSteps(round)[0];
-      const first = step && historyStepKey(step.marker);
-      return settled({
-        ...state,
-        historySteps: { entry: round.key, first },
-        historyPage: round.order,
-        restore: { kind: "reveal", key: first ?? "footer:history" },
-        draftOpen: false,
-      });
-    }
-    case "history-scope": {
-      // A nested occurrence opens in the Round reading and its steps stay on
-      // the History row, with focus on the step that opened it.
-      const chosen = reduceRepl(
-        state,
-        { kind: "select-scope", scopes: action.scopes, revealEntries: true },
-        model,
-        live,
-      );
-      if (chosen.state.refusal !== undefined) {
-        return chosen;
-      }
-      return settled({
-        ...chosen.state,
-        historySteps: state.historySteps,
-        restore: { kind: "reveal", key: historyStepKey(action.marker) },
       });
     }
     case "open-drawer": {
@@ -3364,7 +3399,9 @@ export function reduceRepl(
       const owning = surfaceForDrawer(action.drawer);
       const crossing = owning !== state.route.surface;
       return navigate(
-        state,
+        // One question is open at a time, and one left open behind a pane nobody
+        // is reading would come back by itself once this one closed.
+        action.drawer.kind === "live-elicit" ? hidingAsking(state) : state,
         model,
         {
           ...state.route,
@@ -3581,14 +3618,16 @@ export function reduceRepl(
       const closed = navigate(state, model, { ...state.route, drawers: remaining }, live);
       // Dismissing the question's drawer discards what was typed into it. It is
       // not an answer, and keeping it would offer it again as though it were.
+      // While the Sidekick is asking too, closing this one is how somebody
+      // reaches the other, so what they typed here waits for them.
       return closing.kind === "live-elicit"
         ? {
             ...closed,
-            // Still being asked, so what focus returns to is the invocation that
-            // is asking — the one control that opens this drawer again.
+            // Still being asked, so focus returns to the control that opens this
+            // drawer again, or to the draft the question stood in place of.
             state: Object.freeze({
               ...closed.state,
-              form: EMPTY_FORM,
+              form: live.sidekick?.question === undefined ? EMPTY_FORM : state.form,
               restore: Object.freeze({ kind: "asked" }),
             }),
           }
@@ -3670,6 +3709,27 @@ export function reduceRepl(
         live,
       );
     }
+    case "fold-sessions": {
+      // Its button leaves with the column, so focus goes to the one that brings
+      // the same tab back.
+      const tab = conversationTabOf(state);
+      return settled({
+        ...state,
+        sessionsFolded: true,
+        filtering: false,
+        refusal: undefined,
+        restore: Object.freeze({ kind: "focus" as const, key: `conversation:tab:${tab}` }),
+      });
+    }
+    case "open-sessions":
+      return reduceRepl(
+        { ...state, sessionsFolded: undefined },
+        { kind: "select-conversation-tab", tab: action.tab },
+        model,
+        live,
+        admission,
+        presented,
+      );
     case "conversation-tab":
     case "select-conversation-tab": {
       const filterKey = transcriptFilterKeyOf(state.route);
@@ -3845,6 +3905,8 @@ export function reduceRepl(
         {
           ...state,
           conversationTab: origin.tab,
+          // The row this returns focus to is in that column.
+          sessionsFolded: undefined,
           conversationReturn: undefined,
           inspection: undefined,
           viewports: nextViewports,
@@ -3945,7 +4007,7 @@ export function reduceRepl(
       // From the clamp the frame is showing, which is where a pending reveal
       // already put it — and the reveal is spent by this press, because the
       // window is now being moved by the person reading it.
-      const end = Math.max(0, window.total - window.capacity);
+      const end = endOf(window);
       const moved = action.kind === "jump-to-latest" ? end : scrolled(window, action.delta);
       return settled({
         ...state,
@@ -3998,16 +4060,22 @@ export function reduceRepl(
       // that is showing. Which reading that is decides the offset this moves,
       // so selecting an earlier entry and scrolling it leaves the live entry's
       // own position where the reader left it.
-      const window = admission.windows.get(READING_WINDOW);
+      const window = admission.windows.get(
+        action.side === "source" ? SOURCE_WINDOW : READING_WINDOW,
+      );
       if (window === undefined) {
         return settled({ ...state, refusal: undefined });
       }
-      const key = entryReadingKeyOf(state, model);
+      // Beside each other, the side that moves is the side last used.
+      const used = admission.windows.has(SOURCE_WINDOW)
+        ? onSide(state, action.side ?? "output")
+        : state;
+      const key = entryReadingKeyOf(used, model);
       const from = scrolled(window, action.delta);
       const round = window.round;
       const row = round?.rows[from];
       return settled({
-        ...state,
+        ...used,
         viewports: Object.freeze({
           ...state.viewports,
           readings: Object.freeze({
@@ -4044,8 +4112,6 @@ export function reduceRepl(
       // The key is taken first, because a `+permission` candidate resolves only
       // while the request it names is pending — so the state that navigates has
       // to be the one already holding it. A refusal keeps neither.
-      const first = live.agent.requests.find((request) => request.key === action.request)
-        ?.choices[0];
       // Another modal keeps its input underneath: its route is held aside and
       // given back when this request is over. The Sessions surface holds only
       // this drawer, so the interrupted stack cannot stay mounted beside it.
@@ -4062,12 +4128,14 @@ export function reduceRepl(
           ? {
               permissionReturn: Object.freeze({ route: state.route }),
             }
-          : {}),
+          : action.draft === true && state.permissionReturn === undefined
+            ? { permissionReturn: Object.freeze({ route: state.route, draft: true as const }) }
+            : {}),
         permission: action.request,
-        restore:
-          first === undefined
-            ? undefined
-            : Object.freeze({ kind: "reveal", key: `drawer:permission:choice:${first.optionId}` }),
+        // On the request's reading rather than on a choice: a key already in
+        // flight decides nothing, and a person moves to a choice before Enter
+        // can select it.
+        restore: Object.freeze({ kind: "reveal", key: PERMISSION_ANCHOR }),
         viewports: Object.freeze({ ...state.viewports, permission: 0 }),
       });
       // Declared, so the drawer this adds is the one the grammar defines rather
@@ -4087,7 +4155,7 @@ export function reduceRepl(
           // going to the request, so the location says so.
           surface: "sessions",
           drawers: Object.freeze(
-            interrupting || state.permissionReturn !== undefined
+            interrupting || holding.permissionReturn !== undefined
               ? [opening]
               : [
                   ...state.route.drawers.filter((drawer) => drawer.kind !== "live-permission"),
@@ -4134,15 +4202,7 @@ export function reduceRepl(
       if (pending === undefined) {
         return refuse(state, "that permission request is not the one being answered.");
       }
-      return {
-        state: Object.freeze({ ...state, refusal: undefined }),
-        intent: {
-          kind: "settle-permission",
-          request: action.request,
-          option: undefined,
-          turn: pending.turn,
-        },
-      };
+      return settled(permissionHidden(state));
     }
     case "select-marker": {
       // Adopted rather than resolved here: a position is a *different reading* of
@@ -4154,8 +4214,6 @@ export function reduceRepl(
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
         route: Object.freeze({ ...state.route, step: undefined, at: action.marker, inspect: true }),
-        // The position's map starts inert, whatever History had open.
-        historySteps: action.marker === state.route.at ? state.historySteps : undefined,
         historyPage: action.marker === state.route.at ? state.historyPage : undefined,
         refusal: undefined,
       });
@@ -4171,9 +4229,10 @@ export function reduceRepl(
       return settled({
         ...state,
         roundReveal: { latest: true },
-        ...(round === undefined ? {} : { restore: { kind: "focus" as const, key: "footer:live" } }),
+        ...(round === undefined
+          ? {}
+          : { restore: { kind: "focus" as const, key: roundNumberKey(round.order) } }),
         historyPage: undefined,
-        historySteps: undefined,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -4266,15 +4325,11 @@ export function reduceRepl(
       if (field.choices === undefined || !field.choices.includes(action.option)) {
         return refuse(state, "this field does not offer that value.");
       }
-      // Activating an option is an answer attempt, like Enter anywhere else in
-      // the form: the value goes in and the whole object is offered. Whether it
-      // is an answer is the schema's to say — choosing "Request changes" with no
-      // feedback yet leaves the same question open, carrying what it said.
-      const chosen = written(state.form, action.field, action.option);
-      return {
-        state: Object.freeze({ ...state, form: chosen, refusal: undefined }),
-        intent: { kind: "answer", values: chosen.values },
-      };
+      return settled({
+        ...state,
+        form: choosing(live.question.form, state.form, field, action.option),
+        refusal: undefined,
+      });
     }
     case "open-sidekick-question": {
       const pending = live.sidekick?.question;
@@ -4282,7 +4337,7 @@ export function reduceRepl(
         // The question this control was drawn for is not the one pending now.
         // Opening "whatever is pending" would put somebody in front of a
         // question they never asked to see.
-        return refuse(state, "that Sidekick question is no longer waiting.");
+        return refuse(state, "that Sidekick question is no longer waiting.", "sidekick");
       }
       return settled({
         ...state,
@@ -4296,7 +4351,7 @@ export function reduceRepl(
     }
     case "close-sidekick-question": {
       if (state.asking === undefined || !state.asking.open) {
-        return refuse(state, "the Sidekick's question form is not open.");
+        return refuse(state, "the Sidekick's question form is not open.", "sidekick");
       }
       // Hidden, not discarded. The question is still waiting and the values are
       // still theirs — the entry's close-clears-the-form rule is the entry's,
@@ -4311,10 +4366,10 @@ export function reduceRepl(
     }
     case "select-sidekick-field": {
       if (asking === undefined || asking.key !== action.question) {
-        return refuse(state, "that Sidekick question is not open.");
+        return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
       if (!asking.question.form.fields.some((one) => one.name === action.field)) {
-        return refuse(state, "this question has no such field.");
+        return refuse(state, "this question has no such field.", "sidekick");
       }
       return settled({
         ...state,
@@ -4327,31 +4382,27 @@ export function reduceRepl(
     }
     case "choose-sidekick": {
       if (asking === undefined || asking.key !== action.question) {
-        return refuse(state, "that Sidekick question is not open.");
+        return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
       const field = asking.question.form.fields.find((one) => one.name === action.field);
       if (field === undefined) {
-        return refuse(state, "this question has no such field.");
+        return refuse(state, "this question has no such field.", "sidekick");
       }
       if (field.choices === undefined || !field.choices.includes(action.option)) {
-        return refuse(state, "this field does not offer that value.");
+        return refuse(state, "this field does not offer that value.", "sidekick");
       }
-      // The same meaning activation has in the entry's form: the value goes in
-      // and the whole object is offered, because whether it is an answer is the
-      // schema's to say.
-      const chosen = written(asking.held.form, action.field, action.option);
-      return {
-        state: Object.freeze({
-          ...state,
-          asking: Object.freeze({ ...asking.held, form: chosen }),
-          refusal: undefined,
+      return settled({
+        ...state,
+        asking: Object.freeze({
+          ...asking.held,
+          form: choosing(asking.question.form, asking.held.form, field, action.option),
         }),
-        intent: { kind: "answer-sidekick", question: asking.key, values: chosen.values },
-      };
+        refusal: undefined,
+      });
     }
     case "answer-sidekick": {
       if (asking === undefined || asking.key !== action.question) {
-        return refuse(state, "that Sidekick question is not open.");
+        return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
       // The whole object, however it was assembled, and the key it belongs to.
       // Whether it is an answer is the schema's to say and the root asks it; a
@@ -4366,8 +4417,8 @@ export function reduceRepl(
       };
     }
     case "open-configure": {
-      const active = live.sidekick?.question;
-      void active;
+      const inspect =
+        Boolean(live.sidekick?.agent) && !live.sidekick?.busy && !live.sidekick?.inspectionBlocked;
       // Bound to the conversation it was asked of. A drawer opened for one
       // conversation cannot be applied to another, so a reply that finished and
       // opened a new one while somebody was reaching for this control opens a
@@ -4400,7 +4451,7 @@ export function reduceRepl(
             // reopening reuses it rather than asking again — and a different
             // conversation starts with none, because they are not its.
             offered: held.conversation === action.conversation ? held.offered : undefined,
-            reading: true,
+            reading: inspect,
             // A new selection, even where it opens on exactly the values the
             // last one applied: opening is a deliberate act, and an Apply
             // still in flight was asked by the drawer before this one.
@@ -4411,20 +4462,25 @@ export function reduceRepl(
         // Explicitly asked for, so it explicitly inspects. Opening a drawer is
         // the one moment a person has said they want to know what the agent
         // offers; nothing else here asks.
-        intent: {
-          kind: "inspect-configuration",
-          conversation: action.conversation,
-          // The model this drawer is actually showing, which is the saved
-          // preference rather than whatever the drawer held last: asking about
-          // one model and labelling the answer with another is how an
-          // inspection's defaults get relabelled as somebody's saved choice.
-          model: live.sidekick?.requested?.model,
-        },
+        intent: !inspect
+          ? { kind: "none" }
+          : {
+              kind: "inspect-configuration",
+              conversation: action.conversation,
+              // The model this drawer is actually showing, which is the saved
+              // preference rather than whatever the drawer held last: asking about
+              // one model and labelling the answer with another is how an
+              // inspection's defaults get relabelled as somebody's saved choice.
+              model: live.sidekick?.requested?.model,
+            },
       };
     }
     case "refresh-configure": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
+      }
+      if (!canRefresh(state.configuring, live.sidekick)) {
+        return settled(state);
       }
       return {
         state: Object.freeze({
@@ -4443,19 +4499,19 @@ export function reduceRepl(
     }
     case "close-configure": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       return closedConfigure(state);
     }
     case "choose-model": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       const offered = state.configuring.offered;
       if (offered === undefined || !offered.models.some((one) => one.id === action.model)) {
         // Never a value this agent did not offer: a stray id puts nothing in
         // the drawer rather than something the next turn will be refused for.
-        return refuse(state, "this agent did not offer that model.");
+        return refuse(state, "this agent did not offer that model.", "sidekick");
       }
       return settled({
         ...state,
@@ -4474,7 +4530,7 @@ export function reduceRepl(
     }
     case "choose-effort": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       const levels = state.configuring.offered?.effort;
       if (
@@ -4484,7 +4540,7 @@ export function reduceRepl(
       ) {
         // Only the levels of the model selected now. A list read for another
         // model is not this model's, and an unread one is not a list.
-        return refuse(state, "that effort does not belong to the model chosen here.");
+        return refuse(state, "that effort does not belong to the model chosen here.", "sidekick");
       }
       return settled({
         ...state,
@@ -4499,7 +4555,7 @@ export function reduceRepl(
     }
     case "name-agent": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       return settled({
         ...state,
@@ -4509,9 +4565,12 @@ export function reduceRepl(
     }
     case "apply-configure": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       const held = state.configuring;
+      if (held.agent === "") {
+        return settled(state);
+      }
       const current = live.sidekick?.agent;
       if (held.agent !== "" && current !== undefined && held.agent !== current) {
         // A different agent is a different conversation, explicitly. The old
@@ -4560,11 +4619,11 @@ export function reduceRepl(
     }
     case "scroll-sidekick-question": {
       if (asking === undefined) {
-        return refuse(state, "the Sidekick's question form is not open.");
+        return refuse(state, "the Sidekick's question form is not open.", "sidekick");
       }
       const window = admission.windows.get(DRAWER_WINDOW);
       if (window === undefined) {
-        return refuse(state, "this frame has not measured that form yet.");
+        return refuse(state, "this frame has not measured that form yet.", "sidekick");
       }
       return settled({
         ...state,
@@ -4583,11 +4642,11 @@ export function reduceRepl(
       // one a narrower frame drew nothing of, is not what these controls
       // belong to — and the controls are drawn by the same answer.
       if (presented?.kind !== "configure") {
-        return refuse(state, "Configure is not the drawer on screen.");
+        return refuse(state, "Configure is not the drawer on screen.", "sidekick");
       }
       const window = admission.windows.get(DRAWER_WINDOW);
       if (window === undefined) {
-        return refuse(state, "this frame has not measured that drawer yet.");
+        return refuse(state, "this frame has not measured that drawer yet.", "sidekick");
       }
       return settled({
         ...state,
@@ -4771,6 +4830,9 @@ function editCaret(
         : declared.find((one) => one.name === action.field);
     if (field === undefined) {
       return refuse(state, "this question has no such field.");
+    }
+    if (field.choices !== undefined) {
+      return refuse(state, "this field is answered by choosing one of its options.");
     }
     const caret = change(form.values[field.name] ?? "", form.carets?.[field.name]);
     const next = action.kind === "move-caret" ? form : written(form, field.name, caret.value);
@@ -5118,6 +5180,29 @@ function written(form: ReplFormState, field: string, value: string): ReplFormSta
 }
 
 /**
+ * One option of a choice field activated: chosen, or let go again.
+ *
+ * It only fills the form in. Offering the whole object here would send a form
+ * the moment its choices satisfied the schema, with its other optional fields
+ * still to be reached. Letting go leaves the field absent rather than empty,
+ * because an empty string is not one of the values it accepts.
+ */
+function choosing(
+  question: ReplQuestionForm,
+  held: ReplFormState,
+  field: ReplFormField,
+  option: string,
+): ReplFormState {
+  const chosen = written(held, field.name, option);
+  if (held.values[field.name] !== option || requiredNow(question, held.values, field)) {
+    return chosen;
+  }
+  const values = { ...chosen.values };
+  delete values[field.name];
+  return Object.freeze({ ...chosen, values: Object.freeze(values) });
+}
+
+/**
  * The request this action may act on, or none.
  *
  * One request: the one this screen selected *and* the one still pending. An
@@ -5152,16 +5237,25 @@ function clamped(offset: number, furthest: number): number {
  * earlier position projects a prefix that ends before it. Entry keys follow
  * admission order, and a Round is settled once its outcome is recorded.
  */
-function newestRound(view: ReplView): { readonly entry?: string; readonly settled?: boolean } {
-  const points = numbered(view.navigation);
-  const order = points.at(-1)?.entry ?? 0;
-  if (order < 1) {
-    return {};
+/** The timeline control that stands for the Round numbered `order`. */
+function roundNumberKey(order: number): string {
+  return `rail:round:${order}`;
+}
+
+function newestRound(
+  view: ReplView,
+): { readonly entry: string; readonly order: number; readonly settled: boolean } | undefined {
+  let order = 0;
+  let settled = false;
+  for (const { kind } of view.navigation.checkpoints) {
+    if (kind === "entry") {
+      order += 1;
+      settled = false;
+    } else if (kind === "terminal") {
+      settled = true;
+    }
   }
-  return {
-    entry: entryKey(order),
-    settled: points.some((one) => one.entry === order && one.point.kind === "terminal"),
-  };
+  return order < 1 ? undefined : { entry: entryKey(order), order, settled };
 }
 
 /**
@@ -5232,7 +5326,9 @@ export function elicitWithdrawn(state: ReplState): ReplState {
   }
   const remaining = state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit");
   if (remaining.length === state.route.drawers.length) {
-    return state;
+    // Closed, and it may still hold what was typed. The next question starts
+    // empty.
+    return state.form === EMPTY_FORM ? state : Object.freeze({ ...state, form: EMPTY_FORM });
   }
   return Object.freeze({
     ...state,
@@ -5342,8 +5438,12 @@ function settled(state: ReplState): ReplTransition {
   return { state: Object.freeze(state), intent: { kind: "none" } };
 }
 
-function refuse(state: ReplState, reason: string): ReplTransition {
-  return settled({ ...state, refusal: reason, refusalPosition: undefined });
+function refuse(
+  state: ReplState,
+  reason: string,
+  refusalOwner: "round" | "sidekick" = "round",
+): ReplTransition {
+  return settled({ ...state, refusal: reason, refusalOwner });
 }
 
 function formatDraft(state: ReplState): ReplTransition {
@@ -5420,11 +5520,22 @@ type ReplChatComposed =
       readonly kind: "text";
       /** Fit this row to one terminal line when present, keeping the suffix visible. */
       readonly tail?: string;
+      /** What the row says instead where `text` takes more than one terminal line. */
+      readonly short?: string;
+      /**
+       * How long whatever starts the row has taken, at the right end of its first
+       * terminal line. `text` is fitted to one line beside it.
+       */
+      readonly total?: string;
+      /** What follows `text` beside `total`, or takes the next line where both do not fit. */
+      readonly note?: { readonly text: string; readonly token: ReplPresentationRole };
       readonly key: string;
       readonly text: string;
       readonly style: ReplRowStyle;
       /** The origin drawn over the first four cells of its first row, where marked. */
       readonly mark?: ReplOriginMark;
+      /** Whether every row it takes starts with {@link COMMAND_EDGE}, over two cells it leaves blank. */
+      readonly edge?: true;
       readonly action?: { readonly [name: string]: Json };
       /**
        * The logical lines a written body is drawn as, with its Markdown runs.
@@ -5442,6 +5553,8 @@ interface ReplChatControl {
   readonly action: { readonly [name: string]: Json };
   readonly style: ReplRowStyle;
   readonly button?: true;
+  /** The text this acts on, by its key: offered only while that text is whole in the window. */
+  readonly shownWith?: string;
 }
 
 function chatRetry(asked: {
@@ -5878,7 +5991,11 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
     before.text !== next.text ||
     before.mark?.text !== next.mark?.text ||
     before.mark?.role !== next.mark?.role ||
-    before.tail !== next.tail
+    before.tail !== next.tail ||
+    before.short !== next.short ||
+    before.total !== next.total ||
+    before.note?.text !== next.note?.text ||
+    before.note?.token !== next.note?.token
   ) {
     return false;
   }
@@ -5904,6 +6021,33 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
   );
 }
 
+interface ChatRowText {
+  readonly label: string;
+  readonly runs: readonly ReplTokenRun[];
+}
+
+function plainChatRow(label: string, runs: readonly ReplTokenRun[]): ChatRowText {
+  return { label, runs };
+}
+
+/**
+ * The same row with the command's grey edge at the column its text starts from.
+ *
+ * Drawn after the text is cut, so a row the command wraps onto has it as well.
+ */
+function edgedChatRow(label: string, runs: readonly ReplTokenRun[]): ChatRowText {
+  const before = `${CONTROL_ROOM}${MARKER_ROOM}`;
+  const behind = before.length + COMMAND_EDGE.length;
+  return {
+    label: `${before}${COMMAND_EDGE}${label.slice(behind)}`,
+    runs: tokenRuns([
+      { text: before, token: "metadata" },
+      { text: COMMAND_EDGE, token: "form-edge" },
+      ...slicedRuns(runs, behind, label.length),
+    ]),
+  };
+}
+
 function chatSequence(
   composed: readonly ReplChatComposed[],
   fitted?: readonly ReplFittedLine[],
@@ -5926,14 +6070,14 @@ function chatSequence(
       rows.push(one);
       continue;
     }
+    const drawn = one.edge === true ? edgedChatRow : plainChatRow;
     for (const own of chatLinesOf(one)) {
       const pieces = cuts.get(own.key);
       if (pieces === undefined) {
         rows.push({
           kind: "text",
           key: own.key,
-          label: own.text,
-          runs: own.runs,
+          ...drawn(own.text, own.runs),
           item: one,
           first: own.key === one.key,
         });
@@ -5943,8 +6087,10 @@ function chatSequence(
           rows.push({
             kind: "text",
             key: piece.key,
-            label: `${indent}${piece.text}`,
-            runs: tokenRuns([{ text: indent, token: one.style.role }, ...piece.runs]),
+            ...drawn(
+              `${indent}${piece.text}`,
+              tokenRuns([{ text: indent, token: one.style.role }, ...piece.runs]),
+            ),
             item: one,
             first: own.key === one.key && !piece.continuation,
             continuation: piece.continuation,
@@ -6016,14 +6162,65 @@ function chatWindow(view: ReplView, context: ReplPresentationContext): readonly 
     return [];
   }
   const materialize = context.chatMaterialize ?? materializeChatRow;
-  return sequence.rows
-    .slice(held.from, held.from + held.count)
-    .flatMap((one) =>
-      one.kind === "control" && one.companion !== undefined
-        ? [materialize(one), materialize(one.companion)]
-        : [materialize(one)],
-    );
+  const rows = sequence.rows.slice(held.from, held.from + held.count);
+  const found = rows.flatMap((one) => {
+    if (one.kind !== "control") {
+      return [materialize(one)];
+    }
+    // A control follows its text, so the text is whole where its first row is shown.
+    const text = one.shownWith === undefined ? undefined : sequence.positions.get(one.shownWith);
+    if (text !== undefined && text < held.from) {
+      return [line(`${one.key}:hidden`, "", ORDINARY)];
+    }
+    return one.companion === undefined
+      ? [materialize(one)]
+      : [materialize(one), materialize(one.companion)];
+  });
+  return commandStop(rows, found, view);
 }
+
+/**
+ * The same rows, with a request's command as a stop where focus was on its buttons.
+ *
+ * Only while neither button is offered in the window, or the command already has
+ * focus. It asks for the focus they lose, unless this frame puts focus somewhere
+ * else, and Right goes back to them. The window's own anchor stands in for a
+ * command that is its first row by then.
+ */
+function commandStop(
+  rows: readonly ReplChatPreparedRow[],
+  found: readonly Described[],
+  view: ReplView,
+): readonly Described[] {
+  const focused = view.focused;
+  if (focused === undefined || found.some((one) => one.key === focused)) {
+    return found;
+  }
+  const command = rows.find(
+    (one) =>
+      one.kind === "text" &&
+      one.item.edge === true &&
+      [":answer", ":delegate", COMMAND_STOP].some((part) => one.item.key + part === focused),
+  );
+  if (command?.kind !== "text") {
+    return found;
+  }
+  const first = found.find((one) => readDescription(one.description).component === LINE);
+  const key = command.item.key + COMMAND_STOP;
+  if (focused !== key && found.some((one) => one.key === `${command.item.key}:answer`)) {
+    return found;
+  }
+  return found.map((one) =>
+    one.key === command.key && (focused === key || one !== first)
+      ? readingStop(one, key, "chat", focused, {
+          group: command.item.key,
+          claims: focused !== key && focusClaim(view) === undefined,
+        })
+      : one,
+  );
+}
+
+const COMMAND_STOP = ":command";
 
 type ChatFacts = readonly (string | number | boolean | null | undefined)[];
 
@@ -6101,7 +6298,8 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     view.state.showUsage === true ? reading?.inspectUsage : undefined,
     reading?.setup?.phase,
     reading?.setup?.failure,
-    staging?.pendingStatus,
+    staging?.pendingStatus?.text,
+    staging?.pendingStatus?.total,
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
@@ -6113,6 +6311,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       facts.push(
         packet.key,
         packet.label,
+        packet.exploration?.text,
         packet.roundDelivery?.entry,
         packet.roundDelivery?.message,
       );
@@ -6121,6 +6320,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   const delivery = reading?.liveRoundDelivery;
   facts.push(
     undefined,
+    reading === undefined ? undefined : exploringTurn(reading, staging?.pendingStatus)?.key,
     delivery?.conversation,
     delivery?.response,
     delivery?.entry,
@@ -6143,6 +6343,8 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       one.message,
       one.entry,
       one.settled,
+      staging?.roundTotals.get(one.entry),
+      staging?.waiting?.entry === one.entry ? staging.waiting.kind : undefined,
       view.state.showUsage === true ? one.usageLine : undefined,
       entry?.key,
       entry?.order,
@@ -6157,10 +6359,10 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   }
   const detail = staging?.componentActivity;
   if (detail !== undefined) {
-    facts.push(detail.entry, detail.reply, detail.label, detail.elapsed);
+    facts.push(detail.entry, detail.reply, detail.label, detail.time);
   }
   for (const slot of staging?.activity ?? []) {
-    facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.elapsed);
+    facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.time);
   }
   return facts;
 }
@@ -6218,6 +6420,7 @@ export function createChatPreparationStore(
         readonly renderer: ReplRenderer;
         readonly prefix: SettledChatPrefix | undefined;
         readonly statusFits: ReadonlyMap<string, { text: string; tail: string; fitted: string }>;
+        readonly timedRows: ReadonlyMap<string, TimedRow>;
       }
     | undefined;
   const tables: ReplTableLayouts = new WeakMap();
@@ -6275,8 +6478,35 @@ export function createChatPreparationStore(
       formatted.settle();
       const fittedChat: ReplChatComposed[] = [];
       const statusFits = new Map<string, { text: string; tail: string; fitted: string }>();
+      const timedRows = new Map<string, TimedRow>();
       for (const one of chat) {
-        if (one.kind === "text" && one.tail !== undefined) {
+        if (one.kind === "text" && one.total !== undefined) {
+          let retained = previous?.timedRows.get(one.key);
+          if (retained === undefined || !sameSettledChatItem(retained.composed, one)) {
+            const fitted = yield* fitTimedRow(renderer, view.size, one, one.total, room);
+            if (!fitted.ok) {
+              return fitted;
+            }
+            retained = { composed: one, fitted: fitted.value };
+          }
+          timedRows.set(one.key, retained);
+          fittedChat.push(retained.fitted);
+        } else if (one.kind === "text" && one.short !== undefined) {
+          let retained = previous?.statusFits.get(one.key);
+          if (retained?.text !== one.text || retained.tail !== one.short) {
+            const whole = yield* fitCells(renderer, view.size, one.text, "", room);
+            if (!whole.ok) {
+              return whole;
+            }
+            retained = {
+              text: one.text,
+              tail: one.short,
+              fitted: whole.value.text === one.text ? one.text : one.short,
+            };
+          }
+          statusFits.set(one.key, retained);
+          fittedChat.push({ ...one, text: retained.fitted, short: undefined });
+        } else if (one.kind === "text" && one.tail !== undefined) {
           let retained = previous?.statusFits.get(one.key);
           if (retained?.text !== one.text || retained.tail !== one.tail) {
             const fitted = yield* fitCells(renderer, view.size, one.text, one.tail, room);
@@ -6443,6 +6673,7 @@ export function createChatPreparationStore(
           rows: view.size.rows,
           sequence,
           statusFits,
+          timedRows,
         };
         liveCuts = live;
         complete = true;
@@ -6457,6 +6688,79 @@ export function createChatPreparationStore(
       }
     },
   };
+}
+
+/** A row as it was composed, and as it was fitted beside its time. */
+interface TimedRow {
+  readonly composed: ReplChatComposed;
+  readonly fitted: ReplChatComposed;
+}
+
+/**
+ * One row with the time of whatever starts it at its right end.
+ *
+ * The time is drawn whole. The words give up what they need to: first for their
+ * shorter spelling, then for the start of it. A note is never cut, because the
+ * end of it is what it is there to say.
+ */
+function* fitTimedRow(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  one: Extract<ReplChatComposed, { kind: "text" }>,
+  total: string,
+  room: number,
+): Operation<Result<ReplChatComposed>> {
+  const width = room - total.length - 2;
+  const role = one.style.role;
+  const note = one.note;
+  const spellings = [
+    ...(note === undefined ? [] : [{ words: one.text, beside: note.text }]),
+    { words: one.text, beside: "" },
+    ...(one.short === undefined ? [] : [{ words: one.short, beside: "" }]),
+  ];
+  let words = "";
+  let beside = "";
+  let cells = 0;
+  for (const spelling of spellings) {
+    const whole = `${spelling.words}${spelling.beside}`;
+    const fitted = yield* fitCells(renderer, size, whole, "", width);
+    if (!fitted.ok) {
+      return fitted;
+    }
+    const fits = fitted.value.text === whole;
+    words = fits ? spelling.words : fitted.value.text;
+    beside = fits ? spelling.beside : "";
+    cells = fitted.value.cells;
+    if (fits) {
+      break;
+    }
+  }
+  const gap = " ".repeat(Math.max(0, room - cells - total.length));
+  const lines: ReplMarkdownLine[] = [
+    {
+      text: `${words}${beside}${gap}${total}`,
+      runs: tokenRuns([
+        { text: words, token: role },
+        ...(note === undefined || beside === "" ? [] : [{ text: beside, token: note.token }]),
+        { text: gap, token: role },
+        { text: total, token: "metadata" },
+      ]),
+    },
+  ];
+  if (note !== undefined && beside === "") {
+    const text = `${CONTROL_ROOM}${MARKER_ROOM}${note.text.replace(/^ · /, "")}`;
+    lines.push({ text, runs: tokenRuns([{ text, token: note.token }]) });
+  }
+  return Ok(
+    Object.freeze({
+      ...one,
+      text: lines.map((line) => line.text).join("\n"),
+      lines,
+      short: undefined,
+      note: undefined,
+      total: undefined,
+    }),
+  );
 }
 
 /**
@@ -6959,23 +7263,37 @@ function row(
     readonly claim?: string | undefined;
     /** What this row's label is made of, where it is made of more than one thing. */
     readonly runs?: readonly ReplTokenRun[];
-    /** Whether this control is drawn as a filled button, with a one-cell marker. */
+    /** Whether this control is drawn as a filled button, with one cell in front of its label. */
     readonly button?: true;
+    /** Whether this control is as wide as its label and the cell on each side of it. */
+    readonly inline?: true;
+    /** What kind of control this is, where being a button or a row does not say. */
+    readonly kind?: ReplControlKind;
+    /** Whether its label starts one cell in, on a row as wide as its pane. */
+    readonly near?: true;
     readonly personRule?: boolean;
   } = {},
 ): Described {
   const claims = options.focus === true || options.claim === key;
-  // The cells in front of the label are their own stretch, so focus underlines
-  // the label alone.
-  const prefix = controlText("", options.button === true, options.personRule);
+  // The cells around the label are their own stretches, so focus emphasizes the
+  // label alone.
+  const inline = options.inline === true;
+  const prefix =
+    inline || options.button === true || options.near === true || options.personRule === true
+      ? " "
+      : "  ";
   const runs = tokenRuns([
-    { text: options.personRule === true ? prefix[0]! : prefix, token: "control-room" },
+    { text: prefix, token: "control-room" },
     ...(options.personRule === true ? [{ text: "│", token: "person-rule" as const }] : []),
     ...(options.runs ?? [{ text: label, token: style.role }]),
+    ...(inline ? [{ text: " ", token: "control-room" as const }] : []),
   ]);
   return {
     key,
-    style,
+    style: controlStyle(
+      style,
+      options.kind ?? (inline || options.button === true ? "button" : "row"),
+    ),
     runs,
     description: describeNode<ReplAction>({
       key,
@@ -6984,11 +7302,24 @@ function row(
         label,
         ...select,
         ...(options.button === true ? { button: true } : {}),
+        ...(inline ? { inline: true } : {}),
+        ...(options.near === true ? { near: true } : {}),
         ...(options.personRule === true ? { personRule: true } : {}),
       },
       ...(claims ? { focus: true } : {}),
     }),
   };
+}
+
+/**
+ * Whether the question that just closed stood in the Round editor's place.
+ *
+ * What comes back then is the draft somebody was in the middle of, rather than
+ * the control that opened the question or the answer they just gave.
+ */
+function returnsToDraft(view: ReplView): boolean {
+  const kind = view.state.restore?.kind;
+  return (kind === "asked" || kind === "answered") && !modalOpen(view) && roundEditorVisible(view);
 }
 
 /**
@@ -7006,13 +7337,16 @@ export function focusClaim(view: ReplView): string | undefined {
     return undefined;
   }
   if (state.restore.kind === "reveal" || state.restore.kind === "focus") {
-    return state.restore.key;
+    return sideFocusKey(view, state.restore.key);
   }
   if (modalOpen(view)) {
     return undefined;
   }
+  if (returnsToDraft(view)) {
+    return "footer:input";
+  }
   if (state.restore.kind === "asked") {
-    return live.question === undefined || state.route.at !== undefined ? undefined : "footer:asked";
+    return answerable(view) === undefined ? undefined : "footer:asked";
   }
   if (state.restore.kind === "message") {
     // Silent while the Sidekick is not the reading on screen — a claim naming a
@@ -7131,8 +7465,18 @@ export function focusSettled(
    * one asking only whether a request is spent — leaves it out.
    */
   admission?: ReplAdmission,
+  previousFocus?: string,
 ): ReplState {
   let state = view.state;
+  // A wheel can move the other side without taking keyboard focus. Only a
+  // change of focus or an explicit press supersedes that choice.
+  if (
+    (focused === SOURCE_ANCHOR || focused === READING_ANCHOR) &&
+    (focused !== previousFocus || focusClaim(view) === focused) &&
+    sidesShown(view)
+  ) {
+    state = onSide(state, focused === SOURCE_ANCHOR ? "source" : "output");
+  }
   const readingWindow = admission?.windows.get(READING_WINDOW);
   if (readingWindow?.round !== undefined && readingWindow.capacity > 0) {
     const key = entryReadingKeyOf(state, view.model);
@@ -7155,7 +7499,11 @@ export function focusSettled(
     state = withTabOffset(state, state.sidekickTab, tabFrom);
   }
   const from = admission?.windows.get(DRAWER_WINDOW)?.from;
-  if (from !== undefined && focused?.startsWith("drawer:value:")) {
+  if (
+    from !== undefined &&
+    (focused?.startsWith("drawer:value:") === true ||
+      focused?.startsWith("drawer:choice:") === true)
+  ) {
     if (view.selection.drawers.at(-1)?.kind === "live-elicit" && state.form.offset !== from) {
       state = Object.freeze({ ...state, form: Object.freeze({ ...state.form, offset: from }) });
     } else if (
@@ -7406,6 +7754,20 @@ function selected(on: boolean): string {
   return on ? "* " : "  ";
 }
 
+/** How a tab is described: as wide as its name, with a line under the open one. */
+const VIEW_TAB = Object.freeze({ inline: true, kind: "tab" } as const);
+
+/** What follows a tab's label while the Sidekick asks something behind it. */
+const QUESTION_MARK = " ?";
+
+/** That tab's label with the mark in the waiting colour. */
+function askingRuns(label: string, token: ReplPresentationRole): readonly ReplTokenRun[] {
+  return tokenRuns([
+    { text: label, token },
+    { text: QUESTION_MARK, token: "waiting" },
+  ]);
+}
+
 /**
  * The word beside Pause for a live entry, or none when Pause has no place.
  *
@@ -7490,11 +7852,9 @@ export function readinessOf(view: ReplView): ReplReadiness {
   }
   const order = last.order;
   if (!model.settled) {
-    if (live.question !== undefined) {
-      return { kind: "answer", order };
-    }
-    if (live.agent.requests.length > 0) {
-      return { kind: "permission", order };
+    const wait = pendingWaits(live)[0];
+    if (wait !== undefined) {
+      return { kind: wait.kind, order };
     }
     // Admitted, no outcome, nothing running it: whatever was doing the work is
     // gone and the file still says the entry never finished. The Journal decides
@@ -7505,6 +7865,67 @@ export function readinessOf(view: ReplView): ReplReadiness {
   // half's to answer: the close is appended while the task that produced it is
   // unwinding, and a submission taken in that window has nowhere to go.
   return live.running ? { kind: "settling", order } : { kind: "ready", next: order + 1 };
+}
+
+/** What the running Round has asked a person for and not been given. */
+type ReplRoundWait =
+  | { readonly kind: "answer"; readonly started?: number }
+  | {
+      readonly kind: "permission";
+      readonly started?: number;
+      readonly request: ReplLivePermission;
+    };
+
+/**
+ * The question and the permission request a Round is held by, the older first.
+ *
+ * The row that names the wait, the marks beside the Round and the button that
+ * opens it all read this one order, so the button opens what the row names. A
+ * start this process did not see cannot be compared, and then the question leads.
+ */
+function pendingWaits(live: ReplLive): readonly ReplRoundWait[] {
+  const waits: ReplRoundWait[] = [];
+  if (live.question !== undefined) {
+    waits.push({ kind: "answer", started: live.question.started });
+  }
+  const request = live.agent.requests[0];
+  if (request !== undefined) {
+    waits.push({ kind: "permission", started: request.started, request });
+  }
+  const [first, second] = waits;
+  return first?.started !== undefined &&
+    second?.started !== undefined &&
+    second.started < first.started
+    ? [second, first]
+    : waits;
+}
+
+/** What `entry` waits on as its marks say it, unless a pause already speaks for it. */
+function roundWait(entry: ReplEntry, view: ReplView): ReplRoundWait | undefined {
+  return view.live.running &&
+    view.state.route.at === undefined &&
+    entry.terminal === undefined &&
+    entry.key === view.model.entries.at(-1)?.key &&
+    !holding(entry, view)
+    ? pendingWaits(view.live)[0]
+    : undefined;
+}
+
+/**
+ * What the timeline's Answer opens in this frame, or none.
+ *
+ * The older request that is not already on the screen. An open question holds
+ * its own way out and offers a waiting permission itself.
+ */
+function answerable(view: ReplView): ReplRoundWait | undefined {
+  if (view.state.route.at !== undefined) {
+    return undefined;
+  }
+  return pendingWaits(view.live).find((wait) =>
+    wait.kind === "answer"
+      ? staged(view) === undefined || !questionOpen(view)
+      : permissionRequested(view) !== undefined && !questionOpen(view),
+  );
 }
 
 /** Whether this readiness is one a submission would be admitted into. */
@@ -7650,7 +8071,7 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   if (focused !== undefined && focused.startsWith("drawer:choice:")) {
     // One offered value. Taking it fills the field rather than answering the
     // question, which still needs submitting.
-    return "Enter chooses";
+    return letsGo(view, focused) ? "Enter clears" : "Enter chooses";
   }
   if (
     focused === "drawer:form:submit" ||
@@ -7665,6 +8086,23 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   // true of every control. Pointer equivalence is worth saying where there is
   // room for it, and the narrow row has other things to spend those columns on.
   return narrow ? "Enter activates" : "Enter or click activates";
+}
+
+/** Whether activating this option takes it back out of the field it is in. */
+function letsGo(view: ReplView, focused: string): boolean {
+  const asking = presentedAsking(view);
+  const question = asking?.question ?? view.live.question;
+  const held = asking?.held.form ?? view.state.form;
+  return (
+    question?.form.fields.some(
+      (one) =>
+        one.choices !== undefined &&
+        // Saying so would say which option a protected field holds.
+        one.secret !== true &&
+        focused === `drawer:choice:${one.name}:${held.values[one.name]}` &&
+        !requiredNow(question.form, held.values, one),
+    ) === true
+  );
 }
 
 /** What joins the parts of the guidance row. */
@@ -7723,11 +8161,6 @@ function requiredLength(parts: readonly GuidancePart[]): number {
     .filter((part) => part.required === true)
     .map((part) => part.text)
     .join(GUIDANCE_SEPARATOR).length;
-}
-
-export function executionRefusal(view: ReplView): string | undefined {
-  const refusal = view.state.refusal;
-  return refusal === undefined ? undefined : `! ${refusal.replaceAll("\n", " ")}`;
 }
 
 export function drawerGuidance(view: ReplView): string {
@@ -7796,7 +8229,7 @@ function guidanceParts(
     return [
       { text: drawerState(view, readiness), required: true },
       { text: primaryAction(view, compact), required: true },
-      { text: "Esc closes", required: true },
+      { text: permissionOpen(view) ? "Esc denies" : "Esc closes", required: true },
       move,
       ...scrolling,
     ];
@@ -7855,6 +8288,10 @@ function drawerLine(
   return line(key, text, style, padded(runs, text.length, style.role));
 }
 
+function edgeToken(invalid: boolean | undefined): ReplPresentationRole {
+  return invalid === true ? "form-edge-invalid" : "form-edge";
+}
+
 function field(
   key: string,
   prompt: string,
@@ -7879,13 +8316,18 @@ function field(
      * and the rows below it are read rather than reached.
      */
     readonly block?: true;
+    /** Whether the last submission refused what this field holds. */
+    readonly invalid?: boolean;
     readonly tab?: Readonly<Record<string, ReplViewData>>;
   } = {},
 ): Described {
   const parts = fieldParts(prompt, options.block === true ? "" : text);
   const runs = tokenRuns([
     { text: parts.room, token: "control-room" },
-    { text: parts.prompt, token: style.role },
+    {
+      text: parts.prompt,
+      token: prompt === FIELD_EDGE ? edgeToken(options.invalid) : style.role,
+    },
     ...(options.block === true
       ? []
       : [
@@ -7897,7 +8339,7 @@ function field(
   ]);
   return {
     key,
-    style,
+    style: controlStyle(style, "row"),
     runs,
     description: describeNode<ReplAction>({
       key,
@@ -7910,6 +8352,7 @@ function field(
         caret: caretFor(text, options.caret).offset,
         ...(options.caret?.backward === true ? { backward: true } : {}),
         ...(options.caret?.column === undefined ? {} : { column: options.caret.column }),
+        ...(options.invalid === true ? { invalid: true } : {}),
         ...(options.block === undefined ? {} : { block: options.block }),
         ...(options.field === undefined ? {} : { field: options.field }),
         ...(options.question === undefined ? {} : { question: options.question }),
@@ -7972,8 +8415,10 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
   }
 
   const width = view.size.columns;
-  const elapsed = (started: number, finished = restore.at): string =>
-    `${(finished - started).toFixed(1)}s`;
+  const elapsed = (started: number, finished = restore.stopped ? restore.at : undefined): string =>
+    finished === undefined
+      ? elapsedTime(restore.at - started, "running")
+      : elapsedTime(finished - started, "finished");
   const fit = (text: string, room: number): string =>
     text.length <= room ? text : text.slice(0, room - 1) + "…";
   function write(key: string, text: string, role: ReplPresentationRole): void {
@@ -7985,7 +8430,13 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
     ` XMD REPL   resuming ${view.state.route.execution}`,
     width - time.length - 3,
   );
-  write("restore-header", heading.padEnd(width - time.length - 2) + time, "pane-heading");
+  const lead = heading.padEnd(width - time.length - 2);
+  items.push(
+    line("refusal:restore-header", lead + time, styleOf("pane-heading"), [
+      { text: lead, token: "pane-heading" },
+      { text: time, token: "metadata" },
+    ]),
+  );
   const command = restore.command;
   const commandWidth = width - 4;
   if (width >= 85) {
@@ -8082,14 +8533,19 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
       write(`failure:diagnostic:${index}`, text, "source");
     }
     items.push(
-      row("refusal:failure:retry", "[Retry]", { select: "retry-restore" }, styleOf("action")),
+      row("refusal:failure:retry", "[Retry]", { select: "retry-restore" }, styleOf("action"), {
+        inline: true,
+      }),
       row(
         "refusal:failure:show-error",
         "[Show error details]",
         { select: "show-restore-error" },
         styleOf("action"),
+        { inline: true },
       ),
-      row("refusal:failure:quit", "[Quit]", { select: "exit" }, styleOf("action")),
+      row("refusal:failure:quit", "[Quit]", { select: "exit" }, styleOf("action"), {
+        inline: true,
+      }),
     );
   }
   return items;
@@ -8125,6 +8581,7 @@ function sidekickNoticeRows(view: ReplView, reason: readonly string[] = []): rea
         turn: notice.turn,
       },
       styleOf("action"),
+      { inline: true },
     ),
     ...reason.map((text, index) => line(`notice:reason:${index}`, text, styleOf("output"))),
     line("notice:help", "Click X or press Esc", styleOf("metadata")),
@@ -8203,13 +8660,10 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // sentence instead, which is the one thing it can offer.
     if (profileFor(view.size) !== "too-small") {
       items.push(
-        row(
-          "footer:exit",
-          "[exit]",
-          { select: "exit" },
-          styleOf("action"),
-          view.state.route.at === undefined ? { focus: true } : {},
-        ),
+        row("footer:exit", "[exit]", { select: "exit" }, styleOf("action"), {
+          inline: true,
+          ...(view.state.route.at === undefined ? { focus: true } : {}),
+        }),
       );
     }
     return { items, rows: items };
@@ -8235,7 +8689,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const showSidekick = narrow
     ? state.route.view === "sidekick"
     : (state.route.right ?? "sidekick") === "sidekick";
-  const showSessions = !narrow || routed === "sessions";
+  const folded = sessionsFolded(view);
+  const showSessions = narrow ? routed === "sessions" : !folded;
   /**
    * Whether the Sidekick's own question form is covering its pane.
    *
@@ -8247,12 +8702,13 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
    */
   const covered = presentedAsking(view) !== undefined;
   // The staged composition draws the Transcript of agent work on the left and
-  // reaches a Round's recorded steps through the Round pane's breadcrumbs, so
-  // the two surface headings and the Entries rows have no region in it.
+  // chooses a Round from the timeline, so the two surface headings and the
+  // Entries rows have no region in it.
   const workspace = staged(view);
 
   const workCovered = inlineInspectionOpen(view);
-  const showEntry = !workCovered && (!narrow || (routed === "entries" && !showSidekick));
+  const roundPane = !narrow || (routed === "entries" && !showSidekick);
+  const showEntry = !workCovered && roundPane;
 
   // Which surface to be on belongs to neither surface. A narrow frame mounts one
   // outlet, so a control that lives inside the outlet can only take somebody
@@ -8260,39 +8716,48 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // they cannot reach. Both controls are described at every size; the route
   // decides which outlet's rows follow them, never whether they exist.
   const inspected = state.route.at !== undefined;
+  // The staged narrow frame draws these as the tabs of its top bar.
+  const switching = narrow && workspace !== undefined;
+  const sessionsOpen = routed === "sessions" && !(narrow && showSidekick);
+  const roundsOpen = routed === "entries" && !(narrow && showSidekick);
+  const viewStyle = (open: boolean): ReplRowStyle =>
+    styleOf(switching && !open ? "metadata" : "pane-heading", { selected: open });
   const toSessions = row(
     "sessions:heading",
-    `${selected(routed === "sessions" && !(narrow && showSidekick))}Sessions`,
+    switching ? "Sessions" : `${selected(sessionsOpen)}Sessions`,
     { select: "surface", surface: "sessions" },
-    styleOf("pane-heading", { selected: routed === "sessions" && !(narrow && showSidekick) }),
-    narrow && workspace !== undefined ? { button: true } : {},
+    viewStyle(sessionsOpen),
+    switching ? VIEW_TAB : {},
   );
   const toEntries = row(
     "entries:heading",
-    `${selected(routed === "entries" && !(narrow && showSidekick))}${workspace === undefined ? "Entries" : "Rounds"}`,
+    switching ? "Rounds" : `${selected(roundsOpen)}Rounds`,
     { select: "surface", surface: "entries" },
-    styleOf("pane-heading", { selected: routed === "entries" && !(narrow && showSidekick) }),
-    narrow && workspace !== undefined ? { button: true } : {},
+    viewStyle(roundsOpen),
+    switching ? VIEW_TAB : {},
   );
   // The way between surfaces belongs to neither of them. A narrow frame mounts
   // one outlet, so both controls are described there whichever composition is
-  // drawing it; a wider staged frame reaches recorded steps through the
-  // selected work's current breadcrumb instead.
+  // drawing it; a wider staged frame shows every view at once.
   if (workspace === undefined || narrow) {
     items.push(toSessions);
   }
-  // In a narrow frame the two are one navigation bar above the routed outlet. In
-  // a sidebar each heading stays with the list it names, which is where a reader
-  // looks for it.
+  // In a narrow frame the two share the top bar with Sidekick. In a sidebar each
+  // heading stays with the list it names, which is where a reader looks for it.
   if (narrow) {
+    const label = switching ? "Sidekick" : `${selected(showSidekick)}Sidekick`;
+    const asks = workspace !== undefined && !showSidekick && askingOutOfSight(view);
     items.push(toEntries);
     items.push(
       row(
         "surface:sidekick",
-        `${selected(showSidekick)}Sidekick`,
+        asks ? label + QUESTION_MARK : label,
         { select: "pane", pane: "sidekick" },
-        styleOf("pane-heading", { selected: showSidekick }),
-        workspace === undefined ? {} : { button: true },
+        viewStyle(showSidekick),
+        {
+          ...(switching ? VIEW_TAB : {}),
+          ...(asks ? { runs: askingRuns(label, "metadata") } : {}),
+        },
       ),
     );
   }
@@ -8304,7 +8769,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // order the arrows move through them.
     items.push(
       ...workspaceHeadings(view, {
-        transcript: !narrow || routed === "sessions",
+        transcript: showSessions,
+        folded,
         sessionRows: context.sessions,
         work: showEntry && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
@@ -8414,7 +8880,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
               entry: entry === tab,
             },
             styleOf(active ? "pane-heading" : "metadata", { selected: active }),
-            { claim, button: true },
+            { claim, ...VIEW_TAB },
           ),
         );
       }
@@ -8422,13 +8888,21 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     for (const tab of workspace === undefined ? [...tabs].reverse() : tabs) {
       const waiting =
         tab.pane === "sidekick" && !tab.active && live.sidekick?.question !== undefined;
+      const role = tab.active ? "pane-heading" : "metadata";
       items.push(
         row(
           tab.key,
-          waiting ? `${tab.label} (question)` : tab.label,
+          !waiting
+            ? tab.label
+            : workspace === undefined
+              ? `${tab.label} (question)`
+              : tab.label + QUESTION_MARK,
           { select: "pane", pane: tab.pane },
-          styleOf(tab.active ? "pane-heading" : "metadata", { selected: tab.active }),
-          workspace === undefined ? {} : { button: true },
+          styleOf(role, { selected: tab.active }),
+          {
+            ...VIEW_TAB,
+            ...(waiting && workspace !== undefined ? { runs: askingRuns(tab.label, role) } : {}),
+          },
         ),
       );
     }
@@ -8485,13 +8959,19 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const receipt = selectedReceipt(view);
   if (inspectable && (model.entries.length > 0 || receipt !== undefined)) {
     const entry = workspaceEntry(view);
-    if (
-      workspace !== undefined &&
-      (entry?.terminal !== undefined || receipt !== undefined) &&
-      view.roundDocument?.inspection === undefined &&
-      !state.draftOpen &&
-      state.route.scopes.length <= 1
-    ) {
+    if (sidesShown(view)) {
+      if (context.sourceReading !== undefined) {
+        items.push(
+          ...anchored(
+            readingRows(context.sourceReading, context, SOURCE_WINDOW),
+            SOURCE_ANCHOR,
+            "source",
+            view.focused,
+            true,
+          ),
+        );
+      }
+    } else if (roundTabsShown(view)) {
       for (const tab of ["source", "output"] as const) {
         const active = state.route.step === undefined && (state.route.tab ?? "output") === tab;
         items.push(
@@ -8502,13 +8982,20 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
               ? { select: "read-receipt", tab }
               : { select: "read-round", entry: entry!.key, tab },
             styleOf(active ? "pane-heading" : "metadata", { selected: active }),
+            VIEW_TAB,
           ),
         );
       }
     }
     if (prepared !== undefined) {
       items.push(
-        ...anchored(readingRows(prepared, context), "reading:anchor", "selected", view.focused),
+        ...anchored(
+          readingRows(prepared, context, READING_WINDOW),
+          READING_ANCHOR,
+          "selected",
+          view.focused,
+          sidesShown(view),
+        ),
       );
     }
   }
@@ -8552,62 +9039,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     items.push(line("notice:state", "× reply failed", styleOf("failed-outcome")));
   }
   items.push(...sidekickNoticeRows(view, context.noticeReason));
-  const inlineHistory = inlineHistoryOffered(view);
-  // The empty live workspace keeps History as a place focus can go, so the
-  // footer and the History shortcut stay where they will be once a Round is
-  // admitted; with nothing to open, activating it only keeps focus there.
-  const emptyHistory =
-    workspace !== undefined &&
-    state.route.at === undefined &&
-    model.entries.length === 0 &&
-    !modalOpen(view);
-  const reading = inlineHistory ? historyChoice(view) : undefined;
-  const historyWidth = context.wideHistoryMap ?? context.historySplit?.map;
-  // Built once each: the heading's arrows reach into the same numbers and steps
-  // this pass draws.
-  const roundItems = inlineHistory ? historyItems(view, historyWidth) : [];
-  const stepItems =
-    reading !== undefined && state.historySteps?.entry === reading.key
-      ? historyStepItems(view, view.size.columns)
-      : undefined;
-  // The first step's key while the chosen Round's steps are shown.
-  const expanded =
-    stepItems === undefined
-      ? undefined
-      : (stepItems.find((item) => item.action !== undefined)?.key ?? "history:steps:empty");
-  const headingRight = inlineHistory ? historyEntryKey(view, roundItems) : undefined;
-  const reveal: Record<string, string> = {
-    ...(headingRight === undefined ? {} : { ArrowRight: headingRight }),
-    ...(expanded === undefined ? {} : { ArrowUp: expanded }),
-  };
-  const headingReveal = Object.keys(reveal).length === 0 ? {} : { reveal };
-  const history =
-    inlineHistory || emptyHistory
-      ? row(
-          "footer:history",
-          inlineHistory ? historyHeading(view) : "History",
-          !inlineHistory
-            ? { select: "reveal", key: "footer:history" }
-            : reading === undefined
-              ? {
-                  select: "history-page",
-                  anchor: historyFocusOrder(view) ?? model.entries.at(-1)?.order ?? 0,
-                  focus: headingRight ?? "footer:history",
-                  ...headingReveal,
-                }
-              : {
-                  select: "history-steps",
-                  entry: reading.key,
-                  open: expanded === undefined,
-                  ...headingReveal,
-                },
-          styleOf("button-title", { inspected }),
-          {
-            button: true,
-            ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
-          },
-        )
-      : undefined;
+  const timeline = workspace === undefined ? undefined : (context.timeline ?? timelineOf(view));
   // The way out, on every screen and in every state: the button whose details
   // hold it, or the control itself where no identity row is drawn. It is one
   // node: while a drawer is mounted it is reparented into the modal branch, so
@@ -8620,6 +9052,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           view.detachable === true ? "[detach]" : "[exit]",
           { select: "exit" },
           styleOf("action"),
+          { inline: true },
         )
       : row(
           DETAILS_BUTTON,
@@ -8634,73 +9067,33 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // target behind nothing. The measuring pass offers every candidate, because
   // what each one costs is the question that pass is asking.
   const offering = (key: string): boolean =>
-    historyFooterVisible(view)
-      ? context.measuring || context.admission.actions.has(key)
-      : key !== "footer:history";
+    context.measuring || context.admission.actions.has(key);
   // Not below the minimum size: that frame places no cell at all, so a control
   // described there is a focus stop that draws nothing and a target behind
   // nothing. The screen says Escape leaves instead, which is the one way out a
   // window too small to draw in can offer.
   const drawable = profileFor(view.size) !== "too-small";
   const modal = modalOpen(view);
-  if (!modal) {
-    if (history !== undefined && offering("footer:history")) {
-      items.push(history);
-      for (const item of roundItems) {
-        items.push(historyControl(item, claim));
-      }
-      if (stepItems !== undefined && historyFooterVisible(view)) {
-        for (const item of stepItems) {
-          items.push(historyControl(item, claim));
-        }
-      }
-    }
-  }
-  // The newest Round, on every reading that has one: the way back to it from
-  // anywhere older, and selected while it is the Round being read.
-  const newest = newestRound(view);
-  const liveLabel = liveLabelOf(view);
-  // Selected wherever the newest Round is what is read — chosen or not — and
-  // only an older reading or a saved position deselects it.
-  const liveSelected = inlineHistory && workspaceEntry(view)?.key === newest.entry;
-  // Where the compact editor owns the row, History is put away, and Live stays
-  // only while it is a way back: reading the newest Round, it would take the
-  // room the editor's own controls need.
-  const liveOffered = offering("footer:live") && (historyFooterVisible(view) || !liveSelected);
-  if (newest.entry !== undefined && liveLabel !== undefined && liveOffered) {
-    items.push(
-      row(
-        "footer:live",
-        runText(liveLabel),
-        { select: "live", ...newest },
-        styleOf("action", { selected: liveSelected }),
-        {
-          runs: liveLabel,
-          ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
-        },
-      ),
-    );
-  } else if (state.route.at !== undefined && liveOffered) {
-    // A saved position whose head this process cannot number still has its
-    // way back: unnumbered, rather than a Round nobody recorded.
-    items.push(
-      row("footer:live", "Live", { select: "live" }, styleOf("action"), {
-        ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
-      }),
-    );
+  for (const item of timeline?.items ?? []) {
+    items.push(historyControl(item, claim));
   }
   if (!modal && drawable && (workspace !== undefined || offering("footer:exit"))) {
     items.push(wayOut);
   }
+  // Outside the staged composition, the footer holds what the Round pane's own
+  // bar holds in it.
+  //
   // One control for both, because a person reaching for Pause is asking for the
   // same thing whether the entry is expanding or still being prepared — and one
   // mounted identity across that transition is what keeps focus where they left
   // it. What the two differ in is what expansion is doing, and that is the state
   // beside the control rather than part of it.
   const pausing = live.pausable ? expansionState(live.expansion) : preparingState(live.preparing);
-  if (pausing !== undefined) {
+  if (workspace === undefined && pausing !== undefined) {
     if (offering("footer:pause")) {
-      items.push(row("footer:pause", "[pause]", { select: "pause" }, styleOf("action")));
+      items.push(
+        row("footer:pause", "[pause]", { select: "pause" }, styleOf("action"), { inline: true }),
+      );
     }
     // The state is what expansion is doing, and it is plain text: not part of
     // the button's label, which would rename a control out from under whoever
@@ -8716,23 +9109,15 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // preparation holds nothing either: there is no entry yet, so there is no
     // continuation for Continue to release.
     if (live.pausable && live.expansion === "paused" && offering("footer:continue")) {
-      items.push(row("footer:continue", "[continue]", { select: "continue" }, styleOf("action")));
+      items.push(
+        row("footer:continue", "[continue]", { select: "continue" }, styleOf("action"), {
+          inline: true,
+        }),
+      );
     }
   }
-  // A live request held back because a person is in the middle of typing is
-  // offered here, beside the input it would otherwise have interrupted.
-  const requested = modal ? undefined : permissionRequested(view);
-  if (requested !== undefined && offering("footer:permission")) {
-    items.push(
-      row(
-        "footer:permission",
-        "[Permission requested]",
-        { select: "permission", request: requested.key },
-        styleOf("waiting"),
-      ),
-    );
-  }
-  if (live.question !== undefined && state.route.at === undefined && offering("footer:asked")) {
+  const wait = answerable(view);
+  if (wait !== undefined && (workspace !== undefined || offering("footer:asked"))) {
     items.push(
       row(
         "footer:asked",
@@ -8742,12 +9127,18 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         // supported frame drops, and a control that has been dropped is a waiting
         // question nobody can reach. The whole message is in the drawer this
         // opens, which is where there is room for it.
-        "[answer]",
-        { select: "live-elicit" },
-        // What it announces is a question nobody has answered yet, which is why
+        workspace === undefined ? "[answer]" : ANSWER_CONTROL,
+        wait.kind === "answer"
+          ? { select: "live-elicit" }
+          : {
+              select: "permission",
+              request: wait.request.key,
+              ...(roundEditorVisible(view) ? { draft: true } : {}),
+            },
+        // What it announces is something nobody has answered yet, which is why
         // it reads as waiting rather than as one more way out of the screen.
-        styleOf("waiting"),
-        { claim },
+        styleOf(workspace === undefined ? "waiting" : "answer-title"),
+        { claim, ...(workspace === undefined ? {} : { button: true }) },
       ),
     );
   }
@@ -8811,22 +9202,18 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     view.focused === undefined &&
     claim === undefined;
   if (workspace !== undefined) {
-    // With the Round pane, which is the surface it is part of. A narrow
-    // frame showing the Transcript or the Sidekick has no region to draw it in.
-    if (historyFooterVisible(view)) {
+    // It belongs to the Round pane, so a frame that does not draw that pane does
+    // not offer it. The editor it opens stands in for it.
+    const editing = roundEditorVisible(view) && !workCovered;
+    if (roundPane && !editing) {
       items.push(
-        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action")),
+        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action"), {
+          inline: true,
+        }),
       );
     }
-    if (showEntry) {
-      const footerless = profileFor(view.size) === "narrow" && !historyFooterVisible(view);
-      items.push(
-        ...workspaceDraft(
-          view,
-          context,
-          footerless ? items.filter(({ key }) => key.startsWith("footer:")) : [],
-        ),
-      );
+    if (showEntry || workCovered) {
+      items.push(...workspaceDraft(view, context, editing));
     }
   } else {
     items.push(
@@ -9031,8 +9418,8 @@ function entryBindingRows(
       "bindings-view:heading",
       fitControl(
         [
-          { text: entry.key, elide: true },
-          { text: ` ${bindingsViewName(chosen)}`, keep: true },
+          { text: `Round ${entry.order}`, elide: true },
+          { text: ` ${bindingsViewName(chosen).toLowerCase()}`, keep: true },
         ],
         width,
       ),
@@ -9080,10 +9467,16 @@ function entryBindingRows(
 function anchored(
   rows: readonly Described[],
   key: string,
-  reading: "selected" | "chat" | "drawer" | "empty",
+  reading: "selected" | "source" | "chat" | "drawer" | "empty",
   focused: string | undefined,
+  /** Whether a press anywhere on the reading moves focus here. */
+  pressed = false,
 ): readonly Described[] {
-  const at = rows.findIndex((one) => readDescription(one.description).component === LINE);
+  // A blank row between a request's buttons would be a stop with nothing in it.
+  const at = rows.findIndex(
+    (one) =>
+      readDescription(one.description).component === LINE && !one.key.startsWith(PERMISSION_SPACE),
+  );
   if (at < 0) {
     if (focused !== key || rows.length === 0) {
       return rows;
@@ -9096,7 +9489,7 @@ function anchored(
         description: describeNode<ReplAction>({
           key,
           component: READING,
-          input: { label: "", reading },
+          input: { label: "", reading, ...(pressed ? { pressed: key } : {}) },
         }),
       },
       ...rows,
@@ -9106,29 +9499,47 @@ function anchored(
     if (index !== at) {
       return one;
     }
-    const read = readDescription(one.description);
-    const label = fields(read.input)?.["label"];
-    if (typeof label !== "string") {
-      return one;
-    }
-    const end = boundaries(label)[1] ?? 0;
-    return {
-      ...one,
-      key,
-      runs:
-        focused === key
-          ? tokenRuns([
-              { text: label.slice(0, end) || " ", token: "caret" },
-              { text: label.slice(end), token: one.style.role },
-            ])
-          : one.runs,
-      description: describeNode<ReplAction>({
-        key,
-        component: READING,
-        input: { label: label || " ", reading },
-      }),
-    };
+    return readingStop(one, key, reading, focused, undefined, pressed);
   });
+}
+
+/** One row of a reading as the stop its keys scroll from. */
+function readingStop(
+  one: Described,
+  key: string,
+  reading: "selected" | "source" | "chat" | "drawer" | "empty",
+  focused: string | undefined,
+  /** The buttons it stands beside, and whether it asks for focus as it appears. */
+  beside?: { readonly group: string; readonly claims: boolean },
+  pressed = false,
+): Described {
+  const label = fields(readDescription(one.description).input)?.["label"];
+  if (typeof label !== "string") {
+    return one;
+  }
+  const end = boundaries(label)[1] ?? 0;
+  return {
+    ...one,
+    key,
+    runs:
+      focused === key
+        ? tokenRuns([
+            { text: label.slice(0, end) || " ", token: "caret" },
+            { text: label.slice(end), token: one.style.role },
+          ])
+        : one.runs,
+    description: describeNode<ReplAction>({
+      key,
+      component: READING,
+      input: {
+        label: label || " ",
+        reading,
+        ...(pressed ? { pressed: key } : {}),
+        ...(beside === undefined ? {} : { buttonGroup: beside.group }),
+      },
+      ...(beside?.claims === true ? { focus: true } : {}),
+    }),
+  };
 }
 
 /**
@@ -9165,14 +9576,15 @@ function shown(
 function readingRows(
   prepared: ReplPreparedReading,
   context: ReplPresentationContext,
+  name: typeof READING_WINDOW | typeof SOURCE_WINDOW,
 ): readonly Described[] {
-  const window = context.admission.windows.get(READING_WINDOW);
+  const window = context.admission.windows.get(name);
   if (context.measuring || window === undefined) {
     return [];
   }
   return prepared.rows.slice(window.from, window.from + window.count).map((one) => {
     const runs = readingRuns(prepared, one);
-    return line(`reading:${one.key}`, runText(runs), one.style, runs);
+    return line(`${name}:${one.key}`, runText(runs), one.style, runs);
   });
 }
 
@@ -9363,11 +9775,16 @@ interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
   /**
-   * One line of message text that the fitted preparation cuts to this one row,
-   * behind the agent's mark when `prompt` holds, and the status after it that
-   * the cut never takes.
+   * One line of text that the fitted preparation cuts to this one row, behind
+   * the agent's mark when `prompt` holds or the command's when `command` does,
+   * and the status after it that the cut never takes.
    */
-  readonly body?: { readonly text: string; readonly prompt: boolean; readonly keep: string };
+  readonly body?: {
+    readonly text: string;
+    readonly prompt: boolean;
+    readonly keep: string;
+    readonly command?: { readonly keepRole: ReplPresentationRole };
+  };
   readonly participantPrefix?: string;
   readonly style: ReplRowStyle;
   readonly action?: Readonly<Record<string, Json>>;
@@ -9381,11 +9798,21 @@ interface ReplSessionSequence {
   readonly positions: ReadonlyMap<string, number>;
 }
 
-/** One Round the staged Transcript draws a divider for, by its owning key. */
-interface ReplSessionRound {
-  readonly key: string;
-  readonly order: number;
-}
+/** What a frame without that list's column prepares: no row, at no width. */
+export const NO_SESSION_ROWS: ReplSessionSequence = Object.freeze({
+  rows: Object.freeze([]),
+  positions: new Map<string, number>(),
+});
+
+/** One value a prepared list was drawn from, compared to decide whether to draw it again. */
+type ReplConversationFact =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | ReplUsage
+  | readonly ReplToolCall[];
 
 function sessionLine(
   key: string,
@@ -9474,16 +9901,16 @@ interface ReplSessionPreparationStore {
   materialize: typeof materializeSessionRow;
 }
 
-/** One message line and its status, which are measured as one. */
+/** One line and its status, which are measured as one, and in the room its mark leaves. */
 function bodyKey(body: NonNullable<ReplSessionRow["body"]>): string {
-  // A body is one line of spelled-out text, so a newline separates the two.
-  return `${body.keep}\n${body.text}`;
+  // A body is one line of spelled-out text, so a newline separates the parts.
+  return `${body.command === undefined ? "" : "command"}\n${body.keep}\n${body.text}`;
 }
 
 function createSessionPreparationStore(): ReplSessionPreparationStore {
   let held:
     | {
-        readonly facts: readonly (string | number | boolean | null | undefined | ReplUsage)[];
+        readonly facts: readonly ReplConversationFact[];
         readonly sequence: ReplSessionSequence;
       }
     | undefined;
@@ -9551,10 +9978,14 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           ]),
         });
       }
-      const bodies = new Map<string, ReplCellLine>();
+      const bodies = new Map<string, ReplCellLine & { readonly command: boolean }>();
       for (const row of logical.rows) {
         if (row.body !== undefined) {
-          bodies.set(bodyKey(row.body), { text: row.body.text, keep: row.body.keep });
+          bodies.set(bodyKey(row.body), {
+            text: row.body.text,
+            keep: row.body.keep,
+            command: row.body.command !== undefined,
+          });
         }
       }
       if (bodies.size === 0 && fittedNames.size === 0) {
@@ -9577,17 +10008,20 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       }
       const known = shown.lines;
       const missing = [...bodies].filter(([key]) => !known.has(key));
-      const lineCuts = yield* fitCellsTogether(
-        renderer,
-        view.size,
-        missing.map(([, wanted]) => wanted),
-        room,
-      );
-      if (!lineCuts.ok) {
-        return lineCuts;
-      }
-      for (const [at, [key]] of missing.entries()) {
-        known.set(key, lineCuts.value[at]);
+      for (const command of [false, true]) {
+        const wanted = missing.filter(([, one]) => one.command === command);
+        const lineCuts = yield* fitCellsTogether(
+          renderer,
+          view.size,
+          wanted.map(([, one]) => one),
+          command ? room + MARKER_ROOM.length - COMMAND_MARK.length : room,
+        );
+        if (!lineCuts.ok) {
+          return lineCuts;
+        }
+        for (const [at, [key]] of wanted.entries()) {
+          known.set(key, lineCuts.value[at]);
+        }
       }
       for (const key of known.keys()) {
         if (!bodies.has(key)) {
@@ -9605,13 +10039,24 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         }
         const marked = row.body.prompt;
         const prefix =
-          (row.action === undefined ? CONTROL_ROOM : "") + (marked ? AGENT_MARK.text : MARKER_ROOM);
+          (row.action === undefined ? CONTROL_ROOM : "") +
+          (marked ? AGENT_MARK.text : row.body.command === undefined ? MARKER_ROOM : COMMAND_MARK);
         const label = prefix + body.text;
         const visible = body.visible.trimEnd();
         return {
           ...row,
           label,
-          runs: marked ? markedRuns(AGENT_MARK, label, row.style.role) : undefined,
+          runs: marked
+            ? markedRuns(AGENT_MARK, label, row.style.role)
+            : row.body.command === undefined
+              ? undefined
+              : tokenRuns([
+                  {
+                    text: label.slice(0, label.length - row.body.keep.length),
+                    token: row.style.role,
+                  },
+                  { text: row.body.keep, token: row.body.command.keepRole },
+                ]),
           message:
             visible.length === 0
               ? undefined
@@ -9630,14 +10075,10 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
     },
     prepare(view, width) {
       const turns = chronology(view.model, view.live);
-      const rounds: readonly ReplSessionRound[] = view.model.entries.map((one) => ({
-        key: one.key,
-        order: one.order,
-      }));
       const decisions = view.live.agent.decisions;
       const sidekick = view.live.sidekick;
       const compact = staged(view) !== undefined;
-      const facts: (string | number | boolean | null | undefined | ReplUsage)[] = [
+      const facts: ReplConversationFact[] = [
         width,
         view.size.columns,
         view.size.rows,
@@ -9652,15 +10093,23 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.state.route.surface,
         view.state.filtering,
         turns.length,
-        rounds.length,
         view.model.entries.length,
-        ...(compact ? [view.live.running, view.live.lifecycle?.entry] : []),
+        ...(compact
+          ? [
+              view.live.running,
+              view.live.lifecycle?.entry,
+              ...view.model.entries.slice(-1).map((entry) => roundWait(entry, view)?.kind),
+            ]
+          : []),
       ];
       for (const item of view.model.entries) {
         facts.push(item.key, item.order, item.terminal?.status);
       }
       for (const decision of decisions) {
         facts.push(decision.entry, decision.request, decision.title, decision.choice, decision.by);
+      }
+      for (const slot of view.live.agent.slots) {
+        facts.push(slot.calls);
       }
       if (compact) {
         for (const item of view.workspace?.feedback ?? []) {
@@ -9749,16 +10198,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       }
       const rows = compact
         ? stagedConversationRows(view, turns, width)
-        : sessionRows(
-            view.state,
-            turns,
-            width,
-            sidekick,
-            compact,
-            view.workspace?.feedback ?? [],
-            rounds,
-            decisions,
-          );
+        : sessionRows(view.state, turns, width, sidekick);
       const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
       held = { facts, sequence };
       return sequence;
@@ -9776,10 +10216,12 @@ function roundDivider(
   width: number | undefined,
   style: ReplRowStyle,
 ): { readonly label: string; readonly runs: readonly ReplTokenRun[] } {
-  const head = `── Round ${entry.order}`;
+  const head = `${entry.order}`;
   const outcome = workState(entry, view.model, view.live);
-  const word =
-    entry.terminal?.status === "err"
+  const waiting = roundWait(entry, view) !== undefined;
+  const word = waiting
+    ? "? Waiting"
+    : entry.terminal?.status === "err"
       ? "× failed"
       : entry.terminal?.status === "cancelled"
         ? "■ interrupted"
@@ -9793,7 +10235,7 @@ function roundDivider(
     label,
     runs: tokenRuns([
       { text: label.slice(0, lead.length), token: style.role },
-      { text: label.slice(lead.length, end), token: outcome.style.role },
+      { text: label.slice(lead.length, end), token: waiting ? "waiting" : outcome.style.role },
       { text: label.slice(end), token: style.role },
     ]),
   };
@@ -9815,9 +10257,10 @@ function stagedConversationRows(
       group.push(turn);
     }
   }
+  const commands = transcriptCommands(view);
   // What the unfiltered Transcript records under each Round besides its
-  // messages: delivered feedback and who settled each permission request. A
-  // Round with only these still has its divider there.
+  // messages: delivered feedback, and settled permission requests whose turn is
+  // no longer shown. A Round with only these still has its divider there.
   const receiptsByEntry = new Map<string, ReplRecordedFeedback[]>();
   const decisionsByEntry = new Map<string, ReplAgentReading["decisions"][number][]>();
   if (tab === "transcript" && filter === undefined) {
@@ -9831,7 +10274,11 @@ function stagedConversationRows(
         }
       }
     }
+    const shown = new Set(turns.map((turn) => turn.key));
     for (const decision of view.live.agent.decisions) {
+      if (shown.has(decision.turn)) {
+        continue;
+      }
       const list = decisionsByEntry.get(decision.entry);
       if (list === undefined) {
         decisionsByEntry.set(decision.entry, [decision]);
@@ -9931,13 +10378,18 @@ function stagedConversationRows(
       if (turnIndex > 0) {
         items.push(sessionLine(`sessions:gap:turn:${turn.key}`, "", styleOf("metadata")));
       }
-      const rows = compactTurn(turn, width, view.state.conversationSelected?.transcript);
+      const rows = compactTurn(
+        turn,
+        width,
+        view.state.conversationSelected?.transcript,
+        commands.get(turn.key),
+      );
       items.push(...rows);
       if (view.state.showUsage === true && turn.state === "retained") {
         items.push(
           ...usageSessionRows(
             `sessions:turn:${turn.key}:usage`,
-            turnUsage(turn.usage),
+            turnUsageSummary(turn.usage),
             width,
             CONTROL_ROOM + MARKER_ROOM,
           ),
@@ -9973,14 +10425,10 @@ function stagedConversationRows(
       }
       previousWasDivider = false;
     }
-    for (const decision of decisionsByEntry.get(entry.key) ?? []) {
-      items.push(
-        sessionLine(
-          `sessions:decision:${decision.request}`,
-          permissionReceipt(decision, width),
-          styleOf("metadata"),
-        ),
-      );
+    const orphaned = decisionsByEntry.get(entry.key) ?? [];
+    const shorten = withoutSharedDirectory(orphaned.map((decision) => decidedCommand(decision)));
+    for (const decision of orphaned) {
+      items.push(commandRow(entry.key, shorten(decidedCommand(decision)), decision));
       previousWasDivider = false;
     }
   }
@@ -9992,7 +10440,6 @@ function sessionRows(
   turns: readonly ReplSessionTurn[],
   /**
    * How wide the frame measured the region these rows land in.
-   *
    */
   width: number | undefined,
   /**
@@ -10000,32 +10447,12 @@ function sessionRows(
    *
    * Absent is no Sidekick installation at all, and the surface then draws
    * exactly the one entry reading it always did — no section headings, and the
-   * same empty placeholder. Present is both owners' work: two labelled sections
-   * on the Sessions surface, and one combined list in the staged Transcript.
-   * Neither interleaves them — the entry turns keep their order and the chat's
-   * follow in theirs, because an interleaving would have to assert an order
-   * these two files do not share.
+   * same empty placeholder. Present is both owners' work in two labelled
+   * sections. They are not interleaved — the entry turns keep their order and
+   * the chat's follow in theirs, because an interleaving would have to assert an
+   * order these two files do not share.
    */
   sidekick: ReplSidekickReading | undefined,
-  /**
-   * Whether these are the staged composition's compact request and reply rows.
-   *
-   * The same rows, keys and actions, drawn as one list: the Transcript is a
-   * single reading, so neither owner is given a heading of its own. The
-   * conversation choices belong to the column's selector and are drawn here
-   * only while it is open, each request and reply is marked with who it came
-   * from, and a conversation is named once above the run of turns that share
-   * it.
-   */
-  compact = false,
-  feedback: readonly ReplRecordedFeedback[] = [],
-  /**
-   * The Rounds this history holds, in admission order, so the staged Transcript
-   * can draw a divider for each — including Rounds the active filter leaves
-   * empty.
-   */
-  rounds: readonly ReplSessionRound[] = [],
-  decisions: ReplAgentReading["decisions"] = [],
 ): readonly ReplSessionRow[] {
   const items: ReplSessionRow[] = [];
   const filter = state.route.session;
@@ -10039,7 +10466,7 @@ function sessionRows(
     }
   }
   // The original Sessions surface places conversation choices above its list.
-  if (offered.length > 0 && !compact) {
+  if (offered.length > 0) {
     // All is a control rather than the absence of one: clearing a filter is
     // something a person does, and a list that could only be narrowed would
     // leave them holding a view they cannot get out of.
@@ -10072,266 +10499,132 @@ function sessionRows(
   // with one the Sessions surface names two, in a fixed order, each keeping its
   // own history's order rather than being merged into an order neither file
   // establishes.
-  //
-  // The staged Transcript names none of them. It is one list — that is the
-  // reading it was asked for — and each row still says whose work it is and
-  // which conversation it was in, so owner authority is read from the rows
-  // rather than asserted by a heading over a block of them.
-  if (sidekick !== undefined && !compact) {
+  if (sidekick !== undefined) {
     items.push(sessionLine("sessions:section:entries", "  Entry agents", styleOf("pane-heading")));
   }
   const entries: ReplSessionRow[] = [];
-  if (compact) {
-    const groups = new Map<string, ReplSessionTurn[]>();
-    for (const turn of turns) {
-      const group = groups.get(turn.entry);
-      if (group === undefined) {
-        groups.set(turn.entry, [turn]);
-      } else {
-        group.push(turn);
-      }
+  for (const turn of turns) {
+    if (filter !== undefined && turn.sessionKey !== filter) {
+      continue;
     }
-    if (!state.filtering && filter !== undefined) {
-      const selected = turns.find((turn) => turn.sessionKey === filter);
-      items.push(
-        sessionControl(
-          "sessions:all",
-          fitControl(
-            [
-              { text: "Clear · " },
-              { text: selected?.sessionName ?? "Unnamed session", elide: true },
-            ],
-            width,
-          ),
-          { select: "all-sessions" },
-          styleOf("output"),
-        ),
-      );
-    }
-    const receipts = new Map<string, ReplRecordedFeedback[]>();
-    for (const packet of feedback) {
-      for (const entry of packet.entries) {
-        const list = receipts.get(entry.key);
-        if (list === undefined) {
-          receipts.set(entry.key, [packet]);
-        } else {
-          list.push(packet);
-        }
-      }
-    }
-    for (const round of rounds) {
-      const group = groups.get(round.key) ?? [];
-      const ownDecisions = decisions.filter((decision) => decision.entry === round.key);
-      const roundReceipts = receipts.get(round.key) ?? [];
-      if (group.length === 0 && ownDecisions.length === 0 && roundReceipts.length === 0) {
-        continue;
-      }
-      if (state.filtering && entries.length > 0) {
-        entries.push(sessionLine(`sessions:gap:${round.key}`, "", styleOf("metadata")));
-      }
+    const entryPrompt = fittedMessage(
+      [{ text: "  " }],
+      turn.prompt,
+      [{ text: " · " }, { text: stateOf(turn), keep: true }],
+      width,
+      LABEL_ROOM,
+    );
+    entries.push(
+      sessionControl(
+        `sessions:turn:${turn.key}`,
+        // The state comes last and stays: it is why this row is on the screen,
+        // and a prompt nobody bounded must not be what takes it off.
+        entryPrompt.label,
+        // A turn is read at the position its record holds; a live one has none
+        // to go to yet, so it selects the surface it is already on.
+        turn.marker === undefined
+          ? { select: "surface", surface: "sessions" }
+          : { select: "marker", marker: turn.marker },
+        // What was asked and how far it got, which is what this row exists to
+        // say. The provider's session key, the path and the stop reason are the
+        // subordinate rows below it.
+        turnStyle(turn),
+        // A settled permission sends focus back to the turn that was waiting, so
+        // this is the row that may be claimed.
+        { claim: true, message: entryPrompt.message },
+      ),
+    );
+    if (turn.agent !== undefined || turn.sessionKey !== undefined) {
+      const said = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined);
       entries.push(
-        sessionControl(
-          `sessions:round:${round.key}`,
-          `── Round ${round.order} ──`,
-          {
-            select: "read-round",
-            entry: round.key,
-            tab: "output",
-            origin: `sessions:round:${round.key}`,
-          },
+        sessionLine(
+          `sessions:turn:${turn.key}:whose`,
+          fitLine([{ text: "    " }, { text: said.join(" · "), elide: true }], width),
           styleOf("metadata"),
         ),
       );
-      const seen = new Set<string>();
-      let messages = 0;
-      for (const turn of group) {
-        if (state.filtering) {
-          const key = turn.sessionKey;
-          if (key === undefined || seen.has(key)) {
-            continue;
-          }
-          seen.add(key);
-          const prefix = `${turn.agent ?? "Agent"} · `;
-          const label = prefix + (turn.sessionName ?? "Unnamed session").split("\n")[0];
-          entries.push(
-            sessionControl(
-              `sessions:participant:${round.key}:${key}`,
-              label,
-              { select: "session", session: key },
-              styleOf("output"),
-              {
-                participantPrefix: prefix,
-                runs: tokenRuns([
-                  { text: label.slice(0, prefix.length), token: "metadata" },
-                  { text: label.slice(prefix.length), token: "output" },
-                ]),
-              },
-            ),
-          );
-        } else if (filter === undefined || turn.sessionKey === filter) {
-          if (messages++ > 0) {
-            entries.push(sessionLine(`sessions:gap:${turn.key}`, "", styleOf("metadata")));
-          }
-          entries.push(...compactTurn(turn, width));
-        }
-      }
-      if (!state.filtering && filter === undefined) {
-        for (const packet of roundReceipts) {
-          const label = fitControl(
-            [{ text: FEEDBACK_MARK.text }, { text: packet.label, elide: true }],
-            width,
-          );
-          entries.push(
-            sessionControl(
-              `sessions:feedback:${round.key}:${packet.key}`,
-              label,
-              inspectionAction("feedback", packet.key),
-              styleOf("output"),
-              { runs: markedRuns(FEEDBACK_MARK, label, "output") },
-            ),
-          );
-        }
-        for (const decision of ownDecisions) {
-          entries.push(
-            sessionLine(
-              `sessions:decision:${decision.request}`,
-              permissionReceipt(decision, width),
-              styleOf("metadata"),
-            ),
-          );
-        }
-      }
     }
-    if (entries.length === 0) {
+    entries.push(...inputResultRows(turn, width));
+    if (turn.text.length > 0) {
+      const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
       entries.push(
-        sessionLine("sessions:none", CONTROL_ROOM + "(none retained)", styleOf("metadata")),
-      );
-    }
-    return [...items, ...entries];
-  } else {
-    for (const turn of turns) {
-      if (filter !== undefined && turn.sessionKey !== filter) {
-        continue;
-      }
-      const entryPrompt = fittedMessage(
-        [{ text: "  " }],
-        turn.prompt,
-        [{ text: " · " }, { text: stateOf(turn), keep: true }],
-        width,
-        LABEL_ROOM,
-      );
-      entries.push(
-        sessionControl(
-          `sessions:turn:${turn.key}`,
-          // The state comes last and stays: it is why this row is on the screen,
-          // and a prompt nobody bounded must not be what takes it off.
-          entryPrompt.label,
-          // A turn is read at the position its record holds; a live one has none
-          // to go to yet, so it selects the surface it is already on.
-          turn.marker === undefined
-            ? { select: "surface", surface: "sessions" }
-            : { select: "marker", marker: turn.marker },
-          // What was asked and how far it got, which is what this row exists to
-          // say. The provider's session key, the path and the stop reason are the
-          // subordinate rows below it.
-          turnStyle(turn),
-          // A settled permission sends focus back to the turn that was waiting, so
-          // this is the row that may be claimed.
-          { claim: true, message: entryPrompt.message },
+        sessionLine(
+          `sessions:turn:${turn.key}:text`,
+          entryText.label,
+          styleOf("output"),
+          undefined,
+          entryText.message,
         ),
       );
-      if (turn.agent !== undefined || turn.sessionKey !== undefined) {
-        const said = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined);
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:whose`,
-            fitLine([{ text: "    " }, { text: said.join(" · "), elide: true }], width),
-            styleOf("metadata"),
-          ),
-        );
-      }
-      entries.push(...inputResultRows(turn, width));
-      if (turn.text.length > 0) {
-        const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:text`,
-            entryText.label,
-            styleOf("output"),
-            undefined,
-            entryText.message,
-          ),
-        );
-      }
-      if (turn.stopReason !== undefined) {
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:stop`,
-            fitLine([{ text: "    stopped: " }, { text: turn.stopReason, elide: true }], width),
-            styleOf("metadata"),
-          ),
-        );
-      }
-      if (turn.failure !== undefined) {
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:failed`,
-            fitLine([{ text: "    " }, { text: headline(turn.failure), elide: true }], width),
-            styleOf("failed-outcome"),
-          ),
-        );
-      }
-      const request = turn.request;
-      if (request !== undefined) {
-        // Inline, on the turn that is waiting. Focusable where it can be answered
-        // and a plain fact where it cannot: the grammar answers a request on the
-        // Sessions surface, and a control that refused when activated would be a
-        // target that does nothing. Either way, arriving here opens nothing —
-        // somebody activates it.
-        const asks: readonly ReplLabelPart[] = [
-          { text: "    asks: " },
-          {
-            text: headline(request.command ?? permissionMessage(request)),
-            elide: true,
-          },
-        ];
-        entries.push(
-          state.route.surface === "sessions"
-            ? sessionControl(
-                `sessions:request:${request.key}`,
-                fitControl(asks, width),
-                { select: "permission", request: request.key },
-                styleOf("waiting"),
-                {},
-              )
-            : sessionLine(
-                `sessions:request:${request.key}`,
-                fitLine(asks, width),
-                styleOf("waiting"),
-              ),
-        );
-      }
-      for (const [at, audit] of turn.audits.entries()) {
-        // Read, never answered: a record is what a turn was granted, and offering
-        // a control here would invite somebody to answer a question nobody asked.
-        entries.push(
-          sessionLine(
-            `sessions:audit:${turn.key}:${at}`,
-            // The outcome comes last and stays, for the same reason a turn's state
-            // does: it is the whole of what a retained audit says.
-            fitLine(
-              [
-                { text: "    granted: " },
-                { text: headline(audit.title ?? audit.toolCallId), elide: true },
-                { text: " — " },
-                { text: outcomeOf(audit), keep: true },
-              ],
-              width,
+    }
+    if (turn.stopReason !== undefined) {
+      entries.push(
+        sessionLine(
+          `sessions:turn:${turn.key}:stop`,
+          fitLine([{ text: "    stopped: " }, { text: turn.stopReason, elide: true }], width),
+          styleOf("metadata"),
+        ),
+      );
+    }
+    if (turn.failure !== undefined) {
+      entries.push(
+        sessionLine(
+          `sessions:turn:${turn.key}:failed`,
+          fitLine([{ text: "    " }, { text: headline(turn.failure), elide: true }], width),
+          styleOf("failed-outcome"),
+        ),
+      );
+    }
+    const request = turn.request;
+    if (request !== undefined) {
+      // Inline, on the turn that is waiting. Focusable where it can be answered
+      // and a plain fact where it cannot: the grammar answers a request on the
+      // Sessions surface, and a control that refused when activated would be a
+      // target that does nothing. Either way, arriving here opens nothing —
+      // somebody activates it.
+      const asks: readonly ReplLabelPart[] = [
+        { text: "    asks: " },
+        {
+          text: headline(request.command ?? permissionMessage(request)),
+          elide: true,
+        },
+      ];
+      entries.push(
+        state.route.surface === "sessions"
+          ? sessionControl(
+              `sessions:request:${request.key}`,
+              fitControl(asks, width),
+              { select: "permission", request: request.key },
+              styleOf("waiting"),
+              {},
+            )
+          : sessionLine(
+              `sessions:request:${request.key}`,
+              fitLine(asks, width),
+              styleOf("waiting"),
             ),
-            styleOf("metadata"),
+      );
+    }
+    for (const [at, audit] of turn.audits.entries()) {
+      // Read, never answered: a record is what a turn was granted, and offering
+      // a control here would invite somebody to answer a question nobody asked.
+      entries.push(
+        sessionLine(
+          `sessions:audit:${turn.key}:${at}`,
+          // The outcome comes last and stays, for the same reason a turn's state
+          // does: it is the whole of what a retained audit says.
+          fitLine(
+            [
+              { text: "    granted: " },
+              { text: headline(audit.title ?? audit.toolCallId), elide: true },
+              { text: " — " },
+              { text: outcomeOf(audit), keep: true },
+            ],
+            width,
           ),
-        );
-      }
+          styleOf("metadata"),
+        ),
+      );
     }
   }
   items.push(...entries);
@@ -10339,15 +10632,13 @@ function sessionRows(
     // One owner, one list, and exactly the surface this has always been.
     return items;
   }
-  if (entries.length === 0 && !compact) {
+  if (entries.length === 0) {
     // Said rather than left blank: a section that drew nothing would read as a
     // gap, and a reader cannot tell a gap from a list that failed to appear.
     // One list has no section to report empty, so it says so once at the end.
     items.push(sessionLine("sessions:entries:none", "    No entry turns.", styleOf("metadata")));
   }
-  if (!compact) {
-    items.push(sessionLine("sessions:section:sidekick", "  Sidekick", styleOf("pane-heading")));
-  }
+  items.push(sessionLine("sessions:section:sidekick", "  Sidekick", styleOf("pane-heading")));
   if (sidekick.refusal !== undefined) {
     // A chat history this version cannot read. Its own reason stands here, and
     // it does not masquerade as a Sidekick that has done no work: showing
@@ -10626,9 +10917,13 @@ function presentedAsking(
   // form is still *held* underneath — its question is waiting and its values are
   // typed — and none of that makes it the thing on the screen. Answering
   // otherwise gave History's rows the Sidekick's own controls.
-  if (view.selection.drawers.length > 0) {
-    return undefined;
-  }
+  return view.selection.drawers.length > 0 ? undefined : heldAsking(view);
+}
+
+/** The Sidekick's form this view holds open, whatever is in front of it. */
+function heldAsking(
+  view: ReplView,
+): { readonly held: ReplAsking; readonly question: ReplSidekickQuestion } | undefined {
   const held = view.state.asking;
   const question = view.live.sidekick?.question;
   if (held === undefined || !held.open || question === undefined || question.key !== held.key) {
@@ -10702,19 +10997,20 @@ function presentedConfiguring(view: ReplView): ReplConfiguring | undefined {
   return held.open && showingSidekick(view) && currentChat(view) ? held : undefined;
 }
 
+/** Whether the innermost open drawer is a permission request's. */
+function permissionOpen(view: ReplView): boolean {
+  return view.selection.drawers.at(-1)?.kind === "live-permission";
+}
+
 /**
- * Whether the open permission drawer stands beside the drawn Sidekick chat.
+ * Whether the open permission drawer stands beside the right-hand pane.
  *
- * One answer for measurement, painting and hit testing, so the chat that
- * submitted a Round stays readable while its request is being answered.
+ * One answer for measurement, painting and hit testing. The form has no edge of
+ * its own, so it fills the panes it covers whichever tab is open beside it, and
+ * the chat that submitted a Round stays readable while its request is answered.
  */
-export function permissionBesideConversation(view: ReplView): boolean {
-  return (
-    view.selection.drawers.at(-1)?.kind === "live-permission" &&
-    staged(view) !== undefined &&
-    profileFor(view.size) !== "narrow" &&
-    showingSidekick(view)
-  );
+export function permissionBesidePane(view: ReplView): boolean {
+  return permissionOpen(view) && staged(view) !== undefined && profileFor(view.size) !== "narrow";
 }
 
 /** Whether this view's Sidekick pane is the one being drawn. */
@@ -10722,6 +11018,20 @@ function showingSidekick(view: ReplView): boolean {
   return profileFor(view.size) === "narrow"
     ? view.state.route.view === "sidekick"
     : (view.state.route.right ?? "sidekick") === "sidekick";
+}
+
+/**
+ * Whether this frame leaves out the Sessions and Transcript column.
+ *
+ * Only a frame with columns can. A narrow one shows a view at a time and keeps
+ * the choice for the next frame wide enough to have the column.
+ */
+export function sessionsFolded(view: ReplView): boolean {
+  return (
+    view.state.sessionsFolded === true &&
+    staged(view) !== undefined &&
+    profileFor(view.size) !== "narrow"
+  );
 }
 
 function presentedInspection(view: ReplView): ReplInspection | undefined {
@@ -10734,6 +11044,82 @@ function presentedInspection(view: ReplView): ReplInspection | undefined {
     : view.state.inspection;
 }
 
+/** The answer form this view presents and what it holds, whoever asked. */
+function presentedForm(
+  view: ReplView,
+): { readonly form: ReplQuestionForm; readonly held: ReplFormState } | undefined {
+  if (entryQuestionOpen(view)) {
+    const question = view.live.question;
+    return question === undefined ? undefined : { form: question.form, held: view.state.form };
+  }
+  const asking = presentedAsking(view);
+  return asking === undefined ? undefined : { form: asking.question.form, held: asking.held.form };
+}
+
+/** Who is asking the question this view presents, as its heading and its button name them. */
+function askerOf(view: ReplView): string | undefined {
+  if (!entryQuestionOpen(view)) {
+    return "Sidekick";
+  }
+  const round = view.model.entries.at(-1);
+  return round === undefined ? undefined : `Round ${round.order}`;
+}
+
+/** Whether the running Round's own question is what this view has open. */
+function entryQuestionOpen(view: ReplView): boolean {
+  return view.selection.drawers.at(-1)?.kind === "live-elicit";
+}
+
+/**
+ * Whether either question is open, including one a permission request covers.
+ *
+ * The Round's and the Sidekick's are each offered by a button of their own, and
+ * while one is open neither button is drawn.
+ */
+function questionOpen(view: ReplView): boolean {
+  const held = view.state.permissionReturn?.route.drawers ?? [];
+  return (
+    [...view.selection.drawers, ...held].some((drawer) => drawer.kind === "live-elicit") ||
+    heldAsking(view) !== undefined
+  );
+}
+
+/** Whether the pane is showing the conversation its Sidekick question belongs to. */
+function conversationShown(view: ReplView): boolean {
+  return showingSidekick(view) && view.tabBody === undefined;
+}
+
+/** Whether the Sidekick is asking something in a conversation this frame does not show. */
+function askingOutOfSight(view: ReplView): boolean {
+  return view.live.sidekick?.question !== undefined && !conversationShown(view);
+}
+
+/** Whether the Sidekick is asking something in the conversation this frame shows. */
+function askingInSight(view: ReplView): boolean {
+  const reading = view.live.sidekick;
+  return (
+    staged(view) !== undefined &&
+    reading?.question !== undefined &&
+    reading.refusal === undefined &&
+    reading.current &&
+    conversationShown(view)
+  );
+}
+
+/**
+ * The staged Round question's rectangle: the Round pane, in the editor's place.
+ *
+ * Beside other panes it leaves the Round's status and actions below it in view.
+ * A narrow frame has one pane and few rows, so the question takes all of them
+ * between the top bar and the timeline.
+ */
+function questionRect(view: ReplView): ReplBounds {
+  const { size } = view;
+  return profileFor(size) === "narrow"
+    ? { x: 0, y: workspaceTopRows(size), width: size.columns, height: workspaceBodyRows(size) }
+    : inspectionRect(view);
+}
+
 export function inlineInspectionOpen(view: ReplView): boolean {
   const inspection = presentedInspection(view);
   return (
@@ -10741,17 +11127,32 @@ export function inlineInspectionOpen(view: ReplView): boolean {
   );
 }
 
-function inspectionRect(size: ReplTerminalSize, kind?: ReplInspection["kind"]): ReplBounds {
-  const x = workspaceTranscriptWidth(size);
-  const width = workspaceWorkWidth(size);
+function inspectionRect(view: ReplView, kind?: ReplInspection["kind"]): ReplBounds {
+  const { size } = view;
+  const folded = sessionsFolded(view);
+  const x = workspaceTranscriptWidth(size, folded);
+  const width = workspaceWorkWidth(size, folded);
+  // An inspection stands over the reading and leaves the Round's status and
+  // actions below it in view.
+  const below = 1 + (roundStatusShown(view) ? 1 + workspaceActivitySpacing(size) : 0);
   if (x !== undefined && width !== undefined) {
-    return { x, y: 1, width, height: size.rows - 2 };
+    return { x, y: workspaceTopRows(size), width, height: workspaceBodyRows(size) - below };
   }
   if (kind === "event") {
-    return { x: 0, y: 2, width: size.columns, height: Math.max(4, size.rows - 3) };
+    return {
+      x: 0,
+      y: workspaceTopRows(size),
+      width: size.columns,
+      height: Math.max(4, workspaceBodyRows(size) - below),
+    };
   }
   const height = Math.floor(size.rows * 0.6);
-  return { x: 0, y: size.rows - height - 1, width: size.columns, height };
+  return {
+    x: 0,
+    y: size.rows - height - WORKSPACE_HISTORY_ROWS,
+    width: size.columns,
+    height,
+  };
 }
 
 /**
@@ -10830,26 +11231,31 @@ function detailsFor(view: ReplView): {
 function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBounds | undefined {
   const workspace = staged(view) !== undefined;
   const configuring = presentedConfiguring(view) !== undefined;
-  const sidekick = sidekickDrawerRect(view.size, workspace);
+  const folded = sessionsFolded(view);
+  const sidekick = sidekickDrawerRect(view.size, workspace, folded);
   const rect =
-    view.selection.drawers.length > 0 || view.state.confirmingDiscard
-      ? (context.drawer ??
-        routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
-      : configuring && workspace && sidekick !== undefined
-        ? (context.configureDrawer ?? {
-            ...sidekick,
-            x: sidekick.x + WORKSPACE_LIST_GUTTER,
-            width: sidekick.width - 2 * WORKSPACE_LIST_GUTTER,
-          })
-        : presentedAsking(view) !== undefined || configuring
-          ? sidekick
-          : presentedInspection(view) === undefined
-            ? undefined
-            : inspectionRect(view.size, presentedInspection(view)?.kind);
+    workspace &&
+    (entryQuestionOpen(view) || (permissionOpen(view) && profileFor(view.size) === "narrow"))
+      ? questionRect(view)
+      : view.selection.drawers.length > 0 || view.state.confirmingDiscard
+        ? (context.drawer ??
+          routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view), folded))
+        : configuring && workspace && sidekick !== undefined
+          ? (context.configureDrawer ?? {
+              ...sidekick,
+              width:
+                workspaceInsideWidth(sidekick.width, profileFor(view.size) !== "narrow") ??
+                sidekick.width,
+            })
+          : presentedAsking(view) !== undefined || configuring
+            ? sidekick
+            : presentedInspection(view) === undefined
+              ? undefined
+              : inspectionRect(view, presentedInspection(view)?.kind);
   if (rect === undefined || !workspace) {
     return rect;
   }
-  const top = Math.max(rect.y, 1 + (context.headerRefusal?.length ?? 0));
+  const top = Math.max(rect.y, workspaceTopRows(view.size));
   return { ...rect, y: top, height: Math.max(0, rect.y + rect.height - top) };
 }
 
@@ -10892,6 +11298,9 @@ function drawerFor(
   // time, so this is also what says the Sidekick's own is the one on screen.
   const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
+  const answering = asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit";
+  // Whether the title shares its row with a filled Close.
+  const form = answering || permissionOpen(view);
   const rows: Described[] = [];
   const reveals = (from: number, count: number) =>
     flatReveals(
@@ -10900,6 +11309,7 @@ function drawerFor(
           ...part,
           key: drawerFocusKey(part),
           at,
+          until: lastErrorRow(content, at),
         })),
       ),
       from,
@@ -10918,56 +11328,47 @@ function drawerFor(
   for (const placed of readings) {
     rows.push(placed);
   }
-  // Stop, where the Sidekick's own pane would have offered it. Its own row of
-  // this form rather than the pane's row mounted inside it: a reparented node
-  // keeps its focus stop and loses its cell, and a control somebody cannot see
-  // is not a control. One node either way — while the form is in front of that
-  // pane, the pane describes none of its body.
-  if (asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit") {
-    rows.push(
-      row(
-        "drawer:form:submit",
-        "[submit]",
-        asking === undefined
-          ? { select: "form-submit" }
-          : { select: "sidekick-form-submit", question: asking },
-        styleOf("action"),
-      ),
-    );
-  }
   if (configuring) {
+    const held = view.state.configuring;
+    const changed = replacingAgent(held, view.live.sidekick);
     rows.push(
       row(
         "drawer:configure:apply",
-        "Apply",
+        changed ? "Start new chat" : "Apply",
         { select: "configure-apply" },
-        styleOf("button-title"),
-        {
-          button: true,
-        },
+        styleOf(held.agent === "" ? "inactive" : "submit-title"),
+        { button: true },
       ),
       row(
         "drawer:configure:close",
         "Close",
         { select: "configure-close" },
         styleOf("button-title"),
-        {
-          button: true,
-        },
+        { button: true },
       ),
       row(
         "drawer:configure:refresh",
-        "[refresh]",
+        "Refresh",
         { select: "configure-refresh" },
-        styleOf("action"),
+        styleOf(canRefresh(held, view.live.sidekick) ? "button-title" : "inactive"),
+        { button: true },
       ),
     );
+    // Keep the tray Stop inside the modal focus root, in its usual tray cell.
+    if (view.live.sidekick?.busy) {
+      rows.push(sidekickStop());
+    }
   }
-  if ((asking !== undefined || configuring) && view.live.sidekick?.busy === true) {
-    rows.push(
-      row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action")),
-    );
-  }
+  const stop =
+    view.live.sidekick?.busy && asking !== undefined
+      ? row(
+          "drawer:sidekick:stop",
+          "Stop Sidekick",
+          { select: "stop-sidekick" },
+          styleOf("stop-title"),
+          { button: true },
+        )
+      : undefined;
   const requested = permissionRequested(view);
   if (requested !== undefined) {
     // Opening the live request answers nothing, and the modal it covers keeps
@@ -10978,6 +11379,7 @@ function drawerFor(
         "[Permission requested]",
         { select: "permission", request: requested.key },
         styleOf("waiting"),
+        { inline: true },
       ),
     );
   }
@@ -10990,12 +11392,18 @@ function drawerFor(
   if (
     !inline &&
     wayOut !== undefined &&
-    (wayOut.key !== "footer:exit" ||
-      !historyFooterVisible(view) ||
-      context.measuring ||
-      context.admission.actions.has(wayOut.key))
+    (wayOut.key !== "footer:exit" || context.measuring || context.admission.actions.has(wayOut.key))
   ) {
     rows.push(wayOut);
+  }
+  // At the start of the buttons' row, so it is described before all of them.
+  const answered = answering ? presentedForm(view) : undefined;
+  const problems = answered === undefined ? 0 : formProblems(answered.form, answered.held);
+  if (problems > 0) {
+    rows.push(line("drawer:form:count", `× ${problems} to fix`, styleOf("failed-outcome")));
+  }
+  if (stop !== undefined) {
+    rows.push(stop);
   }
   if (
     !configuring &&
@@ -11005,13 +11413,28 @@ function drawerFor(
     rows.push(
       row(
         "drawer:close",
-        "[close]",
+        form ? "Close" : "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
           : asking === undefined
             ? { select: "close" }
             : { select: "sidekick-question-close" },
-        styleOf("action"),
+        styleOf(form ? "button-title" : "action"),
+        form ? { button: true } : { inline: true },
+      ),
+    );
+  }
+  if (answering) {
+    const asker = askerOf(view);
+    rows.push(
+      row(
+        "drawer:form:submit",
+        asker === undefined ? "Submit" : `Submit to ${asker}`,
+        asking === undefined
+          ? { select: "form-submit" }
+          : { select: "sidekick-form-submit", question: asking },
+        styleOf("submit-title"),
+        { button: true },
       ),
     );
   }
@@ -11027,9 +11450,6 @@ function drawerFor(
   const viewportChildren = [
     viewport,
     ...fixedRows.map((one) => one.description),
-    // The header stays visible outside the drawer's rectangle. Its wheel
-    // target belongs to the active modal while that modal owns input.
-    ...(context.headerRefusalWindow !== undefined && !inline ? [refusalViewport()] : []),
     // The innermost modal, so it takes focus from the drawer it is opened over
     // and gives it back.
     ...(details === undefined ? [] : [details.panel.description]),
@@ -11040,7 +11460,8 @@ function drawerFor(
     description: describeNode<ReplAction>({
       key: "drawer:open",
       component: DRAWER,
-      input: { label: width < 1 ? title : title.padEnd(width, " ") },
+      // A form's title shares its row with Close, so it is as wide as it is.
+      input: { label: width < 1 || form ? title : title.padEnd(width, " ") },
       children: viewportChildren,
       ...(inline ? {} : { modal: true }),
     }),
@@ -11176,6 +11597,9 @@ function inspectionReading(
         entry: turn.entry,
       });
     }
+    if (view.state.showUsage === true && turn.state === "retained") {
+      say("usage", turnUsageInDetails(turn.usage), styleOf("metadata"), true);
+    }
     say("prompt-heading", "Prompt", styleOf("field-label"));
     block("prompt", turn.prompt);
     if (turn.text.length > 0) {
@@ -11255,7 +11679,7 @@ function inspectionReading(
         choose(`turn:${turn.turn}`, label, { select: "inspect-saved-turn", turn: turn.turn }, true);
       }
       if (view.state.showUsage === true && turn.usageLine !== undefined) {
-        say(`turn:${turn.turn}:usage`, turn.usageLine, styleOf("metadata"), true);
+        say(`turn:${turn.turn}:usage`, turnUsageInDetails(turn.usage), styleOf("metadata"), true);
       }
     }
   }
@@ -11410,7 +11834,7 @@ function drawerContent(
     }
     const asking = presentedAsking(view);
     if (asking !== undefined) {
-      return askingContent(view, asking, width, preview);
+      return askingContent(view, asking, width, preview, notices);
     }
     const inspection = presentedInspection(view);
     return inspection === undefined
@@ -11432,7 +11856,7 @@ function drawerContent(
    * than the generic close action that means "this changed nothing".
    */
   let dismissing: string | undefined;
-  /** Whether a field line may take the focus request this drawer opens with. */
+  /** Whether a field may take the focus request this drawer opens with. */
   let entering = false;
 
   if (open.kind === "binding") {
@@ -11488,7 +11912,7 @@ function drawerContent(
       return undefined;
     }
     title = "Permission requested";
-    titleStyle = styleOf("question-title");
+    titleStyle = styleOf("form-label");
     // One window over the whole of it. `options` is the provider's, and nothing
     // bounds how many it offers: a drawer that described every choice would have
     // layout clip the last ones, which are exactly the ones a person scrolled
@@ -11502,7 +11926,16 @@ function drawerContent(
     if (question === undefined) {
       return undefined;
     }
-    const built = formContent(question, view.state.form, width, preview, view.focused, undefined);
+    const built = formContent(
+      question,
+      view.state.form,
+      width,
+      preview,
+      view.focused,
+      undefined,
+      askerOf(view),
+      notices,
+    );
     title = built.title;
     titleStyle = built.titleStyle;
     entering = built.entering;
@@ -11518,10 +11951,11 @@ function drawerContent(
 /**
  * One row of a drawer's ordered content, and what it would take to focus it.
  *
- * A field's editable line is built unfocused and the request is placed afterwards,
- * once the window is known: focusing a row that scrolled out would put focus
- * where nothing is drawn, and which row is first inside the window is not
- * something the loop that builds them can see.
+ * A field's first stop, its editable line or one of its options, is built
+ * unfocused and the request is placed afterwards, once the window is known:
+ * focusing a row that scrolled out would put focus where nothing is drawn, and
+ * which row is first inside the window is not something the loop that builds
+ * them can see.
  */
 interface DrawerRow {
   readonly described: Described;
@@ -11533,8 +11967,8 @@ interface DrawerRow {
  * A question's form as ordered drawer rows, for whichever owner asked it.
  *
  * One builder for both, because a form is a form: the complete message, the
- * description, every field with its annotation and options, its editable line,
- * every validation message and `[submit]` are the same rows in the same order.
+ * description, every field with its annotation and its options or its editable
+ * line, every validation message and Submit are the same rows in the same order.
  * What differs is only which question an activation names — the entry's actions
  * mean "the question this session is asking", and the Sidekick's carry the key
  * of the exact question they were drawn for.
@@ -11550,6 +11984,10 @@ function formContent(
   focused: string | undefined,
   /** The Sidekick's question this form answers, or none for the entry's. */
   asking: string | undefined,
+  /** Who asks: the Round by its number, or the Sidekick. */
+  asker: string | undefined,
+  /** The form's sentences, fitted, where this frame fitted them. */
+  notices?: ReplPreparedNotices,
 ): {
   readonly title: string;
   readonly titleStyle: ReplRowStyle;
@@ -11558,6 +11996,11 @@ function formContent(
 } {
   const form = question.form;
   const content: DrawerRow[] = [];
+  if (form.title !== undefined && form.title !== question.message) {
+    content.push({
+      described: drawerLine("drawer:form:title", form.title, width, styleOf("form-label")),
+    });
+  }
   for (const [offset, part] of messageRows(question, preview).entries()) {
     content.push({
       described: drawerLine(
@@ -11570,9 +12013,9 @@ function formContent(
     });
   }
   if (form.description !== undefined) {
-    content.push({
-      described: drawerLine("drawer:form:about", form.description, width, styleOf("field-hint")),
-    });
+    content.push(
+      ...flushRows("drawer:form:about", form.description, width, styleOf("field-hint"), notices),
+    );
   }
   // The same rule inside the modal: the first control claims focus when the
   // drawer opens, and afterwards traversal inside the drawer owns it.
@@ -11582,110 +12025,210 @@ function formContent(
       focused !== "footer:exit" &&
       focused !== DETAILS_BUTTON &&
       focused !== DETAILS_EXIT);
+  const errors = held.messages.map((message, offset) => ({ message, offset }));
   for (const one of form.fields) {
     const value = one.secret
       ? (held.values[one.name] ?? "").length > 0
         ? "********"
         : ""
       : (held.values[one.name] ?? "");
-    const marked = requiredNow(form, held.values, one) ? "*" : " ";
-    const label = one.title ?? one.name;
-    // What the field is called and what is in it, on one row and told apart: a
-    // reader scanning a form reads down the labels, and a label that looked like
-    // its own value would make them read every row to find the one they have
-    // not filled in yet.
-    const named = padded(
-      tokenRuns([
-        { text: `${marked}${label}:`, token: "field-label" },
-        { text: " ", token: "field-label" },
-        { text: value, token: "field-value" },
-      ]),
-      width - LABEL_ROOM,
-      "field-label",
-    );
+    const required = requiredNow(form, held.values, one);
+    // A protected choice marks no option, so its own row says it is answered.
+    const masked = one.choices !== undefined && one.secret === true ? value : "";
+    const own = errors.filter(({ message }) => message.field === one.name);
+    if (content.length > 0) {
+      content.push(blankRow(`drawer:field:${one.name}:above`, width));
+    }
+    const named = fieldNameRuns(one, required, masked, width);
+    const naming = `drawer:field:${one.name}`;
     content.push({
-      described: row(
-        `drawer:field:${one.name}`,
-        runText(named),
-        asking === undefined
-          ? { select: "form-field", field: one.name }
-          : { select: "sidekick-form-field", field: one.name, question: asking },
-        styleOf("field-label"),
-        { runs: named },
-      ),
+      described:
+        one.choices === undefined
+          ? row(
+              naming,
+              runText(named),
+              asking === undefined
+                ? { select: "form-field", field: one.name }
+                : { select: "sidekick-form-field", field: one.name, question: asking },
+              styleOf("form-label"),
+              { runs: named, near: true },
+            )
+          : line(naming, runText(named), styleOf("form-label"), named),
     });
     if (one.description !== undefined) {
-      content.push({
-        described: drawerLine(
-          `drawer:field:${one.name}:about`,
-          `  ${one.description}`,
+      content.push(
+        ...flushRows(
+          fieldAboutKey(one.name),
+          one.description,
           width,
           styleOf("field-hint"),
+          notices,
         ),
-      });
+      );
     }
     if (one.choices !== undefined) {
-      // What this field accepts, said once. The controls below are how a value
-      // is chosen; this is the line that names the whole set, and it is what a
-      // reader scanning the form reads first.
+      content.push(...choiceRows(one, one.choices, held, width, asking));
+    } else {
+      // The one editable line for this field, which is where text and Backspace
+      // land while it has focus.
       content.push({
-        described: drawerLine(
-          `drawer:form:${one.name}`,
-          `${one.name}: ${one.choices.join(" | ")}`,
-          width,
-          styleOf("field-hint"),
+        described: field(
+          `drawer:value:${one.name}`,
+          FIELD_EDGE,
+          value,
+          asking === undefined ? "answer" : "sidekick-answer",
+          styleOf("form-value"),
+          {
+            here: focused,
+            field: one.name,
+            caret: held.carets?.[one.name],
+            ...(own.length === 0 ? {} : { invalid: true }),
+            ...(asking === undefined ? {} : { question: asking }),
+          },
         ),
+        field: { name: one.name, value },
       });
     }
-    // Every offered value, each its own control. A form that drew only the
-    // first would be offering a choice nobody could make.
-    for (const option of one.choices ?? []) {
-      content.push({
-        described: row(
-          `drawer:choice:${one.name}:${option}`,
-          padControl(`  ${value === option ? "(x)" : "( )"} ${option}`, width),
-          asking === undefined
-            ? { select: "form-choice", field: one.name, option }
-            : { select: "sidekick-form-choice", field: one.name, option, question: asking },
-          styleOf("action", { selected: value === option }),
-        ),
-      });
+    for (const { message, offset } of own) {
+      content.push(...errorRows(offset, message.message, width, notices));
     }
-    // The one editable line for this field, which is where text and Backspace
-    // land while it has focus. The first field's line claims focus when the
-    // drawer opens — including an enum's, because typing an offered value and
-    // pressing Enter is still a way to answer.
-    content.push({
-      described: field(
-        `drawer:value:${one.name}`,
-        "  = ",
-        value,
-        asking === undefined ? "answer" : "sidekick-answer",
-        styleOf("field-value"),
-        asking === undefined
-          ? { here: focused, field: one.name, caret: held.carets?.[one.name] }
-          : { here: focused, field: one.name, question: asking, caret: held.carets?.[one.name] },
-      ),
-      field: { name: one.name, value },
-    });
   }
-  // What the last submission was told, under the form it is about.
-  for (const [offset, message] of held.messages.entries()) {
-    content.push({
-      described: drawerLine(
-        `drawer:invalid:${offset}`,
-        message.field === undefined ? message.message : `${message.field}: ${message.message}`,
-        width,
-        styleOf("failed-outcome"),
-      ),
-    });
+  // What no field of this form holds is about the answer as a whole.
+  const rest = errors.filter(({ message }) => !namesField(form, message));
+  if (rest.length > 0) {
+    content.push(blankRow("drawer:form:rest", width));
+  }
+  for (const { message, offset } of rest) {
+    content.push(...errorRows(offset, invalidText(message), width, notices));
   }
   return {
-    title: form.title ?? "Answer",
-    titleStyle: styleOf("question-title"),
+    title: asker === undefined ? "Round asks" : `${asker} asks`,
+    titleStyle: styleOf("form-label"),
     entering,
     content,
   };
+}
+
+/** Whether a message is about a field this form shows. */
+function namesField(form: ReplQuestionForm, message: ReplFormMessage): boolean {
+  return form.fields.some((one) => one.name === message.field);
+}
+
+/**
+ * How many things the last submission left to fix.
+ *
+ * One for each field that was refused and one for each message about the answer
+ * as a whole. It stands beside the buttons, because the errors move with the
+ * fields and can be outside the window.
+ */
+function formProblems(form: ReplQuestionForm, held: ReplFormState): number {
+  const fields = new Set(
+    held.messages.filter((one) => namesField(form, one)).map((one) => one.field),
+  );
+  return fields.size + held.messages.filter((one) => !namesField(form, one)).length;
+}
+
+/** The last of the error rows right under this row, or the row itself. */
+function lastErrorRow(rows: readonly (DrawerRow | ReplSessionRow)[], at: number): number {
+  const below = rows
+    .slice(at + 1)
+    .findIndex((one) => !("described" in one && one.described.key.startsWith("drawer:invalid:")));
+  return below < 0 ? rows.length - 1 : at + below;
+}
+
+function blankRow(key: string, width: number): DrawerRow {
+  return { described: drawerLine(key, " ", width, styleOf("metadata")) };
+}
+
+/** A field's name, whether it has to be answered and any masked answer, padded to the whole row. */
+function fieldNameRuns(
+  one: ReplFormField,
+  required: boolean,
+  masked: string,
+  width: number,
+): readonly ReplTokenRun[] {
+  return padded(
+    tokenRuns([
+      { text: one.title ?? one.name, token: "form-label" },
+      { text: required ? "  " : "", token: "control-room" },
+      { text: required ? "Required" : "", token: "field-hint" },
+      { text: masked === "" ? "" : "  ", token: "control-room" },
+      { text: masked, token: "field-value" },
+    ]),
+    width,
+    "control-room",
+  );
+}
+
+/** One error, marked once, with every later row under the first one's text. */
+function errorRows(
+  offset: number,
+  text: string,
+  width: number,
+  notices: ReplPreparedNotices | undefined,
+): readonly DrawerRow[] {
+  const key = `drawer:invalid:${offset}`;
+  const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
+  return prepared.map((one, at) => ({
+    described: drawerLine(
+      at === 0 ? key : `${key}:${at}`,
+      at === 0 ? `× ${one.slice(NOTICE_INDENT.length)}` : one,
+      width,
+      styleOf("failed-outcome"),
+    ),
+  }));
+}
+
+/** What stands before an option, chosen and not. */
+const CHOSEN = "◉";
+const OFFERED = "○";
+
+/**
+ * Every option of one choice field, each as its own control.
+ *
+ * The options are the whole of it. They say what the field accepts and which of
+ * them is chosen, so nothing beside them repeats either, and there is no line to
+ * type an option's name into. The chosen one is a mark rather than a surface,
+ * because the surface is what says where focus is.
+ */
+function choiceRows(
+  one: ReplFormField,
+  choices: readonly string[],
+  held: ReplFormState,
+  width: number,
+  asking: string | undefined,
+): readonly DrawerRow[] {
+  const value = held.values[one.name];
+  // A protected answer is not said on the screen, and a mark beside the option
+  // would say it.
+  const chosen = one.secret === true ? undefined : value;
+  const enters = chosen !== undefined && choices.includes(chosen) ? chosen : choices[0];
+  return choices.map((option) => {
+    const mark = option === chosen ? CHOSEN : OFFERED;
+    const runs = padded(
+      tokenRuns([
+        { text: mark, token: option === chosen ? "option-chosen" : "field-hint" },
+        { text: ` ${option}`, token: "form-option" },
+      ]),
+      width,
+      "control-room",
+    );
+    return {
+      described: row(
+        `drawer:choice:${one.name}:${option}`,
+        runText(runs),
+        {
+          ...(asking === undefined
+            ? { select: "form-choice", field: one.name, option }
+            : { select: "sidekick-form-choice", field: one.name, option, question: asking }),
+          ...(option === enters ? { enters: true } : {}),
+        },
+        styleOf("form-option"),
+        { runs, near: true },
+      ),
+      ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
+    };
+  });
 }
 
 /** One setting, said as a reader reads it: a model and an effort, or neither. */
@@ -11743,14 +12286,58 @@ export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
     labels.push({ key: DELEGATE_BUTTON, text: DELEGATE_LABEL });
     return labels;
   }
+  const answered = presentedForm(view);
+  if (answered !== undefined) {
+    return formNotices(answered.form, answered.held);
+  }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
 }
 
-/** The same, for a caller that already has the drawer this view is holding. */
+/** The key of a field's own description in the form. */
+function fieldAboutKey(name: string): string {
+  return `drawer:field:${name}:about`;
+}
+
+/** What an invalid answer was told, naming the field it is about. */
+function invalidText(message: ReplFormState["messages"][number]): string {
+  return message.field === undefined ? message.message : `${message.field}: ${message.message}`;
+}
+
+/** The sentences in a question's form that may need more rows than one. */
+function formNotices(form: ReplQuestionForm, held: ReplFormState): readonly ReplDrawerNotice[] {
+  return [
+    ...(form.description === undefined
+      ? []
+      : [{ key: "drawer:form:about", text: form.description }]),
+    ...form.fields.flatMap((one) =>
+      one.description === undefined
+        ? []
+        : [{ key: fieldAboutKey(one.name), text: one.description }],
+    ),
+    ...held.messages.map((message, offset) => ({
+      key: `drawer:invalid:${offset}`,
+      text: namesField(form, message) ? message.message : invalidText(message),
+    })),
+  ];
+}
+
+function replacingAgent(held: ReplConfiguring, reading: ReplSidekickReading | undefined): boolean {
+  return held.agent !== "" && reading?.agent !== undefined && held.agent !== reading.agent;
+}
+
+function canRefresh(held: ReplConfiguring, reading: ReplSidekickReading | undefined): boolean {
+  return (
+    !held.reading &&
+    !reading?.busy &&
+    !reading?.inspectionBlocked &&
+    held.agent !== "" &&
+    held.agent === reading?.agent
+  );
+}
+
 function configureModelLabel(choice: ReplOfferedChoice): string {
-  const name = choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
-  return choice.id === choice.name ? name : `${name} (${choice.id})`;
+  return choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
 }
 
 function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNotice[] {
@@ -11759,10 +12346,9 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
   if (held.refusal !== undefined) {
     found.push({ key: "drawer:configure:refusal", text: held.refusal });
   }
-  const replacing =
-    held.agent !== "" && reading?.agent !== undefined && held.agent !== reading.agent;
-  const offered = replacing ? undefined : held.offered;
-  if (reading?.requested !== undefined && !replacing) {
+  const replacing = replacingAgent(held, reading);
+  const offered = replacing || !held.agent ? undefined : held.offered;
+  if (reading?.requested !== undefined && !replacing && held.agent !== "") {
     const { requested, verified, configurationRefusal } = reading;
     if (configurationRefusal !== undefined) {
       const last = configurationSummary(verified);
@@ -11789,37 +12375,14 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
       text: "Reading what this agent offers...",
     });
   }
-  if (replacing) {
-    found.push(
-      {
-        key: "drawer:configure:replacing",
-        text:
-          reading?.busy === true
-            ? "Apply stops the turn and starts a new conversation."
-            : "Apply starts a new conversation.",
-      },
-      {
-        key: "drawer:configure:agent-settings",
-        text: `${held.agent} has its own settings.`,
-      },
-    );
-  } else if (offered === undefined) {
+  if (replacing && reading?.busy) {
     found.push({
-      key: "drawer:configure:unread",
-      text: "What this agent offers has not been read yet.",
-    });
-  } else if (offered.models.length === 0) {
-    found.push({
-      key: "drawer:configure:no-models",
-      text: "This agent offers no model choice.",
+      key: "drawer:configure:replacing",
+      text: "This stops what Sidekick is doing now.",
     });
   }
   for (const choice of offered?.models ?? []) {
-    const key = `drawer:configure:model:${choice.id}`;
-    found.push({ key, text: configureModelLabel(choice) });
-    if (choice.description !== undefined) {
-      found.push({ key: `drawer:configure:model-about:${choice.id}`, text: choice.description });
-    }
+    found.push({ key: `drawer:configure:model:${choice.id}`, text: configureModelLabel(choice) });
   }
   for (const level of offered?.effort?.levels ?? []) {
     found.push({ key: `drawer:configure:effort:${level.id}`, text: level.name });
@@ -11828,7 +12391,7 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
 }
 
 export const CONFIGURE_LABEL_WIDTH = 8;
-const CONFIGURE_AGENT_PROMPT = "Agent ".padEnd(CONFIGURE_LABEL_WIDTH - 1);
+const CONFIGURE_AGENT_PROMPT = "Agent ".padEnd(CONFIGURE_LABEL_WIDTH);
 
 function drawerRowPart(part: Described, group: string, width?: number): Described {
   const read = readDescription(part.description);
@@ -11851,7 +12414,7 @@ function configureLine(
 ): DrawerRow {
   return {
     described: drawerRowPart(
-      line(key, ` ${label}`, styleOf("action-label")),
+      line(key, ` ${label}`, styleOf(choices.length ? "form-label" : "configure-dim")),
       key,
       CONFIGURE_LABEL_WIDTH - 1,
     ),
@@ -11886,37 +12449,40 @@ function configureContent(
   for (const notice of noticesOf(view, held)) {
     if (
       notice.key.startsWith("drawer:configure:model:") ||
-      notice.key.startsWith("drawer:configure:model-about:") ||
       notice.key.startsWith("drawer:configure:effort:")
     ) {
       continue;
     }
     const role = notice.key.endsWith("refusal")
       ? "failed-outcome"
-      : notice.key.endsWith("pending") || notice.key.endsWith("asking")
+      : notice.key.endsWith("pending") ||
+          notice.key.endsWith("asking") ||
+          notice.key.endsWith("replacing")
         ? "waiting"
         : "metadata";
     content.push(...noticeRows(notice.key, notice.text, width, styleOf(role), notices));
   }
-  const replacing =
-    held.agent !== "" && reading?.agent !== undefined && held.agent !== reading.agent;
-  const offered = replacing ? undefined : held.offered;
+  const replacing = replacingAgent(held, reading);
+  const offered = replacing || !held.agent ? undefined : held.offered;
   const room = Math.max(1, width - CONFIGURE_LABEL_WIDTH);
   const models = offered?.models ?? [];
-  const modelWidth = Math.min(
-    room + 1,
-    2 +
-      Math.max(
-        0,
-        ...models.map(
-          (choice) => notices?.get(`drawer:configure:model:${choice.id}`)?.cells ?? room,
-        ),
-      ),
-  );
+  const gap = (name: string) =>
+    content.push({ described: line("drawer:configure:gap:" + name, " ", styleOf("metadata")) });
+  // At compact height a queued message and the replacement warning leave
+  // room for both empty headings if the field gives up its blank row.
+  if (models.length || !view.workspace?.queued.length || profileFor(view.size) !== "narrow") {
+    gap("agent");
+  }
+  if (!models.length) {
+    content.push(configureLine("drawer:configure:model-empty", "Model", []));
+  }
   for (const [at, choice] of models.entries()) {
     const key = `drawer:configure:model:${choice.id}`;
     const fitted = notices?.get(key)?.lines;
-    const first = fitted?.[0] ?? configureModelLabel(choice);
+    const name = fitted?.[0] ?? configureModelLabel(choice);
+    const id = fitted?.[1] ?? "";
+    const selected = held.model === choice.id;
+    const mark = selected ? "◉ " : "○ ";
     content.push(
       configureLine(
         `drawer:configure:model-label:${choice.id}`,
@@ -11924,84 +12490,74 @@ function configureContent(
         [
           row(
             key,
-            first,
+            mark + name + id,
             { select: "configure-model", model: choice.id },
-            styleOf("configure-model", { selected: held.model === choice.id }),
-            { button: true },
+            styleOf("configure-model"),
+            {
+              button: true,
+              kind: "row",
+              runs: [
+                { text: mark, token: selected ? "option-chosen" : "metadata" },
+                { text: name, token: selected ? "form-label" : "output" },
+                { text: id, token: "metadata" },
+              ],
+            },
           ),
         ],
-        modelWidth,
+        room + 1,
       ),
     );
-    for (const [offset, rest] of (fitted?.slice(1) ?? []).entries()) {
-      content.push({
-        described: drawerLine(
-          `drawer:configure:model-rest:${offset}:${choice.id}`,
-          `${" ".repeat(CONFIGURE_LABEL_WIDTH)}${rest}`,
-          width,
-          styleOf("field-hint"),
-        ),
-      });
-    }
-    if (choice.description !== undefined) {
-      content.push(
-        ...noticeRows(
-          `drawer:configure:model-about:${choice.id}`,
-          choice.description,
-          width,
-          styleOf("field-hint"),
-          notices,
-        ),
-      );
-    }
   }
-  if (offered !== undefined && held.model !== undefined) {
-    const levels = offered.effort;
-    if (levels?.model !== held.model) {
-      content.push({
-        described: drawerLine(
-          "drawer:configure:effort-unread",
-          `  Effort for ${held.model}: not read yet.`,
-          width,
-          styleOf("metadata"),
-        ),
-      });
-    } else if (levels.levels.length > 0) {
-      let used = 0;
-      let groups = 0;
-      let choices: Described[] = [];
-      for (const level of levels.levels) {
-        const key = `drawer:configure:effort:${level.id}`;
-        const option = notices?.get(key);
-        const label = option?.lines[0] ?? level.name;
-        const cells = (option?.cells ?? room) + 1;
-        if (choices.length > 0 && used + cells > room) {
-          content.push(
-            configureLine(
-              `drawer:configure:efforts:${groups}`,
-              groups === 0 ? "Effort" : "",
-              choices,
-            ),
-          );
-          groups++;
-          choices = [];
-          used = 0;
-        }
-        choices.push(
-          row(
-            key,
-            label,
-            { select: "configure-effort", effort: level.id },
-            styleOf(held.effort === level.id ? "configure-effort-active" : "action-label"),
-            { button: true },
+  if (models.length) {
+    gap("models");
+  }
+  const levels = offered?.effort;
+  if (!models.length || !levels || levels.model !== held.model || !levels.levels.length) {
+    content.push(configureLine("drawer:configure:effort-empty", "Effort", []));
+  } else {
+    let used = 0;
+    let groups = 0;
+    let choices: Described[] = [];
+    for (const level of levels.levels) {
+      const key = `drawer:configure:effort:${level.id}`;
+      const option = notices?.get(key);
+      const label = option?.lines[0] ?? level.name;
+      const cells = (option?.cells ?? room) + 4;
+      if (choices.length > 0 && used + cells > room) {
+        content.push(
+          configureLine(
+            `drawer:configure:efforts:${groups}`,
+            groups === 0 ? "Effort" : "",
+            choices,
           ),
         );
-        used += cells;
+        groups++;
+        choices = [];
+        used = 0;
       }
-      content.push(
-        configureLine(`drawer:configure:efforts:${groups}`, groups === 0 ? "Effort" : "", choices),
+      const selected = held.effort === level.id;
+      const mark = selected ? "◉ " : "○ ";
+      choices.push(
+        row(
+          key,
+          mark + label + " ",
+          { select: "configure-effort", effort: level.id },
+          styleOf("configure-model"),
+          {
+            button: true,
+            kind: "row",
+            runs: [
+              { text: mark, token: selected ? "option-chosen" : "metadata" },
+              { text: label + " ", token: selected ? "form-label" : "output" },
+            ],
+          },
+        ),
       );
+      used += cells;
     }
+    content.push(
+      configureLine(`drawer:configure:efforts:${groups}`, groups === 0 ? "Effort" : "", choices),
+    );
   }
   return {
     title: "Configure",
@@ -12018,7 +12574,7 @@ export function configurePanelHeight(
   notices: ReplPreparedNotices | undefined,
 ): number {
   const held = presentedConfiguring(view);
-  return held === undefined ? 0 : configureContent(view, held, width, notices).content.length + 2;
+  return held === undefined ? 0 : configureContent(view, held, width, notices).content.length + 3;
 }
 
 /** The Sidekick's own question, as the drawer that is presenting it. */
@@ -12027,6 +12583,7 @@ function askingContent(
   asking: { readonly held: ReplAsking; readonly question: ReplSidekickQuestion },
   width: number,
   preview: readonly ReplFittedLine[] | undefined,
+  notices: ReplPreparedNotices | undefined,
 ): DrawerContent {
   const built = formContent(
     asking.question,
@@ -12035,6 +12592,8 @@ function askingContent(
     preview,
     view.focused,
     asking.question.key,
+    askerOf(view),
+    notices,
   );
   return {
     title: built.title,
@@ -12048,10 +12607,11 @@ function askingContent(
 /**
  * One row of a drawer's ordered content, and what it would take to focus it.
  *
- * A field's editable line is built unfocused and the focus request is placed afterwards,
- * once the window is known: focusing a row that scrolled out would put focus
- * where nothing is drawn, and which row is first inside the window is not
- * something the loop that builds them can see.
+ * A field's first stop, its editable line or one of its options, is built
+ * unfocused and the focus request is placed afterwards, once the window is known:
+ * focusing a row that scrolled out would put focus where nothing is drawn, and
+ * which row is first inside the window is not something the loop that builds
+ * them can see.
  */
 interface DrawerRow {
   readonly described: Described;
@@ -12148,12 +12708,16 @@ function revealing(described: Described, reveal: Readonly<Record<string, string>
 }
 
 function flatReveals(
-  rows: readonly (Described & { readonly at?: number })[],
+  rows: readonly (Described & {
+    readonly at?: number;
+    /** The last row that is read with this one, where that is a later row. */
+    readonly until?: number;
+  })[],
   from: number,
   count: number,
 ): ReadonlyMap<string, Readonly<Record<string, string>>> {
   const controls = rows
-    .map((one, at) => ({ one, at: one.at ?? at }))
+    .map((one, at) => ({ one, at: one.at ?? at, until: one.until ?? one.at ?? at }))
     .filter(({ one }) => {
       const read = readDescription(one.description);
       return isControl(read.component, read.input) && fields(read.input)?.["pointerOnly"] !== true;
@@ -12172,7 +12736,7 @@ function flatReveals(
       if (other !== undefined && permissionButton(row.one.key) && permissionButton(other.one.key)) {
         targets[step < 0 ? "ArrowLeft" : "ArrowRight"] = other.one.key;
       }
-      if (other !== undefined && (other.at < from || other.at >= from + count)) {
+      if (other !== undefined && (other.at < from || other.until >= from + count)) {
         targets[arrow] = other.one.key;
         targets[alt] = other.one.key;
       }
@@ -12296,12 +12860,14 @@ function permissionContent(
   preview?: readonly ReplFittedLine[],
   notices?: ReplPreparedNotices,
 ): readonly DrawerRow[] {
-  const content: Described[] = [];
+  const rows: DrawerRow[] = [];
+  const add = (described: Described) => rows.push({ described });
+  const space = () => rows.push(blankRow(`${PERMISSION_SPACE}${rows.length}`, width));
   for (const [offset, part] of messageRows(
     { message: permissionMessage(request) },
     preview,
   ).entries()) {
-    content.push(
+    add(
       drawerLine(
         `drawer:permission:message:${offset}`,
         part.text,
@@ -12314,47 +12880,61 @@ function permissionContent(
   // The command itself, whole and wrapped, because the title may name the tool
   // generically while the command is what the decision is about.
   if (request.command !== undefined) {
-    for (const [offset, part] of wrappedCommand(request.command, width).entries()) {
-      content.push(
-        drawerLine(`drawer:permission:command:${offset}`, part, width, styleOf("source")),
+    space();
+    const room = Math.max(1, width - COMMAND_EDGE.length);
+    for (const [offset, part] of wrappedCommand(request.command, room).entries()) {
+      add(
+        drawerLine(
+          `${COMMAND_ROW}${offset}`,
+          `${COMMAND_EDGE}${part}`,
+          width,
+          styleOf("source"),
+          tokenRuns([
+            { text: COMMAND_EDGE, token: "form-edge" },
+            { text: part, token: "source" },
+          ]),
+        ),
       );
     }
   }
-  if (request.kind !== undefined) {
-    content.push(
-      drawerLine("drawer:permission:kind", `  ${request.kind}`, width, styleOf("field-label")),
-    );
-  }
   // Whose turn is waiting, so a decision is not made about an anonymous one.
   const waiting = chronology(model, live).find((candidate) => candidate.key === request.turn);
+  if (request.kind !== undefined || waiting !== undefined) {
+    space();
+  }
+  if (request.kind !== undefined) {
+    add(drawerLine("drawer:permission:kind", request.kind, width, styleOf("metadata")));
+  }
   if (waiting !== undefined) {
     const whose =
       waiting.sessionKey === undefined
         ? headline(waiting.prompt)
         : `${headline(waiting.prompt)} · ${waiting.sessionKey}`;
-    content.push(drawerLine("drawer:permission:turn", `  ${whose}`, width, styleOf("metadata")));
+    const shown = width < 1 ? whose : fitLine([{ text: whose, elide: true }], width);
+    add(drawerLine("drawer:permission:turn", shown, width, styleOf("metadata")));
   }
   // Arrival lands here so Enter cannot answer the request.
   const first = request.choices[0];
-  content.push({
-    key: "drawer:permission:anchor",
-    style: styleOf("metadata"),
+  space();
+  add({
+    key: PERMISSION_ANCHOR,
+    style: styleOf("form-label"),
     description: describeNode<ReplAction>({
-      key: "drawer:permission:anchor",
+      key: PERMISSION_ANCHOR,
       component: READING,
       input: {
-        label: pad("  Your decision", width),
+        label: pad("Your decision", width),
         reading: "drawer",
         ...(first ? { reveal: { ArrowDown: `drawer:permission:choice:${first.optionId}` } } : {}),
       },
     }),
   });
-  const rows: DrawerRow[] = content.map((described) => ({ described }));
   let used = 0;
   let buttons: Described[] = [];
   function finishButtons() {
     const [described, ...companions] = buttons;
     if (described !== undefined) {
+      space();
       rows.push({ described, companions });
     }
     buttons = [];
@@ -12419,21 +12999,22 @@ function permissionContent(
     (origin !== undefined || request.delegation.state === "failed")
   ) {
     const status = request.delegation;
+    space();
     rows.push({
       described: drawerLine(
         `${DELEGATE_BUTTON}:status`,
-        status.state === "asking" ? "  Sidekick is deciding…" : `  ${status.reason}`,
+        status.state === "asking" ? "Sidekick is deciding…" : status.reason,
         width,
         styleOf(status.state === "asking" ? "waiting" : "failed-outcome"),
       ),
     });
   }
-  // Said rather than implied: dismissing is a denial of this request, and the
-  // session goes on running either way.
+  // Said rather than implied, because Close beside the title answers nothing.
+  space();
   rows.push({
     described: drawerLine(
       "drawer:permission:dismissal",
-      "  Escape or close denies this request; the session keeps running.",
+      "Escape denies this request. The session keeps running.",
       width,
       styleOf("field-hint"),
     ),
@@ -12441,27 +13022,39 @@ function permissionContent(
   return rows;
 }
 
-/** A command split into rows that fit the drawer, each indented under the title. */
-function wrappedCommand(command: string, width: number): readonly string[] {
-  const room = Math.max(1, width - 4);
+/** The line down the left of a requested command, and the cell after it. */
+const COMMAND_EDGE = "│ ";
+const COMMAND_ROW = "drawer:permission:command:";
+
+/** How many cells of a permission form's row are its edge rather than its text. */
+export function permissionEdgeOf(key: string, text: string): number {
+  // The first row in view holds the reading's own key, whichever row it is.
+  const command =
+    key.startsWith(COMMAND_ROW) ||
+    (key === "drawer:reading:anchor" && text.startsWith(COMMAND_EDGE));
+  return command ? COMMAND_EDGE.length : 0;
+}
+
+/** A command split into rows of at most `room` characters. */
+function wrappedCommand(command: string, room: number): readonly string[] {
   const rows: string[] = [];
   for (const line of command.split("\n")) {
     const points = [...line];
     if (points.length === 0) {
-      rows.push("  ");
+      rows.push("");
     }
     for (let at = 0; at < points.length; at += room) {
-      rows.push(`  ${points.slice(at, at + room).join("")}`);
+      rows.push(points.slice(at, at + room).join(""));
     }
   }
   return rows;
 }
 
 /**
- * The pending request the `Permission requested` action opens, or none.
+ * The pending request no drawer has open, or none.
  *
- * Offered while another modal holds focus at the live head. The permission
- * drawer itself and a frozen position offer none.
+ * An open modal offers it as `Permission requested`, and the timeline as
+ * Answer. A frozen position offers none.
  */
 function permissionRequested(view: ReplView): ReplLivePermission | undefined {
   if (
@@ -12698,7 +13291,7 @@ export const LABEL_ROOM = 2;
  * field holds the value it tests for. Presentation only — what actually decides
  * is the compiled schema, which judges the assembled object.
  */
-function requiredNow(
+export function requiredNow(
   form: ReplQuestionForm,
   values: Readonly<Record<string, string>>,
   field: ReplFormField,
@@ -12802,6 +13395,25 @@ function noticeRows(
   const rows = prepared === undefined ? [`${NOTICE_INDENT}${text}`] : prepared;
   return rows.map((row, offset) => ({
     described: drawerLine(offset === 0 ? key : `${key}:${offset}`, row, width, style),
+  }));
+}
+
+/** The same rows for a sentence that starts at the drawer's own edge. */
+function flushRows(
+  key: string,
+  text: string,
+  width: number,
+  style: ReplRowStyle,
+  notices?: ReplPreparedNotices,
+): readonly DrawerRow[] {
+  const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
+  return prepared.map((row, offset) => ({
+    described: drawerLine(
+      offset === 0 ? key : `${key}:${offset}`,
+      row.slice(NOTICE_INDENT.length),
+      width,
+      style,
+    ),
   }));
 }
 
@@ -12981,6 +13593,11 @@ export const SESSIONS_WINDOW = "sessions";
  * offset meaning either would move whichever the reducer guessed.
  */
 export const SIDEKICK_WINDOW = "sidekick";
+
+/** The line between the chat and everything of the Sidekick's below it. */
+export function trayDivider(region: ReplRegion): string {
+  return `box:${region}:sidekick:divider`;
+}
 export const DRAFT_WINDOW = "draft";
 /** The Entries catalog's window. */
 export const ENTRIES_WINDOW = "entries";
@@ -12998,18 +13615,23 @@ export const QUEUE_WINDOW = "queue";
 /** The entry reading's window: output and source together, in the transcript. */
 export const READING_WINDOW = "reading";
 
+/**
+ * A Round's Source, while it is drawn beside its Output.
+ *
+ * Output keeps the reading window, so the pane's one reading and its Output are
+ * the same window whichever way the pane is drawn.
+ */
+export const SOURCE_WINDOW = "source";
+
+/** The stop a Round's one reading, or its Output, is scrolled from. */
+export const READING_ANCHOR = "reading:anchor";
+
+/** The stop a Round's Source is scrolled from while it is beside the Output. */
+export const SOURCE_ANCHOR = "source:anchor";
+
 /** The Bindings pane's window, over the selected scope's values and answers. */
 const BINDINGS_WINDOW = "bindings";
 
-const HEADER_REFUSAL_WINDOW = "header-refusal";
-
-function refusalViewport(): ReplDescription<ReplAction> {
-  return describeNode({
-    key: `viewport:${HEADER_REFUSAL_WINDOW}`,
-    component: VIEWPORT,
-    input: { window: HEADER_REFUSAL_WINDOW },
-  });
-}
 /** The action row's own structural id, which admission measures against. */
 export const ACTION_ROW = "box:footer:actions";
 /** The right pane's tab row, which is also that column's header. */
@@ -13031,6 +13653,16 @@ export const SIDEKICK_BODY = "box:inspection:body";
  * one id.
  */
 export const TRANSCRIPT_BODY = "box:transcript:body";
+
+/** The inset body of a Round's Source, while it is drawn beside its Output. */
+export const SOURCE_BODY = "box:source:body";
+
+/** The two sides of a Round, by the ids a press is placed against. */
+export const SIDE_COLUMNS: readonly { readonly id: string; readonly anchor: string }[] =
+  Object.freeze([
+    Object.freeze({ id: "box:round-side:source", anchor: SOURCE_ANCHOR }),
+    Object.freeze({ id: "box:round-side:output", anchor: READING_ANCHOR }),
+  ]);
 
 /** The sidebar's inset body, which its two groups share the width of. */
 export const SIDEBAR_BODY = "box:sidebar:body";
@@ -13066,6 +13698,8 @@ export interface ReplMeasuredWidths {
    * which is the narrow outlet.
    */
   readonly surfaceBody: number;
+  /** The Source body's width while Source and Output are beside each other. */
+  readonly sourceBody?: number | undefined;
   /**
    * The sidebar's own body, inside the same gutter.
    *
@@ -13102,7 +13736,8 @@ export interface ReplMeasuredWidths {
 export interface ReplPresentationContext {
   readonly configureDrawer?: ReplBounds;
   readonly selector?: ReplFittedLabel;
-  readonly historyRuns?: (width?: number) => readonly ReplTokenRun[];
+  /** This view's timeline, built once for every pass that measures or draws it. */
+  readonly timeline?: ReplTimeline;
   readonly editors?: ReadonlyMap<string, ReplEditor>;
   readonly draftFrom?: number;
   /**
@@ -13154,6 +13789,8 @@ export interface ReplPresentationContext {
    * which is why it describes none.
    */
   readonly reading: ReplPreparedReading | undefined;
+  /** The Round's Source, prepared the same way while it is beside the Output. */
+  readonly sourceReading?: ReplPreparedReading | undefined;
   /**
    * The open question's message, fitted to the drawer's own width.
    *
@@ -13200,8 +13837,7 @@ export interface ReplPresentationContext {
    * row, which is the geometry question it is asking.
    */
   readonly guidance: readonly string[] | undefined;
-  readonly headerRefusal?: readonly string[];
-  readonly headerRefusalWindow?: ReplWindow | undefined;
+  readonly actionRefusal?: string | undefined;
   readonly drawerHelp?: readonly string[];
   /**
    * The rows this frame is drawing a refusal's own explanation in, or none.
@@ -13289,26 +13925,7 @@ export interface ReplPresentationContext {
    * the one that has the engine size the control beside a fitted row.
    */
   readonly queueProbe?: boolean | undefined;
-  /**
-   * How the non-wide History row divides itself, in whole cells.
-   *
-   * Measured once per preparation, from the two parts asked on their own, and
-   * then stated in every pass that follows — the empty capacity skeleton, the
-   * pass anything is admitted from and the committed description alike. A
-   * constraint one pass states and another does not is a control measured where
-   * it is not drawn.
-   */
-  readonly historySplit?: { readonly map: number; readonly actions: number } | undefined;
   readonly configure?: ReplFittedLabel | undefined;
-  readonly jumpToLatest?: boolean | undefined;
-  /**
-   * Whether the staged Transcript feed shows its own jump-to-latest cue.
-   *
-   * Set once admission proves newer events lie below the viewport while the
-   * reader is not following it, so the control is reserved in the manifest the
-   * same pass it is drawn in. Beside {@link jumpToLatest}, which is the Sidekick
-   * chat's own cue: the two feeds overflow independently.
-   */
   /**
    * The drawer's notices, each fitted onto the rows this frame's measured
    * interior has room for. None before the frame has measured one.
@@ -13316,27 +13933,6 @@ export interface ReplPresentationContext {
   readonly notices?: ReplPreparedNotices | undefined;
   readonly noticeReason?: readonly string[];
   readonly details?: readonly ReplFittedLine[] | undefined;
-  /**
-   * How wide the History row's map is, once its controls have been measured.
-   *
-   * Derived the way the Draft's field is, and for the same reason: the row
-   * holds the map and the controls beside it, and a map longer than its row is
-   * squeezed onto a fraction of a cell. Absent on the accepted wide screen,
-   * whose row fits its own map.
-   */
-  readonly historyMap?: number | undefined;
-  /**
-   * How wide the accepted wide row's gap is. See {@link wideHistoryWidths}.
-   * Absent until measured, and absent at every other profile — computed only
-   * on the wide profile, whose row is arranged differently from the rest.
-   */
-  readonly historyGap?: number | undefined;
-  /**
-   * The accepted wide row's own map width. See {@link wideHistoryWidths}.
-   * Absent until measured, and absent at every other profile — computed only
-   * on the wide profile, whose row asks its map a different way.
-   */
-  readonly wideHistoryMap?: number | undefined;
 }
 
 /** One reading's descriptions, paired with where the engine places them. */
@@ -13490,10 +14086,11 @@ type ReplSlot =
   | "entries-fixed"
   | "entries"
   | "history-items"
-  | "history-steps"
   | "round-tabs"
   | "reading-fixed"
   | "reading"
+  /** A Round's Source while it is drawn beside its Output. */
+  | "source"
   | "transcript"
   | "inspection"
   /** The Bindings pane's view controls and heading, which stay above its window. */
@@ -13532,6 +14129,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "drawer:configure:refresh" ||
     key === "drawer:sidekick:stop" ||
     key === "drawer:form:submit" ||
+    key === "drawer:form:count" ||
     key === "drawer:permission:requested"
   ) {
     return "drawer-actions";
@@ -13546,7 +14144,7 @@ function slotOf(key: string): ReplSlot | undefined {
   // out and loses the sentence, never the other way round. `footer:asked` is a
   // control as well as a status, which is why it is here rather than ahead of
   // them — the drawer it opens is also reachable by Tab.
-  if (key === "footer:refused" || key === "footer:asked" || key === "footer:permission") {
+  if (key === "footer:refused" || key === "footer:asked") {
     return "status";
   }
   if (key.startsWith("footer:")) {
@@ -13575,14 +14173,14 @@ function slotOf(key: string): ReplSlot | undefined {
   if (key.startsWith("rail:")) {
     return "history-items";
   }
-  if (key.startsWith("history:")) {
-    return "history-steps";
-  }
   if (key.startsWith("round-tab:")) {
     return "round-tabs";
   }
   if (key.startsWith("reading:")) {
     return "reading";
+  }
+  if (key.startsWith("source:")) {
+    return "source";
   }
   if (key.startsWith("line:")) {
     return "transcript";
@@ -13648,6 +14246,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "transcript:transcript" ||
     key === "conversation:tab:sessions" ||
     key === "conversation:tab:transcript" ||
+    key === FOLD_BUTTON ||
     key === "transcript:filter:label" ||
     key === "transcript:filter:clear" ||
     key === USAGE_CONTROL ||
@@ -13776,7 +14375,7 @@ function measurementTextOf(component: ReplComponent<ReplAction>, input: ReplView
   }
   const label = typeof named?.["label"] === "string" ? named["label"] : "";
   if (component === SELECT_ROW) {
-    return controlText(label, named?.["button"] === true, named?.["personRule"] === true);
+    return controlText(label, controlRoomOf(named));
   }
   return label;
 }
@@ -13804,6 +14403,89 @@ function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): b
   return component === REFUSAL && fields(input)?.["back"] !== undefined;
 }
 
+/** A question's own buttons, in the order they end the drawer's last row. */
+const FORM_ACTIONS: ReadonlySet<string> = new Set(["drawer:sidekick:stop", "drawer:form:submit"]);
+
+/** The least cells a text field of an answer form is wide, its edge included. */
+const FIELD_CELLS = 29;
+
+/**
+ * The heading, the rule under it and everything below, for whichever drawer is open.
+ *
+ * An answer form names who asks beside the way out and closes that row with a
+ * rule in the panes' own edge colour. Every other drawer keeps its title under
+ * the rule its layer draws and its way out among its actions.
+ */
+function drawerFrame(
+  title: ReplCandidate | undefined,
+  actions: readonly ReplCandidate[],
+  body: readonly ReplBox[],
+  width: number | undefined,
+  /** Whether the pane has rows to spare around the form. */
+  spaced: boolean,
+): readonly ReplBox[] {
+  if (title === undefined) {
+    return [...body, ...drawerActions(actions)];
+  }
+  if (!closesInHeading(actions)) {
+    return [rowBox(title, "drawer", width), ...body, ...drawerActions(actions)];
+  }
+  const below = actions.filter((one) => one.key !== "drawer:close");
+  const gap = (at: string) =>
+    box({ id: `box:drawer:form:${at}`, region: "drawer", props: rowProps(undefined) });
+  return [
+    box({
+      id: "box:drawer:heading",
+      region: "drawer",
+      props: formHeadingProps(),
+      children: [
+        actionBox(title),
+        box({ id: "box:drawer:heading:space", region: "drawer", props: SPACER_PROPS }),
+        ...actions.filter((one) => one.key === "drawer:close").map(actionBox),
+      ],
+    }),
+    box({ id: "box:drawer:rule", region: "drawer", props: dividerRowProps() }),
+    box({
+      id: "box:drawer:body",
+      region: "drawer",
+      props: formBodyProps(),
+      children: [
+        ...(spaced ? [gap("above")] : []),
+        ...body,
+        ...(below.length === 0
+          ? []
+          : [
+              gap("below"),
+              ...drawerActions(below).map((one) =>
+                box({
+                  id: `${one.id}:row`,
+                  region: "drawer",
+                  props: formRowProps(undefined),
+                  children: [one],
+                }),
+              ),
+            ]),
+      ],
+    }),
+  ];
+}
+
+/** Whether the open drawer is a form, whose filled Close shares its title's row. */
+function closesInHeading(actions: readonly ReplCandidate[]): boolean {
+  return actions.some((one) => one.key === "drawer:close" && one.button === true);
+}
+
+/** Which of its three surfaces and edges the open drawer is drawn on. */
+function drawerKind(
+  actions: readonly ReplCandidate[],
+  configuring = false,
+): "drawer" | "configure" | "form" {
+  if (configuring) {
+    return "configure";
+  }
+  return closesInHeading(actions) ? "form" : "drawer";
+}
+
 /**
  * One stacked row box, keyed by the description whose node draws it.
  *
@@ -13818,35 +14500,101 @@ function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): b
  * header does cost is one row for its edge, which belongs to the band these rows
  * sit in and is measured there.
  */
-function drawerActions(candidates: readonly ReplCandidate[]): ReplBox {
+function drawerActions(candidates: readonly ReplCandidate[]): ReplBox[] {
+  const requested = candidates.find((one) => one.key === "drawer:permission:requested");
+  // A narrow pane holds a form's count and buttons or the waiting request on one
+  // row, not both.
+  const above =
+    requested !== undefined && candidates.some((one) => one.key === "drawer:form:submit");
+  return above
+    ? [
+        actionRow("box:drawer:actions:requested", [requested]),
+        actionRow(
+          "box:drawer:actions",
+          candidates.filter((one) => one !== requested),
+        ),
+      ]
+    : [actionRow("box:drawer:actions", candidates)];
+}
+
+function actionRow(id: string, candidates: readonly ReplCandidate[]): ReplBox {
+  const refresh = candidates.find((one) => one.key === "drawer:configure:refresh");
+  if (refresh !== undefined) {
+    const apply = candidates.find((one) => one.key === "drawer:configure:apply");
+    return box({
+      id,
+      region: "drawer",
+      props: inlineActionRowProps(),
+      children: [
+        actionBox(refresh),
+        box({ id: "box:configure:space", props: SPACER_PROPS }),
+        ...candidates.filter((one) => one !== refresh && one !== apply).map(actionBox),
+        ...(apply ? [actionBox(apply)] : []),
+      ],
+    });
+  }
+  const formActions = candidates.some((one) => one.key === "drawer:form:submit")
+    ? candidates.find((one) => FORM_ACTIONS.has(one.key))?.key
+    : undefined;
   return box({
-    id: "box:drawer:actions",
+    id,
     region: "drawer",
     props: inlineActionRowProps(),
     children: candidates.flatMap((candidate) => [
-      ...(candidate.key === "drawer:configure:refresh"
-        ? [box({ id: "box:configure:refresh-space", props: rowProps(undefined) })]
+      ...(candidate.key === formActions
+        ? [box({ id: "box:drawer:actions:space", region: "drawer", props: SPACER_PROPS })]
         : []),
-      box({
-        id: `box:drawer:${candidate.key}`,
-        key: candidate.key,
-        region: "drawer",
-        props:
-          candidate.button === true ||
-          candidate.key === "drawer:configure:apply" ||
-          candidate.key === "drawer:configure:close"
-            ? BUTTON_PROPS
-            : CONTROL_PROPS,
-        text: candidate.text,
-        control: candidate.control,
-        style: candidate.style,
-        runs: candidate.runs,
-      }),
+      actionBox(candidate),
     ]),
   });
 }
 
-function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undefined): ReplBox[] {
+/** One part of a row that is as wide as its own label. */
+function actionBox(candidate: ReplCandidate): ReplBox {
+  return box({
+    id: `box:drawer:${candidate.key}`,
+    key: candidate.key,
+    region: "drawer",
+    props:
+      candidate.button === true ||
+      candidate.key === "drawer:configure:apply" ||
+      candidate.key === "drawer:configure:close"
+        ? BUTTON_PROPS
+        : CONTROL_PROPS,
+    text: candidate.text,
+    control: candidate.control,
+    style: candidate.style,
+    runs: candidate.runs,
+  });
+}
+
+/**
+ * How wide a form's text field is drawn.
+ *
+ * Compact, and wider for an answer that needs it, so no part of an answer is
+ * hidden while the pane has cells left.
+ */
+function fieldWidth(
+  key: string,
+  width: number | undefined,
+  editors: ReplPresentationContext["editors"],
+): number | undefined {
+  if (width === undefined || width < 1) {
+    return width;
+  }
+  const editor = editors?.get(key);
+  const cells = Math.max(0, ...(editor?.rows ?? []).map((one) => one.stops.at(-1)?.column ?? 0));
+  // The edge, the cell after it, and the caret after the last character.
+  return Math.min(width, Math.max(FIELD_CELLS, FIELD_EDGE.length + cells + 1));
+}
+
+function drawerBoxes(
+  candidates: readonly ReplCandidate[],
+  width: number | undefined,
+  editors: ReplPresentationContext["editors"],
+  /** Whether these are the rows of an answer form, which keep a cell in front of them. */
+  form: boolean,
+): ReplBox[] {
   const boxes: ReplBox[] = [];
   const drawerGroups = new Map<string, ReplCandidate[]>();
   for (const candidate of candidates) {
@@ -13859,14 +14607,40 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
           box({
             id,
             region: "drawer",
-            props: partsRowProps(1, candidate.button === true ? 1 : 0, width),
+            props: form
+              ? {
+                  layout: { ...formRowProps(width).layout, gap: candidate.button === true ? 1 : 0 },
+                }
+              : partsRowProps(1, candidate.button === true ? 1 : 0, width),
           }),
         );
       } else {
         group.push(candidate);
       }
     } else {
-      boxes.push(rowBox(candidate, "drawer", width));
+      const filled = candidate.style.role === "form-value";
+      const one = rowBox(
+        candidate,
+        "drawer",
+        filled ? fieldWidth(candidate.key, width, editors) : width,
+      );
+      if (!form) {
+        boxes.push(one);
+      } else if (filled) {
+        // Its fill starts at the field's own edge, not in the cell before it.
+        boxes.push(
+          box({
+            id: `${one.id}:row`,
+            region: "drawer",
+            props: formRowProps(width),
+            children: [one],
+          }),
+        );
+      } else if (candidate.style.control === "row") {
+        boxes.push(box({ ...one, props: rowProps(width && width + DRAWER_INSET) }));
+      } else {
+        boxes.push(box({ ...one, props: formRowProps(width) }));
+      }
     }
   }
   return boxes.map((one) => {
@@ -13975,14 +14749,21 @@ function editorRuns(
   if (editor !== undefined && typeof prompt === "string" && input?.["block"] !== true) {
     const own = editor.display[editor.active];
     const agent = input?.["purpose"] === "configure-agent";
-    const role = agent
-      ? "configure-agent"
-      : input?.["purpose"] === "draft"
-        ? "draft"
-        : "field-value";
+    const role = input?.["purpose"] === "draft" ? "draft" : "field-value";
+    const lead: readonly ReplTokenRun[] = agent
+      ? [
+          { text: " ", token: "control-room" },
+          { text: prompt.slice(0, -1), token: "configure-agent" },
+          { text: " ", token: "configure-agent-value" },
+        ]
+      : prompt === FIELD_EDGE
+        ? [{ text: prompt, token: edgeToken(input?.["invalid"] === true) }]
+        : [
+            { text: fieldLabel(prompt).slice(0, 1), token: "control-room" },
+            { text: fieldLabel(prompt).slice(1), token: role },
+          ];
     return tokenRuns([
-      { text: fieldLabel(prompt).slice(0, 1), token: "control-room" },
-      { text: fieldLabel(prompt).slice(1), token: role },
+      ...lead,
       ...own.runs.map<ReplTokenRun>((run) =>
         agent && run.token !== "caret" ? { ...run, token: "configure-agent-value" } : run,
       ),
@@ -14052,9 +14833,14 @@ export function presentationFor(
   const work =
     active && (!narrow || (view.state.route.surface === "entries" && !showingSidekick(view)));
   const composed: ReplDescription<ReplAction>[] = [];
+  const sides = work && sidesShown(view);
   const owners = [
+    ...(sides ? [{ slot: "source", window: SOURCE_WINDOW }] : []),
     ...(work ? [{ slot: "reading", window: READING_WINDOW }] : []),
-    ...(active && (!narrow || (view.state.route.surface === "sessions" && !showingSidekick(view)))
+    ...(active &&
+    (narrow
+      ? view.state.route.surface === "sessions" && !showingSidekick(view)
+      : !sessionsFolded(view))
       ? [{ slot: "sessions", window: SESSIONS_WINDOW }]
       : []),
     ...(work && staged(view) === undefined ? [{ slot: "entries", window: ENTRIES_WINDOW }] : []),
@@ -14144,27 +14930,36 @@ export function presentationFor(
       }),
     );
   }
-  if (context.headerRefusalWindow !== undefined && !modalOpen(view)) {
-    composed.push(refusalViewport());
-  }
   // Placed only where the tree will hold them: a measuring pass mounts nothing.
   const placedDescriptions = context.measuring
     ? composed
     : placeScreen(
         composed,
-        // The History region exists only around its launcher, so the History
+        // The History region exists only around its numbers, so the History
         // shortcut never lands on `[exit]` or token usage in its place.
         {
           narrow: profileFor(view.size) === "narrow",
-          history:
-            historyFooterVisible(view) && screen.rows.some((one) => one.key === "footer:history"),
+          history: screen.rows.some((one) => one.key.startsWith("rail:round:")),
+          sides: sides
+            ? {
+                heading: screen.items.some((one) => {
+                  const read = readDescription(one.description);
+                  return one.key.startsWith("work:") && isControl(read.component, read.input);
+                }),
+              }
+            : undefined,
         },
         (one) => {
           const read = readDescription(one);
           return read.component === READING || isControl(read.component, read.input);
         },
       );
-  const requested = view.state.restore?.kind === "reveal" ? view.state.restore.key : undefined;
+  const requested =
+    view.state.restore?.kind === "reveal"
+      ? sideFocusKey(view, view.state.restore.key)
+      : returnsToDraft(view)
+        ? "footer:input"
+        : undefined;
   const containsRequest = (items: readonly ReplDescription<ReplAction>[]): boolean =>
     items.some((one) => {
       const read = readDescription(one);
@@ -14401,6 +15196,9 @@ export function presentationFor(
       }
       const children = [item];
       const companion = candidates[at + 1];
+      // A request's buttons start at the same column as the text above them.
+      const start = CONTROL_ROOM.length + MARKER_ROOM.length;
+      const inset = candidate.buttonGroup === undefined ? start - 1 : start;
       if (candidate.buttonGroup !== undefined && companion?.buttonGroup === candidate.buttonGroup) {
         children.push(rowBox(companion, region, bodyWidth()));
         at++;
@@ -14414,7 +15212,7 @@ export function presentationFor(
             box({
               id: `${item.id}:gutter`,
               region,
-              props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1 - BUTTON_GAP),
+              props: statedPartProps(inset - BUTTON_GAP),
             }),
             ...children,
           ],
@@ -14848,25 +15646,37 @@ export function presentationFor(
   const [title] = of("drawer-title");
   if (rect !== undefined && title !== undefined) {
     const id = `box:${DRAWER_WINDOW}:viewport`;
+    const kind = drawerKind(of("drawer-actions"));
+    const form = kind === "form";
     viewports.push(
-      Object.freeze({ id, region: "drawer", window: DRAWER_WINDOW, owner: "viewport:drawer" }),
+      Object.freeze({
+        id,
+        region: "drawer",
+        window: DRAWER_WINDOW,
+        owner: "viewport:drawer",
+        ...(form ? { gutter: DRAWER_INSET } : {}),
+      }),
     );
     regions.push({ region: "drawer", id: "box:drawer:layer" });
     columns.push(
       box({
         id: "box:drawer:layer",
         region: "drawer",
-        props: drawerLayerProps(rect, context.capture),
-        children: [
-          rowBox(title, "drawer", context.widths?.drawer),
-          box({
-            id,
-            region: "drawer",
-            props: viewportProps(),
-            children: drawerBoxes(of("drawer"), context.widths?.drawer),
-          }),
-          drawerActions(of("drawer-actions")),
-        ],
+        props: drawerLayerProps(rect, context.capture, kind),
+        children: drawerFrame(
+          title,
+          of("drawer-actions"),
+          [
+            box({
+              id,
+              region: "drawer",
+              props: viewportProps(),
+              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors, form),
+            }),
+          ],
+          context.widths?.drawer,
+          profileFor(view.size) !== "narrow" || permissionOpen(view),
+        ),
       }),
     );
   }
@@ -14974,6 +15784,8 @@ export function admissionFor(input: {
   readonly widths: ReplMeasuredWidths;
   /** The reading this frame fitted, which is what its window admits rows of. */
   readonly reading?: ReplPreparedReading | undefined;
+  /** The Round's Source, where this frame draws it beside the Output. */
+  readonly sourceReading?: ReplPreparedReading | undefined;
   /** The presented question or permission text, fitted before admission. */
   readonly preview?: readonly ReplFittedLine[] | undefined;
   /** The prepared chat, or none where this frame has no chat window. */
@@ -14984,7 +15796,6 @@ export function admissionFor(input: {
   /** The drawer's notices, fitted, which its own window admits rows of. */
   readonly notices?: ReplPreparedNotices | undefined;
   readonly details?: readonly ReplFittedLine[] | undefined;
-  readonly headerRefusalWindow?: ReplWindow | undefined;
   readonly boundsOf: (id: string) => ReplBounds | undefined;
 }): ReplAdmission {
   const { view, manifest, widths, reading, preview, queue, notices, details, boundsOf, sessions } =
@@ -14998,12 +15809,6 @@ export function admissionFor(input: {
   for (const slot of manifest.viewports) {
     const bounds = boundsOf(slot.id);
     const capacity = capacityOf(bounds);
-    if (slot.window === HEADER_REFUSAL_WINDOW) {
-      if (input.headerRefusalWindow !== undefined && capacity > 0) {
-        windows.set(slot.window, input.headerRefusalWindow);
-      }
-      continue;
-    }
     if (slot.window === SIDEKICK_TAB_WINDOW) {
       const id = view.tabBody?.id;
       const list = input.tabList;
@@ -15063,18 +15868,21 @@ export function admissionFor(input: {
     }
     // The count first, because a window that follows its newest rows needs to
     // know where they end before it can say where it is.
-    const total = totalOf(
-      view,
-      widths,
-      reading,
-      preview,
-      queue,
-      notices,
-      details,
-      slot.window,
-      sequence,
-      sessions,
-    );
+    const total =
+      slot.window === SOURCE_WINDOW
+        ? (input.sourceReading?.rows.length ?? 0)
+        : totalOf(
+            view,
+            widths,
+            reading,
+            preview,
+            queue,
+            notices,
+            details,
+            slot.window,
+            sequence,
+            sessions,
+          );
     const rows =
       slot.window === DRAWER_WINDOW
         ? drawerContent(view, widths.drawer, preview, notices, details)?.content
@@ -15295,14 +16103,13 @@ function offsetFor(
               ),
           );
     if (at >= 0) {
-      if (
-        window === DRAWER_WINDOW &&
-        view.selection.drawers.at(-1)?.kind === "live-permission" &&
-        !view.focused?.startsWith("drawer:")
-      ) {
-        return at;
-      }
-      return Math.min(Math.max(held, at - capacity + 1), at);
+      // A form's control brings the error under it into the window as well, and
+      // the label over a request's choices brings the first row of them.
+      const last =
+        requested.key === PERMISSION_ANCHOR
+          ? Math.min(at + 2, rows.length - 1)
+          : lastErrorRow(rows, at);
+      return Math.min(Math.max(held, last - capacity + 1), at);
     }
   }
   if (window === DRAWER_WINDOW && capacity > 0) {
@@ -15409,8 +16216,11 @@ function offsetOf(view: ReplView, window: string): number {
   if (window === SIDEKICK_WINDOW) {
     return view.state.viewports.sidekick[chatRead(view)] ?? 0;
   }
-  if (window === READING_WINDOW) {
-    return view.state.viewports.readings[entryReadingKeyOf(view.state, view.model)] ?? 0;
+  if (window === READING_WINDOW || window === SOURCE_WINDOW) {
+    const { state } = sidesShown(view)
+      ? sideView(view, window === SOURCE_WINDOW ? "source" : "output")
+      : view;
+    return view.state.viewports.readings[entryReadingKeyOf(state, view.model)] ?? 0;
   }
   if (window === BINDINGS_WINDOW) {
     return view.state.viewports.readings[bindingsReadingKeyOf(view.state)] ?? 0;
@@ -15478,6 +16288,9 @@ function totalOf(
  * at, and its continuation rows are set in to the same column as its first.
  */
 export const MARKER_ROOM = "    ";
+
+/** What starts a command's row, narrower than a message's mark so the command keeps the cells. */
+const COMMAND_MARK = "↳ ";
 
 /** The blank cells in front of a control's label, which are part of the control. */
 export const CONTROL_ROOM = "  ";
@@ -15569,43 +16382,60 @@ function elapsedSeconds(start: number, at: number): number {
   return Math.max(0, Math.floor(at - start));
 }
 
-export function nextChatActivitySecond(
-  view: ReplView,
-  admission: ReplAdmission,
-): number | undefined {
+/** When the seconds this frame shows for work in progress next change, if it shows any. */
+export function nextActivitySecond(view: ReplView, admission: ReplAdmission): number | undefined {
+  const at = view.frameAt;
   const workspace = staged(view);
-  const window = admission.windows.get(SIDEKICK_WINDOW);
-  if (
-    workspace === undefined ||
-    view.frameAt === undefined ||
-    window === undefined ||
-    window.count === 0
-  ) {
+  if (workspace === undefined || at === undefined) {
     return undefined;
   }
-  const component =
-    chatComponentActivity(view, workspace) ?? chatResponseActivity(view, workspace)?.activity;
-  let next =
-    component === undefined
-      ? Infinity
-      : component.started + elapsedSeconds(component.started, view.frameAt) + 1;
-  const reading = view.live.sidekick;
-  const pending = reading?.current ? reading.pending : undefined;
-  if (pending !== undefined && !window.more) {
-    next = Math.min(next, pending.started + elapsedSeconds(pending.started, view.frameAt) + 1);
+  const started: number[] = [];
+  const round = roundStatusShown(view) ? roundStatus(view) : undefined;
+  if (round?.roundStarted !== undefined) {
+    started.push(round.roundStarted);
   }
-  for (const { activity } of chatActivity(view, workspace)) {
-    if (activity.finished === undefined) {
-      const elapsed = elapsedSeconds(activity.started, view.frameAt);
-      next = Math.min(next, activity.started + elapsed + 1);
+  if (round?.started !== undefined) {
+    // Nothing is drawn for this part until it has lasted long enough to show.
+    started.push(
+      round.started + (elapsedSeconds(round.started, at) < PART_SECONDS ? PART_SECONDS - 1 : 0),
+    );
+  }
+  const window = admission.windows.get(SIDEKICK_WINDOW);
+  if (window !== undefined && window.count > 0) {
+    const component =
+      chatComponentActivity(view, workspace) ?? chatResponseActivity(view, workspace)?.activity;
+    if (component !== undefined) {
+      started.push(component.started);
+    }
+    const reading = view.live.sidekick;
+    const pending = reading?.current ? reading.pending : undefined;
+    if (pending !== undefined && !window.more) {
+      started.push(pending.started);
+    }
+    const running = chatRoundStarted(view, workspace);
+    if (running !== undefined) {
+      started.push(running);
+    }
+    for (const { activity } of chatActivity(view, workspace)) {
+      if (activity.finished === undefined) {
+        started.push(activity.started);
+      }
     }
   }
-  return Number.isFinite(next) ? next : undefined;
+  return started.length === 0
+    ? undefined
+    : Math.min(...started.map((one) => one + elapsedSeconds(one, at) + 1));
 }
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
-  readonly pendingStatus?: string;
+  readonly pendingStatus?: SidekickStatus;
+  /** Whether the pane has few rows, so a request's command and buttons stand together. */
+  readonly compact: boolean;
+  /** How long each Round here has taken, by its key, where this process saw it start. */
+  readonly roundTotals: ReadonlyMap<string, string>;
+  /** The Round that waits for a person, and what it waits for. */
+  readonly waiting?: { readonly entry: string; readonly kind: ReplRoundWait["kind"] };
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -15613,7 +16443,7 @@ interface ReplChatStaging {
     entry: string;
     identity: string;
     label: string;
-    elapsed: number;
+    time: string;
   }[];
   readonly model: ReplModel;
   readonly live: ReplLive;
@@ -15629,12 +16459,66 @@ interface ReplChatComponentActivity {
   readonly entry: string;
   readonly reply?: string;
   readonly label: string;
-  readonly elapsed: number;
+  readonly time: string;
+}
+
+/**
+ * When the Round this conversation started and this process still runs began.
+ *
+ * A Round whose outcome is recorded still counts here until its work has come
+ * down, as it does in the running row.
+ */
+function chatRoundStarted(view: ReplView, workspace: ReplWorkspace): number | undefined {
+  const last = view.model.entries.at(-1);
+  return view.live.running &&
+    view.state.route.at === undefined &&
+    last !== undefined &&
+    last.terminal?.status !== "cancelled" &&
+    workspace.work.some((one) => one.entry === last.key)
+    ? view.live.roundStarted
+    : undefined;
+}
+
+/** The whole time of every Round this conversation started, where this process knows it. */
+function chatRoundTotals(view: ReplView, workspace: ReplWorkspace): ReadonlyMap<string, string> {
+  const totals = new Map<string, string>();
+  const seconds = view.live.roundSeconds;
+  if (seconds !== undefined && seconds.size > 0) {
+    const started = new Set(workspace.work.map((one) => one.entry));
+    for (const { key, terminal } of view.model.entries) {
+      const took = seconds.get(key);
+      if (
+        took !== undefined &&
+        started.has(key) &&
+        (terminal?.status === "ok" || terminal?.status === "err")
+      ) {
+        totals.set(key, elapsedTime(took, "finished"));
+      }
+    }
+  }
+  const running = chatRoundStarted(view, workspace);
+  const last = view.model.entries.at(-1);
+  if (running !== undefined && last !== undefined && view.frameAt !== undefined) {
+    totals.set(last.key, elapsedTime(elapsedSeconds(running, view.frameAt), "running"));
+  }
+  return totals;
 }
 
 const SIDEKICK_SPINNER = ["⠋", "⠙", "⠹", "⠸"];
 
-function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string | undefined {
+/** What the Sidekick's own turn is doing, and how long the whole turn has taken. */
+interface SidekickStatus {
+  readonly text: string;
+  readonly short?: string;
+  readonly total?: string;
+}
+
+const AUTOMATIC = "Automatic feedback · ";
+
+function pendingSidekickStatus(
+  view: ReplView,
+  workspace: ReplWorkspace,
+): SidekickStatus | undefined {
   const reading = view.live.sidekick;
   if (!reading?.current || !reading.busy) {
     return undefined;
@@ -15658,16 +16542,21 @@ function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string
         ? `waiting for Round ${entry.order}`
         : pending?.asked === "automatic"
           ? pending.phase === "pending"
-            ? "Automatic feedback · asking"
+            ? `${AUTOMATIC}asking`
             : pending.phase === "generating"
-              ? "Automatic feedback · generating"
-              : "Automatic feedback · evaluating reply"
+              ? `${AUTOMATIC}generating`
+              : `${AUTOMATIC}evaluating reply`
           : pending?.evaluating === true
             ? "evaluating reply"
             : "working";
-  const started = pending?.started ?? view.frameAt ?? 0;
-  const elapsed = elapsedSeconds(started, view.frameAt ?? started);
-  return `${phase} · ${elapsed}s ${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]}`;
+  const started = pending?.started;
+  const elapsed = started === undefined ? 0 : elapsedSeconds(started, view.frameAt ?? started);
+  const lead = `${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]} Sidekick · `;
+  return {
+    text: lead + phase,
+    ...(phase.startsWith(AUTOMATIC) ? { short: lead + phase.slice(AUTOMATIC.length) } : {}),
+    ...(started === undefined ? {} : { total: elapsedTime(elapsed, "running") }),
+  };
 }
 
 function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
@@ -15678,7 +16567,14 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const round = chatComponentActivity(view, workspace);
   const response = round === undefined ? chatResponseActivity(view, workspace) : undefined;
   const detail = round ?? response?.activity;
+  const newest = view.model.entries.at(-1);
+  const wait = newest === undefined ? undefined : roundWait(newest, view);
   return {
+    roundTotals: chatRoundTotals(view, workspace),
+    waiting:
+      newest === undefined || wait === undefined
+        ? undefined
+        : { entry: newest.key, kind: wait.kind },
     componentActivity:
       detail === undefined
         ? undefined
@@ -15686,9 +16582,13 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             entry: detail.entry,
             reply: response?.reply,
             label: inertCommandText(detail.labels.join(" › ")).replaceAll("\n", " "),
-            elapsed: elapsedSeconds(detail.started, view.frameAt ?? detail.started),
+            time: elapsedTime(
+              elapsedSeconds(detail.started, view.frameAt ?? detail.started),
+              "running",
+            ),
           },
     pendingStatus: pendingSidekickStatus(view, workspace),
+    compact: profileFor(view.size) === "narrow",
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
@@ -15699,10 +16599,10 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
         .filter(Boolean)
         .join(" · "),
       label: activity.label,
-      elapsed: Math.max(
-        0,
-        Math.floor((activity.finished ?? view.frameAt ?? activity.started) - activity.started),
-      ),
+      time:
+        activity.finished === undefined
+          ? elapsedTime((view.frameAt ?? activity.started) - activity.started, "running")
+          : elapsedTime(activity.finished - activity.started, "finished"),
     })),
     model: view.model,
     live: view.live,
@@ -15771,27 +16671,40 @@ function workComposed(
     }
     const state = workState(entry, staging.model, staging.live);
     const running = state.style.role === "lifecycle-active";
+    const waiting = staging.waiting?.entry === entry.key ? staging.waiting.kind : undefined;
+    const style = waiting === undefined ? state.style : styleOf("waiting");
+    const word =
+      waiting === undefined
+        ? roundStateWord(state)
+        : waiting === "answer"
+          ? "? waiting for your answer"
+          : "? waiting for permission";
     const delivered = delivery?.entry === entry.key;
-    const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${roundStateWord(state)}${running ? "" : " ›"}`;
+    const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${word}${running ? "" : " ›"}`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
-    const lines = suffix
-      ? [
-          {
-            text: label + suffix,
-            runs: tokenRuns([
-              { text: label, token: state.style.role },
-              { text: suffix, token: "waiting" },
-            ]),
-          },
-        ]
-      : undefined;
+    const total = staging.roundTotals.get(entry.key);
+    const lines =
+      suffix && total === undefined
+        ? [
+            {
+              text: label + suffix,
+              runs: tokenRuns([
+                { text: label, token: style.role },
+                { text: suffix, token: "waiting" },
+              ]),
+            },
+          ]
+        : undefined;
     found.push(
       Object.freeze({
         kind: "text" as const,
         key: `sidekick:work:${entry.key}`,
-        text: label + suffix,
+        text: total === undefined ? label + suffix : label,
         lines,
-        style: state.style,
+        total,
+        note:
+          suffix && total !== undefined ? { text: suffix, token: "waiting" as const } : undefined,
+        style,
         mark: WORK_MARK,
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
@@ -15814,18 +16727,23 @@ function workComposed(
           kind: "text",
           key: `sidekick:work:${entry.key}:activity:${status.key}`,
           text: `${CONTROL_ROOM}${MARKER_ROOM}${status.identity} · ${status.label}`,
-          tail: ` · ${status.elapsed}s`,
+          tail: ` · ${status.time}`,
           style: styleOf("metadata"),
         });
       }
     }
-    found.push(
-      ...roundPermissions(staging.live, entry.key, one.settled === true ? undefined : one.message),
-    );
     const detail = staging.componentActivity;
     if (running && detail?.reply === undefined && detail?.entry === entry.key) {
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
     }
+    found.push(
+      ...roundPermissions(
+        staging.live,
+        entry.key,
+        one.settled === true ? undefined : one.message,
+        staging.compact,
+      ),
+    );
     if (staging.showUsage && one.usageLine !== undefined) {
       found.push(
         Object.freeze({
@@ -15864,6 +16782,13 @@ function workComposed(
   return found;
 }
 
+/** The blank row that ends a Round's pending requests, where another row follows. */
+const PERMISSIONS_END = ":permissions:end";
+
+function chatSpace(key: string): ReplChatComposed {
+  return { kind: "text", key, text: "", style: ORDINARY };
+}
+
 /**
  * What the submitting chat says about its Round's native permissions.
  *
@@ -15876,6 +16801,8 @@ function roundPermissions(
   entry: string,
   /** The submitting reply, while its Submit is still waiting on this Round. */
   waiting: string | undefined,
+  /** Whether the pane has no row to spare between a command and its buttons. */
+  compact: boolean,
 ): readonly ReplChatComposed[] {
   if (live.agent.requests.length === 0 && live.agent.decisions.length === 0) {
     return [];
@@ -15890,11 +16817,16 @@ function roundPermissions(
     }
     const wants = request.command ?? headline(permissionMessage(request));
     const key = `sidekick:work:${entry}:permission:${request.key}`;
-    rows.push({
+    const indent = " ".repeat(CONTROL_ROOM.length + MARKER_ROOM.length + COMMAND_EDGE.length);
+    rows.push(chatSpace(`${key}:above`), {
       kind: "text",
       key,
-      text: `${CONTROL_ROOM}${MARKER_ROOM}${wants}`,
-      style: styleOf("waiting"),
+      text: wants
+        .split("\n")
+        .map((own) => indent + own)
+        .join("\n"),
+      edge: true,
+      style: styleOf("output"),
     });
     const delegation = request.delegation;
     if (waiting !== undefined && delegation?.state === "failed") {
@@ -15905,11 +16837,15 @@ function roundPermissions(
         style: styleOf("failed-outcome"),
       });
     }
+    if (!compact) {
+      rows.push(chatSpace(`${key}:between`));
+    }
     rows.push({
       kind: "control",
       key: `${key}:answer`,
       label: "Answer permission",
       button: true,
+      shownWith: key,
       style: styleOf("button-title"),
       action: { select: "permission", request: request.key, buttonGroup: key },
       ...(waiting !== undefined && delegation?.state !== "asking"
@@ -15940,6 +16876,9 @@ function roundPermissions(
       });
     }
   }
+  if (rows.length > 0) {
+    rows.push(chatSpace(`sidekick:work:${entry}${PERMISSIONS_END}`));
+  }
   for (const decision of live.agent.decisions) {
     if (decision.entry !== entry) {
       continue;
@@ -15954,10 +16893,7 @@ function roundPermissions(
   return rows;
 }
 
-function permissionReceipt(
-  decision: ReplAgentReading["decisions"][number],
-  width?: number,
-): string {
+function permissionReceipt(decision: ReplPermissionDecision): string {
   const what = decision.title === undefined ? "" : ` for ${decision.title}`;
   const chose = decision.choice === undefined ? "Permission denied" : `${decision.choice} chosen`;
   return fitLine(
@@ -15965,8 +16901,40 @@ function permissionReceipt(
       { text: `${CONTROL_ROOM}↳ ${chose}${what}`, elide: true },
       { text: ` · decided by ${decision.by === "sidekick" ? "Sidekick" : "you"}`, keep: true },
     ],
-    width,
+    undefined,
   );
+}
+
+/**
+ * The reply whose results the Sidekick is working on now, where every command
+ * it ran was exploring.
+ *
+ * An attempt still being written is passed over: it answers for the results it
+ * was sent, and has none of its own yet.
+ */
+function exploringTurn(
+  reading: ReplSidekickReading,
+  pendingStatus: SidekickStatus | undefined,
+): ReplSidekickChatRow | undefined {
+  if (
+    pendingStatus === undefined ||
+    reading.pending?.asked !== "automatic" ||
+    reading.conversation !== reading.reading
+  ) {
+    return undefined;
+  }
+  const last = reading.chat.findLast(
+    (item) => item.conversation === reading.reading && item.kind !== "preview",
+  );
+  return last?.kind === "reply" &&
+    last.failure === undefined &&
+    explores(
+      reading.turns.find(
+        (turn) => turn.conversation === last.conversation && turn.turn === last.turn,
+      )?.operations,
+    )
+    ? last
+    : undefined;
 }
 
 function componentActivityRow(key: string, detail: ReplChatComponentActivity): ReplChatComposed {
@@ -15974,7 +16942,7 @@ function componentActivityRow(key: string, detail: ReplChatComponentActivity): R
     kind: "text",
     key: `${key}:component-activity`,
     text: `${CONTROL_ROOM}${MARKER_ROOM}${detail.label}`,
-    tail: ` · ${detail.elapsed}s`,
+    tail: ` · ${detail.time}`,
     style: styleOf("metadata"),
   };
 }
@@ -16068,8 +17036,49 @@ function workspaceChatComposed(
   const uncertain = new Set(
     reading.uncertainFeedback?.map((response) => `chat:${reading.reading}:${response}`),
   );
+  const exploring = exploringTurn(reading, staging.pendingStatus);
+  // Where the open group's heading is. Only a row a person reads between two
+  // results closes a group, so a turn that said nothing leaves it open.
+  let group: number | undefined;
+  const explored = (item: ReplSidekickChatRow, packets: readonly ReplRecordedFeedback[]): void => {
+    if (group === undefined && (packets.length > 0 || item === exploring)) {
+      group = items.length;
+      items.push(
+        text(`sidekick:explored:${item.key}`, "Explored", styleOf("metadata"), SIDEKICK_MARK),
+      );
+    }
+    for (const packet of packets) {
+      const said = packet.exploration;
+      const lead = `${CONTROL_ROOM}${MARKER_ROOM}↳ `;
+      items.push({
+        kind: "text",
+        key: `sidekick:feedback:${packet.key}`,
+        text: `${lead}${said?.text ?? packet.label}`,
+        ...(said?.short === undefined ? {} : { short: `${lead}${said.short}` }),
+        action: inspectionAction("feedback", packet.key),
+        style: styleOf("feedback-receipt", { selected: staging.receipt === packet.key }),
+      });
+    }
+  };
   for (const item of shownChat) {
     const key = `sidekick:${item.key}`;
+    const packets = feedback.get(item.key) ?? [];
+    const work = workComposed(staging, key, deliveries.get(item.key));
+    const answered = item.kind === "reply" && item.failure === undefined && work.length === 0;
+    const operations = savedTurns.get(`${item.conversation}:${item.turn}`)?.operations;
+    const reads =
+      answered &&
+      explores(operations) &&
+      packets.every((packet) => packet.exploration !== undefined);
+    const silent =
+      answered && !item.hasOutput && packets.length === 0 && (operations ?? []).length === 0;
+    const attempt = item.kind === "preview" && !item.hasOutput && work.length === 0;
+    if (!attempt && !silent && (!reads || item.hasOutput)) {
+      group = undefined;
+    }
+    if (reads && !item.hasOutput) {
+      explored(item, packets);
+    }
     if (item.kind === "person") {
       const round = messageRounds.get(item.key);
       const origin = messageOrigin(item.origin);
@@ -16203,7 +17212,12 @@ function workspaceChatComposed(
           },
         ),
       );
-    } else if (item.kind === "reply" && item.automatic === true && !item.hasOutput) {
+    } else if (
+      item.kind === "reply" &&
+      item.automatic === true &&
+      !item.hasOutput &&
+      group === undefined
+    ) {
       items.push(text(key, "Automatic feedback", styleOf("metadata"), SIDEKICK_MARK));
     }
     if (staging.showUsage && item.usageLine !== undefined) {
@@ -16228,8 +17242,11 @@ function workspaceChatComposed(
     if (activity?.reply === item.key) {
       items.push(componentActivityRow(key, activity));
     }
-    items.push(...workComposed(staging, key, deliveries.get(item.key)));
-    for (const packet of feedback.get(item.key) ?? []) {
+    items.push(...work);
+    if (reads && item.hasOutput) {
+      explored(item, packets);
+    }
+    for (const packet of reads ? [] : packets) {
       items.push({
         kind: "text",
         key: `sidekick:feedback:${packet.key}`,
@@ -16249,6 +17266,10 @@ function workspaceChatComposed(
         style: styleOf("waiting"),
       });
     }
+  }
+  const heading = group === undefined || exploring === undefined ? undefined : items[group];
+  if (group !== undefined && heading !== undefined) {
+    items[group] = text(heading.key, "Exploring", styleOf("lifecycle-active"), SIDEKICK_MARK);
   }
   if (reading.savedRecovery !== undefined) {
     const saved = reading.savedRecovery;
@@ -16270,26 +17291,37 @@ function workspaceChatComposed(
         item.kind === "preview" &&
         item.hasOutput,
     );
-    items.push(
+    const grouped =
       preview ||
-        staging.work.some(
-          (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
-        )
-        ? {
-            kind: "text",
-            key: "sidekick:status",
-            text: `${CONTROL_ROOM}${MARKER_ROOM}${staging.pendingStatus}`,
-            style: styleOf("waiting"),
-          }
-        : text("sidekick:status", staging.pendingStatus, styleOf("waiting"), SIDEKICK_MARK),
-    );
+      heading !== undefined ||
+      staging.work.some(
+        (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
+      );
+    const { text: said, short, total } = staging.pendingStatus;
+    const lead = `${CONTROL_ROOM}${MARKER_ROOM}`;
+    items.push({
+      kind: "text",
+      key: "sidekick:status",
+      text: lead + said,
+      ...(short === undefined ? {} : { short: lead + short }),
+      total,
+      style: styleOf("waiting"),
+      ...(grouped ? {} : { mark: SIDEKICK_MARK }),
+    });
   }
   const spaced: ReplChatComposed[] = [];
   for (const row of items) {
     if (row.kind === "text" && row.mark !== undefined && spaced.length > 0) {
-      spaced.push({ kind: "text", key: `${row.key}:gap`, text: "", style: ORDINARY });
+      // A marked row brings its own blank row, so the requests above it need none.
+      if (spaced.at(-1)?.key.endsWith(PERMISSIONS_END)) {
+        spaced.pop();
+      }
+      spaced.push(chatSpace(`${row.key}:gap`));
     }
     spaced.push(row);
+  }
+  if (spaced.at(-1)?.key.endsWith(PERMISSIONS_END)) {
+    spaced.pop();
   }
   return spaced;
 }
@@ -16337,12 +17369,17 @@ function usageFooter(view: ReplView, width: number | undefined): readonly Descri
   ];
 }
 
+/** The button that folds the Sessions and Transcript column away. */
+const FOLD_BUTTON = "conversation:fold";
+
 /** Peer conversation tabs and breadcrumbs for the selected Round. */
 function workspaceHeadings(
   view: ReplView,
   /** Which of the two headings this frame has a region for. */
   shown: {
     readonly transcript: boolean;
+    /** Whether the top bar names the two tabs, because their column is folded away. */
+    readonly folded: boolean;
     readonly sessionRows?: ReplSessionSequence;
     readonly work: boolean;
     readonly width?: number;
@@ -16351,6 +17388,25 @@ function workspaceHeadings(
   },
 ): readonly Described[] {
   const items: Described[] = [];
+  if (shown.folded) {
+    const claim = focusClaim(view);
+    items.push(
+      row(
+        "conversation:tab:sessions",
+        "Sessions",
+        { select: "open-sessions", tab: "sessions" },
+        styleOf("button-title"),
+        { button: true, claim },
+      ),
+      row(
+        "conversation:tab:transcript",
+        "Transcript",
+        { select: "open-sessions", tab: "transcript" },
+        styleOf("button-title"),
+        { button: true, claim },
+      ),
+    );
+  }
   if (shown.transcript) {
     const activeTab = conversationTabOf(view.state);
     const claim = focusClaim(view);
@@ -16363,7 +17419,7 @@ function workspaceHeadings(
         styleOf(activeTab === "sessions" ? "pane-heading" : "metadata", {
           selected: activeTab === "sessions",
         }),
-        { button: true, claim },
+        { ...VIEW_TAB, claim },
       ),
     );
     items.push(
@@ -16374,9 +17430,17 @@ function workspaceHeadings(
         styleOf(activeTab === "transcript" ? "pane-heading" : "metadata", {
           selected: activeTab === "transcript",
         }),
-        { button: true, claim },
+        { ...VIEW_TAB, claim },
       ),
     );
+    if (profileFor(view.size) !== "narrow") {
+      items.push(
+        row(FOLD_BUTTON, "‹", { select: "fold-sessions" }, styleOf("button-title"), {
+          button: true,
+          claim,
+        }),
+      );
+    }
     if (activeTab === "transcript" && view.state.route.session !== undefined) {
       const display = sessionDisplayForFilter(turns, view.state.route.session, true);
       const prefix = `${display.agent} · `;
@@ -16396,6 +17460,7 @@ function workspaceHeadings(
       items.push(line("transcript:filter:label", fitted, styleOf("output"), runs));
       items.push(
         row("transcript:filter:clear", "Clear", { select: "all-sessions" }, styleOf("action"), {
+          inline: true,
           claim,
         }),
       );
@@ -16407,7 +17472,7 @@ function workspaceHeadings(
           "jump to latest",
           { select: "jump-transcript-latest" },
           styleOf("pane-heading", { selected: true }),
-          { claim },
+          { inline: true, claim },
         ),
       );
     }
@@ -16418,13 +17483,17 @@ function workspaceHeadings(
   const receipt = selectedReceipt(view);
   if (receipt !== undefined) {
     items.push(line("work:crumbs", `Receipt · turn ${receipt.turn}`, styleOf("pane-heading")));
-    if (receipt.fileOutput !== undefined && view.state.route.tab !== "source") {
+    if (
+      receipt.fileOutput !== undefined &&
+      (view.state.route.tab !== "source" || sidesShown(view))
+    ) {
       items.push(
         row(
           "work:receipt:packet",
           view.state.packetOpen === receipt.key ? "File result" : "Recorded packet",
           { select: "receipt-packet" },
           styleOf("action"),
+          { inline: true },
         ),
       );
     }
@@ -16440,6 +17509,7 @@ function workspaceHeadings(
           `Round ${linked.round} ›`,
           { select: "scope", scopes: [linked.key], fromReceipt: true },
           styleOf("action"),
+          { inline: true },
         ),
       );
     }
@@ -16451,22 +17521,31 @@ function workspaceHeadings(
           `Next link (${index + 1}/${receipt.entries.length})`,
           { select: "next-receipt-link", entry: next.key },
           styleOf("action"),
+          { inline: true },
         ),
       );
     }
     return items;
   }
+  // The cells the ways back take: a label's blank cells and the gap after it count
+  // with its characters.
+  let returns = 0;
   if (
     view.state.receiptReturn !== undefined &&
     view.state.receiptReturn.entry === view.state.route.scopes[0]
   ) {
+    returns += "‹ Back to receipt".length + 3;
     items.push(
-      row("work:receipt:back", "‹ Back to receipt", { select: "receipt-back" }, styleOf("action")),
+      row("work:receipt:back", "‹ Back to receipt", { select: "receipt-back" }, styleOf("action"), {
+        inline: true,
+      }),
     );
   }
   if (view.state.conversationReturn !== undefined && view.state.inspection?.kind !== "event") {
+    returns += "‹ Back".length + 3;
     items.push(
       row("work:back", "‹ Back", { select: "return-from-conversation" }, styleOf("action"), {
+        inline: true,
         claim: focusClaim(view),
       }),
     );
@@ -16476,9 +17555,10 @@ function workspaceHeadings(
     items.push(
       row(
         "work:crumbs",
-        "› No Round yet",
+        "No Round yet",
         { select: "reveal", key: "work:crumbs" },
         styleOf("metadata"),
+        { inline: true },
       ),
     );
     return items;
@@ -16490,7 +17570,9 @@ function workspaceHeadings(
     view.live.question === undefined &&
     state.style.role === "lifecycle-active" &&
     view.selection.ancestry.length <= 1;
+  const sides = sidesShown(view);
   const readingRound =
+    !sides &&
     (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
@@ -16506,11 +17588,41 @@ function workspaceHeadings(
     names[0] = `Round ${entry.order} · running`;
   }
   const separator = " › ";
+  // Source and Output share this row, so the title says as much of the Round's
+  // outcome as they leave room for. The timeline says all of it.
+  const beside = roundTabsShown(view) && !sides ? shown.width : undefined;
+  // The first part has just its two outside cells.
+  const fits = (name: string, state = ""): boolean =>
+    beside === undefined ||
+    returns + name.length + 2 + (state === "" ? 0 : state.length + 2) + ROUND_TABS_CELLS <= beside;
   if (trail && shown.width !== undefined) {
-    const room = Math.max(1, shown.width - LABEL_ROOM - separator.length);
     for (let at = 0; at < names.length; at++) {
+      const room = Math.max(1, shown.width - LABEL_ROOM - (at === 0 ? 0 : separator.length));
       names[at] = elided(names[at], room);
     }
+  }
+  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
+  // The footer says the Round is running. The header offers Follow only to a
+  // reader who has stopped following: one inspecting a definition or holding
+  // an older line by scrolling.
+  const runningControl = head && state.style.role === "lifecycle-active" && !followingLive(view);
+  const completed =
+    head &&
+    entry.terminal?.status === "ok" &&
+    (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
+  let position = readingRound
+    ? `${entry.order}/${view.model.entries.length}`
+    : completed
+      ? "completed"
+      : roundStateWord(state);
+  if (!fits(names[0], position)) {
+    if (!readingRound || !fits(names[0])) {
+      const outcome = state.word.toLowerCase();
+      const title = `Round ${entry.order}`;
+      const said = `${title} ${outcome}`;
+      names[0] = fits(said) ? said : `${title} ${outcome.slice(0, 1)}`;
+    }
+    position = "";
   }
   // Each name with the separator that leads to it. The separator is stated once,
   // on the part it leads to, and the single space after it is the one this row
@@ -16518,10 +17630,11 @@ function workspaceHeadings(
   // string this row has always said, and nothing of it is spelled twice.
   const spelled = (at: number): { text: string; runs: readonly ReplTokenRun[] } => {
     const last = at === names.length - 1;
+    const leading = at === 0 ? "" : separator.trimStart();
     return {
-      text: `${separator.trimStart()}${names[at]}`,
+      text: `${leading}${names[at]}`,
       runs: tokenRuns([
-        { text: separator.trimStart(), token: "punctuation" },
+        { text: leading, token: "punctuation" },
         { text: names[at], token: last ? "xmd-tag" : "metadata" },
       ]),
     };
@@ -16539,7 +17652,7 @@ function workspaceHeadings(
           ...(trail ? { occurrence: trail[at].key } : {}),
         },
         styleOf("metadata"),
-        { runs: part.runs },
+        { inline: true, runs: part.runs },
       ),
     );
   }
@@ -16551,23 +17664,11 @@ function workspaceHeadings(
       innermost.text,
       last && trail && trail.length > 1 && view.roundDocument?.inspection === undefined
         ? { select: "scope", scopes: last.scopes, occurrence: last.key }
-        : { select: "round-steps", entry: entry.key },
+        : { select: "reveal", key: "work:crumbs" },
       styleOf("metadata"),
-      { claim: focusClaim(view), runs: innermost.runs },
+      { inline: true, claim: focusClaim(view), runs: innermost.runs },
     ),
   );
-  const position = readingRound
-    ? `${entry.order}/${view.model.entries.length}`
-    : roundStateWord(state);
-  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
-  // The footer says the Round is running. The header offers Follow only to a
-  // reader who has stopped following: one inspecting a definition or holding
-  // an older line by scrolling.
-  const runningControl = head && state.style.role === "lifecycle-active" && !followingLive(view);
-  const completed =
-    head &&
-    entry.terminal?.status === "ok" &&
-    (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
   if (runningControl || (completed && view.roundDocument?.inspection !== undefined)) {
     items.push(
       row(
@@ -16580,13 +17681,101 @@ function workspaceHeadings(
         { button: true },
       ),
     );
-  } else if (!(head && state.style.role === "lifecycle-active")) {
-    items.push(
-      line("work:state", completed && !readingRound ? "completed" : position, state.style),
-    );
+  } else if (position !== "" && !(head && state.style.role === "lifecycle-active")) {
+    items.push(line("work:state", position, state.style));
   }
   return items;
 }
+
+/** Whether the Round pane's title row offers the reading's Source and Output. */
+function roundTabsShown(view: ReplView): boolean {
+  return (
+    staged(view) !== undefined &&
+    (workspaceEntry(view)?.terminal !== undefined || selectedReceipt(view) !== undefined) &&
+    view.roundDocument?.inspection === undefined &&
+    !view.state.draftOpen &&
+    view.state.route.scopes.length <= 1
+  );
+}
+
+/**
+ * Whether this frame draws a finished Round's Source and Output beside each other.
+ *
+ * Decided by the room the Round column has, so nothing turns it on or off. One
+ * step's own text is a single reading and keeps the pane to itself.
+ */
+export function sidesShown(view: ReplView): boolean {
+  return (
+    view.refusal === undefined &&
+    view.restore === undefined &&
+    roundTabsShown(view) &&
+    view.roundDocument === undefined &&
+    view.state.route.step === undefined &&
+    sidesFit(view.size, sessionsFolded(view))
+  );
+}
+
+/** The state with this side as the one last used. */
+function onSide(state: ReplState, side: ReplRoundTab): ReplState {
+  return state.route.tab === side
+    ? state
+    : Object.freeze({ ...state, route: Object.freeze({ ...state.route, tab: side }) });
+}
+
+/** The view that reads one side of the Round, whichever was last used. */
+export function sideView(view: ReplView, side: ReplRoundTab): ReplView {
+  const state = onSide(view.state, side);
+  return state === view.state ? view : withView(view, { state });
+}
+
+/**
+ * The control a request for focus means in this frame.
+ *
+ * Source and Output are tabs over one reading or two readings of their own, and
+ * a request made for one arrangement names its side in the other.
+ */
+function sideFocusKey(view: ReplView, key: string): string {
+  if (!sidesShown(view)) {
+    return key === SOURCE_ANCHOR ? READING_ANCHOR : key;
+  }
+  return key === "round-tab:source"
+    ? SOURCE_ANCHOR
+    : key === "round-tab:output"
+      ? READING_ANCHOR
+      : key;
+}
+
+/**
+ * The side that keeps focus when a new size changes how the two are drawn.
+ *
+ * `held` is the control focused in `before`. None where the arrangement is the
+ * same, or where focus is somewhere else.
+ */
+export function sideKeepingFocus(
+  before: ReplView,
+  after: ReplView,
+  held: string | undefined,
+): string | undefined {
+  if (sidesShown(before) === sidesShown(after) || !roundTabsShown(after)) {
+    return undefined;
+  }
+  if (
+    profileFor(after.size) === "narrow" &&
+    (after.state.route.surface !== "entries" || showingSidekick(after))
+  ) {
+    return undefined;
+  }
+  if (held === READING_ANCHOR) {
+    return !sidesShown(before) && before.state.route.tab === "source" ? SOURCE_ANCHOR : held;
+  }
+  return held === SOURCE_ANCHOR || held?.startsWith("round-tab:") === true ? held : undefined;
+}
+
+/** How far apart Source and Output sit. */
+const ROUND_TAB_GAP = 1;
+
+/** The cells Source and Output take, each with a blank cell on both sides. */
+const ROUND_TABS_CELLS = " Source ".length + ROUND_TAB_GAP + " Output ".length;
 
 /**
  * Whether the live Round reading is following its current instruction.
@@ -16608,20 +17797,204 @@ function followingLive(view: ReplView): boolean {
   return anchor === undefined || anchor.reading !== entryReadingKeyOf(view.state, view.model);
 }
 
-/**
- * The running Round's current agent tool, as the activity row names it.
- *
- * The latest unfinished tool call any Prompt of that entry reported, or none
- * while its components expand without one.
- */
-function activeTool(view: ReplView, entry: string): string | undefined {
-  return view.live.agent.slots.findLast(
-    (slot) =>
-      slot.entry === entry &&
-      slot.activity?.toolCallId !== undefined &&
-      slot.activity.finished === undefined,
-  )?.activity?.label;
+interface ReplRoundStatus {
+  /** What leads the row: a glyph and the Round, in the state's own colour. */
+  readonly title: string;
+  readonly role: ReplPresentationRole;
+  readonly detail: string;
+  readonly detailRole: ReplPresentationRole;
+  /** The same words in fewer cells, for a row the detail does not fit. */
+  readonly shortDetail?: string;
+  /** When what the detail names began, where this process watched it begin. */
+  readonly started?: number;
+  /** When the Round itself began, on the same terms. */
+  readonly roundStarted?: number;
 }
+
+/** What the running Round is doing now: its agent's tool call, or the element it is expanding. */
+function currentWork(
+  view: ReplView,
+  entry: string,
+): { readonly label?: string; readonly started?: number } {
+  const unfinished = view.live.agent.slots.flatMap((slot) =>
+    slot.entry === entry && slot.activity !== undefined && slot.activity.finished === undefined
+      ? [slot.activity]
+      : [],
+  );
+  const tool = unfinished.findLast((activity) => activity.toolCallId !== undefined);
+  if (tool !== undefined) {
+    return { label: tool.label, started: tool.started };
+  }
+  const component = view.live.componentActivity;
+  if (component?.entry === entry) {
+    // The first of these is the Round itself, which the row already names. An
+    // authored command stays "Shell": its interpolated text has not been
+    // checked for what it may disclose.
+    const label = component.labels.slice(1).join(" › ");
+    return { ...(label === "" ? {} : { label }), started: component.started };
+  }
+  return { started: unfinished.at(-1)?.started };
+}
+
+/**
+ * What the row above the Round's actions says, or nothing when a Round can start.
+ *
+ * It is about the newest Round, whichever one is being read, and it is the one
+ * place this screen says why a Round cannot be started. A frozen reading knows
+ * nothing of what is running, so there it says how to leave.
+ */
+function roundStatus(view: ReplView): ReplRoundStatus | undefined {
+  const { live } = view;
+  const readiness = readinessOf(view);
+  if (readiness.kind === "history") {
+    const newest = newestRound(view)?.order;
+    return {
+      title: "Reading history",
+      role: "field-label",
+      detail: newest === undefined ? "Send unavailable" : `Send unavailable · ${newest} is live`,
+      detailRole: "metadata",
+    };
+  }
+  const pausing = live.pausable ? live.expansion !== "playing" : live.preparing?.requested === true;
+  const open = live.running ? view.model.entries.at(-1) : undefined;
+  if (open === undefined) {
+    if (live.preparing !== undefined) {
+      return {
+        title: `${pausing ? PAUSE_GLYPH : "●"} Round ${nextRound(view)}`,
+        role: pausing ? "waiting" : "lifecycle-active",
+        detail: pausing ? "Pausing…" : "preparing",
+        detailRole: pausing ? "waiting" : "lifecycle-active",
+      };
+    }
+    return readiness.kind === "unfinished"
+      ? {
+          title: `Round ${readiness.order}`,
+          role: "field-label",
+          detail: "unfinished · no successor can start",
+          detailRole: "metadata",
+        }
+      : undefined;
+  }
+  const roundStarted = live.roundStarted;
+  if (pausing) {
+    return {
+      title: `${PAUSE_GLYPH} Round ${open.order}`,
+      role: "waiting",
+      detail: live.expansion === "paused" ? "Paused" : "Pausing…",
+      detailRole: "waiting",
+      started: live.expansionStarted,
+      roundStarted,
+    };
+  }
+  const wait = pendingWaits(live)[0];
+  if (wait !== undefined && readiness.kind === wait.kind) {
+    return {
+      title: `${WAIT_GLYPH} Round ${open.order}`,
+      role: "waiting",
+      detail: wait.kind === "answer" ? "Waiting for your answer" : "Waiting for permission",
+      shortDetail: "Waiting for you",
+      detailRole: "waiting",
+      started: wait.started,
+      roundStarted,
+    };
+  }
+  const work = currentWork(view, open.key);
+  const label =
+    readiness.kind === "settling" || work.label === undefined
+      ? undefined
+      : inertCommandText(work.label).replaceAll("\n", " ").trim();
+  return {
+    title: `● Round ${open.order}`,
+    role: "lifecycle-active",
+    // "running" and "settling" say what the Round itself is doing, and its own
+    // time is already at the end of the row.
+    ...(label
+      ? { detail: label, detailRole: "output", started: work.started }
+      : {
+          detail: readiness.kind === "settling" ? "settling" : "running",
+          detailRole: "lifecycle-active",
+        }),
+    roundStarted,
+  };
+}
+
+/**
+ * Whether this frame keeps a row for the Round's status.
+ *
+ * A reader pinned through settlement keeps the row after the Round ends, blank,
+ * so the source they hold does not move.
+ */
+function roundStatusShown(view: ReplView): boolean {
+  return (
+    roundStatus(view) !== undefined ||
+    (!roundEditorVisible(view) &&
+      view.state.route.at === undefined &&
+      view.state.pinnedDocument !== undefined)
+  );
+}
+
+/**
+ * The Round's status in exactly `room` cells.
+ *
+ * The Round's own time ends the row and is the last thing given up: the time of
+ * what it is doing goes first, then the words. A time is drawn whole or not at
+ * all.
+ */
+function roundStatusRuns(
+  view: ReplView,
+  status: ReplRoundStatus,
+  room: number | undefined,
+): readonly ReplTokenRun[] {
+  const lasted = (start: number | undefined): number | undefined =>
+    start === undefined || view.frameAt === undefined
+      ? undefined
+      : elapsedSeconds(start, view.frameAt);
+  const round = lasted(status.roundStarted);
+  const total = round === undefined ? "" : `  ${elapsedTime(round, "running")}`;
+  const seconds = lasted(status.started);
+  const part =
+    seconds === undefined || seconds < PART_SECONDS ? "" : ` · ${elapsedTime(seconds, "running")}`;
+  const width = room ?? status.title.length + 2 + status.detail.length + part.length + total.length;
+  const title = elided(status.title, width);
+  const end = title.length + total.length > width ? "" : total;
+  const left = Math.max(0, width - title.length - 2 - end.length);
+  const spellings = [
+    status.detail,
+    ...(status.shortDetail === undefined ? [] : [status.shortDetail]),
+  ];
+  const whole = spellings.find((words) => words.length + part.length <= left);
+  // A command still says which one it is when it is cut. The words for a wait
+  // or a pause do not, so they stay whole and give up their time instead.
+  const cut = status.detailRole === "output" && left - part.length >= STATUS_DETAIL_CELLS;
+  const beside = whole !== undefined || cut ? part : "";
+  const words =
+    whole ??
+    spellings.find((one) => one.length + beside.length <= left) ??
+    elided(spellings.at(-1) ?? "", left - beside.length);
+  const used = title.length + (words === "" ? 0 : 2 + words.length + beside.length) + end.length;
+  return tokenRuns([
+    { text: title, token: status.role },
+    ...(words === ""
+      ? []
+      : [
+          { text: "  ", token: "control-room" as const },
+          { text: words, token: status.detailRole },
+          { text: beside, token: "metadata" as const },
+        ]),
+    { text: " ".repeat(Math.max(0, width - used)), token: "control-room" },
+    { text: end, token: "metadata" },
+  ]);
+}
+
+/** The fewest cells of a command's name worth keeping its own time beside. */
+const STATUS_DETAIL_CELLS = 8;
+
+/** How long one part of a Round lasts before its own time is drawn, so a quick one does not flicker. */
+const PART_SECONDS = 10;
+
+const PAUSE_GLYPH = "‖";
+
+const WAIT_GLYPH = "?";
 
 /**
  * One entry agent turn as the staged Transcript reads it: the request, marked
@@ -16658,10 +18031,127 @@ function inputResultRows(
   });
 }
 
+/** What a decided request asked to run, as the one line the Transcript shows. */
+function decidedCommand(decision: ReplPermissionDecision): string {
+  return inertCommandText(firstTextLine(decision.command ?? decision.title ?? "Tool call"));
+}
+
+/**
+ * Leaves out the directory a Round's `git` commands all name.
+ *
+ * Only while they name one directory between them, more than once: a single
+ * mention, or a second directory, is a fact the row has to keep.
+ */
+function withoutSharedDirectory(commands: readonly string[]): (command: string) => string {
+  const named = /(^|[\s;&|(])git\s+-C\s+("[^"]*"|'[^']*'|[^\s"']+)(?=\s)/g;
+  const directories = commands.flatMap((command) =>
+    [...command.matchAll(named)].map((found) => found[2].replace(/^["']|["']$/g, "")),
+  );
+  return directories.length > 1 && new Set(directories).size === 1
+    ? (command) => command.replace(named, "$1git")
+    : (command) => command;
+}
+
+/** One command in the Transcript, and what its permission request came to where that needs saying. */
+function commandRow(
+  owner: string,
+  text: string,
+  decision: ReplPermissionDecision | undefined,
+  call = decision?.request,
+): ReplSessionRow {
+  const keep =
+    decision === undefined
+      ? ""
+      : decision.denied
+        ? "  × Denied"
+        : decision.by === "person"
+          ? "  Allowed by you"
+          : "";
+  return {
+    ...sessionLine(
+      `sessions:command:${owner}:${call}`,
+      `${CONTROL_ROOM}${COMMAND_MARK}${text}${keep}`,
+      styleOf("metadata"),
+    ),
+    body: {
+      text,
+      prompt: false,
+      keep,
+      command: { keepRole: decision?.denied === true ? "failed-outcome" : "output" },
+    },
+  };
+}
+
+/**
+ * The commands the Transcript lists under each turn, by the turn's key.
+ *
+ * Every tool call while the turn's Round runs. Once it settles, only the ones
+ * somebody was asked about: those are the decisions this process can still
+ * account for, and a finished Round reads as its messages. A call still waiting
+ * for an answer has its own row, which is where it is answered.
+ */
+function transcriptCommands(view: ReplView): ReadonlyMap<string, readonly ReplSessionRow[]> {
+  const { agent } = view.live;
+  const newest = view.model.entries.at(-1);
+  const running = view.live.running && newest?.terminal === undefined ? newest?.key : undefined;
+  const byEntry = new Map<
+    string,
+    { turn: string; id: string; text: string; decision?: ReplPermissionDecision }[]
+  >();
+  // Every command the Round named, listed or not, so a row keeps its text when
+  // the calls beside it leave the list.
+  const named = new Map<string, string[]>();
+  for (const slot of agent.slots) {
+    const decided = new Map(
+      agent.decisions.filter((one) => one.turn === slot.key).map((one) => [one.toolCallId, one]),
+    );
+    const waiting = new Set(
+      agent.requests.filter((one) => one.turn === slot.key).map((one) => one.toolCallId),
+    );
+    const listed = byEntry.get(slot.entry) ?? [];
+    byEntry.set(slot.entry, listed);
+    const commands = named.get(slot.entry) ?? [];
+    named.set(slot.entry, commands);
+    for (const call of slot.calls ?? []) {
+      const decision = decided.get(call.toolCallId);
+      const text = decision === undefined ? call.label : decidedCommand(decision);
+      commands.push(text);
+      if (waiting.has(call.toolCallId) || (decision === undefined && slot.entry !== running)) {
+        continue;
+      }
+      decided.delete(call.toolCallId);
+      listed.push({
+        turn: slot.key,
+        id: call.toolCallId,
+        text,
+        decision,
+      });
+    }
+    for (const decision of decided.values()) {
+      if (!waiting.has(decision.toolCallId)) {
+        const text = decidedCommand(decision);
+        commands.push(text);
+        listed.push({ turn: slot.key, id: decision.toolCallId, text, decision });
+      }
+    }
+  }
+  const rows = new Map<string, ReplSessionRow[]>();
+  for (const [entry, listed] of byEntry) {
+    const shorten = withoutSharedDirectory(named.get(entry) ?? []);
+    for (const one of listed) {
+      const own = rows.get(one.turn) ?? [];
+      rows.set(one.turn, own);
+      own.push(commandRow(one.turn, shorten(one.text), one.decision, one.id));
+    }
+  }
+  return rows;
+}
+
 function compactTurn(
   turn: ReplSessionTurn,
   width: number | undefined,
-  selectedKey?: string,
+  selectedKey: string | undefined,
+  commands: readonly ReplSessionRow[] = [],
 ): readonly ReplSessionRow[] {
   const rows: ReplSessionRow[] = [];
   const rowKey = `sessions:turn:${turn.key}`;
@@ -16720,6 +18210,7 @@ function compactTurn(
       ),
     );
   }
+  rows.push(...commands);
   if (
     turn.stopReason !== undefined &&
     turn.stopReason !== "end_turn" &&
@@ -16782,7 +18273,8 @@ function compactTurn(
     // request announced here with no way to reach it would be a screen that
     // said somebody was waiting and offered nothing to do about it.
     const asks: readonly ReplLabelPart[] = [
-      { text: `${CONTROL_ROOM}${MARKER_ROOM}asks: ` },
+      // The control's own marker room already stands before it, as it does before the mark.
+      { text: `${MARKER_ROOM}asks: ` },
       {
         text: headline(request.command ?? permissionMessage(request)),
         elide: true,
@@ -16919,7 +18411,7 @@ function sidekickTabDescriptions(
                   tabText(control.label),
                   { ...selection, activate: item.trailing?.[control.name] },
                   styleOf("navigate"),
-                  options,
+                  { ...options, inline: true },
                 ),
               );
             }
@@ -16953,6 +18445,12 @@ function configurationButtonLabel(held: ReplConfiguring, reading: ReplSidekickRe
   );
 }
 
+function sidekickStop(): Described {
+  return row("sidekick:stop", "Stop Sidekick", { select: "stop-sidekick" }, styleOf("stop-title"), {
+    button: true,
+  });
+}
+
 function workspaceControls(
   state: ReplState,
   reading: ReplSidekickReading | undefined,
@@ -16979,80 +18477,16 @@ function workspaceControls(
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
-  items.push(
-    row(
-      "sidekick:configure",
-      context.configure?.text ?? configurationButtonLabel(state.configuring, reading),
-      {
-        select: "configure",
-        ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
-      },
-      styleOf("button-title"),
-      {
-        button: true,
-        ...(claim === "sidekick:configure" ? { focus: true } : {}),
-      },
-    ),
-  );
-
-  const question = reading.question;
-  if (question !== undefined) {
+  // Jump to latest precedes the queue in keyboard order.
+  if (context.admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
     items.push(
       row(
-        "sidekick:answer",
-        "[answer sidekick]",
-        { select: "sidekick-question", question: question.key },
-        styleOf("waiting"),
-        { ...(claim === "sidekick:answer" ? { focus: true } : {}) },
-      ),
-    );
-  }
-  if (reading.busy) {
-    items.push(
-      row("sidekick:stop", "Stop", { select: "stop-sidekick" }, styleOf("stop-title"), {
-        button: true,
-      }),
-    );
-  }
-  // Described in the order drawn, which is the order the keyboard walks.
-  if (workspace.follow !== undefined) {
-    items.push(
-      // Only the glyph is drawn: its name and whether it is pressed travel
-      // with the control rather than as words on the row.
-      row(
-        "follow",
-        "∞",
-        { select: "toggle-follow", name: "loop", pressed: workspace.follow },
-        styleOf(workspace.follow ? "loop-on" : "loop-off"),
-        { button: true },
-      ),
-    );
-  }
-  items.push(
-    row(
-      "sidekick:send",
-      reading.busy ? "Enqueue" : "Send",
-      { select: "send-message" },
-      styleOf(state.message.length === 0 ? "inactive" : "button-title"),
-      { button: true },
-    ),
-  );
-  if (workspace.queueHeld !== undefined) {
-    items.push(
-      row(
-        "sidekick:resume",
-        "[Resume queue]",
-        { select: "resume-sidekick-queue" },
+        "sidekick:latest",
+        "Jump to latest ↓",
+        { select: "jump-to-latest", name: "Jump to latest" },
         styleOf("navigate"),
+        { inline: true },
       ),
-    );
-  }
-  if (
-    context.jumpToLatest === true ||
-    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
-  ) {
-    items.push(
-      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate")),
     );
   }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
@@ -17064,10 +18498,6 @@ function workspaceControls(
         styleOf(one.line === "queue-heading" ? "pane-heading" : "waiting"),
       ),
     );
-  }
-  if (queueWindow !== undefined && (queueWindow.less || queueWindow.more)) {
-    const more = `${queueWindow.less ? "↑" : ""}${queueWindow.more ? "↓" : ""} more`;
-    items.push(line("queue-overflow", more, styleOf("metadata")));
   }
   if (view.tabBody !== undefined) {
     items.push(...sidekickTabDescriptions(view.tabBody, view, context, claim));
@@ -17085,10 +18515,7 @@ function workspaceControls(
     // without the controls that will sit around the viewport is the capacity
     // of a region nobody is going to draw.
     const beside = items.filter(
-      (one) =>
-        one.key === "sidekick:back" ||
-        one.key === "sidekick:answer" ||
-        one.key.startsWith("sidekick:recovery:"),
+      (one) => one.key === "sidekick:back" || one.key.startsWith("sidekick:recovery:"),
     ).length;
     const overflowing = trayAllocation(view, context, beside) !== undefined;
     // Which rows this pass puts in the tray.
@@ -17159,12 +18586,87 @@ function workspaceControls(
                 name: "Remove message",
               },
               styleOf("metadata"),
+              { inline: true },
             ),
             reveal,
           ),
         );
       }
     }
+  }
+  if (queueWindow !== undefined && (queueWindow.less || queueWindow.more)) {
+    const cue = CONTROL_ROOM + queueCue(queueSequence(workspace, context.queue), queueWindow);
+    items.push(line("queue-overflow", cue, styleOf("metadata")));
+  }
+  const answer =
+    reading.question !== undefined && askingInSight(view) && !questionOpen(view)
+      ? [
+          row(
+            "sidekick:answer",
+            ANSWER_SIDEKICK,
+            { select: "sidekick-question", question: reading.question.key },
+            styleOf("answer-title"),
+            { button: true, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
+          ),
+        ]
+      : [];
+  const answerAmong = answerAmongControls(context.widths);
+  if (!answerAmong) {
+    items.push(...answer);
+  }
+  items.push(
+    row(
+      "sidekick:configure",
+      context.configure?.text ?? configurationButtonLabel(state.configuring, reading),
+      {
+        select: "configure",
+        ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
+      },
+      styleOf("button-title"),
+      {
+        button: true,
+        ...(claim === "sidekick:configure" ? { focus: true } : {}),
+      },
+    ),
+  );
+  if (workspace.follow !== undefined) {
+    items.push(
+      // Only the glyph is drawn: its name and whether it is pressed travel
+      // with the control rather than as words on the row.
+      row(
+        "follow",
+        "∞",
+        { select: "toggle-follow", name: "loop", pressed: workspace.follow },
+        styleOf(workspace.follow ? "loop-on" : "loop-off"),
+        { button: true },
+      ),
+    );
+  }
+  if (answerAmong) {
+    items.push(...answer);
+  }
+  items.push(
+    row(
+      "sidekick:send",
+      reading.busy ? "Enqueue" : "Send",
+      { select: "send-message" },
+      styleOf(state.message.length === 0 ? "inactive" : "button-title"),
+      { button: true },
+    ),
+  );
+  if (reading.busy && presentedConfiguring(view) === undefined) {
+    items.push(sidekickStop());
+  }
+  if (workspace.queueHeld !== undefined) {
+    items.push(
+      row(
+        "sidekick:resume",
+        "[Resume queue]",
+        { select: "resume-sidekick-queue" },
+        styleOf("navigate"),
+        { inline: true },
+      ),
+    );
   }
   // The field has no label of its own: the box its value is drawn in is what
   // a person points at, and that box's edge is its focus mark.
@@ -17189,10 +18691,7 @@ function workspaceControls(
     }
     if (at === 0 && state.message.length === 0) {
       const focused = (claim ?? view.focused) === "sidekick:message";
-      const runs = tokenRuns([
-        ...(focused ? [{ text: " ", token: "caret" } as const] : []),
-        { text: MESSAGE_PLACEHOLDER, token: "metadata" },
-      ]);
+      const runs = placeholderRuns(MESSAGE_PLACEHOLDER, focused);
       items.push(line("sidekick:message:placeholder", runText(runs), styleOf("draft"), runs));
     } else {
       items.push(line(`sidekick:message:value:${at}`, own, styleOf("draft")));
@@ -17204,135 +18703,122 @@ function workspaceControls(
 /** What an empty Sidekick composer shows. Presentation only: never part of the message. */
 const MESSAGE_PLACEHOLDER = "Send sidekick a message";
 
-/** What an action-row control draws: its room and label, and a button's last cell of fill. */
-function actionCells(one: Described): number {
-  const input = fields(readDescription(one.description).input);
-  // A line whose characters all mean one thing carries no runs, only its label.
-  const drawn = one.runs === undefined ? input?.["label"] : runText(one.runs);
-  return (typeof drawn === "string" ? drawn.length : 0) + (input?.["button"] === true ? 1 : 0);
+/** An empty box's hint, behind the cell its caret takes, so focus does not move the hint. */
+function placeholderRuns(hint: string, focused: boolean): readonly ReplTokenRun[] {
+  return tokenRuns([
+    { text: " ", token: focused ? "caret" : "metadata" },
+    { text: hint, token: "metadata" },
+  ]);
 }
 
-/**
- * Format, or the undo standing in its place, in the cells its row leaves it.
- *
- * It yields to every other control: the undo shortens to **Undo** first, and a
- * row with no room for either label describes neither.
- */
-function formatControl(
-  view: ReplView,
-  room: number | undefined,
-  beside: readonly Described[],
-): readonly Described[] {
-  const { draft, formatUndo } = view.state;
-  // One gap for each control beside this one, and one for the spacer.
-  const taken = beside.reduce(
-    (cells, one) => cells + actionCells(one) + WORKSPACE_DRAFT_GAP,
-    WORKSPACE_DRAFT_GAP,
-  );
-  const button = 2;
-  const label = (formatUndo === undefined ? ["Format"] : ["Undo format", "Undo"]).find(
-    (one) => room !== undefined && taken + one.length + button <= room,
-  );
-  if (label === undefined) {
-    return [];
+/** Format, or the undo standing in its place until the draft next changes. */
+function formatControl(view: ReplView): Described {
+  const undoing = view.state.formatUndo !== undefined;
+  const label = undoing ? "Undo format" : "Format";
+  return view.state.draft.length === 0
+    ? line("draft:format", ` ${label} `, styleOf("inactive"))
+    : row(
+        "draft:format",
+        label,
+        { select: undoing ? "undo-format" : "format-draft" },
+        styleOf("button-title"),
+        { inline: true },
+      );
+}
+
+const ANSWER_CONTROL = "Answer";
+
+/** Pause, or the Resume standing in its place, and Stop, while this process has a Round at work. */
+function roundControls(view: ReplView): readonly Described[] {
+  const { live } = view;
+  const open = view.model.entries.at(-1);
+  const controls: Described[] = [];
+  if (live.pausable || live.preparing !== undefined) {
+    // One control under one key, so focus stays on it from Pause to Resume.
+    // While expansion is still stopping there is nothing to resume yet: it
+    // reads as unavailable, and asking again is the same request.
+    const paused = live.pausable && live.expansion === "paused";
+    const stopping = live.pausable
+      ? live.expansion === "pausing"
+      : live.preparing?.requested === true;
+    controls.push(
+      row(
+        "draft:pause",
+        paused ? "Resume" : "Pause",
+        { select: paused ? "continue" : "pause" },
+        styleOf(stopping ? "inactive" : "button-title"),
+        { inline: true },
+      ),
+    );
   }
-  if (draft.length === 0) {
-    return [line("draft:format", ` ${label} `, styleOf("metadata"))];
+  if (live.running && view.state.route.at === undefined && open !== undefined) {
+    controls.push(
+      row("draft:stop", "Stop", { select: "stop-entry", entry: open.key }, styleOf("stop-title"), {
+        inline: true,
+      }),
+    );
   }
-  const select = formatUndo === undefined ? "format-draft" : "undo-format";
-  return [row("draft:format", label, { select }, styleOf("button-title"), { button: true })];
+  return controls;
+}
+
+function draftActions(view: ReplView): readonly Described[] {
+  return [
+    row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("button-title"), {
+      inline: true,
+    }),
+    view.state.draft.length === 0
+      ? line("draft:send", " Submit ", styleOf("inactive"))
+      : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("submit-title"), {
+          inline: true,
+        }),
+  ];
 }
 
 function workspaceDraft(
   view: ReplView,
   context: ReplPresentationContext,
-  /** The footer controls sharing the editor's action row, where they do. */
-  sharing: readonly Described[],
+  /** Whether this frame draws the Round editor in the pane these controls end. */
+  editing: boolean,
 ): readonly Described[] {
-  const open = view.model.entries.at(-1);
-  const running = view.live.running && view.state.route.at === undefined && open !== undefined;
   const items: Described[] = [];
-  if (running) {
-    const tool = activeTool(view, open.key);
-    const status = "● Running";
-    // The tool label yields its cells before the status does.
-    const room = roundFooterWidth(context.widths?.surface);
-    const label =
-      tool === undefined
-        ? undefined
-        : room === undefined
-          ? tool
-          : elided(tool, Math.max(1, room - status.length - 3 - WORKSPACE_DRAFT_GAP));
-    const activity = tokenRuns([
-      ...(label === undefined
-        ? []
-        : [
-            { text: label, token: "metadata" as const },
-            { text: " · ", token: "punctuation" as const },
-          ]),
-      { text: status, token: "lifecycle-active" },
-    ]);
+  const controls = roundControls(view);
+  if (roundStatusShown(view)) {
+    const status = roundStatus(view);
+    const runs =
+      status === undefined
+        ? tokenRuns([])
+        : roundStatusRuns(view, status, roundFooterWidth(context.widths?.surface));
     items.push(
-      ...(view.state.draftOpen
-        ? []
-        : [line("draft:running", runText(activity), styleOf("lifecycle-active"), activity)]),
-      row(
-        "draft:stop",
-        "Stop",
-        { select: "stop-entry", entry: open.key },
-        styleOf("failed-outcome"),
-      ),
+      line("draft:running", runText(runs), styleOf(status?.role ?? "lifecycle-active"), runs),
     );
-  } else if (
-    !view.state.draftOpen &&
-    view.state.route.at === undefined &&
-    view.state.pinnedDocument !== undefined
-  ) {
-    // A reader pinned through settlement keeps the activity row's height, so
-    // the source they hold does not move when Running leaves.
-    items.push(line("draft:running", "", styleOf("lifecycle-active")));
   }
-  if (view.state.draftOpen) {
+  if (editing) {
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
-    const actions = [
-      row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action")),
-      view.state.draft.length === 0
-        ? line("draft:send", " Submit ", styleOf("metadata"))
-        : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("button-title"), {
-            button: true,
-          }),
-    ];
-    const format = formatControl(view, context.widths?.surfaceBody, [
-      ...sharing,
-      ...items,
-      ...actions,
-    ]);
     items.push(
       field("footer:input", "", view.state.draft, "draft", styleOf("waiting"), {
         caret: view.state.draftCaret,
         here: view.focused,
         block: true,
       }),
-      ...format,
-      ...actions,
+      formatControl(view),
+      ...draftActions(view),
     );
     for (const [at, own] of (context.draft ?? [""]).entries()) {
       if (at === 0 && view.state.draft.length === 0) {
-        const runs = tokenRuns([
-          ...(focused ? [{ text: " ", token: "caret" } as const] : []),
-          { text: "Executable Markdown", token: "metadata" },
-        ]);
+        const runs = placeholderRuns("Executable Markdown", focused);
         items.push(line("draft:placeholder", runText(runs), styleOf("draft"), runs));
       } else {
         items.push(line(`draft:value:${at}`, own, styleOf("draft"), sourceRuns(own)));
       }
     }
   }
+  // After the draft's own actions, because they are on the row below them.
+  items.push(...controls);
   return items;
 }
 
 function nextRound(view: ReplView): number {
-  return (numbered(view.navigation).at(-1)?.entry ?? 0) + 1;
+  return (newestRound(view)?.order ?? 0) + 1;
 }
 
 /** The text column of the staged queue's first message, which its width is read from. */
@@ -17380,237 +18866,6 @@ export function queueTextWidth(
   return Math.max(0, room - button - WORKSPACE_DRAFT_GAP);
 }
 
-/** The staged History row's map, which is drawn rather than mounted. */
-const HISTORY_MAP = "box:history:map";
-
-/** The staged History row, which the map and the controls divide. */
-const HISTORY_ROW = "box:history";
-
-/** The gap the accepted wide row keeps between its map and its controls. */
-const HISTORY_SPACE = "box:history:space";
-
-/** The probe row the offered action group's own intrinsic width is read from. */
-export const HISTORY_PROBE_ACTIONS = "box:probe:history:actions";
-
-/** The probe row the History map's own natural width is read from. */
-export const HISTORY_PROBE_MAP = "box:probe:history:map";
-
-/**
- * The History row's two parts, measured without each other's pressure.
- *
- * The non-wide row holds the map and the controls side by side, and the engine
- * answers a *fit* child's width under whatever room its parent was given: a map
- * fitted to its own long text takes the room first, the controls are left with
- * less than they need, and what comes back for each of them is a compressed
- * answer on part of a cell. Measured, a 72-cell row gave the map 29 and the
- * controls 43 — and the controls, asked on their own, need 51.
- *
- * So they are asked on their own. One fitted row holding exactly the offered
- * control nodes, their own labels, their own gap and the same leading spacer
- * declared at zero; one fitted row holding the map's own runs. Both carry
- * structural ids, mount nothing and publish no target: the question is how wide
- * these things are, and the answer is the engine's rather than a count of
- * characters.
- *
- * Built from the boxes the real composite built, so the labels measured here
- * are the labels drawn there. What is copied is each child's own text and
- * props — never the rectangle it was squeezed into, which is the number this
- * exists to replace.
- */
-export function historyProbeOf(
-  manifest: ReplLayoutManifest,
-  size: ReplTerminalSize,
-): ReplBox | undefined {
-  const boxes = flatten(manifest.root);
-  const actions = boxes.find((one) => one.id === ACTION_ROW);
-  const map = boxes.find((one) => one.id === HISTORY_MAP);
-  if (actions === undefined || map === undefined) {
-    return undefined;
-  }
-  const launcher = boxes.find((one) => one.id === "box:action:footer:history");
-  const children = [...(launcher === undefined ? [] : [launcher]), ...actions.children].map(
-    (child) =>
-      child.id === HISTORY_SPACE || child.id === `${HISTORY_SPACE}:actions`
-        ? // The leading spacer grows into whatever the row has spare. Declared at
-          // zero here, because what is being asked is the minimum the controls
-          // need and a growing child would answer with the whole row.
-          box({ id: `${HISTORY_PROBE_ACTIONS}:space`, props: statedPartProps(0) })
-        : box({
-            id: `${HISTORY_PROBE_ACTIONS}:${child.id}`,
-            props: child.props,
-            text: child.text,
-            ...(child.style === undefined ? {} : { style: child.style }),
-            ...(child.runs === undefined ? {} : { runs: child.runs }),
-          }),
-  );
-  return box({
-    id: "box:probe:history",
-    props: rootProps(size),
-    children: [
-      box({ id: HISTORY_PROBE_ACTIONS, props: fittedRowProps(1), children }),
-      box({
-        id: HISTORY_PROBE_MAP,
-        props: fittedPartProps(),
-        text: map.text ?? "",
-        ...(map.style === undefined ? {} : { style: map.style }),
-        ...(map.runs === undefined ? {} : { runs: map.runs }),
-      }),
-    ],
-  });
-}
-
-/**
- * How the non-wide History row divides itself, in whole cells.
- *
- * The map yields first and the controls keep what they need: `M` is the map's
- * own natural width, or what the row has left once the controls have theirs,
- * whichever is smaller; `A` is the rest. Both are whole, because both come from
- * whole measurements of complete labels — and the row states them rather than
- * letting two fit children compete, which is what put a control on part of a
- * cell.
- *
- * None where either measurement is missing or came back fractional. A frame
- * that cannot be measured is refused by the existing path rather than drawn
- * from a guess.
- */
-export function historySplitOf(
-  widthOf: (id: string) => number | undefined,
-  room: number,
-): { readonly map: number; readonly actions: number } | undefined {
-  const needed = widthOf(HISTORY_PROBE_ACTIONS);
-  const natural = widthOf(HISTORY_PROBE_MAP);
-  if (needed === undefined || natural === undefined || room < 1) {
-    return undefined;
-  }
-  if (!Number.isInteger(needed) || !Number.isInteger(natural)) {
-    return undefined;
-  }
-  const map = Math.min(natural, Math.max(0, room - needed));
-  return { map, actions: room - map };
-}
-
-/**
- * The cells the History launcher takes ahead of the map: its label and the
- * button's one cell of fill, or nothing when no launcher is placed.
- */
-function launcherWidth(placed: readonly ReplCandidate[]): number {
-  const launcher = placed.find((one) => one.key === "footer:history");
-  return launcher === undefined ? 0 : launcher.text.length + 1;
-}
-
-/**
- * The accepted wide row's own map and the gap after it, for this exact
- * measured frame.
- *
- * Both stated rather than asked of a `fit()`: the map's own text grows by
- * about three cells with every entry and nothing otherwise bounds it, and a
- * `fit()` text box long enough can answer a fraction of a cell on either
- * engine, measuring or drawing — measured, an eighty-four-cell map this
- * frame's measuring pass confirmed whole came back `82.0078125` from the
- * engine that commits the frame at the twelfth entry, and by the nineteenth
- * the measuring pass's own answer for the same box was itself fractional.
- * Neither engine's `fit()` is a width this function trusts past that point.
- *
- * The gap and the controls both grow, so the engine divides what the map
- * leaves between them in halves, and half of an odd number of cells is not a
- * cell — the same arithmetic that made `82.0078125` possible. So the split is
- * declared here, in whole cells, before anything is placed.
- *
- * Bounded by what the controls need, the way the non-wide row already bounds
- * its own map (see {@link historySplitOf}): once the map's own text is long
- * enough that the halved remainder would leave the controls less room than
- * their own labels need — or long enough that this frame cannot even answer a
- * whole width for it — the map is shortened to what the controls leave
- * instead, and the gap drops to zero rather than taking a share of room the
- * controls own. The controls' own combined width is short, stable text and
- * stays reliable independent of how long the map has grown.
- */
-export function wideHistoryWidths(
-  widthOf: (id: string) => number | undefined,
-  probedWidthOf: (id: string) => number | undefined,
-): { readonly map: number; readonly gap: number } | undefined {
-  const row = widthOf(HISTORY_ROW);
-  const needed = probedWidthOf(HISTORY_PROBE_ACTIONS);
-  if (
-    row === undefined ||
-    needed === undefined ||
-    !Number.isInteger(row) ||
-    !Number.isInteger(needed)
-  ) {
-    return undefined;
-  }
-  const bounded = { map: Math.max(0, row - needed), gap: 0 };
-  const natural = probedWidthOf(HISTORY_PROBE_MAP);
-  if (natural === undefined || !Number.isInteger(natural)) {
-    return bounded;
-  }
-  const launcher = probedWidthOf(`${HISTORY_PROBE_ACTIONS}:box:action:footer:history`) ?? 0;
-  const gap = Math.floor(Math.max(0, row - launcher - natural) / 2);
-  return row - natural - gap >= needed ? { map: natural, gap } : bounded;
-}
-
-/**
- * How wide the History row's map is left, for this exact measured frame.
- *
- * The row's own width, less the width the engine gave the controls beside it.
- * The map is the one thing on that row that may be shortened: the controls are
- * fitted to their own labels, because a pointer lands on the label somebody is
- * aiming at.
- *
- * It matters where the map is longer than what is left. A fitted box asked for
- * more room than the row has is squeezed by the engine's own arithmetic, and
- * that arithmetic is not whole — measured, a 72-column row holding a reading
- * of a retained position wanted 52 cells of map beside 21 of controls and came
- * back 51.0078125 wide, which the renderer refuses rather than rounds. Stated,
- * the map is cut at a whole cell and keeps the stretches that fall inside it.
- */
-export function historyMapWidth(
-  manifest: ReplLayoutManifest,
-  widthOf: (id: string) => number | undefined,
-  room: number | undefined,
-): number | undefined {
-  if (flatten(manifest.root).every((one) => one.id !== HISTORY_MAP)) {
-    return undefined;
-  }
-  const actions = widthOf(ACTION_ROW);
-  if (actions === undefined || room === undefined || room < 1) {
-    return undefined;
-  }
-  // Whole cells, and the odd one to the controls. A measured remainder is not
-  // always integral — two growing siblings split what is left fractionally —
-  // and a map stated at a fraction leaves its controls sharing a fraction,
-  // which the renderer refuses rather than rounding. Rounding *down* here is
-  // what gives the controls the whole cell: the band loses a column of map
-  // before a control loses part of itself.
-  return Math.max(0, Math.floor(room - actions));
-}
-
-/**
- * What the identity row says beside its button: a state somebody has to act on
- * or wait for. A screen ready for its next Round says nothing there.
- */
-function identityRuns(view: ReplView): readonly ReplTokenRun[] {
-  const readiness = readinessOf(view);
-  if (admitsSubmission(readiness)) {
-    return [];
-  }
-  const narrow = profileFor(view.size) === "narrow";
-  const state = statePhrase(readiness, narrow);
-  const advice =
-    readiness.kind === "history"
-      ? "Send unavailable · use Live"
-      : stateAdvice(readiness, narrow, !narrow || view.state.route.surface === "sessions")?.replace(
-          "Enter unavailable",
-          "Send unavailable",
-        );
-  return tokenRuns([
-    {
-      text: ` ${state}${advice === undefined ? "" : GUIDANCE_SEPARATOR + advice}`,
-      token: "field-label",
-    },
-  ]);
-}
-
 interface HistoryItem {
   key: string;
   label: string;
@@ -17626,29 +18881,17 @@ function historyCells(label: string): number {
 /** The cells a page control takes, reserved on both sides once History pages. */
 const HISTORY_PAGE_CELLS = historyCells("‹");
 
-/** Live owns the head number. A shorter prefix offers every admitted Round. */
-function historyRounds(view: ReplView): readonly ReplEntry[] {
-  return view.state.route.at === undefined ||
-    view.model.entries.at(-1)?.order === numbered(view.navigation).at(-1)?.entry
-    ? view.model.entries.slice(0, -1)
-    : view.model.entries;
-}
-
 /**
- * Whether the History row offers its inline controls.
+ * Whether the timeline's numbers are controls.
  *
- * A frozen position keeps the whole-file map inert. Opening the selected
- * Round's recorded steps there brings the controls back, and they read only the
- * frozen prefix the model is.
+ * A frozen position keeps every number but the newest inert.
  */
 function inlineHistoryOffered(view: ReplView): boolean {
   return (
     staged(view) !== undefined &&
     !modalOpen(view) &&
     view.model.entries.length > 0 &&
-    (view.state.route.at === undefined ||
-      view.state.historySteps !== undefined ||
-      view.state.historyPage !== undefined)
+    view.state.route.at === undefined
   );
 }
 
@@ -17686,11 +18929,13 @@ export function historyPagesOf(
   return pages;
 }
 
-function historyLabel(entry: ReplEntry, view: ReplView): string {
-  return `${entry.order} ${historyGlyph(entry, view)}`;
-}
-
 function historyGlyph(entry: ReplEntry, view: ReplView): string {
+  if (holding(entry, view)) {
+    return PAUSE_GLYPH;
+  }
+  if (roundWait(entry, view) !== undefined) {
+    return WAIT_GLYPH;
+  }
   const state = workState(entry, view.model, view.live);
   return state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
     ? "⠋"
@@ -17716,363 +18961,170 @@ function historyFocusOrder(view: ReplView): number | undefined {
  */
 function historyPage(
   view: ReplView,
-  rounds: readonly ReplEntry[],
+  orders: readonly number[],
   pages: readonly (readonly number[])[],
 ): number {
   const reading = workspaceEntry(view)?.order;
-  const wanted =
-    historyFocusOrder(view) ??
-    view.state.historyPage ??
-    (reading !== undefined && reading !== view.model.entries.at(-1)?.order ? reading : undefined);
+  const wanted = historyFocusOrder(view) ?? view.state.historyPage ?? reading;
   if (wanted === undefined) {
     return pages.length - 1;
   }
-  const found = pages.findIndex((page) =>
-    page.some((at) => (rounds[at]?.order ?? Infinity) >= wanted),
-  );
+  const found = pages.findIndex((page) => page.some((at) => (orders[at] ?? Infinity) >= wanted));
   return found < 0 ? pages.length - 1 : found;
-}
-
-/** The key Right from the heading reaches among `items`: the Round being read, or the nearest edge. */
-function historyEntryKey(view: ReplView, items: readonly HistoryItem[]): string | undefined {
-  const drawn = items.map((item) => item.key).filter((key) => key.startsWith("rail:round:"));
-  const reading = historyChoice(view)?.order;
-  const key = "rail:round:" + reading;
-  if (drawn.includes(key)) {
-    return key;
-  }
-  const first = Number(drawn[0]?.slice("rail:round:".length));
-  // None when the row holds no number: Right then moves on to Live.
-  return reading !== undefined && reading < first ? drawn[0] : drawn.at(-1);
-}
-
-/**
- * The Round a person chose, by its number or by Live — none at the head, where
- * the workspace shows the newest Round without anybody having chosen it and the
- * heading still says History.
- */
-function historyChoice(view: ReplView): ReplEntry | undefined {
-  return view.selection.entry === undefined && view.state.historySteps === undefined
-    ? undefined
-    : workspaceEntry(view);
-}
-
-/** The History heading: the Round chosen, at the width of the widest it can name. */
-function historyHeading(view: ReplView): string {
-  const reading = historyChoice(view);
-  const label = reading === undefined ? "History" : `Round ${reading.order}`;
-  const widest = Math.max(
-    "History".length,
-    `Round ${view.model.entries.at(-1)?.order ?? 0}`.length,
-  );
-  return label.padEnd(widest);
-}
-
-/**
- * The newest Round's own control: its number, and its outcome where this
- * reading knows it. A frozen prefix ends before it, so there it is only a
- * number.
- */
-function liveLabelOf(view: ReplView): readonly ReplTokenRun[] | undefined {
-  const order = numbered(view.navigation).at(-1)?.entry ?? 0;
-  if (order < 1) {
-    return undefined;
-  }
-  const entry = view.model.entries.find((one) => one.order === order);
-  const head: ReplTokenRun = { text: `${order} Live`, token: "action" };
-  if (entry === undefined) {
-    return [head];
-  }
-  const state = workState(entry, view.model, view.live);
-  return [head, { text: ` ${historyGlyph(entry, view)}`, token: state.style.role }];
 }
 
 function historyControl(item: HistoryItem, claim?: string): Described {
   return item.action
-    ? row(item.key, item.label, item.action, item.style, { claim })
-    : line(item.key, "  " + item.label, item.style);
+    ? row(item.key, item.label, item.action, item.style, {
+        claim,
+        inline: true,
+        kind: item.key.startsWith("rail:round:") ? "number" : "button",
+      })
+    : line(item.key, controlText(item.label, "both"), controlStyle(item.style, "number"));
+}
+
+/** The cells the timeline keeps free at its right end while a Round is at work. */
+const TIMELINE_ANSWER_CELLS = 9;
+
+/** Whether the timeline keeps those cells free in this frame. */
+function answerRoom(view: ReplView): boolean {
+  return view.live.running || pendingWaits(view.live).length > 0;
+}
+
+export interface ReplTimeline {
+  readonly items: readonly HistoryItem[];
+  /**
+   * Where the blank cells of a row divided into pages go, and how many.
+   *
+   * They follow the `‹`, so a page's numbers run up to the newest one. The oldest
+   * page has no `‹` and may be short: its numbers start the row instead.
+   */
+  readonly gap?: { readonly after: number; readonly cells: number };
 }
 
 /**
- * The inline row's Round numbers for this frame: one page of them, with the
- * page controls the other pages need and the Round being drafted.
- */
-function historyItems(
-  view: ReplView,
-  width = Infinity,
-  rounds = historyRounds(view),
-): HistoryItem[] {
-  const labels = rounds.map((entry) => historyLabel(entry, view));
-  const draft =
-    roundEditorVisible(view) && view.state.route.at === undefined
-      ? (view.model.entries.at(-1)?.order ?? 0) + 1 + " ✎"
-      : undefined;
-  const room =
-    (Number.isFinite(width) ? width : Number.MAX_SAFE_INTEGER) -
-    (draft === undefined ? 0 : historyCells(draft));
-  const pages = historyPagesOf(labels, room);
-  const at = historyPage(view, rounds, pages);
-  const page = pages[at] ?? [];
-  const used = page.reduce((sum, position) => sum + historyCells(labels[position] ?? ""), 0);
-  const reading = workspaceEntry(view)?.key;
-  const items: HistoryItem[] = [];
-  // Where the row is too narrow for even one number between its arrows — the
-  // paused controls at the narrowest size leave a few cells — the arrows go
-  // first: the number stays a target, and Left and Right still walk every
-  // Round. A number the row cannot hold whole is not drawn at all.
-  const whole = used <= room;
-  const older = pages[at - 1]?.at(-1);
-  const newer = pages[at + 1]?.[0];
-  const olderRound = older === undefined ? undefined : rounds[older];
-  const newerRound = newer === undefined ? undefined : rounds[newer];
-  const olderArrow = whole && olderRound !== undefined && used + HISTORY_PAGE_CELLS <= room;
-  const newerArrow =
-    whole && newerRound !== undefined && used + (olderArrow ? 2 : 1) * HISTORY_PAGE_CELLS <= room;
-  if (olderArrow && olderRound !== undefined) {
-    items.push({
-      key: "rail:older",
-      label: "‹",
-      style: styleOf("action"),
-      action: {
-        select: "history-page",
-        anchor: olderRound.order,
-        focus: "rail:round:" + olderRound.order,
-        // Keyboard readers cross pages one Round at a time from the numbers.
-        pointerOnly: true,
-      },
-    });
-  }
-  for (const [index, position] of page.entries()) {
-    const entry = rounds[position];
-    if (entry === undefined || !whole) {
-      continue;
-    }
-    const state = workState(entry, view.model, view.live);
-    const reveal: Record<string, string> = {};
-    if (index === 0 && olderRound !== undefined) {
-      reveal["ArrowLeft"] = "rail:round:" + olderRound.order;
-    }
-    if (index === page.length - 1 && newerRound !== undefined) {
-      reveal["ArrowRight"] = "rail:round:" + newerRound.order;
-    }
-    items.push({
-      key: "rail:round:" + entry.order,
-      label: labels[position] ?? String(entry.order),
-      style: styleOf(state.style.role, { selected: entry.key === reading }),
-      action: {
-        select: "history-round",
-        entry: entry.key,
-        order: entry.order,
-        ...(Object.keys(reveal).length === 0 ? {} : { reveal }),
-      },
-    });
-  }
-  if (newerArrow && newerRound !== undefined) {
-    items.push({
-      key: "rail:newer",
-      label: "›",
-      style: styleOf("action"),
-      action: {
-        select: "history-page",
-        anchor: newerRound.order,
-        focus: "rail:round:" + newerRound.order,
-        pointerOnly: true,
-      },
-    });
-  }
-  // The Round being drafted, where the row holds it whole.
-  if (draft !== undefined && room >= 0) {
-    items.push({ key: "rail:draft", label: draft, style: styleOf("waiting") });
-  }
-  return items;
-}
-
-function historyStepKey(marker: string): string {
-  return "history:step:" + marker;
-}
-
-/**
- * The selected Round's recorded steps, on the line above History: one page of
- * them that fits `width`, with the page controls the others need.
- */
-function historyStepItems(view: ReplView, width: number): HistoryItem[] {
-  const reading = historyChoice(view);
-  if (reading === undefined) {
-    return [];
-  }
-  const steps = roundSteps(reading);
-  if (steps.length === 0) {
-    return [{ key: "history:steps:empty", label: "No recorded steps", style: styleOf("metadata") }];
-  }
-  const items: HistoryItem[] = steps.map((step) => ({
-    key: historyStepKey(step.marker),
-    label: step.label,
-    style: styleOf("history", {
-      selected:
-        step.scopes === undefined
-          ? view.state.route.step === step.marker
-          : view.state.route.step === undefined &&
-            view.state.route.scopes.join("/") === step.scopes.join("/"),
-    }),
-    action: {
-      ...(step.scopes === undefined
-        ? { select: "history-step" }
-        : { select: "history-scope", scopes: step.scopes }),
-      marker: step.marker,
-      reveal: { ArrowDown: "footer:history" },
-    },
-  }));
-  if (items.reduce((sum, item) => sum + historyCells(item.label), 0) <= width) {
-    return items;
-  }
-  const room = width - 2 * HISTORY_PAGE_CELLS;
-  const pages: HistoryItem[][] = [];
-  let page: HistoryItem[] = [];
-  let used = 0;
-  for (const item of items) {
-    const cells = historyCells(item.label);
-    if (page.length > 0 && used + cells > room) {
-      pages.push(page);
-      page = [];
-      used = 0;
-    }
-    page.push(item);
-    used += cells;
-  }
-  pages.push(page);
-  const first = view.state.historySteps?.first ?? historyStepKey(view.state.route.step ?? "");
-  const focused = focusClaim(view) ?? view.focused;
-  const holding = (key: string | undefined) =>
-    pages.findIndex((group) => group.some((item) => item.key === key));
-  const at = Math.max(0, holding(focused) >= 0 ? holding(focused) : holding(first));
-  const turn = (group: readonly HistoryItem[] | undefined, key: string, label: string) =>
-    group === undefined || group[0] === undefined
-      ? []
-      : [
-          {
-            key,
-            label,
-            style: styleOf("action"),
-            action: { select: "history-step-page", first: group[0].key },
-          },
-        ];
-  return [
-    ...turn(pages[at - 1], "history:steps:older", "‹"),
-    ...(pages[at] ?? []),
-    ...turn(pages[at + 1], "history:steps:newer", "›"),
-  ];
-}
-
-/**
- * The compact History map: inline Round controls on live readings, or inert
- * entry marks and head status when reading a frozen prefix or modal screen.
+ * The timeline: every Round's number, in one row as wide as the terminal.
  *
- * Built from the whole-file navigation, so frozen readings still show positions
- * after the selection without revealing their later outcomes. On live screens
- * the row pages through numbered Rounds; a frozen prefix keeps the inert map
- * beside Live until the reader opens steps.
+ * The newest number is the way back to the live reading, so it stays at the end
+ * whichever page of the others is shown. A frozen reading knows the numbers
+ * after its position and nothing else about them.
+ *
+ * A Round at work can ask something at any moment, so the cells its answer
+ * control needs stay free for as long as it runs: the numbers then keep their
+ * places when a question arrives.
  */
-function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
-  if (inlineHistoryOffered(view)) {
-    const rounds = historyRounds(view);
-    return (width) =>
-      tokenRuns(
-        historyItems(view, width, rounds).map((item) => ({
-          text: "  " + item.label,
-          token: item.style.role,
-        })),
-      );
-  }
-  const title: ReplTokenRun = { text: "", token: "history-title" };
-  const marks: ReplTokenRun[][] = [];
-  const editing = roundEditorVisible(view);
-  const running =
-    view.live.running &&
-    view.state.route.at === undefined &&
-    view.model.entries.at(-1)?.key === view.state.humanRound &&
-    view.state.humanRound !== undefined;
-  const entryByOrder = new Map(view.model.entries.map((entry) => [entry.order, entry]));
-  const points = numbered(view.navigation);
-  const at = view.state.route.at;
-  const selectedOrdinal =
-    at === undefined ? undefined : points.find((one) => one.point.marker === at)?.ordinal;
-  const selectedEntry =
-    selectedOrdinal === undefined
-      ? undefined
-      : points.filter((one) => one.ordinal <= selectedOrdinal).pop()?.entry;
-  const selected = selectedEntry ?? workspaceEntry(view)?.order;
-  for (const one of points) {
-    if (one.point.kind !== "entry") {
-      continue;
-    }
-    const entry = entryByOrder.get(one.entry);
-    const chosen = !editing && selected === one.entry;
-    const markRuns: ReplTokenRun[] = [{ text: "  ", token: "history" }];
-    marks.push(markRuns);
-    markRuns.push({
-      text: String(one.entry),
-      token: chosen
-        ? "history-selected"
-        : entry === undefined
-          ? "history-entry-later"
-          : "history-entry-earlier",
-    });
-    if (entry === undefined) {
-      continue;
-    }
-    const state = workState(entry, view.model, view.live);
-    const mark =
-      state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
-        ? "⠋"
-        : state.word.slice(0, 1);
-    markRuns.push({ text: ` ${mark}`, token: state.style.role });
-  }
-  if (editing) {
-    marks.push([{ text: `  ${nextRound(view)} ✎`, token: "waiting" }]);
-  }
-  const markWidths = marks.map((mark) => runText(mark).length);
-  return (width) => {
-    const runs = [title];
-    let first = 0;
-    if (width !== undefined && (running || editing)) {
-      const room = width - title.text.length;
-      let used = markWidths.reduce((sum, cells) => sum + cells, 0);
-      if (used > room) {
-        const omitted: ReplTokenRun = { text: "  …", token: "history" };
-        while (first < marks.length - 1 && used + omitted.text.length > room) {
-          used -= markWidths[first++];
-        }
-        runs.push(omitted);
-      }
-    }
-    for (const mark of marks.slice(first)) {
-      runs.push(...mark);
-    }
-    const head = view.navigation.head;
-    runs.push({ text: "  ── ", token: "history-rail" });
-    runs.push({
-      text: at === undefined ? HEAD_LABELS[head] : `${HEAD_LABELS[head]} · reading earlier`,
-      token: head === "live" ? "history-head-live" : "history-head",
-    });
-    return tokenRuns(runs);
+export function timelineOf(view: ReplView): ReplTimeline {
+  const width = view.size.columns - (answerRoom(view) ? TIMELINE_ANSWER_CELLS : 0);
+  const newest = newestRound(view);
+  const count = newest?.order ?? view.model.entries.length;
+  const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
+  const reading = workspaceEntry(view)?.order;
+  const inline = inlineHistoryOffered(view);
+  const modal = modalOpen(view);
+  const frozen = view.state.route.at !== undefined;
+  const label = (order: number): string => {
+    const entry = entries.get(order);
+    return entry === undefined ? String(order) : `${order} ${historyGlyph(entry, view)}`;
   };
+  const number = (order: number, reveal: Readonly<Record<string, string>>): HistoryItem => {
+    const entry = entries.get(order);
+    const selected = order === reading;
+    const live = order === newest?.order && (frozen || !selected);
+    const target = live
+      ? { select: "live", entry: newest.entry, order, settled: newest.settled }
+      : entry === undefined || !inline
+        ? undefined
+        : selected
+          ? // Its Round is already read, so it takes focus and asks for nothing.
+            { select: "selected-round" }
+          : { select: "history-round", entry: entry.key, order };
+    return {
+      key: roundNumberKey(order),
+      label: label(order),
+      style: styleOf(entry === undefined ? "history" : roundRole(entry, view), { selected }),
+      ...(target === undefined || modal
+        ? {}
+        : {
+            action: {
+              ...target,
+              ...(selected || (reading === undefined && live) ? { home: true } : {}),
+              ...(Object.keys(reveal).length === 0 ? {} : { reveal }),
+            },
+          }),
+    };
+  };
+  const last = count < 1 ? [] : [number(count, {})];
+  const cells = (items: readonly HistoryItem[]): number =>
+    items.reduce((sum, item) => sum + historyCells(item.label), 0);
+  const older = Array.from({ length: Math.max(0, count - 1) }, (_, at) => at + 1);
+  const room = width - cells(last);
+  const pages = historyPagesOf(older.map(label), room);
+  const at = historyPage(view, older, pages);
+  const page = (pages[at] ?? []).map((position) => older[position]);
+  const before = pages[at - 1]?.at(-1);
+  const after = pages[at + 1]?.[0];
+  const turn = (key: string, glyph: string, position: number | undefined): HistoryItem[] => {
+    if (position === undefined) {
+      return [];
+    }
+    const order = older[position];
+    return [
+      {
+        key,
+        label: glyph,
+        style: styleOf("action"),
+        ...(modal || !inline
+          ? {}
+          : {
+              action: {
+                select: "history-page",
+                anchor: order,
+                focus: roundNumberKey(order),
+                // Keyboard readers cross pages one Round at a time from the numbers.
+                pointerOnly: true,
+              },
+            }),
+      },
+    ];
+  };
+  const left = turn("rail:older", "‹", before);
+  const right = turn("rail:newer", "›", after);
+  const numbers = page.map((order, index) =>
+    number(order, {
+      ...(index === 0 && before !== undefined ? { ArrowLeft: roundNumberKey(older[before]) } : {}),
+      ...(index === page.length - 1 && after !== undefined
+        ? { ArrowRight: roundNumberKey(older[after]) }
+        : {}),
+    }),
+  );
+  const items = [...left, ...numbers, ...right, ...last];
+  return pages.length < 2
+    ? { items }
+    : {
+        items,
+        gap: {
+          after: left.length === 0 ? numbers.length : left.length,
+          cells: Math.max(0, width - cells(items)),
+        },
+      };
 }
 
-export function createHistoryMapPreparation(
-  view: ReplView,
-): (width?: number) => readonly ReplTokenRun[] {
-  let prepare: ReturnType<typeof prepareHistoryMarks> | undefined;
-  const visible = new Map<number | undefined, readonly ReplTokenRun[]>();
-  return (width) => {
-    const held = visible.get(width);
-    if (held !== undefined) {
-      return held;
-    }
-    prepare ??= prepareHistoryMarks(view);
-    const runs = prepare(width);
-    visible.set(width, runs);
-    return runs;
-  };
+/** The colour of a Round's number: its outcome, or amber while it is held back or waits for a person. */
+function roundRole(entry: ReplEntry, view: ReplView): ReplPresentationRole {
+  return holding(entry, view) || roundWait(entry, view) !== undefined
+    ? "waiting"
+    : workState(entry, view.model, view.live).style.role;
+}
+
+/** Whether this is the running Round and somebody has asked it to pause. */
+function holding(entry: ReplEntry, view: ReplView): boolean {
+  return (
+    view.live.running &&
+    view.live.pausable &&
+    view.live.expansion !== "playing" &&
+    entry.terminal === undefined &&
+    entry.key === view.model.entries.at(-1)?.key
+  );
 }
 
 /**
@@ -18093,8 +19145,8 @@ export function createHistoryMapPreparation(
  * whole — measured, it put the chat body at 18.0078125 rows and every row under
  * it on a fraction of a cell.
  *
- * The window is bounded by {@link WORKSPACE_QUEUE_ROWS} and by what the column
- * has left once its heading, the blank row above its body, the chat's own two
+ * The window is bounded by {@link queueRowLimit} and by what the column
+ * has left once its heading, the blank row above its body, the chat's own
  * controls and one row of chat are taken. Eight is a maximum rather than a
  * promise: a narrower column allows fewer, and one with no room allows none,
  * which admits no queue rows at all.
@@ -18111,29 +19163,87 @@ function trayAllocation(
   if (workspace === undefined || workspace.queued.length === 0) {
     return undefined;
   }
-  const showLatest =
-    context.jumpToLatest === true || context.admission.windows.get(SIDEKICK_WINDOW)?.more === true;
-  const wrapped = (id: string): number =>
-    id === "tray" && context.headers?.has("header:tray-actions") === true
-      ? 2 +
-        (workspace.follow === undefined ? 0 : 1) +
-        (workspace.queueHeld === undefined ? 0 : 1) +
-        (showLatest ? 1 : 0)
-      : context.headers?.has(`header:${id}`) === true
-        ? 2
-        : 1;
+  const heading = context.headers?.has("header:conversation") === true ? 2 : 1;
   const composer =
-    COMPOSER_EDGES + messageValueRows(context).length + (context.queueStatus?.length ?? 0);
-  const held = queueSequence(workspace, context.queue).length;
+    TRAY_DIVIDER_ROWS +
+    COMPOSER_EDGES +
+    messageValueRows(context).length +
+    (context.queueStatus?.length ?? 0) +
+    WORKSPACE_QUEUE_GAP;
+  const sequence = queueSequence(workspace, context.queue);
+  const held = sequence.length;
   const outletRows = profileFor(view.size) === "narrow" ? 2 : 0;
-  const column = workspaceBodyRows(view.size) - wrapped("conversation") - 2 - extras - outletRows;
-  const available = column - wrapped("tray") - composer;
-  const limit = workspaceQueueRows(view.size);
+  const column = workspaceBodyRows(view.size) - heading - 2 - extras - outletRows;
+  const available = column - TRAY_CONTROL_ROWS - composer;
+  const limit = queueRowLimit(view.size, sequence);
   if (held <= Math.min(limit, available)) {
     return undefined;
   }
   const queue = Math.max(0, Math.min(limit, available - 1));
-  return { tray: wrapped("tray") + queue + composer + 1, queue };
+  return { tray: TRAY_CONTROL_ROWS + queue + composer + 1, queue };
+}
+
+/** The rows the Sidekick's controls take. */
+const TRAY_CONTROL_ROWS = 1;
+
+/** The control that opens the Sidekick's question. */
+const ANSWER_SIDEKICK = "Answer Sidekick";
+
+/**
+ * Whether **Answer Sidekick** has a place among the Sidekick's controls.
+ *
+ * Only how wide their row is decides, never how long a model's name is, so the
+ * button has one place for as long as the window keeps its size.
+ */
+function answerAmongControls(widths: ReplMeasuredWidths | undefined): boolean {
+  return widths !== undefined && headerRoomOf("tray", widths) >= ANSWER_SIDEKICK_ROW_CELLS;
+}
+
+/**
+ * The most rows the queue shows, which are never part of more messages than
+ * {@link workspaceQueueMessages} allows.
+ *
+ * A window that reaches three messages holds all of a middle one and a row of
+ * each neighbour, so one row more than the shortest middle message can only
+ * reach two. Any two rows can be two messages, so a queue that may show one has
+ * a single row. The answer is the same wherever the queue is scrolled.
+ */
+function queueRowLimit(size: ReplTerminalSize, sequence: readonly ReplQueuedRow[]): number {
+  const rows = workspaceQueueRows(size);
+  const messages = workspaceQueueMessages(size);
+  if (messages === undefined) {
+    return rows;
+  }
+  const heights = new Map<string, number>();
+  for (const { message } of sequence) {
+    heights.set(message.key, (heights.get(message.key) ?? 0) + 1);
+  }
+  if (heights.size <= messages) {
+    return rows;
+  }
+  return messages === 1 ? 1 : Math.min(rows, 1 + Math.min(...[...heights.values()].slice(1, -1)));
+}
+
+/**
+ * What the row under an overflowing queue says is out of sight each way.
+ *
+ * It counts messages with no row in the window. Where only more rows of a
+ * message already in it are out of sight, the arrow stands without a number.
+ */
+function queueCue(sequence: readonly ReplQueuedRow[], window: ReplWindow): string {
+  const end = window.from + window.count;
+  const shown = new Set(sequence.slice(window.from, end).map((one) => one.message.key));
+  const hidden = (rows: readonly ReplQueuedRow[]): string => {
+    const count = new Set(rows.map((one) => one.message.key).filter((key) => !shown.has(key))).size;
+    return count === 0 ? "" : ` ${count}`;
+  };
+  return [
+    window.less ? `↑${hidden(sequence.slice(0, window.from))}` : "",
+    window.more ? `↓${hidden(sequence.slice(end))}` : "",
+  ]
+    .filter((one) => one !== "")
+    .join(" ")
+    .concat(" more");
 }
 
 /** One drawn row of the tray, and the message whose text it carries. */
@@ -18183,17 +19293,6 @@ function queueSequence(
   return Object.freeze(rows);
 }
 
-const TRAY_BUTTON_KEYS: readonly string[] = Object.freeze([
-  "sidekick:stop",
-  "follow",
-  "sidekick:send",
-]);
-
-function horizontalPaddingOf(props: ReplBoxProps): number {
-  const padding = props.layout?.padding;
-  return (padding?.left ?? 0) + (padding?.right ?? 0);
-}
-
 const WORKSPACE_HEADERS: readonly {
   readonly id: string;
   readonly gap: number;
@@ -18204,7 +19303,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "transcript",
     gap: 0,
     left: Object.freeze(["conversation:tab:sessions", "conversation:tab:transcript"]),
-    right: Object.freeze([]),
+    right: Object.freeze([FOLD_BUTTON]),
   }),
   Object.freeze({
     id: "transcript-filter",
@@ -18216,7 +19315,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "work",
     gap: 1,
     left: Object.freeze(["work:back", "work:crumb:*", "work:crumbs"]),
-    right: Object.freeze(["work:state", "work:follow", "work:receipt:*"]),
+    right: Object.freeze(["work:state", "work:follow", "work:receipt:*", "round-tab:*"]),
   }),
   Object.freeze({
     id: "conversation",
@@ -18226,19 +19325,14 @@ const WORKSPACE_HEADERS: readonly {
   }),
   Object.freeze({
     id: "tray",
-    gap: TAB_GAP,
-    // Every key this row can hold, in its order. A key the composition did not
+    gap: BUTTON_GAP,
+    // Every key this row can hold, in its order, though **Answer Sidekick** is
+    // only on it where there is room. A key the composition did not
     // describe — a tray this execution does not offer, a Follow it does not
     // have — contributes no part, so the row is built from what is actually
     // there rather than from what a wider build would have put there.
-    left: Object.freeze(["sidekick:configure"]),
-    right: Object.freeze([
-      "follow",
-      "sidekick:stop",
-      "sidekick:send",
-      "sidekick:resume",
-      "sidekick:latest",
-    ]),
+    left: Object.freeze(["sidekick:configure", "follow", "sidekick:answer"]),
+    right: Object.freeze(["sidekick:send", "sidekick:stop", "sidekick:resume"]),
   }),
 ]);
 
@@ -18246,17 +19340,69 @@ const WORKSPACE_HEADERS: readonly {
  * Whether a control is a filled button whose cells are its characters: one cell
  * of fill in front of the label, and one after it that this row states.
  */
-function statedButton(key: string, text: string): boolean {
+function statedButton(key: string): boolean {
   return (
     key === DETAILS_BUTTON ||
     key === USAGE_CONTROL ||
-    key === "sessions:heading" ||
-    key === "entries:heading" ||
-    key === "surface:sidekick" ||
-    key.startsWith("conversation:tab:") ||
-    key.startsWith("tab:") ||
-    (key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(text))
+    key === "footer:asked" ||
+    key === "sidekick:answer"
   );
+}
+
+/** Whether every character of this text is one cell wide. */
+function singleCells(text: string): boolean {
+  return /^[ -~]*$/.test(text);
+}
+
+/** The keys of the Round pane's own buttons, below its reading or its editor. */
+const ROUND_BUTTONS: ReadonlySet<string> = new Set([
+  "draft:new",
+  "draft:format",
+  "draft:close",
+  "draft:send",
+  "draft:pause",
+  "draft:stop",
+]);
+
+/**
+ * The divider under a row of tabs or a pane's title, `width` cells across.
+ *
+ * The open tab's line is drawn on it, starting `inset` cells in for the first
+ * of `tabs`. It takes the row below them, so the label above it is free to show
+ * focus.
+ */
+function headingDivider(
+  id: string,
+  region: ReplRegion | undefined,
+  width: number,
+  tabs: readonly { readonly text: string; readonly style: ReplRowStyle | undefined }[] = [],
+  gap: (at: number) => number = () => 0,
+  inset = 0,
+): ReplBox {
+  let before = inset;
+  let open = "";
+  for (const [at, tab] of tabs.entries()) {
+    if (tab.style?.selected === true) {
+      before += 1;
+      open = "━".repeat(tab.text.trim().length);
+      break;
+    }
+    before += tab.text.length + gap(at);
+  }
+  const lead = open === "" ? width : Math.min(width, before);
+  const parts = tokenRuns([
+    { text: "─".repeat(lead), token: "divider" },
+    { text: open, token: "tab-line" },
+    { text: "─".repeat(Math.max(0, width - lead - open.length)), token: "divider" },
+  ]);
+  return box({
+    id,
+    ...(region === undefined ? {} : { region }),
+    props: statedPartProps(width),
+    text: parts.map((one) => one.text).join(""),
+    style: styleOf("divider"),
+    runs: parts,
+  });
 }
 
 export const SELECTOR_MARK = " \u25be";
@@ -18291,12 +19437,6 @@ export function configureLabelOf(view: ReplView): string | undefined {
   return configurationButtonLabel(view.state.configuring, reading);
 }
 
-export function configureRoomOf(widths: ReplMeasuredWidths | undefined): number | undefined {
-  return widths === undefined
-    ? undefined
-    : Math.max(0, headerRoomOf("tray", widths) - TAB_GAP - 1 - horizontalPaddingOf(BUTTON_PROPS));
-}
-
 /**
  * Every key one header group names, with a trailing `*` standing for a run.
  *
@@ -18325,6 +19465,11 @@ function headerKeysOf(
   });
 }
 
+/** The cells between the settings button, `∞` and **Answer Sidekick**: `∞` brings its own. */
+function trayLeftGap(follow: boolean): number {
+  return follow ? 0 : BUTTON_GAP;
+}
+
 /** Which measured width one staged header's row is built to. */
 function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
   const inset = id === "conversation" ? TAB_INSET : WORKSPACE_LIST_GUTTER;
@@ -18343,10 +19488,7 @@ function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
  *
  * The texts are the ones the descriptions carry, read from a pass that has
  * described them — never spelled a second time here, which is how the row that
- * is measured and the row that is drawn stay the same row. When the described
- * tray includes `sidekick:latest`, both variants are returned — the baseline
- * row without it, and a `withLatest: true` variant with it — so preparation
- * measures both in one batch.
+ * is measured and the row that is drawn stay the same row.
  */
 export function workspaceHeaderLines(
   view: ReplView,
@@ -18356,7 +19498,6 @@ export function workspaceHeaderLines(
   readonly key: string;
   readonly text: string;
   readonly room: number;
-  readonly withLatest?: true;
 }[] {
   if (staged(view) === undefined) {
     return [];
@@ -18369,10 +19510,7 @@ export function workspaceHeaderLines(
     screen.rows.map((one) => {
       const read = readDescription(one.description);
       const text = measurementTextOf(read.component, read.input);
-      return [
-        one.key,
-        one.key === "work:follow" || statedButton(one.key, text) ? text + " " : text,
-      ];
+      return [one.key, one.key === "work:follow" || statedButton(one.key) ? text + " " : text];
     }),
   );
   const present = (keys: readonly string[]): readonly string[] =>
@@ -18383,8 +19521,12 @@ export function workspaceHeaderLines(
   const said = (keys: readonly string[], gap: number): string =>
     keys.map((key) => text.get(key) ?? "").join(" ".repeat(gap));
 
-  const lines: { key: string; text: string; room: number; withLatest?: true }[] = [];
+  const lines: { key: string; text: string; room: number }[] = [];
   for (const header of WORKSPACE_HEADERS) {
+    // Its placement gives up cells instead of taking a second row.
+    if (header.id === "transcript") {
+      continue;
+    }
     const leftKeys = present(headerKeysOf(header.left, screen.rows));
     const rightKeys = present(headerKeysOf(header.right, screen.rows));
     if (leftKeys.length === 0 || rightKeys.length === 0) {
@@ -18395,58 +19537,29 @@ export function workspaceHeaderLines(
       if (room < 1) {
         continue;
       }
-      const left = said(leftKeys, header.gap);
-      const leftPad = leftKeys.reduce(
-        (sum, key) => sum + (key === "sidekick:configure" ? horizontalPaddingOf(BUTTON_PROPS) : 0),
-        0,
-      );
-      const pushTray = (trayRight: readonly string[], withLatest?: true): void => {
-        if (trayRight.length === 0) {
-          return;
-        }
-        const actionKeys = TRAY_BUTTON_KEYS.filter((key) => trayRight.includes(key));
-        const restKeys = trayRight.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
-        const rightOrdered = [...actionKeys, ...restKeys];
-        const rightText = said(rightOrdered, 1);
-        const actionPad = actionKeys.reduce(
-          (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
-          0,
-        );
-        const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
-        const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
-        const rightExtra =
-          actionPad +
-          Math.max(0, actionKeys.length - 1) * actionGap +
-          Math.max(0, rightGroups - 1) * header.gap -
-          Math.max(0, rightOrdered.length - 1);
-        const variant = withLatest ? { withLatest } : {};
-        // The wrapped actions row keeps a leading spacer and its gap.
-        lines.push({
-          key: "header:tray-actions",
-          text: rightText,
-          room: room - header.gap - rightExtra,
-          ...variant,
-        });
-        lines.push({
-          key: "header:tray",
-          // Two gaps, not one: the drawn row is the left group, the spacer that
-          // takes what is over, and the right group, and the engine puts its gap
-          // on both sides of that spacer.
-          text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
-          room: room - leftPad - rightExtra,
-          ...variant,
-        });
+      // The buttons' fill after their labels is a cell of the row, and so is
+      // the place kept for **Answer Sidekick** while nothing is asked: a name
+      // fitted without it would move `∞` when a question arrives.
+      const named = (key: string): string => {
+        const said = text.get(key) ?? "";
+        return key === "sidekick:resume" || statedButton(key) ? said : `${said} `;
       };
-      if (rightKeys.includes("sidekick:latest")) {
-        pushTray(rightKeys.filter((key) => key !== "sidekick:latest"));
-        pushTray(rightKeys, true);
-      } else {
-        pushTray(rightKeys);
-      }
+      const answer = answerAmongControls(widths) ? [` ${ANSWER_SIDEKICK} `] : [];
+      const left = [
+        ...leftKeys.filter((key) => key !== "sidekick:answer").map(named),
+        ...answer,
+      ].join(" ".repeat(trayLeftGap(leftKeys.includes("follow"))));
+      lines.push({
+        key: "header:tray",
+        // Two gaps, not one: the spacer between the groups has one on each side.
+        text: `${left}${" ".repeat(header.gap * 2)}${rightKeys.map(named).join(" ".repeat(header.gap))}`,
+        room,
+      });
       continue;
     }
     const left = said(leftKeys, header.gap);
     const right = said(rightKeys, header.gap);
+    const roundTabs = rightKeys.some((key) => key.startsWith("round-tab:"));
     if (room < 1) {
       continue;
     }
@@ -18457,7 +19570,8 @@ export function workspaceHeaderLines(
       // both sides of that spacer. A text that counted one of them would say a
       // row fits in the one case where it is exactly one gap too wide, and the
       // engine would then squeeze a fitted label onto a fraction of a cell.
-      text: `${left}${" ".repeat(header.gap * 2)}${right}`,
+      // Source and Output keep blank cells of their own at both ends.
+      text: `${left}${" ".repeat(roundTabs ? 0 : header.gap * 2)}${right}`,
       room,
     });
   }
@@ -18471,9 +19585,9 @@ export function workspaceHeaderLines(
  * contextual actions. The wide and medium profiles give
  * the body three columns — the Transcript of agent work, the Round pane with
  * its Draft, and Bindings/Sidekick with the tray above its composer. The narrow
- * profile routes one outlet instead, under the two surface controls, exactly as
- * the ordinary composition does: the surface it is not showing is in no cell,
- * no frame map and no target.
+ * profile routes one outlet instead and puts the controls between outlets in the
+ * identity row: the surface it is not showing is in no cell, no frame map and no
+ * target.
  *
  * The same measured bodies and windows the ordinary composition publishes, so
  * preparation, admission and fitting read them by the same names.
@@ -18502,8 +19616,6 @@ function workspacePresentation(input: {
   const size = view.size;
   const profile = profileFor(size);
   const outlet = profile === "narrow";
-  /** Whether this frame is the accepted wide screen, whose row placement is reviewed. */
-  const accepted = profile === "wide";
   const of = (slot: ReplSlot): readonly ReplCandidate[] =>
     candidates.filter((candidate) => candidate.slot === slot);
   const byKey = (key: string): readonly ReplCandidate[] =>
@@ -18519,17 +19631,6 @@ function workspacePresentation(input: {
     return field;
   };
   /** One part of a row, exactly as wide as what it says. */
-  // The wide History holds New Round while the Round pane's own bar cannot:
-  // the editor is open there, or an inspection covers it.
-  const newRoundInHistory =
-    accepted && !modalOpen(view) && (view.state.draftOpen || inlineInspectionOpen(view));
-  const offered = [
-    ...of("action"),
-    ...of("status"),
-    ...(newRoundInHistory ? byKey("draft:new") : []),
-  ];
-  const showFooter = historyFooterVisible(view);
-  const draftActions = !showFooter && outlet && !modalOpen(view) ? offered : [];
   const part = (
     candidate: ReplCandidate,
     region: ReplRegion | undefined,
@@ -18541,13 +19642,15 @@ function workspacePresentation(input: {
       region,
       // Fixed panel labels contain only single-cell glyphs; fit can leave fractional widths.
       props:
-        candidate.key === "work:follow" || statedButton(candidate.key, candidate.text)
+        candidate.key === "work:follow" || statedButton(candidate.key)
           ? { ...statedPartProps(candidate.text.length + 1), bg: BUTTON_PROPS.bg }
-          : candidate.button === true
-            ? BUTTON_PROPS
-            : candidate.key.startsWith("footer:")
-              ? statedPartProps(candidate.text.length)
-              : fittedPartProps(surface),
+          : candidate.style.control === "tab" && singleCells(candidate.text)
+            ? statedPartProps(candidate.text.length)
+            : candidate.button === true
+              ? BUTTON_PROPS
+              : candidate.key.startsWith("footer:")
+                ? statedPartProps(candidate.text.length)
+                : fittedPartProps(surface),
       text: candidate.text,
       control: candidate.control,
       style: candidate.style,
@@ -18581,7 +19684,10 @@ function workspacePresentation(input: {
               id: `box:${region}:${one.key}`,
               key: one.key,
               region,
-              props: statedPartProps(cells),
+              props: {
+                ...statedPartProps(cells),
+                ...(ROUND_BUTTONS.has(one.key) ? { bg: BUTTON_PROPS.bg } : {}),
+              },
               text: one.text,
               control: one.control,
               style: one.style,
@@ -18599,38 +19705,158 @@ function workspacePresentation(input: {
    * second row is a row of this pane, which is what makes it measured rather
    * than an overlay.
    */
-  const headerRows = (id: string, region: ReplRegion, surface: number): readonly ReplBox[] => {
+  const headerRows = (
+    id: string,
+    region: ReplRegion,
+    surface: number,
+    inside = 0,
+  ): readonly ReplBox[] => {
+    const rows = headerParts(id, region, surface, inside);
+    if (rows.length === 0) {
+      return rows;
+    }
+    if (id === "work") {
+      // The tabs end the last of its rows, however many the title takes.
+      const tabs = of("round-tabs");
+      return [
+        ...rows,
+        headingDivider(
+          `${rows[0].id}:open`,
+          region,
+          inside,
+          tabs,
+          () => ROUND_TAB_GAP,
+          inside - WORKSPACE_LIST_GUTTER - ROUND_TABS_CELLS,
+        ),
+      ];
+    }
+    if (id !== "transcript" && id !== "conversation") {
+      return rows;
+    }
+    const spec = WORKSPACE_HEADERS.find((one) => one.id === id);
+    const tabs = headerKeysOf(spec?.left ?? [], candidates).flatMap(byKey);
+    const asking = id === "conversation" && tabs.length > 1 && askingOutOfSight(view);
+    const line = headingDivider(
+      `${rows[0].id}:open`,
+      region,
+      inside,
+      tabs,
+      (at) => (asking && at === 0 ? 0 : (spec?.gap ?? 0)),
+      id === "transcript" && byKey(FOLD_BUTTON).length > 0
+        ? foldPlacement(inside).inset
+        : TAB_INSET,
+    );
+    return [rows[0], line, ...rows.slice(1)];
+  };
+  /** Where the tabs and the fold button stand in a Transcript column this wide. */
+  const foldPlacement = (inside: number) =>
+    conversationTabsPlacement(
+      inside,
+      headerKeysOf(WORKSPACE_HEADERS[0].left, candidates)
+        .flatMap(byKey)
+        .reduce((cells, one) => cells + one.text.length, 0),
+    );
+  const headerParts = (
+    id: string,
+    region: ReplRegion,
+    surface: number,
+    inside: number,
+  ): readonly ReplBox[] => {
     const spec = WORKSPACE_HEADERS.find((header) => header.id === id);
     if (spec === undefined) {
       return [];
     }
-    const left = parts(headerKeysOf(spec.left, candidates), region, surface).map((one) =>
-      one.key === "sidekick:configure" ? box({ ...one, props: BUTTON_PROPS }) : one,
-    );
-    const grouped = parts(headerKeysOf(spec.right, candidates), region, surface);
-    // The tray's actions in their own order: Stop, the loop toggle, then the
-    // composer action. The toggle's own cells space it from both buttons.
-    // Without it, the buttons sit one cell apart.
-    const actions =
-      id === "tray"
-        ? TRAY_BUTTON_KEYS.flatMap((key) => grouped.filter((one) => one.key === key))
-        : [];
-    const right =
-      actions.length === 0
-        ? grouped
-        : [
+    const left = parts(headerKeysOf(spec.left, candidates), region, surface);
+    const right = parts(headerKeysOf(spec.right, candidates), region, surface);
+    if (id === "work" && sidesShown(view)) {
+      // One title stands over both sides, and the Round's status reads on from it.
+      const status = right.findIndex((one) => one.key === "work:state");
+      if (status >= 0) {
+        left.push(...right.splice(status, 1));
+      }
+    }
+    if (id === "transcript" && right.length > 0) {
+      const placement = foldPlacement(inside);
+      return [
+        box({
+          id: `box:${region}:header`,
+          region,
+          props: workspaceHeaderProps(surface, 0, placement.inset, placement.end),
+          children: [
+            ...left,
+            spacer(`box:${region}:header:space`, region),
+            ...right.map((one) =>
+              box({
+                ...one,
+                props: { ...statedPartProps(placement.fold), bg: BUTTON_PROPS.bg },
+              }),
+            ),
+          ],
+        }),
+      ];
+    }
+    if (id === "tray") {
+      if (left.length === 0 && right.length === 0) {
+        return [];
+      }
+      const filled = (group: readonly ReplBox[]): readonly ReplBox[] =>
+        group.map((one) =>
+          one.key === "sidekick:answer" || one.key === "sidekick:resume"
+            ? one
+            : box({ ...one, props: one.key === "follow" ? LOOP_PROPS : BUTTON_PROPS }),
+        );
+      const among = answerAmongControls(context.widths);
+      return [
+        box({
+          id: "box:tray:controls",
+          region,
+          props: partsRowProps(
+            1,
+            spec.gap,
+            context.widths === undefined || headerRoomOf("tray", context.widths) < 1
+              ? undefined
+              : headerRoomOf("tray", context.widths),
+          ),
+          children: [
             box({
-              id: "box:tray:buttons",
+              id: "box:tray:settings",
               region,
-              props: fittedRowProps(actions.some((one) => one.key === "follow") ? 0 : BUTTON_GAP),
-              children: actions.map((one) =>
-                box({ ...one, props: one.key === "follow" ? LOOP_PROPS : BUTTON_PROPS }),
-              ),
+              props: fittedRowProps(trayLeftGap(left.some((one) => one.key === "follow"))),
+              children: filled(left.filter((one) => among || one.key !== "sidekick:answer")),
             }),
-            ...grouped.filter((one) => !actions.includes(one)),
-          ];
+            spacer("box:tray:controls:space", region),
+            ...filled(right),
+          ],
+        }),
+      ];
+    }
     if (left.length === 0 && right.length === 0) {
       return [];
+    }
+    const tabs = right.filter((one) => one.key?.startsWith("round-tab:"));
+    if (tabs.length > 0) {
+      right.splice(
+        right.length - tabs.length,
+        tabs.length,
+        box({ id: "box:round-tabs", region, props: fittedRowProps(ROUND_TAB_GAP), children: tabs }),
+      );
+    }
+    const cellsOf = (one: ReplBox): number =>
+      one.id === "box:round-tabs" ? ROUND_TABS_CELLS : (one.text ?? "").length + 1;
+    const rightCells = right.reduce((sum, one) => sum + cellsOf(one) + spec.gap, 0);
+    // The mark takes the cells between this tab and the next, so no tab moves
+    // when a question arrives or goes.
+    if (id === "conversation" && left.length > 1 && askingOutOfSight(view)) {
+      left.splice(
+        0,
+        2,
+        box({
+          id: `box:${region}:tab:asking`,
+          region,
+          props: fittedRowProps(0),
+          children: left.slice(0, 2),
+        }),
+      );
     }
     // The ids the accepted frame published, so a header that still fits one row
     // is the same box it always was. The tray is a row of its own block rather
@@ -18639,23 +19865,15 @@ function workspacePresentation(input: {
     const first =
       id === "conversation"
         ? TAB_ROW
-        : id === "tray"
-          ? "box:tray:controls"
-          : id === "transcript-filter"
-            ? `box:${region}:${id}`
-            : `box:${region}:header`;
-    const trayRoom =
-      context.widths === undefined || headerRoomOf("tray", context.widths) < 1
-        ? undefined
-        : headerRoomOf("tray", context.widths);
+        : id === "transcript-filter"
+          ? `box:${region}:${id}`
+          : `box:${region}:header`;
     const props = () =>
-      id === "tray"
-        ? partsRowProps(1, spec.gap, trayRoom)
-        : workspaceHeaderProps(
-            surface,
-            spec.gap,
-            id === "transcript" || id === "conversation" ? TAB_INSET : undefined,
-          );
+      workspaceHeaderProps(
+        surface,
+        spec.gap,
+        id === "transcript" || id === "conversation" ? TAB_INSET : undefined,
+      );
     if (id === "work" && view.roundDocument && context.widths && left.length > 1) {
       const room = headerRoomOf(id, context.widths);
       const rows: ReplBox[][] = [[]];
@@ -18670,10 +19888,7 @@ function workspacePresentation(input: {
         used += cells;
       }
       if (rows.length > 1) {
-        if (
-          used + right.reduce((sum, item) => sum + (item.text ?? "").length + spec.gap + 1, 0) >
-          room
-        ) {
+        if (used + rightCells > room) {
           rows.push([]);
         }
         return rows.map((crumbs, index) => {
@@ -18700,40 +19915,46 @@ function workspacePresentation(input: {
         box({
           id: first,
           region,
-          props: props(),
-          children: [...left, spacer(`${first}:space`, region), ...right],
+          props: tabs.length > 0 ? workspaceHeaderProps(surface, 0) : props(),
+          children:
+            tabs.length > 0
+              ? [
+                  box({
+                    id: `${first}:title`,
+                    region,
+                    props: fittedRowProps(spec.gap),
+                    children: left,
+                  }),
+                  spacer(`${first}:space`, region),
+                  box({
+                    id: `${first}:right`,
+                    region,
+                    props: fittedRowProps(spec.gap),
+                    children: right,
+                  }),
+                ]
+              : [...left, spacer(`${first}:space`, region), ...right],
         }),
       ];
     }
-    if (id === "tray" && context.headers?.has("header:tray-actions") === true) {
-      const groups = [
-        ["follow"],
-        ["sidekick:stop", "sidekick:send"],
-        ["sidekick:resume"],
-        ["sidekick:latest"],
-      ]
-        .map((keys) =>
-          parts(headerKeysOf(keys, candidates), region, surface).map((one) =>
-            one.key === "follow" ? box({ ...one, props: LOOP_PROPS }) : one,
-          ),
-        )
-        .filter((group) => group.length > 0);
-      return [
-        box({
-          id: first,
+    const last = right.at(-1);
+    if (
+      id === "work" &&
+      last?.id === "box:round-tabs" &&
+      right.length > 1 &&
+      context.widths !== undefined &&
+      rightCells > headerRoomOf(id, context.widths)
+    ) {
+      return [left, right.slice(0, -1), [last]].map((group, index) => {
+        const key = index === 0 ? first : `${first}:part:${index}`;
+        const space = spacer(`${key}:space`, region);
+        return box({
+          id: key,
           region,
           props: props(),
-          children: [...left, spacer(`${first}:space`, region)],
-        }),
-        ...groups.map((group, index) =>
-          box({
-            id: `${first}:actions:${index}`,
-            region,
-            props: props(),
-            children: [spacer(`${first}:actions:${index}:space`, region), ...group],
-          }),
-        ),
-      ];
+          children: index === 0 ? [...group, space] : [space, ...group],
+        });
+      });
     }
     return [
       box({
@@ -18761,12 +19982,12 @@ function workspacePresentation(input: {
     const jump = byKey("transcript:jump");
     const totals = startingWith("transcript:usage-total:");
     return [
-      ...headerRows("transcript", region, header),
+      ...headerRows("transcript", region, header, inside),
       ...headerRows("transcript-filter", region, REPL_PALETTE.chromeSurface),
       box({
         id: `${body}:gutter`,
         region,
-        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 1, inside),
+        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 0, inside),
         children: [
           box({
             id: body,
@@ -18819,6 +20040,22 @@ function workspacePresentation(input: {
     ];
   };
 
+  const actionNotice = (
+    region: ReplRegion,
+    owner: NonNullable<ReplState["refusalOwner"]>,
+  ): ReplBox[] =>
+    context.actionRefusal === undefined || (view.state.refusalOwner ?? "round") !== owner
+      ? []
+      : [
+          box({
+            id: `box:${owner}:refusal`,
+            region,
+            props: partsRowProps(1, 0),
+            text: " " + context.actionRefusal,
+            style: styleOf("failed-outcome"),
+          }),
+        ];
+
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
     const editing = draft.length > 0;
@@ -18837,45 +20074,75 @@ function workspacePresentation(input: {
     if (!editing) {
       contents.push({ region, id: body, kind: "body" });
     }
-    const reading = [
-      ...headerRows("work", region, header),
-      ...(inside === undefined || of("round-tabs").length === 0
+    const opening = parts(["draft:new"], region);
+    const controls = parts(["draft:pause", "draft:stop"], region);
+    // An editor with no Round at work takes this row too.
+    const bar =
+      opening.length + controls.length === 0
         ? []
-        : [
-            box({
-              id: "box:round-tabs",
-              region,
-              props: partsRowProps(1, 0, inside),
-              children: of("round-tabs").map((candidate, index) =>
-                rowBox(
-                  candidate,
-                  region,
-                  index === 0 ? Math.floor(inside / 2) : Math.ceil(inside / 2),
-                  candidate.style.selected ? REPL_PALETTE.paneHeaderSurface : undefined,
-                ),
-              ),
-            }),
-          ]),
-      box({
-        id: `${body}:gutter`,
+        : [...opening, spacer("box:round-bar:space", region), ...controls];
+    const notice = actionNotice(region, "round");
+    const spaced = workspaceActivitySpacing(size) > 0;
+    const sides = !editing && inside !== undefined && sidesShown(view);
+    const bodyOf = (side: "reading" | "source", width: number | undefined): ReplBox => {
+      const id = side === "source" ? SOURCE_BODY : body;
+      return box({
+        id: `${id}:gutter`,
         region,
-        props: workspaceBodyProps(BODY_GUTTER, 1, inside),
+        props: workspaceBodyProps(BODY_GUTTER, 0, width),
         children: [
           box({
-            id: body,
+            id,
             region,
             props: paneContentProps(),
             children: input.listColumn(
               region,
               "reading-fixed",
-              "reading",
-              READING_WINDOW,
+              side,
+              side === "source" ? SOURCE_WINDOW : READING_WINDOW,
               undefined,
-              context.widths?.surfaceBody,
+              side === "source" ? context.widths?.sourceBody : room,
             ),
           }),
         ],
-      }),
+      });
+    };
+    const sideOf = (id: string, title: string, width: number, divided: boolean): ReplBox => {
+      const within = width - (divided ? 1 : 0);
+      return box({
+        id,
+        region,
+        props: sideProps(width, divided),
+        children: [
+          box({
+            id: `${id}:heading`,
+            region,
+            props: headerRowProps(within, header),
+            text: `${" ".repeat(BODY_GUTTER)}${title}`,
+            style: styleOf("pane-heading"),
+          }),
+          box({ id: `${id}:gap`, region, props: partsRowProps(1, 0, within) }),
+          bodyOf(divided ? "reading" : "source", within),
+        ],
+      });
+    };
+    const split = sideWidths(inside ?? 0);
+    if (sides) {
+      contents.push({ region, id: SOURCE_BODY, kind: "body" });
+    }
+    const reading = [
+      ...headerRows("work", region, header, inside),
+      sides
+        ? box({
+            id: "box:round-sides",
+            region,
+            props: sidesRowProps(inside),
+            children: [
+              sideOf(SIDE_COLUMNS[0].id, "Source", split.source, false),
+              sideOf(SIDE_COLUMNS[1].id, "Output", split.output, true),
+            ],
+          })
+        : bodyOf("reading", inside),
     ];
     return [
       ...(editing
@@ -18883,10 +20150,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-editor:heading",
               region,
-              props: headerRowProps(
-                room,
-                focused ? REPL_PALETTE.highlightSurface : REPL_PALETTE.paneHeaderSurface,
-              ),
+              props: headerRowProps(room, REPL_PALETTE.paneHeaderSurface),
               text: fieldLabel(" New round draft"),
               style: styleOf("waiting"),
               runs: tokenRuns([
@@ -18897,6 +20161,7 @@ function workspacePresentation(input: {
                 },
               ]),
             }),
+            headingDivider("box:round-editor:rule", region, inside ?? 0),
             box({
               id: "box:round-editor:inset",
               region,
@@ -18905,7 +20170,7 @@ function workspacePresentation(input: {
                 box({
                   id: "box:round-editor:outline",
                   region,
-                  props: roundEditorOutlineProps(),
+                  props: roundEditorOutlineProps(focused),
                   children: [
                     box({
                       id: ROUND_EDITOR_BODY,
@@ -18937,44 +20202,45 @@ function workspacePresentation(input: {
                 }),
               ],
             }),
+            ...(bar.length === 0 ? notice : []),
+            box({
+              id: "box:round-editor:actions",
+              region,
+              props: partsRowProps(1, 1, footer),
+              children: [
+                spacer("box:round-editor:actions:space", region),
+                ...parts(["draft:format", "draft:close", "draft:send"], region),
+              ],
+            }),
           ]
         : reading),
-      // While a Round runs, its activity takes the row above the actions,
-      // right-aligned so a long tool label shortens beside Running.
-      ...(editing || byKey("draft:running").length === 0
+      ...(byKey("draft:running").length === 0
         ? []
         : [
+            ...(spaced
+              ? [box({ id: "box:round-activity:rule", region, props: dividerRowProps() })]
+              : []),
             box({
               id: "box:round-activity",
               region,
               props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
-              children: [
-                spacer("box:round-activity:space", region),
-                ...parts(["draft:running"], region),
-              ],
+              children: parts(["draft:running"], region),
+            }),
+            ...(spaced && notice.length === 0
+              ? [box({ id: "box:round-activity:gap", region, props: partsRowProps(1, 0) })]
+              : []),
+          ]),
+      ...(bar.length === 0
+        ? []
+        : [
+            ...notice,
+            box({
+              id: "box:round-bar",
+              region,
+              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
+              children: bar,
             }),
           ]),
-      box({
-        id: "box:round-bar",
-        region,
-        props: editing ? partsRowProps(1, 1, room) : partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
-        children: editing
-          ? [
-              ...draftActions.map((one) =>
-                box({ ...part(one, region), id: `box:action:${one.key}` }),
-              ),
-              ...parts(["draft:stop"], region),
-              spacer("box:round-bar:space", region),
-              ...byKey("draft:format").map((one) => part(one, region)),
-              ...parts(["draft:close"], region),
-              ...byKey("draft:send").map((one) => part(one, region)),
-            ]
-          : [
-              ...(newRoundInHistory ? [] : parts(["draft:new"], region)),
-              spacer("box:round-bar:space", region),
-              ...parts(["draft:stop"], region),
-            ],
-      }),
     ];
   };
 
@@ -19047,10 +20313,9 @@ function workspacePresentation(input: {
       );
     }
     const queueViewport = `box:${QUEUE_WINDOW}:viewport`;
-    // The rows this body draws besides its chat and that chat's two controls.
+    // The rows this body draws besides its chat.
     const recovery = startingWith("sidekick:recovery:");
-    const extras =
-      byKey("sidekick:back").length + recovery.length + byKey("sidekick:answer").length;
+    const extras = byKey("sidekick:back").length + recovery.length;
     const allocation = trayAllocation(view, context, extras);
     if ((held?.queued.length ?? 0) > 0 && (allocation !== undefined || queueRows.length > 0)) {
       viewports.push(
@@ -19105,20 +20370,40 @@ function workspacePresentation(input: {
             }),
           ];
     const trayHeader = headerRows("tray", region, REPL_PALETTE.conversationSurface);
+    const answer = answerAmongControls(context.widths) ? [] : byKey("sidekick:answer");
+    const latest = byKey("sidekick:latest");
+    const rule = (name: string, width?: number) =>
+      box({ id: `${trayDivider(region)}:${name}`, region, props: dividerRowProps(width) });
+    const divider = box({
+      id: trayDivider(region),
+      region,
+      props: partsRowProps(TRAY_DIVIDER_ROWS, 0, inside),
+      children: [
+        ...(answer.length === 0 ? [] : [rule("start", WORKSPACE_LIST_GUTTER)]),
+        ...answer.map((one) => part(one, region)),
+        rule("line"),
+        ...latest.map((one) => part(one, region)),
+        ...(latest.length === 0 ? [] : [rule("tail", DIVIDER_TAIL_CELLS)]),
+      ],
+    });
     // The cue follows admission. The allocated viewport must still be present
     // in the earlier measurement, when neither a cue nor its rows are drawn.
     const showQueue = allocation !== undefined || queueRows.length > 0;
-    const queueStatus = [...startingWith("queue-status:"), ...byKey("queue-overflow")].map((one) =>
-      rowBox(one, region, room),
-    );
+    const queueStatus = startingWith("queue-status:").map((one) => rowBox(one, region, room));
+    const queueOverflow = byKey("queue-overflow").map((one) => rowBox(one, region, room));
+    const queueShown = showQueue || queueStatus.length > 0;
+    const queueGap = queueShown ? WORKSPACE_QUEUE_GAP : 0;
     // Recovery adds reading controls while the chat body grows. Keep its tray
     // on whole rows using the same admitted parts this manifest places.
     const trayRows =
       allocation?.tray ??
       (recovery.length > 0
-        ? trayHeader.length +
+        ? TRAY_DIVIDER_ROWS +
+          trayHeader.length +
           queueStatus.length +
           queueRows.length +
+          queueOverflow.length +
+          queueGap +
           (composer.length === 0 ? 0 : composerHeight + COMPOSER_EDGES)
         : "fit");
     const tabColumn =
@@ -19155,7 +20440,7 @@ function workspacePresentation(input: {
                                   id: tabControlProbe(control.name),
                                   region,
                                   props: fittedPartProps(),
-                                  text: controlText(tabText(control.label)),
+                                  text: controlText(tabText(control.label), "both"),
                                 }),
                               ),
                             ],
@@ -19195,11 +20480,11 @@ function workspacePresentation(input: {
             );
           });
     return [
-      ...headerRows("conversation", region, header),
+      ...headerRows("conversation", region, header, inside),
       box({
         id: showing ? `${body}:gutter` : "box:inspection:reading:gutter",
         region,
-        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 1, inside),
+        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 0, inside),
         children: [
           box({
             id: showing ? body : "box:inspection:reading",
@@ -19208,12 +20493,14 @@ function workspacePresentation(input: {
             children: [
               ...(tabColumn ?? input.chatColumn(region)),
               ...byKey("sidekick:back").map((one) => rowBox(one, region, room)),
-              ...byKey("sidekick:answer").map((one) => rowBox(one, region, room)),
               ...recovery.map((one) => rowBox(one, region, room)),
             ],
           }),
         ],
       }),
+      ...(showing
+        ? actionNotice(region, plugin === undefined ? "sidekick" : `tab:${plugin.id}`)
+        : []),
       ...(tray.length === 0 && composer.length === 0
         ? []
         : [
@@ -19224,7 +20511,8 @@ function workspacePresentation(input: {
               // Waiting messages keep the shaded tray surface; the controls
               // and the input sit on the pane's own.
               children: [
-                ...(!showQueue && queueStatus.length === 0
+                divider,
+                ...(!queueShown
                   ? []
                   : [
                       box({
@@ -19246,8 +20534,18 @@ function workspacePresentation(input: {
                                 }),
                               ]
                             : queueRows),
+                          ...queueOverflow,
                         ],
                       }),
+                      ...(queueGap === 0
+                        ? []
+                        : [
+                            box({
+                              id: "box:tray:queue:gap",
+                              region,
+                              props: partsRowProps(queueGap, 0),
+                            }),
+                          ]),
                     ]),
                 box({
                   id: "box:tray:input",
@@ -19272,59 +20570,51 @@ function workspacePresentation(input: {
       : routed === "sessions"
         ? transcriptColumn("content", SIDEBAR_BODY, size.columns)
         : workColumn("content", TRANSCRIPT_BODY, size.columns);
-    const surfaces = box({
-      id: "box:content:surfaces",
-      region: "content",
-      props: workspaceHeaderProps(header, TAB_GAP, TAB_INSET),
-      children: parts(
-        [
-          "sessions:heading",
-          "entries:heading",
-          "surface:sidekick",
-          ...(showingSidekick(view) || routed === "sessions" ? ["draft:new"] : []),
-        ],
-        "content",
-        header,
-      ),
-    });
     columns.push(
       box({
         id: "box:content",
         region: "content",
         props: workspaceColumnProps(size.columns, REPL_PALETTE.applicationSurface, false),
-        children: [surfaces, ...routedRows],
+        children: routedRows,
       }),
     );
   } else {
+    const folded = sessionsFolded(view);
+    const sessions = workspaceInsideWidth(workspaceTranscriptWidth(size, folded), false);
+    const work = workspaceWorkWidth(size, folded);
+    const conversation = workspaceConversationWidth(size, folded);
     regions.push(
-      { region: "sidebar", id: "box:sidebar" },
+      ...(folded ? [] : [{ region: "sidebar" as const, id: "box:sidebar" }]),
       { region: "transcript", id: "box:transcript" },
       { region: "inspection", id: "box:inspection" },
     );
     contents.push({ region: "transcript", id: "box:transcript:content", kind: "pane" });
     contents.push({ region: "inspection", id: "box:inspection:content", kind: "pane" });
+    if (!folded) {
+      columns.push(
+        box({
+          id: "box:sidebar",
+          region: "sidebar",
+          props: workspaceColumnProps(
+            sessions,
+            REPL_PALETTE.transcriptPaneSurface,
+            false,
+            workspaceHeadingGap(size),
+          ),
+          children: transcriptColumn("sidebar", SIDEBAR_BODY, sessions),
+        }),
+      );
+    }
     columns.push(
-      box({
-        id: "box:sidebar",
-        region: "sidebar",
-        props: workspaceColumnProps(
-          workspaceTranscriptWidth(size),
-          REPL_PALETTE.transcriptPaneSurface,
-          false,
-        ),
-        children: transcriptColumn(
-          "sidebar",
-          SIDEBAR_BODY,
-          workspaceInsideWidth(workspaceTranscriptWidth(size), false),
-        ),
-      }),
       box({
         id: "box:transcript",
         region: "transcript",
         props: workspaceColumnProps(
-          workspaceWorkWidth(size),
+          work,
           REPL_PALETTE.applicationSurface,
-          true,
+          !folded,
+          workspaceHeadingGap(size),
+          folded ? 1 : 0,
         ),
         children: [
           box({
@@ -19332,12 +20622,8 @@ function workspacePresentation(input: {
             region: "transcript",
             // Stated, so the width a header is fitted to is the width its row
             // has: a growing content box reports its own content instead.
-            props: workspaceBodyProps(0, 0, workspaceInsideWidth(workspaceWorkWidth(size), true)),
-            children: workColumn(
-              "transcript",
-              TRANSCRIPT_BODY,
-              workspaceInsideWidth(workspaceWorkWidth(size), true),
-            ),
+            props: workspaceBodyProps(0, 0, workspaceInsideWidth(work, true)),
+            children: workColumn("transcript", TRANSCRIPT_BODY, workspaceInsideWidth(work, true)),
           }),
         ],
       }),
@@ -19345,23 +20631,20 @@ function workspacePresentation(input: {
         id: "box:inspection",
         region: "inspection",
         props: workspaceColumnProps(
-          workspaceConversationWidth(size),
+          conversation,
           REPL_PALETTE.conversationSurface,
           true,
+          workspaceHeadingGap(size),
         ),
         children: [
           box({
             id: "box:inspection:content",
             region: "inspection",
-            props: workspaceBodyProps(
-              0,
-              0,
-              workspaceInsideWidth(workspaceConversationWidth(size), true),
-            ),
+            props: workspaceBodyProps(0, 0, workspaceInsideWidth(conversation, true)),
             children: conversationColumn(
               "inspection",
               SIDEKICK_BODY,
-              workspaceInsideWidth(workspaceConversationWidth(size), true),
+              workspaceInsideWidth(conversation, true),
             ),
           }),
         ],
@@ -19375,7 +20658,7 @@ function workspacePresentation(input: {
     const retry = parts(["notice:retry"], "inspection");
     const width = sidekickNoticeWidth(size) - 4;
     const headRows = headerRows("conversation", "inspection", header).length;
-    const top = 1 + (context.headerRefusal?.length ?? 0) + (outlet ? 1 : 0) + headRows;
+    const top = workspaceTopRows(size) + headRows;
     columns.push(
       box({
         id: "box:sidekick:notice",
@@ -19409,38 +20692,68 @@ function workspacePresentation(input: {
   const [title] = of("drawer-title");
   if (rect !== undefined && title !== undefined) {
     const id = `box:${DRAWER_WINDOW}:viewport`;
+    const configuring = presentedConfiguring(view) !== undefined;
+    const kind = drawerKind(of("drawer-actions"), configuring);
+    const form = kind === "form";
     viewports.push(
-      Object.freeze({ id, region: "drawer", window: DRAWER_WINDOW, owner: "viewport:drawer" }),
+      Object.freeze({
+        id,
+        region: "drawer",
+        window: DRAWER_WINDOW,
+        owner: "viewport:drawer",
+        ...(form ? { gutter: DRAWER_INSET } : {}),
+      }),
     );
     regions.push({ region: "drawer", id: "box:drawer:layer" });
-    const configuring = presentedConfiguring(view) !== undefined;
+    const spaced = profileFor(size) !== "narrow" || permissionOpen(view);
+    // The active tab already draws this edge. Leave the whole rule uncovered.
+    const shared = configuring && rect.y === workspaceTopRows(size) + 1;
+    const layer = shared ? { ...rect, y: rect.y + 1, height: rect.height - 1 } : rect;
+    const more = context.admission.windows.get(DRAWER_WINDOW)?.more;
     columns.push(
       box({
         id: "box:drawer:layer",
         region: "drawer",
-        props: drawerLayerProps(rect, context.capture, !configuring),
-        children: [
-          ...(configuring ? [] : [rowBox(title, "drawer", context.widths?.drawer)]),
-          ...(context.drawerHelp ?? []).map((text, at) =>
+        props: drawerLayerProps(layer, context.capture, kind, shared),
+        children: drawerFrame(
+          configuring ? undefined : title,
+          of("drawer-actions"),
+          [
+            ...(context.drawerHelp ?? []).map((text, at) =>
+              box({
+                id: `box:drawer:help:${at}`,
+                region: "drawer",
+                props: form
+                  ? formRowProps(context.widths?.drawer)
+                  : partsRowProps(1, 0, context.widths?.drawer),
+                text,
+                style: styleOf("metadata"),
+              }),
+            ),
+            ...(form && spaced && (context.drawerHelp ?? []).length > 0
+              ? [box({ id: "box:drawer:help:space", region: "drawer", props: rowProps(undefined) })]
+              : []),
             box({
-              id: `box:drawer:help:${at}`,
+              id,
               region: "drawer",
-              props: partsRowProps(1, 0, context.widths?.drawer),
-              text,
-              style: styleOf("metadata"),
+              props: viewportProps(),
+              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors, form),
             }),
-          ),
-          box({
-            id,
-            region: "drawer",
-            props: viewportProps(),
-            children: drawerBoxes(of("drawer"), context.widths?.drawer),
-          }),
-          ...(presentedConfiguring(view) === undefined
-            ? []
-            : [box({ id: "box:configure:action-gap", props: partsRowProps(1, 0) })]),
-          drawerActions(of("drawer-actions")),
-        ],
+            ...(presentedConfiguring(view) === undefined
+              ? []
+              : [
+                  box({
+                    id: "box:configure:action-gap",
+                    region: "drawer",
+                    props: partsRowProps(1, 0),
+                    text: more ? " ↓ more" : "",
+                    style: styleOf("metadata"),
+                  }),
+                ]),
+          ],
+          context.widths?.drawer,
+          spaced,
+        ),
       }),
     );
   }
@@ -19465,35 +20778,52 @@ function workspacePresentation(input: {
     );
   }
 
-  const placed = offered.filter(
-    (candidate) => context.measuring || context.admission.actions.has(candidate.key),
-  );
-  const map = (context.historyRuns ?? createHistoryMapPreparation(view))(
-    accepted ? context.wideHistoryMap : context.historySplit?.map,
-  );
-  const inspected = view.state.route.at !== undefined;
   const button = byKey(DETAILS_BUTTON);
-  const headerActions = showFooter || draftActions.length > 0 ? [] : offered;
-  const headerRoom = size.columns - headerActions.reduce((used, one) => used + one.text.length, 0);
-  const identityWidth = Math.max(
-    0,
-    headerRoom - TAB_INSET - (button[0] === undefined ? 0 : button[0].text.length + 1),
+  const foldedTabs = sessionsFolded(view)
+    ? headerKeysOf(WORKSPACE_HEADERS[0].left, candidates).flatMap(byKey)
+    : [];
+  const timeline = context.timeline ?? timelineOf(view);
+  const numbers = of("history-items").map((item) => rowBox(item, "footer", item.text.length));
+  if (timeline.gap !== undefined && timeline.gap.cells > 0) {
+    numbers.splice(
+      timeline.gap.after,
+      0,
+      box({
+        id: "box:history:gap",
+        region: "footer",
+        props: statedPartProps(timeline.gap.cells),
+      }),
+    );
+  }
+  const answer = byKey("footer:asked");
+  if (answer.length > 0) {
+    const used = timeline.items.reduce(
+      (cells, item) => cells + historyCells(item.label),
+      timeline.gap?.cells ?? 0,
+    );
+    const free = size.columns - TIMELINE_ANSWER_CELLS - used;
+    numbers.push(
+      ...(free < 1
+        ? []
+        : [box({ id: "box:history:free", region: "footer", props: statedPartProps(free) })]),
+      ...answer.map((one) => part(one, "footer")),
+    );
+  }
+  regions.push({ region: "footer", id: "box:footer" });
+  const views = ["sessions:heading", "entries:heading", "surface:sidekick"].flatMap(byKey);
+  const viewCells =
+    views.reduce((cells, one) => cells + one.text.length, 0) +
+    TAB_GAP * Math.max(0, views.length - 1) +
+    (askingOutOfSight(view) && !showingSidekick(view) ? 0 : QUESTION_MARK.length) +
+    WORKSPACE_LIST_GUTTER;
+  const viewLine = headingDivider(
+    "box:identity:open",
+    undefined,
+    size.columns,
+    views,
+    () => TAB_GAP,
+    Math.max(0, size.columns - viewCells),
   );
-  const identity = slicedRuns(identityRuns(view), 0, identityWidth);
-  const refusalRows = context.headerRefusal ?? [];
-  const refusalWindow = context.headerRefusalWindow;
-  const refusalId = "box:identity:refusal";
-  if (refusalWindow !== undefined) {
-    viewports.push({
-      id: refusalId,
-      region: "refusal",
-      window: HEADER_REFUSAL_WINDOW,
-      owner: `viewport:${HEADER_REFUSAL_WINDOW}`,
-    });
-  }
-  if (showFooter) {
-    regions.push({ region: "footer", id: "box:footer" });
-  }
   return {
     descriptions,
     ...(inlineFields === undefined ? {} : { inlineFields }),
@@ -19506,7 +20836,7 @@ function workspacePresentation(input: {
         children: [
           box({
             id: "box:identity",
-            props: stackProps(1 + refusalRows.length),
+            props: stackProps(workspaceBarRows(size)),
             children: [
               box({
                 id: "box:identity:line",
@@ -19514,184 +20844,71 @@ function workspacePresentation(input: {
                 children: [
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
-                  box({
-                    id: "box:identity:text",
-                    props: statedPartProps(runText(identity).length),
-                    text: runText(identity),
-                    runs: identity,
-                    style: styleOf("metadata"),
-                  }),
-                  box({ id: "box:identity:space", props: SPACER_PROPS }),
-                  ...headerActions.map((one) =>
+                  ...foldedTabs.flatMap((one, at) => [
                     box({
-                      ...part(one, "footer"),
-                      id: `box:action:${one.key}`,
+                      id: `box:identity:gap:${at}`,
+                      props: statedPartProps(at === 0 ? TAB_GAP : BUTTON_GAP),
                     }),
-                  ),
-                ],
-              }),
-              ...(refusalRows.length === 0
-                ? []
-                : [
                     box({
-                      id: refusalId,
-                      props: stackProps(refusalRows.length),
-                      children: refusalRows.map((text, at) =>
-                        box({
-                          id: `${refusalId}:${at}`,
-                          props: bandRowProps(REPL_PALETTE.chromeSurface),
-                          text,
-                          style: styleOf(
-                            at === refusalWindow?.count ? "metadata" : "failed-outcome",
-                          ),
-                        }),
-                      ),
+                      ...part(one, undefined),
+                      props: { ...statedPartProps(one.text.length + 1), bg: BUTTON_PROPS.bg },
                     }),
                   ]),
+                  box({ id: "box:identity:space", props: SPACER_PROPS }),
+                  ...(outlet
+                    ? [
+                        box({
+                          id: "box:identity:views",
+                          props: viewSwitcherProps(REPL_PALETTE.chromeSurface),
+                          children: [
+                            ...["sessions:heading", "entries:heading"]
+                              .flatMap(byKey)
+                              .map((one) => part(one, undefined)),
+                            box({
+                              id: "box:identity:views:sidekick",
+                              props: fittedRowProps(0),
+                              children: [
+                                ...byKey("surface:sidekick").map((one) => part(one, undefined)),
+                                // Kept free for the mark, so the views stay in
+                                // place when a question arrives.
+                                ...(askingOutOfSight(view) && !showingSidekick(view)
+                                  ? []
+                                  : [
+                                      box({
+                                        id: "box:identity:views:mark",
+                                        props: statedPartProps(QUESTION_MARK.length),
+                                      }),
+                                    ]),
+                              ],
+                            }),
+                          ],
+                        }),
+                      ]
+                    : []),
+                ],
+              }),
+              ...(outlet ? [viewLine] : []),
             ],
           }),
           box({ id: "box:body", props: bodyProps(false), children: columns }),
-          ...(showFooter
-            ? [
-                box({
-                  id: "box:footer",
-                  region: "footer",
-                  props: stackProps(of("history-steps").length === 0 ? 1 : 2),
-                  children: [
-                    // The selected Round's steps, on a real row of their own above
-                    // the numbers, so opening them hides none of the numbers.
-                    ...(of("history-steps").length === 0
-                      ? []
-                      : [
-                          box({
-                            id: "box:history:steps",
-                            region: "footer",
-                            props: bandRowProps(REPL_PALETTE.historySurface),
-                            children: of("history-steps").map((item) =>
-                              rowBox(item, "footer", item.text.length),
-                            ),
-                          }),
-                        ]),
-                    box({
-                      id: "box:history",
-                      region: "footer",
-                      props: bandRowProps(REPL_PALETTE.historySurface),
-                      children: [
-                        ...placed
-                          .filter((candidate) => candidate.key === "footer:history")
-                          .map((candidate) =>
-                            box({
-                              id: `box:action:${candidate.key}`,
-                              key: candidate.key,
-                              region: "footer",
-                              props: BUTTON_PROPS,
-                              text: candidate.text,
-                              control: candidate.control,
-                              style: candidate.style,
-                              runs: candidate.runs,
-                            }),
-                          ),
-                        box({
-                          id: HISTORY_MAP,
-                          region: "footer",
-                          // Stated on every profile, at a width this frame already
-                          // measured: see wideHistoryWidths and historySplitOf.
-                          props: accepted
-                            ? context.wideHistoryMap === undefined
-                              ? fittedPartProps()
-                              : statedPartProps(context.wideHistoryMap)
-                            : context.historySplit === undefined
-                              ? fittedPartProps()
-                              : statedPartProps(context.historySplit.map),
-                          ...(of("history-items").length === 0 || context.measuring
-                            ? { text: runText(map), runs: map }
-                            : {
-                                children: [
-                                  box({
-                                    id: "box:history:items",
-                                    region: "footer",
-                                    props: partsRowProps(1, 0),
-                                    children: of("history-items").map((item) =>
-                                      rowBox(item, "footer", item.text.length),
-                                    ),
-                                  }),
-                                ],
-                              }),
-                          style: styleOf("history", { inspected }),
-                        }),
-                        // The gap between the map and the controls, stated rather
-                        // than grown beside them: see wideHistoryWidths.
-                        ...(accepted
-                          ? [
-                              context.historyGap === undefined
-                                ? spacer(HISTORY_SPACE, "footer")
-                                : box({
-                                    id: HISTORY_SPACE,
-                                    region: "footer",
-                                    props: statedPartProps(context.historyGap),
-                                  }),
-                            ]
-                          : []),
-                        box({
-                          id: ACTION_ROW,
-                          region: "footer",
-                          // Stated at what the offered controls actually need, so the
-                          // engine is dividing a row that is big enough rather than
-                          // compressing fitted children into one that is not. The
-                          // leading spacer inside it absorbs whatever is genuinely
-                          // spare, and every control stays fitted to its own label.
-                          props: accepted
-                            ? actionRowProps()
-                            : context.historySplit === undefined
-                              ? inlineActionRowProps()
-                              : statedActionRowProps(
-                                  Math.max(0, context.historySplit.actions - launcherWidth(placed)),
-                                ),
-                          children: [
-                            spacer(`${HISTORY_SPACE}:actions`, "footer"),
-                            ...placed
-                              .filter((candidate) => candidate.key !== "footer:history")
-                              .map((candidate) =>
-                                box({
-                                  id: `box:action:${candidate.key}`,
-                                  key: candidate.key,
-                                  region: "footer",
-                                  props: CONTROL_PROPS,
-                                  text: candidate.text,
-                                  control: candidate.control,
-                                  style: candidate.style,
-                                  runs: candidate.runs,
-                                }),
-                              ),
-                          ],
-                        }),
-                      ],
-                    }),
-                  ],
-                }),
-              ]
-            : []),
+          box({
+            id: "box:footer",
+            region: "footer",
+            props: stackProps(WORKSPACE_HISTORY_ROWS),
+            children: [
+              box({ id: "box:history:rule", region: "footer", props: dividerRowProps() }),
+              box({
+                id: "box:history",
+                region: "footer",
+                props: bandRowProps(REPL_PALETTE.historySurface),
+                children: numbers,
+              }),
+            ],
+          }),
         ],
       }),
       viewports: Object.freeze(viewports),
-      actions: Object.freeze({
-        // The box whose trailing edge bounds this row. Where the controls are a
-        // group as wide as itself, that edge is the band's rather than the
-        // group's — a group bounded by its own width would admit every control
-        // it was offered, however little room the row had.
-        id: showFooter
-          ? "box:history"
-          : draftActions.length > 0
-            ? "box:round-bar"
-            : "box:identity:line",
-        controls: Object.freeze(
-          offered.map((candidate) => ({
-            key: candidate.key,
-            id: `box:action:${candidate.key}`,
-            control: candidate.control,
-          })),
-        ),
-      }),
+      actions: undefined,
       regions: Object.freeze(regions.map((region) => Object.freeze(region))),
       contents: Object.freeze(contents.map((content) => Object.freeze(content))),
       history: rail ?? EMPTY_BAND,
@@ -19713,10 +20930,6 @@ export function queueLinesOf(
       text: `${CONTROL_ROOM}${MARKER_ROOM}${text}`,
     })),
   );
-}
-
-function historyFooterVisible(view: ReplView): boolean {
-  return profileFor(view.size) === "wide" || !roundEditorVisible(view);
 }
 
 export function roundEditorVisible(view: ReplView): boolean {

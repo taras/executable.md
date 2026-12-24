@@ -57,7 +57,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       yield* first.type(source);
       yield* sleep(500);
       yield* first.type("\t\t\r");
-      yield* showing(first, "waiting for an answer", 30_000);
+      yield* showing(first, "Waiting for you", 30_000);
       expect(yield* readTextFile(join(old, "process-cwd.txt"))).toBe(old);
       yield* leaveRepl(first);
       expect(yield* ended(first)).toBe(0);
@@ -66,10 +66,11 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       const selected = mode === "unchanged" ? old : mode === "reassigned" ? next : ordinary;
       const flags = mode === "omitted" ? [] : args(selected);
       const second = yield* allocate(line([location, "--allow-absolute", ...flags]), home);
-      yield* showing(second, "waiting for an answer", 180_000);
-      yield* click(second, "[answer]");
+      yield* showing(second, "Waiting for you", 180_000);
+      yield* click(second, "Answer");
       yield* showing(second, "Saved historical.", 30_000);
-      yield* click(second, "( ) continue");
+      yield* click(second, "○ continue");
+      yield* click(second, "Submit");
       yield* holding(join(selected, "result.md"), "historical|frontier");
       expect(yield* readTextFile(join(old, "read.md"))).toBe("changed");
       if (selected !== old) {
@@ -89,7 +90,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       yield* third.type("\t\t\r");
       yield* readyFor(third, 3, 30_000);
       yield* holding(join(selected, "fresh.md"), selected === old ? "changed" : "current");
-      yield* showing(third, "› Round 2", 30_000);
+      yield* showing(third, "Round 2", 30_000);
       yield* showing(third, selected === old ? "fresh is changed" : "fresh is current", 30_000);
       yield* leaveRepl(third);
       expect(yield* ended(third)).toBe(0);

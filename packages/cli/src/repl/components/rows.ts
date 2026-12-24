@@ -39,9 +39,30 @@ export function textOf(input: ReplViewData, name: string): string {
 
 /** A control's label behind the cells its kind of row keeps in front of it. */
 function indented(input: ReplViewData, label: string): string {
-  const named = fields(input);
-  return controlText(label, named?.["button"] === true, named?.["personRule"] === true);
+  return controlText(label, controlRoomOf(fields(input)));
 }
+
+/** Which cells a row's description asks to be kept around its label. */
+export function controlRoomOf(
+  named: Readonly<Record<string, ReplViewData>> | undefined,
+): ReplControlRoom {
+  if (named?.["inline"] === true) {
+    return "both";
+  }
+  if (named?.["button"] === true || named?.["near"] === true) {
+    return "one";
+  }
+  return named?.["personRule"] === true ? "rule" : "two";
+}
+
+/**
+ * The cells a control keeps around its label.
+ *
+ * `both` keeps one on each side, for a control as wide as its label. `one` keeps
+ * one in front, where something else supplies the cell after it. `two` keeps the
+ * two that align a pane's rows, and `rule` draws a person's rule in the second.
+ */
+export type ReplControlRoom = "both" | "one" | "two" | "rule";
 
 /**
  * One selectable row's text, with the cells in front of its label.
@@ -52,13 +73,24 @@ function indented(input: ReplViewData, label: string): string {
  * control comes to be admitted to a row that cannot hold it.
  *
  * They align every label in a column, and they are the same whether or not the
- * control holds focus: focus is drawn as a surface and as the label's weight and
- * underline, so nothing moves when it arrives. A filled button keeps one cell of
- * its fill instead of two.
+ * control holds focus: focus fills them or draws its edge in the first, so
+ * nothing moves when it arrives.
  */
-export function controlText(label: string, button = false, personRule = false): string {
-  return `${button ? " " : personRule ? " │" : "  "}${label}`;
+export function controlText(label: string, room: ReplControlRoom = "two"): string {
+  switch (room) {
+    case "both":
+      return ` ${label} `;
+    case "one":
+      return ` ${label}`;
+    case "rule":
+      return ` │${label}`;
+    case "two":
+      return `  ${label}`;
+  }
 }
+
+/** The coloured edge an answer form's text field starts with, and the cell after it. */
+export const FIELD_EDGE = "▎ ";
 
 /**
  * One editable line, as the four stretches it is drawn in.
@@ -85,7 +117,7 @@ export function fieldParts(
   const lines = text.split("\n");
   const earlier = lines.length - 1;
   return Object.freeze({
-    room: " ",
+    room: prompt === FIELD_EDGE ? "" : " ",
     prompt,
     earlier: earlier === 0 ? "" : `[${earlier} line${earlier === 1 ? "" : "s"}] `,
     value: lines[lines.length - 1],
@@ -198,17 +230,6 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
       if (event.kind !== "pointer" && (event.kind !== "key" || event.key !== "Enter")) {
         return undefined;
       }
-      // The second of two pointer activations on the same Round number opens
-      // its steps; the first has already read it, so it is not read again.
-      const input = fields(node.input);
-      if (
-        event.kind === "pointer" &&
-        event.repeat === true &&
-        input?.["select"] === "history-round" &&
-        typeof input["entry"] === "string"
-      ) {
-        return { kind: "history-steps", entry: input["entry"], open: true };
-      }
       return activation(node.input);
     });
   },
@@ -306,9 +327,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
     return { kind: "open-drawer", drawer: { kind: "live-elicit" } };
   }
   if (select === "live") {
-    const { entry, settled } = named;
-    return typeof entry === "string" && typeof settled === "boolean"
-      ? { kind: "go-live", round: { entry, settled } }
+    const { entry, order, settled } = named;
+    return typeof entry === "string" && typeof order === "number" && typeof settled === "boolean"
+      ? { kind: "go-live", round: { entry, order, settled } }
       : { kind: "go-live" };
   }
   if (select === "pause") {
@@ -516,11 +537,14 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "all-sessions") {
     return { kind: "all-sessions" };
   }
-  if (select === "conversation-tab") {
+  if (select === "conversation-tab" || select === "open-sessions") {
     const tab = named["tab"];
     return tab === "sessions" || tab === "transcript"
-      ? { kind: "select-conversation-tab", tab }
+      ? { kind: select === "open-sessions" ? select : "select-conversation-tab", tab }
       : undefined;
+  }
+  if (select === "fold-sessions") {
+    return { kind: "fold-sessions" };
   }
   if (select === "round-output") {
     const entry = named["entry"];
@@ -572,40 +596,11 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "history-page", anchor, focus }
       : undefined;
   }
-  if (select === "history-step" && typeof named["marker"] === "string") {
-    return { kind: "history-step", marker: named["marker"] };
-  }
-  if (select === "history-step-page" && typeof named["first"] === "string") {
-    return { kind: "history-step-page", first: named["first"] };
-  }
   if (select === "history-round") {
     const { entry, order } = named;
     return typeof entry === "string" && typeof order === "number"
       ? { kind: "history-round", entry, order }
       : undefined;
-  }
-  if (select === "history-steps") {
-    const { entry, open } = named;
-    return typeof entry === "string" && typeof open === "boolean"
-      ? { kind: "history-steps", entry, open }
-      : undefined;
-  }
-  if (select === "round-steps" && typeof named["entry"] === "string") {
-    return { kind: "open-round-steps", entry: named["entry"] };
-  }
-  if (select === "history-scope") {
-    const { scopes, marker } = named;
-    if (!Array.isArray(scopes) || scopes.length === 0 || typeof marker !== "string") {
-      return undefined;
-    }
-    const keys: string[] = [];
-    for (const key of scopes) {
-      if (typeof key !== "string") {
-        return undefined;
-      }
-      keys.push(key);
-    }
-    return { kind: "history-scope", scopes: keys, marker };
   }
   if (select === "stop-entry") {
     // The entry this control was drawn against, and only a real one: a row
@@ -641,7 +636,13 @@ function activation(input: ReplViewData): ReplAction | undefined {
 
   if (select === "permission") {
     const request = named["request"];
-    return typeof request === "string" ? { kind: "select-permission", request } : undefined;
+    return typeof request === "string"
+      ? {
+          kind: "select-permission",
+          request,
+          ...(named["draft"] === true ? { draft: true } : {}),
+        }
+      : undefined;
   }
   if (select === "permission-choice") {
     const request = named["request"];
@@ -698,6 +699,9 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const named = optional(node.input, "field");
       const purpose = optional(node.input, "purpose");
       const question = optional(node.input, "question");
+      if (event.kind === "pointer" && purpose === "configure-agent") {
+        return { kind: "reveal", key: node.key };
+      }
       if (
         event.kind === "pointer" &&
         (purpose === "draft" || purpose === "message") &&
@@ -934,6 +938,10 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
     node.render(textOf(node.input, "label"));
     node.onInput((input) => node.render(textOf(input, "label")));
     node.claim((event) => {
+      if (event.kind === "pointer") {
+        const pressed = fields(node.input)?.["pressed"];
+        return typeof pressed === "string" ? { kind: "reveal", key: pressed } : undefined;
+      }
       if (event.kind !== "key") {
         return undefined;
       }
@@ -947,6 +955,7 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
       const reading = fields(node.input)?.["reading"];
       if (
         reading !== "selected" &&
+        reading !== "source" &&
         reading !== "chat" &&
         reading !== "drawer" &&
         reading !== "empty"

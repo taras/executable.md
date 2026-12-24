@@ -218,7 +218,7 @@ Deno.test("driver reads the whole Round pane when one paint spans two PTY reads"
       at(1, " XMD REPL"),
       at(2, divider(" Sessions   Transcript", "Round 1 › Pickup", " SIDEKICK")),
       at(6, divider("", " + New Round", "")),
-      at(7, " [History]"),
+      at(7, " 1 ✓"),
     ].join("");
     const row3 = at(3, divider("", "Pickup call returned", ""));
     const row4 = at(4, divider("", "Final note arrived", ""));

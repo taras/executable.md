@@ -3328,10 +3328,9 @@ describe("REPL entries: what a frozen position says is unavailable", () => {
         expect([size.columns, guidance.includes("Enter submits")]).toEqual([size.columns, false]);
         expect([size.columns, guidance.length <= size.columns]).toEqual([size.columns, true]);
 
-        // The way back is a control on the screen, and the live-only ones are not
-        // on it at all: there is nothing here to pause and no question to answer.
+        // The live-only controls are not on the screen at all: there is nothing
+        // here to pause and no question to answer.
         const keys = new Set(rows.map((one) => one.key));
-        expect([size.columns, keys.has("footer:live")]).toEqual([size.columns, true]);
         for (const absent of ["footer:pause", "footer:continue", "footer:asked"]) {
           expect([size.columns, absent, keys.has(absent)]).toEqual([size.columns, absent, false]);
         }
@@ -5542,7 +5541,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* paneOf(view())).toEqual([
       "Input",
       "Output",
-      "entry-2 Input",
+      "Round 2 input",
       "count = 1",
       'config = {"mode":"draft"}',
       'kept = "same"',
@@ -5574,7 +5573,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* paneOf(view())).toEqual([
       "Input",
       "Output",
-      "entry-2 Output",
+      "Round 2 output",
       "count = 2",
       'config = {"mode":"final"}',
       'kept = "same"',
@@ -5591,7 +5590,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* paneOf(view())).toEqual([
       "Input",
       "Output",
-      "entry-1 Output",
+      "Round 1 output",
       "count = 1",
       'config = {"mode":"draft"}',
       'kept = "same"',
@@ -5631,7 +5630,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
       model,
       NOTHING_LIVE,
     ).state;
-    expect(yield* paneOf(view())).toEqual(["Input", "Output", "entry-1 Input", "(no bindings)"]);
+    expect(yield* paneOf(view())).toEqual(["Input", "Output", "Round 1 input", "(no bindings)"]);
   });
 
   it("EI3: a held entry has its Input, and its Output is Running at every position before its close", function* () {
@@ -5649,7 +5648,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* paneOf(reading(inBindings(selected), held, NOTHING_LIVE, WIDE))).toEqual([
       "Input",
       "Output",
-      "entry-2 Input",
+      "Round 2 input",
       'kept = "one"',
     ]);
     const output = inBindings(selected, "output");
@@ -5658,7 +5657,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* paneOf(reading(output, held, NOTHING_LIVE, WIDE))).toEqual([
       "Input",
       "Output",
-      "entry-2 Output",
+      "Round 2 output",
       "Running",
     ]);
     // Focus is wherever a person left it, and the entry finishing does not move it.
@@ -5681,7 +5680,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* paneOf(finished)).toEqual([
       "Input",
       "Output",
-      "entry-2 Output",
+      "Round 2 output",
       'kept = "one"',
       'token = "held"',
       'schema = {"type":"object","p…',
@@ -5701,7 +5700,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(recordOf(entryInputBindings(atClose, entryAt(atClose, 2)))).toEqual({ kept: "one" });
     expect(
       yield* paneOf(reading(frozenAt(output, beforeClose), atClose, NOTHING_LIVE, WIDE)),
-    ).toEqual(["Input", "Output", "entry-2 Output", "Running"]);
+    ).toEqual(["Input", "Output", "Round 2 output", "Running"]);
     // Before B was admitted there is no B: the selection clears as it always
     // has, the chosen view stays, and no row of B's appears.
     const atA = projected(events, beforeAdmission);
@@ -5750,7 +5749,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* pane(failed, "entry-1")).toEqual([
       "Input",
       "Output",
-      "entry-1 Output",
+      "Round 1 output",
       `Failed: ${reason}`,
     ]);
     expect(recordOf(entryInputBindings(failed, entryAt(failed, 2)))).toEqual({ kept: "one" });
@@ -5776,7 +5775,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* pane(stopped, "entry-1")).toEqual([
       "Input",
       "Output",
-      "entry-1 Output",
+      "Round 1 output",
       "Stopped",
     ]);
     expect(names(entryInputBindings(stopped, entryAt(stopped, 2)))).toEqual(["schema"]);
@@ -5788,7 +5787,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* pane(legacy, "entry-1")).toEqual([
       "Input",
       "Output",
-      "entry-1 Output",
+      "Round 1 output",
       "Output unavailable for this older entry",
     ]);
     expect(names(entryAt(legacy, 1).bindings)).toEqual(["legacyEval"]);

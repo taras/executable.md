@@ -3,18 +3,19 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { writeTextFile } from "@effectionx/fs";
-import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
   composerFocused,
   composerHolds,
   draftShows,
   draftText,
+  drawerOpen,
   ENQUEUE,
-  footerHeading,
-  headingFocused,
   intoComposer,
   intoDraft,
+  newestNumber,
+  numberFocused,
   SEND,
   sidekickStopShown,
   STOP,
@@ -73,7 +74,37 @@ for (const size of [
       yield* page.until("open TODO count", (one) => one.shows("TODO 2"));
       expect(page.screen().shows("☑ done code")).toBe(false);
       yield* page.press("TODO 2");
-      yield* page.until("current tasks", (one) => one.shows("☑ done code"));
+      yield* page.until("current tasks", (one) => one.shows("☐ wrapped"));
+      expect(page.screen().shows("▸ Completed 1")).toBe(true);
+      expect(page.screen().shows("done code")).toBe(false);
+      capture(page, "completed-collapsed");
+      yield* page.until("task tab focused", (one) => one.focuses("TODO 2"));
+      yield* page.key("ArrowDown");
+      yield* page.until("add task focused", (one) => one.focuses("+"));
+      yield* page.key("ArrowDown");
+      yield* page.until("open task focused first", (one) => one.focuses("☐ wrapped"));
+      yield* page.key("ArrowDown");
+      yield* page.until("last open task focused", (one) => one.focuses("☐ last"));
+      yield* page.key("ArrowDown");
+      yield* page.until("completed heading focused", (one) => one.focuses("▸ Completed 1"));
+      yield* page.type(" ");
+      yield* page.until("Space opening it", (one) => one.shows("☑ done code"));
+      yield* page.key("Enter");
+      yield* page.until("Enter closing it", (one) => !one.shows("done code"));
+      yield* page.key("ArrowUp");
+      yield* page.until("another row focused before the click", (one) => one.focuses("☐ last"));
+      yield* page.press("▸ Completed 1");
+      yield* page.until(
+        "a click opening it",
+        (one) => one.focuses("▾ Completed 1") && one.shows("☑ done code"),
+      );
+      yield* page.key("Enter");
+      yield* page.until("Enter closing it after a click", (one) => one.focuses("▸ Completed 1"));
+      yield* page.key("Enter");
+      yield* page.until("Enter opening it again", (one) => one.shows("☑ done code"));
+      expect(page.screen().locate("done code").row).toBe(
+        page.screen().locate("▾ Completed 1").row + 1,
+      );
       const first = page.screen().locate("done code");
       const checklistSurface =
         size.columns < 120 ? REPL_PALETTE.applicationSurface : REPL_PALETTE.conversationSurface;
@@ -86,21 +117,22 @@ for (const size of [
         checklistSurface,
       );
       capture(page, "composer-no-task-icons");
-      yield* page.until("task tab focused", (one) => one.focuses("TODO 2"));
       yield* page.key("ArrowDown");
-      yield* page.until("add task focused", (one) => one.focuses("+"));
-      yield* page.key("ArrowDown");
-      yield* page.until("completed task focused", (one) => one.focuses("☑ done code"));
+      yield* page.until(
+        "completed task focused, with its actions",
+        (one) => one.focuses("☑ done code") && one.found("↑", { onRow: "done code" }) === 1,
+      );
       const focused = page.screen().locate("done code");
       const taskStyle = page.repl.terminal.screen?.styleAt(focused.column, focused.row);
+      // A focused row keeps the blue surface; only its edge has the focus colour.
       expect(taskStyle?.background).toBe(REPL_PALETTE.highlightSurface);
-      expect(taskStyle?.attrs).toContain(4);
+      expect(taskStyle?.attrs).toEqual([1, 9]);
       for (const icon of ["↑", "↓", "x"]) {
         const at = page.screen().locate(icon, { onRow: "done code" });
         expect(at.row).toBe(focused.row);
         const iconStyle = page.repl.terminal.screen?.styleAt(at.column, at.row);
         expect(iconStyle?.background).toBe(checklistSurface);
-        expect(iconStyle?.attrs).not.toContain(4);
+        expect(iconStyle?.attrs).not.toContain(1);
       }
       capture(page, "completed-task-focused");
       yield* page.key("ArrowRight");
@@ -112,11 +144,11 @@ for (const size of [
       const action = page.screen().locate("↑", { onRow: "done code" });
       const label = page.screen().locate("done code");
       const actionStyle = page.repl.terminal.screen?.styleAt(action.column, action.row);
-      expect(actionStyle?.background).toBe(REPL_PALETTE.highlightSurface);
-      expect(actionStyle?.attrs).toContain(4);
+      expect(actionStyle?.background).toBe(REPL_PALETTE.focus);
+      expect(actionStyle?.foreground).toBe(REPL_PALETTE.filledInk);
       const labelStyle = page.repl.terminal.screen?.styleAt(label.column, label.row);
       expect(labelStyle?.background).toBe(checklistSurface);
-      expect(labelStyle?.attrs).not.toContain(4);
+      expect(labelStyle?.attrs).not.toContain(1);
       for (const icon of ["↓", "x"]) {
         const at = page.screen().locate(icon, { onRow: "done code" });
         expect(page.repl.terminal.screen?.styleAt(at.column, at.row).background).toBe(
@@ -126,7 +158,11 @@ for (const size of [
       capture(page, "task-action-focused");
       yield* page.key("ArrowLeft");
       yield* page.until("task body focused again", (one) => one.focuses("☑ done code"));
-      yield* page.key("ArrowDown");
+      yield* page.key("ArrowUp");
+      yield* page.until("▾ Completed 1 focused on the way", (one) => one.focuses("▾ Completed 1"));
+      yield* page.key("ArrowUp");
+      yield* page.until("☐ last focused on the way", (one) => one.focuses("☐ last"));
+      yield* page.key("ArrowUp");
       yield* page.until(
         "incomplete wrapped task focused, with the actions gone from the task it left",
         (one) =>
@@ -134,7 +170,11 @@ for (const size of [
           one.rows.filter((row) => row.includes("done code")).every((row) => !row.includes("↑")),
       );
       capture(page, "incomplete-wrapped-focused");
-      yield* page.key("ArrowUp");
+      yield* page.key("ArrowDown");
+      yield* page.until("☐ last focused on the way", (one) => one.focuses("☐ last"));
+      yield* page.key("ArrowDown");
+      yield* page.until("▾ Completed 1 focused on the way", (one) => one.focuses("▾ Completed 1"));
+      yield* page.key("ArrowDown");
       yield* page.until("completed task reading restored", (one) => one.focuses("☑ done code"));
       yield* page.key("Tab");
       yield* page.until(
@@ -158,7 +198,9 @@ for (const size of [
         yield* page.type(text);
         yield* page.press(ENQUEUE, TRAY_CONTROLS);
         yield* page.until("the queued message is visible", (one) =>
-          one.rows.some((row) => row.includes(text) && /\sX\s*$/.test(row)),
+          size.columns === 72 && text === "waiting-two"
+            ? one.shows("waiting-one") && one.shows("↓ 1 more")
+            : one.rows.some((row) => row.includes(text) && /\sX\s*$/.test(row)),
         );
       }
       yield* page.until(
@@ -182,7 +224,7 @@ for (const size of [
       yield* page.until("middle caret established", (one) => composerHolds(one, "kXept message"));
       yield* page.key("Backspace");
       yield* page.until("message retained", (one) => composerHolds(one, "kept message"));
-      expect(page.screen().shows("☑ done code")).toBe(true);
+      expect(page.screen().shows("☐ wrapped")).toBe(true);
       capture(page, "todo-queue-arrival");
 
       yield* page.press("SIDEKICK");
@@ -205,24 +247,26 @@ for (const size of [
       capture(page, "queue-background-task-change");
       if (size.columns === 120) {
         expect(draftShows(page.screen(), "kept entry")).toBe(true);
-        expect(footerHeading(page.screen())).toBeUndefined();
+        expect(newestNumber(page.screen())).toBeUndefined();
         yield* page.press("Submit", { onRow: "Discard" });
-        yield* page.until(
-          "History returns below the submitted Round",
-          (one) => footerHeading(one) === "Round 1",
+        yield* page.until("the submitted Round on the timeline", (one) => newestNumber(one) === 1);
+        yield* page.key("Ctrl+G");
+        yield* page.type("8");
+        yield* page.until("its number holds focus over the held queue", (one) =>
+          numberFocused(one, 1),
         );
-        yield* page.press("Round 1", HISTORY_ROW);
-        yield* page.until("the heading holds focus over the held queue", headingFocused);
       } else {
-        // No Round has been admitted: History takes focus and opens nothing.
-        yield* page.press("History", HISTORY_ROW);
-        yield* page.until("History focused over the held queue", (one) => headingFocused(one));
-        expect(page.screen().shows("[close]")).toBe(false);
+        // No Round has been admitted, so the timeline numbers only the draft and
+        // opens nothing.
+        expect(newestNumber(page.screen())).toBeUndefined();
+        yield* page.click({ column: 2, row: page.screen().size.rows - 1 });
+        expect(drawerOpen(page.screen())).toBe(false);
       }
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       expect(page.repl.fake.prompts).toHaveLength(1);
       capture(page, "queue-after-history");
 
+      yield* page.until("the refreshed count reaches its tab", (one) => one.shows("TODO 3"));
       yield* page.press("TODO 3");
       yield* page.until(
         "TODO selected with refreshed source and the same queue",

@@ -275,7 +275,7 @@ describe("foundation wheel anchor lifetime", () => {
       if (window === undefined) {
         throw new Error("production drawer admission is absent");
       }
-      if (presenter.grid.textIn(scroll.bounds).every((row) => row.includes("( ) pick-"))) {
+      if (presenter.grid.textIn(scroll.bounds).every((row) => row.includes("○ pick-"))) {
         controlsOnly = true;
         expect(shown.keys.some((key) => key.startsWith("drawer:message:"))).toBe(false);
         expect(shown.boundsOf("drawer:reading:anchor")).toBeUndefined();

@@ -14,34 +14,34 @@
             <Terminal.Type text={'<AgentProvider name="north" defaultAgent="Codex"><Session name="route review"><Prompt text="North manifest ' + number + '" /></Session></AgentProvider>'} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={number + " Live ✓"} />
+            <Terminal.WaitForText text={number + " ✓"} />
             <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           </Each>
-          <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+          <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
           <Terminal.Click at={sessions} />
           <Terminal.WaitForText text="Codex · route review" />
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="── Round 1" focused={true} />
+          <Terminal.WaitForText text="1 " column={3} focused={true} />
           <Each in={rounds.slice(0,12)} let="number">
             <Terminal.Key key="ArrowDown" />
             <Terminal.WaitForText text="Codex · route review" focused={true} />
             <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text={"── Round " + (number + 1)} focused={true} />
+            <Terminal.WaitForText text={number + 1 + " "} column={3} focused={true} />
           </Each>
-          <Terminal.WaitForText text="── Round 13" focused={true} as="sessionPosition" />
-          <Terminal.WaitForText text="Transcript" row={1} as="transcript" />
+          <Terminal.WaitForText text="13 " column={3} focused={true} as="sessionPosition" />
+          <Terminal.WaitForText text="Transcript" row={2} as="transcript" />
           <Terminal.Click at={transcript} />
           <Terminal.WaitForText text="[A] North manifest" />
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="── Round 9" focused={true} />
+          <Terminal.WaitForText text="10 " column={3} focused={true} />
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="[A] North manifest 9" focused={true} as="messagePosition" />
+          <Terminal.WaitForText text="[A] North manifest 10" focused={true} as="messagePosition" />
           <Terminal.Click at={sessions} />
-          <Terminal.WaitForText text="── Round 13" focused={true} at={sessionPosition} />
+          <Terminal.WaitForText text="13 " column={3} focused={true} at={sessionPosition} />
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text="Codex · route review" focused={true} />
           <Terminal.Click at={transcript} />
-          <Terminal.WaitForText text="[A] North manifest 9" focused={true} at={messagePosition} />
+          <Terminal.WaitForText text="[A] North manifest 10" focused={true} at={messagePosition} />
           <Terminal.Screenshot name="restored-position" />
         </XMD.Repl>
       </TempDir>
@@ -50,6 +50,6 @@
   <Then description="Transcript restores its focused message and Sessions resumes navigation from its own scrolled divider.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/restored-position\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="[A] North manifest 9" />
+    <AssertStringIncludes actual={screen} expected="[A] North manifest 10" />
   </Then>
 </Scenario>

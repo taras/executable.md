@@ -26,6 +26,7 @@ import type { Presenter } from "./fixtures/repl/presentation.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
 import { useReplPage } from "./support/repl-page.ts";
+import { drawerOpen, formOpen, numberFocused } from "./support/screen-journeys.ts";
 import type { PageKey, ReplPage } from "./support/repl-page.ts";
 
 import {
@@ -38,6 +39,7 @@ import {
   railMark,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
+import { openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-focus-regions.test.ts";
 
@@ -109,7 +111,7 @@ describe("REPL focus regions: the normal screen", () => {
 
   it("R3: tabs and History arrows move without activation; Enter selects", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    // History offers its launcher only once a Round has been admitted.
+    // The timeline has a number only once a Round has been admitted.
     yield* pasteDraft(page, "# Round one\n\nFirst reading.\n");
     yield* page.press("Submit");
     yield* page.until("the first Round settled", (one) => one.readyFor(2));
@@ -121,23 +123,23 @@ describe("REPL focus regions: the normal screen", () => {
     yield* key(page, "ArrowRight");
     expect(page.screen().focuses("BINDINGS")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
-    expect(page.screen().shows("[refresh]")).toBe(false);
+    expect(page.screen().shows("Refresh")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("Bindings selected", (one) => !composerShown(one));
-    // The heading names the Round the submission selected.
-    for (let at = 0; at < 5 && !page.screen().focuses("Round 1"); at++) {
+    for (let at = 0; at < 5 && !numberFocused(page.screen(), 1); at++) {
       yield* key(page, "Tab");
     }
-    expect(page.screen().focuses("Round 1")).toBe(true);
+    expect(numberFocused(page.screen(), 1)).toBe(true);
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
+    // Enter on the number of the Round being read asks for nothing.
+    const read = page.screen().rows;
     yield* page.key("Enter");
-    // A plain Markdown Round records no steps, and the line above says so.
-    yield* page.until("the Round's steps line opened above History", (one) =>
-      (one.rows.at(-2) ?? "").includes("No recorded steps"),
-    );
-    expect(page.screen().shows("[close]")).toBe(false);
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(read);
+    expect(numberFocused(page.screen(), 1)).toBe(true);
+    expect(drawerOpen(page.screen())).toBe(false);
   });
 
   it("R4: narrowing from Tabs recovers to the bar and widening keeps its destination", function* () {
@@ -259,7 +261,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     );
     yield* page.until("the source ready", (one) => one.shows("Waiting for your answer."));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the entry waiting", (one) => one.shows("[answer]"));
+    yield* page.until("the entry waiting", (one) => one.shows("Answer"));
     yield* draftFocus(page);
     yield* typed(page, "next-draft");
     yield* page.type("\x071");
@@ -268,9 +270,9 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.resize(NARROW);
     yield* page.type("\x071");
     yield* page.until("narrow Sidekick", (one) => composerShown(one));
-    expect(page.screen().shows("* Sidekick")).toBe(true);
-    expect(page.screen().shows("* Rounds")).toBe(false);
-    expect(page.screen().shows("* Sessions")).toBe(false);
+    expect(openTab(page.screen().rows, "Sidekick")).toBe(true);
+    expect(openTab(page.screen().rows, "Rounds")).toBe(false);
+    expect(openTab(page.screen().rows, "Sessions")).toBe(false);
     yield* page.type("-narrow");
     yield* page.until("the narrow Message", (one) => one.shows("next-message-narrow"));
     yield* page.resize({ columns: 71, rows: 19 });
@@ -286,17 +288,17 @@ describe("REPL focus regions: reading and narrow recovery", () => {
       one.shows("next-message-narrow-recovered-wide"),
     );
     expect(page.screen().shows("next-draft")).toBe(true);
-    expect(page.screen().shows("[answer]")).toBe(true);
+    expect(page.screen().shows("Answer")).toBe(true);
     yield* draftFocus(page);
     expect(page.screen().shows("next-draft")).toBe(true);
-    expect(page.screen().found("Stop", { onRow: "Discard" })).toBe(1);
+    expect(page.screen().found("Stop", { onRow: "Pause" })).toBe(1);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 });
 
-describe("REPL focus regions: recorded steps at the narrow size", () => {
+describe("REPL focus regions: the Round being read at the narrow size", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("R5: the heading moves focus onto the Round's steps, and a step opens its nested reading with focus kept in History", function* () {
+  it("R5: Enter on the heading or on its own number changes nothing, and another number still reads", function* () {
     const page = yield* useReplPage({ size: NARROW, includes: [REFERENCE_DIRECTORY] });
     for (let order = 1; order <= 2; order += 1) {
       yield* draftFocus(page);
@@ -305,35 +307,30 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
       yield* page.until(`entry ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
       yield* page.until(`ready for entry ${order + 1}`, (one) => one.readyFor(order + 1));
     }
-    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
-    // The Round focus shortcut reaches the heading; Enter opens the steps on
-    // the History row and moves focus onto the first of them.
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("the Round region focused", (one) => one.focused.length > 0);
-    for (let move = 0; move < 4 && !page.screen().focuses("› Round 2"); move += 1) {
+    for (let move = 0; move < 4 && !page.screen().focuses("Round 2"); move += 1) {
       yield* key(page, "Alt+ArrowUp");
     }
-    expect(page.screen().focuses("› Round 2")).toBe(true);
-    yield* key(page, "Enter");
-    yield* page.until(
-      "the steps holding focus",
-      (one) => /^\s*source\s+Checklist\s+return/.test(band(one)) && one.focusedAt(-2) === "source",
-    );
-    expect(page.screen().shows("[close]")).toBe(false);
-    yield* key(page, "ArrowRight");
-    expect(page.screen().focusedAt(-2)).toBe("Checklist");
-    yield* key(page, "Enter");
-    yield* page.until("the nested reading", (one) => one.shows("› Checklist"));
-    expect(band(page.screen())).toMatch(/^\s*source\s+Checklist\s+return/);
-    expect(page.screen().focusedAt(-2)).toBe("Checklist");
-    expect(page.screen().shows("Plan 2")).toBe(true);
-    yield* key(page, "ArrowDown");
-    expect(page.screen().focusedAt(-1)).toBe("Round 2");
-    yield* key(page, "Enter");
-    yield* page.until("steps hidden", (one) => !band(one).includes("Checklist"));
-    expect(page.screen().rows.at(-1)).toContain("1 ✓");
-    expect(page.screen().shows("› Checklist")).toBe(true);
+    expect(page.screen().focuses("Round 2")).toBe(true);
+    const read = page.screen().rows;
+    yield* page.key("Enter");
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(read);
+    expect(page.screen().focuses("Round 2")).toBe(true);
+    yield* page.key("Ctrl+G");
+    yield* page.type("8");
+    yield* page.until("the read number focused", (one) => numberFocused(one, 2));
+    const onNumber = page.screen().rows;
+    yield* page.key("Enter");
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(onNumber);
+    expect(numberFocused(page.screen(), 2)).toBe(true);
+    yield* key(page, "ArrowLeft");
+    yield* page.key("Enter");
+    yield* page.until("Round 1 read", (one) => one.rows[2].includes("Round 1"));
+    expect(numberFocused(page.screen(), 1)).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 });
@@ -433,7 +430,7 @@ describe("REPL focus regions: owned composition invariants", () => {
   });
 
   for (const size of [WIDE, MEDIUM]) {
-    it(`R1: the seven entries in both directions at ${size.columns}x${size.rows}`, function* () {
+    it(`R1: the regions in both directions at ${size.columns}x${size.rows}`, function* () {
       const model = yield* journalModel([]);
       const view = viewFor(initialState("owned"), model, IDLE, size);
       if (!view.ok) {
@@ -447,7 +444,6 @@ describe("REPL focus regions: owned composition invariants", () => {
         "tab:bindings",
         "sidekick:anchor",
         "sidekick:message",
-        "footer:history",
         "identity:repl",
         "conversation:tab:sessions",
         "work:crumbs",
@@ -468,24 +464,14 @@ describe("REPL focus regions: owned composition invariants", () => {
         "work:crumbs",
         "conversation:tab:sessions",
         "identity:repl",
-        "footer:history",
         "sidekick:message",
         "sidekick:anchor",
         "tab:bindings",
         "draft:new",
       ]);
-      // Before any Round, History is a focus target and nothing more: its
-      // shortcut reaches it, and Enter keeps focus there with no route or drawer.
+      // Before any Round the timeline is blank, so its shortcut moves nothing.
       yield* dispatched(presenter, "Focus8");
-      expect(focused(presenter)).toBe("footer:history");
-      const entered = yield* dispatched(presenter, "Enter");
-      if (entered.outcome !== "action") {
-        throw new Error("History did not answer Enter");
-      }
-      expect(entered.action).toEqual({ kind: "reveal", key: "footer:history" });
-      const after = reduceRepl(initialState("owned"), entered.action, model, IDLE).state;
-      expect(after.route).toEqual(initialState("owned").route);
-      expect([after.historyPage, after.historySteps]).toEqual([undefined, undefined]);
+      expect(focused(presenter)).toBe("draft:new");
     });
   }
 
@@ -531,7 +517,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     expect(state.draft).toBe("first\nsecond\nthird\nfourth\nfifth");
   });
 
-  it("R5: a Round without recorded steps keeps focus on its relabelled History button", function* () {
+  it("R5: Enter on the Round heading keeps its focus and its reading", function* () {
     const model = yield* journalModel(
       Array.from({ length: 12 }, (_, index) => `# Reading ${index + 1}`),
     );
@@ -560,12 +546,12 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* send("Alt+ArrowUp");
     }
     expect(focused(presenter)).toBe("work:crumbs");
+    const read = [state, presenter.grid.rows()];
     yield* send("Enter");
-    expect(state.historySteps?.entry).toBe(model.entries[11].key);
-    expect(focused(presenter)).toBe("footer:history");
+    expect([state, presenter.grid.rows()]).toEqual(read);
+    expect(focused(presenter)).toBe("work:crumbs");
     const shown = yield* commit();
-    expect(presenter.grid.rows().at(-1)).toContain("Round 12");
-    expect(presenter.grid.rows().at(-2)).toContain("No recorded steps");
+    expect(presenter.grid.rows().at(-1)).toContain("12 ✓");
     expect(
       shown.keys.filter((key) => key.startsWith("drawer:") || key.startsWith("entry:")),
     ).toEqual([]);
@@ -574,7 +560,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* send("Tab");
       ring.push(focused(presenter));
     }
-    expect(ring).toContain("footer:history");
+    expect(ring).toContain("rail:round:12");
     expect(ring.filter((key) => key?.startsWith("drawer:") || key?.startsWith("entry:"))).toEqual(
       [],
     );
@@ -582,71 +568,76 @@ describe("REPL focus regions: owned composition invariants", () => {
 });
 
 describe("REPL focus regions: logical drawer reveal", () => {
-  it("a receipt opens on Output and keeps its Round link in place after focus settles", function* () {
-    const model = yield* journalModel(["# Round result\n\nResult output."]);
-    const entry = model.entries[0];
-    if (entry === undefined) {
-      throw new Error("the journal recorded no entry");
-    }
-    expect(entry.terminal?.output).toBeDefined();
-    const presenter = yield* usePresenter(NARROW);
-    const live = {
-      ...IDLE,
-      sidekick: {
-        ...IDLE.sidekick!,
-        availability: {
-          ...IDLE.sidekick!.availability,
-          receipts: [{ conversation: "owned", response: "r1", turn: 2 }],
-        },
-      },
-    };
-    let state = reduceRepl(
-      initialState("feedback"),
-      { kind: "select-pane", pane: "sidekick" },
-      model,
-      live,
-    ).state;
-    function* commit() {
-      const resolved = viewFor(state, model, live, NARROW, focused(presenter));
-      if (!resolved.ok) {
-        throw resolved.error;
+  for (const [size, target] of [
+    [NARROW, "round-tab:output"],
+    [{ columns: 268, rows: 45 }, "reading:anchor"],
+  ] as const) {
+    it(`At ${size.columns} columns a receipt opens on Output and keeps its Round link in place after focus settles`, function* () {
+      const model = yield* journalModel(["# Round result\n\nResult output."]);
+      const entry = model.entries[0];
+      if (entry === undefined) {
+        throw new Error("the journal recorded no entry");
       }
-      const view = withWorkspace(resolved.value, {
-        ...workspaceOf(model),
-        feedback: [
-          {
-            conversation: "owned",
-            response: "r1",
-            turn: 2,
-            source: 1,
-            text: "results",
-            key: "owned:r1:2",
-            label: "Round 1 result sent to Sidekick",
-            controls: ["REPL.EntryInput", "REPL.Submit"],
-            entries: [{ key: entry.key, round: entry.order }],
+      expect(entry.terminal?.output).toBeDefined();
+      const presenter = yield* usePresenter(size);
+      const live = {
+        ...IDLE,
+        sidekick: {
+          ...IDLE.sidekick!,
+          availability: {
+            ...IDLE.sidekick!.availability,
+            receipts: [{ conversation: "owned", response: "r1", turn: 2 }],
           },
-        ],
-      });
-      const shown = yield* presenter.commit(view);
-      state = focusSettled(view, focused(presenter), shown.committed.admission);
-      return shown;
-    }
-    yield* commit();
-    state = reduceRepl(
-      state,
-      { kind: "inspect-sidekick", target: "feedback", key: "owned:r1:2" },
-      model,
-      live,
-    ).state;
-    const opened = yield* commit();
-    expect(focused(presenter)).toBe("round-tab:output");
-    expect(presenter.grid.rows().join("\n")).toContain("results");
-    const link = opened.boundsOf(`work:receipt:${entry.key}`);
-    expect(link).toBeDefined();
-    const settled = yield* commit();
-    expect(focused(presenter)).toBe("round-tab:output");
-    expect(settled.boundsOf(`work:receipt:${entry.key}`)).toEqual(link);
-  });
+        },
+      };
+      let state = reduceRepl(
+        initialState("feedback"),
+        { kind: "select-pane", pane: "sidekick" },
+        model,
+        live,
+      ).state;
+      function* commit() {
+        const resolved = viewFor(state, model, live, size, focused(presenter));
+        if (!resolved.ok) {
+          throw resolved.error;
+        }
+        const view = withWorkspace(resolved.value, {
+          ...workspaceOf(model),
+          feedback: [
+            {
+              conversation: "owned",
+              response: "r1",
+              turn: 2,
+              source: 1,
+              text: "results",
+              key: "owned:r1:2",
+              label: "Round 1 result sent to Sidekick",
+              controls: ["REPL.EntryInput", "REPL.Submit"],
+              entries: [{ key: entry.key, round: entry.order }],
+            },
+          ],
+        });
+        const shown = yield* presenter.commit(view);
+        state = focusSettled(view, focused(presenter), shown.committed.admission);
+        return shown;
+      }
+      yield* commit();
+      state = reduceRepl(
+        state,
+        { kind: "inspect-sidekick", target: "feedback", key: "owned:r1:2" },
+        model,
+        live,
+      ).state;
+      const opened = yield* commit();
+      expect(focused(presenter)).toBe(target);
+      expect(presenter.grid.rows().join("\n")).toContain("results");
+      const link = opened.boundsOf(`work:receipt:${entry.key}`);
+      expect(link).toBeDefined();
+      const settled = yield* commit();
+      expect(focused(presenter)).toBe(target);
+      expect(settled.boundsOf(`work:receipt:${entry.key}`)).toEqual(link);
+    });
+  }
 });
 
 describe("REPL focus regions: background input ownership", () => {
@@ -667,15 +658,15 @@ describe("REPL focus regions: background input ownership", () => {
     yield* typed(page, "ab界");
     yield* key(page, "ArrowLeft");
     page.repl.fake.releaseTurn();
-    yield* page.until("background question announced", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("background question announced", (one) => one.shows("Answer Sidekick"));
     yield* page.type("!");
     yield* page.until("Message kept its middle caret", (one) => one.shows("ab!界"));
     expect(page.screen().shows("kept draft")).toBe(true);
-    expect(page.screen().shows("[close]")).toBe(false);
-    yield* page.press("[answer sidekick]");
-    yield* page.until("question opened", (one) => one.shows("[submit]"));
+    expect(drawerOpen(page.screen())).toBe(false);
+    yield* page.press("Answer Sidekick");
+    yield* page.until("question opened", (one) => formOpen(one));
     yield* page.key("Escape");
-    yield* page.until("question closed", (one) => !one.shows("[close]"));
+    yield* page.until("question closed", (one) => !drawerOpen(one));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("?");
