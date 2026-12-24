@@ -10,7 +10,8 @@
         <Terminal.WaitForText text="Rounds" row={0} as="rounds" />
         <Terminal.Click at={rounds} />
       </If>
-      <Terminal.WaitForText text="› No Round yet" row={heading} />
+      <Terminal.WaitForText text="No Round yet" row={heading} as="emptyTitle" />
+      <Terminal.WaitForText text="› No Round yet" row={heading} present={false} />
       <Terminal.WaitForText text="────" at={{row:heading + 1,column:0}} />
       <Terminal.WaitForText text={"─".repeat(size[0])} at={{row:last - 1,column:0}} />
       <Terminal.Screenshot name={"empty-" + size.join("x")} />
@@ -53,7 +54,8 @@
       <Terminal.Click at={send} />
 
       {/* A finished Round: Source and Output end the title's row, and each answers a click */}
-      <Terminal.WaitForText text="Round 1" row={heading} />
+      <Terminal.WaitForText text="Round 1" at={emptyTitle} />
+      <Terminal.WaitForText text="› Round 1" row={heading} present={false} />
       <Terminal.WaitForText text="Source" row={heading} as="source" />
       <Terminal.WaitForText text="Output" row={heading} as="output" />
       <AssertEquals actual={output.column - source.column} expected={9} />

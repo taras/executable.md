@@ -241,7 +241,7 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         <Terminal.WaitForText text="› Totals" as="entries" />
         <Terminal.Click at={entries} />
         <Repl.Panes.Round text="Markdown definition" as="totalsSource" />
-        <Terminal.WaitForText text="› Round 1" as="root" />
+        <Terminal.WaitForText text="Round 1" row={2} as="root" />
         <Terminal.Click at={root} />
         <Repl.Panes.Round text="Saturday market order" as="selected" />
         <AssertEquals actual={documentTitles.filter(title => selected.body.includes(title))} expected={["Saturday market order"]} />

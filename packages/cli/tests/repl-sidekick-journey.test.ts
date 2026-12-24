@@ -2404,7 +2404,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       yield* page.until(
         "the exact retained Round in the Round pane",
         (one) =>
-          one.shows("› Round 1") &&
+          one.rows[2].includes("Round 1") &&
           one.shows("the first entry ran") &&
           one.shows("First round second line."),
       );
@@ -6126,7 +6126,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({
         column: 4,
-        row: one.rows.findIndex((row) => row.includes("› Round 1")) + 4,
+        row: one.rows.findIndex((row, at) => at === 2 && row.includes("Round 1")) + 4,
       });
       yield* reveal(
         page,
@@ -6472,7 +6472,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         one.rows.some((row) => row.includes("Sessions") && row.includes("Rounds")),
       );
       yield* page.press("Rounds", { onRow: "Sessions" });
-      yield* page.until("the selected Round reading", (one) => one.shows("› Round 1"));
+      yield* page.until("the selected Round reading", (one) => one.rows[2].includes("Round 1"));
       const stacked = (one: ScreenReading) =>
         one.rows.some(
           (row, at) =>
@@ -6480,7 +6480,9 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         );
       for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
         const index = page.screen().index;
-        const trail = page.screen().rows.findIndex((row) => row.includes("› Round 1"));
+        const trail = page
+          .screen()
+          .rows.findIndex((row, at) => at === 2 && row.includes("Round 1"));
         yield* page.wheel("up", { column: 4, row: trail + 4 });
         yield* page.until("the scrolled Round reading", (one) => one.index > index);
       }

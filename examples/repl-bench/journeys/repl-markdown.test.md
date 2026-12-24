@@ -47,7 +47,7 @@
       <ReplBench.WaitForText text="Rounds" row={0} as="roundsTab" />
       <ReplBench.Click at={roundsTab} />
       <ReplBench.WaitForText text="Rounds" bold={true} row={0} />
-      <ReplBench.WaitForText text="› Round 1" row={2} />
+      <ReplBench.WaitForText text="Round 1" row={2} />
       <ReplBench.WaitForText text="Entry fixture heading" />
       <ReplBench.WaitForText text="fixture heading" bold={true} />
       <ReplBench.WaitForText text="entry strong plain" bold={true} />

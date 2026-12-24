@@ -310,15 +310,15 @@ describe("REPL focus regions: the Round being read at the narrow size", () => {
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("the Round region focused", (one) => one.focused.length > 0);
-    for (let move = 0; move < 4 && !page.screen().focuses("› Round 2"); move += 1) {
+    for (let move = 0; move < 4 && !page.screen().focuses("Round 2"); move += 1) {
       yield* key(page, "Alt+ArrowUp");
     }
-    expect(page.screen().focuses("› Round 2")).toBe(true);
+    expect(page.screen().focuses("Round 2")).toBe(true);
     const read = page.screen().rows;
     yield* page.key("Enter");
     yield* sleep(100);
     expect(page.screen().rows).toEqual(read);
-    expect(page.screen().focuses("› Round 2")).toBe(true);
+    expect(page.screen().focuses("Round 2")).toBe(true);
     yield* page.key("Ctrl+G");
     yield* page.type("8");
     yield* page.until("the read number focused", (one) => numberFocused(one, 2));
@@ -329,7 +329,7 @@ describe("REPL focus regions: the Round being read at the narrow size", () => {
     expect(numberFocused(page.screen(), 2)).toBe(true);
     yield* key(page, "ArrowLeft");
     yield* page.key("Enter");
-    yield* page.until("Round 1 read", (one) => one.shows("› Round 1"));
+    yield* page.until("Round 1 read", (one) => one.rows[2].includes("Round 1"));
     expect(numberFocused(page.screen(), 1)).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });

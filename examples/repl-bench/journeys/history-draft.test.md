@@ -35,7 +35,7 @@
           <Terminal.WaitForText text="1" focused={true} row={size.rows-1} />
           <Terminal.Screenshot name="inline-choice" />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="› Round 1" as="title" />
+          <Terminal.WaitForText text="Round 1" row={2} as="title" />
           <Terminal.WaitForText text="Source" as="source" />
           <Terminal.WaitForText text="<Output>Amber</Output>" at={{row:source.row+2,column:title.column}} />
           <Terminal.Screenshot name="older-source" />

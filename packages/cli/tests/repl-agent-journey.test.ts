@@ -881,7 +881,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
-      expect(page.screen().shows("› Round 2")).toBe(true);
+      expect(page.screen().rows[2].includes("Round 2")).toBe(true);
 
       yield* page.until(
         "both replies",
@@ -1105,7 +1105,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         "Round 3 read at the head",
         (frame) =>
           !readingRetained(frame) &&
-          frame.shows("› Round 3") &&
+          frame.rows[2].includes("Round 3") &&
           groupHeaded(frame, 3) &&
           frame.shows(replies[2]),
       );
@@ -1117,7 +1117,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
           (frame) => frame.rows.length === size.rows,
         );
         expect(kept.focusedAt(-1)).toMatch(/^3 /);
-        expect(kept.shows("› Round 3")).toBe(true);
+        expect(kept.rows[2].includes("Round 3")).toBe(true);
         expect(groupHeaded(kept, 3)).toBe(true);
       }
       yield* leave(page);

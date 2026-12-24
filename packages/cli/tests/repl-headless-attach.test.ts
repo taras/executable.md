@@ -946,7 +946,7 @@ describe("headless live UI", () => {
     yield* click("1 ✓");
     yield* visible(terminal.terminal, {
       name: "Round 1 in the Round pane",
-      on: (shown) => shown.screen?.rows().some((row) => row.includes("› Round 1")) === true,
+      on: (shown) => shown.screen?.rows()[2]?.includes("Round 1") === true,
     });
     yield* click("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.

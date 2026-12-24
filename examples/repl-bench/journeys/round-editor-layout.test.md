@@ -57,7 +57,7 @@
         <Terminal.Key key="ArrowLeft" />
         <Terminal.Click at={earlier} />
         <Terminal.WaitForText text="New round draft" present={false} />
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text="● Round 2" at={title} />
         <Terminal.WaitForText text="+ New Round" at={open} />
         <Terminal.WaitForText text="2 ⠋" at={number} />

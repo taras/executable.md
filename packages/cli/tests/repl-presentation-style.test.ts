@@ -5329,7 +5329,7 @@ function wrappedRows(rows: readonly string[], start: string): string[] {
 
 /** The trail the Round pane is read through, wherever this size draws it. */
 function trailOf(reading: ScreenReading): string {
-  return reading.rows.filter((row) => /› (?:Entry|Round) \d/.test(row)).join(" ");
+  return reading.rows[2] ?? "";
 }
 
 /** The lines the checkpoint Draft holds, each of which the field draws as its own row. */
@@ -5725,7 +5725,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
 
       // Its heading and its number, once or twice, leave it as it is.
-      yield* page.press("› Round 1");
+      yield* page.press("Round 1", { onRow: trailOf(page.screen()) });
       yield* pressNumber(page, 1);
       yield* pressNumber(page, 1);
       yield* sleep(100);

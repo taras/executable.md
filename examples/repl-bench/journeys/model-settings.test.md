@@ -9,6 +9,11 @@
         <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent="node ./peer.cjs" waitTimeout="7s">
           <Repl.Focus.Message />
           <Terminal.Type text="kept" />
+          <Terminal.WaitForText text="SIDEKICK" row={2} as="tab" />
+          <If condition={size[0] !== 72}>
+            <Terminal.WaitForText text="No Round yet" row={2} />
+            <Terminal.WaitForText text="› No Round yet" present={false} />
+          </If>
           <Terminal.WaitForText text="peer.cjs" as="open" />
           <Terminal.Click at={open} />
           <Terminal.WaitForText text="Balanced" />
@@ -16,6 +21,8 @@
           <Terminal.WaitForText text="────────" row={open.row - 1} />
           <Terminal.WaitForText text="Agent" as="field" />
           <Terminal.WaitForText text="────────" row={field.row - 1} />
+          <Terminal.WaitForText text="━━━━━━━━" at={{row:tab.row + 1,column:tab.column}} />
+          <Terminal.WaitForText text="↓ more" present={false} />
           <Terminal.Screenshot name={"listed-" + size.join("x")} />
           <Terminal.WaitForText text="○ Fast" as="fast" />
           <Terminal.Click at={fast} />
@@ -25,6 +32,8 @@
           <Terminal.WaitForText text="○ High" as="high" />
           <Terminal.Click at={high} />
           <Terminal.WaitForText text="◉ High" />
+          <Terminal.WaitForText text="━━━━━━━━" at={{row:tab.row + 1,column:tab.column}} />
+          <Terminal.WaitForText text="↓ more" present={false} />
           <Terminal.Screenshot name={"selected-" + size.join("x")} />
           <Terminal.Key key="Escape" />
           <Terminal.WaitForText text="Refresh" present={false} />
@@ -58,11 +67,29 @@
           <Terminal.WaitForText text="[U] Later parcel" at={queued} />
           <Terminal.WaitForText text="Stop Sidekick" at={stop} />
           <Terminal.WaitForText text="[stop]" present={false} />
+          <Terminal.WaitForText text="━━━━━━━━" at={{row:tab.row + 1,column:tab.column}} />
           <Terminal.Screenshot name={"working-" + size.join("x")} />
+          <If condition={size[0] === 72}>
+            <Terminal.WaitForText text="↓ more" row={queued.row - 4} />
+            <Terminal.WaitForText text="Plain" present={false} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="Apply" focused={true} />
+            <Terminal.Scroll at={field} delta={5} />
+            <Terminal.WaitForText text="Effort" />
+            <Terminal.WaitForText text="Plain" />
+            <Terminal.WaitForText text="↓ more" present={false} />
+            <Terminal.WaitForText text="Refresh" row={queued.row - 3} />
+            <Terminal.Screenshot name="end-72x20" />
+            <Terminal.Scroll at={field} delta={-5} />
+            <Terminal.Key key="Shift+Tab" />
+            <Terminal.WaitForText text="↓ more" />
+          </If>
           <Terminal.Type text="2" />
           <Terminal.WaitForText text="This stops what Sidekick is doing now." />
           <Terminal.WaitForText text="Effort" bold={true} />
           <Terminal.WaitForText text="[U] Later parcel" at={queued} />
+          <Terminal.WaitForText text="━━━━━━━━" at={{row:tab.row + 1,column:tab.column}} />
+          <Terminal.WaitForText text="↓ more" present={false} />
           <Terminal.Screenshot name={"busy-change-" + size.join("x")} />
           <Terminal.Click at={stop} />
           <Terminal.WaitForText text="Stop Sidekick" present={false} />

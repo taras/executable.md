@@ -1059,7 +1059,7 @@ describe("REPL pointer presses on a Round number", () => {
     yield* submitRoundSource(page, "round two body\n", 2);
 
     yield* pressNumber(page, 1);
-    yield* page.until("Round 1 selected", (one) => one.shows("› Round 1"));
+    yield* page.until("Round 1 selected", (one) => one.rows[2].includes("Round 1"));
     yield* page.press("Send sidekick a message");
     const elsewhere = yield* page.until("the composer pressed", (one) => !numberFocused(one));
     for (const presses of [1, 2]) {
@@ -1074,7 +1074,7 @@ describe("REPL pointer presses on a Round number", () => {
     // Two quick presses on another number read that Round and nothing more.
     yield* pressNumber(page, 2);
     yield* pressNumber(page, 2);
-    const newest = yield* page.until("Round 2 selected", (one) => one.shows("› Round 2"));
+    const newest = yield* page.until("Round 2 selected", (one) => one.rows[2].includes("Round 2"));
     yield* sleep(100);
     expect(page.screen().rows).toEqual(newest.rows);
   });

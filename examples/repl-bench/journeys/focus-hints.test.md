@@ -34,7 +34,7 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Terminal.Key key="Ctrl+G" />
       <Terminal.WaitForText text="[3] Round" endOfLine={true} />
       <Terminal.Key key="3" />
-      <Terminal.WaitForText text="› No Round yet" focused={true} />
+      <Terminal.WaitForText text="No Round yet" focused={true} />
 
       <Repl.Focus.Message />
       <Terminal.Key key="Ctrl+G" />
@@ -87,9 +87,9 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
   <Terminal columns={72} rows={20}>
     <XMD.Repl>
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="› No Round yet" focused={true} />
+      <Terminal.WaitForText text="No Round yet" focused={true} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="› No Round yet" focused={true} />
+      <Terminal.WaitForText text="No Round yet" focused={true} />
       <Terminal.WaitForText text="[close]" present={false} />
 
       <Repl.Focus.Message />

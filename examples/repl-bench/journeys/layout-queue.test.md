@@ -6,7 +6,7 @@
     <XMD.Repl>
       <Terminal.WaitForText text="Sessions" row={2} />
       <Terminal.WaitForText text="Transcript" row={2} />
-      <Terminal.WaitForText text="› No Round yet" row={2} />
+      <Terminal.WaitForText text="No Round yet" row={2} />
       <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekickWide" />
       <Terminal.WaitForText text="BINDINGS" row={2} as="bindingsWide" />
       <AssertEquals actual={sidekickWide.column < bindingsWide.column} expected={true} />

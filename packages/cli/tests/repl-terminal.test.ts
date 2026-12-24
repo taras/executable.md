@@ -3336,7 +3336,7 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     yield* chooseInlineRound(page, 1);
     // Reading that earlier Round keeps the selection, and the draft it put
     // away is untouched when the editor opens again.
-    expect(page.screen().shows("› Round 1")).toBe(true);
+    expect(page.screen().rows[2].includes("Round 1")).toBe(true);
     expect(newestNumber(page.screen())).toBe(total);
     // The earliest entry's own result is still on its number, on the page
     // that holds it.

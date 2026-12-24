@@ -224,7 +224,7 @@ describe("the Sidekick conversation: whose time each row shows", () => {
             yield* totals(page, one.heading, one.time);
           }
           yield* pressNumber(page, 2);
-          yield* page.until("Round 2 being read", (one) => one.shows("› Round 2"));
+          yield* page.until("Round 2 being read", (one) => one.rows[2].includes("Round 2"));
           yield* totals(page, "Round 2 · × failed ›", "30m");
         }
         page.repl.terminal.end();

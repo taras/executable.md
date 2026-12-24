@@ -11232,7 +11232,12 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
         ? (context.drawer ??
           routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view), folded))
         : configuring && workspace && sidekick !== undefined
-          ? (context.configureDrawer ?? sidekick)
+          ? (context.configureDrawer ?? {
+              ...sidekick,
+              width:
+                workspaceInsideWidth(sidekick.width, profileFor(view.size) !== "narrow") ??
+                sidekick.width,
+            })
           : presentedAsking(view) !== undefined || configuring
             ? sidekick
             : presentedInspection(view) === undefined
@@ -12377,7 +12382,7 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
 }
 
 export const CONFIGURE_LABEL_WIDTH = 8;
-const CONFIGURE_AGENT_PROMPT = "Agent ".padEnd(CONFIGURE_LABEL_WIDTH - 1);
+const CONFIGURE_AGENT_PROMPT = "Agent ".padEnd(CONFIGURE_LABEL_WIDTH);
 
 function drawerRowPart(part: Described, group: string, width?: number): Described {
   const read = readDescription(part.description);
@@ -14731,13 +14736,14 @@ function editorRuns(
   if (editor !== undefined && typeof prompt === "string" && input?.["block"] !== true) {
     const own = editor.display[editor.active];
     const agent = input?.["purpose"] === "configure-agent";
-    const role = agent
-      ? "configure-agent"
-      : input?.["purpose"] === "draft"
-        ? "draft"
-        : "field-value";
-    const lead: readonly ReplTokenRun[] =
-      prompt === FIELD_EDGE
+    const role = input?.["purpose"] === "draft" ? "draft" : "field-value";
+    const lead: readonly ReplTokenRun[] = agent
+      ? [
+          { text: " ", token: "control-room" },
+          { text: prompt.slice(0, -1), token: "configure-agent" },
+          { text: " ", token: "configure-agent-value" },
+        ]
+      : prompt === FIELD_EDGE
         ? [{ text: prompt, token: edgeToken(input?.["invalid"] === true) }]
         : [
             { text: fieldLabel(prompt).slice(0, 1), token: "control-room" },
@@ -17536,7 +17542,7 @@ function workspaceHeadings(
     items.push(
       row(
         "work:crumbs",
-        "› No Round yet",
+        "No Round yet",
         { select: "reveal", key: "work:crumbs" },
         styleOf("metadata"),
         { inline: true },
@@ -17572,20 +17578,13 @@ function workspaceHeadings(
   // Source and Output share this row, so the title says as much of the Round's
   // outcome as they leave room for. The timeline says all of it.
   const beside = roundTabsShown(view) && !sides ? shown.width : undefined;
-  // A label has a blank cell on each side, and a separator starts with its own.
-  const fits = (name: string, state = "", leading = separator.length): boolean =>
+  // The first part has just its two outside cells.
+  const fits = (name: string, state = ""): boolean =>
     beside === undefined ||
-    returns +
-      leading +
-      name.length +
-      1 +
-      (state === "" ? 0 : state.length + 2) +
-      ROUND_TABS_CELLS <=
-      beside;
-  let first = separator.trimStart();
+    returns + name.length + 2 + (state === "" ? 0 : state.length + 2) + ROUND_TABS_CELLS <= beside;
   if (trail && shown.width !== undefined) {
-    const room = Math.max(1, shown.width - LABEL_ROOM - separator.length);
     for (let at = 0; at < names.length; at++) {
+      const room = Math.max(1, shown.width - LABEL_ROOM - (at === 0 ? 0 : separator.length));
       names[at] = elided(names[at], room);
     }
   }
@@ -17608,9 +17607,7 @@ function workspaceHeadings(
       const outcome = state.word.toLowerCase();
       const title = `Round ${entry.order}`;
       const said = `${title} ${outcome}`;
-      const alone = !fits(said) && fits(said, "", 1);
-      first = alone ? "" : first;
-      names[0] = alone || fits(said) ? said : `${title} ${outcome.slice(0, 1)}`;
+      names[0] = fits(said) ? said : `${title} ${outcome.slice(0, 1)}`;
     }
     position = "";
   }
@@ -17620,7 +17617,7 @@ function workspaceHeadings(
   // string this row has always said, and nothing of it is spelled twice.
   const spelled = (at: number): { text: string; runs: readonly ReplTokenRun[] } => {
     const last = at === names.length - 1;
-    const leading = at === 0 ? first : separator.trimStart();
+    const leading = at === 0 ? "" : separator.trimStart();
     return {
       text: `${leading}${names[at]}`,
       runs: tokenRuns([
@@ -20691,11 +20688,15 @@ function workspacePresentation(input: {
     );
     regions.push({ region: "drawer", id: "box:drawer:layer" });
     const spaced = profileFor(size) !== "narrow" || permissionOpen(view);
+    // The active tab already draws this edge. Leave the whole rule uncovered.
+    const shared = configuring && rect.y === workspaceTopRows(size) + 1;
+    const layer = shared ? { ...rect, y: rect.y + 1, height: rect.height - 1 } : rect;
+    const more = context.admission.windows.get(DRAWER_WINDOW)?.more;
     columns.push(
       box({
         id: "box:drawer:layer",
         region: "drawer",
-        props: drawerLayerProps(rect, context.capture, kind),
+        props: drawerLayerProps(layer, context.capture, kind, shared),
         children: drawerFrame(
           configuring ? undefined : title,
           of("drawer-actions"),
@@ -20722,7 +20723,15 @@ function workspacePresentation(input: {
             }),
             ...(presentedConfiguring(view) === undefined
               ? []
-              : [box({ id: "box:configure:action-gap", props: partsRowProps(1, 0) })]),
+              : [
+                  box({
+                    id: "box:configure:action-gap",
+                    region: "drawer",
+                    props: partsRowProps(1, 0),
+                    text: more ? " ↓ more" : "",
+                    style: styleOf("metadata"),
+                  }),
+                ]),
           ],
           context.widths?.drawer,
           spaced,

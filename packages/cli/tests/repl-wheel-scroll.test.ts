@@ -125,7 +125,7 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("Work row 3")).toBe(true);
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
-    expect(page.screen().focuses("› Round 1")).toBe(true);
+    expect(page.screen().focuses("Round 1")).toBe(true);
     for (const label of ["Source", "Output"]) {
       yield* key(page, "Alt+ArrowDown");
       yield* page.until("Round pane control " + label, (one) => one.focuses(label));
@@ -162,21 +162,21 @@ describe("wheel real consumers", () => {
     yield* inspecting.reached;
     yield* page.until(
       "Configure waiting for its choices",
-      (one) => one.shows("Agent  scribe") && one.shows("Reading what this agent"),
+      (one) => one.shows("Agent   scribe") && one.shows("Reading what this agent"),
     );
     expect(page.screen().shows("Model choice 0")).toBe(false);
     inspecting.release();
     yield* page.until(
       "Configure choices mounted",
-      (one) => one.shows("Agent  scribe") && one.shows("Model choice 0"),
+      (one) => one.shows("Agent   scribe") && one.shows("Model choice 0"),
     );
     yield* key(page, "ArrowLeft");
     yield* key(page, "Tab");
-    const cell = page.screen().locate("Agent  scribe");
+    const cell = page.screen().locate("Agent   scribe");
     yield* wheel(page, "down", cell);
-    expect(page.screen().shows("Agent  scribe")).toBe(false);
+    expect(page.screen().shows("Agent   scribe")).toBe(false);
     yield* wheel(page, "up", cell);
-    expect(page.screen().shows("Agent  scribe")).toBe(true);
+    expect(page.screen().shows("Agent   scribe")).toBe(true);
     for (let tick = 0; tick < 24; tick += 1) {
       yield* wheel(page, "down", cell);
     }
@@ -186,11 +186,13 @@ describe("wheel real consumers", () => {
     }
     yield* key(page, "Backtab");
     yield* page.type("X");
-    yield* page.until("Agent retained caret", (one) => one.shows("Agent  scribXe"));
+    yield* page.until("Agent retained caret", (one) => one.shows("Agent   scribXe"));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("Y");
-    yield* page.until("Agent caret after leaving the field", (one) => one.shows("Agent  scribXYe"));
+    yield* page.until("Agent caret after leaving the field", (one) =>
+      one.shows("Agent   scribXYe"),
+    );
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 

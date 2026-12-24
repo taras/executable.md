@@ -28,7 +28,7 @@
     <Terminal.Click at={rounds} />
     <Terminal.WaitForText text="Rounds" bold={true} at={{row:0,column:rounds.column}} />
     <Terminal.WaitForText text="Sidekick" row={0} bold={true} present={false} />
-    <Terminal.WaitForText text="› No Round yet" row={2} />
+    <Terminal.WaitForText text="No Round yet" row={2} />
     <Terminal.WaitForText text="+ New Round" row={17} />
     <Terminal.Screenshot name="top-bar-72x20-rounds" />
     <Terminal.Click at={sessions} />
@@ -47,7 +47,7 @@
     <Terminal.WaitForText text="Rounds" row={0} focused={true} />
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="Rounds" bold={true} row={0} focused={true} />
-    <Terminal.WaitForText text="› No Round yet" row={2} />
+    <Terminal.WaitForText text="No Round yet" row={2} />
     <Terminal.Key key="ArrowRight" />
     <Terminal.WaitForText text="Sidekick" row={0} focused={true} />
     <Terminal.Key key="Enter" />

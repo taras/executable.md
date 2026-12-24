@@ -75,7 +75,7 @@
 
       <Repl.Focus.Transcript />
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="› No Round yet" focused={true} />
+      <Terminal.WaitForText text="No Round yet" focused={true} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="codex" as="configure" />
       <Terminal.Click at={configure} />
@@ -110,7 +110,7 @@
       <Repl.Focus.Transcript />
       <Terminal.WaitForText text="Sessions" focused={true} />
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="› No Round yet" focused={true} row={2} />
+      <Terminal.WaitForText text="No Round yet" focused={true} row={2} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="+ New Round" focused={true} />
       <Repl.Focus.Tabs />

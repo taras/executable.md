@@ -48,7 +48,7 @@
       </Terminal.Region>
       <Terminal.WaitForText text="Rounds" row={0} as="roundsTab" />
       <Terminal.Click at={roundsTab} />
-      <Terminal.WaitForText text="› Round 1" row={2} />
+      <Terminal.WaitForText text="Round 1" row={2} />
       <Terminal.WaitForText text="retained-marker-1272" />
       <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="XMD REPL" row={0} />

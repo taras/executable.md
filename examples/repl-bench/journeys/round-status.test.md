@@ -32,7 +32,7 @@
         {/* Reading an older Round leaves the running one on its row */}
         <Terminal.WaitForText text="1 ✓" row={numbers} as="older" />
         <Terminal.Click at={older} />
-        <Terminal.WaitForText text={size[0] === 120 ? "› Round 1 ✓" : "› Round 1 · ✓ completed"} row={2} />
+        <Terminal.WaitForText text={size[0] === 120 ? "Round 1 ✓" : "Round 1 · ✓ completed"} row={2} />
         <Terminal.WaitForText text="● Round 2" at={title} />
         <Terminal.WaitForText text="Pause" at={pause} />
         <Terminal.Screenshot name={"running-older-selected-" + size.join("x")} />

@@ -98,7 +98,7 @@
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Key key="Home" />
     <Repl.Focus.SelectedWork />
-    <ReplBench.WaitForText text="› No Round yet" focused={true} />
+    <ReplBench.WaitForText text="No Round yet" focused={true} />
     <ReplBench.WaitForText text="codex" as="configure" />
     <ReplBench.Click at={configure} />
     <ReplBench.WaitForText text="Refresh" />

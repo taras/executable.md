@@ -699,6 +699,9 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const named = optional(node.input, "field");
       const purpose = optional(node.input, "purpose");
       const question = optional(node.input, "question");
+      if (event.kind === "pointer" && purpose === "configure-agent") {
+        return { kind: "reveal", key: node.key };
+      }
       if (
         event.kind === "pointer" &&
         (purpose === "draft" || purpose === "message") &&

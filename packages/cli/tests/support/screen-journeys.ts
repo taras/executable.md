@@ -594,7 +594,7 @@ export function nestedLocation(
  * is left alone and focus stays where it was.
  */
 export function* chooseInlineRound(page: ReplPage, order: number): Operation<void> {
-  if (page.screen().rows.some((row) => new RegExp(`› Round ${order}\\b`).test(row))) {
+  if (new RegExp(`Round ${order}\\b`).test(page.screen().rows[2] ?? "")) {
     return;
   }
   const drawn = (one: ScreenReading) =>

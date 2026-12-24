@@ -450,7 +450,7 @@ describe("REPL layout: what a shrinking reading leaves behind", () => {
     for (const key of drawn) {
       expect((observed.cells.get(key) ?? "").trim()).not.toBe("");
     }
-    expect(observed.cells.get("work:crumbs")?.trim()).toContain("› Round");
+    expect(observed.cells.get("work:crumbs")?.trim()).toMatch(/^Round /);
     expect(readingRows(presenter, observed).some((line) => line.includes("Short."))).toBe(true);
   });
 
@@ -1637,7 +1637,7 @@ describe("the entry question keeps its keys without a help block", () => {
         yield* page.until("Sidekick outlet", (one) => one.shows("scribe"));
       }
       yield* page.press("scribe");
-      yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
+      yield* page.until("Configure controls", (one) => one.shows("Agent   scribe"));
       yield* sleep(30);
       for (const label of ["Refresh", "Close", "XMD REPL"]) {
         expect(page.screen().shows(label)).toBe(true);
@@ -1645,7 +1645,7 @@ describe("the entry question keeps its keys without a help block", () => {
       // Configure is a modal: the XMD REPL button stays reachable.
       yield* page.key("ArrowLeft");
       yield* page.type("X");
-      yield* page.until("Agent caret", (one) => one.shows("Agent  scribXe"));
+      yield* page.until("Agent caret", (one) => one.shows("Agent   scribXe"));
       expect(page.repl.fake.prompts).toHaveLength(0);
     });
   }

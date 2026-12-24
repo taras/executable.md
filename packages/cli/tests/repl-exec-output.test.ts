@@ -937,7 +937,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
 
       // A Transcript divider opens that Round's Output at this position.
       yield* roundHeading(page, 1);
-      yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
+      yield* page.until("Round 1's Output", (one) => one.rows[2].includes("Round 1"));
       yield* held(page, "a Transcript divider");
 
       // A recorded turn opens its inspector at this position.
@@ -949,7 +949,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* page.press("Open Round 1 Output ›");
       yield* page.until(
         "Round 1's Output from the inspector",
-        (one) => one.shows("› Round 1") && !one.shows("Open Round 1 Output ›"),
+        (one) => one.rows[2].includes("Round 1") && !one.shows("Open Round 1 Output ›"),
       );
       yield* held(page, "Open Round Output");
 
@@ -964,7 +964,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* page.press("Sessions", { onRow: "Transcript" });
       yield* page.until("the Sessions tab", (one) => !one.shows("[A] second-ask"));
       yield* roundHeading(page, 1);
-      yield* page.until("Round 1's Output from Sessions", (one) => one.shows("› Round 1"));
+      yield* page.until("Round 1's Output from Sessions", (one) => one.rows[2].includes("Round 1"));
       yield* held(page, "a Sessions divider");
 
       const opened = yield* host.repository.open(before.execution);
@@ -990,7 +990,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         (one) => readsHistoryPosition(one) && one.shows("[A] second-ask"),
       );
       yield* roundHeading(page, 1);
-      yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
+      yield* page.until("Round 1's Output", (one) => one.rows[2].includes("Round 1"));
       yield* transcriptRow(page, "[A] first-ask");
       yield* page.until("the turn inspector", (one) => one.shows("Open Round 1 Output ›"));
       yield* held(page, "an inspected turn before Live");
@@ -999,7 +999,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         "the newest Round at the head",
         (one) =>
           !readsHistoryPosition(one) &&
-          one.shows("› Round 3") &&
+          one.rows[2].includes("Round 3") &&
           one.shows("Tail answered resumed"),
       );
       expect({ starts: performed.starts, asks: performed.asks }).toEqual({ starts: 1, asks: 2 });

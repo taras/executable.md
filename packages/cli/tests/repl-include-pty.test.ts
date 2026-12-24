@@ -424,7 +424,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
         yield* readyFor(pty, 2, REACH_MS);
         yield* inspectCall(pty, expected);
         // The Round's own name in the trail returns to its reading.
-        yield* activateLabel(pty, "› Round 1");
+        yield* activateLabel(pty, "Round 1");
         yield* inspectRound(pty);
         yield* finish(pty);
       });

@@ -25,7 +25,7 @@ Two parcels weighed.
         <Terminal.WaitForText text="1 ×" row={numbers} />
 
         {/* Command output keeps its place between the Output and the error */}
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text="× failed" row={2} />
         <Terminal.WaitForText text="Two parcels weighed." as="rendered" />
         <Terminal.WaitForText text="Command stdout" as="command" />
@@ -64,7 +64,7 @@ Two parcels weighed.
         <Terminal.WaitForText text="Parcels delivered" />
         <Terminal.WaitForText text="1 ×" row={numbers} as="older" />
         <Terminal.Click at={older} />
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text="× failed" row={2} />
         <Terminal.WaitForText text="Output" row={2} as="output" />
         <Terminal.Click at={output} />

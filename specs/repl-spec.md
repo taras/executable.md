@@ -2021,7 +2021,7 @@ is grey (`#7b858d`) when released. On the fill focus puts behind it, it is dark
 and bold when pressed and grey (`#495259`) when released. Enter or Space toggles it
 where it has focus. It takes three cells — a blank cell, the glyph and one
 more — with no fill, so one blank cell separates the glyph from the button on
-either side of it. Stop, Send and Enqueue are filled rectangles (`#151d21`) with
+either side of it. Stop, Send and Enqueue are filled rectangles (`#26343e`) with
 one cell of fill on either side of the full title. Stop Sidekick's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
 when the composer is empty. Focus fills a control's own cells, so nothing moves.
@@ -2419,7 +2419,9 @@ successful sequential Round, the reading starts with the admitted document.
 A self-closing call gives its authored slot to the recorded definition. Each
 line of the definition starts at the slot’s column plus its own indentation.
 An authored pair keeps its opening and closing delimiters around its content.
-The breadcrumb retains the complete entered path. Each caller keeps its
+The breadcrumb retains the complete entered path. Use `›` only between parts,
+as in `Round 1 › Checkout › Totals`. The first name and `No Round yet` start
+at the same column, without a leading marker. Each caller keeps its
 surrounding text and pending instructions in document order.
 
 A visible entered delimiter shows its call's state in its angle brackets:
@@ -2481,7 +2483,7 @@ align right with one cell between them. Empty Format and empty Submit are disabl
 and skipped by the keyboard.
 
 These buttons, and the **Pause** and **Stop** of a Round at work, share one fill
-(`#151d21`), which covers one cell on each side of the label. Without focus, Submit
+(`#26343e`), which covers one cell on each side of the label. Without focus, Submit
 is cyan (`#7fd3e8`), Stop is coral (`#c3756e`) and the others are light
 (`#e6ecf0`), **Undo format** and **Resume** included. A disabled button keeps the
 fill and its label is muted (`#495259`). [Focus](#what-the-emphasis-says) replaces
@@ -5101,13 +5103,16 @@ name is [shortened](#message-and-the-sidekick-tray) where they leave it too litt
 
 Configure takes rows from the conversation between the Sidekick tabs and
 the tray divider. A divider forms its top edge. When a list fills the pane
-at 72×20, the tabs' divider serves as that edge. The form follows the tray
+at 72×20, the tabs' divider serves as that edge. The active tab keeps its
+cyan underline (`#7fd3e8`) across its name. The form follows the tray
 as the composer or queue changes size. The tray divider, queue, controls and
 message stay visible. The tray's **Stop Sidekick** remains available while
 working and is the only Stop for Configure.
 
 **Agent**, **Model** and **Effort** are bold and left aligned. The editable
-Agent value alone has a filled background. Type any agent name or alias.
+Agent value alone has a filled background (`#1c262d`). Its first text cell
+is one cell inside the fill. The right edge of the fill lines up with the
+right edge of Apply at every size. Type any agent name or alias.
 Editing the name discards staged model and effort choices. Opening Configure
 asks the connected agent for its offers when the read is available. A running
 turn leaves the existing offers usable and shows no busy refusal. Reading
@@ -5121,7 +5126,11 @@ only to the selected model and wrap between choices. Both lists mark the
 selection with `◉` and the other choices with `○`. An agent with no models
 can be applied alone.
 
-One blank row separates the scrolling content from the fixed filled buttons.
+The row above the fixed buttons shows `↓ more` when content continues
+below the visible list. It is blank at the end and whenever everything fits.
+Resting buttons share the `#26343e` fill, including Close and Refresh.
+Focus and amber actions retain their own fills. Disabling a button dims its
+ink. The same controls stay usable without color.
 **Refresh** sits at the left, **Close** then **Apply** at the right. Dim
 Refresh when there is no current agent to query or the read would be refused.
 Dim Apply for an empty name. For a different agent, **Start new chat** takes

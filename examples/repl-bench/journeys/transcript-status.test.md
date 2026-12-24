@@ -53,7 +53,7 @@
       </Terminal.Region>
       <Terminal.WaitForText text="items.reduce" as="indented" />
       <Terminal.WaitForText text="[S] Reading cart.md." row={indented.row - 2} />
-      <Terminal.WaitForText text="› No Round yet" row={2} />
+      <Terminal.WaitForText text="No Round yet" row={2} />
       <Terminal.WaitForText text="· completed" present={false} />
       <Terminal.Screenshot name="trimmed-output" />
 

@@ -139,7 +139,7 @@ function* focusExit(page: ReplPage): Operation<void> {
 }
 
 function trail(one: ScreenReading): string {
-  return one.rows.find((row) => row.includes("› Round")) ?? "";
+  return one.rows[2] ?? "";
 }
 
 function* leaveWithLocation(page: ReplPage): Operation<string> {
@@ -437,7 +437,7 @@ describe("REPL original admission and terminal exit claims", () => {
       }
       expect(page.screen().shows("Decision: approve")).toBe(true);
       expect(page.screen().shows("Transcript")).toBe(true);
-      expect(page.screen().shows("› Round 1")).toBe(true);
+      expect(page.screen().rows[2].includes("Round 1")).toBe(true);
       expect((yield* retainedModel(page)).entries[0]?.settled).toBe(true);
       const location = yield* leaveWithLocation(page);
       expect(location).toContain("xmd://repl/");
@@ -866,10 +866,11 @@ describe("REPL original retained readings and navigation", () => {
     yield* referenceAsking(page);
     // The running trail names the component at work below its Round.
     const before = trail(page.screen());
-    expect(before).toMatch(/› Round 1\s+› \S/);
+    expect(before).not.toContain("› Round");
+    expect(before).toMatch(/Round 1\s+› \S/);
     yield* page.press("Round 1", { onRow: before });
     yield* page.until("the ancestor selecting its prefix", (one) =>
-      /› Round 1(?!\s+›)/.test(trail(one)),
+      /Round 1(?!\s+›)/.test(trail(one)),
     );
     expect(route(yield* leaveWithLocation(page)).scopes).toEqual(["entry-1"]);
   });

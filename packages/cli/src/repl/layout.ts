@@ -966,6 +966,7 @@ export function drawerLayerProps(
   rect: ReplBounds,
   capture: "capture" | "passthrough" = "capture",
   kind: "drawer" | "configure" | "form" = "drawer",
+  sharedTop = false,
 ): ReplBoxProps {
   return {
     layout: {
@@ -975,7 +976,7 @@ export function drawerLayerProps(
       ...(kind === "form" ? {} : { padding: { left: DRAWER_INSET, right: DRAWER_INSET } }),
     },
     bg: kind === "configure" ? terminalColour(REPL_PALETTE.conversationSurface) : DRAWER_BACKGROUND,
-    ...(kind === "configure"
+    ...(kind === "configure" && !sharedTop
       ? { border: { color: terminalColour(REPL_PALETTE.chromeEdge), top: 1 } }
       : kind === "drawer"
         ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } }

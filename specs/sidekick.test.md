@@ -152,7 +152,7 @@
         <Terminal.Screenshot name="round-narrow-conversation" />
         <Terminal.Click at={link} />
         <Terminal.WaitForText text="Rounds" row={0} />
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-pointer" />
 
@@ -166,7 +166,7 @@
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Rounds" row={0} />
-        <Terminal.WaitForText text="› Round 1" row={2} />
+        <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-keyboard" />
 
@@ -1271,7 +1271,7 @@ before allowing their replies to stream.
         <File path="shell-enter">release</File>
         <Terminal.WaitForText text="Round › Shell · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <Terminal.Resize columns={160} rows={160} />
-        <Terminal.WaitForText text="› Round 1" row={2} as="heading" />
+        <Terminal.WaitForText text="Round 1" row={2} as="heading" />
         <Terminal.Click at={heading} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Round › Shell · 3s" />

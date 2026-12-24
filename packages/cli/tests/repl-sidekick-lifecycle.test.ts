@@ -1334,7 +1334,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       // Admitted rather than offered: an edit before admission would withdraw it.
       yield* page.until(
         "the entry running",
-        (one) => one.shows("› Round 1") && one.shows("● Round 1  "),
+        (one) => one.rows[2].includes("Round 1") && one.shows("● Round 1  "),
       );
       yield* draftText(page, draft);
     }

@@ -16,7 +16,7 @@
       {/* By pointer: one press, a double click, then the title */}
       <Terminal.WaitForText text="2 ✓" row={numbers} as="second" />
       <Terminal.Click at={second} />
-      <Terminal.WaitForText text="› Round 2" as="title" />
+      <Terminal.WaitForText text="Round 2" row={2} as="title" />
       <Terminal.WaitForText text="Crate birch" as="reading" />
       <Terminal.WaitForText text="2 ✓" focused={true} at={second} />
       <Terminal.WaitForText text="+ New Round" as="open" />
@@ -30,7 +30,7 @@
       <Terminal.WaitForText text="+ New Round" at={open} />
       <Terminal.Click at={title} />
       <Sleep duration="300ms" />
-      <Terminal.WaitForText text="› Round 2" at={title} />
+      <Terminal.WaitForText text="Round 2" at={title} />
       <Terminal.WaitForText text="Crate birch" at={reading} />
       <Terminal.WaitForText text="+ New Round" at={open} />
       <Terminal.Screenshot name={"number-pressed-" + size.join("x")} />

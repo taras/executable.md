@@ -488,7 +488,7 @@
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.WaitForText text="Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
-            <Terminal.WaitForText text="› Round" row={2} as="title" />
+            <Terminal.WaitForText text="Round" row={2} as="title" />
             <Terminal.WaitForText text="Output" row={2} as="outputTab" />
             <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="Saved Line 1: alpha" />
