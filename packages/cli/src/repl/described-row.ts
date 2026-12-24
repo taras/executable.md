@@ -89,20 +89,15 @@ export function row(
     readonly kind?: ReplControlKind;
     /** Whether its label starts one cell in, on a row as wide as its pane. */
     readonly near?: true;
-    readonly personRule?: boolean;
   } = {},
 ): Described {
   const claims = options.focus === true || options.claim === key;
   // The cells around the label are their own stretches, so focus emphasizes the
   // label alone.
   const inline = options.inline === true;
-  const prefix =
-    inline || options.button === true || options.near === true || options.personRule === true
-      ? " "
-      : "  ";
+  const prefix = inline || options.button === true || options.near === true ? " " : "  ";
   const runs = tokenRuns([
     { text: prefix, token: "control-room" },
-    ...(options.personRule === true ? [{ text: "│", token: "person-rule" as const }] : []),
     ...(options.runs ?? [{ text: label, token: style.role }]),
     ...(inline ? [{ text: " ", token: "control-room" as const }] : []),
   ]);
@@ -122,7 +117,6 @@ export function row(
         ...(options.button === true ? { button: true } : {}),
         ...(inline ? { inline: true } : {}),
         ...(options.near === true ? { near: true } : {}),
-        ...(options.personRule === true ? { personRule: true } : {}),
       },
       ...(claims ? { focus: true } : {}),
     }),

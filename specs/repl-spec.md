@@ -1683,37 +1683,27 @@ Transcript -> Round reading -> Draft -> Round actions -> Tabs/Configure
 Answer <- Timeline <- Message <- TODO <- Right reading
 ```
 
-Ctrl+G shows a numbered focus hint near each displayed shortcut destination.
-It lists destinations the shortcut can reveal with the route each digit opens.
-The hints appear without moving focus or changing either draft or the selection.
-Escape or Ctrl+G again dismisses them and keeps focus. An offered digit enters
-the region at the same fixed control as Tab and dismisses the hints. From the
-Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Round breadcrumb.
+Ctrl+G places one number on the divider above each available area. The numbers
+leave the content visible and leave focus, both drafts and the selection in
+place. A wide frame shows the shortcut legend in the top bar. Escape or Ctrl+G
+dismisses the numbers. An offered digit moves focus to that area and dismisses
+the numbers. An unavailable digit leaves them visible.
 
-| Digit | Region |
-| --- | --- |
-| 1 | Sidekick Message |
-| 2 | Transcript |
-| 3 | Round |
-| 4 | Round editor, or **+ New Round** when the editor is closed |
-| 5 | Tabs/Configure |
-| 6 | Right reading |
-| 7 | Sidekick tab |
-| 8 | Timeline |
-| 9 | Narrow surface bar |
+| Digit | Area | Starting control |
+| --- | --- | --- |
+| 1 | Message | Sidekick message box |
+| 2 | Round actions | **+ New Round**, or an action in the open editor |
+| 3 | Timeline | The Round being read, or the newest visible Round |
+| 4 | Sessions and Transcript | The conversation tabs |
+| 5 | Round | The Round heading, or the open editor |
+| 6 | Sidekick, Todo and Bindings | The selected tab |
 
-**Answer** has no digit of its own: press 8, then Tab.
-
-A shortcut reveals the destination's outlet when needed, including on an
-attached terminal. It preserves both
-drafts and the selected entry and conversation. Unavailable digits are omitted
-and pressing one leaves the hints open. Digit 8 is available once
-a Round has been admitted, and enters at the number being read, or at the newest
-one where that number is on another page. A modal keeps focus in its own branch
-and suppresses focus hints. The prefix and digit are consumed without entering
-either field. Digit 7 opens the last explicitly selected eligible Sidekick tab
-or the first eligible tab in contribution order. Its hint names the same tab.
-The shortcut focuses the tab header. With only TODO eligible, it opens TODO.
+At 72×20, the numbers for areas 4, 5 and 6 sit under the top-bar view tabs.
+When Sidekick is hidden, 1 sits beside 6 and reveals Sidekick with focus in the
+message box. Area 2 is available in the Round outlet. When Sessions is folded,
+4 sits beneath its controls in the top bar. The timeline has its own number
+once a Round has been admitted. A modal suppresses the shortcuts and retains its
+own focus.
 Digit 6 continues to enter the right reading, and activating Sidekick focuses
 Message.
 
@@ -1952,7 +1942,7 @@ none. Folding puts focus on the button of the tab that was open.
 
 A click works each of the three. By keyboard, Tab enters the column's tabs, or their
 buttons while it is folded; Left and Right move along them and to `‹`; Enter
-activates. Ctrl+G 2 goes to the same place as Tab.
+activates. Ctrl+G 4 reaches this area's tabs.
 
 The column starts open each time the REPL starts, and the choice is in no location
 and no record. Resizing neither folds nor opens it. A narrow frame shows one view at
@@ -2984,6 +2974,20 @@ of its row. A control keeps those cells free whether or not it has focus, so
 nothing moves when focus arrives or leaves. In colour, no label is underlined to
 show focus.
 
+When color is enabled, the REPL asks the terminal for its default background
+using OSC 11. The first valid RGB response selects the palette for that
+connection. A background with relative luminance above 0.179 selects the light
+palette. The display uses the dark palette until a response arrives and stays
+dark if the terminal sends none. A reply is terminal metadata, so it never
+becomes a key or draft text. The light palette preserves layout and uses
+separate colors for waiting text, lines and buttons. Filled focus controls use
+white ink in light mode. `NO_COLOR` disables the query and both palettes.
+
+Pane tabs use initial capitals, including Sidekick, Todo and Bindings. The
+current tab uses a bright bold name and an underline on the divider, while
+other tabs use muted text. Round headings use bright bold text. Successful
+completion has no status beside the heading.
+
 `NO_COLOR` turns colour off. The screen writes no colour at all when the REPL
 starts with that variable set to anything but an empty value, and ordinary colour
 when it is unset or empty. It is read once, for the whole session, and it changes
@@ -3302,10 +3306,10 @@ Markdown they were written in, by one display rule. In the chat the rule covers
 a person's message and the Sidekick's preview, reply and unfinished attempt. The
 speaker, origin, status and gutter in front of a body are not part of it: the
 body is formatted first, so a heading or a fence can begin on its first row.
-In the Sidekick chat, the three glyphs of each person’s `[U]` chip have a 14% tint. The fourth cell uses the chat background. A single-cell tinted rule runs beside the whole message.
-The body uses light ink (`#e6ecf1`) and continuation lines align with its
-first line. The rule occupies an existing gutter cell, so the chip and
-continuation keep their columns as keyboard focus changes.
+In Sidekick chat, `[U]`, `[S]` and `[R]` use the chat surface and differ
+only in ink. Person markers use the heading color, Sidekick markers use blue,
+and Round markers use green. Queued person markers use the same style.
+Continuation lines align with the first line of the body.
 
 Conversation and queued origin markers share a column. Text starts four cells
 after the opening bracket. Paths, Round activity, waiting text, receipts and
@@ -4823,7 +4827,7 @@ normalized event is an explicit failure.
 Normalized input is decided once, at the host, which names an event shape and a
 position and never an action. Text is its own event and goes to whichever field
 has focus, and to nothing at all when a control has it rather than a field — so a
-keystroke never edits a field nobody is looking at. Ctrl+G, then 4 reaches the
+keystroke never edits a field nobody is looking at. Ctrl+G, then 5 reaches the
 editor or New Round when the Draft destination is offered. The decoder names
 navigation keys, including Alt+Up/Down and the Control-G focus prefix. Unassigned
 Control or Alt chords are discarded as a unit. Control-J,

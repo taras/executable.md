@@ -49,6 +49,7 @@ import { env } from "@executablemd/runtime";
 import type { ReplInputEvent } from "./description.ts";
 import type { ReplBounds } from "./layout.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
+import { lightFrame } from "./light-palette.ts";
 
 /** The layout-engine failures that a bigger arena would fix. */
 const CAPACITY = new Set([
@@ -212,7 +213,10 @@ export interface ReplRenderer {
  * ends by releasing the references with this scope rather than by calling a
  * cleanup API that does not exist.
  */
-export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer> {
+export function useReplRenderer(
+  size: ReplTerminalSize,
+  light?: () => boolean,
+): Operation<ReplRenderer> {
   return resource(function* (provide) {
     const colour = ((yield* env("NO_COLOR")) ?? "") === "";
     let current: ReplTerminalSize = { columns: size.columns, rows: size.rows };
@@ -250,18 +254,11 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
         return Ok(Object.freeze({ boundsOf: (id: string) => bounds.get(id) }));
       },
       *draw(input) {
-        const ids = idsOf(input.ops);
+        const ops = colour && light?.() ? lightFrame(input.ops) : input.ops;
+        const ids = idsOf(ops);
         const published = publishedGeometry(input);
         const { lines } = input;
-        let attempt = attempted(
-          drawing,
-          input.ops,
-          ids,
-          input.pointer,
-          undefined,
-          published,
-          lines,
-        );
+        let attempt = attempted(drawing, ops, ids, input.pointer, undefined, published, lines);
         let recovered = false;
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
@@ -274,15 +271,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
             createTerm({ width: input.size.columns, height: input.size.rows }),
           );
           built = { ...built, drawing: built.drawing + 1 };
-          const again = attempted(
-            drawing,
-            input.ops,
-            ids,
-            input.pointer,
-            undefined,
-            published,
-            lines,
-          );
+          const again = attempted(drawing, ops, ids, input.pointer, undefined, published, lines);
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(

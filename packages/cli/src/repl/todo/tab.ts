@@ -189,7 +189,7 @@ export const todoTab = defineReplTab<ReturnType<typeof todoModel>, Reading, Acti
   },
   label({ source }) {
     const count = source.ok ? source.value.openItems : 0;
-    return count > 0 ? `TODO ${count}` : "TODO";
+    return count > 0 ? `Todo ${count}` : "Todo";
   },
   view(model, { editor, completedOpen }) {
     const checklist = model.checklist(completedOpen);

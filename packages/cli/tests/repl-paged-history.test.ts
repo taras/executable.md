@@ -297,7 +297,7 @@ describe("Paged REPL history", () => {
     yield* page.until("the first entry selected", (screen) =>
       screen.shows("Round 1 · ✓ completed"),
     );
-    yield* page.press("BINDINGS");
+    yield* page.press("Bindings");
     yield* page.until("the first entry Input", (screen) => screen.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);
     yield* page.until("the first entry Output", (screen) => screen.shows("older value"));

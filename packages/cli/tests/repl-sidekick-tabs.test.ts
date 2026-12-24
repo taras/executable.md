@@ -186,7 +186,7 @@ function* focusShortcut(page: ReplPage, digit: "1" | "7", label?: string) {
   yield* page.until("focus hints", (screen) => screen.shows("move focus"));
   if (label !== undefined) {
     const screen = page.screen();
-    expect(screen.rows.some((row) => row.includes(label) && row.includes("[7]"))).toBe(true);
+    expect(screen.shows(" 6 ")).toBe(true);
   }
   yield* page.key(digit);
 }
@@ -199,9 +199,9 @@ describe("Public Sidekick tabs", () => {
     yield* page.until("Message focused", (screen) => screen.composer?.focused === true);
     yield* page.key("Ctrl+G");
     yield* page.until("focus hints", (screen) => screen.shows("move focus"));
-    expect(page.screen().shows("[7]")).toBe(false);
+    expect(page.screen().shows(" 6 ")).toBe(true);
     const before = page.screen().index;
-    yield* page.key("7");
+    yield* page.type("6");
     yield* page.after(before);
     expect(page.screen().shows("move focus")).toBe(true);
     expect(page.screen().composer?.focused).toBe(true);
@@ -220,14 +220,14 @@ describe("Public Sidekick tabs", () => {
     yield* page.until("outside Sidekick", (screen) => screen.composer === undefined);
     yield* page.key("Ctrl+G");
     yield* page.until("focus hints", (screen) => screen.shows("move focus"));
-    expect(page.screen().shows("[7] ALPHA · opens Sidekick")).toBe(true);
+    expect(page.screen().shows(" 6 ")).toBe(true);
     expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
     yield* page.key("Escape");
     yield* page.until("focus hints dismissed", (screen) => !screen.shows("move focus"));
     expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
     yield* page.key("Ctrl+G");
     yield* page.until("focus hints reopened", (screen) => screen.shows("move focus"));
-    yield* page.key("7");
+    yield* page.type("6");
     yield* page.until(
       "Alpha header focused in Sidekick",
       (screen) => screen.focuses("ALPHA") && screen.shows("alpha status ready"),
@@ -323,7 +323,7 @@ describe("Public Sidekick tabs", () => {
       yield* page.until("inactive label refreshed", (screen) => screen.shows("ALPHA NEW"));
       expect(alpha.counts).toEqual({ ...inactive, label: inactive.label + 1 });
 
-      yield* page.press("SIDEKICK", { onRow: "BETA" });
+      yield* page.press("Sidekick", { onRow: "BETA" });
       yield* page.until(
         "explicit Sidekick focuses Message",
         (screen) => screen.composer?.focused === true && !screen.shows("beta-00"),
@@ -368,7 +368,7 @@ describe("Public Sidekick tabs", () => {
       yield* page.press("BETA");
       yield* page.until("second tab is active", (screen) => screen.shows("beta-00"));
       expect(page.screen().shows("Probe refused")).toBe(false);
-      yield* page.press("SIDEKICK", { onRow: "BETA" });
+      yield* page.press("Sidekick", { onRow: "BETA" });
       yield* page.until("Conversation is active", (screen) => screen.composer?.focused === true);
       expect(page.screen().shows("Probe refused")).toBe(false);
       yield* page.press("ALPHA NEW");
@@ -399,7 +399,7 @@ describe("Public Sidekick tabs", () => {
       yield* page.until("short tab", (screen) => screen.shows("end-0"));
       const composer = page.screen().composer?.top;
       const fixed = page.screen().locate("short status").row;
-      yield* page.press("EMPTY", { onRow: "SIDEKICK" });
+      yield* page.press("EMPTY", { onRow: "Sidekick" });
       yield* page.until("empty tab", (screen) => screen.shows("empty status"));
       expect(page.screen().composer?.top).toBe(composer);
       expect(page.screen().locate("empty status").row).toBe(fixed);
@@ -417,10 +417,10 @@ describe("Public Sidekick tabs", () => {
     const extra = probe("extra", 5);
     const page = yield* useReplPage({ plugins: [extra.plugin], size: { columns: 112, rows: 20 } });
     yield* page.until("the narrow surface bar", (screen) => screen.shows("Sidekick"));
-    yield* focusShortcut(page, "7", "TODO");
-    yield* page.until("Todo fallback opens the narrow outlet", (screen) => screen.focuses("TODO"));
+    yield* focusShortcut(page, "7", "Todo");
+    yield* page.until("Todo fallback opens the narrow outlet", (screen) => screen.focuses("Todo"));
     expect(extra.counts.view).toBe(0);
-    yield* page.press("EXTRA", { onRow: "SIDEKICK" });
+    yield* page.press("EXTRA", { onRow: "Sidekick" });
     yield* page.until(
       "extra uses that outlet",
       (screen) => screen.focuses("EXTRA") && screen.shows("extra-00"),

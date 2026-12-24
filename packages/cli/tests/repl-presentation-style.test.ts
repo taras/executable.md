@@ -1156,7 +1156,7 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
           ...workspaceOf(model),
         },
       ),
-      sidekickTabs: [{ id: "todo", label: "TODO" }],
+      sidekickTabs: [{ id: "todo", label: "Todo" }],
     });
     const work = yield* presenter.commit(viewOf());
     // This running Round has no projected reading, so its header offers no
@@ -5557,7 +5557,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
           ...workspaceOf(model),
         },
       ),
-      sidekickTabs: [{ id: "todo", label: "TODO" }],
+      sidekickTabs: [{ id: "todo", label: "Todo" }],
     });
     const observed = yield* presenter.commit(viewOf());
     const { grid } = presenter;

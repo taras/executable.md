@@ -25,7 +25,7 @@
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="BINDINGS" focused={true} />
+            <Terminal.WaitForText text="Bindings" focused={true} />
             <Repl.Focus.Draft />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.WaitForText text="Submit" as="disabled" />
@@ -220,7 +220,7 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.Key key="Ctrl+G" />
             <Terminal.WaitForText text="move focus" />
-            <Terminal.WaitForText text="[8]" />
+            <Terminal.WaitForText text=" 3 " bold={true} />
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="move focus" present={false} />
             <Terminal.Key key="Tab" />
@@ -228,7 +228,7 @@
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="Submit" focused={true} bold={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="BINDINGS" focused={true} />
+            <Terminal.WaitForText text="Bindings" focused={true} />
             <Repl.Focus.Message />
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="1 ✓" focused={true} row={29} />
@@ -291,10 +291,9 @@
             <Terminal.Key key="Backspace" />
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.Key key="Ctrl+G" />
-            <Terminal.WaitForText text="move focus" />
-            <Terminal.WaitForText text="[8]" />
+            <Terminal.WaitForText text=" 3 " bold={true} />
             <Terminal.Key key="Escape" />
-            <Terminal.WaitForText text="move focus" present={false} />
+            <Terminal.WaitForText text=" 3 " bold={true} present={false} />
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />

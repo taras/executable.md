@@ -1083,9 +1083,12 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(settledAgentTurns(frozen)).toHaveLength(1);
 
       yield* page.key("Ctrl+G");
-      yield* page.until("focus hints", (frame) => frame.shows("[2]") && frame.shows("[8]"));
-      yield* page.type("2");
-      const transcript = yield* page.until("hints dismissed", (frame) => !frame.shows("[2]"));
+      yield* page.until("focus hints", (frame) => frame.shows("1–6 move focus"));
+      yield* page.type("4");
+      const transcript = yield* page.until(
+        "hints dismissed",
+        (frame) => !frame.shows("1–6 move focus"),
+      );
       expect(transcript.focusedAt(-1)).toBeUndefined();
       expect(transcript.focuses("XMD REPL")).toBe(false);
       // Backwards from the Transcript is the XMD REPL button, and then the
@@ -1224,7 +1227,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       const standing = conversationFilter(page.screen());
 
       yield* page.key("Ctrl+G");
-      yield* page.type("8");
+      yield* page.type("3");
       yield* page.until("the Round's number focused", (frame) => numberFocused(frame, 1));
       yield* page.key("Enter");
       yield* sleep(100);

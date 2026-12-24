@@ -51,6 +51,7 @@ import type { ReplAction } from "../src/repl/components/actions.ts";
 import { flatten } from "../src/repl/layout.ts";
 import type { ReplBounds } from "../src/repl/layout.ts";
 import { ReplRenderError, resolvePointer, useReplRenderer } from "../src/repl/renderer.ts";
+import { REPL_PALETTE, terminalColour } from "../src/repl/presentation-style.ts";
 import type { ReplMeasured, ReplRenderer } from "../src/repl/renderer.ts";
 import { emptyModel, journalModel } from "./fixtures/repl/journals.ts";
 import { useGrid, usePresenter } from "./fixtures/repl/presentation.ts";
@@ -62,7 +63,7 @@ import type { Op } from "../generated/tty/mod.js";
 import { nearestCommonAncestor, ReplClock, useReplFrames } from "../src/repl/frame.ts";
 import type { ReplFrameSubscription } from "../src/repl/frame.ts";
 import { useReplDecoder } from "../src/repl/input.ts";
-import { replModes, useReplScreen } from "../src/repl/screen.ts";
+import { promptModes, replModes, useReplScreen } from "../src/repl/screen.ts";
 import type { ReplScreenEvent } from "../src/repl/screen.ts";
 import { installReplTerminal, nodeInputStream } from "../src/repl/terminal-host.ts";
 import { readerStream } from "../src/deno-terminal-surface.ts";
@@ -2118,6 +2119,82 @@ function* decoded(chunks: readonly Uint8Array[]): Operation<ReplInputEvent[]> {
 function framed(text: string): Uint8Array {
   return BYTES.encode(`\x1b[200~${text}\x1b[201~`);
 }
+
+describe("REPL terminal background", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("leaves the background alone for an inline terminal form", function* () {
+    yield* API.Env.around({
+      *env([name], next) {
+        return name === "NO_COLOR" ? "" : yield* next(name);
+      },
+    });
+    const terminal = recordingTerminal();
+    yield* terminal.install();
+    const screen = yield* useReplScreen({ modes: promptModes() });
+    yield* screen.present(BYTES.encode("inline form"));
+    expect(terminal.log.applied.at(-1)).toBe("inline form");
+  });
+
+  it("recognizes a split light reply without treating it as a key or paste", function* () {
+    yield* API.Env.around({
+      *env([name], next) {
+        return name === "NO_COLOR" ? "" : yield* next(name);
+      },
+    });
+    const terminal = recordingTerminal();
+    yield* terminal.install();
+    const screen = yield* useReplScreen();
+    const events = yield* screen.events();
+    expect((yield* reported(events)).kind).toBe("resize");
+    expect(screen.lightBackground?.()).toBe(false);
+
+    terminal.log.feed(BYTES.encode("a\x1b]11;rgb:ffff/"));
+    terminal.log.feed(BYTES.encode("ffff/ffff\x1b"));
+    terminal.log.feed(BYTES.encode("\\b"));
+    expect(yield* reported(events)).toEqual({ kind: "input", event: { kind: "text", text: "a" } });
+    expect(yield* reported(events)).toEqual({ kind: "input", event: { kind: "text", text: "b" } });
+    expect((yield* reported(events)).kind).toBe("resize");
+    expect(screen.lightBackground?.()).toBe(true);
+
+    const renderer = yield* useReplRenderer(WIDE, screen.lightBackground);
+    const rendered = yield* renderer.draw({
+      ops: [
+        open("light", {
+          bg: terminalColour(REPL_PALETTE.applicationSurface),
+          layout: { width: fixed(20), height: fixed(2) },
+        }),
+        text("Focused", {
+          bg: terminalColour(REPL_PALETTE.focus),
+          color: terminalColour(REPL_PALETTE.filledInk),
+        }),
+        close(),
+      ],
+      boxes: [],
+      regions: [],
+      scrolls: [],
+      tree: 1,
+      size: WIDE,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    if (!rendered.ok) {
+      throw rendered.error;
+    }
+    const written = new TextDecoder().decode(rendered.value.output);
+    expect(written).toContain("\x1b[38;2;255;255;255m");
+    expect(written).toContain("\x1b[48;2;0;106;133m");
+    expect(written).toContain("\x1b[48;2;251;252;253m");
+
+    const pasted = "\x1b]11;rgb:0000/0000/0000\x07";
+    terminal.log.feed(framed(pasted));
+    expect(yield* reported(events)).toEqual({
+      kind: "input",
+      event: { kind: "text", text: pasted, pasted: true },
+    });
+    expect(screen.lightBackground?.()).toBe(true);
+  });
+});
 
 describe("REPL bracketed paste", () => {
   beforeEach(journalBeforeEach(OWNER));

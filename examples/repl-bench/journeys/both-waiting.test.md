@@ -299,7 +299,7 @@
     <Terminal.WaitForText text="Sessions" at={{row:0,column:38}} />
     <Terminal.WaitForText text="Rounds" at={{row:0,column:50}} />
     <Terminal.WaitForText text="Sidekick" bold={true} at={{row:0,column:60}} endOfLine={true} />
-    <Terminal.WaitForText text="TODO" at={{row:2,column:15}} />
+    <Terminal.WaitForText text="Todo" at={{row:2,column:15}} />
     <Terminal.Screenshot name="mark-none-72x20" />
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
@@ -352,10 +352,10 @@
     <Each in={[[72,20,28,14],[120,30,67,21],[160,36,93,27]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="Answer Sidekick" at={{row:size[3],column:size[2]}} />
-      <Terminal.WaitForText text="TODO" row={2} as="todo" />
+      <Terminal.WaitForText text="Todo" row={2} as="todo" />
       <Terminal.Click at={todo} />
-      <Terminal.WaitForText text="SIDEKICK ?" row={2} />
-      <Terminal.WaitForText text="TODO" at={todo} />
+      <Terminal.WaitForText text="Sidekick ?" row={2} />
+      <Terminal.WaitForText text="Todo" at={todo} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"mark-todo-" + size.slice(0,2).join("x")} />
@@ -365,10 +365,10 @@
       <Terminal.WaitForText text="?" row={2} present={false} />
       <Terminal.WaitForText text="Submit to " present={false} />
     </Each>
-    <Terminal.WaitForText text="BINDINGS" row={2} as="bindings" />
+    <Terminal.WaitForText text="Bindings" row={2} as="bindings" />
     <Terminal.Click at={bindings} />
-    <Terminal.WaitForText text="SIDEKICK ?" row={2} />
-    <Terminal.WaitForText text="BINDINGS" at={bindings} />
+    <Terminal.WaitForText text="Sidekick ?" row={2} />
+    <Terminal.WaitForText text="Bindings" at={bindings} />
     <Terminal.WaitForText text="Answer Sidekick" present={false} />
     <Terminal.Screenshot name="mark-bindings-160x36" />
 
@@ -397,7 +397,7 @@
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} />
     <Terminal.Screenshot name="round-open-mark-72x20" />
     <Terminal.Resize columns={160} rows={36} />
-    <Terminal.WaitForText text="SIDEKICK" row={2} />
+    <Terminal.WaitForText text="Sidekick" row={2} />
     <Terminal.WaitForText text="Answer Sidekick" present={false} />
     <Terminal.Key key="Escape" />
     <Terminal.WaitForText text="Answer Sidekick" at={wide} />

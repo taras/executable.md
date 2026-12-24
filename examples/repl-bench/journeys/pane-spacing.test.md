@@ -73,7 +73,7 @@
 
       {/* Bindings, which a narrow screen has no tab for, names the Round */}
       <If condition={!narrow}>
-        <Terminal.WaitForText text="BINDINGS" row={heading} as="bindings" />
+        <Terminal.WaitForText text="Bindings" row={heading} as="bindings" />
         <Terminal.Click at={bindings} />
         <Terminal.WaitForText text="Round 1 input" />
         <Terminal.WaitForText text="entry-1" present={false} />

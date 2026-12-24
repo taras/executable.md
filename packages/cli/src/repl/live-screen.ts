@@ -47,6 +47,7 @@ export function* useReplLiveScreen(): Operation<ReplLiveScreen> {
   }
 
   const screen: ReplScreen = {
+    lightBackground: () => current?.screen.lightBackground?.() ?? false,
     *size() {
       return lastSize;
     },

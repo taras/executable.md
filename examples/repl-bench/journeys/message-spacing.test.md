@@ -24,7 +24,7 @@
           <Terminal.Scroll at={environment} delta={-2} />
         </If>
         <Terminal.WaitForText text={edge+"[S] Parcel list ready."} as="ready" />
-        <Terminal.WaitForText text="│[U] Check the parcel." as="person" />
+        <Terminal.WaitForText text="[U] Check the parcel." as="person" />
         <Terminal.WaitForText text={edge+"[S] Checking the parcel."} as="check" />
         {/* The narrow chat ends above that row, so one notch brings it in and one returns */}
         <If condition={size[0] === 72}>

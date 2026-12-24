@@ -277,9 +277,10 @@ import {
   DRAFT_REGION,
   FOCUS_SHORTCUTS,
   MESSAGE_REGION,
-  READING_REGION,
+  ROUND_ACTIONS_REGION,
   SELECTED_REGION,
   SIDEKICK_TAB_REGION,
+  TABS_REGION,
   shortcutRegion,
   shortcutRoute,
 } from "./screen-regions.ts";
@@ -519,7 +520,7 @@ export function* withColdReplStartup(
     const presentation = withResolvers<ScreenPresentation>();
     const owner = yield* spawn(function* () {
       const screen = yield* useReplScreen();
-      const renderer = yield* useReplRenderer(yield* screen.size());
+      const renderer = yield* useReplRenderer(yield* screen.size(), screen.lightBackground);
       const frames = yield* useReplFrames();
       presentation.resolve({ screen, renderer, frames });
       yield* suspend();
@@ -999,7 +1000,8 @@ function offerProject(
     const events = yield* screen.events();
     const tree = yield* useReplTree<ReplAction>();
     const frames = display?.frames ?? (yield* useReplFrames());
-    const renderer = display?.renderer ?? (yield* useReplRenderer(yield* screen.size()));
+    const renderer =
+      display?.renderer ?? (yield* useReplRenderer(yield* screen.size(), screen.lightBackground));
     let state: ReplState = {
       ...initialState(execution),
       route: { ...initialState(execution).route, drawers: [{ kind: "live-elicit" }] },
@@ -1376,7 +1378,8 @@ function* refuse(
     const events: Subscription<ReplScreenEvent, void> = yield* screen.events();
     const tree = yield* useReplTree<ReplAction>();
     const frames = display?.frames ?? (yield* useReplFrames());
-    const renderer = display?.renderer ?? (yield* useReplRenderer(yield* screen.size()));
+    const renderer =
+      display?.renderer ?? (yield* useReplRenderer(yield* screen.size(), screen.lightBackground));
 
     // Drawn, then drawn again with where focus actually settled: the marker comes
     // from the tree's own answer, and the tree answers only after a commit.
@@ -1711,7 +1714,9 @@ function* drive(
     const renderingOwner = yield* useScope();
     let renderer =
       coldTerminal?.renderer ??
-      (liveScreen === undefined ? yield* useReplRenderer(yield* screen.size()) : undefined);
+      (liveScreen === undefined
+        ? yield* useReplRenderer(yield* screen.size(), screen.lightBackground)
+        : undefined);
     let renderingTask: Task<void> | undefined;
     let generation = liveScreen?.generation;
     function* rendering(): Operation<ReplRenderer> {
@@ -1719,7 +1724,7 @@ function* drive(
         const ready = withResolvers<ReplRenderer>();
         // A frame runs in the connection's draw task; the generation outlives that task.
         renderingTask = yield* renderingOwner.spawn(function* () {
-          ready.resolve(yield* useReplRenderer(yield* screen.size()));
+          ready.resolve(yield* useReplRenderer(yield* screen.size(), screen.lightBackground));
           yield* suspend();
         });
         renderer = yield* ready.operation;
@@ -2766,46 +2771,60 @@ function* drive(
     function* shortcutDestination(view: ReplView, region: string) {
       const from = view.state;
       const narrow = profileFor(view.size) === "narrow";
-      const route = shortcutRoute(from.route, region, narrow);
+      const route =
+        !narrow && region === SIDEKICK_TAB_REGION.key
+          ? from.route
+          : shortcutRoute(from.route, region, narrow);
       const selected = region === SELECTED_REGION.key;
-      const revealWork =
-        (selected && roundEditorVisible(view)) ||
-        ((selected || region === DRAFT_REGION.key) && inlineInspectionOpen(view));
+      const revealWork = selected && inlineInspectionOpen(view);
       let sidekickTab = from.sidekickTab;
+      let target = region;
+      let restore: string | undefined;
       let hint: Extract<ReplFocusHint, object> | undefined;
 
-      if (selected && roundEditorVisible(view)) {
-        hint = { label: "Round", anchor: "work:crumbs" };
+      if (narrow && region === "transcript") {
+        target = "surface";
+        restore = "sessions:heading";
+        hint = { label: "Sessions and Transcript", anchor: restore };
+      } else if (region === ROUND_ACTIONS_REGION.key && !from.draftOpen) {
+        if (narrow && (from.route.surface !== "entries" || from.route.view !== undefined)) {
+          return undefined;
+        }
+        target = DRAFT_REGION.key;
+        restore = "draft:new";
+        hint = { label: "Round actions", anchor: restore };
+      } else if (selected && from.draftOpen) {
+        target = DRAFT_REGION.key;
+        restore = "footer:input";
+        hint = { label: "Round", anchor: restore };
       } else if (region === SIDEKICK_TAB_REGION.key) {
         const destination =
           route === from.route ? view : yield* inputView({ ...from, route }, view.size);
         if (destination.refusal !== undefined || inputHeld(destination)) {
           return undefined;
         }
-        const eligible = destination.sidekickTabs;
-        const tab = eligible?.find((entry) => entry.id === from.lastSidekickTab) ?? eligible?.[0];
-        if (tab === undefined) {
-          return undefined;
+        const tab = destination.sidekickTabs?.find((entry) => entry.id === from.sidekickTab);
+        if (tab === undefined || from.route.right === "bindings") {
+          target = TABS_REGION.key;
+          restore = from.route.right === "bindings" && !narrow ? "tab:bindings" : "tab:sidekick";
+          hint = { label: "Sidekick, Todo and Bindings", anchor: restore };
+        } else {
+          hint = { label: tab.label, anchor: tabHeader(tab.id) };
+          restore = hint.anchor;
+          sidekickTab = tab.id;
         }
-        hint = {
-          label: tab.label,
-          anchor: tabHeader(tab.id),
-          ...(route === from.route ? {} : { route: focusRouteHint(route, narrow) }),
-        };
-        sidekickTab = tab.id;
-      } else if (region === READING_REGION.key) {
-        sidekickTab = undefined;
       }
 
       return {
+        region: target,
         changed: route !== from.route || revealWork || sidekickTab !== from.sidekickTab,
         candidate: {
           ...from,
           route,
           sidekickTab,
           inspection: revealWork ? undefined : from.inspection,
-          draftOpen: selected ? false : from.draftOpen,
-          restore: selected && hint ? { kind: "reveal" as const, key: hint.anchor } : undefined,
+          draftOpen: from.draftOpen,
+          restore: restore === undefined ? undefined : { kind: "reveal" as const, key: restore },
         },
         revealWork,
         hint,
@@ -2851,7 +2870,7 @@ function* drive(
         if (
           size.columns !== at.columns ||
           size.rows !== at.rows ||
-          !hasRegion(descriptions, region, hint?.anchor)
+          !hasRegion(descriptions, destination.region, hint?.anchor)
         ) {
           return false;
         }
@@ -2917,7 +2936,7 @@ function* drive(
           }
           routes.set(key, descriptions);
         }
-        if (hasRegion(descriptions, region, hint?.anchor)) {
+        if (hasRegion(descriptions, destination.region, hint?.anchor)) {
           hints.set(
             digit,
             hint ??
@@ -4361,6 +4380,17 @@ function* drive(
             if (profileFor(size) !== "too-small" && !inputHeld(yield* inputView(state, size))) {
               continue;
             }
+          }
+          if (
+            delivered.kind === "key" &&
+            delivered.key === "ArrowDown" &&
+            (focused === "tab:sidekick" || focused === "tab:bindings")
+          ) {
+            const key = focused === "tab:sidekick" ? "sidekick:anchor" : "binding:anchor";
+            state = { ...state, restore: { kind: "reveal", key } };
+            yield* remount();
+            focused = keyOfFocus(tree);
+            continue;
           }
           // Control-C through the tree, where only the focused message box
           // handles it. Anything else leaves, and so does a screen too small to

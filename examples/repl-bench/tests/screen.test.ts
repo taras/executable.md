@@ -79,13 +79,9 @@ Deno.test("reads the complete focus legend without treating document text as sho
     backend.feed(encoder.encode("XMD REPL\r\n[1] 1 5 move focus · Esc closes\r\n"));
     assert.equal(viewport(backend, size).focusHints(), undefined);
 
-    const badge = paint(REPL_PALETTE.focusHint, "[1]");
-    backend.feed(
-      encoder.encode(
-        `${badge}  ${paint(REPL_PALETTE.drawerSurface, "1 2 8 move focus · Esc closes")}\r\n`,
-      ),
-    );
-    assert.deepEqual(viewport(backend, size).focusHints(), ["1", "2", "8"]);
+    const badges = ["1", "2", "3"].map((digit) => paint(REPL_PALETTE.focusHint, ` ${digit} `));
+    backend.feed(encoder.encode(badges.join("─") + "\r\n"));
+    assert.deepEqual(viewport(backend, size).focusHints(), ["1", "2", "3"]);
   } finally {
     backend.destroy();
   }
@@ -95,7 +91,9 @@ Deno.test("reads a screen drawn without colour from its text and its underline",
   const backend = createXtermBackend({ cols: size.columns, rows: size.rows });
   try {
     backend.feed(
-      encoder.encode("  XMD REPL   1 4 move focus · Esc closes\r\n [1] \x1b[1;4mRounds\x1b[0m\r\n"),
+      encoder.encode(
+        "  XMD REPL   1–6 move focus · Esc closes\r\n [1] \x1b[1;4mRounds\x1b[0m\r\n─ 1 ─ 4 ─\r\n",
+      ),
     );
     const screen = viewport(backend, size, true);
     assert.equal(screen.ready, true);

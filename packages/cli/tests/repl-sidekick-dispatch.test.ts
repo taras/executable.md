@@ -513,10 +513,10 @@ describe("shared Sidekick dispatch", () => {
     const visibleWaiting = () =>
       page.screen().rows.flatMap((row) => row.match(/waiting-\d+/)?.[0] ?? []);
     const beforeSwitch = visibleWaiting();
-    yield* page.press("TODO");
-    yield* page.until("TODO opens without moving the queue", (one) => one.focuses("TODO"));
+    yield* page.press("Todo");
+    yield* page.until("TODO opens without moving the queue", (one) => one.focuses("Todo"));
     expect(visibleWaiting()).toEqual(beforeSwitch);
-    yield* page.press("SIDEKICK", { onRow: "TODO" });
+    yield* page.press("Sidekick", { onRow: "Todo" });
     yield* page.until("Message returns with the same queue", (one) => composerFocused(one));
     expect(visibleWaiting()).toEqual(beforeSwitch);
   });

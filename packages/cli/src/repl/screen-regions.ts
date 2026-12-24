@@ -70,12 +70,12 @@ const DRAFT_DISCARD_REGION: ReplFocusRegion = Object.freeze({
   rank: 3.25,
   axis: "horizontal",
 });
-const ROUND_ACTIONS_REGION: ReplFocusRegion = Object.freeze({
+export const ROUND_ACTIONS_REGION: ReplFocusRegion = Object.freeze({
   key: "round-actions",
   rank: 3.5,
   axis: "horizontal",
 });
-const TABS_REGION: ReplFocusRegion = Object.freeze({
+export const TABS_REGION: ReplFocusRegion = Object.freeze({
   key: "tabs",
   rank: 4,
   axis: "horizontal",
@@ -124,14 +124,11 @@ export const SIDEKICK_TAB_REGION: ReplFocusRegion = Object.freeze({
 
 export const FOCUS_SHORTCUTS: ReadonlyMap<string, string> = new Map([
   ["1", MESSAGE_REGION.key],
-  ["2", TRANSCRIPT_REGION.key],
-  ["3", SELECTED_REGION.key],
-  ["4", DRAFT_REGION.key],
-  ["5", TABS_REGION.key],
-  ["6", READING_REGION.key],
-  ["7", SIDEKICK_TAB_REGION.key],
-  ["8", HISTORY_REGION.key],
-  ["9", SURFACE_REGION.key],
+  ["2", ROUND_ACTIONS_REGION.key],
+  ["3", HISTORY_REGION.key],
+  ["4", TRANSCRIPT_REGION.key],
+  ["5", SELECTED_REGION.key],
+  ["6", SIDEKICK_TAB_REGION.key],
 ]);
 
 export function shortcutRegion(digit: string): string | undefined {
@@ -158,7 +155,7 @@ export function shortcutRoute(route: ReplRoute, region: string, narrow: boolean)
   }
   if (
     narrow &&
-    (region === SELECTED_REGION.key || region === DRAFT_REGION.key) &&
+    region === SELECTED_REGION.key &&
     (route.surface !== "entries" || route.view !== undefined)
   ) {
     return { ...route, surface: "entries", view: undefined };

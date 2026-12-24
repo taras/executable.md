@@ -43,6 +43,7 @@ import {
   type Setting,
   settings,
 } from "../../generated/tty/mod.js";
+import { env } from "@executablemd/runtime";
 import { ReplTerminal, type ReplTerminalSize } from "./terminal.ts";
 import { ReplClock } from "./frame.ts";
 import { type ReplPhysicalInput, useReplDecoder } from "./input.ts";
@@ -58,6 +59,7 @@ export type ReplScreenEvent =
 export interface ReplScreen {
   /** The size as it stands. */
   size(): Operation<ReplTerminalSize>;
+  lightBackground?(): boolean;
   /** Put one rendered frame on the terminal. */
   present(bytes: Uint8Array, size?: ReplTerminalSize): Operation<void>;
   /**
@@ -116,6 +118,9 @@ export function useReplScreen(options?: {
       options?.escLatency === undefined ? {} : { escLatency: options.escLatency },
     );
     const modes = options?.modes ?? replModes();
+    const queryBackground = options?.modes === undefined && ((yield* env("NO_COLOR")) ?? "") === "";
+    let light = false;
+    let reportedBackground = false;
 
     let restored = false;
     // Registered before the modes are applied, so a cancellation in between
@@ -159,7 +164,13 @@ export function useReplScreen(options?: {
       for (const event of scan.ordered) {
         events.send(event);
       }
-      if (scan.resized) {
+      const answer = queryBackground && !reportedBackground ? scan.lightBackground : undefined;
+      const repaint = answer !== undefined && answer !== light;
+      if (answer !== undefined) {
+        light = answer;
+        reportedBackground = true;
+      }
+      if (scan.resized || repaint) {
         deliverResize(yield* ReplTerminal.operations.size());
       }
       return scan.pendingFor;
@@ -229,9 +240,13 @@ export function useReplScreen(options?: {
       }
     });
 
+    if (queryBackground) {
+      yield* ReplTerminal.operations.write(new TextEncoder().encode("\x1b]11;?\x1b\\"));
+    }
     deliverResize(yield* ReplTerminal.operations.size());
 
     yield* provide({
+      lightBackground: () => light,
       size(): Operation<ReplTerminalSize> {
         return ReplTerminal.operations.size();
       },

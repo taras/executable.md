@@ -114,7 +114,7 @@ describe("wheel real consumers", () => {
     yield* intoDraft(page);
     yield* typed(page, "draft-kept");
     yield* page.key("Ctrl+G");
-    yield* page.type("3");
+    yield* page.type("5");
     yield* page.until(
       "the Round pane",
       (one) => one.shows("Work row 0") && !one.shows("New round draft"),
@@ -299,7 +299,7 @@ describe("wheel real consumers", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("binding retained", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
-    yield* page.press("BINDINGS");
+    yield* page.press("Bindings");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* page.until("binding views", (one) => one.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);
@@ -342,7 +342,7 @@ describe("wheel real consumers", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("string retained", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
-    yield* page.press("BINDINGS");
+    yield* page.press("Bindings");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* page.until("string views", (one) => one.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);

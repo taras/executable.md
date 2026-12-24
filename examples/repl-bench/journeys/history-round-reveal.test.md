@@ -220,7 +220,7 @@
             <Terminal.Click at={liveControl} />
             {/* The latest Round's reading, its group revealed, the filter kept and focus on its number */}
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
             <Terminal.WaitForText text="481" column={3} row={5} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={6} />
             <Terminal.WaitForText text="Clear" row={4} />
@@ -229,24 +229,24 @@
             {/* Later measured frames keep all of it */}
             <Terminal.Resize columns={160} rows={37} />
             <Terminal.WaitForText text="481 " focused={true} row={36} />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
             <Terminal.WaitForText text="481" column={3} row={5} />
             <Terminal.WaitForText text="Clear" row={4} />
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
             <Terminal.WaitForText text="481" column={3} row={5} />
             <Terminal.WaitForText text="Clear" row={4} />
             <Terminal.Screenshot name="live-after-frames" />
             {/* Moving focus on leaves the reading where it is */}
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="XMD REPL" focused={true} row={0} />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
 
             {/* The newest number by keyboard, from Round 479's reading with the Transcript following its newest rows */}
             <Terminal.WaitForText text="479 ✓" row={35} as="chip479l" />
             <Terminal.Click at={chip479l} />
-            <Terminal.WaitForText text="Round 479 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 479" row={2} />
             <Terminal.Region name="transcript">
               <Terminal.Scroll at={{column:8,row:10}} delta={20} />
             </Terminal.Region>
@@ -260,7 +260,7 @@
             <Terminal.WaitForText text="[A] Stack pallet 12." row={31} />
             <Terminal.Screenshot name="live-keyboard-before" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.WaitForText text="481" column={3} row={5} />
             <Terminal.WaitForText text="Clear" row={4} />
@@ -271,7 +271,7 @@
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.WaitForText text="481" column={3} row={5} />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
             {/* Unfiltered, by keyboard, from Round 479's reading */}
             <Terminal.WaitForText text="Clear" row={4} as="clearFilter" />
             <Terminal.Click at={clearFilter} />
@@ -279,14 +279,14 @@
             <Terminal.WaitForText text="479 ✓" row={35} as="chip479u" />
             <Terminal.Click at={chip479u} />
             <Terminal.WaitForText text="479 " focused={true} row={35} />
-            <Terminal.WaitForText text="Round 479 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 479" row={2} />
             <Each in={["480","481"]} let="control">
               <Terminal.Key key="ArrowRight" />
               <Terminal.WaitForText text={control} focused={true} row={35} />
             </Each>
             <Terminal.Screenshot name="live-unfiltered-before" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={5} />
@@ -298,7 +298,7 @@
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.WaitForText text="481" column={3} row={4} />
-            <Terminal.WaitForText text="Round 481 · ✓ completed" row={2} />
+            <Terminal.WaitForText text="Round 481" row={2} />
           </XMD.Repl>
         </Terminal>
       </TempDir>

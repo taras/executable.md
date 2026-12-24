@@ -71,14 +71,14 @@ for (const size of [
       const file = pairedLocation(page.repl.root, reading.execution).directory + "/todo.md";
       const source = "- [x] done `code`\n- [ ] wrapped " + "label ".repeat(30) + "\n- [ ] last\n";
       yield* writeTextFile(file, source);
-      yield* page.until("open TODO count", (one) => one.shows("TODO 2"));
+      yield* page.until("open TODO count", (one) => one.shows("Todo 2"));
       expect(page.screen().shows("☑ done code")).toBe(false);
-      yield* page.press("TODO 2");
+      yield* page.press("Todo 2");
       yield* page.until("current tasks", (one) => one.shows("☐ wrapped"));
       expect(page.screen().shows("▸ Completed 1")).toBe(true);
       expect(page.screen().shows("done code")).toBe(false);
       capture(page, "completed-collapsed");
-      yield* page.until("task tab focused", (one) => one.focuses("TODO 2"));
+      yield* page.until("task tab focused", (one) => one.focuses("Todo 2"));
       yield* page.key("ArrowDown");
       yield* page.until("add task focused", (one) => one.focuses("+"));
       yield* page.key("ArrowDown");
@@ -110,7 +110,7 @@ for (const size of [
         size.columns < 120 ? REPL_PALETTE.applicationSurface : REPL_PALETTE.conversationSurface;
       expect(page.screen().rows[first.row]).not.toContain("↑");
       expect(page.screen().rows[first.row]).not.toContain("↓");
-      expect(page.screen().locate("TODO 2").row).toBe(page.screen().locate("SIDEKICK").row);
+      expect(page.screen().locate("Todo 2").row).toBe(page.screen().locate("Sidekick").row);
       expect(page.screen().rows.some((row) => /\sX\s*$/.test(row))).toBe(false);
       expect(page.repl.terminal.screen?.styleAt(first.column, first.row).attrs).toContain(9);
       expect(page.repl.terminal.screen?.styleAt(first.column, first.row).background).toBe(
@@ -208,11 +208,15 @@ for (const size of [
         (one) => !composerHolds(one, "waiting-two"),
       );
       yield* page.key("Ctrl+G");
-      yield* page.until("shortcut overlay", (one) => one.shows("[1]"));
+      yield* page.until("shortcut overlay", (one) =>
+        one.rows.some((line) => line.includes(" 1 ") && line.includes("─")),
+      );
       yield* page.key("1");
       yield* page.until(
         "Message before editing",
-        (one) => !one.shows("[1]") && composerFocused(one),
+        (one) =>
+          !one.rows.some((line) => line.includes(" 1 ") && line.includes("─")) &&
+          composerFocused(one),
       );
       yield* page.type("kept message");
       yield* page.until("newer Message painted", (one) => composerHolds(one, "kept message"));
@@ -227,7 +231,7 @@ for (const size of [
       expect(page.screen().shows("☐ wrapped")).toBe(true);
       capture(page, "todo-queue-arrival");
 
-      yield* page.press("SIDEKICK");
+      yield* page.press("Sidekick");
       yield* page.until(
         "queue selected",
         (one) => one.shows("waiting-one") && !one.shows("done code"),
@@ -251,7 +255,7 @@ for (const size of [
         yield* page.press("Submit", { onRow: "Discard" });
         yield* page.until("the submitted Round on the timeline", (one) => newestNumber(one) === 1);
         yield* page.key("Ctrl+G");
-        yield* page.type("8");
+        yield* page.type("3");
         yield* page.until("its number holds focus over the held queue", (one) =>
           numberFocused(one, 1),
         );
@@ -266,14 +270,14 @@ for (const size of [
       expect(page.repl.fake.prompts).toHaveLength(1);
       capture(page, "queue-after-history");
 
-      yield* page.until("the refreshed count reaches its tab", (one) => one.shows("TODO 3"));
-      yield* page.press("TODO 3");
+      yield* page.until("the refreshed count reaches its tab", (one) => one.shows("Todo 3"));
+      yield* page.press("Todo 3");
       yield* page.until(
         "TODO selected with refreshed source and the same queue",
-        (one) => one.shows("inserted") && one.shows("waiting-one") && one.focuses("TODO 3"),
+        (one) => one.shows("inserted") && one.shows("waiting-one") && one.focuses("Todo 3"),
       );
       capture(page, "todo-after-switch");
-      yield* page.press("SIDEKICK");
+      yield* page.press("Sidekick");
       yield* page.until(
         "Sidekick restores Message and keeps the queue",
         (one) => one.shows("waiting-one") && !one.shows("inserted") && composerFocused(one),
@@ -301,7 +305,7 @@ for (const size of [
       expect(page.repl.fake.prompts[1]).toContain("waiting-two");
       expect(page.repl.fake.prompts[1]).not.toContain("waiting-one");
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
-      yield* page.press("SIDEKICK");
+      yield* page.press("Sidekick");
       yield* page.until("Message fixed entry after queue", (one) => composerFocused(one));
       yield* page.type("X");
       yield* page.until("Message caret retained", (one) => composerHolds(one, "kXept message"));
