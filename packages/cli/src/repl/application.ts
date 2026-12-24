@@ -1053,7 +1053,7 @@ export interface ReplFormMessage {
 }
 
 /**
- * Form state is process-local and discarded when the question or drawer ends.
+ * Form state is process-local and discarded when the question ends.
  * Values are keyed by field so editing one cannot overwrite another.
  */
 export interface ReplFormState {
@@ -1171,11 +1171,7 @@ export const NOT_CONFIGURING: ReplConfiguring = Object.freeze({
 /**
  * The Sidekick's own question form, and whether its drawer is showing.
  *
- * Beside the entry's form rather than sharing it. The two are two questions
- * with two owners: an entry's form is discarded when its drawer closes, and
- * this one is not — somebody who closes the Sidekick's form to read the
- * transcript has not thrown their half-filled answer away. Sharing one slot
- * would make either rule wrong for the other owner.
+ * The entry and Sidekick each own a draft for their pending question.
  *
  * `key` binds the form to the exact question it was filled in for, so a reply
  * that asks again starts empty rather than inheriting the last one's values.
@@ -2324,11 +2320,20 @@ export function delegationOrigin(
 /** Where focus starts in the permission form. */
 const PERMISSION_ANCHOR = "drawer:permission:anchor";
 const PERMISSION_SPACE = "drawer:permission:space:";
+const DENY_BUTTON = "drawer:permission:deny";
 const DELEGATE_BUTTON = "drawer:permission:delegate";
 const DELEGATE_LABEL = "Let Sidekick decide";
 
 function permissionButton(key: string): boolean {
-  return key.startsWith("drawer:permission:choice:") || key === DELEGATE_BUTTON;
+  return (
+    key.startsWith("drawer:permission:choice:") || key === DENY_BUTTON || key === DELEGATE_BUTTON
+  );
+}
+
+function hasPermissionRejection(request: ReplLivePermission): boolean {
+  return request.choices.some(
+    (choice) => choice.kind === "reject_once" || choice.kind === "reject_always",
+  );
 }
 
 /**
@@ -3557,16 +3562,8 @@ export function reduceRepl(
         if (configuring) {
           return closedConfigure(state);
         }
-        // Escape with no route drawer open closes the Sidekick's form, which is
-        // the only other thing that holds focus. The question stays pending and
-        // the values stay typed: hiding a form is not abandoning an answer.
         if (asking !== undefined) {
-          return settled({
-            ...state,
-            asking: Object.freeze({ ...asking.held, open: false }),
-            restore: Object.freeze({ kind: "sidekick-answer" }),
-            refusal: undefined,
-          });
+          return reduceRepl(state, { kind: "close-sidekick-question" }, model, live);
         }
         if (state.conversationReturn !== undefined && state.inspection?.kind === "event") {
           return reduceRepl(
@@ -3593,33 +3590,10 @@ export function reduceRepl(
       }
       const closing = state.route.drawers[state.route.drawers.length - 1];
       if (closing?.kind === "live-permission") {
-        // Dismissing a permission request denies it, and a denial is something
-        // only the authority can do. So this closes nothing yet: the drawer goes
-        // when the request it was opened over is really gone, and until then a
-        // screen that had already closed would be claiming an answer nobody gave.
-        const pending =
-          state.permission === undefined ? undefined : offered(state, live, state.permission);
-        if (pending === undefined) {
-          // Nothing left to deny — teardown or publication took it. The drawer is
-          // withdrawn rather than answered.
-          return settled(permissionWithdrawn(state));
-        }
-        return {
-          state: Object.freeze({ ...state, refusal: undefined }),
-          intent: {
-            kind: "settle-permission",
-            request: pending.key,
-            option: undefined,
-            turn: pending.turn,
-          },
-        };
+        return settled(permissionHidden(state));
       }
       const remaining = Object.freeze(state.route.drawers.slice(0, -1));
       const closed = navigate(state, model, { ...state.route, drawers: remaining }, live);
-      // Dismissing the question's drawer discards what was typed into it. It is
-      // not an answer, and keeping it would offer it again as though it were.
-      // While the Sidekick is asking too, closing this one is how somebody
-      // reaches the other, so what they typed here waits for them.
       return closing.kind === "live-elicit"
         ? {
             ...closed,
@@ -3627,7 +3601,7 @@ export function reduceRepl(
             // drawer again, or to the draft the question stood in place of.
             state: Object.freeze({
               ...closed.state,
-              form: live.sidekick?.question === undefined ? EMPTY_FORM : state.form,
+              form: hiddenForm(live.question?.form, state.form),
               restore: Object.freeze({ kind: "asked" }),
             }),
           }
@@ -4197,6 +4171,21 @@ export function reduceRepl(
         intent: { kind: "delegate-permission", request: action.request, prompt: target.prompt },
       };
     }
+    case "deny-permission": {
+      const pending = offered(state, live, action.request);
+      if (pending === undefined || hasPermissionRejection(pending)) {
+        return refuse(state, "that denial is not available for this request.");
+      }
+      return {
+        state: Object.freeze({ ...state, refusal: undefined }),
+        intent: {
+          kind: "settle-permission",
+          request: pending.key,
+          option: undefined,
+          turn: pending.turn,
+        },
+      };
+    }
     case "dismiss-permission": {
       const pending = offered(state, live, action.request);
       if (pending === undefined) {
@@ -4353,13 +4342,13 @@ export function reduceRepl(
       if (state.asking === undefined || !state.asking.open) {
         return refuse(state, "the Sidekick's question form is not open.", "sidekick");
       }
-      // Hidden, not discarded. The question is still waiting and the values are
-      // still theirs — the entry's close-clears-the-form rule is the entry's,
-      // because its drawer *is* its question and this one is a presentation of
-      // one that goes on existing without it.
       return settled({
         ...state,
-        asking: Object.freeze({ ...state.asking, open: false }),
+        asking: Object.freeze({
+          ...state.asking,
+          open: false,
+          form: hiddenForm(live.sidekick?.question?.form, state.asking.form),
+        }),
         restore: Object.freeze({ kind: "sidekick-answer" }),
         refusal: undefined,
       });
@@ -5164,6 +5153,25 @@ export function askingFor(state: ReplState, question: ReplSidekickQuestion | und
   });
 }
 
+function hiddenForm(question: ReplQuestionForm | undefined, held: ReplFormState): ReplFormState {
+  if (question === undefined) {
+    return EMPTY_FORM;
+  }
+  const secrets = new Set(
+    question.fields.filter((field) => field.secret).map((field) => field.name),
+  );
+  if (secrets.size === 0) {
+    return held;
+  }
+  const values = { ...held.values };
+  const carets = { ...held.carets };
+  for (const field of secrets) {
+    delete values[field];
+    delete carets[field];
+  }
+  return Object.freeze({ ...held, values: Object.freeze(values), carets: Object.freeze(carets) });
+}
+
 /** One field's value replaced, leaving every other field alone. */
 function written(form: ReplFormState, field: string, value: string): ReplFormState {
   const carets = { ...form.carets };
@@ -5172,10 +5180,7 @@ function written(form: ReplFormState, field: string, value: string): ReplFormSta
     carets,
     ...form,
     values: Object.freeze({ ...form.values, [field]: value }),
-    // A value that has changed makes the last verdict about the old one stale,
-    // so the messages go rather than sitting under a form they no longer
-    // describe.
-    messages: Object.freeze([]),
+    messages: Object.freeze(form.messages.filter((message) => message.field !== field)),
   });
 }
 
@@ -8229,7 +8234,7 @@ function guidanceParts(
     return [
       { text: drawerState(view, readiness), required: true },
       { text: primaryAction(view, compact), required: true },
-      { text: permissionOpen(view) ? "Esc denies" : "Esc closes", required: true },
+      { text: "Esc closes", required: true },
       move,
       ...scrolling,
     ];
@@ -9648,6 +9653,17 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
  * keeps its execution rail, and the footer says the Round's status. Inspected
  * steps and the entry's own element tree keep their lifecycle columns.
  */
+function liveInstructionReading(view: ReplView, entry: ReplEntry): boolean {
+  return (
+    view.live.running &&
+    view.live.lifecycle.entry === entry.key &&
+    entry.terminal === undefined &&
+    view.state.route.at === undefined &&
+    view.state.route.step === undefined &&
+    view.state.route.scopes.length <= 1
+  );
+}
+
 export function readingColumns(view: ReplView): ReplReadingColumns {
   if (view.state.route.receipt !== undefined) {
     return "none";
@@ -9656,6 +9672,9 @@ export function readingColumns(view: ReplView): ReplReadingColumns {
     return view.roundDocument.inspection === undefined ? "rail" : "status";
   }
   const entry = workspaceEntry(view);
+  if (entry !== undefined && liveInstructionReading(view, entry)) {
+    return "rail";
+  }
   if (entry === undefined || entry.terminal === undefined) {
     return "status";
   }
@@ -9708,6 +9727,7 @@ export function readingOf(
   return entryReading({
     entry,
     lifecycle: view.live.lifecycle,
+    liveInstructions: liveInstructionReading(view, entry),
     live: livesHere(view.model, view.selection) ? view.live.output : "",
     commandOutput: view.live.commandOutput?.find((one) => one.entry === entry.key)?.chunks ?? [],
     inspected: view.state.route.at !== undefined,
@@ -11848,13 +11868,7 @@ function drawerContent(
   let title: string;
   /** What the title reads as. Ordinary unless this drawer is a question. */
   let titleStyle: ReplRowStyle = styleOf("drawer-title");
-  /**
-   * The request this drawer's close control denies, when it is one.
-   *
-   * A permission drawer closes by *answering* — dismissal is the direct denial
-   * path the authority owns — so its close control carries the request rather
-   * than the generic close action that means "this changed nothing".
-   */
+  /** The pending request the permission drawer's Close control hides. */
   let dismissing: string | undefined;
   /** Whether a field may take the focus request this drawer opens with. */
   let entering = false;
@@ -12925,7 +12939,7 @@ function permissionContent(
       input: {
         label: pad("Your decision", width),
         reading: "drawer",
-        ...(first ? { reveal: { ArrowDown: `drawer:permission:choice:${first.optionId}` } } : {}),
+        reveal: { ArrowDown: first ? `drawer:permission:choice:${first.optionId}` : DENY_BUTTON },
       },
     }),
   });
@@ -12985,6 +12999,9 @@ function permissionContent(
       option: choice.optionId,
     });
   }
+  if (!hasPermissionRejection(request)) {
+    addButton(DENY_BUTTON, "Deny", { select: "permission-deny", request: request.key });
+  }
   const origin = delegationOrigin(model, live, request);
   if (origin !== undefined && request.delegation?.state !== "asking") {
     addButton(DELEGATE_BUTTON, DELEGATE_LABEL, {
@@ -13009,16 +13026,6 @@ function permissionContent(
       ),
     });
   }
-  // Said rather than implied, because Close beside the title answers nothing.
-  space();
-  rows.push({
-    described: drawerLine(
-      "drawer:permission:dismissal",
-      "Escape denies this request. The session keeps running.",
-      width,
-      styleOf("field-hint"),
-    ),
-  });
   return rows;
 }
 

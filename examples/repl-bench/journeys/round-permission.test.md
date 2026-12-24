@@ -58,7 +58,7 @@
         <ReplBench.WaitForText text="12s" row={status} endOfLine={size[0] === 72} />
         <ReplBench.Screenshot name={"permission-twelve-seconds-" + size.join("x")} />
         <ReplBench.Click at={place} />
-        <ReplBench.WaitForText text="Escape denies this request" />
+        <ReplBench.WaitForText text="Your decision" />
         <ReplBench.WaitForText text="Send the van?" present={false} />
         <ReplBench.WaitForText text="1 ?" at={number} />
         <ReplBench.WaitForText text="Permission requested" as="heading" />
@@ -172,7 +172,7 @@
         <ReplBench.Key key="Tab" />
         <ReplBench.WaitForText text="Answer" at={place} focused={true} />
         <ReplBench.Key key="Enter" />
-        <ReplBench.WaitForText text="Escape denies this request" />
+        <ReplBench.WaitForText text="Your decision" />
         <ReplBench.WaitForText text="Permission requested" as="heading" />
         <ReplBench.WaitForText text="Close" row={heading.row} as="close" />
         <ReplBench.Click at={close} />

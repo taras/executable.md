@@ -1133,7 +1133,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
     yield* scoped(function* (): Operation<void> {
       yield* useWorkspace();
-      yield* immediateClock();
+      yield* stoppedClock();
       const host = yield* useJourneyHost({ fake: cold });
 
       yield* scoped(function* (): Operation<void> {
@@ -1514,6 +1514,33 @@ describe("X1 — how this command ends, with work still in flight", () => {
   });
 });
 
+describe("A held prompt with nothing new to show", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  beforeAll(() => useTempFileCompiler());
+
+  it("stops presenting frames until something changes", function* () {
+    const fake = createFakeAcp();
+    fake.script({ reply: PARTIAL, manual: true });
+    const hostRoot = yield* useTempDirectory("xmd-repl-journey-");
+
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* beginJourney({ fake, hostRoot, size: TALL });
+      yield* submitted(page, ASKING, 1);
+      yield* page.until("the held prompt", (frame) => frame.shows("· streaming"));
+
+      const { presented } = page.repl.terminal;
+      yield* awaitedFact("half a second without a frame", function* () {
+        const frames = presented.length;
+        yield* sleep(500);
+        return presented.length === frames;
+      });
+
+      expect(page.screen().shows("· streaming")).toBe(true);
+      yield* leave(page);
+    });
+  });
+});
+
 function* takeTheJourney(
   page: ReplPage,
   fake: FakeAcp,
@@ -1663,7 +1690,7 @@ function* beginJourney(options: {
   readonly workspace: string;
 }> {
   const workspace = options.workspace === false ? "" : yield* useWorkspace();
-  yield* immediateClock();
+  yield* stoppedClock();
   const host = yield* useJourneyHost({
     fake: options.fake,
     ...(options.held === undefined ? {} : { held: options.held }),
@@ -1901,13 +1928,14 @@ function admission(events: readonly DurableEvent[]): {
     .parse(admissions[0]?.result).value;
 }
 
-function immediateClock(): Operation<void> {
+// The command waits for the next second a running Round shows. This clock never
+// reaches it, so a wait that returned at once would repaint without pause.
+function stoppedClock(): Operation<void> {
   return ReplClock.around(
     {
       *now(): Operation<number> {
         return 0;
       },
-      *wait(): Operation<void> {},
     },
     { at: "min" },
   );

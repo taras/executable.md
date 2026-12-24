@@ -79,6 +79,7 @@ import {
   READING_WINDOW,
   reduceRepl,
   readingColumns,
+  selectedWorkLines,
   TRANSCRIPT_BODY,
   viewFor,
   withWorkspace,
@@ -213,6 +214,7 @@ function stagedRoundView(options: {
   readonly source: string;
   readonly output?: string;
   readonly liveOutput?: string;
+  readonly lifecycle?: ReplLifecycleReading;
   readonly tab?: "source" | "output";
   readonly size?: ReplTerminalSize;
 }) {
@@ -248,7 +250,7 @@ function stagedRoundView(options: {
     pausable: false,
     running: !completed,
     agent: NO_AGENT,
-    lifecycle: NO_LIFECYCLE,
+    lifecycle: options.lifecycle ?? NO_LIFECYCLE,
   });
   const built = viewFor(state, model, live, options.size ?? COMPLETED_OUTPUT_SIZE);
   if (!built.ok) {
@@ -417,6 +419,32 @@ describe("inline Round reading", () => {
           5, 7, 5,
         ]);
       }
+    }));
+
+  it("gives parallel running instructions a marker each and reserves no status column", () =>
+    withRenderer(function* (renderer) {
+      const first = '<Sleep duration="10 seconds" />';
+      const second = '<Sleep duration="20 seconds" />';
+      const source = [first, second].join("\n");
+      const lifecycle = observing([
+        { name: "Sleep", position: at(0) },
+        { name: "Sleep", position: at(first.length + 1) },
+      ]);
+      const view = stagedRoundView({ source, lifecycle });
+      const columns = readingColumns(view);
+      const lines = selectedWorkLines(view);
+      const prepared = yield* prepareReading(renderer, WIDE, lines, 41, undefined, columns);
+      if (!prepared.ok) {
+        throw prepared.error;
+      }
+      expect(prepared.value.reservation.status).toBe(0);
+      expect(runningBrackets(lines)).toEqual([first, second]);
+      const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
+      expect(rows.filter((row) => row.startsWith("▶")).map((row) => row.trimEnd())).toEqual([
+        "▶  " + first,
+        "▶  " + second,
+      ]);
+      expect(rows.some((row) => row.includes("ACTIVE"))).toBe(false);
     }));
 
   it("keeps the marker on the first display line of a wrapped invocation without an active badge", () =>
