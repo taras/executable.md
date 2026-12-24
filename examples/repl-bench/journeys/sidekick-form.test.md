@@ -42,6 +42,7 @@
       <Terminal.Screenshot name={"sidekick-form-error-" + size.join("x")} />
       <Terminal.Type text="7319" />
       <Terminal.WaitForText text="▎ ********" focused={true} />
+      <Terminal.WaitForText text="× 1 to fix" />
       <Terminal.WaitForText text="7319" present={false} />
       <Terminal.Key key="Alt+ArrowDown" />
       <Terminal.WaitForText text="○ east" focused={true} />
@@ -49,7 +50,7 @@
       <Terminal.WaitForText text="○ west" focused={true} as="choice" />
       <Terminal.Screenshot name={"sidekick-form-fields-" + size.join("x")} />
       <Terminal.Click at={choice} />
-      <Terminal.WaitForText text="◉ west" at={choice} />
+      <Terminal.WaitForText text="◉ west" focused={true} />
       <Terminal.WaitForText text="Submit to Sidekick" at={submit} />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Depot noted." />
