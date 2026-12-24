@@ -11,7 +11,7 @@
     <Terminal.WaitForText text="Parcel lines recorded." />
     <Terminal.WaitForText text="[R] Round 7" as="tail" />
     <Terminal.Scroll at={tail} delta={-12} />
-    <Terminal.WaitForText text="│[U] Review the parcel lines." as="person" />
+    <Terminal.WaitForText text="[U] Review the parcel lines." as="person" />
     <Terminal.WaitForText text="/review-fixtures/parcels/parcel-lines.md" at={{row:person.row+1,column:person.column+5}} />
     <Terminal.WaitForText text="[S] Inspecting parcel lines." at={{row:person.row+3,column:person.column+1}} />
     <Terminal.WaitForText text="[R] Round 1" at={{row:person.row+5,column:person.column+1}} />
@@ -52,7 +52,7 @@
       <If condition={size[0] === 160}>
         <Terminal.Scroll at={round} delta={-12} />
         <Repl.Focus.RightReading />
-        <Each in={["[S] Parcel fixture ready.","│[U] Review the parcel","[S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "[R] Round " + (i+1)),"↳ [X] Round 1,","↳ Ran REPL.Bindings"]} let="focused">
+        <Each in={["[S] Parcel fixture ready.","[U] Review the parcel","[S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "[R] Round " + (i+1)),"↳ [X] Round 1,","↳ Ran REPL.Bindings"]} let="focused">
           <Terminal.Key key="Alt+ArrowDown" />
           <Terminal.WaitForText text={focused} focused={true} as="selected" />
           <If condition={focused === "[R] Round 4"}>

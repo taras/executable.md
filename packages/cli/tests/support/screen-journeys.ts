@@ -253,7 +253,12 @@ export function* typed(page: ReplPage, text: string): Operation<void> {
 export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Operation<void> {
   if (route.length === 0) {
     yield* page.key("Ctrl+G");
-    yield* page.key("4");
+    if (page.screen().size.columns === 72 && page.screen().shows("Send sidekick a message")) {
+      yield* page.type("5");
+      yield* page.until("the Round outlet", (one) => !one.shows("Send sidekick a message"));
+      yield* page.key("Ctrl+G");
+    }
+    yield* page.type(page.screen().shows("New round draft") ? "5" : "2");
     const ready = yield* page.until(
       "the Draft shortcut",
       (one) => one.focuses("New round draft") || one.focuses("+ New Round"),

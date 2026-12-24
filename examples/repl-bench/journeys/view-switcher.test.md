@@ -8,7 +8,7 @@
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="kept-message" />
       <Terminal.WaitForText text="  XMD REPL" at={{row:0,column:1}} endOfLine={true} />
-      <Terminal.WaitForText text="SIDEKICK" row={2} />
+      <Terminal.WaitForText text="Sidekick" row={2} />
       <Terminal.WaitForText text="Rounds" present={false} />
       <Terminal.Screenshot name={"top-bar-" + size.join("x")} />
     </Each>
@@ -19,7 +19,7 @@
     <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
     <Terminal.WaitForText text="Rounds" row={0} as="rounds" />
     <AssertEquals actual={sidekick.column + "Sidekick".length} expected={68} />
-    <Terminal.WaitForText text="SIDEKICK" row={2} />
+    <Terminal.WaitForText text="Sidekick" row={2} />
     <Terminal.WaitForText text="+ New Round" present={false} />
     <Terminal.WaitForText text="kept-message" />
     <Terminal.Screenshot name="top-bar-72x20-sidekick" />
@@ -78,7 +78,7 @@
     <Terminal.Click at={discard} />
     <Terminal.WaitForText text="+ New Round" row={17} />
     <Terminal.Click at={sidekick} />
-    <Terminal.WaitForText text="SIDEKICK" row={2} />
+    <Terminal.WaitForText text="Sidekick" row={2} />
     <Terminal.WaitForText text="+ New Round" present={false} />
 
     {/* The title still opens the session details, over the row beneath it */}

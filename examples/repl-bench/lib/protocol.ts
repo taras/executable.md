@@ -48,7 +48,10 @@ export const command = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("focus-shortcut"),
-    digit: z.string().regex(/^[1-9]$/),
+    digit: z.string().regex(/^[1-6]$/),
+    draft: z.boolean().optional(),
+    read: z.boolean().optional(),
+    tab: z.enum(["Sidekick", "Todo", "Bindings"]).optional(),
     timeout: z.int().positive().optional(),
   }),
   z.object({ action: z.literal("activate-sidekick"), timeout: z.int().positive().optional() }),

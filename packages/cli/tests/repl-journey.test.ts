@@ -1506,7 +1506,7 @@ describe("REPL Round editor within one input burst", () => {
   function* onNewRound(page: ReplPage): Operation<void> {
     yield* page.key("Ctrl+G");
     yield* page.until("the focus hints", (one) => one.shows("move focus"));
-    yield* page.type("4");
+    yield* page.type("2");
     yield* page.until(
       "+ New Round focused with the hints dismissed",
       (one) => one.focuses("+ New Round") && !one.shows("move focus"),

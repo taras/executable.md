@@ -44,7 +44,7 @@ const DRAFT = "New round draft";
 const ROUND_BAR = { onRow: "Discard" };
 
 /** The Sidekick tab, which its own Send is drawn below and right of. */
-const SIDEKICK = "SIDEKICK";
+const SIDEKICK = "Sidekick";
 
 /** Whether the Sidekick's composer box is drawn, read from its edge. */
 function composerShown(reading: ScreenReading): boolean {
@@ -341,7 +341,7 @@ function* tab(page: ReplPage): Operation<void> {
  * focus, which the retired harness hid behind an internal key.
  */
 function* intoComposer(page: ReplPage): Operation<void> {
-  yield* page.press("BINDINGS");
+  yield* page.press("Bindings");
   yield* page.until("the Bindings reading", (one) => !composerShown(one));
   yield* page.press(SIDEKICK);
   yield* page.until("the Sidekick reading", (one) => composerShown(one));

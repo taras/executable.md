@@ -493,7 +493,7 @@
             <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="Saved Line 1: alpha" />
             <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
-            <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekickTab" />
+            <Terminal.WaitForText text="Sidekick" row={2} as="sidekickTab" />
             <Terminal.Click at={sourceTab} />
             <Terminal.WaitForText text={'<File path="cart.md"'} as="filePathRow" />
             <Terminal.WaitForText text={'as="cart" />'} row={filePathRow.row} as="fileAsRow" />

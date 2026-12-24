@@ -446,8 +446,8 @@ function* press(terminal: Terminal, label: string, appliedFrames: AppliedFrames)
 
 function locateInBindings(terminal: Terminal, label: string): { row: number; column: number } {
   const rows = terminal.screen?.rows() ?? [];
-  const header = rows.findIndex((text) => text.includes("BINDINGS"));
-  const divider = header < 0 ? -1 : rows[header].lastIndexOf("│", rows[header].indexOf("BINDINGS"));
+  const header = rows.findIndex((text) => text.includes("Bindings"));
+  const divider = header < 0 ? -1 : rows[header].lastIndexOf("│", rows[header].indexOf("Bindings"));
   const matches = rows.flatMap((text, row) => {
     const column = row > header && divider >= 0 ? text.indexOf(label, divider + 1) : -1;
     return column < 0 ? [] : [{ row, column }];
@@ -627,11 +627,11 @@ describe("headless live UI", () => {
       yield* attachChildUi(held.reference.sessionId);
     });
     const terminal = recording.terminal;
-    yield* visible(terminal, "TODO");
+    yield* visible(terminal, "Todo");
     yield* held.input.input(terminal, "\x07");
     yield* visible(terminal, "move focus");
     yield* held.input.input(terminal, "7");
-    yield* visible(terminal, focusOn("TODO"));
+    yield* visible(terminal, focusOn("Todo"));
     yield* held.input.input(terminal, "\x1b[B");
     yield* held.input.input(terminal, "\r");
     yield* visible(terminal, "Task:");
@@ -744,9 +744,9 @@ describe("headless live UI", () => {
       yield* attachChildUi(held.reference.sessionId);
     });
     yield* visible(terminal, "XMD REPL", frames);
-    yield* click("BINDINGS");
+    yield* click("Bindings");
     yield* gone(terminal, COMPOSER);
-    yield* click("SIDEKICK");
+    yield* click("Sidekick");
     yield* visible(terminal, COMPOSER, frames);
     yield* held.input.input(terminal, "child message");
     yield* visible(terminal, "child message", frames);
@@ -800,7 +800,7 @@ describe("headless live UI", () => {
       }
       gate.release();
     });
-    const at = yield* locate(screen, "BINDINGS");
+    const at = yield* locate(screen, "Bindings");
     yield* held.input.input(screen, pointerPress(at));
     yield* gone(screen, COMPOSER);
     screen.end();
@@ -968,7 +968,7 @@ describe("headless live UI", () => {
       name: "Round 1 in the Round pane",
       on: (shown) => shown.screen?.rows()[2]?.includes("Round 1") === true,
     });
-    yield* click("BINDINGS");
+    yield* click("Bindings");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* visible(terminal.terminal, "Round 1 input");
     yield* held.input.ready(terminal.terminal);
@@ -976,7 +976,7 @@ describe("headless live UI", () => {
     yield* held.input.input(terminal.terminal, pointerPress(outputTab));
     yield* visible(terminal.terminal, "sharedToken =");
     yield* visible(terminal.terminal, "same-live-child-binding");
-    yield* click("SIDEKICK");
+    yield* click("Sidekick");
     yield* visible(terminal.terminal, "Answer Sidekick");
 
     expect((yield* attachmentDescriptor(held.path)).conversation).toBe(
@@ -1627,7 +1627,7 @@ describe("attached child mouse press, drag motion and release", () => {
     yield* held.input.ready(terminal);
 
     // Ordinary press + release in one terminal feed on a real control (BINDINGS tab).
-    const bindings = yield* locate(terminal, "BINDINGS");
+    const bindings = yield* locate(terminal, "Bindings");
     terminal.feed(pointerClick(bindings));
     yield* gone(terminal, COMPOSER);
     yield* held.input.ready(terminal);
@@ -1871,7 +1871,7 @@ describe("attached child mouse press, drag motion and release", () => {
 
     yield* visible(terminal, "DRAG_CANCEL_WITNESS");
     yield* held.input.ready(terminal);
-    terminal.feed(pointerClick(yield* locate(terminal, "BINDINGS")));
+    terminal.feed(pointerClick(yield* locate(terminal, "Bindings")));
     yield* gone(terminal, COMPOSER);
     yield* held.input.ready(terminal);
     const witness = yield* locate(terminal, "DRAG_CANCEL_WITNESS");

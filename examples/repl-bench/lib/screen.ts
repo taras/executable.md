@@ -259,21 +259,23 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
       return { top, bottom, rows, caret };
     },
     focusHints(): string[] | undefined {
-      for (const { row, column } of matches(" move focus · Esc closes")) {
-        const surface = background(row, column + 1);
-        if (row !== 0 && !noColor && surface !== REPL_PALETTE.drawerSurface) {
-          continue;
+      const offered = new Set<string>();
+      for (const [row, line] of cells.entries()) {
+        for (const [column, value] of line.entries()) {
+          if (
+            /^[1-6]$/.test(value) &&
+            (background(row, column) === REPL_PALETTE.focusHint ||
+              (noColor &&
+                line.includes("─") &&
+                line[column - 1] === " " &&
+                line[column + 1] === " "))
+          ) {
+            offered.add(value);
+          }
         }
-        const before = cells[row].slice(0, column).join("");
-        const offered = /(?:^|\s)([1-9](?: [1-9])*)$/.exec(before)?.[1]?.split(" ");
-        if (
-          offered !== undefined &&
-          [...matches(`[${offered[0]}]`)].some(
-            ({ row, column }) => noColor || background(row, column) === REPL_PALETTE.focusHint,
-          )
-        ) {
-          return offered;
-        }
+      }
+      if (offered.size > 0) {
+        return [...offered].sort();
       }
       return undefined;
     },

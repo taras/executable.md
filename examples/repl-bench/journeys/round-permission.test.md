@@ -126,7 +126,7 @@
         <Repl.Focus.Message />
         <ReplBench.Type text="still typing" />
         <ReplBench.WaitForText text="still typing" />
-        <ReplBench.WaitForText text="SIDEKICK" row={2} as="tabs" />
+        <ReplBench.WaitForText text="Sidekick" row={2} as="tabs" />
         <File path="submit-A">go</File>
         <ReplBench.WaitForText text="Session (audit) › Prompt" />
         <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="command" />
@@ -136,7 +136,7 @@
         <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+2,column:command.column+1}} />
         <ReplBench.WaitForText text="1 ?" row={numbers} as="number" />
         <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
-        <ReplBench.WaitForText text="SIDEKICK" at={tabs} />
+        <ReplBench.WaitForText text="Sidekick" at={tabs} />
         <ReplBench.WaitForText text="still typing" />
         <ReplBench.WaitForText text="Permission requested" present={false} />
         <ReplBench.Screenshot name={"permission-sidekick-" + size.join("x")} />

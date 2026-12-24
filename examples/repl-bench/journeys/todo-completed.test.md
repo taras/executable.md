@@ -59,7 +59,7 @@
         <Terminal.Type text="List the parcel work." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Parcel work listed." />
-        <Terminal.WaitForText text="TODO 4" as="tab" />
+        <Terminal.WaitForText text="Todo 4" as="tab" />
         <Terminal.Click at={tab} />
         <Each in={[[160,36],[120,30],[72,20]]} let="size">
           <Terminal.Resize columns={size[0]} rows={size[1]} />
@@ -104,7 +104,7 @@
         <Terminal.WaitForText text="☐ Confirm the pickup window" focused={true} />
         <Terminal.Type text=" " />
         <Terminal.WaitForText text="▸ Completed 10" />
-        <Terminal.WaitForText text="TODO 3" />
+        <Terminal.WaitForText text="Todo 3" />
         <Terminal.WaitForText text="Confirm the pickup window" present={false} />
         <Terminal.WaitForText text="☐ Send the dispatch receipt" focused={true} />
         <Terminal.Screenshot name="todo-completed-one-72x20" />

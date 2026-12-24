@@ -177,9 +177,6 @@ export type ReplPresentationRole =
   | "origin-attachment"
   | "origin-repl"
   | "feedback-receipt"
-  | "round-chip"
-  | "person-chip"
-  | "person-rule"
   /** A message waiting behind the active exchange. */
   | "queued";
 
@@ -707,18 +704,14 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.historyHead;
     case "feedback-receipt":
       return REPL_PALETTE.feedbackReceipt;
-    case "person-chip":
     case "origin-person":
       return REPL_PALETTE.originPerson;
-    case "person-rule":
-      return REPL_PALETTE.personRule;
     case "origin-sidekick":
       return REPL_PALETTE.originSidekick;
     case "origin-agent":
       return REPL_PALETTE.originAgent;
     case "origin-attachment":
       return REPL_PALETTE.originAttachment;
-    case "round-chip":
     case "origin-repl":
       return REPL_PALETTE.originRepl;
     case "queued":

@@ -823,7 +823,7 @@ describe("1048 — generated retained output", () => {
     // The timeline takes focus away from the editor without changing the reading.
     expect(newestNumber(page.screen())).toBe(2);
     yield* page.key("Ctrl+G");
-    yield* page.type("8");
+    yield* page.type("3");
     yield* page.until("the selected number focused", (one) => numberFocused(one, 2));
     yield* intoDraft(page);
     yield* page.type("!");

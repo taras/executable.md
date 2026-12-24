@@ -116,7 +116,7 @@
     <ReplBench.Key key="Alt+ArrowDown" />
     <ReplBench.WaitForText text="[S] Scripted Sidekick ready." focused={true} />
     <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text="│[U] turn-00" focused={true} />
+    <ReplBench.WaitForText text="[U] turn-00" focused={true} />
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="message-kept" at={message} />
     </ReplBench.Region>

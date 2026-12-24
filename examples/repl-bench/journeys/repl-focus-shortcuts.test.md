@@ -30,7 +30,7 @@
       <Terminal.Key key="Shift+Tab" />
       <Terminal.Key key="Shift+Tab" />
       <Terminal.WaitForText text="New round draft" focused={true} />
-      <Terminal.WaitForText text="BINDINGS" focused={true} present={false} />
+      <Terminal.WaitForText text="Bindings" focused={true} present={false} />
       <Terminal.Type text="pre-" />
       <Terminal.WaitForText text="│ pre-entry-draft" />
 
@@ -64,7 +64,7 @@
         <Repl.Focus.Tabs />
         <Fail message="The narrow viewport does not offer the Tabs shortcut" />
         <Catch as="unavailable">
-          <AssertStringIncludes actual={unavailable.message} expected="Focus shortcut [5] is unavailable" />
+          <AssertStringIncludes actual={unavailable.message} expected="The Bindings tab is unavailable." />
         </Catch>
       </Try>
       <Terminal.Key key="Escape" />
@@ -75,7 +75,7 @@
 
       <Repl.Focus.Transcript />
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="No Round yet" focused={true} />
+      <Terminal.WaitForText text="New round draft" focused={true} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="codex" as="configure" />
       <Terminal.Click at={configure} />
@@ -113,12 +113,15 @@
       <Terminal.WaitForText text="No Round yet" focused={true} row={2} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="+ New Round" focused={true} />
-      <Repl.Focus.Tabs />
-      <Terminal.WaitForText text="BINDINGS" focused={true} />
+      <Terminal.WaitForText text="Bindings" as="bindings" />
+      <Terminal.Click at={bindings} />
+      <Terminal.Key key="Ctrl+G" />
+      <Terminal.Key key="6" />
+      <Terminal.WaitForText text="Bindings" focused={true} />
       <Repl.Focus.RightReading />
       <Terminal.WaitForText text="No messages yet." bold={true} />
       <Repl.Focus.Todo />
-      <Terminal.WaitForText text="TODO" focused={true} />
+      <Terminal.WaitForText text="Todo" focused={true} />
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />

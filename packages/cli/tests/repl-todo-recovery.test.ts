@@ -29,14 +29,14 @@ describe("TODO logical runtime recovery", () => {
     const first = yield* useReplPage();
     yield* intoComposer(first);
     first.repl.fake.script({ reply: "incomplete", stopReason: "max_tokens" });
-    yield* first.press("TODO", { onRow: "SIDEKICK" });
+    yield* first.press("Todo", { onRow: "Sidekick" });
     yield* first.until("add task", (one) => one.found("+", SIDEKICK_PANE) === 1);
     yield* first.press("+", SIDEKICK_PANE);
     yield* first.until("editor", (one) => one.shows("Task:"));
     yield* first.type("saved before failure");
     yield* first.key("Enter");
     yield* first.repl.fake.startedTurns(1);
-    yield* first.press("SIDEKICK");
+    yield* first.press("Sidekick");
     yield* first.until(
       "failed wake settles with an empty queue",
       (one) => one.shows("Sidekick reply failed") && !one.shows("Resume queue"),
@@ -56,7 +56,7 @@ describe("TODO logical runtime recovery", () => {
     yield* writeTextFile(file, "- [x] current after close\n");
     const reopened = yield* useReplPage({ host: first.repl, location: outcome.value.location });
     yield* intoComposer(reopened);
-    yield* reopened.press("TODO", { onRow: "SIDEKICK" });
+    yield* reopened.press("Todo", { onRow: "Sidekick" });
     yield* reopened.until(
       "saved checklist on reopen, its completed items hidden",
       (one) => one.shows("▸ Completed 1") && !one.shows("current after close"),
@@ -156,7 +156,7 @@ describe("TODO logical runtime recovery", () => {
     yield* page.key("Enter");
     yield* cleaning.operation;
     yield* intoComposer(page);
-    yield* page.press("TODO", { onRow: "SIDEKICK" });
+    yield* page.press("Todo", { onRow: "Sidekick" });
     yield* page.until("add task", (one) => one.found("+", SIDEKICK_PANE) === 1);
     yield* page.press("+", SIDEKICK_PANE);
     yield* page.until("task editor during entry cleanup", (one) => one.shows("Task:"));

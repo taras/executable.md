@@ -482,7 +482,7 @@ for (const size of SIZES) {
 
       // The form stands in the same place whichever tab is open beside it.
       if (size.columns !== 72) {
-        yield* page.press("BINDINGS");
+        yield* page.press("Bindings");
         yield* page.until("the bindings", (one) => !one.shows("Send sidekick a message"));
       }
       yield* pressAnswer(page);
@@ -490,7 +490,7 @@ for (const size of SIZES) {
         one.shows("Publish the branch?"),
       );
       expect(older.rows[top].slice(0, right + 5)).toBe(open.rows[top].slice(0, right + 5));
-      expect(older.shows("BINDINGS")).toBe(size.columns !== 72);
+      expect(older.shows("Bindings")).toBe(size.columns !== 72);
       yield* page.press("Allow", { onRow: "Reject" });
       yield* page.until("the older request answered", (one) => !permissionOpen(one));
       yield* sleep(300);

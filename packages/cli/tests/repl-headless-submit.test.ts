@@ -1040,7 +1040,7 @@ describe("direct headless submission", () => {
     yield* fixture.input.ready(terminal.terminal);
     yield* openHumanDraft(fixture, terminal.terminal);
     yield* fixture.input.input(terminal.terminal, "Human draft stays.");
-    for (const label of ["BINDINGS", "SIDEKICK"]) {
+    for (const label of ["Bindings", "Sidekick"]) {
       const rows = terminal.terminal.screen?.rows() ?? [];
       const row = rows.findIndex((one) => one.includes(label));
       const column = rows[row]?.indexOf(label) ?? -1;

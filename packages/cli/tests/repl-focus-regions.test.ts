@@ -119,9 +119,9 @@ describe("REPL focus regions: the normal screen", () => {
     yield* key(page, "Tab");
     yield* key(page, "Tab");
     yield* key(page, "ArrowLeft");
-    expect(page.screen().focuses("SIDEKICK")).toBe(true);
+    expect(page.screen().focuses("Sidekick")).toBe(true);
     yield* key(page, "ArrowRight");
-    expect(page.screen().focuses("BINDINGS")).toBe(true);
+    expect(page.screen().focuses("Bindings")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
     expect(page.screen().shows("Refresh")).toBe(false);
     yield* page.key("Enter");
@@ -308,7 +308,7 @@ describe("REPL focus regions: the Round being read at the narrow size", () => {
       yield* page.until(`ready for entry ${order + 1}`, (one) => one.readyFor(order + 1));
     }
     yield* page.key("Ctrl+G");
-    yield* page.type("3");
+    yield* page.type("5");
     yield* page.until("the Round region focused", (one) => one.focused.length > 0);
     for (let move = 0; move < 4 && !page.screen().focuses("Round 2"); move += 1) {
       yield* key(page, "Alt+ArrowUp");
@@ -320,7 +320,7 @@ describe("REPL focus regions: the Round being read at the narrow size", () => {
     expect(page.screen().rows).toEqual(read);
     expect(page.screen().focuses("Round 2")).toBe(true);
     yield* page.key("Ctrl+G");
-    yield* page.type("8");
+    yield* page.type("3");
     yield* page.until("the read number focused", (one) => numberFocused(one, 2));
     const onNumber = page.screen().rows;
     yield* page.key("Enter");

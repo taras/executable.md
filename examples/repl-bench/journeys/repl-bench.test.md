@@ -216,7 +216,7 @@
     <AssertEquals actual={Math.sign(narrowValue.row - narrow.row)} expected={1} />
     <ReplBench.WaitForText text="Discard" as="narrowBar" />
     <ReplBench.WaitForText text="Submit" row={narrowBar.row} />
-    <ReplBench.WaitForText text="SIDEKICK" present={false} />
+    <ReplBench.WaitForText text="Sidekick" present={false} />
     <ReplBench.WaitForText text="Send sidekick a message" present={false} />
 
     <ReplBench.Resize columns={40} rows={10} />

@@ -9,7 +9,7 @@
       <Terminal.WaitForText text="× A Sidekick dispatch" row={send.row-2} as="notice" />
       <Terminal.WaitForText text="Send" at={send} />
       <Terminal.WaitForText text="─────" row={send.row-1} />
-      <Terminal.WaitForText text="SIDEKICK" row={2} />
+      <Terminal.WaitForText text="Sidekick" row={2} />
       <Terminal.Screenshot name={"sidekick-refused-"+size.join("x")} />
       <If condition={size[0] === 72}>
         <Terminal.Click at={{row:0,column:51}} />
@@ -18,10 +18,10 @@
         <Terminal.Click at={{row:0,column:61}} />
         <Terminal.WaitForText text="× A Sidekick dispatch" at={notice} />
       </If>
-      <Terminal.WaitForText text="TODO" row={2} as="todo" />
+      <Terminal.WaitForText text="Todo" row={2} as="todo" />
       <Terminal.Click at={todo} />
       <Terminal.WaitForText text="× A Sidekick" present={false} />
-      <Terminal.WaitForText text="SIDEKICK" row={2} as="chat" />
+      <Terminal.WaitForText text="Sidekick" row={2} as="chat" />
       <Terminal.Click at={chat} />
       <Terminal.WaitForText text="× A Sidekick dispatch" at={notice} />
       <Repl.Focus.Message />

@@ -26,9 +26,11 @@
           <Terminal.WaitForText text="│ red blue" />
           <Terminal.Screenshot name="draft-before" />
           <Terminal.Key key="Ctrl+G" />
-          <Terminal.WaitForText text="[3] Round" />
+          <Terminal.WaitForText text=" 3 " bold={true} />
           <Terminal.Key key="3" />
-          <Terminal.WaitForText text="Round 2" row={2} focused={true} />
+          <Terminal.WaitForText text="2 ✓" focused={true} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Round 2" row={2} />
           <Repl.Focus.History />
           <Terminal.WaitForText text="2 ✓" focused={true} row={size.rows-1} />
           <Terminal.Key key="ArrowLeft" />

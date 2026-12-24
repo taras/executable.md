@@ -76,8 +76,8 @@
     <ReplBench.WaitForText text="turn-00" present={false} />
     <Repl.Focus.RightReading />
     <ReplBench.Key key="Home" />
-    <ReplBench.WaitForText text="│[U] Initialize this" />
-    <Each in={["[S] Scripted Sidekick ready.",...["00","01","02","03","04","05","06","07","08","09","10","11","12"].flatMap((turn) => ["│[U] turn-"+turn,"[S] Reply witness "+turn+"."])]} let="focused">
+    <ReplBench.WaitForText text="[U] Initialize this" />
+    <Each in={["[S] Scripted Sidekick ready.",...["00","01","02","03","04","05","06","07","08","09","10","11","12"].flatMap((turn) => ["[U] turn-"+turn,"[S] Reply witness "+turn+"."])]} let="focused">
       <Loop max={3}>
         <Try>
           <ReplBench.WaitForText text={focused} focused={true} timeout="300ms" />

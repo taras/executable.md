@@ -7,14 +7,14 @@
       <Terminal.WaitForText text="Sessions" row={2} />
       <Terminal.WaitForText text="Transcript" row={2} />
       <Terminal.WaitForText text="No Round yet" row={2} />
-      <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekickWide" />
-      <Terminal.WaitForText text="BINDINGS" row={2} as="bindingsWide" />
+      <Terminal.WaitForText text="Sidekick" row={2} as="sidekickWide" />
+      <Terminal.WaitForText text="Bindings" row={2} as="bindingsWide" />
       <AssertEquals actual={sidekickWide.column < bindingsWide.column} expected={true} />
       <Terminal.Screenshot name="layout-wide" />
       <Terminal.Resize columns={120} rows={30} />
       <Terminal.WaitForText text="Sessions" row={2} />
       <Terminal.WaitForText text="Transcript" row={2} />
-      <Terminal.WaitForText text="SIDEKICK" row={2} />
+      <Terminal.WaitForText text="Sidekick" row={2} />
       <Terminal.Screenshot name="layout-medium" />
       <Repl.Focus.Draft />
       <Repl.Sidekick.Activate />
@@ -34,12 +34,12 @@
 <Test name="#971 Sidekick is the default and the TODO tab counts open items" timeout="45s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl sidekick-agent={fixtureRoot + "/repl-ui-layout.md"}>
-      <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
-      <Terminal.WaitForText text="TODO" row={2} />
-      <Terminal.WaitForText text="TODO 0" row={2} present={false} />
+      <Terminal.WaitForText text="Sidekick" row={2} bold={true} />
+      <Terminal.WaitForText text="Todo" row={2} />
+      <Terminal.WaitForText text="Todo 0" row={2} present={false} />
       <XMD.Repl.SidekickPrompt text="Populate the TODO list." as="turn" />
       <AssertStringIncludes actual={turn.output} expected="Four TODOs saved." />
-      <Terminal.WaitForText text="TODO 4" as="todoTab" />
+      <Terminal.WaitForText text="Todo 4" as="todoTab" />
       <Terminal.WaitForText text="Four TODOs saved." />
       <Terminal.Screenshot name="fresh" />
 
@@ -54,7 +54,7 @@
       <Terminal.WaitForText text="▸ Completed 1" />
       <Terminal.WaitForText text="Reproduce checkout" present={false} />
       <Terminal.WaitForText text="☐ Fix checkout" focused={true} />
-      <Terminal.WaitForText text="TODO 3" />
+      <Terminal.WaitForText text="Todo 3" />
       <Terminal.Screenshot name="todo-three-open" />
       <Repl.Sidekick.Activate />
       <Terminal.WaitForText text="TODO change acknowledged." timeout="15s" />
@@ -66,9 +66,9 @@
       <Terminal.Click at={completed} />
       <Terminal.WaitForText text="▾ Completed 4" at={completed} />
       <Terminal.WaitForText text="☑ Review checkout" />
-      <Terminal.WaitForText text="TODO" row={2} />
-      <Terminal.WaitForText text="TODO 0" row={2} present={false} />
-      <Terminal.WaitForText text="TODO 3" row={2} present={false} />
+      <Terminal.WaitForText text="Todo" row={2} />
+      <Terminal.WaitForText text="Todo 0" row={2} present={false} />
+      <Terminal.WaitForText text="Todo 3" row={2} present={false} />
     </XMD.Repl>
   </Terminal>
 </Test>

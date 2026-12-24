@@ -42,9 +42,9 @@
     {/* The shortcut for the column goes to its buttons */}
     <Repl.Focus.Message />
     <Terminal.Key key="Ctrl+G" />
-    <Terminal.WaitForText text="[2]" row={0} />
+    <Terminal.WaitForText text=" 4 " row={1} bold={true} />
     <Terminal.Screenshot name="hints-folded-157x45" />
-    <Terminal.Key key="2" />
+    <Terminal.Key key="4" />
     <Terminal.WaitForText text="Sessions" row={0} focused={true} />
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="Sessions" row={2} bold={true} />
@@ -69,7 +69,7 @@
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Permission requested" row={2} as="asked" />
-      <ReplBench.WaitForText text="SIDEKICK" at={{row:2,column:92}} />
+      <ReplBench.WaitForText text="Sidekick" at={{row:2,column:92}} />
       <ReplBench.WaitForText text="Close" row={asked.row} as="hide" />
       <ReplBench.Click at={hide} />
       <ReplBench.WaitForText text="Permission requested" present={false} />
@@ -82,12 +82,12 @@
       {/* From one edge to the other of the cells left of Sidekick, at both widths */}
       <ReplBench.Click at={answer} />
       <ReplBench.WaitForText text="Permission requested" row={2} />
-      <ReplBench.WaitForText text="SIDEKICK" at={{row:2,column:72}} />
+      <ReplBench.WaitForText text="Sidekick" at={{row:2,column:72}} />
       <ReplBench.WaitForText text="kept-message" />
       <ReplBench.Screenshot name="permission-folded-157x45" />
       <ReplBench.Resize columns={120} rows={30} />
       <ReplBench.WaitForText text="Permission requested" row={2} as="heading" />
-      <ReplBench.WaitForText text="SIDEKICK" at={{row:2,column:56}} />
+      <ReplBench.WaitForText text="Sidekick" at={{row:2,column:56}} />
       <ReplBench.WaitForText text="Close" row={heading.row} as="close" />
       <ReplBench.Screenshot name="permission-folded-120x30" />
 
@@ -103,7 +103,7 @@
       <ReplBench.WaitForText text="kept-message" />
       <ReplBench.Click at={{row:29,column:113}} />
       <ReplBench.WaitForText text="Permission requested" row={2} />
-      <ReplBench.WaitForText text="SIDEKICK" at={{row:2,column:68}} />
+      <ReplBench.WaitForText text="Sidekick" at={{row:2,column:68}} />
       <ReplBench.Screenshot name="permission-open-120x30" />
       <ReplBench.WaitForText text="Allow once" as="allow" />
       <ReplBench.Click at={allow} />

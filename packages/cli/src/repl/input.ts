@@ -261,12 +261,27 @@ export function normalize(event: InputEvent): ReplNormalized {
 }
 
 /** What one scan of the terminal's bytes produced. */
+/** OSC 11 reports components with one to four hex digits each. */
+function lightBackground(bytes: readonly number[]): boolean | undefined {
+  const report = String.fromCharCode(...bytes);
+  const matched = /^rgb:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})$/i.exec(report);
+  if (matched === null) {
+    return undefined;
+  }
+  const channels = matched.slice(1).map((component) => {
+    const value = parseInt(component, 16) / (16 ** component.length - 1);
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2] > 0.179;
+}
+
 export interface ReplInputScan {
   readonly ordered: readonly ReplPhysicalInput[];
   /** Normalized keys and text, in the order the terminal sent them. */
   readonly events: readonly ReplInputEvent[];
   readonly pointers: readonly ReplPointerAt[];
   readonly resized: boolean;
+  readonly lightBackground?: boolean;
   /**
    * Milliseconds to wait before rescanning with no bytes, when a lone Escape is
    * held. Absent when nothing is pending.
@@ -346,6 +361,8 @@ export function useReplDecoder(
     let prefix: number[] = [];
     let paste: number[] | undefined;
     const opening = new TextEncoder().encode("\x1b[200~");
+    const background = new TextEncoder().encode("\x1b]11;");
+    let report: number[] | undefined;
     const closing = new TextEncoder().encode("\x1b[201~");
 
     function* keys(bytes?: Uint8Array): Operation<ReplInputScan> {
@@ -370,6 +387,7 @@ export function useReplDecoder(
       *scan(bytes?: Uint8Array): Operation<ReplInputScan> {
         const passes: ReplInputScan[] = [];
         let ordinary: number[] = [];
+        let light: boolean | undefined;
         if (bytes === undefined) {
           if (paste === undefined && prefix.length > 0) {
             passes.push(yield* keys(Uint8Array.from(prefix)));
@@ -401,18 +419,42 @@ export function useReplDecoder(
               }
               continue;
             }
-            if (prefix.length > 0 && byte !== opening[prefix.length]) {
+            if (report !== undefined) {
+              if (byte === 7 || (byte === 92 && report.at(-1) === 27)) {
+                if (byte === 92) {
+                  report.pop();
+                }
+                light = lightBackground(report) ?? light;
+                report = undefined;
+              } else if (report.length < 32) {
+                report.push(byte);
+              } else {
+                report = undefined;
+              }
+              continue;
+            }
+            if (prefix.length > 0) {
+              const expected =
+                prefix[1] === 93 || (prefix.length === 1 && byte === 93) ? background : opening;
+              if (byte === expected[prefix.length]) {
+                prefix.push(byte);
+                if (prefix.length === expected.length) {
+                  passes.push(yield* keys(Uint8Array.from(ordinary)));
+                  ordinary = [];
+                  prefix = [];
+                  if (expected === opening) {
+                    paste = [];
+                  } else {
+                    report = [];
+                  }
+                }
+                continue;
+              }
               ordinary.push(...prefix);
               prefix = [];
             }
-            if (byte === opening[prefix.length]) {
+            if (byte === 27) {
               prefix.push(byte);
-              if (prefix.length === opening.length) {
-                passes.push(yield* keys(Uint8Array.from(ordinary)));
-                ordinary = [];
-                prefix = [];
-                paste = [];
-              }
             } else {
               ordinary.push(byte);
             }
@@ -424,6 +466,7 @@ export function useReplDecoder(
           events: Object.freeze(passes.flatMap((pass) => pass.events)),
           pointers: Object.freeze(passes.flatMap((pass) => pass.pointers)),
           resized: passes.some((pass) => pass.resized),
+          ...(light === undefined ? {} : { lightBackground: light }),
           pendingFor:
             prefix.length === 1
               ? settings.escLatency

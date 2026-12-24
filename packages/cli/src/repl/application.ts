@@ -6148,24 +6148,11 @@ function materializeChatRow(one: ReplChatPreparedRow): Described {
     const behind = CONTROL_ROOM.length + MARKER_ROOM.length;
     const label = mark.text + one.label.slice(behind);
     return row(one.key, label, action, one.item.style, {
-      personRule: mark.role === "person-chip",
       runs: tokenRuns([
         ...markedRuns(mark, mark.text, one.item.style.role),
         ...slicedRuns(one.runs, behind, one.label.length),
       ]),
     });
-  }
-  if (mark?.role === "person-chip" && one.label.startsWith(CONTROL_ROOM)) {
-    return line(
-      one.key,
-      ` │${one.label.slice(CONTROL_ROOM.length)}`,
-      one.item.style,
-      tokenRuns([
-        { text: " ", token: one.item.style.role },
-        { text: "│", token: "person-rule" },
-        ...slicedRuns(one.runs, CONTROL_ROOM.length, one.label.length),
-      ]),
-    );
   }
   return chatRow(one.key, one.label, one.runs, one.item, one.first);
 }
@@ -8700,7 +8687,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       {
         key: "tab:sidekick",
         pane: "sidekick",
-        label: workspace === undefined ? "Sidekick" : "SIDEKICK",
+        label: "Sidekick",
         active: showSidekick && view.tabBody === undefined,
       },
       ...(narrow
@@ -8709,7 +8696,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
             {
               key: "tab:bindings",
               pane: "bindings",
-              label: workspace === undefined ? "Bindings" : "BINDINGS",
+              label: "Bindings",
               active: !showSidekick,
             },
           ]),
@@ -15694,11 +15681,10 @@ interface ReplOriginMark {
 }
 
 const PERSON_MARK = messageOrigin();
-const PERSON_CHAT_MARK: ReplOriginMark = Object.freeze({ text: "[U] ", role: "person-chip" });
 const SIDEKICK_MARK: ReplOriginMark = Object.freeze({ text: "[S] ", role: "origin-sidekick" });
 const AGENT_MARK: ReplOriginMark = Object.freeze({ text: "[A] ", role: "origin-agent" });
 const FEEDBACK_MARK: ReplOriginMark = { text: "[X] ", role: "metadata" };
-const WORK_MARK: ReplOriginMark = Object.freeze({ text: "[R] ", role: "round-chip" });
+const WORK_MARK: ReplOriginMark = Object.freeze({ text: "[R] ", role: "origin-repl" });
 
 /** A label whose first four cells are its origin mark, as the runs that draw it. */
 function markedRuns(
@@ -15706,7 +15692,7 @@ function markedRuns(
   label: string,
   role: ReplPresentationRole,
 ): readonly ReplTokenRun[] {
-  const glyphs = mark.role === "person-chip" ? mark.text.trimEnd() : mark.text;
+  const glyphs = mark.text;
   return tokenRuns([
     { text: glyphs, token: mark.role },
     { text: label.slice(glyphs.length), token: role },
@@ -16488,14 +16474,14 @@ function workspaceChatComposed(
     if (item.kind === "person") {
       const round = messageRounds.get(item.key);
       const origin = messageOrigin(item.origin);
-      const mark = origin === PERSON_MARK ? PERSON_CHAT_MARK : origin;
+      const mark = origin;
       items.push(
         chatBody(
           formatted,
           key,
           "",
           chatBlockBody(item.text),
-          styleOf(mark === PERSON_CHAT_MARK ? "output" : "source", {
+          styleOf(mark === PERSON_MARK ? "output" : "source", {
             selected: staging.inspection?.kind === "person" && staging.inspection.key === item.key,
           }),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
@@ -16992,7 +16978,7 @@ function workspaceHeadings(
   const following = view.state.pinnedDocument !== undefined || view.selection.ancestry.length <= 1;
   const trail = following ? view.roundDocument?.crumbs : undefined;
   const names = trail?.map((crumb) => crumb.name) ?? [
-    running || readingRound
+    running || (readingRound && entry.terminal?.status !== "ok")
       ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
       : `Round ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
@@ -17025,8 +17011,8 @@ function workspaceHeadings(
     (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
   let position = readingRound
     ? `${entry.order}/${view.model.entries.length}`
-    : completed
-      ? "completed"
+    : entry.terminal?.status === "ok"
+      ? ""
       : roundStateWord(state);
   if (!fits(names[0], position)) {
     if (!readingRound || !fits(names[0])) {
@@ -17044,11 +17030,14 @@ function workspaceHeadings(
   const spelled = (at: number): { text: string; runs: readonly ReplTokenRun[] } => {
     const last = at === names.length - 1;
     const leading = at === 0 ? "" : separator.trimStart();
+    const status = at === 0 ? names[at].indexOf(" · ") : -1;
+    const title = status < 0 ? names[at] : names[at].slice(0, status);
     return {
       text: `${leading}${names[at]}`,
       runs: tokenRuns([
         { text: leading, token: "punctuation" },
-        { text: names[at], token: last ? "xmd-tag" : "metadata" },
+        { text: title, token: at === 0 || last ? "pane-heading" : "metadata" },
+        ...(status < 0 ? [] : [{ text: names[at].slice(status), token: state.style.role }]),
       ]),
     };
   };
@@ -17185,7 +17174,7 @@ export function sideKeepingFocus(
 }
 
 /** How far apart Source and Output sit. */
-const ROUND_TAB_GAP = 1;
+const ROUND_TAB_GAP = TAB_GAP;
 
 /** The cells Source and Output take, each with a blank cell on both sides. */
 const ROUND_TABS_CELLS = " Source ".length + ROUND_TAB_GAP + " Output ".length;
@@ -19647,6 +19636,9 @@ function workspacePresentation(input: {
         ? []
         : [
             ...notice,
+            ...(byKey("draft:running").length === 0 || !spaced
+              ? [box({ id: "box:round-bar:divider", region, props: dividerRowProps() })]
+              : []),
             box({
               id: "box:round-bar",
               region,

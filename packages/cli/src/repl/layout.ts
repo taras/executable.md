@@ -1292,28 +1292,6 @@ function appendWritten(
       );
       continue;
     }
-    if (run.token === "person-chip") {
-      ops.push(
-        text(run.text, {
-          color: terminalColour(colour),
-          bg: terminalColour(REPL_PALETTE.personChipSurface),
-          attrs,
-        }),
-      );
-      continue;
-    }
-    if (run.token === "round-chip") {
-      const chip = run.text.trimEnd();
-      ops.push(
-        text(chip, {
-          color: terminalColour(colour),
-          bg: terminalColour(REPL_PALETTE.roundChipSurface),
-          attrs,
-        }),
-        drawn(run.text.slice(chip.length), colour, attrs),
-      );
-      continue;
-    }
     appendDrawn(ops, run.text, colour, attrs, padded, fill);
   }
 }

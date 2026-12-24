@@ -350,9 +350,9 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
     /** Activate a label inside the Bindings pane. */
     function* activateInBindings(pty: Pty, label: string): Operation<void> {
       const screen = yield* pty.shows();
-      const header = screen.findIndex((line) => line.includes("BINDINGS"));
+      const header = screen.findIndex((line) => line.includes("Bindings"));
       const divider =
-        header < 0 ? -1 : screen[header].lastIndexOf("│", screen[header].indexOf("BINDINGS"));
+        header < 0 ? -1 : screen[header].lastIndexOf("│", screen[header].indexOf("Bindings"));
       const floor = divider + 1;
       const row = screen.findIndex((line, at) => at > header && line.indexOf(label, floor) >= 0);
       if (divider < 0 || row < 0) {
@@ -368,7 +368,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* showing(pty, "› OwnerLeaf", ACT_MS);
       yield* showingAcross(pty, '<OwnerWrapper input="first"', ACT_MS);
       yield* showingAcross(pty, '<OwnerWrapper input="second"', ACT_MS);
-      yield* activateLabel(pty, "BINDINGS");
+      yield* activateLabel(pty, "Bindings");
       yield* activateLabel(pty, "answered");
       yield* showing(pty, "[close]", ACT_MS);
       yield* showing(pty, JSON.stringify(expected), ACT_MS);
@@ -411,7 +411,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       retained = yield* completed(pty, history, 1);
       expect(modelOf(retained).terminal?.output?.trim()).toBe("first/second");
       expect(yield* readTextFile(join(workspace, "provider-calls.txt"))).toBe("first\nsecond\n");
-      yield* activateLabel(pty, "BINDINGS");
+      yield* activateLabel(pty, "Bindings");
       yield* inspectRound(pty);
       location = yield* finish(pty);
     });

@@ -467,27 +467,60 @@ export function useDriver(options: Launch) {
               );
             }
             case "focus-shortcut": {
-              const { digit, timeout = ACTION_TIMEOUT } = command;
-              if (lastFrame().focusHints() === undefined) {
-                send(keyToAnsi(parseKey("Ctrl+G")));
-              }
-              const hints = yield* wait(
-                `the numbered focus hints for shortcut [${digit}]`,
-                (frame) => frame.focusHints(),
-                timeout,
-              );
-              if (!hints.includes(digit)) {
-                throw new Error(
-                  `Focus shortcut [${digit}] is unavailable. Offered: ${hints.join(", ")}`,
+              const { timeout = ACTION_TIMEOUT } = command;
+              function* offered() {
+                if (lastFrame().focusHints() === undefined) {
+                  send(keyToAnsi(parseKey("Ctrl+G")));
+                }
+                return yield* wait(
+                  "the numbered focus hints",
+                  (frame) => frame.focusHints(),
+                  timeout,
                 );
               }
-              send(digit);
-              // The REPL keeps the hints open when a numbered shortcut is refused.
-              return yield* wait(
-                `the REPL to accept focus shortcut [${digit}]`,
-                (frame) => (frame.focusHints() === undefined ? true : undefined),
-                timeout,
-              );
+              function* enter(digit: string, hints: readonly string[]) {
+                if (!hints.includes(digit)) {
+                  throw new Error(
+                    `Focus shortcut [${digit}] is unavailable. Offered: ${hints.join(", ")}`,
+                  );
+                }
+                send(digit);
+                return yield* wait(
+                  `the REPL to accept focus shortcut [${digit}]`,
+                  (frame) => (frame.focusHints() === undefined ? true : undefined),
+                  timeout,
+                );
+              }
+              let hints = yield* offered();
+              if (
+                command.tab === "Bindings" &&
+                [...lastFrame().matches("Rounds")].some(({ row }) => row === 0)
+              ) {
+                throw new Error("The Bindings tab is unavailable.");
+              }
+              if (command.draft && !hints.includes("2")) {
+                yield* enter("5", hints);
+                if ([...lastFrame().matches("New round draft")].length > 0) {
+                  return null;
+                }
+                hints = yield* offered();
+              }
+              const editor =
+                command.draft && [...lastFrame().matches("New round draft")].length > 0;
+              const accepted = yield* enter(editor ? "5" : command.digit, hints);
+              const label = command.tab;
+              if (label !== undefined) {
+                const at = [...lastFrame().matches(label)].find(({ row }) => row === 2);
+                if (at === undefined) {
+                  throw new Error(`The ${label} tab is unavailable.`);
+                }
+                click(at);
+                yield* enter("6", yield* offered());
+              }
+              if (command.read) {
+                send(keyToAnsi(parseKey("ArrowDown")));
+              }
+              return accepted;
             }
             case "activate-sidekick": {
               const { timeout = ACTION_TIMEOUT } = command;

@@ -383,7 +383,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.until("the preserved message", (one) => one.shows("message stays"));
     yield* page.type("\x073");
     yield* intoComposer(page);
-    const paneColumn = page.screen().locate("SIDEKICK").column;
+    const paneColumn = page.screen().locate("Sidekick").column;
     const neighbor = page.screen().rows.map((row) => row.slice(paneColumn));
     start.resolve();
     yield* page.until("the controlled process emitting its chunks", () => emitted);

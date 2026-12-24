@@ -371,7 +371,7 @@ describe("Sidekick presentation: visible work owns its controls", () => {
     for (const size of [WIDE, { columns: 120, rows: 30 }, NARROW]) {
       yield* page.resize(size);
       const screen = page.screen();
-      const start = screen.locate("│[U] Review the invoice");
+      const start = screen.locate("[U] Review the invoice");
       const end = screen.locate("customer.");
       expect(end.row).toBeGreaterThan(start.row);
       for (let offset = 1; offset <= 3; offset += 1) {
@@ -384,7 +384,7 @@ describe("Sidekick presentation: visible work owns its controls", () => {
         expect(terminal.styleAt(start.column + 5, row).foreground).toBe(0xe6ecf1);
       }
     }
-    yield* page.press("│[U] Review the invoice");
+    yield* page.press("[U] Review the invoice");
     yield* page.until("the person message inspector", (one) => one.shows("You · Message"));
   });
 
@@ -840,7 +840,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
   it("M1: a fresh command shows its Sidekick, asks the agent nothing, and focuses Message", function* () {
     const page = yield* useReplPage({ size: WIDE });
     const first = page.screen();
-    for (const label of ["BINDINGS", "SIDEKICK", "No messages yet."]) {
+    for (const label of ["Bindings", "Sidekick", "No messages yet."]) {
       expect(first.shows(label)).toBe(true);
     }
     expect(composerShown(first)).toBe(true);
@@ -1375,7 +1375,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* draftText(page, "mine");
       const fed = page.repl.terminal.fed;
       filing.release();
-      yield* page.until("the question announcing without input", (one) => one.shows("SIDEKICK ?"));
+      yield* page.until("the question announcing without input", (one) => one.shows("Sidekick ?"));
       expect(page.repl.terminal.fed).toBe(fed);
       expect(composerShown(page.screen())).toBe(false);
       expect(formOpen(page.screen())).toBe(false);
@@ -1385,7 +1385,7 @@ describe("Sidekick question announcement and modal ownership", () => {
         (one) => one.found("mine-still-draft", DRAFT_VALUE) === 1,
       );
       yield* page.key("Ctrl+G");
-      yield* page.type("3");
+      yield* page.type("5");
       yield* page.until("the selected entry", (one) => /Round 1\b/.test(entryTrail(one)));
       expect(entryTrail(page.screen())).toMatch(/Round 1\b/);
       yield* intoDraft(page);
@@ -1442,7 +1442,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     yield* page.until("the question notice", (one) => one.shows("Answer Sidekick"));
     expect(newestNumber(page.screen())).toBe(1);
     yield* page.key("Ctrl+G");
-    yield* page.type("8");
+    yield* page.type("3");
     yield* page.until("Round 1's number focused", (one) => numberFocused(one, 1));
     yield* page.key("Enter");
     yield* sleep(100);
@@ -1517,7 +1517,7 @@ describe("Model settings geometry and colours", () => {
       yield* configureOpened(page);
       const frame = page.screen();
       const grid = page.repl.terminal.screen!;
-      const tab = frame.locate("SIDEKICK");
+      const tab = frame.locate("Sidekick");
       for (let x = tab.column; x < tab.column + 8; x++) {
         expect(grid.styleAt(x, tab.row + 1).foreground).toBe(0x7fd3e8);
       }
@@ -4107,14 +4107,14 @@ describe("Sidekick original interrupted identities and native input routes", () 
     }
     yield* typed(page, "kept question");
     yield* page.resize({ columns: 120, rows: 30 });
-    expect(page.screen().shows("BINDINGS")).toBe(true);
-    expect(page.screen().shows("SIDEKICK")).toBe(true);
+    expect(page.screen().shows("Bindings")).toBe(true);
+    expect(page.screen().shows("Sidekick")).toBe(true);
     expect(page.screen().shows("[selected]")).toBe(false);
     yield* tab(page);
     expect(composerFocused(page.screen())).toBe(false);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("BINDINGS")).toBe(false);
-    expect(narrow.shows("SIDEKICK")).toBe(false);
+    expect(narrow.shows("Bindings")).toBe(false);
+    expect(narrow.shows("Sidekick")).toBe(false);
     expect(composerShown(narrow)).toBe(false);
     expect(narrow.found("kept entry", DRAFT_VALUE)).toBe(1);
     yield* page.resize(WIDE);
@@ -4206,7 +4206,7 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     expect(composerHolds(page.screen(), "still drafting")).toBe(true);
     expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
     yield* page.key("Ctrl+G");
-    yield* page.type("3");
+    yield* page.type("5");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
     expect(entryTrail(page.screen())).toContain("Round 1");
     expect(yield* finishDraft(page)).toBe("my entry");
@@ -4244,7 +4244,7 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     yield* backToCurrent(page);
     expect(composerHolds(page.screen(), "still drafting")).toBe(true);
     yield* page.key("Ctrl+G");
-    yield* page.type("3");
+    yield* page.type("5");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
     expect(entryTrail(page.screen())).toContain("Round 1");
     expect(yield* finishDraft(page)).toBe("my entry");
@@ -4326,7 +4326,7 @@ describe("Sidekick original populated chat profiles", () => {
       assertReadOnly(one);
       if (size.columns >= 120) {
         expect(one.shows("Transcript")).toBe(true);
-        expect(one.shows("SIDEKICK")).toBe(true);
+        expect(one.shows("Sidekick")).toBe(true);
         expect(one.found("my entry", DRAFT_VALUE)).toBe(1);
       } else {
         expect(draftOpen(one)).toBe(false);
@@ -4357,7 +4357,7 @@ describe("Sidekick original populated chat profiles", () => {
       expect(trayFound(one, SEND)).toBe(1);
       if (size.columns >= 120) {
         expect(one.shows("Transcript")).toBe(true);
-        expect(one.shows("SIDEKICK")).toBe(true);
+        expect(one.shows("Sidekick")).toBe(true);
         expect(one.found("my entry", DRAFT_VALUE)).toBe(1);
       } else {
         expect(draftOpen(one)).toBe(false);
@@ -4397,7 +4397,7 @@ describe("Sidekick original independent body controls", () => {
         expect(composerHolds(page.screen(), "kept question")).toBe(true);
       }
       yield* page.key("Ctrl+G");
-      yield* page.type("3");
+      yield* page.type("5");
       yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
       expect(entryTrail(page.screen())).toContain("Round 1");
       yield* intoDraft(page);
@@ -4447,7 +4447,7 @@ describe("Follow: the running command owns the mounted control", () => {
       yield* page.press(LOOP, TRAY_CONTROLS);
       yield* page.until("deliberately enabled Follow", (one) => one.loop === "pressed");
       expect(page.repl.fake.prompts).toHaveLength(0);
-      expect(page.screen().shows("TODO")).toBe(true);
+      expect(page.screen().shows("Todo")).toBe(true);
       if (size.columns === 72) {
         yield* page.press("Rounds", { onRow: "Sessions" });
         yield* page.until("inactive Sidekick outlet", (one) => !composerShown(one));

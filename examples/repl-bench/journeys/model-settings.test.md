@@ -9,7 +9,7 @@
         <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent="node ./peer.cjs" waitTimeout="7s">
           <Repl.Focus.Message />
           <Terminal.Type text="kept" />
-          <Terminal.WaitForText text="SIDEKICK" row={2} as="tab" />
+          <Terminal.WaitForText text="Sidekick" row={2} as="tab" />
           <If condition={size[0] !== 72}>
             <Terminal.WaitForText text="No Round yet" row={2} />
             <Terminal.WaitForText text="› No Round yet" present={false} />

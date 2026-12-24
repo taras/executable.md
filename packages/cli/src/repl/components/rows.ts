@@ -52,7 +52,7 @@ export function controlRoomOf(
   if (named?.["button"] === true || named?.["near"] === true) {
     return "one";
   }
-  return named?.["personRule"] === true ? "rule" : "two";
+  return "two";
 }
 
 /**
@@ -60,9 +60,9 @@ export function controlRoomOf(
  *
  * `both` keeps one on each side, for a control as wide as its label. `one` keeps
  * one in front, where something else supplies the cell after it. `two` keeps the
- * two that align a pane's rows, and `rule` draws a person's rule in the second.
+ * two that align a pane's rows.
  */
-export type ReplControlRoom = "both" | "one" | "two" | "rule";
+export type ReplControlRoom = "both" | "one" | "two";
 
 /**
  * One selectable row's text, with the cells in front of its label.
@@ -82,8 +82,6 @@ export function controlText(label: string, room: ReplControlRoom = "two"): strin
       return ` ${label} `;
     case "one":
       return ` ${label}`;
-    case "rule":
-      return ` │${label}`;
     case "two":
       return `  ${label}`;
   }

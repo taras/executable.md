@@ -676,17 +676,25 @@ const launchActions = [
 
 const focusActions = Object.entries({
   Message: "1",
-  Transcript: "2",
-  SelectedWork: "3",
-  Draft: "4",
-  Tabs: "5",
+  Transcript: "4",
+  SelectedWork: "5",
+  Draft: "2",
+  Tabs: "6",
   RightReading: "6",
-  Todo: "7",
-  History: "8",
-  SurfaceBar: "9",
+  Todo: "6",
+  History: "3",
+  SurfaceBar: "4",
 }).map(([area, key]) =>
   registration(`Repl.Focus.${area}`, function* () {
-    yield* action({ action: "focus-shortcut", digit: key, timeout: yield* WaitTimeout.get() });
+    yield* action({
+      action: "focus-shortcut",
+      digit: key,
+      ...(area === "Draft" ? { draft: true } : {}),
+      ...(area === "RightReading" ? { read: true, tab: "Sidekick" } : {}),
+      ...(area === "Todo" ? { tab: "Todo" } : {}),
+      ...(area === "Tabs" ? { tab: "Bindings" } : {}),
+      timeout: yield* WaitTimeout.get(),
+    });
   }),
 );
 
