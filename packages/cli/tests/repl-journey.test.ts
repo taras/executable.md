@@ -2020,7 +2020,13 @@ describe("REPL original completed-screen lifecycle", () => {
  */
 function* everyRound(page: ReplPage, newest: number): Operation<void> {
   for (let order = newest; order >= 1; order -= 1) {
-    yield* chooseInlineRound(page, order);
+    if (order === newest && trail(page.screen()).includes("New round draft")) {
+      // The selected number preserves the open editor and its focus.
+      yield* pressNumber(page, order);
+      expect(trail(page.screen())).toContain("New round draft");
+    } else {
+      yield* chooseInlineRound(page, order);
+    }
     // The newest number keeps an open editor open, so the newest Round's own trail may be
     // behind it; every older Round's choice puts the editor away.
     if (order < newest) {
@@ -2391,11 +2397,9 @@ describe("REPL original visible guidance and controlled typing", () => {
       one.shows("has not finished"),
     );
     expect(roundStatusOf(refused)).toContain("Round 1");
-    expect(refused.locate("has not finished").row).toBeLessThan(
-      refused.locate("New round draft").row,
-    );
+    expect(refused.locate("has not finished").row).toBe(refused.locate("Pause").row - 1);
     expect(newestNumber(refused)).toBe(1);
-    expect(refused.size.rows - 1).toBe(refused.locate("Discard").row + 1);
+    expect(refused.locate("Discard").row).toBe(refused.locate("Pause").row - 4);
     expect(page.screen().found(text, DRAFT_VALUE)).toBe(1);
     expect((yield* retainedModel(page)).entries).toHaveLength(1);
     const fed = page.repl.terminal.fed;
@@ -2423,7 +2427,7 @@ describe("REPL original held reading and canonical startup", () => {
     yield* requestPause(page);
     gate.release();
     yield* pausedAt(page, "Paused");
-    yield* page.until("focus recovered to the running round", (one) => one.focuses("Stop"));
+    yield* page.until("the paused control keeps focus", (one) => one.focuses("Resume"));
     const records = yield* journalRecords(page);
     const reading = page.screen();
     yield* sleep(25);
@@ -2546,6 +2550,9 @@ function* retainedAnswerLines(page: ReplPage): Operation<{ first: string[]; seen
     "the recorded reading owning its keys",
     (one) => one.shows("Recorded answer") && one.shows("Enter does nothing"),
   );
+  // Reopening can restore a scrolled answer. Read from the schema heading.
+  yield* page.key("Home");
+  yield* page.until("the start of the recorded schema", (one) => one.shows("schema"));
   const first = drawerLines(page.screen());
   const compact = (rows: string[]) => rows.join(" ").replace(/\s+/g, " ");
   const seen = [compact(first)];
@@ -2605,7 +2612,7 @@ describe("REPL original retained schema and generated evidence", () => {
       ) {
         const index = page.screen().index;
         const draft = page.screen().locate("+ New Round");
-        yield* page.wheel("down", { column: draft.column, row: draft.row - 2 });
+        yield* page.wheel("down", { column: draft.column + 4, row: draft.row - 2 });
         yield* page.until("the generated source entering the reading", (one) => one.index > index);
       }
       const begins = page.screen().locate(opening);
