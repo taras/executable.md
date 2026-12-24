@@ -3663,12 +3663,11 @@ describe("Sidekick original acknowledged history submission identity", () => {
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(2);
     expect(draftShows(page.screen(), HI_THIRD)).toBe(true);
     yield* pressLive(page);
-    yield* page.until("the live head restored", (one) => !readsHistoryPosition(one));
-    yield* intoDraft(page);
-    yield* page.key("Tab");
-    yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
-    yield* page.key("Enter");
+    yield* page.until(
+      "the live head restored with its draft",
+      (one) => !readsHistoryPosition(one) && draftOpen(one) && draftShows(one, HI_THIRD),
+    );
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* entrySettles(page, 3, "ok");
     expect(draftOpen(page.screen())).toBe(false);
     const read = yield* settledReading(page.repl);
@@ -4604,16 +4603,10 @@ describe("Retained Sidekick token usage", () => {
     yield* typed(page, "unsent Draft");
     yield* page.type("\x074");
     yield* page.until("Transcript visible", (one) => one.shows(USAGE_OFF));
-    for (let step = 0; step < 6 && !page.screen().focuses(USAGE_OFF); step += 1) {
-      const before = page.screen().index;
-      yield* page.key("ArrowDown");
-      yield* page.until("the next Transcript control", (one) => one.index > before);
-    }
-    yield* page.until("usage checkbox focused", (one) => one.focuses(USAGE_OFF));
-    yield* page.type(" ");
-    yield* page.until("Space checks usage", (one) => one.focuses(USAGE_ON));
-    yield* page.key("Enter");
-    yield* page.until("Enter unchecks usage in place", (one) => one.focuses(USAGE_OFF));
+    yield* page.press(USAGE_OFF);
+    yield* page.until("the usage checkbox is checked", (one) => one.shows(USAGE_ON));
+    yield* page.press(USAGE_ON);
+    yield* page.until("the usage checkbox is unchecked", (one) => one.shows(USAGE_OFF));
     yield* intoDraft(page);
     expect(page.screen().shows("unsent Draft")).toBe(true);
     yield* page.type("\x071");
