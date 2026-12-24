@@ -23,18 +23,21 @@
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
+ *
+ * A second group reads the dependencies all of that was built from: what
+ * `scripts/setup-bun-deps.ts` refuses, and where the installed packages lead.
  */
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cp, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
-import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
@@ -44,6 +47,7 @@ import type { Operation } from "effection";
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
+import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TIMEOUT = 60_000;
@@ -340,5 +344,206 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
     );
     expect(yield* until(readdir(cache))).toEqual([]);
+  });
+});
+
+/** A `workspace:*` reference: the member that declares it and the one it names. */
+interface Edge {
+  readonly from: string;
+  readonly name: string;
+  readonly to: string;
+}
+
+/** Every reference between members, from the manifests on disk. */
+function workspaceEdges(): Edge[] {
+  const manifests = [...readWorkspaceManifests(ROOT)].map(([directory, manifest]) => ({
+    directory,
+    name: Reflect.get(Object(manifest), "name"),
+    declared: ["dependencies", "devDependencies"].flatMap((field) =>
+      Object.entries(Object(Reflect.get(Object(manifest), field))),
+    ),
+  }));
+  const directories = new Map(manifests.map(({ name, directory }) => [name, directory]));
+  return manifests.flatMap(({ directory, declared }) =>
+    declared.flatMap(([name, selector]) =>
+      selector === "workspace:*"
+        ? [{ from: directory, name, to: directories.get(name) ?? `no member named ${name}` }]
+        : [],
+    ),
+  );
+}
+
+/** What Bun imports for `specifier` from a package at `directory`, links followed. */
+function* resolved(specifier: string, directory: string): Operation<string> {
+  const resolveSync: unknown = Reflect.get(Object(Reflect.get(globalThis, "Bun")), "resolveSync");
+  if (typeof resolveSync !== "function") {
+    throw new Error("the native dependency checks run under Bun");
+  }
+  const path = yield* until(realpath(resolveSync(specifier, directory)));
+  const inside = relative(yield* until(realpath(ROOT)), path);
+  if (inside.startsWith("..") || isAbsolute(inside)) {
+    throw new Error(`${specifier} resolved outside this checkout, to ${path}`);
+  }
+  if ((yield* until(stat(path))).size === 0) {
+    throw new Error(`${specifier} resolved to an empty file at ${path}`);
+  }
+  return path;
+}
+
+/** `resolved`, or that Bun finds nothing there. */
+function* found(specifier: string, directory: string): Operation<string> {
+  try {
+    return yield* resolved(specifier, directory);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Cannot find")) {
+      return "not found";
+    }
+    throw error;
+  }
+}
+
+function* installedVersion(name: string, directory: string): Operation<unknown> {
+  const manifest = join(ROOT, directory, "node_modules", name, "package.json");
+  return Reflect.get(Object(JSON.parse(yield* readTextFile(manifest))), "version");
+}
+
+describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: false }, () => {
+  const SETUP = "scripts/setup-bun-deps.ts";
+  const AGENT = "packages/agent/package.json";
+
+  /** The setup, the manifests and the lock, in a directory with nothing else. */
+  function* useCheckout(): Operation<Elsewhere> {
+    const elsewhere = yield* useElsewhere(process.execPath);
+    for (const path of [
+      SETUP,
+      "scripts/lib/bun-workspace-lock.ts",
+      "bun.lock",
+      "bunfig.toml",
+      ...[...readWorkspaceManifests(ROOT).keys()].map((member) => join(member, "package.json")),
+    ]) {
+      yield* ensureDir(join(elsewhere.directory, path, ".."));
+      yield* copyFile(join(ROOT, path), join(elsewhere.directory, path));
+    }
+    return elsewhere;
+  }
+
+  /** Run a setup that has to fail, and require that it left the lock alone. */
+  function* setup(checkout: Elsewhere): Operation<ProcessResult> {
+    const run = yield* checkout.run(["--no-install", SETUP, "--offline"]);
+    expect(run.code).toBe(1);
+    const lock = yield* readTextFile(join(checkout.directory, "bun.lock"));
+    expect(lock).toBe(yield* readTextFile(join(ROOT, "bun.lock")));
+    return run;
+  }
+
+  /** What the setup said, having refused before Bun's installer did anything. */
+  function* refusal(checkout: Elsewhere): Operation<string> {
+    const { stdout, stderr } = yield* setup(checkout);
+    expect(stdout).toBe("");
+    expect(stderr).not.toContain("bun install");
+    expect(yield* exists(join(checkout.directory, "node_modules"))).toBe(false);
+    expect(yield* until(readdir(checkout.cache))).toEqual([]);
+    return stderr.split("\n")[0];
+  }
+
+  it("refuses a workspace the lock does not describe before Bun installs", function* () {
+    const checkout = yield* useCheckout();
+    const manifest = join(checkout.directory, AGENT);
+    const declared = JSON.parse(yield* readTextFile(manifest));
+    delete declared.dependencies.zod;
+    yield* writeTextFile(manifest, JSON.stringify(declared));
+
+    expect(yield* refusal(checkout)).toBe(
+      `${AGENT} dependencies.zod is absent, ` +
+        'bun.lock workspaces["packages/agent"].dependencies.zod is "^4.3.6"',
+    );
+
+    yield* rm(manifest);
+    expect(yield* refusal(checkout)).toBe(
+      `${AGENT} is absent, bun.lock workspaces["packages/agent"] is present`,
+    );
+  });
+
+  it("refuses a checkout something already installed into, and leaves it alone", function* () {
+    const checkout = yield* useCheckout();
+    const sentinel = join(checkout.directory, "packages/agent/node_modules/sentinel");
+    yield* ensureDir(join(sentinel, ".."));
+    yield* writeTextFile(sentinel, "kept");
+
+    expect(yield* refusal(checkout)).toContain("packages/agent/node_modules exists.");
+    expect(yield* readTextFile(sentinel)).toBe("kept");
+  });
+
+  it("reaches Bun with a matching workspace, which names the package it lacks", function* () {
+    const run = yield* setup(yield* useCheckout());
+    expect(run.stderr).toMatch(/--offline: "[^"]+" is not in the cache/);
+    expect(run.stderr).toContain("bun install exited 1.");
+  });
+
+  it("links every reference between members to that member's own directory", function* () {
+    expect(yield* exists(join(ROOT, "node_modules/.bun"))).toBe(true);
+    const edges = workspaceEdges();
+    expect(edges.map(({ from }) => from)).toContain("");
+    expect(edges.map(({ from }) => from)).toContain("packages/workflow");
+    // Its own link, so an ancestor that could answer for it does not.
+    const broken: string[] = [];
+    for (const { from, name, to } of edges) {
+      const link = join(ROOT, from, "node_modules", name);
+      const target = (yield* exists(link)) ? yield* until(realpath(link)) : "nothing";
+      if (target !== (yield* until(realpath(join(ROOT, to))))) {
+        broken.push(`${from || "the root"} reaches ${target} for ${name}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  it("resolves each package where it is declared and nowhere else", function* () {
+    const cli = join(ROOT, "packages/cli");
+    const web = join(ROOT, "packages/web");
+    const root = yield* until(realpath(ROOT));
+    for (const [specifier, directory, expected] of [
+      ["@executablemd/cli", ROOT, "packages/cli/src/bun.ts"],
+      ["@executablemd/agent/api", ROOT, "packages/agent/api.ts"],
+      ["@executablemd/agent/host", ROOT, "packages/agent/host.ts"],
+      ["@executablemd/workflow", ROOT, "packages/workflow/plugin.ts"],
+      ["@executablemd/web", cli, "packages/web/mod.ts"],
+    ]) {
+      expect(yield* resolved(specifier, directory)).toBe(join(root, expected));
+    }
+    for (const specifier of [
+      "@executablemd/web",
+      "@executablemd/agent",
+      "@agentclientprotocol/sdk",
+    ]) {
+      expect(`${specifier}: ${yield* found(specifier, ROOT)}`).toBe(`${specifier}: not found`);
+    }
+
+    const sdk = "@agentclientprotocol/sdk";
+    expect(yield* installedVersion(sdk, "packages/acp")).toBe("2.15.0");
+    expect(yield* installedVersion(sdk, "packages/cli")).toBe("1.3.0");
+    expect(yield* installedVersion(sdk, "packages/test-agent")).toBe("1.3.0");
+    expect(yield* resolved(sdk, join(ROOT, "packages/acp"))).not.toBe(yield* resolved(sdk, cli));
+
+    const effection = yield* resolved("effection", ROOT);
+    expect(yield* installedVersion("effection", "")).toBe("4.1.0");
+    expect(yield* resolved("effection", join(ROOT, "packages/core"))).toBe(effection);
+    expect(yield* resolved("effection", cli)).toBe(effection);
+
+    for (const specifier of [
+      "@rjsf/shadcn/lib/Theme/index.js",
+      "@rjsf/validator-ajv8",
+      "react",
+      "@fontsource/montserrat/files/montserrat-latin-400-normal.woff2",
+      "@fontsource/space-mono/files/space-mono-latin-400-normal.woff2",
+    ]) {
+      yield* resolved(specifier, web);
+    }
+  });
+
+  it("installs the development tools and this platform's native package", function* () {
+    yield* resolved("typescript", ROOT);
+    const oxlint = yield* until(realpath(join(ROOT, "node_modules/oxlint")));
+    const libc = { linux: "-gnu", win32: "-msvc" }[String(process.platform)] ?? "";
+    yield* resolved(`@oxlint/binding-${process.platform}-${process.arch}${libc}`, oxlint);
   });
 });

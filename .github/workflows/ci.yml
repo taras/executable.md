@@ -777,7 +777,9 @@ jobs:
           name: standalone-bun-inputs
           path: packages
 
-      - run: bun install
+      # Refuses a workspace `bun.lock` does not describe, then installs exactly
+      # that lock. `--no-install` keeps Bun from fetching anything before it has.
+      - run: bun --no-install scripts/setup-bun-deps.ts
 
       # After the install, which could put another `bun` first on PATH. The
       # script refuses a runner or runtime that is not the row's target.

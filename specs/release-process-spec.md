@@ -505,7 +505,9 @@ per-invocation flag scan for every *other* entrypoint a workflow compiles.
 Preparation comes in two kinds, and only one of them is anybody's routine.
 **Host preparation** — `deno task deps`, and `deno task setup` around it — caches
 what the machine it runs on needs, and is what a developer and every ordinary CI
-job runs. **Target preparation** — `deno task deps:target <target>` — caches the
+job runs. The native `standalone-bun` rows are the exception: they receive
+generated modules and run [a dependency phase of their
+own](#the-native-dependency-phase). **Target preparation** — `deno task deps:target <target>` — caches the
 *selected target's* dependency graph, whether or not that target happens to match
 the runner's own platform, and exists solely for a release job and for
 `verify:clean`'s representative target. A local setup never performs it, so it
@@ -868,6 +870,67 @@ The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
 pinned Rust toolchain for that host compiles the Markdown module to bytes the
 recipe (§13) refuses.
+
+#### The native dependency phase
+
+Each row checks out the repository, sets up Bun 1.5.0 and the Deno peer, and
+downloads those generated modules. It then runs
+`bun --no-install scripts/setup-bun-deps.ts`, records its host, and runs its
+suites, in that order. The command is the dependency phase of setup alone. It
+installs into a separate fresh checkout, prepares no generated module and records
+no prepared state, so `scripts/compile-bun.ts` still refuses the tree it leaves.
+
+It runs before any package is installed, so it imports only local source and
+built-ins, and `--no-install` keeps Bun from fetching what an import names. It
+refuses, before the package manager starts:
+
+- a Bun other than 1.5.0, or any argument but one `--offline`;
+- a `node_modules` in the root or a member, a link or a partial one included. It
+  never replaces or repairs an installed tree;
+- a root `workspaces` other than `["packages/*"]`. Each directory there that has a
+  `package.json` is a member, and a link there is refused;
+- a manifest or a `bun.lock` that cannot be read or parsed;
+- a `bun.lock` that does not record exactly those manifests.
+
+The last check covers the root and every member, private ones included, in both
+directions. Presence, `name`, `version`, and each key and value of `bin`,
+`dependencies` and `devDependencies` are equal strings; key order does not matter
+and a range that admits the same version is still a difference. Publication
+membership (§2) is a separate rule. The refusal names the manifest, the field and
+both values, with an absent one called absent:
+
+```text
+packages/agent/package.json dependencies.zod is absent, bun.lock workspaces["packages/agent"].dependencies.zod is "^4.3.6"
+```
+
+Running setup again cannot repair that. Either the manifest edit is restored, or
+`bun.lock` is deliberately updated with Bun 1.5.0 in a separate checkout and
+reviewed, restamped as §2 describes after a version bump. Setup does neither.
+
+A shape outside these is refused rather than ignored:
+
+| Part of `bun.lock` | Accepted |
+| --- | --- |
+| Envelope | `lockfileVersion` 1, `configVersion` 1, `workspaces` and `packages`, and nothing else |
+| Root workspace | `dependencies` and `devDependencies` |
+| Member workspace | those two, `bin`, and a nonempty `name` and `version`; each name belongs to one member |
+| Member package | `["<name>@workspace:packages/<directory>"]` under the member's name. Every reference to a member is `workspace:*`, and every `workspace:` reference names a member |
+| Registry package | `["<name>@<version>", "", metadata, "sha512-…"]` under a key that is or ends in the package's name. The metadata holds only `dependencies`, `optionalDependencies`, `peerDependencies`, `bin`, `optionalPeers`, `os` and `cpu`, and no member's name is taken from a registry |
+
+A manifest declaring `peerDependencies`, `optionalDependencies`,
+`peerDependenciesMeta`, `bundleDependencies`, `bundledDependencies`, `catalog`,
+`catalogs`, `overrides`, `resolutions` or `patchedDependencies` is refused too. Versions, digests, peers
+and platforms are Bun's to resolve.
+
+It then runs one `bun install --frozen-lockfile --ignore-scripts --linker
+isolated` with the Bun that is running it, adding `--offline` when asked. No
+install script runs. Development and this platform's optional packages are
+installed. When the install has ended, however it ended, `bun.lock` must still
+hold the bytes it held before; a changed or unreadable one fails setup even if
+the install succeeded, and is reported after the install's own failure when both
+happen. A failed install keeps its exit status. The checkout of a failed run is
+discarded, and a retry starts from a fresh one with the same package cache if
+that helps: `--offline` succeeds only when an earlier online run filled it.
 
 ### The documentation smoke
 
