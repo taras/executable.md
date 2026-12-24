@@ -179,15 +179,64 @@ Adds a field to the form an `<Elicit>` asks with.
 
 Write it directly in the content of an `<Elicit>` that has no `schema`. `name` is
 the property the answer holds it under, and `label` is what the person reads.
-`type` is `text`, a single line, or `number`; without it the field is text.
+`type` is `text`, a single line, `number`, or `boolean`, a checkbox; without it
+the field is text. `help` is a sentence shown with the field.
 
 A `required` field has to be filled in. One that is not required and was left
-untouched is absent from the answer.
+untouched is absent from the answer. A checkbox starts unchecked and always
+answers `true` or `false`, so it takes no `required`.
 
 Fields are read before the rest of the content runs, so a mistake in one stops
 the question before the content has any effect. That is also why a field inside
 an `<If>` or another component is refused: it has to be written where the
 `<Elicit>` can read it.
+
+## Form.Select1
+
+Asks for one of several choices, in the form an `<Elicit>` asks with.
+
+```mdx
+<Form.Select1 name="channel" label="Channel" required>
+  <Form.Item label="Early access" value="beta" />
+  <Form.Item label="Everyone" value="stable" />
+</Form.Select1>
+```
+
+It is a field, so it is written where a `<Form.Input>` is and takes the same
+`name`, `label`, `help` and `required`. Its content is its choices and nothing
+else. The answer is the chosen item's `value`, here `beta` or `stable`,
+and is absent when nobody chose and the field is not required.
+
+## Form.Item
+
+Adds a choice to a `<Form.Select1>`, directly inside it.
+
+```mdx
+<Form.Item label="Early access" value="beta" />
+```
+
+`label` is what the person reads and `value` is the text the answer holds. No two
+choices of one field may share either.
+
+## Form.Secret
+
+Asks for a password, in the form an `<Elicit>` asks with.
+
+```mdx
+<Elicit as="access">
+Which token publishes this?
+
+<Form.Secret name="token" label="Release token" required />
+</Elicit>
+```
+
+It is a field, written where a `<Form.Input>` is, and takes the same
+`name`, `label`, `help` and `required`. It holds one line, which is hidden while
+it is typed. A command can take it as `{access.token}`, and `<Json>` shows
+`[redacted]` in its place.
+
+The password is never recorded. A run that resumes before the document finished
+asks for it again, beside the answers it did record.
 
 ## File
 

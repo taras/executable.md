@@ -36,8 +36,8 @@
  *
  * Asking is three steps and the order is the whole of it. The schema compiles
  * first — the author's, or the one the fields derive — so a question that cannot
- * be used fails before the body expands and before anyone is asked. The body expands next, on every execution
- * including a replay, because the rendered message is half of what identifies
+ * be used fails before the body expands and before anyone is asked. The body
+ * expands next, on every execution including a replay, because the rendered message is half of what identifies
  * the question. The journal wraps only the asking, so a replay restores the
  * unmarked answer without contacting a provider. Marked continuation obtains
  * fresh missing fields while retaining recorded public context.

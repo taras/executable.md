@@ -39,7 +39,16 @@ import { FOLLOW_RUNNING_COMPONENT, type ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
-import { boundaries, caretFor, eraseAt, insertAt, reindentedCaret, selectedText } from "./caret.ts";
+import {
+  boundaries,
+  caretFor,
+  eraseAt,
+  insertAt,
+  maskedCaret,
+  reindentedCaret,
+  selectedText,
+  unmaskedCaret,
+} from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
@@ -272,6 +281,7 @@ import type {
   ReplScope,
 } from "./model.ts";
 import { elapsedTime } from "./elapsed-time.ts";
+import { CHECKED } from "./elicitation.ts";
 import type { ReplFormField, ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAgentReading,
@@ -2227,7 +2237,12 @@ export function answerRefused(
     form: Object.freeze({ ...state.form, messages: Object.freeze([...messages]) }),
     ...(first === undefined
       ? {}
-      : { restore: Object.freeze({ kind: "reveal" as const, key: formLineKey(first.name) }) }),
+      : {
+          restore: Object.freeze({
+            kind: "reveal" as const,
+            key: controlKey(first, state.form.values),
+          }),
+        }),
   });
 }
 
@@ -2869,12 +2884,35 @@ export function reduceRepl(
   action: ReplAction,
   model: ReplModel,
   live: ReplLive,
+  admission: ReplAdmission = NOTHING_ADMITTED,
+  presented: ReplPresented | undefined = undefined,
+): ReplTransition {
+  const next = reduced(given, action, model, live, admission, presented);
+  const form = live.question?.form;
+  // Close is one of many ways off this drawer: a new Round, another Round, a
+  // surface and a permission request each take its place too. So what hides a
+  // password is that the drawer has gone and not which action took it.
+  return form?.authored === true && asksRound(given) && !asksRound(next.state)
+    ? { ...next, state: Object.freeze({ ...next.state, form: hiddenForm(form, next.state.form) }) }
+    : next;
+}
+
+/** Whether the Round's question drawer is on this screen. */
+function asksRound(state: ReplState): boolean {
+  return state.route.drawers.some((drawer) => drawer.kind === "live-elicit");
+}
+
+function reduced(
+  given: ReplState,
+  action: ReplAction,
+  model: ReplModel,
+  live: ReplLive,
   // What the frame measured and admitted, for the decisions that depend on it:
   // how far each window may move, and from where. It is the same answer the
   // descriptions were built from, so a scroll cannot clamp against a capacity
   // the screen is not showing. A caller that states none moves no window — an
   // unmeasured frame has admitted nothing.
-  admission: ReplAdmission = NOTHING_ADMITTED,
+  admission: ReplAdmission,
   /**
    * The editable drawer that frame presented, including its question owner.
    *
@@ -2883,13 +2921,13 @@ export function reduceRepl(
    * only the frame knows that. A caller that states none presents no form,
    * which is the safe answer — typing then reaches the visible input.
    */
-  presented: ReplPresented | undefined = undefined,
+  presented: ReplPresented | undefined,
 ): ReplTransition {
   // Whoever pressed this key has moved on from wherever the last drawer put
   // focus, so the claim does not outlive the commit it was made for.
   const state =
     given.restore === undefined ? given : Object.freeze({ ...given, restore: undefined });
-  const answering = state.route.drawers.some((drawer) => drawer.kind === "live-elicit");
+  const answering = asksRound(state);
   // The Sidekick's form, while its drawer is the one presented. One question
   // drawer is open at a time, so this is also what says the keystrokes below
   // belong to this form rather than to the entry's or to either composer.
@@ -4348,7 +4386,17 @@ export function reduceRepl(
       }
       return settled({
         ...state,
-        form: choosing(live.question.form, state.form, field, action.option),
+        // Going on from the option already chosen takes it along rather than
+        // letting it go.
+        form:
+          action.next !== undefined &&
+          action.next !== formOptionKey(field.name, action.option) &&
+          state.form.values[field.name] === action.option
+            ? state.form
+            : choosing(live.question.form, state.form, field, action.option),
+        ...(action.next === undefined
+          ? {}
+          : { restore: Object.freeze({ kind: "reveal", key: action.next }) }),
         refusal: undefined,
       });
     }
@@ -4856,10 +4904,16 @@ function editCaret(
     if (field.choices !== undefined) {
       return refuse(state, "this field is answered by choosing one of its options.");
     }
-    const caret = change(form.values[field.name] ?? "", form.carets?.[field.name]);
+    const value = form.values[field.name] ?? "";
+    const moved =
+      action.kind === "move-caret" && question.authored === true && field.secret === true
+        ? action.caret
+        : undefined;
+    const caret =
+      moved === undefined ? change(value, form.carets?.[field.name]) : unmaskedCaret(value, moved);
     // Erasing in an authored line that is already empty edits nothing: writing it
     // would turn a field nobody touched into one somebody cleared.
-    const untouched = question.authored === true && caret.value === (form.values[field.name] ?? "");
+    const untouched = question.authored === true && caret.value === value;
     const next =
       action.kind === "move-caret" || untouched ? form : written(form, field.name, caret.value);
     const edited = { ...next, field: field.name, carets: { ...next.carets, [field.name]: caret } };
@@ -8160,6 +8214,17 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   if (focused !== undefined && focused.startsWith("drawer:choice:")) {
     // One offered value. Taking it fills the field rather than answering the
     // question, which still needs submitting.
+    const form = presentedForm(view);
+    if (form?.form.authored === true) {
+      const box = form.form.fields.find(
+        (one) => one.checkbox === true && focused === controlKey(one, form.held.values),
+      );
+      return box === undefined
+        ? "Enter chooses"
+        : form.held.values[box.name] === CHECKED
+          ? "Space unchecks"
+          : "Space checks";
+    }
     return letsGo(view, focused) ? "Enter clears" : "Enter chooses";
   }
   if (focused?.startsWith("drawer:value:") === true && presentedForm(view)?.form.authored) {
@@ -12131,17 +12196,34 @@ function formContent(
       focused !== DETAILS_EXIT);
   const errors = held.messages.map((message, offset) => ({ message, offset }));
   for (const [at, one] of form.fields.entries()) {
-    const value = one.secret
-      ? (held.values[one.name] ?? "").length > 0
-        ? "********"
-        : ""
-      : (held.values[one.name] ?? "");
+    const entered = held.values[one.name] ?? "";
+    const next = form.authored === true ? nextControl(form, held.values, at) : undefined;
+    // A schema's protected value says only that there is one. An authored
+    // password shows a dot for each character, so its caret has a place to be.
+    const hidden =
+      one.secret === true && form.authored === true
+        ? maskedCaret(caretFor(entered, held.carets?.[one.name]))
+        : undefined;
+    const value = hidden?.value ?? (one.secret && entered.length > 0 ? "********" : entered);
     const required = requiredNow(form, held.values, one);
     // A protected choice marks no option, so its own row says it is answered.
     const masked = one.choices !== undefined && one.secret === true ? value : "";
     const own = errors.filter(({ message }) => message.field === one.name);
     if (content.length > 0) {
       content.push(blankRow(`drawer:field:${one.name}:above`, width));
+    }
+    if (one.checkbox === true) {
+      content.push(checkboxRow(one, held, width, next));
+      if (one.description !== undefined) {
+        const help = fieldAboutKey(one.name);
+        content.push(
+          ...flushRows(help, one.description, width, styleOf("field-hint"), notices, NOTICE_INDENT),
+        );
+      }
+      for (const { message, offset } of own) {
+        content.push(...errorRows(offset, message.message, width, notices));
+      }
+      continue;
     }
     const named = fieldNameRuns(one, required, masked, width);
     const naming = `drawer:field:${one.name}`;
@@ -12171,7 +12253,7 @@ function formContent(
       );
     }
     if (one.choices !== undefined) {
-      content.push(...choiceRows(one, one.choices, held, width, asking));
+      content.push(...choiceRows(one, one.choices, held, width, asking, next));
     } else {
       // The one editable line for this field, which is where text and Backspace
       // land while it has focus.
@@ -12185,9 +12267,9 @@ function formContent(
           {
             here: focused,
             field: one.name,
-            caret: held.carets?.[one.name],
+            caret: hidden ?? held.carets?.[one.name],
             ...(own.length === 0 ? {} : { invalid: true }),
-            ...(form.authored === true ? { next: nextControl(form, at) } : {}),
+            ...(next === undefined ? {} : { next }),
             ...(asking === undefined ? {} : { question: asking }),
           },
         ),
@@ -12219,26 +12301,53 @@ function formLineKey(name: string): string {
   return `drawer:value:${name}`;
 }
 
-/** The row naming the authored field whose line is at `at`, or `at` where there is none. */
-function authoredNameRow(
+function formOptionKey(name: string, option: string): string {
+  return `drawer:choice:${name}:${option}`;
+}
+
+/** The option of a field that focus enters on: the chosen one, or the first. */
+function enteringOption(choices: readonly string[], chosen: string | undefined): string {
+  return chosen !== undefined && choices.includes(chosen) ? chosen : choices[0];
+}
+
+/** The control of one field that focus enters on. */
+function controlKey(field: ReplFormField, values: Readonly<Record<string, string>>): string {
+  return field.choices === undefined
+    ? formLineKey(field.name)
+    : formOptionKey(field.name, enteringOption(field.choices, values[field.name]));
+}
+
+/**
+ * The rows of the authored field whose control is at `at`, from its name to its
+ * last error, or none where the row there is no such control.
+ */
+function authoredFieldRows(
   view: ReplView,
   rows: readonly (DrawerRow | ReplSessionRow)[],
   at: number,
-): number {
+): { readonly from: number; readonly to: number } | undefined {
   const row = rows[at];
   if (presentedForm(view)?.form.authored !== true || row === undefined || !("field" in row)) {
-    return at;
+    return undefined;
   }
-  const name = rows.findIndex(
-    (one) => "described" in one && one.described.key === `drawer:field:${row.field?.name}`,
+  const keys = rows.map((one) => ("described" in one ? one.described.key : ""));
+  const name = keys.indexOf(`drawer:field:${row.field?.name}`);
+  const after = keys.findIndex(
+    (key, index) =>
+      index > at &&
+      ((key.startsWith("drawer:field:") && key.endsWith(":above")) || key === "drawer:form:rest"),
   );
-  return name < 0 ? at : name;
+  return { from: name < 0 ? at : name, to: after < 0 ? rows.length - 1 : after - 1 };
 }
 
 /** Where Enter goes from one authored field: the next one, and Submit after the last. */
-function nextControl(form: ReplQuestionForm, at: number): string {
+function nextControl(
+  form: ReplQuestionForm,
+  values: Readonly<Record<string, string>>,
+  at: number,
+): string {
   const next = form.fields[at + 1];
-  return next === undefined ? FORM_SUBMIT : formLineKey(next.name);
+  return next === undefined ? FORM_SUBMIT : controlKey(next, values);
 }
 
 /** Whether a message is about a field this form shows. */
@@ -12329,27 +12438,30 @@ function choiceRows(
   held: ReplFormState,
   width: number,
   asking: string | undefined,
+  /** The control Enter goes on to, for an authored field. */
+  next: string | undefined,
 ): readonly DrawerRow[] {
   const value = held.values[one.name];
   // A protected answer is not said on the screen, and a mark beside the option
   // would say it.
   const chosen = one.secret === true ? undefined : value;
-  const enters = chosen !== undefined && choices.includes(chosen) ? chosen : choices[0];
-  return choices.map((option) => {
+  const enters = enteringOption(choices, chosen);
+  return choices.map((option, at) => {
     const mark = option === chosen ? CHOSEN : OFFERED;
     const runs = padded(
       tokenRuns([
         { text: mark, token: option === chosen ? "option-chosen" : "field-hint" },
-        { text: ` ${option}`, token: "form-option" },
+        { text: ` ${one.labels?.[at] ?? option}`, token: "form-option" },
       ]),
       width,
       "control-room",
     );
     return {
       described: row(
-        `drawer:choice:${one.name}:${option}`,
+        formOptionKey(one.name, option),
         runText(runs),
         {
+          ...(next === undefined ? {} : { next }),
           ...(asking === undefined
             ? { select: "form-choice", field: one.name, option }
             : { select: "sidekick-form-choice", field: one.name, option, question: asking }),
@@ -12361,6 +12473,41 @@ function choiceRows(
       ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
     };
   });
+}
+
+/** A checkbox: its label beside its box, on the one row that is its control. */
+function checkboxRow(
+  one: ReplFormField,
+  held: ReplFormState,
+  width: number,
+  next: string | undefined,
+): DrawerRow {
+  const checked = held.values[one.name] === CHECKED;
+  const runs = padded(
+    tokenRuns([
+      { text: checked ? "☑" : "☐", token: checked ? "option-chosen" : "field-hint" },
+      { text: ` ${one.title ?? one.name}`, token: "form-label" },
+    ]),
+    width,
+    "control-room",
+  );
+  return {
+    described: row(
+      formOptionKey(one.name, CHECKED),
+      runText(runs),
+      {
+        select: "form-choice",
+        field: one.name,
+        option: CHECKED,
+        checkbox: true,
+        enters: true,
+        ...(next === undefined ? {} : { next }),
+      },
+      styleOf("form-option"),
+      { runs, near: true },
+    ),
+    field: { name: one.name, value: checked ? CHECKED : "" },
+  };
 }
 
 /** One setting, said as a reader reads it: a model and an effort, or neither. */
@@ -13530,12 +13677,13 @@ function flushRows(
   width: number,
   style: ReplRowStyle,
   notices?: ReplPreparedNotices,
+  indent = "",
 ): readonly DrawerRow[] {
   const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
   return prepared.map((row, offset) => ({
     described: drawerLine(
       offset === 0 ? key : `${key}:${offset}`,
-      row.slice(NOTICE_INDENT.length),
+      `${indent}${row.slice(NOTICE_INDENT.length)}`,
       width,
       style,
     ),
@@ -16234,10 +16382,11 @@ function offsetFor(
         requested.key === PERMISSION_ANCHOR
           ? Math.min(at + 2, rows.length - 1)
           : lastErrorRow(rows, at);
-      // An authored field comes into view from its name, where all of it fits.
-      const name = authoredNameRow(view, rows, at);
-      const top = last - name < capacity ? name : at;
-      return Math.min(Math.max(held, last - capacity + 1), top);
+      // An authored field comes into view whole, from its name, where it fits.
+      const own = authoredFieldRows(view, rows, at);
+      const { from, to } =
+        own !== undefined && own.to - own.from < capacity ? own : { from: at, to: last };
+      return Math.min(Math.max(held, to - capacity + 1), from);
     }
   }
   if (window === DRAWER_WINDOW && capacity > 0) {

@@ -182,7 +182,7 @@ describe("the WebForm elicitation provider", () => {
       }
     });
 
-    expect(failure).toContain("cannot show <Form.Input> fields, so nobody was asked");
+    expect(failure).toContain("cannot show fields written inside <Elicit>, so nobody was asked");
     expect(opened).toBe(0);
   });
 

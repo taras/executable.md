@@ -52,7 +52,7 @@ export function installWebElicitation(): Operation<void> {
       *elicit([request]): Operation<Json> {
         if (request.form !== undefined) {
           throw new ElicitationProviderError(
-            "This browser form cannot show <Form.Input> fields, so nobody was asked. " +
+            "This browser form cannot show fields written inside <Elicit>, so nobody was asked. " +
               "Ask with <Elicit schema={…}> here.",
           );
         }

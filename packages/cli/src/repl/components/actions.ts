@@ -290,8 +290,13 @@ export type ReplAction =
     }
   /** Give this form field the focus that text and Backspace act on. */
   | { readonly kind: "select-field"; readonly field: string }
-  /** Put one offered enum value into one field. */
-  | { readonly kind: "choose"; readonly field: string; readonly option: string }
+  /** Put one offered value into one field, and move focus to `next` where it names a control. */
+  | {
+      readonly kind: "choose";
+      readonly field: string;
+      readonly option: string;
+      readonly next?: string;
+    }
   /**
    * Move the read-only message region by whole lines.
    *

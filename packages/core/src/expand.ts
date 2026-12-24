@@ -132,15 +132,17 @@ import { DeclaredMarkdownError } from "./components/declared-markdown.ts";
 import type { PrivateImport } from "./components/declared-markdown.ts";
 import Scenario, { scenarioContent } from "./components/Scenario.ts";
 import Elicit, { elicitFields } from "./components/Elicit.ts";
-import FormInput, {
-  FORM_INPUT,
+import {
+  FORM_ELEMENTS,
+  formElementViolation,
   formField,
-  formInputViolation,
-  isFormInput,
+  formNames,
+  isFormField,
+  isFormItem,
   missingQuestionMessage,
-  props as formInputProps,
-  replacedFormInputMessage,
-} from "./components/FormInput.ts";
+  replacedMessage,
+  requiredCheckboxMessage,
+} from "./components/FormFields.ts";
 import type { FormField } from "./elicit-form.ts";
 import CoreTest from "./components/Test.ts";
 import { carriesTestActivationDecision } from "./test-activation.ts";
@@ -4272,7 +4274,7 @@ function* raiseFrom(segment: ErrorSegment, from: unknown): Operation<ErrorSegmen
  * The fields one `<Elicit>` was written with, in authored order.
  *
  * Read before the invocation starts, so a field that cannot be used stops the
- * question ahead of anything its content does. `Form.Input` is imported as the
+ * question ahead of anything its content does. Each name is imported as the
  * element itself would import it: what the name resolves to is the resolver's
  * decision, and an element naming any other component is not a field.
  */
@@ -4280,39 +4282,60 @@ function* readFormFields(
   children: readonly Segment[],
   imports: ComponentImportTerminal | undefined,
 ): Operation<Result<readonly FormField[]>> {
-  const elements = children.filter(isFormInput);
+  const elements = children.filter(isFormField);
   if (elements.length === 0) {
     return Err(new Error(missingQuestionMessage()));
   }
   try {
     const { position } = elements[0];
-    const answered: ImportedDefinition =
-      imports === undefined
-        ? yield* importComponent(FORM_INPUT, position)
-        : yield* importThroughTerminal(FORM_INPUT, position, (asked, at) =>
-            imports(asked, at, undefined),
-          );
-    if (answered.kind !== "function" || answered.fn !== FormInput) {
-      return Err(new Error(replacedFormInputMessage()));
+    for (const name of formNames(elements)) {
+      const answered: ImportedDefinition =
+        imports === undefined
+          ? yield* importComponent(name, position)
+          : yield* importThroughTerminal(name, position, (asked, at) =>
+              imports(asked, at, undefined),
+            );
+      if (answered.kind !== "function" || answered.fn !== FORM_ELEMENTS.get(name)?.fn) {
+        return Err(new Error(replacedMessage(name)));
+      }
     }
     const fields: FormField[] = [];
     for (const element of elements) {
-      if (!element.selfClosing) {
-        const message = "<Form.Input> has no content. Write it self-closing: <Form.Input … />.";
-        return Err(new Error(positioned(message, element)));
+      const accepted = yield* formElementProps(element);
+      const items: Record<string, Json>[] = [];
+      for (const item of element.children.filter(isFormItem)) {
+        items.push(yield* formElementProps(item));
       }
-      const refused = formInputViolation(element);
-      if (refused !== undefined) {
-        return Err(new Error(positioned(refused.message, element)));
-      }
-      const { props, expressions, projectedEnv } = element;
-      const resolved = yield* resolveExpressionProps(props, expressions, FORM_INPUT, projectedEnv);
-      fields.push(formField(yield* validateProps(FORM_INPUT, resolved, formInputProps)));
+      fields.push(formField(element.name, accepted, items));
     }
     return Ok(fields);
   } catch (error) {
     return Err(error instanceof Error ? error : new Error(String(error)));
   }
+}
+
+/** One form element's props, once its own source and its schema accept them. */
+function* formElementProps(element: ComponentElement): Operation<Record<string, Json>> {
+  const { name, props, expressions, projectedEnv } = element;
+  const declared = FORM_ELEMENTS.get(name);
+  if (declared === undefined) {
+    throw new Error(`<${name}> is not a form element.`);
+  }
+  const refused = formElementViolation(element);
+  if (refused !== undefined) {
+    throw new Error(positioned(refused.message, element));
+  }
+  if (declared.form === "self-closing" && !element.selfClosing) {
+    const message = `<${name}> has no content. Write it self-closing: <${name} … />.`;
+    throw new Error(positioned(message, element));
+  }
+  const resolved = yield* resolveExpressionProps(props, expressions, name, projectedEnv);
+  const accepted = yield* validateProps(name, resolved, declared.props);
+  const checkbox = requiredCheckboxMessage(accepted);
+  if (checkbox !== undefined) {
+    throw new Error(positioned(checkbox, element));
+  }
+  return accepted;
 }
 
 /**
@@ -4610,7 +4633,7 @@ function* expandFunctionComponent(
                 ? scenarioContent(validatedProps.title, children, position)
                 : fields === undefined
                   ? children
-                  : children.filter((child) => !isFormInput(child)),
+                  : children.filter((child) => !isFormField(child)),
             narrowedSyntax: undefined,
             caller: {
               sourceOwner,

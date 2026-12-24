@@ -26,8 +26,8 @@ import { projectElicitationAnswer } from "@executablemd/core/host";
  *
  * ## Authored fields are presented as they were written
  *
- * A question asked with `<Form.Input>` carries Core's own form beside the schema
- * derived from it. The provider shows those fields and offers a draft to the
+ * A question asked with fields carries Core's own form beside the schema derived
+ * from it. The provider shows those fields and offers a draft to the
  * form's `accept`, so the schema language above has no say in it. Only an owner
  * that asks for such questions is given them; every other one refuses.
  *
@@ -68,6 +68,9 @@ import type {
 } from "@executablemd/core";
 import type { Json } from "@executablemd/durable-streams";
 
+/** What a checked box holds in a form's values. An unchecked one holds nothing. */
+export const CHECKED = "true";
+
 /** What one field's value must also satisfy, when the schema says so. */
 export interface ReplFieldConstraint {
   readonly name: string;
@@ -83,6 +86,10 @@ export interface ReplFormField extends ReplFieldConstraint {
   readonly description: string | undefined;
   /** The exact values offered, when the field is an enum. */
   readonly choices: readonly string[] | undefined;
+  /** What each of `choices` is shown as, where that is not the value itself. */
+  readonly labels?: readonly string[];
+  /** A box to check, held as the one choice {@link CHECKED} or as nothing. */
+  readonly checkbox?: true;
   /** Whether the root requires it however the rest of the form is filled. */
   readonly required: boolean;
 }
@@ -466,33 +473,36 @@ export function readQuestionForm(schema: Json): ReplQuestionForm {
   });
 }
 
-/**
- * An authored form as this REPL presents it.
- *
- * Read from the fields and not from the schema derived from them. A kind the
- * form has no control for is refused before anybody is asked.
- */
+/** An authored form as this REPL presents it, read from its fields and not their schema. */
 function authoredForm(form: ElicitationForm): ReplQuestionForm {
   return Object.freeze({
     title: undefined,
     description: undefined,
     fields: Object.freeze(
       form.fields.map((field): ReplFormField => {
-        if (field.kind === "checkbox" || field.kind === "choice") {
-          throw new ElicitationProviderError(
-            `This REPL cannot show the ${field.kind} field ${JSON.stringify(field.name)}, ` +
-              "so nobody was asked.",
-          );
-        }
-        return Object.freeze({
+        const shown = {
           name: field.name,
           title: field.label,
           description: field.help,
           choices: undefined,
           minLength: undefined,
-          required: field.required === true,
-          ...(field.kind === "password" ? { secret: true } : {}),
-        });
+          required: field.kind !== "checkbox" && field.required === true,
+        };
+        switch (field.kind) {
+          case "checkbox":
+            return Object.freeze({ ...shown, choices: Object.freeze([CHECKED]), checkbox: true });
+          case "choice":
+            return Object.freeze({
+              ...shown,
+              choices: Object.freeze(field.options.map(({ value }) => value)),
+              labels: Object.freeze(field.options.map(({ label }) => label)),
+            });
+          case "password":
+            return Object.freeze({ ...shown, secret: true });
+          case "text":
+          case "number":
+            return Object.freeze(shown);
+        }
       }),
     ),
     condition: undefined,
@@ -518,7 +528,13 @@ function authoredQuestion(message: string, form: ElicitationForm): Presented {
     message: message.trimEnd(),
     form: authoredForm(form),
     judge(values) {
-      const accepted = form.accept(values);
+      const draft: Record<string, string | boolean> = { ...values };
+      for (const { kind, name } of form.fields) {
+        if (kind === "checkbox") {
+          draft[name] = values[name] === CHECKED;
+        }
+      }
+      const accepted = form.accept(draft);
       if (accepted.ok) {
         return { kind: "valid", value: accepted.value };
       }
@@ -607,7 +623,7 @@ export function* useReplElicitation(
         // describe them, so a form drawn from it would not be the author's.
         if (request.form !== undefined && !authoredFields) {
           throw new ElicitationProviderError(
-            "This REPL cannot show <Form.Input> fields here, so nobody was asked. " +
+            "This REPL cannot show fields written inside <Elicit> here, so nobody was asked. " +
               "Ask with <Elicit schema={…}>.",
           );
         }

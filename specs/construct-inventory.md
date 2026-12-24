@@ -63,7 +63,10 @@ A non-normative table of the selected public vocabulary. In props, `?` marks an 
 | <code>Fail</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>message: string</code> | <code>text: string</code> |
 | <code>Fetch</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>url: string; method?: string; headers?: object; timeout?: string</code> | <code>text: string</code> |
 | <code>File.Copy</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>from: string; to: string</code> | <code>text: string</code> |
-| <code>Form.Input</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>name: string; label: string; type?: string; required?: boolean</code> | <code>text: string</code> |
+| <code>Form.Input</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>name: string; label: string; help?: string; type?: string; required?: boolean</code> | <code>text: string</code> |
+| <code>Form.Item</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>label: string; value: string</code> | <code>text: string</code> |
+| <code>Form.Secret</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>name: string; label: string; help?: string; required?: boolean</code> | <code>text: string</code> |
+| <code>Form.Select1</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>name: string; label: string; help?: string; required?: boolean</code> | <code>text: string</code> |
 | <code>Glob</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>include: array; exclude?: array</code> | <code>value: array</code> |
 | <code>Json</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>value: capture</code> | <code>text: string</code> |
 | <code>Parse</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>schema: schema</code> | <code>value: schema</code> |

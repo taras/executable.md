@@ -17,6 +17,8 @@ export interface ReplCaretRow {
   readonly stops: readonly { readonly offset: number; readonly column: number }[];
 }
 
+const MASK = "•";
+
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function boundaries(value: string): readonly number[] {
@@ -72,6 +74,19 @@ export function caretFor(value: string, held: ReplCaret | undefined): ReplCaret 
   return anchor !== undefined && anchor !== offset
     ? { ...rest, offset, anchor }
     : { ...rest, offset };
+}
+
+/** What a caret over hidden text shows: one dot for each character, at the same place. */
+export function maskedCaret({ value, offset }: ReplCaret): ReplCaret {
+  return {
+    value: MASK.repeat(boundaries(value).length - 1),
+    offset: boundaries(value).filter((at) => at < offset).length,
+  };
+}
+
+/** A caret moved over what {@link maskedCaret} shows, as a caret over the hidden text. */
+export function unmaskedCaret(value: string, masked: ReplCaret): ReplCaret {
+  return { value, offset: boundaries(value)[masked.offset] ?? value.length };
 }
 
 /** A physical line starts after LF, CRLF or a lone CR, as the formatter reads them. */

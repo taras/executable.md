@@ -83,14 +83,17 @@ import {
 } from "./structural-rules.ts";
 import type { StructuralViolation } from "./structural-rules.ts";
 import Elicit from "./components/Elicit.ts";
-import FormInput, {
-  FORM_INPUT,
-  formInputViolation,
-  isFormInput,
+import {
+  FORM_ELEMENTS,
+  FORM_ITEM,
+  FORM_SELECT1,
+  formElementViolation,
+  formNames,
+  isFormField,
   missingQuestionMessage,
-  replacedFormInputMessage,
-  strayFormInputMessage,
-} from "./components/FormInput.ts";
+  replacedMessage,
+  strayMessage,
+} from "./components/FormFields.ts";
 import type {
   ComponentDefinition,
   ComponentElement,
@@ -354,6 +357,8 @@ interface LexicalContext {
   readonly underAnswers: boolean;
   /** Whether the immediate parent is core's own `<Elicit>`, asking with fields. */
   readonly underFields: boolean;
+  /** Whether the immediate parent is core's own `<Form.Select1>`. */
+  readonly underChoice: boolean;
   /**
    * The element this point is written directly inside, when one encloses it.
    *
@@ -542,6 +547,7 @@ class ValidationState {
         insideSpawn: false,
         underAnswers: false,
         underFields: false,
+        underChoice: false,
         enclosing: undefined,
       });
     }
@@ -1156,32 +1162,38 @@ class ValidationState {
   }
 
   /**
-   * What core's `<Elicit>` and `<Form.Input>` need of each other, which neither
+   * What core's `<Elicit>` and its form elements need of each other, which no
    * one's props schema can say. Asked about the selected implementation, so a
-   * document's own component of either name is held to its own contract.
+   * document's own component of any of these names is held to its own contract.
    */
   *#fieldViolation(
     segment: ComponentElement,
     selected: ComponentSelection,
     context: LexicalContext,
   ): Operation<StructuralViolation | undefined> {
+    const { name } = segment;
     const refuse = (message: string): StructuralViolation => ({
       code: "structural-usage-invalid",
-      source: segment.name,
+      source: name,
       message,
     });
-    if (selectsFunction(selected, FormInput)) {
-      return context.underFields ? formInputViolation(segment) : refuse(strayFormInputMessage());
+    if (isFormElement(selected, name)) {
+      const read = name === FORM_ITEM ? context.underChoice : context.underFields;
+      return read ? formElementViolation(segment) : refuse(strayMessage(name));
     }
     if (!asksWithFields(segment, selected)) {
       return undefined;
     }
-    if (!segment.children.some(isFormInput)) {
+    const fields = segment.children.filter(isFormField);
+    if (fields.length === 0) {
       return refuse(missingQuestionMessage());
     }
-    return selectsFunction(yield* this.#select(FORM_INPUT), FormInput)
-      ? undefined
-      : refuse(replacedFormInputMessage());
+    for (const used of formNames(fields)) {
+      if (!isFormElement(yield* this.#select(used), used)) {
+        return refuse(replacedMessage(used));
+      }
+    }
+    return undefined;
   }
 
   /** Everything one structural construct's own source decided. */
@@ -1441,6 +1453,12 @@ function selectsFunction(selected: ComponentSelection, fn: unknown): boolean {
   return selected.kind === "registered" && selected.definition.fn === fn;
 }
 
+/** Whether a name selected core's own form element of that name. */
+function isFormElement(selected: ComponentSelection, name: string): boolean {
+  const element = FORM_ELEMENTS.get(name);
+  return element !== undefined && selectsFunction(selected, element.fn);
+}
+
 /** Whether this is core's own `<Elicit>`, written without a schema. */
 function asksWithFields(segment: ComponentElement, selected: ComponentSelection): boolean {
   return (
@@ -1473,6 +1491,7 @@ function childContext(
     insideSpawn: context.insideSpawn || spawned,
     underAnswers: segment.name === "Answers",
     underFields: asksWithFields(segment, selected),
+    underChoice: isFormElement(selected, FORM_SELECT1),
     enclosing: segment.name,
   };
 }

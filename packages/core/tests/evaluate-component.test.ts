@@ -2896,22 +2896,28 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
   });
 
   it("refuses a generated question asked with fields before its first effect", function* () {
-    const stream = yield* useJournalStream(ROOT_PATH);
-    const files = recordedFiles();
-    const requests: ElicitationRequest[] = [];
+    for (const field of [
+      '<Form.Input name="note" label="Note" />',
+      '<Form.Select1 name="note" label="Note"><Form.Item label="A" value="a" /></Form.Select1>',
+      '<Form.Secret name="note" label="Note" />',
+    ]) {
+      const stream = yield* useJournalStream(ROOT_PATH);
+      const files = recordedFiles();
+      const requests: ElicitationRequest[] = [];
 
-    const failed = yield* scoped(function* () {
-      yield* asked(requests);
-      yield* producing(
-        `<File path="first.md">written</File>\n\n<Elicit as="decided">Approve?\n\n` +
-          `<Form.Input name="note" label="Note" />\n</Elicit>\n`,
-      );
-      return yield* refusal(run(DOCUMENT, [writing(files)], stream));
-    });
+      const failed = yield* scoped(function* () {
+        yield* asked(requests);
+        yield* producing(
+          `<File path="first.md">written</File>\n\n<Elicit as="decided">Approve?\n\n` +
+            `${field}\n</Elicit>\n`,
+        );
+        return yield* refusal(run(DOCUMENT, [writing(files)], stream));
+      });
 
-    expect(failed).toContain("did not admit");
-    expect(files.performed).toEqual([]);
-    expect(requests).toHaveLength(0);
+      expect(failed).toContain("did not admit");
+      expect(files.performed).toEqual([]);
+      expect(requests).toHaveLength(0);
+    }
   });
 
   it("EL7: a selected question is resolved at capture even when nothing writes it", function* () {

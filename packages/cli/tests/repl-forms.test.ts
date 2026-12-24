@@ -456,18 +456,6 @@ describe("F1 — the bounded language is exact", () => {
 
     yield* refusing(yield* useReplElicitation(), [{ kind: "text", name: "version", label: "V" }]);
   });
-
-  it("F1: an authored field with no control here is refused by its kind and name", function* () {
-    const elicitation = yield* useReplElicitation(undefined, true);
-    const option = { label: "Stable", value: "stable" };
-    const kinds: readonly [FormField, string][] = [
-      [{ kind: "checkbox", name: "notify", label: "Notify" }, 'checkbox field "notify"'],
-      [{ kind: "choice", name: "channel", label: "Channel", options: [option] }, "choice field"],
-    ];
-    for (const [field, said] of kinds) {
-      expect(yield* refusing(elicitation, [field])).toContain(said);
-    }
-  });
 });
 
 /** Ask with these fields, and say why nobody was asked. */
@@ -552,6 +540,8 @@ function* askingAuthored(accept: ElicitationForm["accept"]): Operation<Asked> {
         properties: {
           version: { type: "string" },
           rollout: { type: "number" },
+          notify: { type: "boolean" },
+          channel: { type: "string" },
           token: { type: "string", writeOnly: true },
         },
         additionalProperties: false,
@@ -560,6 +550,16 @@ function* askingAuthored(accept: ElicitationForm["accept"]): Operation<Asked> {
         fields: [
           { kind: "text", name: "version", label: "Version", required: true },
           { kind: "number", name: "rollout", label: "Rollout" },
+          { kind: "checkbox", name: "notify", label: "Notify" },
+          {
+            kind: "choice",
+            name: "channel",
+            label: "Channel",
+            options: [
+              { label: "Early access", value: "beta" },
+              { label: "Everyone", value: "stable" },
+            ],
+          },
           { kind: "password", name: "token", label: "Token" },
         ],
         accept,
@@ -572,6 +572,11 @@ function* askingAuthored(accept: ElicitationForm["accept"]): Operation<Asked> {
     throw new Error("the provider published no question");
   }
   return { question, answer: () => settled.value };
+}
+
+/** The state with one control brought into the drawer's window. */
+function revealing(state: ReplState, key: string): ReplState {
+  return { ...state, restore: { kind: "reveal", key } };
 }
 
 /**
@@ -890,7 +895,78 @@ describe("F2 — invalid stays open; valid is exact", () => {
     expect(asked.question.submit(draft).kind).toBe("invalid");
     yield* sleep(0);
     expect(asked.answer()).toEqual({ version: "2.4.0", rollout: 25 });
-    expect(drafts).toEqual([{ rollout: "25" }, draft]);
+    expect(drafts).toEqual([
+      { rollout: "25", notify: false },
+      { ...draft, notify: false },
+    ]);
+  });
+
+  it("F2: a checkbox and a labelled choice are drafted as a boolean and the item's value", function* () {
+    const drafts: FormDraft[] = [];
+    const asked = yield* askingAuthored((draft) => {
+      drafts.push(draft);
+      return Err(new FormDraftError([{ name: "channel", message: "Choose one." }]));
+    });
+    const live = asking(asked.question);
+    const check: ReplAction = { kind: "choose", field: "notify", option: "true" };
+    const everyone: ReplAction = { kind: "choose", field: "channel", option: "stable" };
+    const chosen = yield* drive(opened(live), live, [check, everyone]);
+    asked.question.submit(chosen.state.form.values);
+    const labels = (yield* framed(
+      revealing(chosen.state, "drawer:choice:channel:stable"),
+      live,
+      WIDE,
+    )).map((row) => row.label.trim());
+    expect(labels).toContain("☑ Notify");
+    expect(labels).toContain("○ Early access");
+    expect(labels).toContain("◉ Everyone");
+
+    // Enter on the chosen option goes on with it, and choosing it by itself lets it go.
+    const on = yield* drive(chosen.state, live, [{ ...everyone, next: "drawer:value:token" }]);
+    expect(on.state.form.values["channel"]).toBe("stable");
+    expect(on.state.restore).toEqual({ kind: "reveal", key: "drawer:value:token" });
+    const cleared = yield* drive(on.state, live, [check, everyone]);
+    asked.question.submit(cleared.state.form.values);
+    expect(drafts).toEqual([{ notify: true, channel: "stable" }, { notify: false }]);
+
+    const refused = answerRefused(cleared.state, asked.question.form, [
+      { field: "channel", message: "Choose one." },
+    ]);
+    expect(refused.restore).toEqual({ kind: "reveal", key: "drawer:choice:channel:beta" });
+  });
+
+  it("F2: every way off the question's drawer drops its passwords and nothing else", function* () {
+    const asked = yield* askingAuthored((draft) => Ok({ ...draft }));
+    const live = asking(asked.question);
+    const ways: readonly ReplAction[] = [
+      { kind: "close-drawer" },
+      { kind: "open-round-draft" },
+      { kind: "select-surface", surface: "sessions" },
+      { kind: "select-surface", surface: "entries" },
+      { kind: "go-live" },
+    ];
+    const typed = yield* drive(opened(live), live, [
+      { kind: "type", text: "2.4.0", field: "version" },
+      { kind: "choose", field: "notify", option: "true" },
+      { kind: "type", text: "7319", field: "token" },
+    ]);
+    const refused = answerRefused(typed.state, asked.question.form, [
+      { field: "token", message: "Must be a single line." },
+    ]);
+    for (const way of ways) {
+      const { state } = yield* drive(refused, live, [way]);
+      expect([way.kind, state.refusal, state.route.drawers]).toEqual([way.kind, undefined, []]);
+      expect([way.kind, state.form.values]).toEqual([
+        way.kind,
+        { version: "2.4.0", notify: "true" },
+      ]);
+      expect(state.form.messages).toEqual([]);
+      expect(JSON.stringify(state)).not.toContain("7319");
+    }
+
+    // An act that leaves the drawer up leaves the password too.
+    const kept = yield* drive(refused, live, [{ kind: "type", text: "!", field: "version" }]);
+    expect(kept.state.form.values["token"]).toBe("7319");
   });
 
   it("F2: an astral scalar survives typing, and one erase removes one scalar", function* () {
@@ -2723,6 +2799,34 @@ describe("F3 — one committed frame, in the one order this product allows", () 
 });
 
 describe("protected form rendering", () => {
+  it("draws a dot for each character of an authored password and edits at its caret", function* () {
+    const asked = yield* askingAuthored((draft) => Ok({ ...draft }));
+    const live = asking(asked.question);
+    const lineOf = function* (state: ReplState) {
+      const rows = yield* seen(revealing(state, "drawer:value:token"), live, WIDE);
+      expect(JSON.stringify(rows)).not.toContain("7e\u0301");
+      const line = rowsOf(rows).find((row) => row.key === "drawer:value:token");
+      return line?.label.trim();
+    };
+    const typed = yield* drive(opened(live), live, [
+      { kind: "type", text: "7e\u0301319", field: "token" },
+    ]);
+    expect(yield* lineOf(typed.state)).toBe("•••••");
+
+    // The line moves its caret over the dots it shows, two characters in.
+    const moved = yield* drive(typed.state, live, [
+      {
+        kind: "move-caret",
+        key: "ArrowLeft",
+        field: "token",
+        caret: { value: "•••••", offset: 2 },
+      },
+      { kind: "type", text: "X", field: "token" },
+    ]);
+    expect(moved.state.form.values["token"]).toBe("7e\u0301X319");
+    expect(yield* lineOf(moved.state)).toBe("••••••");
+  });
+
   it("draws a fixed mask while retaining the live input only in the form owner", function* () {
     const asked = yield* askingFor({
       type: "object",

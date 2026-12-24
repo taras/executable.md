@@ -83,9 +83,9 @@ Launch failure is a warning: the printed URL still works, and the form stays
 open.
 
 The Elicitation provider this package installs asks through `liveForm()` with the
-request's schema. It refuses a request that carries authored fields
-([`<Form.Input>`](executable-mdx-spec.md#asking-with-fields-forminput)) before
-anything is served, because those are presented as written and not from a schema.
+request's schema. It refuses a request that carries
+[authored fields](executable-mdx-spec.md#asking-with-fields) before anything is
+served, because those are presented as written and not from a schema.
 
 ## Registration
 

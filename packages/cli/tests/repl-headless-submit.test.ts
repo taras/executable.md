@@ -135,7 +135,9 @@ describe("direct headless submission", () => {
     );
     yield* deadline(call.run);
     expect(root.session.elicitation.asked).toBe(0);
-    expect(JSON.stringify(call.records.at(-1))).toContain("cannot show <Form.Input> fields here");
+    expect(JSON.stringify(call.records.at(-1))).toContain(
+      "cannot show fields written inside <Elicit> here",
+    );
   });
   it("A: transfers a complete large UTF-8 program once, with consumption credit, values and project placement", function* () {
     const directory = yield* useTemporary("xmd-direct-project-");

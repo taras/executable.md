@@ -84,8 +84,9 @@
         <Terminal.Key key="Shift+Tab" />
         <Terminal.WaitForText text="▎ 2.4.0" focused={true} />
 
-        {/* Corrected, and sent by the button */}
-        <Terminal.Key key="Enter" />
+        {/* A click on a line focuses it. Corrected, and sent by the button */}
+        <Terminal.WaitForText text="▎ 12o" as="second" />
+        <Terminal.Click at={{row:second.row,column:second.column + 6}} />
         <Terminal.WaitForText text="▎ 12o" focused={true} />
         <Terminal.Key key="Backspace" />
         <Terminal.Type text=".5" />
