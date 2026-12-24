@@ -29,6 +29,7 @@ const RELEASE_WORKFLOW = new URL("../../.github/workflows/release.yml", import.m
 const SMOKE_DOCUMENTATION = "deno run --allow-all --frozen scripts/smoke-documentation.ts";
 
 interface Step {
+  id?: string;
   if?: string;
   env?: Record<string, string>;
   name?: string;
@@ -92,6 +93,7 @@ function steps(value: unknown, label: string): Step[] {
   return value.map((entry, index) => {
     const step = object(entry, `${label}[${index}]`);
     return {
+      id: "id" in step ? string(step.id, `${label}[${index}].id`) : undefined,
       if: "if" in step ? string(step.if, `${label}[${index}].if`) : undefined,
       env: "env" in step ? stringRecord(step.env, `${label}[${index}].env`) : undefined,
       name: "name" in step ? string(step.name, `${label}[${index}].name`) : undefined,
@@ -128,6 +130,9 @@ function job(value: unknown, label: string): Job {
     strategy: "strategy" in record ? strategy(record.strategy, `${label}.strategy`) : undefined,
   };
 }
+
+/** The one command that installs dependencies in a `standalone-bun` row. */
+const STANDALONE_BUN_INSTALL = "bun --no-install scripts/setup-bun-deps.ts";
 
 /** What the `standalone-bun` job runs on each target, and no other Bun job runs. */
 const STANDALONE_BUN_SUITES = [
@@ -743,7 +748,7 @@ describe("the standalone Bun job", () => {
     const runs = steps.flatMap((step) => (step.run === undefined ? [] : [step]));
     expect(runs.map((step) => step.run)).toEqual([
       "git config --global core.autocrlf false",
-      "bun install",
+      STANDALONE_BUN_INSTALL,
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
@@ -786,7 +791,21 @@ describe("the standalone Bun job", () => {
       name: upload?.with?.name,
       path: "packages",
     });
-    expect(download).toBeLessThan(standalone.steps.findIndex((step) => step.run === "bun install"));
+    const install = standalone.steps.findIndex((step) => step.run === STANDALONE_BUN_INSTALL);
+    const host = standalone.steps.findIndex((step) => step.id === "host");
+    expect(download).toBeGreaterThan(-1);
+    expect(install).toBeGreaterThan(download);
+    expect(host).toBeGreaterThan(install);
+    // Both runtimes are pinned before the install either of them could change.
+    for (const [action, version] of [
+      ["oven-sh/setup-bun@", { "bun-version": "1.5.0" }],
+      ["denoland/setup-deno@", { "deno-version": "v2.9.5" }],
+    ] as const) {
+      const pin = standalone.steps.findIndex((step) => step.uses?.startsWith(action));
+      expect(pin).toBeGreaterThan(-1);
+      expect(pin).toBeLessThan(install);
+      expect(standalone.steps[pin]?.with).toEqual(version);
+    }
   });
 
   it("is the only Bun job that runs these suites", function* () {
