@@ -10512,8 +10512,9 @@ field to correct and how, without repeating what was entered. A refused draft
 changes nothing, so the same form stays open for correction. Core validates the
 returned answer again, as it does any provider's.
 
-A provider that cannot show fields refuses before it asks anyone. The WebForm
-provider and the REPL's form both do.
+A provider that cannot show fields refuses before it asks anyone. The REPL shows
+them for [a Round's own question](repl-spec.md#a-question-asked-with-fields). The
+WebForm provider, the REPL's Sidekick and a child REPL refuse them.
 
 It returns an unknown structured value through an Effection operation. It does
 not receive `as`, run identifiers, journal details, or component

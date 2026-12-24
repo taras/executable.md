@@ -11,22 +11,24 @@
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { Err, race, scoped, sleep, spawn, withResolvers } from "effection";
+import { Err, Ok, race, scoped, sleep, spawn, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import {
   Elicitation,
   ElicitationProviderError,
+  FormDraftError,
   prepareElicitation,
   useTempFileCompiler,
   validateParsed,
 } from "@executablemd/core";
 import { captureReplEntry } from "./fixtures/repl/failure-journal.ts";
-import type { Json } from "@executablemd/core";
+import type { ElicitationForm, FormDraft, FormField, Json } from "@executablemd/core";
 
 import { readQuestionForm, useReplElicitation } from "../src/repl/elicitation.ts";
-import type { ReplQuestion } from "../src/repl/elicitation.ts";
+import type { ReplElicitations, ReplQuestion } from "../src/repl/elicitation.ts";
 import {
   answered,
+  answerRefused,
   describeApplication,
   EMPTY_FORM,
   focusClaim,
@@ -443,8 +445,7 @@ describe("F1 — the bounded language is exact", () => {
     yield* outcome;
   });
 
-  it("F1: authored fields are refused, even beside a schema this form could draw", function* () {
-    const elicitation = yield* useReplElicitation();
+  it("F1: an owner that shows no authored fields refuses them beside any schema", function* () {
     const schema = parsed({
       type: "object",
       properties: { version: { type: "string" } },
@@ -453,31 +454,45 @@ describe("F1 — the bounded language is exact", () => {
     });
     expect(readQuestionForm(schema).fields).toHaveLength(1);
 
-    const refused: unknown[] = [];
-    const asking = yield* spawn(function* () {
-      try {
-        yield* Elicitation.operations.elicit({
-          message: "Which version?",
-          schema,
-          form: {
-            fields: [{ kind: "text", name: "version", label: "Version" }],
-            accept: () => Err(new Error("no draft is submitted here")),
-          },
-        });
-      } catch (error) {
-        refused.push(error);
-      }
-    });
-    yield* sleep(0);
+    yield* refusing(yield* useReplElicitation(), [{ kind: "text", name: "version", label: "V" }]);
+  });
 
-    expect(elicitation.pending).toBe(undefined);
-    expect(elicitation.asked).toBe(0);
-    expect(refused).toHaveLength(1);
-    expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
-    expect(String(refused[0])).toContain("cannot show <Form.Input> fields, so nobody was asked");
-    yield* asking;
+  it("F1: an authored field with no control here is refused by its kind and name", function* () {
+    const elicitation = yield* useReplElicitation(undefined, true);
+    const option = { label: "Stable", value: "stable" };
+    const kinds: readonly [FormField, string][] = [
+      [{ kind: "checkbox", name: "notify", label: "Notify" }, 'checkbox field "notify"'],
+      [{ kind: "choice", name: "channel", label: "Channel", options: [option] }, "choice field"],
+    ];
+    for (const [field, said] of kinds) {
+      expect(yield* refusing(elicitation, [field])).toContain(said);
+    }
   });
 });
+
+/** Ask with these fields, and say why nobody was asked. */
+function* refusing(elicitation: ReplElicitations, fields: readonly FormField[]): Operation<string> {
+  const refused: unknown[] = [];
+  const asking = yield* spawn(function* () {
+    try {
+      yield* Elicitation.operations.elicit({
+        message: "Which version?",
+        schema: { type: "object", properties: {}, additionalProperties: false },
+        form: { fields, accept: () => Err(new Error("no draft is submitted here")) },
+      });
+    } catch (error) {
+      refused.push(error);
+    }
+  });
+  yield* sleep(0);
+  expect(elicitation.pending).toBe(undefined);
+  expect(elicitation.asked).toBe(0);
+  expect(refused).toHaveLength(1);
+  expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
+  expect(String(refused[0])).toContain("so nobody was asked");
+  yield* asking;
+  return String(refused[0]);
+}
 
 /** The request shape the Api takes, from a schema written as a literal here. */
 function parsed(schema: Json): { [key: string]: Json } {
@@ -517,6 +532,40 @@ function* askingFor(schema: Json, message = "Review the draft"): Operation<Asked
   });
   // The provider publishes before it suspends, so one turn of the loop is
   // enough for the question to exist.
+  yield* sleep(0);
+  const question = elicitation.pending;
+  if (question === undefined) {
+    throw new Error("the provider published no question");
+  }
+  return { question, answer: () => settled.value };
+}
+
+/** One authored question, judged by `accept`, from an owner that shows fields. */
+function* askingAuthored(accept: ElicitationForm["accept"]): Operation<Asked> {
+  const elicitation = yield* useReplElicitation(undefined, true);
+  const settled: { value?: unknown } = {};
+  yield* spawn(function* () {
+    settled.value = yield* Elicitation.operations.elicit({
+      message: "Which release ships?\n\n",
+      schema: {
+        type: "object",
+        properties: {
+          version: { type: "string" },
+          rollout: { type: "number" },
+          token: { type: "string", writeOnly: true },
+        },
+        additionalProperties: false,
+      },
+      form: {
+        fields: [
+          { kind: "text", name: "version", label: "Version", required: true },
+          { kind: "number", name: "rollout", label: "Rollout" },
+          { kind: "password", name: "token", label: "Token" },
+        ],
+        accept,
+      },
+    });
+  });
   yield* sleep(0);
   const question = elicitation.pending;
   if (question === undefined) {
@@ -779,6 +828,69 @@ describe("F2 — invalid stays open; valid is exact", () => {
       { kind: "open-drawer", drawer: { kind: "live-elicit" } },
     ]);
     expect(reopened.state.form.values).toEqual({ feedback: "half written" });
+  });
+
+  it("F2: closing an authored form keeps its values and drops its passwords", function* () {
+    const asked = yield* askingAuthored((draft) => Ok({ ...draft }));
+    const live = asking(asked.question);
+    const typed = yield* drive(opened(live), live, [
+      { kind: "type", text: "2.4.0", field: "version" },
+      { kind: "type", text: "7319", field: "token" },
+    ]);
+    const refused = answerRefused(typed.state, asked.question.form, [
+      { field: "token", message: "Enter a value." },
+      { field: "version", message: "Must be a single line." },
+    ]);
+    expect(refused.restore).toEqual({ kind: "reveal", key: "drawer:value:version" });
+    const { state } = yield* drive(refused, live, [
+      { kind: "close-drawer" },
+      { kind: "open-drawer", drawer: { kind: "live-elicit" } },
+    ]);
+    expect(state.form.values).toEqual({ version: "2.4.0" });
+    expect(JSON.stringify(state.form)).not.toContain("7319");
+    expect(state.form.messages).toEqual([{ field: "version", message: "Must be a single line." }]);
+    expect(asked.answer()).toBe(undefined);
+  });
+
+  it("F2: editing an authored field clears its own error, and an empty erase edits nothing", function* () {
+    const asked = yield* askingAuthored((draft) => Ok({ ...draft }));
+    const live = asking(asked.question);
+    const refused = answerRefused(opened(live), asked.question.form, [
+      { field: "version", message: "Enter a value." },
+      { field: "token", message: "Enter a value." },
+    ]);
+    const erased = yield* drive(refused, live, [{ kind: "erase", field: "version" }]);
+    expect(erased.state.form.values).toEqual({});
+    expect(erased.state.form.messages).toHaveLength(2);
+    const edited = yield* drive(erased.state, live, [
+      { kind: "type", text: "2", field: "version" },
+    ]);
+    expect(edited.state.form.messages).toEqual([{ field: "token", message: "Enter a value." }]);
+  });
+
+  it("F2: an authored draft is judged by its own form, and settles its question once", function* () {
+    const drafts: FormDraft[] = [];
+    const asked = yield* askingAuthored((draft) => {
+      drafts.push(draft);
+      return draft["version"] === "2.4.0"
+        ? Ok({ version: "2.4.0", rollout: 25 })
+        : Err(new FormDraftError([{ name: "version", message: "Enter a value." }]));
+    });
+    expect(asked.question.submit({ rollout: "25" })).toEqual({
+      kind: "invalid",
+      issues: [],
+      fields: [{ name: "version", message: "Enter a value." }],
+    });
+    yield* sleep(0);
+    expect(asked.question.active).toBe(true);
+    expect(asked.answer()).toBe(undefined);
+
+    const draft = { version: "2.4.0", rollout: "25" };
+    expect(asked.question.submit(draft).kind).toBe("answered");
+    expect(asked.question.submit(draft).kind).toBe("invalid");
+    yield* sleep(0);
+    expect(asked.answer()).toEqual({ version: "2.4.0", rollout: 25 });
+    expect(drafts).toEqual([{ rollout: "25" }, draft]);
   });
 
   it("F2: an astral scalar survives typing, and one erase removes one scalar", function* () {

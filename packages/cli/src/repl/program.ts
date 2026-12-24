@@ -85,6 +85,7 @@ import {
   admitted,
   nextActivitySecond,
   answered,
+  answerRefused,
   applied,
   askingFor,
   elicitWithdrawn,
@@ -165,11 +166,11 @@ import {
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
-import type { Json, NormalizedIssue } from "@executablemd/core";
+import type { Json } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
-import type { ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
+import type { ReplFormOutcome, ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAction,
   ReplFormMessage,
@@ -1235,6 +1236,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       installations: profile.installations,
       generated: profile.generated,
       permissionMode: profile.permissionMode,
+      authoredFields: options.headless === undefined,
       ...(profile.entryInstallation === undefined
         ? {}
         : { entryInstallation: profile.entryInstallation }),
@@ -3575,12 +3577,8 @@ function* drive(
         state = permissionSettled(state, performed.settled);
       }
       if (performed.messages !== undefined) {
-        // Still the same question. What the schema said goes under the form, and
-        // every value stays where it was typed.
-        state = Object.freeze({
-          ...state,
-          form: Object.freeze({ ...state.form, messages: Object.freeze([...performed.messages]) }),
-        });
+        // Still the same question, and every value stays where it was typed.
+        state = answerRefused(state, current.overlay.question?.form, performed.messages);
       }
       if (performed.askingAnswered === true) {
         // The question took it, so the form is over and its drawer with it.
@@ -5830,10 +5828,13 @@ function* watch(
  * field and is shown against the form.
  */
 function reported(
-  outcome: { readonly issues: readonly NormalizedIssue[] },
+  outcome: Extract<ReplFormOutcome, { readonly kind: "invalid" }>,
   form: ReplQuestionForm,
   values: Readonly<Record<string, string>>,
 ): ReplFormMessage[] {
+  if (outcome.fields !== undefined) {
+    return outcome.fields.map(({ name, message }) => ({ field: name, message }));
+  }
   const missing = form.fields
     .filter((one) => values[one.name] === undefined && requiredNow(form, values, one))
     .map((one) => one.name);

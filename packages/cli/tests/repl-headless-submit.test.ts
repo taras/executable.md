@@ -126,6 +126,17 @@ const HOLD =
 
 describe("direct headless submission", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("refuses a question asked with fields, which a child's client cannot be shown", function* () {
+    const fixture = yield* useHeadlessFixture();
+    const root = child(fixture);
+    const call = command(
+      fixture,
+      '<Elicit as="answer">\nWhich release?\n\n<Form.Input name="version" label="Version" />\n</Elicit>',
+    );
+    yield* deadline(call.run);
+    expect(root.session.elicitation.asked).toBe(0);
+    expect(JSON.stringify(call.records.at(-1))).toContain("cannot show <Form.Input> fields here");
+  });
   it("A: transfers a complete large UTF-8 program once, with consumption credit, values and project placement", function* () {
     const directory = yield* useTemporary("xmd-direct-project-");
     yield* API.Env.around(

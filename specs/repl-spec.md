@@ -604,14 +604,46 @@ of the recorded answer rather than because of anything this process remembered.
 An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
 it belongs to; a required field that was left out has its message under it too.
+Editing a field clears that field's own error and no other.
 Escape and **Close** hide the drawer and keep the question pending. Ordinary
-draft values are kept and passwords are cleared. **Answer** in the timeline
-reopens the same question. An answer the schema accepts ends
+draft values are kept, and each password is cleared with its error. **Answer** in
+the timeline reopens the same question. An answer the schema accepts ends
 the question, and the drawer goes with it: it leaves the screen and it leaves the
 location, because a URL naming a drawer nothing mounts describes a view nobody can
 be shown. A question that disappears some other way — teardown, or a settlement
 elsewhere — takes its drawer with it in the same way, and nothing becomes an
 answer, because none was given.
+
+<a id="a-question-asked-with-fields"></a>
+
+**A question asked with fields.** A Round may ask with
+[`<Form.Input>`](executable-mdx-spec.md#asking-with-fields-forminput) in place of
+a schema. Its question opens from **Answer** in the same drawer, which shows the
+author's text and number fields in their order: the label as the field's name,
+**Required**, and a line. It shows the fields themselves and reads nothing from the
+schema derived from them. What differs from a schema's form is this:
+
+| Act | What happens |
+| --- | --- |
+| Enter on a line | Goes to the next field's line, or from the last one to the button that submits. It submits nothing |
+| Leaving a field | Checks nothing |
+| Activating **Submit to Round 12** | Checks every field and, when all of them hold, sends the answer |
+
+Alt+Up and Alt+Down go from line to line, and Tab goes to the buttons, as
+[everywhere in the REPL](#move-between-regions-and-edit-within-them).
+
+A number is kept as the text it was typed as, and is a number only in the answer
+Core accepted. A refused Submit leaves the same question waiting with every value,
+puts each error under its field, and moves focus to the first field in error,
+scrolled into view with its name and its error where they fit. The form has no
+cancel: the Round's **Stop** ends the question with the Round.
+
+An answer that was accepted is recorded once. Reopening the location of a Round that
+has not settled uses the recorded answer and does not ask that question again.
+
+Fields are shown only for a Round's question on this screen. One a Sidekick reply
+asks, and one asked in a [child REPL](#submit-one-complete-program-to-a-live-child), is refused before
+anybody is asked.
 
 The drawer takes the Round pane from its heading down to the row that names the
 Round at work, so that row, Pause, Stop and the other panes stay in view. At

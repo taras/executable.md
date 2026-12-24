@@ -799,7 +799,10 @@ function submission(input: ReplViewData): ReplAction | undefined {
     return { kind: "submit" };
   }
   if (purpose === "answer") {
-    return { kind: "answer" };
+    // An authored form is offered by its button alone, so Enter goes on to the
+    // control after this line.
+    const next = optional(input, "next");
+    return next === undefined ? { kind: "answer" } : { kind: "reveal", key: next };
   }
 
   if (purpose === "configure-agent") {

@@ -1190,6 +1190,9 @@ export interface ReplAsking {
   readonly form: ReplFormState;
 }
 
+/** The button that submits an open form. */
+const FORM_SUBMIT = "drawer:form:submit";
+
 /** A form nobody has touched. */
 export const EMPTY_FORM: ReplFormState = Object.freeze({
   values: Object.freeze({}),
@@ -2201,6 +2204,30 @@ export function admitted(state: ReplState, held?: Reservation): ReplState {
     confirmingDiscard: draft.length > 0 && state.confirmingDiscard,
     route: Object.freeze({ ...state.route, draft: draft.length === 0 ? undefined : draft }),
     refusal: undefined,
+  });
+}
+
+/**
+ * The state after a question refused what it was offered.
+ *
+ * The question is the same one and every value is where it was typed. An
+ * authored form also takes focus to the first field there is to correct.
+ */
+export function answerRefused(
+  state: ReplState,
+  question: ReplQuestionForm | undefined,
+  messages: readonly ReplFormMessage[],
+): ReplState {
+  const first =
+    question?.authored === true
+      ? question.fields.find((one) => messages.some((message) => message.field === one.name))
+      : undefined;
+  return Object.freeze({
+    ...state,
+    form: Object.freeze({ ...state.form, messages: Object.freeze([...messages]) }),
+    ...(first === undefined
+      ? {}
+      : { restore: Object.freeze({ kind: "reveal" as const, key: formLineKey(first.name) }) }),
   });
 }
 
@@ -4817,19 +4844,24 @@ function editCaret(
   }
   if (asking !== undefined || answering) {
     const form = asking?.held.form ?? state.form;
-    const declared = asking?.question.form.fields ?? live.question?.form.fields ?? [];
+    const question = asking?.question.form ?? live.question?.form;
+    const declared = question?.fields ?? [];
     const field =
       action.field === undefined
         ? (declared.find((one) => one.name === form.field) ?? declared[0])
         : declared.find((one) => one.name === action.field);
-    if (field === undefined) {
+    if (question === undefined || field === undefined) {
       return refuse(state, "this question has no such field.");
     }
     if (field.choices !== undefined) {
       return refuse(state, "this field is answered by choosing one of its options.");
     }
     const caret = change(form.values[field.name] ?? "", form.carets?.[field.name]);
-    const next = action.kind === "move-caret" ? form : written(form, field.name, caret.value);
+    // Erasing in an authored line that is already empty edits nothing: writing it
+    // would turn a field nobody touched into one somebody cleared.
+    const untouched = question.authored === true && caret.value === (form.values[field.name] ?? "");
+    const next =
+      action.kind === "move-caret" || untouched ? form : written(form, field.name, caret.value);
     const edited = { ...next, field: field.name, carets: { ...next.carets, [field.name]: caret } };
     return asking === undefined
       ? settled({ ...state, form: edited })
@@ -5158,6 +5190,7 @@ export function askingFor(state: ReplState, question: ReplSidekickQuestion | und
   });
 }
 
+/** A form as its drawer leaves it: every value, and no password, its caret or its error. */
 function hiddenForm(question: ReplQuestionForm | undefined, held: ReplFormState): ReplFormState {
   if (question === undefined) {
     return EMPTY_FORM;
@@ -5168,13 +5201,16 @@ function hiddenForm(question: ReplQuestionForm | undefined, held: ReplFormState)
   if (secrets.size === 0) {
     return held;
   }
-  const values = { ...held.values };
-  const carets = { ...held.carets };
-  for (const field of secrets) {
-    delete values[field];
-    delete carets[field];
-  }
-  return Object.freeze({ ...held, values: Object.freeze(values), carets: Object.freeze(carets) });
+  const kept = <T>(all: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
+    Object.freeze(Object.fromEntries(Object.entries(all).filter(([name]) => !secrets.has(name))));
+  return Object.freeze({
+    ...held,
+    values: kept(held.values),
+    ...(held.carets === undefined ? {} : { carets: kept(held.carets) }),
+    messages: Object.freeze(
+      held.messages.filter((one) => one.field === undefined || !secrets.has(one.field)),
+    ),
+  });
 }
 
 /** One field's value replaced, leaving every other field alone. */
@@ -8126,8 +8162,11 @@ function primaryAction(view: ReplView, narrow: boolean): string {
     // question, which still needs submitting.
     return letsGo(view, focused) ? "Enter clears" : "Enter chooses";
   }
+  if (focused?.startsWith("drawer:value:") === true && presentedForm(view)?.form.authored) {
+    return "Enter goes on";
+  }
   if (
-    focused === "drawer:form:submit" ||
+    focused === FORM_SUBMIT ||
     (focused !== undefined &&
       (focused.startsWith("drawer:field:") || focused.startsWith("drawer:value:")))
   ) {
@@ -8371,6 +8410,8 @@ function field(
     readonly block?: true;
     /** Whether the last submission refused what this field holds. */
     readonly invalid?: boolean;
+    /** The control Enter goes on to, for a line Enter does not submit. */
+    readonly next?: string;
     readonly tab?: Readonly<Record<string, ReplViewData>>;
   } = {},
 ): Described {
@@ -8409,6 +8450,7 @@ function field(
         ...(options.block === undefined ? {} : { block: options.block }),
         ...(options.field === undefined ? {} : { field: options.field }),
         ...(options.question === undefined ? {} : { question: options.question }),
+        ...(options.next === undefined ? {} : { next: options.next }),
         ...(options.here === key ? { focused: true } : {}),
       },
       ...(options.focus === undefined ? {} : { focus: options.focus }),
@@ -11496,7 +11538,7 @@ function drawerFor(
     const asker = askerOf(view);
     rows.push(
       row(
-        "drawer:form:submit",
+        FORM_SUBMIT,
         asker === undefined ? "Submit" : `Submit to ${asker}`,
         asking === undefined
           ? { select: "form-submit" }
@@ -12088,7 +12130,7 @@ function formContent(
       focused !== DETAILS_BUTTON &&
       focused !== DETAILS_EXIT);
   const errors = held.messages.map((message, offset) => ({ message, offset }));
-  for (const one of form.fields) {
+  for (const [at, one] of form.fields.entries()) {
     const value = one.secret
       ? (held.values[one.name] ?? "").length > 0
         ? "********"
@@ -12105,7 +12147,7 @@ function formContent(
     const naming = `drawer:field:${one.name}`;
     content.push({
       described:
-        one.choices === undefined
+        one.choices === undefined && form.authored !== true
           ? row(
               naming,
               runText(named),
@@ -12135,7 +12177,7 @@ function formContent(
       // land while it has focus.
       content.push({
         described: field(
-          `drawer:value:${one.name}`,
+          formLineKey(one.name),
           FIELD_EDGE,
           value,
           asking === undefined ? "answer" : "sidekick-answer",
@@ -12145,6 +12187,7 @@ function formContent(
             field: one.name,
             caret: held.carets?.[one.name],
             ...(own.length === 0 ? {} : { invalid: true }),
+            ...(form.authored === true ? { next: nextControl(form, at) } : {}),
             ...(asking === undefined ? {} : { question: asking }),
           },
         ),
@@ -12169,6 +12212,33 @@ function formContent(
     entering,
     content,
   };
+}
+
+/** The key of the line one field's text goes into. */
+function formLineKey(name: string): string {
+  return `drawer:value:${name}`;
+}
+
+/** The row naming the authored field whose line is at `at`, or `at` where there is none. */
+function authoredNameRow(
+  view: ReplView,
+  rows: readonly (DrawerRow | ReplSessionRow)[],
+  at: number,
+): number {
+  const row = rows[at];
+  if (presentedForm(view)?.form.authored !== true || row === undefined || !("field" in row)) {
+    return at;
+  }
+  const name = rows.findIndex(
+    (one) => "described" in one && one.described.key === `drawer:field:${row.field?.name}`,
+  );
+  return name < 0 ? at : name;
+}
+
+/** Where Enter goes from one authored field: the next one, and Submit after the last. */
+function nextControl(form: ReplQuestionForm, at: number): string {
+  const next = form.fields[at + 1];
+  return next === undefined ? FORM_SUBMIT : formLineKey(next.name);
 }
 
 /** Whether a message is about a field this form shows. */
@@ -16164,7 +16234,10 @@ function offsetFor(
         requested.key === PERMISSION_ANCHOR
           ? Math.min(at + 2, rows.length - 1)
           : lastErrorRow(rows, at);
-      return Math.min(Math.max(held, last - capacity + 1), at);
+      // An authored field comes into view from its name, where all of it fits.
+      const name = authoredNameRow(view, rows, at);
+      const top = last - name < capacity ? name : at;
+      return Math.min(Math.max(held, last - capacity + 1), top);
     }
   }
   if (window === DRAWER_WINDOW && capacity > 0) {
