@@ -1832,7 +1832,7 @@ function* chooseTurn(page: ReplPage, text: string): Operation<void> {
 function* newConversation(page: ReplPage): Operation<void> {
   yield* openConfigure(page);
   yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
-  yield* page.until("the new conversation offer", (one) => one.shows("starts a new conversation"));
+  yield* page.until("the new conversation offer", (one) => one.shows("Start new chat"));
   yield* applyConfigure(page);
   yield* configured(page);
   yield* page.until("the new empty conversation", (one) => one.shows("No messages yet."));
