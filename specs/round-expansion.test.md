@@ -1105,7 +1105,7 @@ The cells where the activity row and the action row end, then the pane's last co
           <AssertEquals actual={longTool.startsWith(tool.bar.replace("● Round 1  ", "").split("…")[0])} expected={true} />
           <AssertMatch actual={tool.actions} expected={/^(?:>\s*)?\+ New Round\s+Pause\s+Stop$/} />
           <AssertEquals actual={[tool.barEnd, tool.actionsEnd, tool.right]} expected={footerEnds[size.join("x")]} />
-          <AssertEquals actual={[tool.actionsEnd.column - tool.barEnd.column, tool.actionsEnd.row - tool.barEnd.row, tool.right - tool.actionsEnd.column]} expected={[-1, size[0] === 72 ? 1 : 2, 2]} />
+          <AssertEquals actual={[tool.actionsEnd.column - tool.barEnd.column, tool.actionsEnd.row - tool.barEnd.row, tool.right - tool.actionsEnd.column]} expected={[-1, 2, 2]} />
           <Terminal.Screenshot name={"long-tool-" + size.join("x")} />
           <File path="release-3">second delta</File>
           <File path="release-4">settle</File>

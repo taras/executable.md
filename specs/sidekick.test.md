@@ -2377,13 +2377,15 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             <Terminal.Screenshot name={"file-"+label+"-160"} />
             <Terminal.WaitForText text="Recorded packet" as="raw" />
             <Terminal.Click at={raw} />
-            <Terminal.WaitForText text="## REPL.File.Read" at={{row:tabs.row+2,column:39}} />
-            <Terminal.Click at={tabs} />
-            <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
+            <Terminal.WaitForText text="Source" as="fileTabs" />
+            <Terminal.WaitForText text="## REPL.File.Read" at={{row:fileTabs.row+2,column:39}} />
+            <Terminal.Click at={fileTabs} />
+            <Terminal.WaitForText text="Source" as="savedTabs" />
+            <Terminal.WaitForText text="━━━━━━" row={savedTabs.row+1} />
             The saved response begins with its own empty line.
 
-            <Terminal.WaitForText text={" ".repeat(53)} at={{row:tabs.row+2,column:37}} />
-            <Terminal.WaitForText text={"<Output>I’ll check the "+label+" label."} at={{row:tabs.row+3,column:39}} />
+            <Terminal.WaitForText text={" ".repeat(53)} at={{row:savedTabs.row+2,column:37}} />
+            <Terminal.WaitForText text={"<Output>I’ll check the "+label+" label."} at={{row:savedTabs.row+3,column:39}} />
             <Terminal.WaitForText text="<REPL.Submit />" />
           </Each>
           <Terminal.Key key="Ctrl+C" />
@@ -2478,6 +2480,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.WaitForText text="<REPL.Entry.Output" present={false} />
           <Terminal.Scroll at={checklist} delta={6} />
           <Terminal.WaitForText text="<REPL.Entry.Output" />
+          <Terminal.Scroll at={checklist} delta={-1} />
           <Terminal.WaitForText text="Seal both cartons." as="anchor" />
           <Terminal.WaitForText text="Round 12 ›" as="link" />
           <Terminal.Click at={link} />

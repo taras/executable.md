@@ -265,7 +265,7 @@ describe("REPL foreground command presentation E1", () => {
     yield* pasteDraft(page, "unsent entry draft");
     yield* page.until("the unsent draft", (one) => one.shows("unsent entry draft"));
     yield* page.type("\x073");
-    yield* page.key("Enter");
+    yield* page.type("\x075");
     const during = yield* page.until(
       "both command channels inside the owning reading",
       (one) =>
@@ -283,7 +283,7 @@ describe("REPL foreground command presentation E1", () => {
       one.shows("unsent entry draft still focused"),
     );
     yield* page.type("\x073");
-    yield* page.key("Enter");
+    yield* page.type("\x075");
     yield* writeTextFile(release, "release");
     yield* page.until("entry 1 settling", (one) => railMark(one, 1) === RAIL.ok);
     expect(page.screen().shows("live-stdout")).toBe(true);
@@ -385,6 +385,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.type("message stays");
     yield* page.until("the preserved message", (one) => one.shows("message stays"));
     yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* intoComposer(page);
     const paneColumn = page.screen().locate("Sidekick", SIDEKICK_TABS).column;
     const neighbor = page.screen().rows.map((row) => row.slice(paneColumn));
@@ -410,6 +411,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       (one) => one.shows("draft stays") && one.shows("message stays focused"),
     );
     yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* intoComposer(page);
     // Wheel movement reads the whole fitted line without moving the composer.
     const at = page.screen().locate("interleaved-stderr");
@@ -715,6 +717,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* intoDraft(page);
     expect(page.screen().shows("entry draft remains")).toBe(true);
     yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* page.until("the retained reading resumes", (one) => !one.shows("New round draft"));
     expect(frozen.shows("cleanup-after-history")).toBe(false);
     expect(frozen.shows("Command stderr")).toBe(false);

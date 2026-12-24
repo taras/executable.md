@@ -142,7 +142,8 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type("draft-held");
     yield* page.until("draft", (one) => one.shows("draft-held"));
     yield* page.key("Ctrl+G");
-    yield* page.type("5");
+    yield* page.type("3");
+    yield* page.type("\x075");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
     // The oldest Round, from inline History, then its first nested call from
     // the location that names it.
@@ -262,6 +263,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type("draft-retained");
     yield* page.until("Draft", (one) => one.shows("draft-retained"));
     yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* page.until("selected work", (one) => one.shows("Resize work 00"));
     const cell = page.screen().locate("Resize work 00");
     const blankAbove = page.screen().locate("Resize work 02");
@@ -303,6 +305,7 @@ describe("wheel remaining migration journeys", () => {
         yield* intoDraft(page);
         expect(page.screen().shows("draft-retained")).toBe(true);
         yield* page.type("\x073");
+        yield* page.type("\x075");
         yield* page.until("selected work", (one) => !one.shows("New round draft"));
       }
     }
@@ -311,6 +314,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type("!");
     yield* page.until("focus survived", (one) => one.shows("draft-retained!"));
     yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
     // A modal over the reading takes the wheel; the reading behind it stays.
     yield* openConfigure(page);

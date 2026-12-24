@@ -115,7 +115,6 @@ describe("wheel real consumers", () => {
     yield* typed(page, "draft-kept");
     yield* page.key("Ctrl+G");
     yield* page.type("3");
-    yield* page.key("Enter");
     yield* page.type("\x075");
     yield* page.until(
       "the Round pane",

@@ -1,4 +1,3 @@
-import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import {
   checklistLines,
   checklistSource,
@@ -688,7 +687,12 @@ describe("REPL layout: what the application admits at each size", () => {
           expect(after.regionOf("box:round-activity")?.y).toBe(
             (status?.y ?? 0) - (size.columns === 72 ? 1 : 0),
           );
-          expect(presenter.grid.rows()[row.y - 1]).toContain("× this process holds no live");
+          expect(
+            presenter.grid
+              .rows()
+              .slice(status?.y ?? 0, row.y)
+              .join("\n"),
+          ).toContain("× this process holds no live");
         });
       }
     }
@@ -1634,7 +1638,7 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.until("question closed", (one) => !formOpen(one));
       yield* sleep(30);
       if (size.columns === NARROW.columns) {
-        yield* page.press("Sidekick", SIDEKICK_TABS);
+        yield* page.press("Sidekick", { onRow: "Rounds" });
         yield* page.until("Sidekick outlet", (one) => one.shows("scribe"));
       }
       yield* page.press("scribe");

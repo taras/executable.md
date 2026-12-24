@@ -130,7 +130,6 @@ function* focusRegion(page: ReplPage, digit: string): Operation<void> {
 function* selectedWork(page: ReplPage): Operation<void> {
   yield* focusRegion(page, "3");
   if (page.screen().shows("New round draft")) {
-    yield* page.key("Enter");
     yield* focusRegion(page, "5");
   }
   yield* page.until("the reading in the Round pane", (one) => !one.shows("New round draft"));

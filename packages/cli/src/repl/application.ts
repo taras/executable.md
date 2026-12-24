@@ -4276,7 +4276,6 @@ function reduced(
           ? {}
           : { restore: { kind: "focus" as const, key: roundNumberKey(round.order) } }),
         historyPage: undefined,
-        draftOpen: round === undefined ? state.draftOpen : false,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -18432,12 +18431,12 @@ export function timelineOf(view: ReplView): ReplTimeline {
   const number = (order: number, reveal: Readonly<Record<string, string>>): HistoryItem => {
     const entry = entries.get(order);
     const selected = order === reading;
-    const live = order === newest?.order && (frozen || !selected || view.state.draftOpen);
+    const live = order === newest?.order && (frozen || !selected);
     const target = live
       ? { select: "live", entry: newest.entry, order, settled: newest.settled }
       : entry === undefined || !inline
         ? undefined
-        : selected && !view.state.draftOpen
+        : selected
           ? // Its Round is already read, so it takes focus and asks for nothing.
             { select: "selected-round" }
           : { select: "history-round", entry: entry.key, order };
@@ -18962,7 +18961,8 @@ export function workspaceHeaderLines(
     }
     const left = said(leftKeys, header.gap);
     const right = said(rightKeys, header.gap);
-    const roundTabs = rightKeys.some((key) => key.startsWith("round-tab:"));
+    const roundTabs = rightKeys.filter((key) => key.startsWith("round-tab:")).length;
+    const gapCells = roundTabs ? (roundTabs - 1) * (ROUND_TAB_GAP - header.gap) : header.gap * 2;
     if (room < 1) {
       continue;
     }
@@ -18973,8 +18973,8 @@ export function workspaceHeaderLines(
       // both sides of that spacer. A text that counted one of them would say a
       // row fits in the one case where it is exactly one gap too wide, and the
       // engine would then squeeze a fitted label onto a fraction of a cell.
-      // Source and Output keep blank cells of their own at both ends.
-      text: `${left}${" ".repeat(roundTabs ? 0 : header.gap * 2)}${right}`,
+      // The nested Round tabs use their own gap in place of the header gap.
+      text: `${left}${" ".repeat(gapCells)}${right}`,
       room,
     });
   }

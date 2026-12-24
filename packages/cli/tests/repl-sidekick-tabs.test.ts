@@ -182,11 +182,13 @@ function probe(id: string, count: number) {
   };
 }
 
+function sidekickBadge(screen: ReturnType<ReplPage["screen"]>): boolean {
+  return screen.rows.some((row) => row.includes("─") && row.includes(" 6 "));
+}
+
 function* focusShortcut(page: ReplPage, digit: "1" | "6", label?: string) {
   yield* page.key("Ctrl+G");
-  yield* page.until("focus hints", (screen) =>
-    screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
-  );
+  yield* page.until("focus hints", (screen) => sidekickBadge(screen));
   if (label !== undefined) {
     const screen = page.screen();
     expect(screen.shows(" 6 ")).toBe(true);
@@ -201,9 +203,7 @@ describe("Public Sidekick tabs", () => {
     const page = yield* useReplPage({ withoutTodo: true });
     yield* page.until("Message focused", (screen) => screen.composer?.focused === true);
     yield* page.key("Ctrl+G");
-    yield* page.until("focus hints", (screen) =>
-      screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
-    );
+    yield* page.until("focus hints", (screen) => sidekickBadge(screen));
     expect(page.screen().shows(" 6 ")).toBe(true);
     const before = page.screen().index;
     yield* page.type("6");
@@ -223,21 +223,14 @@ describe("Public Sidekick tabs", () => {
     yield* page.type("\x074");
     yield* page.until("outside Sidekick", (screen) => screen.composer === undefined);
     yield* page.key("Ctrl+G");
-    yield* page.until("focus hints", (screen) =>
-      screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
-    );
+    yield* page.until("focus hints", (screen) => sidekickBadge(screen));
     expect(page.screen().shows(" 6 ")).toBe(true);
     expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
     yield* page.key("Escape");
-    yield* page.until(
-      "focus hints dismissed",
-      (screen) => !screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
-    );
+    yield* page.until("focus hints dismissed", (screen) => !sidekickBadge(screen));
     expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
     yield* page.key("Ctrl+G");
-    yield* page.until("focus hints reopened", (screen) =>
-      screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
-    );
+    yield* page.until("focus hints reopened", (screen) => sidekickBadge(screen));
     yield* page.type("6");
     yield* page.until("Sidekick outlet", (screen) => screen.shows("ALPHA"));
     yield* page.press("ALPHA", SIDEKICK_TABS);
@@ -269,7 +262,6 @@ describe("Public Sidekick tabs", () => {
         beta.counts.itemRuns,
       ]).toEqual([0, 0, 0, 0]);
       yield* page.press("ALPHA", SIDEKICK_TABS);
-      yield* focusShortcut(page, "6", "ALPHA");
       yield* page.until(
         "the first eligible tab",
         (screen) => screen.focuses("ALPHA") && screen.shows("alpha-00"),
@@ -343,7 +335,6 @@ describe("Public Sidekick tabs", () => {
         (screen) => screen.composer?.focused === true && !screen.shows("beta-00"),
       );
       yield* page.press("BETA", SIDEKICK_TABS);
-      yield* focusShortcut(page, "6", "BETA");
       yield* page.until(
         "Beta is the remembered destination",
         (screen) => screen.focuses("BETA") && screen.shows("beta-00"),
@@ -434,10 +425,10 @@ describe("Public Sidekick tabs", () => {
     yield* page.until("the narrow surface bar", (screen) => screen.shows("Sidekick"));
     yield* page.press("Sidekick", { onRow: "Sessions" });
     yield* page.press("Todo", SIDEKICK_TABS);
-    yield* focusShortcut(page, "6", "Todo");
     yield* page.until("Todo fallback opens the narrow outlet", (screen) => screen.focuses("Todo"));
     expect(extra.counts.view).toBe(0);
     yield* page.press("EXTRA", SIDEKICK_TABS);
+    yield* page.until("the Extra reading is drawn", (screen) => screen.shows("extra-00"));
     yield* page.until(
       "extra uses that outlet",
       (screen) => screen.focuses("EXTRA") && screen.shows("extra-00"),

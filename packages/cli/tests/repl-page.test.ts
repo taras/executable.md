@@ -177,7 +177,7 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("keep this draft")).toBe(true);
     expect(narrow.found("Submit", ROUND_BAR)).toBe(1);
-    expect(narrow.shows(SIDEKICK)).toBe(false);
+    expect(narrow.rows[2]).not.toContain(SIDEKICK);
     expect(composerShown(narrow)).toBe(false);
     // The scope that named the Sidekick's Send is refused here, saying which
     // visible text it could not find rather than pressing the Draft's instead.

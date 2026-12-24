@@ -256,9 +256,9 @@ export function* typed(page: ReplPage, text: string): Operation<void> {
 export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Operation<void> {
   if (route.length === 0) {
     yield* page.key("Ctrl+G");
-    if (page.screen().size.columns === 72 && page.screen().shows("Send sidekick a message")) {
+    if (page.screen().rows[0]?.includes("Rounds") && composerShown(page.screen())) {
       yield* page.type("5");
-      yield* page.until("the Round outlet", (one) => !one.shows("Send sidekick a message"));
+      yield* page.until("the Round outlet", (one) => !composerShown(one));
       yield* page.key("Ctrl+G");
     }
     yield* page.type(page.screen().shows("New round draft") ? "5" : "2");

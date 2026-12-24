@@ -2149,6 +2149,11 @@ describe("REPL terminal background", () => {
     expect((yield* reported(events)).kind).toBe("resize");
     expect(screen.lightBackground?.()).toBe(false);
 
+    yield* screen.present(BYTES.encode("first frame"));
+    expect(terminal.log.applied.at(-1)).toBe("first frame\x1b]11;?\x1b\\");
+    yield* screen.present(BYTES.encode("next frame"));
+    expect(terminal.log.applied.at(-1)).toBe("next frame");
+
     terminal.log.feed(BYTES.encode("a\x1b]11;rgb:ffff/"));
     terminal.log.feed(BYTES.encode("ffff/ffff\x1b"));
     terminal.log.feed(BYTES.encode("\\b"));
