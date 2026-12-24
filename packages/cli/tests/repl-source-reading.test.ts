@@ -27,6 +27,8 @@ import { expect } from "@executablemd/test-support/expect";
 import { Ok, scoped } from "effection";
 import type { Operation, Result } from "effection";
 
+import { healSegment } from "@executablemd/core";
+
 import { inertCommandText } from "../src/repl/command-output.ts";
 import { createMarkdownStore, markdownLines, parseMarkdown } from "../src/repl/markdown.ts";
 import {
@@ -2875,6 +2877,65 @@ describe("1342 written Markdown as display lines", () => {
       ["markdown-strong:bold"],
     ]);
     expect(read()).toBe(first);
+  });
+
+  it("draws no link end that healing wrote for a terminal escape", function* () {
+    const end = "](streamdown:incomplete-link)";
+    const shown = (written: string) => {
+      const recorded = healSegment(written);
+      expect(recorded).toContain(end);
+      return outputRoles(recorded);
+    };
+    const report =
+      "Quoted run: \\x1b[31mFAILED\\x1b[0m | 1 failed \\x1b[90m(3s)\\x1b[0m, example `\\x1b[31m` stays";
+    const drawn = [
+      [
+        "output:Quoted run: ",
+        "failed-outcome:FAILED",
+        "output: | 1 failed ",
+        "metadata:(3s)",
+        "output:, example ",
+        "markdown-code:\\x1b[31m",
+        "output: stays",
+      ],
+    ];
+    expect(shown(report)).toEqual(drawn);
+    expect(shown(`${report}\n`)).toEqual(drawn);
+    expect(shown("\x1b[31mFAILED\x1b[0m now")).toEqual([["failed-outcome:FAILED", "output: now"]]);
+    expect(shown("Log\n\n    \\x1b[31m- 3\\x1b[0m\n")).toEqual([
+      ["output:Log"],
+      [],
+      ["markdown-code:    ", "failed-outcome:- 3"],
+    ]);
+    // An escape that stays as text keeps its bracket.
+    expect(shown("clear \\x1b[2J now")).toEqual([["output:clear \\x1b[2J now"]]);
+    expect(shown("clear \x1b[2J now")).toEqual([["output:clear \\x1b[2J now"]]);
+    expect(shown("write \\\\x1b[31mred")).toEqual([["output:write \\x1b[31mred"]]);
+  });
+
+  it("keeps links and link ends that no terminal escape caused", function* () {
+    const red = "\\x1b[31mred\\x1b[0m";
+    // Healing finishes a real link, whether its bracket or an escape's came last.
+    expect(outputRoles(healSegment(`${red} see [docs`))).toEqual([
+      ["failed-outcome:red", "output: see ", "markdown-link:docs"],
+    ]);
+    expect(outputRoles(healSegment("see [docs \\x1b[2J"))).toEqual([
+      ["output:see ", "markdown-link:docs \\x1b[2J"],
+    ]);
+    expect(outputRoles(healSegment(`${red} [docs](https://x.test/a) end`))).toEqual([
+      ["failed-outcome:red", "output: ", "markdown-link:docs", "output: (https://x.test/a) end"],
+    ]);
+    const example = "`](streamdown:incomplete-link)`";
+    expect(outputRoles(`${red} ${example}`)).toEqual([
+      ["failed-outcome:red", "output: ", "markdown-code:](streamdown:incomplete-link)"],
+    ]);
+    expect(outputRoles(`${red}\n\n\`\`\`\n](streamdown:incomplete-link)\n\`\`\``)[3]).toEqual([
+      "markdown-code:](streamdown:incomplete-link)",
+    ]);
+    // Nothing here is an escape's, so the text is somebody's.
+    expect(outputRoles("a](streamdown:incomplete-link)")).toEqual([
+      ["output:a](streamdown:incomplete-link)"],
+    ]);
   });
 
   it("keeps a code span's line break as a line break", function* () {

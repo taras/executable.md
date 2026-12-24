@@ -199,6 +199,44 @@ export function styledOutputText(source: string): ReplStyledText {
  */
 function styledOutput(
   source: string,
+  parse?: (text: string) => Tree,
+): { readonly read: ReplStyledText; readonly scanned: Parsed | undefined } {
+  return readStyles(withoutStrayLinkEnds(source), parse);
+}
+
+/** What healing writes after a segment whose last `[` nothing closed. */
+const HEALED_LINK_END = "](streamdown:incomplete-link)";
+
+/**
+ * Rendered text without the link ends healing wrote for a terminal escape.
+ *
+ * Healing takes the `[` of an escape for a link nobody finished, and what it
+ * appends is in the recorded text. An end that completes a link once the
+ * escapes are read is that link's, and one in a code span or a fence is an
+ * example; both stay. Where a stray end closed the text, so did the blank
+ * lines in front of it.
+ */
+export function withoutStrayLinkEnds(source: string): string {
+  if (!source.includes(HEALED_LINK_END) || !/(?:\x1b|\\x1b)\[/.test(source)) {
+    return source;
+  }
+  const { text } = readStyles(source).read;
+  const tree = parseMarkdown(text);
+  const stray: boolean[] = [];
+  for (const { index } of text.matchAll(/\]\(streamdown:incomplete-link\)/g)) {
+    const at = tree.resolveInner(index, 1);
+    const written =
+      at.name === "LinkMark" ||
+      [at.name, at.parent?.name].some((name) => name === "InlineCode" || name === "FencedCode");
+    stray.push(!written);
+  }
+  let next = 0;
+  const kept = source.replaceAll(HEALED_LINK_END, (end) => (stray[next++] ? "" : end));
+  return stray.at(-1) && source.endsWith(HEALED_LINK_END) ? kept.trimEnd() : kept;
+}
+
+function readStyles(
+  source: string,
   parse: (text: string) => Tree = (text) => parseMarkdown(text),
 ): { readonly read: ReplStyledText; readonly scanned: Parsed | undefined } {
   const scans: Parsed[] = [];
@@ -301,6 +339,13 @@ export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDO
   let excessive = false;
   return MARKDOWN.configure({
     parseInline: [
+      {
+        // The bracket of a terminal escape left as text opens no link.
+        name: "TerminalEscape",
+        before: "Link",
+        parse: (context, next, from) =>
+          next === "[".charCodeAt(0) && context.slice(from - 4, from) === "\\x1b" ? from + 1 : -1,
+      },
       {
         name: "BoundEmphasis",
         before: "Emphasis",

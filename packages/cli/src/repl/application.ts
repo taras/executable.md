@@ -211,7 +211,12 @@ import {
   fitPlain,
   slicedRuns,
 } from "./fitting.ts";
-import { createMarkdownStore, markdownLines, styledOutputText } from "./markdown.ts";
+import {
+  createMarkdownStore,
+  markdownLines,
+  styledOutputText,
+  withoutStrayLinkEnds,
+} from "./markdown.ts";
 import type { ReplCellLine, ReplFittedCells, ReplTableLayouts } from "./fitting.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
 import type { ReplPlainFitStore, ReplReadingColumns, ReplRowCut } from "./fitting.ts";
@@ -16797,7 +16802,7 @@ function workComposed(
         }),
       );
     }
-    const output = chatBlockBody(entry.terminal?.output ?? "");
+    const output = chatBlockBody(withoutStrayLinkEnds(entry.terminal?.output ?? ""));
     if (output !== "") {
       // The first line in the colours the Round's Output draws it in.
       const end = output.indexOf("\n");

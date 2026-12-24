@@ -6304,6 +6304,7 @@ describe("1861 — a test report in the Sidekick chat", () => {
       expect(round.length).toBeGreaterThanOrEqual(1);
       expect(round.every((one) => one.foreground === RED.foreground)).toBe(true);
       expect(settled.shows("x1b[0m | 1 failed")).toBe(false);
+      expect(settled.shows("incomplete-link")).toBe(false);
 
       // Narrow: the chat alone, so the Round's line is the only one.
       yield* page.resize(NARROW_SIZE);
@@ -6319,7 +6320,9 @@ describe("1861 — a test report in the Sidekick chat", () => {
       const responses = read.chat.flatMap((record) =>
         record.kind === "response" && record.output !== undefined ? [record.output] : [],
       );
+      // Healing took an escape's bracket for an unfinished link: that is recorded, not drawn.
       expect(responses[0]).toContain(SUMMARY);
+      expect(responses[0]).toContain("](streamdown:incomplete-link)");
       page.repl.terminal.end();
       yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
       const result = page.repl.outcome();
@@ -6337,6 +6340,41 @@ describe("1861 — a test report in the Sidekick chat", () => {
     // The person's message keeps its spelling; the Round's line does not.
     expect(reopened.shows("x1b[31mFAILED")).toBe(false);
     expect(reopened.shows("x1b[0m | 1 failed")).toBe(false);
+    yield* cold.resize(WIDE_SIZE);
+    const saved = yield* cold.until("the reopened reply", (one) =>
+      one.shows("Testmark FAILED | 52 passed | 1 failed (3s)"),
+    );
+    expect(inks(cold, saved, "FAILED | 52 passed")).toEqual([RED]);
+    expect(saved.shows("incomplete-link")).toBe(false);
+  });
+
+  it("1861 S2: a Round line ends where its written Output does, not at a healed link end", function* () {
+    const page = yield* useReplPage({ size: WIDE_SIZE });
+    page.repl.fake.script({
+      reply: [
+        '<Let as="code" select="code">',
+        "````xmd",
+        "Exit \\x1b[31m1\\x1b[0m at step 4",
+        "````",
+        "</Let>",
+        "<REPL.EntryInput>{code}</REPL.EntryInput>",
+        "<REPL.Submit />",
+        "",
+      ].join("\n"),
+    });
+    page.repl.fake.script({ reply: "<Output>Receipt read.</Output>\n" });
+    yield* sendMessage(page, "Run it");
+    yield* page.until("the receipt", (one) => saidBySidekick(one, "Receipt read."));
+    const settled = yield* page.until("the pane at rest", sidekickIdle);
+
+    expect(inks(page, settled, "1 at step 4").length).toBeGreaterThanOrEqual(1);
+    expect(
+      inks(page, settled, "1 at step 4").every((one) => one.foreground === RED.foreground),
+    ).toBe(true);
+    expect(settled.shows("at step 4…")).toBe(false);
+    expect(settled.shows("incomplete-link")).toBe(false);
+    const read = yield* settledReading(page.repl);
+    expect(read.model.entries[0]?.terminal?.output).toContain("](streamdown:incomplete-link)");
   });
 });
 

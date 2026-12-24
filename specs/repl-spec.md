@@ -3334,7 +3334,15 @@ same layout.
 The command-text conversion above makes every displayed run of both bodies inert
 before the Markdown is read, so a carriage return cannot become a line break and
 a control sequence stays readable text. The terminal styles a body reads are
-taken out at the same point, so none of their characters is read as Markdown.
+taken out at the same point, so none of their characters is read as Markdown,
+and the bracket of an escape that stays as text opens no link.
+
+[Healing](executable-mdx-spec.md#23-markdown-healing-remend) can take that
+bracket for an unfinished link and record a link end,
+`](streamdown:incomplete-link)`, after the text. In rendered output holding a
+terminal escape, a recorded link end that completes no link is not drawn. One
+that completes a link finishes it as usual, one in a code span or fence is text,
+and the record keeps both.
 
 Formatting changes display copies only. It draws exactly the body its owner
 supplies — the selected live or retained Output, the admitted preview, the
