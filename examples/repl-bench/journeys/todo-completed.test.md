@@ -72,15 +72,15 @@
 
           <Terminal.Click at={completed} />
           <Terminal.WaitForText text="▾ Completed 9" at={completed} focused={true} />
-          <If condition={size[0] !== 72}>
-            <Terminal.WaitForText text="☑ Read the parcel labels" row={completed.row + 1} />
-          </If>
+          <Terminal.WaitForText text="☑ Read the parcel labels" row={completed.row + 1} />
           <If condition={size[0] === 72}>
-            {/* The count is on the last row here, so the tasks under it are one notch away */}
+            {/* The first task is already visible. Wait for the heading to move one notch. */}
             <Terminal.Scroll at={completed} delta={1} />
-            <Terminal.WaitForText text="☑ Read the parcel labels" as="hidden" />
-            <Terminal.WaitForText text="▾ Completed 9" row={hidden.row - 1} />
+            <Terminal.WaitForText text="▾ Completed 9" row={completed.row - 3} focused={true} as="scrolled" />
+            <Terminal.WaitForText text="☑ Read the parcel labels" row={scrolled.row + 1} />
+            <Terminal.WaitForText text="☑ Print the return slips" row={scrolled.row + 3} />
             <Terminal.Scroll at={completed} delta={-1} />
+            <Terminal.WaitForText text="▾ Completed 9" at={completed} focused={true} />
           </If>
           <Terminal.WaitForText text="☐ Send the dispatch receipt" at={last} />
           <Terminal.Screenshot name={"todo-opened-" + size.join("x")} />
