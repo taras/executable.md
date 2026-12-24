@@ -919,8 +919,8 @@ A shape outside these is refused rather than ignored:
 
 A manifest declaring `peerDependencies`, `optionalDependencies`,
 `peerDependenciesMeta`, `bundleDependencies`, `bundledDependencies`, `catalog`,
-`catalogs`, `overrides`, `resolutions` or `patchedDependencies` is refused too. Versions, digests, peers
-and platforms are Bun's to resolve.
+`catalogs`, `overrides`, `resolutions`, `patchedDependencies` or `directories` is
+refused too. Versions, digests, peers and platforms are Bun's to resolve.
 
 It then runs one `bun install --frozen-lockfile --ignore-scripts --linker
 isolated` with the Bun that is running it, adding `--offline` when asked. No

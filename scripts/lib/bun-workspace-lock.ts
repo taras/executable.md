@@ -2,9 +2,11 @@
  * Whether `bun.lock` records exactly the workspace its manifests declare.
  *
  * `bun install --frozen-lockfile` does not answer this. It accepts a manifest
- * that lost a dependency, or a member whose version moved, and installs what the
- * lock still says. So the comparison runs before the package manager does, over
- * every member and in both directions.
+ * that lost a dependency, or a member whose version moved, and keeps the stale
+ * lock. The install follows the manifest, so a member loses its own link to a
+ * dependency it dropped, and a copy the root links can hide that. So the
+ * comparison runs before the package manager does, over every member and in both
+ * directions.
  *
  * It runs before anything is installed, so this module imports nothing.
  */
@@ -84,6 +86,7 @@ const UNSUPPORTED = [
   "overrides",
   "resolutions",
   "patchedDependencies",
+  "directories",
 ];
 
 const PACKAGE_MAPS = ["dependencies", "optionalDependencies", "peerDependencies", "bin"];

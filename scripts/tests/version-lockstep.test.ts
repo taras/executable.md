@@ -487,10 +487,12 @@ describe("checkBunWorkspaceLock", () => {
       expect(refusal(() => checkBunWorkspaceLock(lock, manifests))).toContain(expected);
     }
 
-    // The second installs altered code, and a frozen install records nothing of it.
+    // A frozen install accepts the last two and records neither: one installs
+    // altered code, the other executables of the member's own.
     for (const [directory, field] of [
       ["packages/web", "peerDependencies"],
       ["", "patchedDependencies"],
+      ["packages/agent", "directories"],
     ]) {
       const { manifests, lock } = yield* recorded();
       edit(manifests.get(directory), [field], {});

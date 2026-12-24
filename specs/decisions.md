@@ -1350,9 +1350,10 @@ installer beside the public one. The REPL's installers do not change.
 ### Context
 
 The five `standalone-bun` rows ran a bare `bun install`. With a dependency removed
-from one manifest it exits zero and rewrites `bun.lock`. `--frozen-lockfile` keeps
-the lock, and still exits zero and installs what the manifest no longer declares.
-Either way a row passes on a dependency tree nobody reviewed.
+from one manifest it exits zero and rewrites `bun.lock`. `--frozen-lockfile` also
+exits zero and follows the edited manifest: the member loses its own link, and
+the unchanged lock no longer describes the tree. The member may still resolve the
+package through the root's link, so a row can pass with the declaration missing.
 
 ### Decision
 
@@ -1373,7 +1374,11 @@ setup` remains the only way to prepare a contributor's worktree.
 
 ### Consequences
 
-A manifest edit that leaves `bun.lock` alone, a version bump included, fails every
-native row before it downloads a package. A lock format or a manifest field this
-comparison does not know is refused until support for it is added. A failed
-checkout is discarded and never repaired.
+Every native row fails before it downloads a package when a member is added or
+removed, or a compared manifest field changes, and `bun.lock` does not follow. The
+compared fields are `name`, `version`, `bin`, `dependencies` and
+`devDependencies`, so a version bump is included. The manifest fields the
+specification lists as unsupported, and any lock shape outside its table, are
+refused until support is added. Edits that change neither the lock nor the
+install, such as to `exports`, pass. A failed checkout is discarded and never
+repaired.
