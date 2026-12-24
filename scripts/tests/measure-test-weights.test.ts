@@ -13,9 +13,10 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import matter from "gray-matter";
 import type { Operation } from "effection";
-import { exists, readTextFile } from "@effectionx/fs";
+import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { useTempDirectory } from "@executablemd/test-support/temp";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PROVENANCE_VARIABLES, weightsFile } from "../lib/test-weights.ts";
@@ -26,6 +27,7 @@ const WORKFLOW = new URL(".github/workflows/measure-test-weights.yml", ROOT);
 const CI_WORKFLOW = new URL(".github/workflows/ci.yml", ROOT);
 
 interface Step {
+  continueOnError?: unknown;
   name?: string;
   uses?: string;
   run?: string;
@@ -36,6 +38,7 @@ interface Step {
 }
 
 interface Job {
+  continueOnError?: unknown;
   steps: Step[];
   permissions?: Record<string, string>;
   timeout?: number;
@@ -74,6 +77,7 @@ function steps(value: unknown, label: string): Step[] {
   return value.map((entry, index) => {
     const step = object(entry, `${label}[${index}]`);
     return {
+      continueOnError: step["continue-on-error"],
       name: optionalString(step, "name"),
       uses: optionalString(step, "uses"),
       run: optionalString(step, "run"),
@@ -92,6 +96,7 @@ function* document(path: URL): Operation<Record<string, unknown>> {
 function parseJob(id: string, value: unknown): Job {
   const job = object(value, `workflow.jobs.${id}`);
   return {
+    continueOnError: job["continue-on-error"],
     steps: steps(job.steps, `workflow.jobs.${id}.steps`),
     permissions:
       "permissions" in job
@@ -383,6 +388,85 @@ describe("the measurement workflow", () => {
         measurement: yield* document(WORKFLOW),
       }),
     ).toEqual("22.23.4");
+  });
+
+  /**
+   * Assembly requires the three records to agree on their toolchain, which
+   * three jobs on the same wrong Bun would. So every job sets up the pinned
+   * one, whichever runtime it measures.
+   */
+  it("sets up the pinned Bun once in every measuring job and not in assembly", function* () {
+    const jobs = yield* workflowJobs();
+    const setups = Object.entries(jobs).flatMap(([id, job]) =>
+      job.steps.filter((step) => step.uses?.includes("setup-bun")).map((setup) => ({ id, setup })),
+    );
+
+    expect(setups).toEqual([
+      {
+        id: "measure",
+        setup: {
+          uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+          env: {},
+          with: { "bun-version": "1.5.0" },
+        },
+      },
+    ]);
+    expect(jobs.measure.strategy.matrix).toEqual({ runtime: [...RUNTIMES] });
+  });
+
+  it("measures nothing on another Bun, and records the version it checked", function* () {
+    const { measure: measuring } = yield* workflowJobs();
+    const { run = "", ...step } = stepRunning(measuring, "weights:measure");
+    for (const { if: condition, continueOnError } of [measuring, step]) {
+      expect({ condition, continueOnError }).toEqual({});
+    }
+    // The pinned version typed in as provenance would look the same below.
+    expect("WEIGHTS_BUN" in step.env).toBe(false);
+    expect(run.match(/WEIGHTS_BUN=.*/g)).toEqual(['WEIGHTS_BUN="$(bun --version)"']);
+
+    const outcomes: [string, string, boolean][] = [
+      ["pinned", "echo 1.5.0", true],
+      ["older", "echo 1.4.0", false],
+      ["unavailable", "exit 127", false],
+      ["failed lookup", "echo 1.5.0; exit 1", false],
+    ];
+    for (const runtime of RUNTIMES) {
+      for (const [label, bun, measures] of outcomes) {
+        const directory = yield* useTempDirectory("measure-workflow-");
+        const launched = join(directory, "launched");
+        const commands = {
+          bun,
+          node: "echo v22.23.4",
+          deno: [
+            'if [ "$1" = --version ]; then echo "deno 2.9.5"; exit; fi',
+            `echo "$*|$WEIGHTS_DENO|$WEIGHTS_NODE|$WEIGHTS_BUN" >> '${launched}'`,
+          ].join("\n"),
+        };
+        for (const [name, body] of Object.entries(commands)) {
+          yield* writeTextFile(join(directory, name), `#!/bin/sh\n${body}\n`);
+          yield* exec("chmod", { arguments: ["+x", join(directory, name)] }).expect();
+        }
+
+        const { code } = yield* exec("/bin/bash", {
+          arguments: ["-e", "-c", run.replace("${{ matrix.runtime }}", runtime)],
+          env: { PATH: `${directory}:/usr/bin:/bin`, RUNNER_TEMP: directory },
+        }).join();
+
+        expect({
+          runtime,
+          label,
+          succeeds: code === 0,
+          launched: (yield* exists(launched)) ? yield* readTextFile(launched) : undefined,
+        }).toEqual({
+          runtime,
+          label,
+          succeeds: measures,
+          launched: measures
+            ? `task weights:measure ${runtime} ${directory}/measurements|deno 2.9.5|v22.23.4|1.5.0\n`
+            : undefined,
+        });
+      }
+    }
   });
 
   it("uploads the file it produced", function* () {

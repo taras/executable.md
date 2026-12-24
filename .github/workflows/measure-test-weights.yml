@@ -66,7 +66,8 @@ jobs:
 
       # The versions are read from the executables this job just installed, not
       # from the pins above: a pin says what was asked for and these say what
-      # ran.
+      # ran. Assembly refuses records whose versions differ, but accepts three
+      # that agree on the wrong Bun, so each job checks Bun before it measures.
       #
       # The step's own timeout sits inside the job's so that a runtime that
       # overruns its allowance still reaches the upload below, carrying the
@@ -80,9 +81,11 @@ jobs:
           WEIGHTS_RUNNER: ubuntu-latest
         run: |
           set -euo pipefail
+          WEIGHTS_BUN="$(bun --version)"
+          test "$WEIGHTS_BUN" = "1.5.0"
+          export WEIGHTS_BUN
           WEIGHTS_DENO="$(deno --version | head -1)" \
           WEIGHTS_NODE="$(node --version)" \
-          WEIGHTS_BUN="$(bun --version)" \
             deno task weights:measure ${{ matrix.runtime }} "$RUNNER_TEMP/measurements"
 
       # Uploaded whatever happened, under a name that says which runtime and
