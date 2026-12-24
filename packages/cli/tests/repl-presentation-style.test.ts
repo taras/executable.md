@@ -6283,8 +6283,8 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     expect(composerShown(entries)).toBe(false);
     expect(entries.rows[2]).not.toContain(SIDEKICK);
 
-    // The Sessions surface: the peer Sessions and Transcript tabs, and no Draft.
-    yield* page.press("Sessions", { onRow: "Rounds" });
+    // Sessions exposes the transcript controls beside its own tab.
+    yield* page.type("\x074");
     const sessions = yield* page.until(
       "the Sessions surface",
       (reading) => reading.shows("Sessions") && reading.shows("Transcript"),
