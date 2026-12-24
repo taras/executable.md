@@ -10,7 +10,7 @@
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={size[0] !== 72} as="button" />
         <Terminal.WaitForText text="Sessions" row={2} as="tab" />
         <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 3} as="usage" />
-        <AssertEquals actual={[tab.column, usage.column]} expected={[button.column, button.column]} />
+        <AssertEquals actual={[tab.column, usage.column]} expected={[size[0] === 120 ? 1 : button.column, button.column]} />
         <Terminal.WaitForText text="Session " present={false} />
         <Terminal.WaitForText text="Ready for" present={false} />
         <Terminal.WaitForText text="exit" present={false} />

@@ -28,7 +28,7 @@
           <Terminal.Key key="Ctrl+G" />
           <Terminal.WaitForText text="[3] Round" />
           <Terminal.Key key="3" />
-          <Terminal.WaitForText text="›" focused={true} />
+          <Terminal.WaitForText text="Round 2" row={2} focused={true} />
           <Repl.Focus.History />
           <Terminal.WaitForText text="2 ✓" focused={true} row={size.rows-1} />
           <Terminal.Key key="ArrowLeft" />

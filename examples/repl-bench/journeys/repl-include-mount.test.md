@@ -19,7 +19,7 @@
     <File path="RootOnly.md">Root default rendered.</File>
     <Let as="includes" value={["first",root+"/second"]} />
 
-    <ReplBench include={includes} expectExit={true} as="closed">
+    <ReplBench columns={240} rows={36} include={includes} expectExit={true} as="closed">
       <Repl.Focus.Draft />
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text={"<Greeting />\n<ExternalOnly />"} />
