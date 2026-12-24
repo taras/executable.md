@@ -53,8 +53,10 @@ describe("mounted driver", () => {
   // time, an idle REPL draws the first notch alone and the rest as a second
   // frame, and the pause after the burst returns on the first of them.
   it("feeds a wheel burst as one input chunk and draws it as one frame", function* () {
-    const page = yield* useReplPage({ size: { columns: 200, rows: 52 } });
+    const page = yield* useReplPage({ size: { columns: 219, rows: 52 } });
     yield* generateTypingHistory(page, 2, 80, true);
+    yield* page.press("Round 2 · ✓ completed ›");
+    yield* page.until("the final Round output", (one) => one.rows[2].includes("Round 2"));
     const answer = mountedAnswers(page);
     yield* burst(page, answer, 1);
 

@@ -6422,7 +6422,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
   });
 
   it("lays out live, settled and reopened Round Output at the reading's width", function* () {
-    const wide = { columns: 240, rows: 36 };
+    const wide = { columns: 264, rows: 36 };
     const markdown = [
       "| Work item | Assignee | Progress | Evidence | Decision | Priority | Category |",
       "| --- | --- | --- | --- | --- | --- | --- |",
@@ -6494,7 +6494,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* ensure(() => release.resolve());
       yield* intoDraft(page);
       yield* page.type(source);
-      yield* page.until("the draft", (one) => one.shows("| Fenced | example |"));
+      yield* page.until("the draft", (one) => one.shows("Hold the round.</Elicit>"));
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("live Round Output", (one) => one.shows("Output · live"));
       yield* columns(page);

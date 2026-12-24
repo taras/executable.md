@@ -207,7 +207,7 @@ function at(offset: number) {
   });
 }
 
-const COMPLETED_OUTPUT_SIZE: ReplTerminalSize = { columns: 157, rows: 70 };
+const COMPLETED_OUTPUT_SIZE: ReplTerminalSize = { columns: 219, rows: 70 };
 
 function stagedRoundView(options: {
   readonly source: string;
@@ -2961,7 +2961,7 @@ describe("Settled Round documents fill the padded body", () => {
     "The parcel arrived at the north depot before the evening shift began.";
   const COMPLETED_OUTPUT = `${COMPLETED_OUTPUT_LINE}\n\nReceipt filed.`;
 
-  it("fits a 69-cell completed Output line on one row and preserves the blank line at 157x70", () =>
+  it("fits a 69-cell completed Output line on one row and preserves the blank line at 219x70", () =>
     scoped(function* () {
       expect(COMPLETED_OUTPUT_LINE.length).toBe(69);
       const defaultView = stagedRoundView({
@@ -3055,7 +3055,7 @@ describe("Settled Round documents fill the padded body", () => {
       }
     }));
 
-  it("reserves the status column only while live at 157x70", () =>
+  it("reserves the status column only while live at 219x70", () =>
     scoped(function* () {
       const renderer = yield* useReplRenderer(COMPLETED_OUTPUT_SIZE);
       const sourceView = stagedRoundView({

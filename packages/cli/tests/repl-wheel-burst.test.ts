@@ -111,6 +111,11 @@ describe("wheel bursts in one input chunk", () => {
       expect(page.screen().shows("XMD REPL")).toBe(true);
       // The newest Round ends every page, and the older page control shows the
       // numbers before the ones here.
+      if (!band(page.screen()).includes("‹")) {
+        const first = numbers(page.screen())[0];
+        yield* page.press("›", HISTORY_ROW);
+        yield* page.until("a newer page", (one) => numbers(one)[0] > first);
+      }
       const shown = numbers(page.screen());
       expect(shown.length).toBeGreaterThan(1);
       expect(shown.at(-1)).toBe(120);

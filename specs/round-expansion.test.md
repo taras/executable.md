@@ -154,8 +154,9 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={completed.heading} expected={/Round 1\s+(?:✓ completed|completed)/} />
         <Let as="rows" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
-        <AssertMatch actual={rows[0]} expected={/Source\s+Output/} />
-        <Let as="output" value={rows.slice(1).filter(Boolean)} />
+        <Terminal.WaitForText text="Source" row={2} />
+        <Terminal.WaitForText text="Output" row={2} />
+        <Let as="output" value={rows.filter(Boolean)} />
         <AssertEquals actual={output} expected={[
           "Saturday market order",
           "Mara packed two blue mugs for the morning pickup.",
@@ -619,7 +620,7 @@ test releases its return.
           <Terminal.WaitForText text="› Sleep" focused={true} />
           <Repl.Panes.Round text={'<Sleep duration="10s" />'} brackets={0x7fd3e8} as="resumedTimer" />
           <AssertEquals actual={resumedTimer.control} expected={undefined} />
-          <Terminal.WaitForText text="› Sleep" row={2} as="leafCrumb" />
+          <Terminal.WaitForText text="› Sleep" row={3} as="leafCrumb" />
           <AssertEquals actual={[resumedTimer.focus.row, resumedTimer.focus.column]} expected={[leafCrumb.row, leafCrumb.column]} />
           <Repl.Focus.SelectedWork />
           <Terminal.Resize columns={160} rows={36} />

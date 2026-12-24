@@ -381,12 +381,23 @@ describe("shared Sidekick dispatch", () => {
         one.rows.some((row) => row.includes("withdraw me") && /\sX\s*$/.test(row)),
       );
       yield* queueSend(page, "remaining request", ENQUEUE);
-      yield* page.until(
-        "two waiting rows",
-        (one) =>
-          one.shows("withdraw me") &&
+      if (size.columns === 72) {
+        yield* page.until("two queued messages", (one) => one.shows("↓ 1 more"));
+        const slot = page.screen().locate("withdraw me");
+        yield* page.wheel("down", slot);
+        yield* page.until("the second waiting row", (one) =>
           one.rows.some((row) => row.includes("remaining request") && /\sX\s*$/.test(row)),
-      );
+        );
+        yield* page.wheel("up", slot);
+        yield* page.until("the first waiting row again", (one) => one.shows("withdraw me"));
+      } else {
+        yield* page.until(
+          "two waiting rows",
+          (one) =>
+            one.shows("withdraw me") &&
+            one.rows.some((row) => row.includes("remaining request") && /\sX\s*$/.test(row)),
+        );
+      }
       yield* page.press(STOP, TRAY_CONTROLS);
       yield* page.until(
         "fixed Resume after Stop",
@@ -399,6 +410,10 @@ describe("shared Sidekick dispatch", () => {
         (one) => one.shows("remaining request") && !one.shows("withdraw me"),
       );
       yield* queueSend(page, "appended while held");
+      if (size.columns === 72) {
+        yield* page.until("overflow after appending", (one) => one.shows("↓ 1 more"));
+        yield* page.wheel("down", page.screen().locate("remaining request"));
+      }
       yield* page.until("held append", (one) =>
         one.rows.some((row) => row.includes("appended while held") && /\sX\s*$/.test(row)),
       );

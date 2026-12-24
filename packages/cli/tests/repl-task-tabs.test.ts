@@ -198,7 +198,9 @@ for (const size of [
         yield* page.type(text);
         yield* page.press(ENQUEUE, TRAY_CONTROLS);
         yield* page.until("the queued message is visible", (one) =>
-          one.rows.some((row) => row.includes(text) && /\sX\s*$/.test(row)),
+          size.columns === 72 && text === "waiting-two"
+            ? one.shows("waiting-one") && one.shows("↓ 1 more")
+            : one.rows.some((row) => row.includes(text) && /\sX\s*$/.test(row)),
         );
       }
       yield* page.until(

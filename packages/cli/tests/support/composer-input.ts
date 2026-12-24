@@ -21,9 +21,9 @@ export interface ComposerInput {
  *
  * Layout evidence rather than any text inside the box, so an empty draft, its
  * placeholder and a typed draft are found the same way: a closed box whose
- * whole edge is drawn in the focus colour or the muted one. A drawer's frame uses
- * neither, and the Round editor's box, in the focus colour while it is typed in,
- * has its name above it, over a divider. The lowest such box ending above
+ * whole edge uses focus ink, muted ink or no colour in monochrome. The
+ * Round editor's box has its name above it, over a divider.
+ * The lowest such box ending above
  * `bottom` is the composer, which the layout keeps above the footer.
  */
 export function composerInput(
@@ -38,7 +38,7 @@ export function composerInput(
     // asking what it holds, and only a corner's colour can decide anything.
     for (let left = line.indexOf("└"); left >= 0; left = line.indexOf("└", left + 1)) {
       const colour = edge(last, left);
-      if (colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted) {
+      if (colour !== undefined && colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted) {
         continue;
       }
       const found = closedBox(cells, edge, colour, last, left, surface);
@@ -53,7 +53,7 @@ export function composerInput(
 function closedBox(
   cells: readonly (readonly string[])[],
   edge: (row: number, column: number) => number | undefined,
-  colour: number,
+  colour: number | undefined,
   last: number,
   left: number,
   surface?: (row: number, column: number) => number | undefined,
