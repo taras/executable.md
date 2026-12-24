@@ -2863,6 +2863,7 @@ describe("1342 written Markdown as display lines", () => {
       channel: "stdout" as const,
       text: "\x1b[31ma\tb\x1b[0m\tc\r\n\x1b[1mbold\x1b[22m",
     });
+    const sourceInspections = createSourceInspectionStore();
     const read = () =>
       entryReading({
         entry: entryOf("x", {}),
@@ -2870,12 +2871,14 @@ describe("1342 written Markdown as display lines", () => {
         live: "",
         inspected: false,
         commandOutput: [chunk],
+        sourceInspections,
       }).commands?.[0]?.lines ?? [];
     const first = read();
     expect(first.map((line) => line.runs.map((run) => `${run.token}:${run.text}`))).toEqual([
       ["failed-outcome:a\\x09b", "output:\\x09c\\x0d"],
       ["markdown-strong:bold"],
     ]);
+    sourceInspections.settle();
     expect(read()).toBe(first);
   });
 

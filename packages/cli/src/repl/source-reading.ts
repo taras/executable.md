@@ -199,7 +199,35 @@ export function createSourceInspectionStore() {
         lines: readonly ReplReadingLine[];
       }
     | undefined;
+  const commands = new WeakMap<
+    object,
+    {
+      readonly text: string;
+      readonly prefix: string;
+      readonly style: ReplRowStyle;
+      readonly lines: readonly ReplReadingLine[];
+    }
+  >();
   return {
+    /**
+     * A command's lines, held by the frozen record its text came from — its
+     * chunk, or the entry's result — because every frame that shows them asks.
+     */
+    commandLines(owner: object, text: string, prefix: string, style: ReplRowStyle) {
+      const held = commands.get(owner);
+      if (
+        held?.text === text &&
+        held.prefix === prefix &&
+        held.style.role === style.role &&
+        held.style.selected === style.selected &&
+        held.style.inspected === style.inspected
+      ) {
+        return held.lines;
+      }
+      const lines = commandLines(text, prefix, style);
+      commands.set(owner, { text, prefix, style, lines });
+      return lines;
+    },
     settledSource(
       source: string,
       style: ReplRowStyle,
@@ -311,7 +339,8 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
         Object.freeze({
           caption: `Command ${chunk.channel}`,
           captionStyle: styleOf("pane-heading", { inspected: request.inspected }),
-          lines: commandLines(
+          lines: heldCommandLines(
+            request,
             chunk,
             chunk.text,
             `command:${index}`,
@@ -409,10 +438,12 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
  * wrote. A failed command's reason quotes what that command wrote, so it is
  * read as command text too.
  */
-function failureLines({ entry, inspected }: ReplReadingRequest): readonly ReplReadingLine[] {
+function failureLines(request: ReplReadingRequest): readonly ReplReadingLine[] {
+  const { entry, inspected } = request;
   const terminal = entry.terminal;
   return terminal?.status === "err" && terminal.message !== undefined
-    ? commandLines(
+    ? heldCommandLines(
+        request,
         terminal,
         `failed: ${terminal.message}`,
         "output:reason",
@@ -526,32 +557,28 @@ function written(
   );
 }
 
-/**
- * What a command wrote, line by line, in the colours and weight it wrote it in.
- *
- * A live command's text is read again on every frame that shows it, so each
- * reading is held by the frozen record its text came from — a command's chunk
- * or the entry's result — until that record is replaced or let go.
- */
-function commandLines(
+/** A command's lines, from the store its reader holds where it holds one. */
+function heldCommandLines(
+  { sourceInspections }: ReplReadingRequest,
   owner: object,
   text: string,
   prefix: string,
   style: ReplRowStyle,
 ): readonly ReplReadingLine[] {
-  const held = commandReadings.get(owner);
-  if (
-    held?.text === text &&
-    held.prefix === prefix &&
-    held.style.role === style.role &&
-    held.style.selected === style.selected &&
-    held.style.inspected === style.inspected
-  ) {
-    return held.lines;
-  }
+  return (
+    sourceInspections?.commandLines(owner, text, prefix, style) ?? commandLines(text, prefix, style)
+  );
+}
+
+/** What a command wrote, line by line, in the colours and weight it wrote it in. */
+function commandLines(
+  text: string,
+  prefix: string,
+  style: ReplRowStyle,
+): readonly ReplReadingLine[] {
   const read = styledCommandText(text);
   let from = 0;
-  const lines = unobserved(
+  return unobserved(
     read.text.split("\n").map((one) => {
       const runs = tokenRuns(styledParts(read, from, from + one.length, style.role));
       from += one.length + 1;
@@ -560,19 +587,7 @@ function commandLines(
     prefix,
     style,
   );
-  commandReadings.set(owner, { text, prefix, style, lines });
-  return lines;
 }
-
-const commandReadings = new WeakMap<
-  object,
-  {
-    readonly text: string;
-    readonly prefix: string;
-    readonly style: ReplRowStyle;
-    readonly lines: readonly ReplReadingLine[];
-  }
->();
 
 /** Display lines as reading lines nothing has been observed in. */
 function unobserved(
