@@ -110,6 +110,10 @@ function environment(directory: string): Record<string, string> {
     return { PATH: directory, HOME: directory };
   }
   const system = process.env.SystemRoot ?? "C:\\Windows";
+  // Windows PowerShell finds commands through a module analysis cache, which a
+  // host may keep outside the profile replaced here. Without it, a launch
+  // analyses the installed modules again. It is data, and adds nothing to PATH.
+  const analysisCache = process.env.PSModuleAnalysisCachePath;
   return {
     PATH: join(system, "System32"),
     SystemRoot: system,
@@ -118,6 +122,7 @@ function environment(directory: string): Record<string, string> {
     APPDATA: directory,
     TEMP: directory,
     TMP: directory,
+    ...(analysisCache === undefined ? {} : { PSModuleAnalysisCachePath: analysisCache }),
   };
 }
 
