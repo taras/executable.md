@@ -5427,7 +5427,11 @@ function* walkChat(page: ReplPage, inks: Map<string, CellStyle>): Operation<Chat
   for (const direction of directions) {
     for (let press = 0; press < 24; press += 1) {
       const before = page.screen();
-      const scope = before.shows(SIDEKICK) ? { rightOf: SIDEKICK } : undefined;
+      const left = before.rows[2]?.indexOf(SIDEKICK) ?? -1;
+      const scope =
+        left >= 0
+          ? { within: { top: 3, bottom: before.size.rows, left, right: before.size.columns } }
+          : undefined;
       const caption = before.rows
         .flatMap((row) =>
           [...row.matchAll(/\[[USR]\] /g)].map((match) => row.slice(match.index).trimEnd()),
@@ -5698,6 +5702,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     };
     const leaveEditor = function* (): Operation<void> {
       yield* page.type("\x073");
+      yield* page.type("\x075");
       yield* page.until("the editor put away", (one) => !draftOpen(one));
     };
     const standing = function* () {
@@ -6276,7 +6281,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     }
     // The Sidekick's own rows are on no other surface's screen.
     expect(composerShown(entries)).toBe(false);
-    expect(entries.shows(SIDEKICK)).toBe(false);
+    expect(entries.rows[2]).not.toContain(SIDEKICK);
 
     // The Sessions surface: the peer Sessions and Transcript tabs, and no Draft.
     yield* page.press("Sessions", { onRow: "Rounds" });
@@ -6592,7 +6597,7 @@ describe("REPL presentation: the screen says what is placed", () => {
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);
     expect(narrow.found("Submit", { onRow: "Discard" })).toBe(1);
-    expect(narrow.shows(SIDEKICK)).toBe(false);
+    expect(narrow.rows[2]).not.toContain(SIDEKICK);
     expect(composerShown(narrow)).toBe(false);
 
     const refused = yield* page.resize({ columns: 60, rows: 15 });

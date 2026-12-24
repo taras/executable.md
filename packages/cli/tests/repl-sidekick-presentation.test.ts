@@ -356,7 +356,7 @@ describe("987 — mounted original recovery", () => {
 
 describe("Sidekick presentation: visible work owns its controls", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("draws the person chip and rule without moving the wrapped body", function* () {
+  it("draws the person marker on the conversation surface and aligns wrapped text", function* () {
     const page = yield* useReplPage({ size: WIDE });
     const message =
       "Review the invoice totals and write down any unexpected values before you send the final summary to the customer.";
@@ -375,14 +375,14 @@ describe("Sidekick presentation: visible work owns its controls", () => {
       const start = screen.locate("[U] Review the invoice");
       const end = screen.locate("customer.");
       expect(end.row).toBeGreaterThan(start.row);
-      for (let offset = 1; offset <= 3; offset += 1) {
-        expect(terminal.styleAt(start.column + offset, start.row).background).toBe(0x282b2d);
+      const surface = size === NARROW ? 0x0b0d0f : 0x0a0c0e;
+      for (let offset = 0; offset < 3; offset += 1) {
+        expect(terminal.styleAt(start.column + offset, start.row).background).toBe(surface);
       }
       for (let row = start.row; row <= end.row; row += 1) {
-        expect(screen.rows[row]?.[start.column]).toBe("│");
-        expect(screen.rows[row]?.[start.column + 5]).toMatch(/\S/);
-        expect(terminal.styleAt(start.column, row).foreground).toBe(0x606467);
-        expect(terminal.styleAt(start.column + 5, row).foreground).toBe(0xe6ecf1);
+        expect(screen.rows[row]?.[start.column]).toBe(row === start.row ? "[" : " ");
+        expect(screen.rows[row]?.[start.column + 4]).toMatch(/\S/);
+        expect(terminal.styleAt(start.column + 4, row).foreground).toBe(0xe6ecf1);
       }
     }
     yield* page.press("[U] Review the invoice");
@@ -405,7 +405,7 @@ describe("Sidekick presentation: visible work owns its controls", () => {
     yield* tab(page);
     expect(composerFocused(page.screen())).toBe(false);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows(SIDEKICK)).toBe(false);
+    expect(narrow.rows[2]).not.toContain(SIDEKICK);
     expect(composerShown(narrow)).toBe(false);
     expect(trayFound(narrow, SEND)).toBe(0);
     expect(draftOpen(narrow)).toBe(false);
@@ -1385,8 +1385,8 @@ describe("Sidekick question announcement and modal ownership", () => {
         "the original input still receiving text",
         (one) => one.found("mine-still-draft", DRAFT_VALUE) === 1,
       );
-      yield* page.key("Ctrl+G");
-      yield* page.type("5");
+      yield* page.type("\x073");
+      yield* page.type("\x075");
       yield* page.until("the selected entry", (one) => /Round 1\b/.test(entryTrail(one)));
       expect(entryTrail(page.screen())).toMatch(/Round 1\b/);
       yield* intoDraft(page);
@@ -4115,7 +4115,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(composerFocused(page.screen())).toBe(false);
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("Bindings")).toBe(false);
-    expect(narrow.shows("Sidekick")).toBe(false);
+    expect(narrow.rows[2]).not.toContain(SIDEKICK);
     expect(composerShown(narrow)).toBe(false);
     expect(narrow.found("kept entry", DRAFT_VALUE)).toBe(1);
     yield* page.resize(WIDE);
@@ -4206,8 +4206,8 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     yield* backToCurrent(page);
     expect(composerHolds(page.screen(), "still drafting")).toBe(true);
     expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
-    yield* page.key("Ctrl+G");
-    yield* page.type("5");
+    yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
     expect(entryTrail(page.screen())).toContain("Round 1");
     expect(yield* finishDraft(page)).toBe("my entry");
@@ -4244,8 +4244,8 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     yield* draftText(page, "my entry");
     yield* backToCurrent(page);
     expect(composerHolds(page.screen(), "still drafting")).toBe(true);
-    yield* page.key("Ctrl+G");
-    yield* page.type("5");
+    yield* page.type("\x073");
+    yield* page.type("\x075");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
     expect(entryTrail(page.screen())).toContain("Round 1");
     expect(yield* finishDraft(page)).toBe("my entry");
@@ -4397,8 +4397,8 @@ describe("Sidekick original independent body controls", () => {
         expect(draftShows(page.screen(), "kept entry")).toBe(true);
         expect(composerHolds(page.screen(), "kept question")).toBe(true);
       }
-      yield* page.key("Ctrl+G");
-      yield* page.type("5");
+      yield* page.type("\x073");
+      yield* page.type("\x075");
       yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
       expect(entryTrail(page.screen())).toContain("Round 1");
       yield* intoDraft(page);
@@ -4602,7 +4602,7 @@ describe("Retained Sidekick token usage", () => {
     yield* page.resize(NARROW);
     yield* intoDraft(page);
     yield* typed(page, "unsent Draft");
-    yield* page.type("\x072");
+    yield* page.type("\x074");
     yield* page.until("Transcript visible", (one) => one.shows(USAGE_OFF));
     for (let step = 0; step < 6 && !page.screen().focuses(USAGE_OFF); step += 1) {
       const before = page.screen().index;

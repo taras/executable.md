@@ -2776,7 +2776,8 @@ function* drive(
           ? from.route
           : shortcutRoute(from.route, region, narrow);
       const selected = region === SELECTED_REGION.key;
-      const revealWork = selected && inlineInspectionOpen(view);
+      const revealWork =
+        (selected || region === ROUND_ACTIONS_REGION.key) && inlineInspectionOpen(view);
       const revealReading = selected && from.draftOpen && view.focused?.startsWith("rail:round:");
       let sidekickTab = from.sidekickTab;
       let target = region;

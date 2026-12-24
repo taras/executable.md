@@ -1,4 +1,3 @@
-import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 /**
  * Acceptance and unit coverage for #1684: drag-to-copy across readable REPL
  * panes, editor selection + explicit Copy, controlled clipboard modes and the
@@ -895,7 +894,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     assertLowerRightReceipt(receiptNarrowClosed, "Copied 5 characters");
 
     // 4) Narrow layout (72x20) with Sidekick open.
-    yield* page.press("Sidekick", SIDEKICK_TABS);
+    yield* page.press("Sidekick", { onRow: "Rounds" });
     const narrowSidekick = yield* page.until(
       "Sidekick open in narrow",
       (one) => one.composer !== undefined,

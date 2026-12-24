@@ -705,11 +705,15 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
   if (!draftOpen(reading)) {
     throw new Error("the Round editor is closed");
   }
-  const actions = reading.locate("Discard").row;
-  // A refusal or compact running status can separate the editor from its actions.
-  const above = reading.rows[actions - 1] ?? "";
-  const bar = roundStatusRow(above) || above.includes("× ") ? actions - 1 : actions;
-  const bottomEdge = /└─+┘/.exec(reading.rows[bar - 1]);
+  const actions = reading.locate("Discard");
+  const bottom = reading.rows
+    .slice(0, actions.row)
+    .findLastIndex((row) =>
+      [...row.matchAll(/└─+┘/g)].some(
+        (edge) => edge.index <= actions.column && edge.index + edge[0].length > actions.column,
+      ),
+    );
+  const bottomEdge = /└─+┘/.exec(reading.rows[bottom] ?? "");
   if (bottomEdge === null) {
     throw new Error("the open Round editor has no bottom border");
   }
@@ -720,7 +724,7 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
     reading.found(text, {
       within: {
         top: top + 1,
-        bottom: bar - 1,
+        bottom,
         left: left + 2,
         right: left + bottomEdge[0].length - 2,
       },
