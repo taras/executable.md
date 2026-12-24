@@ -877,14 +877,19 @@ so helpers and intentionally failing fixtures stay outside the corpus.
 
 `applicableTestFiles(runtime, root)` is discovery minus the entries
 `scripts/runtime-test-exclusions.ts` records for that runtime, in the same
-sorted order. Every supported runtime is keyed there, including the one that
-excludes nothing: an absent key reads as an unmeasured runtime, which is the one
-thing weights and partitions must never see.
+sorted order. Every supported runtime has its own explicit list, even when
+that list is empty.
+
+Deno, Node and Bun each include `packages/workflow/tests/xmd-artifact.test.ts`
+exactly once. It exercises the [sealed XMD
+artifact](../packages/workflow/xmd-artifact-spec.md#5-container-and-compatibility)
+on real SQLite files. The Workflow run host still requires Deno.
 
 A file leaves a runtime only through that manifest, and each entry carries a
 reason and an issue. The manifest is validated structurally; it cannot show that
 an excluded test has become portable, so removing a stale entry stays a manual
-act.
+act. The [CI jobs](#ci-topology) that build and test executables own the
+compiled suites outside the runtime shards.
 
 ### Versioned weights
 
@@ -1093,14 +1098,18 @@ together with the row's machine, as the [release process
 spec](release-process-spec.md#the-standalone-bun-build) states. The pin selects
 what CI runs and does not limit the versions a feature supports.
 
+The `smoke` job builds `dist/xmd` and runs seven suites outside all three
+shard matrices. Four cover component form dispatch, Plan, plugins and test
+diagnostics. Three cover REPL issues, push and repositories.
+
 The required `standalone-bun` job is a `fail-fast: false` matrix of the release
-targets, each on its own native runner. It alone runs
-`scripts/tests/bun-standalone.test.ts`, `scripts/tests/advisory-lock.test.ts`,
-`scripts/tests/bun-session-ownership.test.ts` and
-`scripts/tests/bun-sidekick-sessions.test.ts` under Bun, so all four are
-excluded from the Bun shards; the Deno shards keep the second. Each suite runs
-even when an earlier one fails, so each row reports all of its own. The last suite
-drives POSIX terminals and signals, and the Windows row does not run it. The job
+targets, each on its own native runner. It runs `bun-standalone.test.ts`,
+`bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
+`scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
+terminals and signals and runs only on macOS and Linux. The matrix also runs
+`scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
+suite, while the Node and Bun shards exclude it.
+Each row runs its remaining suites even when an earlier one fails. The job
 needs the required `standalone-bun-inputs` job, which prepares
 the generated modules every row embeds. After downloading them, each row installs
 its packages through [the native dependency
