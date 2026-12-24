@@ -467,13 +467,13 @@ export function useDriver(options: Launch) {
               );
             }
             case "focus-shortcut": {
-              const { timeout = ACTION_TIMEOUT } = command;
+              const { digit, timeout = ACTION_TIMEOUT } = command;
               function* offered() {
                 if (lastFrame().focusHints() === undefined) {
                   send(keyToAnsi(parseKey("Ctrl+G")));
                 }
                 return yield* wait(
-                  `the numbered focus hints for shortcut [${command.digit}]`,
+                  `the numbered focus hints for shortcut [${digit}]`,
                   (frame) => frame.focusHints(),
                   timeout,
                 );

@@ -1741,7 +1741,7 @@ describe("1075 invocation to REPL entry", () => {
           ),
         );
         yield* awaited("initial REPL frame", () => recording.terminal.drawn > 1);
-        recording.terminal.feed("\x074\r");
+        recording.terminal.feed("\x072\r");
         yield* awaited("Round editor ready", () =>
           focusedOn(recording.terminal.screen, "New round draft"),
         );

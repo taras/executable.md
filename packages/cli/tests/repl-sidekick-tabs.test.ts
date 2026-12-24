@@ -1,3 +1,4 @@
+import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import { Plugin } from "@executablemd/core/api";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
@@ -181,30 +182,33 @@ function probe(id: string, count: number) {
   };
 }
 
-function* focusShortcut(page: ReplPage, digit: "1" | "7", label?: string) {
+function* focusShortcut(page: ReplPage, digit: "1" | "6", label?: string) {
   yield* page.key("Ctrl+G");
-  yield* page.until("focus hints", (screen) => screen.shows("move focus"));
+  yield* page.until("focus hints", (screen) =>
+    screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
+  );
   if (label !== undefined) {
     const screen = page.screen();
     expect(screen.shows(" 6 ")).toBe(true);
   }
-  yield* page.key(digit);
+  yield* page.type(digit);
 }
 
 describe("Public Sidekick tabs", () => {
   beforeEach(journalBeforeEach("packages/cli/tests/repl-sidekick-tabs.test.ts"));
 
-  it("keeps focus hints open when there is no eligible Sidekick tab", function* () {
+  it("focuses the built-in Sidekick tab without contributed tabs", function* () {
     const page = yield* useReplPage({ withoutTodo: true });
     yield* page.until("Message focused", (screen) => screen.composer?.focused === true);
     yield* page.key("Ctrl+G");
-    yield* page.until("focus hints", (screen) => screen.shows("move focus"));
+    yield* page.until("focus hints", (screen) =>
+      screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
+    );
     expect(page.screen().shows(" 6 ")).toBe(true);
     const before = page.screen().index;
     yield* page.type("6");
     yield* page.after(before);
-    expect(page.screen().shows("move focus")).toBe(true);
-    expect(page.screen().composer?.focused).toBe(true);
+    expect(page.screen().focuses("Sidekick")).toBe(true);
   });
 
   it("offers and focuses the first eligible tab from another narrow outlet", function* () {
@@ -219,15 +223,24 @@ describe("Public Sidekick tabs", () => {
     yield* page.type("\x074");
     yield* page.until("outside Sidekick", (screen) => screen.composer === undefined);
     yield* page.key("Ctrl+G");
-    yield* page.until("focus hints", (screen) => screen.shows("move focus"));
+    yield* page.until("focus hints", (screen) =>
+      screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
+    );
     expect(page.screen().shows(" 6 ")).toBe(true);
     expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
     yield* page.key("Escape");
-    yield* page.until("focus hints dismissed", (screen) => !screen.shows("move focus"));
+    yield* page.until(
+      "focus hints dismissed",
+      (screen) => !screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
+    );
     expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
     yield* page.key("Ctrl+G");
-    yield* page.until("focus hints reopened", (screen) => screen.shows("move focus"));
+    yield* page.until("focus hints reopened", (screen) =>
+      screen.rows.some((row) => /─ 6 [─━]|━ 6 [─━]/.test(row)),
+    );
     yield* page.type("6");
+    yield* page.until("Sidekick outlet", (screen) => screen.shows("ALPHA"));
+    yield* page.press("ALPHA", SIDEKICK_TABS);
     yield* page.until(
       "Alpha header focused in Sidekick",
       (screen) => screen.focuses("ALPHA") && screen.shows("alpha status ready"),
@@ -255,7 +268,8 @@ describe("Public Sidekick tabs", () => {
         alpha.counts.itemRuns,
         beta.counts.itemRuns,
       ]).toEqual([0, 0, 0, 0]);
-      yield* focusShortcut(page, "7", "ALPHA");
+      yield* page.press("ALPHA", SIDEKICK_TABS);
+      yield* focusShortcut(page, "6", "ALPHA");
       yield* page.until(
         "the first eligible tab",
         (screen) => screen.focuses("ALPHA") && screen.shows("alpha-00"),
@@ -328,7 +342,8 @@ describe("Public Sidekick tabs", () => {
         "explicit Sidekick focuses Message",
         (screen) => screen.composer?.focused === true && !screen.shows("beta-00"),
       );
-      yield* focusShortcut(page, "7", "BETA");
+      yield* page.press("BETA", SIDEKICK_TABS);
+      yield* focusShortcut(page, "6", "BETA");
       yield* page.until(
         "Beta is the remembered destination",
         (screen) => screen.focuses("BETA") && screen.shows("beta-00"),
@@ -399,7 +414,7 @@ describe("Public Sidekick tabs", () => {
       yield* page.until("short tab", (screen) => screen.shows("end-0"));
       const composer = page.screen().composer?.top;
       const fixed = page.screen().locate("short status").row;
-      yield* page.press("EMPTY", { onRow: "Sidekick" });
+      yield* page.press("EMPTY", SIDEKICK_TABS);
       yield* page.until("empty tab", (screen) => screen.shows("empty status"));
       expect(page.screen().composer?.top).toBe(composer);
       expect(page.screen().locate("empty status").row).toBe(fixed);
@@ -417,17 +432,19 @@ describe("Public Sidekick tabs", () => {
     const extra = probe("extra", 5);
     const page = yield* useReplPage({ plugins: [extra.plugin], size: { columns: 112, rows: 20 } });
     yield* page.until("the narrow surface bar", (screen) => screen.shows("Sidekick"));
-    yield* focusShortcut(page, "7", "Todo");
+    yield* page.press("Sidekick", { onRow: "Sessions" });
+    yield* page.press("Todo", SIDEKICK_TABS);
+    yield* focusShortcut(page, "6", "Todo");
     yield* page.until("Todo fallback opens the narrow outlet", (screen) => screen.focuses("Todo"));
     expect(extra.counts.view).toBe(0);
-    yield* page.press("EXTRA", { onRow: "Sidekick" });
+    yield* page.press("EXTRA", SIDEKICK_TABS);
     yield* page.until(
       "extra uses that outlet",
       (screen) => screen.focuses("EXTRA") && screen.shows("extra-00"),
     );
-    yield* page.type("\x076");
+    yield* page.type("\x074");
     yield* page.until("right reading masks the plugin body", (screen) => !screen.shows("extra-00"));
-    yield* focusShortcut(page, "7", "EXTRA");
+    yield* focusShortcut(page, "6", "EXTRA");
     yield* page.until(
       "returns to explicitly picked tab",
       (screen) => screen.focuses("EXTRA") && screen.shows("extra-00"),

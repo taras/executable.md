@@ -537,7 +537,7 @@ function* readyFor(pty: Pty, round: number, within: number): Operation<void> {
 
 /** Move to Draft and wait for its focus cue before sending entry text. */
 export function* focusPtyDraft(pty: Pty, within: number): Operation<void> {
-  yield* pty.type("\x074");
+  yield* pty.type("\x072");
   const deadline = Date.now() + within;
   while (Date.now() <= deadline) {
     const focused = yield* pty.focused();

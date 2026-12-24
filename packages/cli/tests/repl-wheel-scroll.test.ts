@@ -114,7 +114,9 @@ describe("wheel real consumers", () => {
     yield* intoDraft(page);
     yield* typed(page, "draft-kept");
     yield* page.key("Ctrl+G");
-    yield* page.type("5");
+    yield* page.type("3");
+    yield* page.key("Enter");
+    yield* page.type("\x075");
     yield* page.until(
       "the Round pane",
       (one) => one.shows("Work row 0") && !one.shows("New round draft"),

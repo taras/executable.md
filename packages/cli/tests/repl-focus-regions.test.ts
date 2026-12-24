@@ -132,6 +132,8 @@ describe("REPL focus regions: the normal screen", () => {
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
+    yield* page.key("Enter");
+    yield* page.until("the Round replaces the draft", (one) => !one.shows("New round draft"));
     // Enter on the number of the Round being read asks for nothing.
     const read = page.screen().rows;
     yield* page.key("Enter");

@@ -367,7 +367,7 @@ describe("the mounted Round editor", () => {
       }
       const running = row + (size === MEDIUM ? 2 : 1);
       expect(shown.rows[running]).toContain("● Round 1");
-      const controls = running + (size === MEDIUM ? 2 : 1);
+      const controls = running + 2;
       expect(shown.rows[controls]).toMatch(/Pause +Stop/);
       yield* page.press("Stop", { onRow: shown.rows[controls] });
       yield* page.until("the Round stopped", (one) => !one.shows("Stop"));

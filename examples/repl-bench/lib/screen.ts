@@ -301,9 +301,8 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
       const header = { ...full, bottom: Math.min(size.rows, 4) };
       // A notice can name the Sidekick in prose, so the narrow tab is read with its neighbours.
       const views = /Sessions\s+Rounds\s+Sidekick/;
-      return (
-        matches("SIDEKICK", header).next().value ??
-        [...matches("Sidekick", header)].find(({ row }) => views.test(rows[row] ?? ""))
+      return [...matches("Sidekick", header)].find(
+        ({ row }) => row === 2 || views.test(rows[row] ?? ""),
       );
     },
   };

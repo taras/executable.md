@@ -129,11 +129,15 @@ function* focusRegion(page: ReplPage, digit: string): Operation<void> {
 
 function* selectedWork(page: ReplPage): Operation<void> {
   yield* focusRegion(page, "3");
+  if (page.screen().shows("New round draft")) {
+    yield* page.key("Enter");
+    yield* focusRegion(page, "5");
+  }
   yield* page.until("the reading in the Round pane", (one) => !one.shows("New round draft"));
 }
 
 function* focusExit(page: ReplPage): Operation<void> {
-  yield* focusRegion(page, "8");
+  yield* focusRegion(page, "3");
   yield* page.key("Tab");
   yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
 }
@@ -1186,8 +1190,8 @@ describe("REPL original pause-before-admission boundaries", () => {
       expect(page.screen().shows("Resume")).toBe(false);
       expect(yield* journalRecords(page)).toEqual([]);
       if (size.columns === WIDE.columns) {
-        yield* focusRegion(page, "4");
-        yield* intoDraft(page, ["Tab", "Tab", "ArrowRight"]);
+        yield* focusRegion(page, "2");
+        yield* page.key("ArrowRight");
         yield* page.until("Pause focused", (one) => one.focuses("Pause"));
         yield* page.key("Enter");
       } else {
@@ -2347,7 +2351,7 @@ describe("REPL original visible guidance and controlled typing", () => {
         yield* page.until("the next Round ready", (one) => one.readyFor(2));
         expect(newestNumber(page.screen())).toBe(1);
         expect(page.screen().shows("Esc closes")).toBe(false);
-        yield* focusRegion(page, "8");
+        yield* focusRegion(page, "3");
         yield* page.until("the number focused", (one) => numberFocused(one, 1));
         yield* page.key("Tab");
         yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
@@ -2888,7 +2892,7 @@ describe("Mounted repeated calls at a frozen position", () => {
             if (method === "pointer") {
               yield* pressLive(page);
             } else {
-              yield* focusRegion(page, "8");
+              yield* focusRegion(page, "3");
               yield* page.until("the newest number focused", (one) => numberFocused(one, 3));
               yield* page.key("Enter");
             }

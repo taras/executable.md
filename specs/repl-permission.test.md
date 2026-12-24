@@ -68,7 +68,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Type text="Run the two audit checks together." />
       <ReplBench.Key key="Enter" />
       <File path="submit-A">go</File>
-      <ReplBench.WaitForText text="Sidekick" as="pane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.WaitForText text="Sidekick is deciding" count={2} />
       <ReplBench.WaitForText text="Answer permission" as="answer" />
       <ReplBench.WaitForText text="Sidekick is deciding" row={answer.row+1} as="inChat" />
@@ -107,14 +107,14 @@ the choices rather than on one, so a key already in flight decides nothing.
       <File path="release-1">{reply}</File>
       <ReplBench.WaitForText text="Deny once chosen" />
       <ReplBench.WaitForText text="decided by Sidekick" as="byA" />
-      <ReplBench.WaitForText text="Sidekick" as="narrowPane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="narrowPane" />
       <AssertEquals actual={byA.column >= narrowPane.column} expected={true} />
       <File path="permission-peer.log" as="first" />
       <AssertEquals actual={first.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"}]} />
       <Let as="reply" value={JSON.stringify({optionId:"deny-B"})} />
       <File path="release-2">{reply}</File>
       <ReplBench.WaitForText text="Deny log once chosen · decided by Sidekick" as="byB" />
-      <ReplBench.WaitForText text="Sidekick" as="chatPane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="chatPane" />
       <AssertEquals actual={byB.column >= chatPane.column} expected={true} />
       <File path="permission-peer.log" as="finished" />
       <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"deny-B"}]} />
@@ -149,7 +149,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <AssertEquals actual={before.includes("Permission decision request")} expected={false} />
       <ReplBench.Click at={deny} />
       <ReplBench.WaitForText text="  × Denied" as="actor" />
-      <ReplBench.WaitForText text="Sidekick" as="pane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <AssertEquals actual={actor.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit A complete" />
       <File path="permission-peer.log" as="delivered" />

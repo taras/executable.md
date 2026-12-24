@@ -152,7 +152,7 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         <Terminal.WaitForText text="1 ✓" />
         <Repl.Panes.Round text="Pickup confirmed for Saturday, 10–11 am." as="completed" />
         <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
-        <AssertMatch actual={completed.heading} expected={/Round 1\s+(?:✓ completed|completed)/} />
+        <AssertMatch actual={completed.heading} expected={/^Round 1$/} />
         <Let as="rows" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
         <Terminal.WaitForText text="Source" row={2} />
         <Terminal.WaitForText text="Output" row={2} />
@@ -1058,7 +1058,7 @@ While a Round runs, one row at the bottom of the Round pane names it, what it is
 
 The cells where the activity row and the action row end, then the pane's last column, as each size draws them.
 
-<Let as="footerEnds" value={{"160x36": [{row: 31, column: 88}, {row: 33, column: 87}, 89], "72x20": [{row: 16, column: 70}, {row: 17, column: 69}, 71]}} />
+<Let as="footerEnds" value={{"160x36": [{row: 31, column: 88}, {row: 33, column: 87}, 89], "72x20": [{row: 15, column: 70}, {row: 17, column: 69}, 71]}} />
 
 <Each in={[[160, 36], [72, 20]]} let="size">
   <Test name={"A long agent tool label shortens beside its time at " + size.join("×")} timeout="60s">

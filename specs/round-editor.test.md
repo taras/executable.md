@@ -744,7 +744,7 @@
             <Terminal.Click at={firstRound} />
             <Terminal.WaitForText text="Output" row={2} as="outputTab" />
             <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="Round 1 · ✓ completed" />
+            <Terminal.WaitForText text="Round 1" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
@@ -756,7 +756,7 @@
   <Then description="The prior receipt remains separate from the one tax execution.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="Round 1 · ✓ completed" />
+    <AssertStringIncludes actual={screen} expected="Round 1" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Tax check B42")} />
@@ -822,7 +822,7 @@
             <Terminal.Click at={firstRound} />
             <Terminal.WaitForText text="Output" row={2} as="outputTab" />
             <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="Round 1 · ✓ completed" />
+            <Terminal.WaitForText text="Round 1" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
@@ -834,7 +834,7 @@
   <Then description="The prior receipt remains separate from the one tax execution.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="Round 1 · ✓ completed" />
+    <AssertStringIncludes actual={screen} expected="Round 1" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Tax check B42")} />
@@ -993,7 +993,7 @@
           <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
           <Terminal.WaitForText text=" Undo format  " row={discard.row} />
           <Terminal.WaitForText text="Submit" row={discard.row} />
-          <Let as="controls" value={discard.row + (size[0] === 72 ? 2 : 4)} />
+          <Let as="controls" value={discard.row + (size[0] === 72 ? 3 : 4)} />
           <Terminal.WaitForText text="Stop" row={controls} />
           <Terminal.WaitForText text="Pause" row={controls} />
           <Terminal.Screenshot name={"format-beside-running-" + size[0]} />

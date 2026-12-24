@@ -1,3 +1,4 @@
+import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { PLACEMENT } from "../src/repl/entry-placement.ts";
@@ -5632,7 +5633,7 @@ describe("1311 — a completed reply that secret detection withholds", () => {
     if (!screen.shows(SIDEKICK)) {
       return false;
     }
-    const tab = screen.locate(SIDEKICK);
+    const tab = screen.locate(SIDEKICK, SIDEKICK_TABS);
     return screen.rows
       .slice(tab.row + 1)
       .map((row) => row.slice(tab.column))

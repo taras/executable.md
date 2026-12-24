@@ -240,18 +240,24 @@ export function useReplScreen(options?: {
       }
     });
 
-    if (queryBackground) {
-      yield* ReplTerminal.operations.write(new TextEncoder().encode("\x1b]11;?\x1b\\"));
-    }
     deliverResize(yield* ReplTerminal.operations.size());
 
+    let pendingBackgroundQuery = queryBackground;
     yield* provide({
       lightBackground: () => light,
       size(): Operation<ReplTerminalSize> {
         return ReplTerminal.operations.size();
       },
       present(bytes: Uint8Array): Operation<void> {
-        return ReplTerminal.operations.write(bytes);
+        if (!pendingBackgroundQuery) {
+          return ReplTerminal.operations.write(bytes);
+        }
+        pendingBackgroundQuery = false;
+        const query = new TextEncoder().encode("\x1b]11;?\x1b\\");
+        const frame = new Uint8Array(bytes.length + query.length);
+        frame.set(bytes);
+        frame.set(query, bytes.length);
+        return ReplTerminal.operations.write(frame);
       },
       events(): Stream<ReplScreenEvent, void> {
         return {

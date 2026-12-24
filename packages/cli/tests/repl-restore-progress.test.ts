@@ -284,7 +284,7 @@ describe("#1037 cold restore progress", () => {
     yield* shown(terminal, "Saved round 155 witness.");
     const opened = yield* shown(terminal, "Saved Sidekick reply witness.");
     expect(opened.join("\n")).not.toContain("Restored 155 rounds");
-    terminal.feed("\x074");
+    terminal.feed("\x072");
     yield* awaited("New Round focused", () => focusedOn(terminal.screen, "+ New Round"));
     terminal.feed("\r");
     yield* awaited("the draft focused", () => focusedOn(terminal.screen, "New round draft"));
