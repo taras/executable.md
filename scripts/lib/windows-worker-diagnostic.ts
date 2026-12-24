@@ -97,7 +97,7 @@ export function instrumentWindowsWorker(path: string, source: string): string {
     source = replace(
       source,
       "const timeoutMs = Math.max(1, Math.round(options.timeoutMs ?? 8e3));",
-      `const diagnosticHelper = {}; diagnostic("helper:start", diagnosticHelper);\n\tconst timeoutMs = Math.max(1, Math.round(options.timeoutMs ?? 8e3)); diagnostic("helper:budget", diagnosticHelper, timeoutMs);`,
+      `const diagnosticHelper = {}; diagnostic("helper:start", diagnosticHelper, process.env.PSModuleAnalysisCachePath !== undefined);\n\tconst timeoutMs = Math.max(1, Math.round(options.timeoutMs ?? 8e3)); diagnostic("helper:budget", diagnosticHelper, timeoutMs);`,
     );
     source = replace(
       source,

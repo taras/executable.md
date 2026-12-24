@@ -397,7 +397,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       yield* Stdio.around({ *stdout() {}, *stderr() {} });
       const result = yield* exec(shellQuote(process.execPath), {
         arguments: [script],
-        env: { XMD_WINDOWS_DIAGNOSTIC: trace },
+        env: { XMD_WINDOWS_DIAGNOSTIC: trace, PSModuleAnalysisCachePath: "PRIVATE_SENTINEL" },
       }).join();
       expect(result.code).toBe(0);
       // A failed diagnostic write must leave the helper's result unchanged.
@@ -411,6 +411,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(records).toContain("helper:answer");
     expect(records).toContain("helper:timeout");
     expect(records.match(/helper:close/g)?.length).toBe(2);
+    expect(records.match(/"event":"helper:start","owner":\d+,"value":true/g)?.length).toBe(2);
     expect(records).not.toContain("PRIVATE_SENTINEL");
     console.log("PR1843 negative JSONL\n" + records);
   });

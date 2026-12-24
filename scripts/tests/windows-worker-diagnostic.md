@@ -71,6 +71,10 @@ there are no additional PowerShell probe processes or probe exceptions to report
   aliases to tracker aliases through `worker:tracker.value`; snapshots use the
   tracker alias. Helper intervals correlate with snapshots by their timestamps;
   overlapping scans must not be attributed to one worker from timing alone.
+- `helper:start.value` is `true` when the process launching the helper has
+  `PSModuleAnalysisCachePath`, which the helper inherits. The value itself is
+  never recorded. `false` in the worker row means the host defined none, so that
+  run says nothing about the cache.
 The independent replay can perturb timing; compare it with the unchanged original
 row. These observations identify a stalled stage, but cannot by themselves
 separate PowerShell startup costs from CIM query costs.
@@ -111,9 +115,11 @@ maintainer runs the
 Windows job and returns its `PR1843` records to the Problem solver. No remote CI,
 push or PR metadata change is part of this implementation.
 
-Once the cause is identified, revert the observation-budget correction (SHA in
+Once the cause is identified, revert the commit that records
+`helper:start.value`, then the observation-budget correction (SHA in
 its receipt), then `7b5f15fbba624d4b0201cc47dcaa76a002e9b22e`, then
-`ea485d7b592c6c5257973fc11a5471b0e27a0c48`. These three reverts remove the
+`ea485d7b592c6c5257973fc11a5471b0e27a0c48`. These four reverts remove the
 diagnostic build option and substitutions, helper module and handoff, four
 additional suite rows and their imports/environment option, and temporary
-release-spec paragraph. Keep the original worker row and structured-argv repair.
+release-spec paragraph. Keep the original worker row, structured-argv repair and
+the `PSModuleAnalysisCachePath` entry in the rows' environment.
