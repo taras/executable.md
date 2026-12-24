@@ -88,8 +88,7 @@
           <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} as="actions" />
           <Terminal.WaitForText text="┌" row={controls + 1} />
           <Terminal.WaitForText text="└" row={box.bottom} />
-          {/* Beside other panes one row is kept for Answer Sidekick */}
-          <Let as="line" value={controls - (size[0] === 72 ? 1 : 2)} />
+          <Let as="line" value={controls - 1} />
           <Terminal.WaitForText text="────────────────" row={line} endOfLine={true} as="divider" />
           <Terminal.WaitForText text="scripted  ∞" row={controls} as="settings" />
           <Terminal.WaitForText text="Send sidekick a message" row={box.top} as="message" />
@@ -158,7 +157,7 @@
 
           {/* The settings open above their button, which stays readable with the box */}
           <Terminal.Click at={settings} />
-          <Terminal.WaitForText text="Apply" row={controls - 1} />
+          <Terminal.WaitForText text="Apply" row={line - 1} />
           <Terminal.WaitForText text="kept" at={{row: message.row, column: message.column - 1}} />
           <Terminal.WaitForText text="scripted" at={settings} />
           <Terminal.Screenshot name={"composer-settings-" + size.join("x")} />

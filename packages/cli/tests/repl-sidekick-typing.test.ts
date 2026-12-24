@@ -769,12 +769,13 @@ describe("1048 — generated retained output", () => {
           yield* page.until("the completed chat scroll", (one) => one.index > before);
         }
         yield* page.press(link);
-        const selected = yield* page.until(`Round ${entry} selected`, (one) =>
-          one.shows(`› Round ${entry}`),
+        const title = `Round ${entry}`;
+        const selected = yield* page.until(`${title} selected`, (one) =>
+          one.rows.some((row) => row.includes(title) && row.includes("Source")),
         );
-        const trail = selected.locate(`› Round ${entry}`);
-        const tab = selected.locate("Source", { onRow: "Output" });
-        const cell = { column: tab.column, row: tab.row + 2 };
+        // Output starts under the title. The tabs sit at the right edge of that row.
+        const trail = selected.locate(title, { onRow: "Source" });
+        const cell = { column: trail.column, row: trail.row + 2 };
         for (
           let step = 0;
           step < 100 &&
@@ -782,7 +783,7 @@ describe("1048 — generated retained output", () => {
           step++
         ) {
           const before = page.screen().index;
-          yield* page.wheel("up", { column: trail.column + 4, row: trail.row + 3 });
+          yield* page.wheel("up", cell);
           yield* page.until("the completed Output scroll", (one) => one.index > before);
         }
         const remaining = new Set(["BEGIN", "MIDDLE", "END"]);
