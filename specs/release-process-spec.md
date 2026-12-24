@@ -1029,7 +1029,8 @@ differ:
    directory. Of the caller's environment only `PATH` is kept, with proxy and
    certificate settings for the commands that download. Rust flags, wrappers,
    toolchain overrides, `NODE_PATH`, preloads and Git's system configuration do not
-   reach them. A Cargo configuration in a directory above the crate is refused.
+   reach them. A Cargo configuration in a directory above the crate is refused before
+   Rustup or Cargo starts.
 3. Rustup installs Rust 1.99.1 and `wasm32-unknown-unknown` into a private home.
    The release, host and commit of both `rustc` and `cargo` are checked before the
    locked crates are fetched, and that fetch is the last download.
@@ -1048,12 +1049,13 @@ change.
 
 **Stopping.** A preparation has nine minutes. Reaching that limit, a failure or
 cancellation stops the running program's whole process group, the compilers it
-started included: with SIGTERM, and with SIGKILL after two seconds. Scratch is removed
-when the program has closed and nothing in its group can still run. A member that
-has exited but was never reaped cannot run, so it is not waited for. A program that
-succeeds and leaves a process running has failed. When none of this can be shown five
-seconds after SIGKILL, the command exits at once, publishes nothing, and names the
-group and the scratch directory it left. Stop that group, or discard the machine,
+started included: with SIGTERM, and with SIGKILL after two seconds. If a signal finds
+the group gone, the escalation ends, because the machine may reuse its number. Scratch is
+removed when the program has closed and nothing in its group can still run. A member
+that has exited but was never reaped cannot run, so it is not waited for. A program
+that succeeds and leaves a process running has failed. When none of this can be shown
+within those seven seconds, the command exits at once, publishes nothing, and names the
+group and the scratch directory it left. Stop what is left, or discard the machine,
 before removing the directory. The first failure is reported first when cleaning up
 fails too. A failed build is not retried.
 

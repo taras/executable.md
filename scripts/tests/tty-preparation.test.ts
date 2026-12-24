@@ -1,6 +1,16 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { all, ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
+import {
+  all,
+  createSignal,
+  ensure,
+  race,
+  scoped,
+  sleep,
+  spawn,
+  until,
+  withResolvers,
+} from "effection";
 import type { Operation } from "effection";
 import {
   copyFile,
@@ -12,9 +22,9 @@ import {
   writeTextFile,
 } from "@effectionx/fs";
 import { exec, ProcessApi } from "@effectionx/process";
-import type { Process } from "@effectionx/process";
+import type { ExitStatus, Process } from "@effectionx/process";
 import { Buffer } from "node:buffer";
-import { chmod, lstat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, readFile, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -42,7 +52,13 @@ import {
   ttyTarget,
 } from "../prepare-tty-bun.ts";
 import type { BunHost, BunTty } from "../prepare-tty-bun.ts";
-import { encoderModule, HOLDER, supplyRuntime, useTtyFixture } from "./fixtures/tty-bun-fixture.ts";
+import {
+  encoderModule,
+  HOLDER,
+  HOST_REFUSALS,
+  supplyRuntime,
+  useTtyFixture,
+} from "./fixtures/tty-bun-fixture.ts";
 import type { TtyFixture } from "./fixtures/tty-bun-fixture.ts";
 
 const REPO = new URL("../../", import.meta.url);
@@ -701,6 +717,11 @@ describe("tty preparation with Bun", () => {
       "derived tty generator: expected SHA-256",
       "rustup run",
     ],
+    "a generator that changed while it ran": [
+      ({ programs }) => writeTextFile(join(programs, "regenerate"), ""),
+      "tasks/bundle-wasm.ts: expected SHA-256",
+      "bun --no-install",
+    ],
     "the generated module": [
       ({ programs }) => writeTextFile(join(programs, "wasm.ts"), "other"),
       "wasm.ts: expected SHA-256",
@@ -790,7 +811,15 @@ describe("tty preparation with Bun", () => {
         yield* writeTextFile(join(directory, ".cargo", "config.toml"), "");
       },
       "config.toml would change the encoder build; set TMPDIR",
-      "rustup run",
+      "clang -o",
+    ],
+    "an older Cargo configuration above scratch": [
+      function* ({ directory }) {
+        yield* ensureDir(join(directory, ".cargo"));
+        yield* writeTextFile(join(directory, ".cargo", "config"), "");
+      },
+      "/.cargo/config would change the encoder build; set TMPDIR",
+      "clang -o",
     ],
     "a missing crate": [
       ({ programs }) => rm(join(programs, "crates", "brotli-6.0.0.crate")),
@@ -855,6 +884,36 @@ describe("tty preparation with Bun", () => {
       expect(yield* readdir(fixture.temporary)).toEqual([]);
     });
   }
+
+  it("builds beneath a repository and a Cargo home that are not its own", function* () {
+    const fixture = yield* useTtyFixture();
+    // Git reads the paths of a `diff --git` patch from the repository's root, and skips
+    // without a word the ones outside the directory it runs in.
+    yield* exec("git", { arguments: ["init", "-q"], cwd: fixture.directory }).expect();
+    yield* ensureDir(join(fixture.directory, ".cargo", "registry"));
+    yield* writeTextFile(join(fixture.directory, ".cargo", "env"), "");
+    yield* prepare(fixture);
+    expect(Object.keys(yield* preparedFiles(fixture))).toHaveLength(5);
+  });
+
+  it("gives the generator only what it asks for today", function* () {
+    const directory = yield* useTempDirectory("tty-host-");
+    const files = {
+      "host.mjs": yield* until(readFile(new URL("packages/cli/vendor/tty/host.mjs", REPO))),
+      "encoder.wasm": encoderModule(["input", "compress", "output"]),
+      "clayterm.wasm": new TextEncoder().encode("engine"),
+    };
+    for (const [name, bytes] of Object.entries(files)) {
+      yield* until(writeFile(join(directory, name), bytes));
+    }
+    const probe = fileURLToPath(new URL("./fixtures/tty-host-probe.mjs", import.meta.url));
+    const { stdout } = yield* exec(process.versions.bun ? process.execPath : "bun", {
+      arguments: ["--no-install", probe],
+      cwd: directory,
+    }).expect();
+    expect(JSON.parse(stdout)).toEqual(HOST_REFUSALS);
+    expect((yield* readdir(directory)).sort()).toEqual(Object.keys(files).sort());
+  });
 
   it("names a failed build and the lock it rewrote", function* () {
     const fixture = yield* useTtyFixture();
@@ -1104,6 +1163,16 @@ describe("the programs a Bun preparation starts", () => {
         }),
         "unreadable line",
       ],
+      [
+        "a group ps does not list",
+        () => ({
+          kill: refuse("EPERM"),
+          *processes() {
+            return "1 Ss\n";
+          },
+        }),
+        "still running",
+      ],
       ["a refused signal", () => ({ kill: refuse("EINVAL") }), "cannot be read: kill EINVAL"],
     ];
     yield* all(
@@ -1152,6 +1221,105 @@ describe("the programs a Bun preparation starts", () => {
       ),
     );
     expect(abandoned).toHaveLength(cases.length);
+  });
+
+  /**
+   * Nothing here is a real process. Once the group is gone, its number answers as it
+   * would if the machine had given it to somebody else.
+   */
+  it("are not signalled again once their group is gone", function* () {
+    const group = 2 ** 31 - 1;
+    const cases = [
+      { gone: "SIGTERM", closing: 0, signals: ["SIGTERM"] },
+      { gone: "SIGTERM", closing: 2_200, signals: ["SIGTERM"] },
+      { gone: "SIGKILL", closing: 0, signals: ["SIGTERM", "SIGKILL"] },
+      { gone: "SIGTERM", closing: undefined, signals: ["SIGTERM"] },
+    ] as const;
+    yield* all(
+      cases.map(({ gone, closing, signals }) =>
+        scoped(function* () {
+          const sent: unknown[] = [];
+          const left = withResolvers<void>();
+          const closed = withResolvers<ExitStatus>();
+          let output = "open";
+          yield* spawn(function* () {
+            yield* left.operation;
+            if (closing !== undefined) {
+              yield* sleep(closing);
+              output = "closed";
+              closed.resolve({ code: 0 });
+            }
+          });
+          yield* ProcessApi.around({
+            *exec() {
+              const silent = createSignal<Uint8Array, void>();
+              return {
+                pid: group,
+                stdin: { send() {} },
+                stdout: silent,
+                stderr: silent,
+                *around() {},
+                join: () => closed.operation,
+                expect: () => closed.operation,
+              };
+            },
+          });
+          const abandoned: string[] = [];
+          const host: BunHost = {
+            ...bunHost(),
+            kill(pid, signal) {
+              expect(pid).toBe(-group);
+              sent.push(signal);
+              if (signal === gone && sent.indexOf(signal) === sent.length - 1) {
+                left.resolve();
+                throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+              }
+              return true;
+            },
+            *processes() {
+              return `${group} R\n`;
+            },
+            abandon(message) {
+              abandoned.push(message);
+              throw new Error(message);
+            },
+          };
+          const program = { executable: "tool", args: [], cwd: "/", environment: {} };
+          const task = yield* spawn(() => runProgram(host, "/scratch", program));
+          yield* sleep(0);
+          if (closing === undefined) {
+            expect(yield* refusal(task.halt())).toContain(
+              "it has gone, and a process that left it",
+            );
+          } else {
+            yield* task.halt();
+          }
+          expect({ sent, output, abandoned: abandoned.length }).toEqual({
+            sent: signals,
+            output: closing === undefined ? "open" : "closed",
+            abandoned: closing === undefined ? 1 : 0,
+          });
+        }),
+      ),
+    );
+  });
+
+  it("are taken as finished when a group ps does not list has gone", function* () {
+    const directory = yield* useTempDirectory("tty-unlisted-");
+    let asked = 0;
+    const host: BunHost = {
+      ...bunHost(),
+      kill() {
+        asked += 1;
+        throw Object.assign(new Error("kill"), { code: asked === 1 ? "EPERM" : "ESRCH" });
+      },
+      *processes() {
+        return "1 Ss\n";
+      },
+    };
+    const program = { executable: "/bin/sh", args: ["-c", "echo ok"], cwd: directory };
+    expect(yield* runProgram(host, directory, { ...program, environment: {} })).toBe("ok\n");
+    expect(asked).toBe(2);
   });
 
   it("are taken as finished when EPERM hides only exited ones", function* () {
@@ -1274,7 +1442,7 @@ describe("a cancelled Bun preparation", () => {
     expect((yield* child.join()).code).toBe(1);
     const report = Buffer.concat(errors).toString();
     expect(report).toContain("the preparation did not finish within 1.5 seconds\n");
-    expect(report).toMatch(/process group \d+ could not be stopped: its output is still open/);
+    expect(report).toMatch(/process group \d+ could not be stopped: it has gone, and a process/);
     const kept = yield* readdir(fixture.temporary);
     expect(kept).toHaveLength(1);
     expect(report).toContain(`then remove ${join(fixture.temporary, kept[0]!)}`);

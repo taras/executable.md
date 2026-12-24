@@ -55,6 +55,18 @@ export function encoderModule(functions: string[], options: { memory?: string; i
   ]);
 }
 
+/** What `tty-host-probe.mjs` must report for each of its attempts. */
+export const HOST_REFUSALS = {
+  "another quality": "unexpected encoder parameters",
+  "another window": "unexpected encoder parameters",
+  "another size hint": "unexpected encoder parameters",
+  "another parameter": "unexpected encoder parameters",
+  "another option": "unexpected encoder parameters",
+  "another input type": "unexpected encoder parameters",
+  "another file to read": "unexpected generator input: host.mjs",
+  "another file to write": "unexpected generator output: other.ts",
+};
+
 /** What `perl` holds open for a lifecycle test. Every one ends by itself within half a minute. */
 export const HOLDER = `
 use POSIX ();
@@ -120,7 +132,7 @@ const VERSION = "clang version 1 (fixture)";
 const ARCHIVES: Record<ArchiveName, Record<string, string>> = {
   source: {
     "patches/clay-debug-mode-enabled.patch":
-      "--- a/clay.h\n+++ b/clay.h\n@@ -1 +1 @@\n-header\n+patched header\n",
+      "diff --git a/clay.h b/clay.h\n--- a/clay.h\n+++ b/clay.h\n@@ -1 +1 @@\n-header\n+patched header\n",
     "src/clayterm.c": "void reduce(void) {}\n",
     "tasks/bundle-wasm.ts": `${ZLIB}generate(\`import { brotliDecompressSync } from "node:zlib"\`);\n`,
   },
@@ -238,7 +250,7 @@ exit 0
     const bun = join(programs, "a bun", "bun");
     yield* script(
       bun,
-      `${here}echo "bun $*" >> "$here/calls"\n${holdable("bun")}\nls > "$here/generator-directory"\ncp "$here/wasm.ts" wasm.ts\n`,
+      `${here}echo "bun $*" >> "$here/calls"\n${holdable("bun")}\nls > "$here/generator-directory"\n[ -f "$here/regenerate" ] && echo >> ../source/tasks/bundle-wasm.ts\ncp "$here/wasm.ts" wasm.ts\n`,
     );
     yield* writeTextFile(join(programs, "toolchains"), "no installed toolchains\n");
     yield* writeTextFile(join(programs, "targets"), "");

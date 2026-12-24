@@ -79,8 +79,9 @@ A new Deno, engine, generator, Rust or `brotli` can each change the stream.
    directory with the first one.
 3. Run
    `bun --no-install scripts/tests/fixtures/tty-preparation-driver.ts --bun-controls <empty directory>`.
-   It decodes the stream independently and repeats the build without `log2f`, which
-   must still fail.
+   It decodes the stream independently, holds `host.mjs` and a newly built encoder to
+   that stream and to what the host must refuse, and repeats the build without `log2f`,
+   which must still fail.
 4. After a deliberate edit to a file here, or to the generator, update the digests in
    `scripts/prepare-tty-bun.ts`. A difference in the output is never repaired by
    recording the new output.

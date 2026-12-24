@@ -266,22 +266,30 @@ function* stopGroup(
       closed = true;
     });
     let unproved = "";
+    // Once the group is gone the machine may give its number to somebody else, so
+    // nothing more is sent to it or asked of it. Only the output is waited for.
+    let gone = false;
     for (const [signal, patience] of STOPPING) {
-      try {
-        host.kill(-child.pid, signal);
-      } catch (error) {
-        unproved = `${signal} was refused: ${why(error)}`;
+      if (!gone) {
+        try {
+          host.kill(-child.pid, signal);
+        } catch (error) {
+          gone = codeOf(error) === "ESRCH";
+          unproved = `${signal} was refused: ${why(error)}`;
+        }
       }
       const deadline = performance.now() + patience;
       while (performance.now() < deadline) {
         if (closed) {
-          const ended = yield* groupEnded(host, child.pid);
+          const ended = gone ? Ok(true) : yield* groupEnded(host, child.pid);
           if (ended.ok && ended.value) {
             return;
           }
           unproved = ended.ok ? "one of its processes is still running" : ended.error.message;
         } else {
-          unproved = "its output is still open";
+          unproved = gone
+            ? "it has gone, and a process that left it holds its output open"
+            : "its output is still open";
         }
         yield* sleep(25);
       }
@@ -293,7 +301,7 @@ function* stopGroup(
   });
 }
 
-export interface Program {
+interface Program {
   readonly executable: string;
   readonly args: readonly string[];
   readonly cwd: string;
@@ -501,7 +509,7 @@ function checkIdentity(tool: string, text: string, expected: Record<string, stri
   }
 }
 
-export function checkEncoder(bytes: Uint8Array<ArrayBuffer>): void {
+function checkEncoder(bytes: Uint8Array<ArrayBuffer>): void {
   const module = new WebAssembly.Module(bytes);
   const [needed] = WebAssembly.Module.imports(module);
   if (needed) {
@@ -550,10 +558,12 @@ const RUST_SYSTEM = new Map([
 ]);
 
 /** Have the exact toolchain and the locked crates in private homes. Downloads end here. */
-export function* acquireRust(
+function* acquireRust(
   { directory, crate, host, pins, environments, acquired }: EncoderBuild,
   run: Run,
 ): Operation<RustHomes & { compiler: string }> {
+  // It would govern the fetch as well as the build.
+  yield* refuseCargoConfiguration(crate);
   const homes = acquired ?? {
     rustup: join(directory, "rustup"),
     cargo: join(directory, "cargo-fetch"),
@@ -596,7 +606,7 @@ export function* acquireRust(
 }
 
 /** Compile the pinned Brotli crate to WASM, offline, from its checked archives alone. */
-export function* buildEncoder(
+function* buildEncoder(
   build: EncoderBuild,
   homes: RustHomes & { compiler: string },
   lock: string,
@@ -606,7 +616,6 @@ export function* buildEncoder(
   const home = join(directory, "cargo-build");
   const output = join(directory, "encoder-target");
   yield* copyLockedCrates(homes.cargo, home, lock);
-  yield* refuseCargoConfiguration(crate);
   const compile = ["cargo", "build", "--locked", "--offline", "--release"];
   const into = ["--target", RUST.target, "--target-dir", output];
   yield* keepingLock(
@@ -637,7 +646,7 @@ export function* buildEncoder(
  * Upstream's generator with its one import pointed at the helper beside it. The
  * module it writes imports `node:zlib` too, so nothing else in the text may change.
  */
-export function deriveGenerator(source: string, pin: string): string {
+function deriveGenerator(source: string, pin: string): string {
   if (!source.startsWith(GENERATOR_IMPORT) || source.split(GENERATOR_IMPORT).length !== 2) {
     throw new Error(`tty generator: expected ${GENERATOR_IMPORT.trim()} once, as its first line`);
   }
@@ -688,7 +697,7 @@ function* copyCrate(crate: string, helpers: Helpers, pins: BunTtyPins): Operatio
   }
 }
 
-export interface BunTtyBuild {
+interface BunTtyBuild {
   readonly root: URL;
   readonly host: BunHost;
   readonly pins: BunTtyPins;
@@ -696,7 +705,7 @@ export interface BunTtyBuild {
   readonly acquired?: { readonly inputs: TtyInputs; readonly homes: RustHomes };
 }
 
-export interface BuiltTty {
+interface BuiltTty {
   readonly recipe: TtyRecipe;
   readonly files: Record<string, string>;
   /** Which tools built them, and what they made on the way. */

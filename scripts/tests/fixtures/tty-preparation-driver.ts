@@ -4,6 +4,7 @@ import { exec } from "@effectionx/process";
 import { ensureDir, exists, readTextFile, readdir, rm, writeTextFile } from "@effectionx/fs";
 import { cp, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { TtyRecipe } from "../../lib/tty-recipe.ts";
@@ -24,6 +25,7 @@ import {
   useEncoder,
 } from "../../prepare-tty-bun.ts";
 import type { BunTtyPins, RustHomes } from "../../prepare-tty-bun.ts";
+import { HOST_REFUSALS } from "./tty-bun-fixture.ts";
 
 const repo = new URL("../../../", import.meta.url);
 
@@ -143,6 +145,28 @@ function* bunControls(evidence: string): Operation<void> {
       if (!refusal.includes(expected)) { throw new Error(`${name}: expected ${expected}, actual ${refusal || "a runtime"}`); }
       report[name] = refusal;
     };
+
+    // The tracked host beside the real encoder: the pinned stream, and nothing else it is asked for.
+    const directory = join(seed, "host");
+    yield* ensureDir(directory);
+    const helpers = yield* readHelpers(repo, BUN_TTY_PINS);
+    const encoder = yield* useEncoder(
+      { root: repo, host: bunHost(), pins: BUN_TTY_PINS, acquired: { inputs: yield* readSeed(seed), homes } },
+      directory,
+      helpers,
+    );
+    const asked = join(directory, "asked");
+    yield* ensureDir(asked);
+    for (const [name, bytes] of [["host.mjs", helpers.host], ["encoder.wasm", yield* encoder.build()], ["clayterm.wasm", engine]] as const) {
+      yield* until(writeFile(join(asked, name), bytes));
+    }
+    const probe = fileURLToPath(new URL("tty-host-probe.mjs", import.meta.url));
+    const { stdout } = yield* exec(process.execPath, { arguments: ["--no-install", probe, "--compress"], cwd: asked }).expect();
+    const refusals: unknown = JSON.parse(stdout);
+    same("host refusals", refusals, HOST_REFUSALS);
+    const made = yield* until(readFile(join(asked, "stream.br")));
+    same("host stream", { bytes: made.length, sha256: sha256(made) }, STREAM);
+    report["host"] = { stream: STREAM, refusals };
 
     // Without the wrapper's log2f the encoder still builds, and writes another valid stream.
     const root = pathToFileURL(`${join(seed, "without-log2f")}/`);
