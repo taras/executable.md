@@ -34,10 +34,10 @@ import type {
 export const DRAFT = "New round draft";
 
 /** The Sidekick tab, which its own Send is drawn below and right of. */
-export const SIDEKICK = "SIDEKICK";
+export const SIDEKICK = "Sidekick";
 
 /** The other tab of that pane, whose selection takes the Sidekick's place. */
-export const BINDINGS = "BINDINGS";
+export const BINDINGS = "Bindings";
 
 /** What an empty Sidekick composer shows in place of a message. */
 export const PLACEHOLDER = "Send sidekick a message";

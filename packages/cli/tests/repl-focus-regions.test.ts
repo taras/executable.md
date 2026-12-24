@@ -2,7 +2,6 @@ import type { ScreenReading } from "./support/repl-page.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { sleep } from "effection";
 import type { Operation } from "effection";
 
@@ -226,8 +225,18 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("the entry settled", (one) => one.readyFor(2));
     yield* draftFocus(page);
+    yield* typed(page, "Another Round.");
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("the second Round settled", (one) => one.readyFor(3));
+    yield* draftFocus(page);
     yield* typed(page, "kept-draft");
     yield* page.type("\x073");
+    yield* page.until("the Round number focused", (one) => numberFocused(one, 2));
+    yield* key(page, "ArrowLeft");
+    yield* key(page, "Enter");
+    yield* page.until("the selected Round", (one) => !one.shows("New round draft"));
+    yield* page.type("\x075");
+    yield* page.until("the Round reading focused", (one) => one.focuses("Round 1"));
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
@@ -244,7 +253,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "End");
     yield* page.until("the final Output row", (one) => documentContains(one, 49));
     yield* page.press("Source", { onRow: "Output" });
-    yield* page.until("the first Source row", (one) => documentContains(one, 0));
+    yield* page.until("Source selected", (one) => openTab(one.rows, "Source"));
     yield* page.press("Output", { onRow: "Source" });
     yield* page.until("the same final Output row", (one) => documentContains(one, 49));
     yield* draftFocus(page);
@@ -385,7 +394,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     expect(shown.keys.some((key) => key.startsWith("work:crumb:"))).toBe(false);
     expect(focused(presenter)).toBe("reading:anchor");
     yield* dispatched(presenter, "Tab");
-    yield* dispatched(presenter, "Focus3");
+    yield* dispatched(presenter, "Focus5");
     expect(focused(presenter)).toBe("reading:anchor");
   });
 
@@ -393,13 +402,17 @@ describe("REPL focus regions: owned composition invariants", () => {
     const model = yield* journalModel(["# Selected work\n\nKeep reading."]);
     const presenter = yield* usePresenter(WIDE);
     const state = { ...initialState("selected"), draft: "unsent draft" };
-    const before = viewFor(state, model, IDLE, WIDE);
+    const before = viewFor(
+      { ...state, restore: { kind: "reveal", key: "tab:sidekick" } },
+      model,
+      IDLE,
+      WIDE,
+    );
     if (!before.ok) {
       throw before.error;
     }
     yield* presenter.commit(withWorkspace(before.value, workspaceOf(model)));
-    yield* dispatched(presenter, "Focus5");
-    expect(focused(presenter)).toBe("tab:bindings");
+    expect(focused(presenter)).toBe("tab:sidekick");
     const below = { columns: 71, rows: 19 };
     presenter.resize(below);
     const refused = viewFor(state, model, IDLE, below, focused(presenter));
@@ -432,13 +445,17 @@ describe("REPL focus regions: owned composition invariants", () => {
   for (const size of [WIDE, MEDIUM]) {
     it(`R1: the regions in both directions at ${size.columns}x${size.rows}`, function* () {
       const model = yield* journalModel([]);
-      const view = viewFor(initialState("owned"), model, IDLE, size);
+      const view = viewFor(
+        { ...initialState("owned"), restore: { kind: "reveal", key: "draft:new" } },
+        model,
+        IDLE,
+        size,
+      );
       if (!view.ok) {
         throw view.error;
       }
       const presenter = yield* usePresenter(size);
       yield* presenter.commit(withWorkspace(view.value, workspaceOf(model)));
-      yield* dispatched(presenter, "Focus4");
       expect(focused(presenter)).toBe("draft:new");
       const entries = [
         "tab:bindings",
@@ -470,7 +487,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         "draft:new",
       ]);
       // Before any Round the timeline is blank, so its shortcut moves nothing.
-      yield* dispatched(presenter, "Focus8");
+      yield* dispatched(presenter, "Focus3");
       expect(focused(presenter)).toBe("draft:new");
     });
   }
@@ -481,6 +498,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     let state: ReplState = {
       ...initialState("caret"),
       draftOpen: true,
+      restore: { kind: "reveal", key: "footer:input" },
       draft: "first\nsecond\nthird\nfourth\nfifth",
     };
     function* commit() {
@@ -491,8 +509,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       return yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
     }
     yield* commit();
-    yield* dispatched(presenter, "Focus4");
-    yield* commit();
+    state = { ...state, restore: undefined };
     const moved = yield* dispatched(presenter, "Home");
     if (moved.outcome !== "action") {
       throw new Error("the Draft did not claim Home");
@@ -512,7 +529,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     if (value === undefined) {
       throw new Error("the Draft value has no drawn bounds");
     }
-    expect(presenter.grid.styleAt(value.x, value.y).background).toBe(REPL_PALETTE.focus);
+    expect(state.draftCaret?.offset).toBe(0);
     expect(focused(presenter)).toBe("footer:input");
     expect(state.draft).toBe("first\nsecond\nthird\nfourth\nfifth");
   });
@@ -541,7 +558,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* commit();
     }
     yield* commit();
-    yield* send("Focus3");
+    yield* send("Focus5");
     for (let move = 0; move < 4 && focused(presenter) !== "work:crumbs"; move++) {
       yield* send("Alt+ArrowUp");
     }
