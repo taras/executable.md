@@ -5099,26 +5099,34 @@ setting, it identifies the agent. The idle loop and Send controls, or Stop
 Sidekick, loop and Enqueue while working, stay grouped at the right. The button's
 name is [shortened](#message-and-the-sidekick-tray) where they leave it too little room.
 
-Configure opens immediately above its button, aligned with the button's left
-edge where room permits, so the message and the button both stay visible. The
-panel fits its content up to the available height and follows the button when
-the composer grows or the terminal resizes.
-Its fixed bottom row starts with filled Apply and Close, in that keyboard
-order, with one blank row above and one cell between the buttons. Refresh
-stays available at the other end of the row. The editable applied Agent name
-and stacked model choices start at the same column, beside left-aligned
-Agent and Model labels.
-Another name or alias does not require list membership. Editing the name
-discards the previous agent's staged model and effort, and Apply warns before
-replacing the conversation.
+Configure takes rows from the conversation between the Sidekick tabs and
+the tray divider. A divider forms its top edge. When a list fills the pane
+at 72×20, the tabs' divider serves as that edge. The form follows the tray
+as the composer or queue changes size. The tray divider, queue, controls and
+message stay visible. The tray's **Stop Sidekick** remains available while
+working and is the only Stop for Configure.
 
-Opening Configure reads the connected agent's offers. A running turn refuses
-the read and the choices already read for this conversation stay usable.
-The model picker shows display names with distinct full IDs in parentheses.
-The selected model has a gray background. Effort choices belong only to the
-selected model. They run left to right and wrap at choice boundaries when
-needed. The active choice uses accent text and an underline. A read of that model with no offered effort leaves
-no effort picker. An agent that advertises no models can be applied alone.
+**Agent**, **Model** and **Effort** are bold and left aligned. The editable
+Agent value alone has a filled background. Type any agent name or alias.
+Editing the name discards staged model and effort choices. Opening Configure
+asks the connected agent for its offers when the read is available. A running
+turn leaves the existing offers usable and shows no busy refusal. Reading
+status, pending settings and provider refusals appear below the Agent field.
+
+Keep both choice headings in place. Dim each heading with no choices beside
+it when its list is unavailable. An empty or different agent has no lists.
+Each model occupies one row, with its display name followed by its ID in an
+aligned gray column. Fit long names and IDs with ellipses. Efforts belong
+only to the selected model and wrap between choices. Both lists mark the
+selection with `◉` and the other choices with `○`. An agent with no models
+can be applied alone.
+
+One blank row separates the scrolling content from the fixed filled buttons.
+**Refresh** sits at the left, **Close** then **Apply** at the right. Dim
+Refresh when there is no current agent to query or the read would be refused.
+Dim Apply for an empty name. For a different agent, **Start new chat** takes
+Apply's place. Only while Sidekick is working, show
+`This stops what Sidekick is doing now.` in amber under that changed name.
 
 A saved request that differs from the provider's confirmation shows one
 pending line naming the requested settings. Confirmation removes it. Refusal
@@ -5154,8 +5162,7 @@ question, entry completion, inspection or setup.
 
 An agent that advertises more choices than the drawer can draw is read with the
 wheel or Content paging keys. A choice below the window remains available;
-nothing is dropped to make the list fit. Apply and Close stay outside the
-window, so the list cannot scroll them away.
+nothing is dropped to make the list fit. The actions stay outside the window.
 
 Apply saves and closes — the selection that asked for it, and only that one. A
 drawer closed and deliberately opened again, or edited while an Apply was still

@@ -216,16 +216,16 @@
   <XMD.Repl columns={160} rows={36}>
     <Terminal.WaitForText text="codex" as="configure" />
     <Terminal.Click at={configure} />
-    <Terminal.WaitForText text="[refresh]" />
+    <Terminal.WaitForText text="Refresh" />
     <Terminal.WaitForText text="XMD REPL" row={0} as="button" />
     <Terminal.Click at={button} />
     <Terminal.WaitForText text="Exit REPL" focused={true} />
-    <Terminal.WaitForText text="[refresh]" />
+    <Terminal.WaitForText text="Refresh" />
     <Terminal.Key key="Escape" />
     <Terminal.WaitForText text="Exit REPL" present={false} />
-    <Terminal.WaitForText text="[refresh]" />
+    <Terminal.WaitForText text="Refresh" />
     <Terminal.Key key="Escape" />
-    <Terminal.WaitForText text="[refresh]" present={false} />
+    <Terminal.WaitForText text="Refresh" present={false} />
   </XMD.Repl>
 </Test>
 

@@ -850,7 +850,7 @@ describe("1048 — generated retained output", () => {
     yield* applyConfigure(page);
     yield* page.until(
       "the replacement's empty chat",
-      (one) => one.shows("No messages yet.") && !one.shows("[refresh]"),
+      (one) => one.shows("No messages yet.") && !one.shows("Refresh"),
     );
     const replaced = yield* settledReading(page.repl);
     const projected = projectSidekick(replaced.chat);

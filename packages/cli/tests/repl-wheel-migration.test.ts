@@ -316,7 +316,7 @@ describe("wheel remaining migration journeys", () => {
     yield* openConfigure(page);
     yield* wheel(page, "down", cell);
     yield* page.key("Escape");
-    yield* page.until("work returns", (one) => !one.shows("[refresh]"));
+    yield* page.until("work returns", (one) => !one.shows("Refresh"));
     expect(page.screen().shows("Resize work 09")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("draft-retained!")).toBe(true);

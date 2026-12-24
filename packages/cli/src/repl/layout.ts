@@ -974,10 +974,12 @@ export function drawerLayerProps(
       direction: "ttb",
       ...(kind === "form" ? {} : { padding: { left: DRAWER_INSET, right: DRAWER_INSET } }),
     },
-    bg: kind === "configure" ? terminalColour(REPL_PALETTE.configureSurface) : DRAWER_BACKGROUND,
-    ...(kind === "drawer"
-      ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } }
-      : {}),
+    bg: kind === "configure" ? terminalColour(REPL_PALETTE.conversationSurface) : DRAWER_BACKGROUND,
+    ...(kind === "configure"
+      ? { border: { color: terminalColour(REPL_PALETTE.chromeEdge), top: 1 } }
+      : kind === "drawer"
+        ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } }
+        : {}),
     // Vertically only: every row inside clips itself to the layer's width, so
     // nothing paints past the rectangle. Clipping horizontally here would make
     // each of those rows resolve its width against its own text instead.
@@ -1279,11 +1281,11 @@ function appendWritten(
       continue;
     }
     const { colour, attrs } = runStyleOf(run.token, style, focused, coloured);
-    if (run.token === "configure-agent-value") {
+    if (style.role === "configure-agent" && run.token !== "configure-agent-value") {
       ops.push(
         text(run.text, {
           color: terminalColour(colour),
-          bg: terminalColour(REPL_PALETTE.buttonSurface),
+          bg: terminalColour(REPL_PALETTE.conversationSurface),
           attrs,
         }),
       );

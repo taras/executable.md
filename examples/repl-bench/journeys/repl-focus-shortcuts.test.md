@@ -79,12 +79,12 @@
       <Repl.Focus.Message />
       <Terminal.WaitForText text="codex" as="configure" />
       <Terminal.Click at={configure} />
-      <Terminal.WaitForText text="[refresh]" />
+      <Terminal.WaitForText text="Refresh" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="1" />
-      <Terminal.WaitForText text="[refresh]" />
+      <Terminal.WaitForText text="Refresh" />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="[refresh]" present={false} />
+      <Terminal.WaitForText text="Refresh" present={false} />
 
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>

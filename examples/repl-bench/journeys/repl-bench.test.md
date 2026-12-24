@@ -101,10 +101,10 @@
     <ReplBench.WaitForText text="› No Round yet" focused={true} />
     <ReplBench.WaitForText text="codex" as="configure" />
     <ReplBench.Click at={configure} />
-    <ReplBench.WaitForText text="[refresh]" />
+    <ReplBench.WaitForText text="Refresh" />
     <ReplBench.Type text="stray input" />
     <ReplBench.Key key="Escape" />
-    <ReplBench.WaitForText text="[refresh]" present={false} />
+    <ReplBench.WaitForText text="Refresh" present={false} />
     <Repl.Focus.Draft />
     <ReplBench.WaitForText text="+ New Round" focused={true} />
     <ReplBench.Key key="Enter" />

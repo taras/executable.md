@@ -123,7 +123,7 @@ describe("REPL focus regions: the normal screen", () => {
     yield* key(page, "ArrowRight");
     expect(page.screen().focuses("BINDINGS")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
-    expect(page.screen().shows("[refresh]")).toBe(false);
+    expect(page.screen().shows("Refresh")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("Bindings selected", (one) => !composerShown(one));
     for (let at = 0; at < 5 && !numberFocused(page.screen(), 1); at++) {

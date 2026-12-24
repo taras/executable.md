@@ -121,7 +121,7 @@ export type ReplPresentationRole =
   | "configure-agent"
   | "configure-agent-value"
   | "configure-model"
-  | "configure-effort-active"
+  | "configure-dim"
   /** A navigation control that keeps the surface of its pane. */
   | "navigate"
   /** The name of the reading a drawer is showing. */
@@ -278,7 +278,6 @@ export const REPL_PALETTE = Object.freeze({
    * in the focus colour, which is what tells it from a selected one.
    */
   highlightSurface: 0x30505e,
-  configureSurface: 0x11171b,
   /** Highlight surface for selected text inside a readable pane or editor. */
   selectionSurface: 0x2a4f66,
   /** Surface and ink for the transient confirmed-copy receipt overlay. */
@@ -490,13 +489,11 @@ export function runStyleOf(
         ? REPL_PALETTE.heading
         : focused && role === "form-edge"
           ? REPL_PALETTE.focus
-          : row.role === "configure-model" && row.selected
+          : row.control === "tab" && row.selected && role === "pane-heading"
             ? REPL_PALETTE.output
-            : row.control === "tab" && row.selected && role === "pane-heading"
-              ? REPL_PALETTE.output
-              : struck && !focused
-                ? REPL_PALETTE.historical
-                : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
+            : struck && !focused
+              ? REPL_PALETTE.historical
+              : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
     attrs:
       attrsOf(role) |
       (role === "focused-title" && !colour ? UNDERLINE : 0) |
@@ -533,14 +530,10 @@ export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undef
   if (style.role === "answer-title") {
     return REPL_PALETTE.answerSurface;
   }
+  if (style.role === "configure-agent") return REPL_PALETTE.buttonSurface;
+  if (style.role === "configure-model" && !focused) return undefined;
   if (focused || (style.selected && style.control !== "tab")) {
     return REPL_PALETTE.highlightSurface;
-  }
-  if (style.role === "configure-agent") {
-    return undefined;
-  }
-  if (style.role === "configure-model") {
-    return REPL_PALETTE.buttonSurface;
   }
   if (style.role === "draft") {
     return REPL_PALETTE.draftSurface;
@@ -610,7 +603,6 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "tab-line":
     case "focus-edge":
     case "caret":
-    case "configure-effort-active":
     case "option-chosen":
     case "submit-title":
     case "restore-active":
@@ -646,6 +638,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.buttonTitle;
     case "stop-title":
       return REPL_PALETTE.stopTitle;
+    case "configure-dim":
     case "inactive":
       return REPL_PALETTE.inactiveAction;
     case "successful-outcome":
@@ -734,8 +727,10 @@ function attrsOf(role: ReplPresentationRole): number {
     case "markdown-em":
       return ITALIC;
     case "markdown-link":
-    case "configure-effort-active":
       return UNDERLINE;
+    case "configure-dim":
+    case "configure-agent":
+      return BOLD;
     case "subdued-strikethrough":
       return 64 | 2;
     case "focused-title":

@@ -15,7 +15,6 @@ import { race, sleep, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import type { ReplModel, ReplScope } from "../../src/repl/model.ts";
-import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
 import { decodeLocation, encodeLocation } from "../../src/repl/route.ts";
 import { ReplTerminal } from "../../src/repl/terminal.ts";
 import { controlsTop } from "./composer-input.ts";
@@ -801,7 +800,7 @@ export function* openConfigure(page: ReplPage): Operation<void> {
   yield* page.press(configureLabel(screen), {
     within: { ...composer, top: controlsRow(screen), bottom: controlsRow(screen) + 1 },
   });
-  yield* page.until("Configure", (one) => one.shows("[refresh]"));
+  yield* page.until("Configure", (one) => one.shows("Refresh"));
 }
 
 /**
@@ -845,10 +844,10 @@ export function drawerShows(reading: ScreenReading, text: string): boolean {
  * mark and the name together rather than by one string.
  */
 function choiceRow(reading: ScreenReading, name: string): string | undefined {
-  if (!reading.shows("[refresh]")) {
+  if (!reading.shows("Refresh")) {
     return undefined;
   }
-  const bottom = reading.locate("Apply", { onRow: "[refresh]" }).row;
+  const bottom = reading.locate("Refresh").row;
   return drawerLines(reading)
     .slice(0, bottom)
     .find((row) => row.includes(name));
@@ -871,13 +870,9 @@ export function chosen(page: ReplPage, name: string): boolean {
   if (onRow === undefined) {
     return false;
   }
-  const at = reading.locate(name, { onRow });
-  const style = page.repl.terminal.screen?.styleAt(at.column, at.row);
-  // Focus shares the chosen model's surface and leaves its label's own colour.
   return (
-    (style?.background === REPL_PALETTE.highlightSurface &&
-      style.foreground === REPL_PALETTE.output) ||
-    style?.foreground === REPL_PALETTE.focus
+    onRow.slice(0, onRow.indexOf(name)).lastIndexOf("◉") >
+    onRow.slice(0, onRow.indexOf(name)).lastIndexOf("○")
   );
 }
 
@@ -890,12 +885,12 @@ export function* chooseOffered(page: ReplPage, name: string): Operation<void> {
 
 /** Wait for the open drawer to go, however it was asked to. */
 export function drawerGone(page: ReplPage): Operation<ScreenReading> {
-  return page.until("the drawer closing", (one) => !drawerOpen(one) && !one.shows("[refresh]"));
+  return page.until("the drawer closing", (one) => !drawerOpen(one) && !one.shows("Refresh"));
 }
 
 /** Press the drawer's own way out and wait for it to go. */
 export function* closeConfigure(page: ReplPage): Operation<void> {
-  yield* page.press("Close", { onRow: "[refresh]" });
+  yield* page.press("Close", { onRow: "Refresh" });
   yield* drawerGone(page);
 }
 
@@ -961,8 +956,8 @@ export function* scrollDrawerTo(page: ReplPage, text: string): Operation<void> {
 
 /** The open drawer's own rows, from the way out it draws rightward. */
 function drawerEdge(reading: ScreenReading): number {
-  if (reading.shows("[refresh]")) {
-    return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
+  if (reading.shows("Refresh")) {
+    return reading.locate("Refresh").column - 2;
   }
   if (formOpen(reading) || permissionOpen(reading)) {
     return formHeading(reading).left;
@@ -976,19 +971,17 @@ function drawerEdge(reading: ScreenReading): number {
 }
 
 export function drawerLines(reading: ScreenReading): string[] {
-  if (!drawerOpen(reading) && !reading.shows("[refresh]")) {
+  if (!drawerOpen(reading) && !reading.shows("Refresh")) {
     return [];
   }
   const edge = drawerEdge(reading);
-  const bottom = reading.shows("[refresh]")
-    ? reading.locate("Apply", { onRow: "[refresh]" }).row + 1
-    : reading.rows.length;
+  const bottom = reading.shows("Refresh") ? reading.locate("Refresh").row + 1 : reading.rows.length;
   return reading.rows.slice(0, bottom).map((row) => row.slice(Math.min(edge, row.length)));
 }
 
 /** The rows to the left of the open drawer, which is what it does not cover. */
 export function besideDrawer(reading: ScreenReading): string[] {
-  if (!drawerOpen(reading) && !reading.shows("[refresh]")) {
+  if (!drawerOpen(reading) && !reading.shows("Refresh")) {
     return [...reading.rows];
   }
   const edge = drawerEdge(reading);
@@ -1003,5 +996,7 @@ export function besideDrawer(reading: ScreenReading): string[] {
  * its place. Waits for nothing: what adopting does is the case's question.
  */
 export function* applyConfigure(page: ReplPage): Operation<void> {
-  yield* page.press("Apply", { onRow: "[refresh]" });
+  yield* page.press(drawerShows(page.screen(), "Start new chat") ? "Start new chat" : "Apply", {
+    onRow: "Refresh",
+  });
 }

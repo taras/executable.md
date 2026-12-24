@@ -393,7 +393,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     });
 
     yield* page.press("scribe");
-    yield* page.until("Configure", (one) => one.shows("[refresh]"));
+    yield* page.until("Configure", (one) => one.shows("Refresh"));
     // Agent is the drawer's fixed Content entry.
     for (let press = 0; press < "scribe".length; press += 1) {
       const before = page.screen().index;
@@ -406,8 +406,8 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
 
     // What the drawer then offers is the outcome a replacement has: this agent
     // has its own settings, so the way to adopt it is a conversation of its own.
-    expect(page.screen().shows("scrivener has its own settings.")).toBe(true);
-    expect(page.screen().shows("Apply starts a new conversation.")).toBe(true);
+    expect(page.screen().shows("scrivener has its own settings.")).toBe(false);
+    expect(page.screen().shows("Start new chat")).toBe(true);
   });
 
   it("answers the second field of a question form and submits it", function* () {

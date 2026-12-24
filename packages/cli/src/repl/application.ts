@@ -621,6 +621,7 @@ export interface ReplSidekickReading {
   readonly uncertainFeedback?: readonly string[];
   readonly savedRecovery?: { readonly id: string; readonly text: string };
   readonly busy: boolean;
+  readonly inspectionBlocked?: boolean;
   readonly pending?: {
     readonly started: number;
     readonly response?: string;
@@ -4411,8 +4412,8 @@ export function reduceRepl(
       };
     }
     case "open-configure": {
-      const active = live.sidekick?.question;
-      void active;
+      const inspect =
+        Boolean(live.sidekick?.agent) && !live.sidekick?.busy && !live.sidekick?.inspectionBlocked;
       // Bound to the conversation it was asked of. A drawer opened for one
       // conversation cannot be applied to another, so a reply that finished and
       // opened a new one while somebody was reaching for this control opens a
@@ -4445,7 +4446,7 @@ export function reduceRepl(
             // reopening reuses it rather than asking again — and a different
             // conversation starts with none, because they are not its.
             offered: held.conversation === action.conversation ? held.offered : undefined,
-            reading: true,
+            reading: inspect,
             // A new selection, even where it opens on exactly the values the
             // last one applied: opening is a deliberate act, and an Apply
             // still in flight was asked by the drawer before this one.
@@ -4456,21 +4457,24 @@ export function reduceRepl(
         // Explicitly asked for, so it explicitly inspects. Opening a drawer is
         // the one moment a person has said they want to know what the agent
         // offers; nothing else here asks.
-        intent: {
-          kind: "inspect-configuration",
-          conversation: action.conversation,
-          // The model this drawer is actually showing, which is the saved
-          // preference rather than whatever the drawer held last: asking about
-          // one model and labelling the answer with another is how an
-          // inspection's defaults get relabelled as somebody's saved choice.
-          model: live.sidekick?.requested?.model,
-        },
+        intent: !inspect
+          ? { kind: "none" }
+          : {
+              kind: "inspect-configuration",
+              conversation: action.conversation,
+              // The model this drawer is actually showing, which is the saved
+              // preference rather than whatever the drawer held last: asking about
+              // one model and labelling the answer with another is how an
+              // inspection's defaults get relabelled as somebody's saved choice.
+              model: live.sidekick?.requested?.model,
+            },
       };
     }
     case "refresh-configure": {
       if (!state.configuring.open) {
         return refuse(state, "Configure is not open.", "sidekick");
       }
+      if (!canRefresh(state.configuring, live.sidekick)) return settled(state);
       return {
         state: Object.freeze({
           ...state,
@@ -4557,6 +4561,7 @@ export function reduceRepl(
         return refuse(state, "Configure is not open.", "sidekick");
       }
       const held = state.configuring;
+      if (held.agent === "") return settled(state);
       const current = live.sidekick?.agent;
       if (held.agent !== "" && current !== undefined && held.agent !== current) {
         // A different agent is a different conversation, explicitly. The old
@@ -11227,11 +11232,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
         ? (context.drawer ??
           routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view), folded))
         : configuring && workspace && sidekick !== undefined
-          ? (context.configureDrawer ?? {
-              ...sidekick,
-              x: sidekick.x + WORKSPACE_LIST_GUTTER,
-              width: sidekick.width - 2 * WORKSPACE_LIST_GUTTER,
-            })
+          ? (context.configureDrawer ?? sidekick)
           : presentedAsking(view) !== undefined || configuring
             ? sidekick
             : presentedInspection(view) === undefined
@@ -11314,58 +11315,46 @@ function drawerFor(
     rows.push(placed);
   }
   if (configuring) {
+    const held = view.state.configuring;
+    const changed = replacingAgent(held, view.live.sidekick);
     rows.push(
       row(
         "drawer:configure:apply",
-        "Apply",
+        changed ? "Start new chat" : "Apply",
         { select: "configure-apply" },
-        styleOf("button-title"),
-        {
-          button: true,
-        },
+        styleOf(held.agent === "" ? "inactive" : "submit-title"),
+        { button: true },
       ),
       row(
         "drawer:configure:close",
         "Close",
         { select: "configure-close" },
         styleOf("button-title"),
-        {
-          button: true,
-        },
+        { button: true },
       ),
       row(
         "drawer:configure:refresh",
-        "[refresh]",
+        "Refresh",
         { select: "configure-refresh" },
-        styleOf("action"),
-        { inline: true },
+        styleOf(canRefresh(held, view.live.sidekick) ? "button-title" : "inactive"),
+        { button: true },
       ),
     );
+    // Keep the tray Stop inside the modal focus root, in its usual tray cell.
+    if (view.live.sidekick?.busy) {
+      rows.push(sidekickStop());
+    }
   }
-  // Stop, where the Sidekick's own pane would have offered it. Its own row of
-  // this form rather than the pane's row mounted inside it: a reparented node
-  // keeps its focus stop and loses its cell, and a control somebody cannot see
-  // is not a control. One node either way — while the form is in front of that
-  // pane, the pane describes none of its body.
   const stop =
-    view.live.sidekick?.busy !== true
-      ? undefined
-      : asking !== undefined
-        ? row(
-            "drawer:sidekick:stop",
-            "Stop Sidekick",
-            { select: "stop-sidekick" },
-            styleOf("stop-title"),
-            { button: true },
-          )
-        : configuring
-          ? row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action"), {
-              inline: true,
-            })
-          : undefined;
-  if (stop !== undefined && configuring) {
-    rows.push(stop);
-  }
+    view.live.sidekick?.busy && asking !== undefined
+      ? row(
+          "drawer:sidekick:stop",
+          "Stop Sidekick",
+          { select: "stop-sidekick" },
+          styleOf("stop-title"),
+          { button: true },
+        )
+      : undefined;
   const requested = permissionRequested(view);
   if (requested !== undefined) {
     // Opening the live request answers nothing, and the modal it covers keeps
@@ -11399,7 +11388,7 @@ function drawerFor(
   if (problems > 0) {
     rows.push(line("drawer:form:count", `× ${problems} to fix`, styleOf("failed-outcome")));
   }
-  if (stop !== undefined && !configuring) {
+  if (stop !== undefined) {
     rows.push(stop);
   }
   if (
@@ -12319,10 +12308,22 @@ function formNotices(form: ReplQuestionForm, held: ReplFormState): readonly Repl
   ];
 }
 
-/** The same, for a caller that already has the drawer this view is holding. */
+function replacingAgent(held: ReplConfiguring, reading: ReplSidekickReading | undefined): boolean {
+  return held.agent !== "" && reading?.agent !== undefined && held.agent !== reading.agent;
+}
+
+function canRefresh(held: ReplConfiguring, reading: ReplSidekickReading | undefined): boolean {
+  return (
+    !held.reading &&
+    !reading?.busy &&
+    !reading?.inspectionBlocked &&
+    held.agent !== "" &&
+    held.agent === reading?.agent
+  );
+}
+
 function configureModelLabel(choice: ReplOfferedChoice): string {
-  const name = choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
-  return choice.id === choice.name ? name : `${name} (${choice.id})`;
+  return choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
 }
 
 function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNotice[] {
@@ -12331,10 +12332,9 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
   if (held.refusal !== undefined) {
     found.push({ key: "drawer:configure:refusal", text: held.refusal });
   }
-  const replacing =
-    held.agent !== "" && reading?.agent !== undefined && held.agent !== reading.agent;
-  const offered = replacing ? undefined : held.offered;
-  if (reading?.requested !== undefined && !replacing) {
+  const replacing = replacingAgent(held, reading);
+  const offered = replacing || !held.agent ? undefined : held.offered;
+  if (reading?.requested !== undefined && !replacing && held.agent !== "") {
     const { requested, verified, configurationRefusal } = reading;
     if (configurationRefusal !== undefined) {
       const last = configurationSummary(verified);
@@ -12361,37 +12361,14 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
       text: "Reading what this agent offers...",
     });
   }
-  if (replacing) {
-    found.push(
-      {
-        key: "drawer:configure:replacing",
-        text:
-          reading?.busy === true
-            ? "Apply stops the turn and starts a new conversation."
-            : "Apply starts a new conversation.",
-      },
-      {
-        key: "drawer:configure:agent-settings",
-        text: `${held.agent} has its own settings.`,
-      },
-    );
-  } else if (offered === undefined) {
+  if (replacing && reading?.busy) {
     found.push({
-      key: "drawer:configure:unread",
-      text: "What this agent offers has not been read yet.",
-    });
-  } else if (offered.models.length === 0) {
-    found.push({
-      key: "drawer:configure:no-models",
-      text: "This agent offers no model choice.",
+      key: "drawer:configure:replacing",
+      text: "This stops what Sidekick is doing now.",
     });
   }
   for (const choice of offered?.models ?? []) {
-    const key = `drawer:configure:model:${choice.id}`;
-    found.push({ key, text: configureModelLabel(choice) });
-    if (choice.description !== undefined) {
-      found.push({ key: `drawer:configure:model-about:${choice.id}`, text: choice.description });
-    }
+    found.push({ key: `drawer:configure:model:${choice.id}`, text: configureModelLabel(choice) });
   }
   for (const level of offered?.effort?.levels ?? []) {
     found.push({ key: `drawer:configure:effort:${level.id}`, text: level.name });
@@ -12423,7 +12400,7 @@ function configureLine(
 ): DrawerRow {
   return {
     described: drawerRowPart(
-      line(key, ` ${label}`, styleOf("action-label")),
+      line(key, ` ${label}`, styleOf(choices.length ? "form-label" : "configure-dim")),
       key,
       CONFIGURE_LABEL_WIDTH - 1,
     ),
@@ -12458,37 +12435,38 @@ function configureContent(
   for (const notice of noticesOf(view, held)) {
     if (
       notice.key.startsWith("drawer:configure:model:") ||
-      notice.key.startsWith("drawer:configure:model-about:") ||
       notice.key.startsWith("drawer:configure:effort:")
     ) {
       continue;
     }
     const role = notice.key.endsWith("refusal")
       ? "failed-outcome"
-      : notice.key.endsWith("pending") || notice.key.endsWith("asking")
+      : notice.key.endsWith("pending") ||
+          notice.key.endsWith("asking") ||
+          notice.key.endsWith("replacing")
         ? "waiting"
         : "metadata";
     content.push(...noticeRows(notice.key, notice.text, width, styleOf(role), notices));
   }
-  const replacing =
-    held.agent !== "" && reading?.agent !== undefined && held.agent !== reading.agent;
-  const offered = replacing ? undefined : held.offered;
+  const replacing = replacingAgent(held, reading);
+  const offered = replacing || !held.agent ? undefined : held.offered;
   const room = Math.max(1, width - CONFIGURE_LABEL_WIDTH);
   const models = offered?.models ?? [];
-  const modelWidth = Math.min(
-    room + 1,
-    2 +
-      Math.max(
-        0,
-        ...models.map(
-          (choice) => notices?.get(`drawer:configure:model:${choice.id}`)?.cells ?? room,
-        ),
-      ),
-  );
+  const gap = (name: string) =>
+    content.push({ described: line("drawer:configure:gap:" + name, " ", styleOf("metadata")) });
+  // At compact height a queued message and the replacement warning leave
+  // room for both empty headings if the field gives up its blank row.
+  if (models.length || !view.workspace?.queued.length || profileFor(view.size) !== "narrow") {
+    gap("agent");
+  }
+  if (!models.length) content.push(configureLine("drawer:configure:model-empty", "Model", []));
   for (const [at, choice] of models.entries()) {
     const key = `drawer:configure:model:${choice.id}`;
     const fitted = notices?.get(key)?.lines;
-    const first = fitted?.[0] ?? configureModelLabel(choice);
+    const name = fitted?.[0] ?? configureModelLabel(choice);
+    const id = fitted?.[1] ?? "";
+    const selected = held.model === choice.id;
+    const mark = selected ? "◉ " : "○ ";
     content.push(
       configureLine(
         `drawer:configure:model-label:${choice.id}`,
@@ -12496,86 +12474,72 @@ function configureContent(
         [
           row(
             key,
-            first,
+            mark + name + id,
             { select: "configure-model", model: choice.id },
-            styleOf("configure-model", { selected: held.model === choice.id }),
-            // An option rather than a button, so focus leaves the chosen one's
-            // own look in place.
-            { button: true, kind: "row" },
+            styleOf("configure-model"),
+            {
+              button: true,
+              kind: "row",
+              runs: [
+                { text: mark, token: selected ? "option-chosen" : "metadata" },
+                { text: name, token: selected ? "form-label" : "output" },
+                { text: id, token: "metadata" },
+              ],
+            },
           ),
         ],
-        modelWidth,
+        room + 1,
       ),
     );
-    for (const [offset, rest] of (fitted?.slice(1) ?? []).entries()) {
-      content.push({
-        described: drawerLine(
-          `drawer:configure:model-rest:${offset}:${choice.id}`,
-          `${" ".repeat(CONFIGURE_LABEL_WIDTH)}${rest}`,
-          width,
-          styleOf("field-hint"),
-        ),
-      });
-    }
-    if (choice.description !== undefined) {
-      content.push(
-        ...noticeRows(
-          `drawer:configure:model-about:${choice.id}`,
-          choice.description,
-          width,
-          styleOf("field-hint"),
-          notices,
-        ),
-      );
-    }
   }
-  if (offered !== undefined && held.model !== undefined) {
-    const levels = offered.effort;
-    if (levels?.model !== held.model) {
-      content.push({
-        described: drawerLine(
-          "drawer:configure:effort-unread",
-          `  Effort for ${held.model}: not read yet.`,
-          width,
-          styleOf("metadata"),
-        ),
-      });
-    } else if (levels.levels.length > 0) {
-      let used = 0;
-      let groups = 0;
-      let choices: Described[] = [];
-      for (const level of levels.levels) {
-        const key = `drawer:configure:effort:${level.id}`;
-        const option = notices?.get(key);
-        const label = option?.lines[0] ?? level.name;
-        const cells = (option?.cells ?? room) + 1;
-        if (choices.length > 0 && used + cells > room) {
-          content.push(
-            configureLine(
-              `drawer:configure:efforts:${groups}`,
-              groups === 0 ? "Effort" : "",
-              choices,
-            ),
-          );
-          groups++;
-          choices = [];
-          used = 0;
-        }
-        choices.push(
-          row(
-            key,
-            label,
-            { select: "configure-effort", effort: level.id },
-            styleOf(held.effort === level.id ? "configure-effort-active" : "action-label"),
-            { button: true, kind: "row" },
+  if (models.length) gap("models");
+  const levels = offered?.effort;
+  if (!models.length || !levels || levels.model !== held.model || !levels.levels.length) {
+    content.push(configureLine("drawer:configure:effort-empty", "Effort", []));
+  } else {
+    let used = 0;
+    let groups = 0;
+    let choices: Described[] = [];
+    for (const level of levels.levels) {
+      const key = `drawer:configure:effort:${level.id}`;
+      const option = notices?.get(key);
+      const label = option?.lines[0] ?? level.name;
+      const cells = (option?.cells ?? room) + 4;
+      if (choices.length > 0 && used + cells > room) {
+        content.push(
+          configureLine(
+            `drawer:configure:efforts:${groups}`,
+            groups === 0 ? "Effort" : "",
+            choices,
           ),
         );
-        used += cells;
+        groups++;
+        choices = [];
+        used = 0;
       }
-      content.push(
-        configureLine(`drawer:configure:efforts:${groups}`, groups === 0 ? "Effort" : "", choices),
+      const selected = held.effort === level.id;
+      const mark = selected ? "◉ " : "○ ";
+      choices.push(
+        row(
+          key,
+          mark + label + " ",
+          { select: "configure-effort", effort: level.id },
+          styleOf("configure-model"),
+          {
+            button: true,
+            kind: "row",
+            runs: [
+              { text: mark, token: selected ? "option-chosen" : "metadata" },
+              { text: label + " ", token: selected ? "form-label" : "output" },
+            ],
+          },
+        ),
       );
+      used += cells;
     }
+    content.push(
+      configureLine(`drawer:configure:efforts:${groups}`, groups === 0 ? "Effort" : "", choices),
+    );
   }
   return {
     title: "Configure",
@@ -12592,7 +12556,7 @@ export function configurePanelHeight(
   notices: ReplPreparedNotices | undefined,
 ): number {
   const held = presentedConfiguring(view);
-  return held === undefined ? 0 : configureContent(view, held, width, notices).content.length + 2;
+  return held === undefined ? 0 : configureContent(view, held, width, notices).content.length + 3;
 }
 
 /** The Sidekick's own question, as the drawer that is presenting it. */
@@ -14536,7 +14500,21 @@ function drawerActions(candidates: readonly ReplCandidate[]): ReplBox[] {
 }
 
 function actionRow(id: string, candidates: readonly ReplCandidate[]): ReplBox {
-  // A question's own buttons end the row, as the Round editor's do.
+  const refresh = candidates.find((one) => one.key === "drawer:configure:refresh");
+  if (refresh !== undefined) {
+    const apply = candidates.find((one) => one.key === "drawer:configure:apply");
+    return box({
+      id,
+      region: "drawer",
+      props: inlineActionRowProps(),
+      children: [
+        actionBox(refresh),
+        box({ id: "box:configure:space", props: SPACER_PROPS }),
+        ...candidates.filter((one) => one !== refresh && one !== apply).map(actionBox),
+        ...(apply ? [actionBox(apply)] : []),
+      ],
+    });
+  }
   const formActions = candidates.some((one) => one.key === "drawer:form:submit")
     ? candidates.find((one) => FORM_ACTIONS.has(one.key))?.key
     : undefined;
@@ -14545,9 +14523,6 @@ function actionRow(id: string, candidates: readonly ReplCandidate[]): ReplBox {
     region: "drawer",
     props: inlineActionRowProps(),
     children: candidates.flatMap((candidate) => [
-      ...(candidate.key === "drawer:configure:refresh"
-        ? [box({ id: "box:configure:refresh-space", props: rowProps(undefined) })]
-        : []),
       ...(candidate.key === formActions
         ? [box({ id: "box:drawer:actions:space", region: "drawer", props: SPACER_PROPS })]
         : []),
@@ -18460,6 +18435,12 @@ function configurationButtonLabel(held: ReplConfiguring, reading: ReplSidekickRe
   );
 }
 
+function sidekickStop(): Described {
+  return row("sidekick:stop", "Stop Sidekick", { select: "stop-sidekick" }, styleOf("stop-title"), {
+    button: true,
+  });
+}
+
 function workspaceControls(
   state: ReplState,
   reading: ReplSidekickReading | undefined,
@@ -18663,13 +18644,7 @@ function workspaceControls(
       { button: true },
     ),
   );
-  if (reading.busy) {
-    items.push(
-      row("sidekick:stop", "Stop Sidekick", { select: "stop-sidekick" }, styleOf("stop-title"), {
-        button: true,
-      }),
-    );
-  }
+  if (reading.busy && presentedConfiguring(view) === undefined) items.push(sidekickStop());
   if (workspace.queueHeld !== undefined) {
     items.push(
       row(

@@ -531,13 +531,10 @@ describe("TODO human semantic actions", () => {
     );
     inputCount++;
     yield* page.press("scribe", { onRow: "∞" });
-    yield* page.until("Configure covers task editor", (one) => one.shows("[refresh]"));
+    yield* page.until("Configure covers task editor", (one) => one.shows("Refresh"));
     inputCount++;
-    yield* page.press("Close", { onRow: "[refresh]" });
-    yield* page.until(
-      "task editor returns",
-      (one) => one.shows("Task:") && !one.shows("[refresh]"),
-    );
+    yield* page.press("Close", { onRow: "Refresh" });
+    yield* page.until("task editor returns", (one) => one.shows("Task:") && !one.shows("Refresh"));
     inputCount += 2;
     yield* page.key("Ctrl+G");
     yield* page.until("TODO shortcut", (one) => one.shows("[7]"));

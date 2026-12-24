@@ -1639,7 +1639,7 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.press("scribe");
       yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
       yield* sleep(30);
-      for (const label of ["[refresh]", "Close", "XMD REPL"]) {
+      for (const label of ["Refresh", "Close", "XMD REPL"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       // Configure is a modal: the XMD REPL button stays reachable.

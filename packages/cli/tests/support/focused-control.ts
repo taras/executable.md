@@ -117,6 +117,13 @@ function edged(line: readonly string[], drawn: (column: number) => FocusCell): r
     if (ink !== REPL_PALETTE.focus) {
       return [];
     }
+    // The Agent label sits on the conversation surface, before the filled input.
+    if (
+      surface === REPL_PALETTE.conversationSurface &&
+      line.slice(edge + 1, edge + 7).join("") === "Agent "
+    ) {
+      return labelOf(line, edge + 1, edge + 6);
+    }
     let end = edge + 1;
     while (end < line.length && (line[end] === "" || ROW_SURFACES.has(drawn(end).surface))) {
       end++;

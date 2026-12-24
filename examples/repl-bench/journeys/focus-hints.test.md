@@ -95,14 +95,14 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Repl.Focus.Message />
       <Terminal.WaitForText text="codex" as="configure" />
       <Terminal.Click at={configure} />
-      <Terminal.WaitForText text="[refresh]" />
+      <Terminal.WaitForText text="Refresh" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.WaitForText text="[1]" present={false} />
       <Terminal.Key key="1" />
-      <Terminal.WaitForText text="[refresh]" />
+      <Terminal.WaitForText text="Refresh" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="[refresh]" present={false} />
+      <Terminal.WaitForText text="Refresh" present={false} />
     </XMD.Repl>
   </Terminal>
 </Test>

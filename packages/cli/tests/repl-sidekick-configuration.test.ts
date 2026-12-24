@@ -902,29 +902,12 @@ function applyReads(reading: ScreenReading, label: string): boolean {
 
 /** Whether the pane's header names this agent, which it does once the drawer has gone. */
 function headerNames(reading: ScreenReading, agent: string): boolean {
-  return !reading.shows("[refresh]") && configureLabel(reading) === agent;
+  return !reading.shows("Refresh") && configureLabel(reading) === agent;
 }
 
 /** Whether this screen offers to ask the failed request again. */
 function retryOffered(reading: ScreenReading): boolean {
   return reading.shows("Retry");
-}
-
-/** The text with every space taken out, so wrapped prose compares as it was written. */
-function bare(text: string): string {
-  return text.replace(/\s+/g, "");
-}
-
-/** Whether this notice's whole text is recoverable from the drawer's rows. */
-function saysWhole(reading: ScreenReading, text: string): boolean {
-  const rows = drawerLines(reading);
-  const wanted = bare(text);
-  return rows.some((_, at) => bare(rows.slice(at, at + 8).join("")).includes(wanted));
-}
-
-/** Wait until the replacement notice this name produces has been drawn. */
-function* noticed(page: ReplPage, text: string): Operation<void> {
-  yield* page.until("the replacement notice", (one) => saysWhole(one, text));
 }
 
 /** The rows beside the open drawer, which is the part of the screen it leaves. */
@@ -986,9 +969,9 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // provider rather than from anything remembered.
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
-    // The provider's own words: its names, its descriptions and the heading it
+    // The provider's own words: its names, its ids and the heading it
     // filed a choice under.
-    expect(drawerShows(page.screen(), "Even-handed.")).toBe(true);
+    expect(drawerShows(page.screen(), "balanced")).toBe(true);
     expect(drawerShows(page.screen(), "Speed · Fast")).toBe(true);
     // And no turn: an inspection takes a session of its own and sends nothing.
     expect(repl.fake.prompts).toEqual([]);
@@ -1010,19 +993,18 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
 
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
-    // Nothing is selected and nothing is requested, so there is no effort
-    // section at all: effort belongs to a model, and none has been chosen.
-    expect(drawerShows(page.screen(), "Effort")).toBe(false);
+    // The heading stays even before there is a model to ask about.
+    expect(drawerShows(page.screen(), "Effort")).toBe(true);
 
     // One model, chosen through its own control.
     yield* chooseNamed(page, "fast");
     // Its levels have not been read, and nothing is invented from the model
     // before it: this says so rather than offering another model's list.
-    expect(drawerShows(page.screen(), "Effort for fast")).toBe(true);
+    expect(drawerShows(page.screen(), "Effort")).toBe(true);
     expect(drawerShows(page.screen(), "Medium")).toBe(false);
 
     // Read explicitly, for the model selected now.
-    yield* page.press("[refresh]");
+    yield* page.press("Refresh");
     yield* page.until("this model's own levels", (one) => drawerShows(one, "High"));
     // `fast`'s levels, which `balanced` does not have.
     expect(drawerShows(page.screen(), "Low")).toBe(true);
@@ -1042,7 +1024,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
 
     // Chosen again and applied, which saves and closes.
     yield* chooseNamed(page, "fast");
-    yield* page.press("[refresh]");
+    yield* page.press("Refresh");
     yield* page.until("this model's own levels", (one) => drawerShows(one, "High"));
     yield* chooseNamed(page, "high");
     const askingBefore = repl.fake.configCalls.length;
@@ -1104,7 +1086,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
 
     // One inspection held open, for `fast`.
     const holding = repl.fake.holdStatus();
-    yield* page.press("[refresh]");
+    yield* page.press("Refresh");
     yield* holding.reached;
     yield* page.until("the read in flight", () =>
       drawerShows(page.screen(), "Reading what this agent"),
@@ -1123,7 +1105,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     yield* page.until(
       "the stale read being applied",
       () =>
-        drawerShows(page.screen(), "Effort for balanced") &&
+        drawerShows(page.screen(), "Effort") &&
         !drawerShows(page.screen(), "Reading what this agent"),
     );
     // It changed nothing it should not: it is an answer about `fast`, and
@@ -1147,11 +1129,9 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // is the discriminating half: the levels do arrive, so the row above is
     // about ownership rather than about reads never being applied at all.
     const holding = repl.fake.holdStatus();
-    yield* page.press("[refresh]");
+    yield* page.press("Refresh");
     yield* holding.reached;
     holding.release();
-    // Once the levels are known the heading is just "Effort": the "Effort for
-    // <model>: not read yet." sentence is what stands in for a list nobody has.
     yield* page.until(
       "the read being applied",
       (one) => offered(one, "High") && !drawerShows(page.screen(), "Reading what this agent"),
@@ -1250,14 +1230,10 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // is something this conversation does one at a time, and the root refuses
     // it before the agent is reached. Said rather than filled in from another
     // model's list.
-    expect(drawerShows(page.screen(), "Effort for fast")).toBe(true);
+    expect(drawerShows(page.screen(), "Effort")).toBe(true);
     expect(drawerShows(page.screen(), "Low")).toBe(false);
-    yield* page.press("[refresh]");
-    yield* page.until("the refusal a busy refresh gives", () =>
-      // Said in the drawer that was pressed, and the beginning of the reason is
-      // what this pane's width holds.
-      drawerShows(page.screen(), "the Sidekick is already working"),
-    );
+    yield* page.press("Refresh");
+    expect(drawerShows(page.screen(), "already working")).toBe(false);
     // Nothing was asked of the agent by trying.
     expect(repl.fake.configCalls).toHaveLength(asking);
 
@@ -1362,15 +1338,10 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     repl.fake.configuration(undefined);
 
     yield* openConfigure(page);
-    // Said in the pane's own width, which clips a longer sentence: what the row
-    // asserts is the sentence this screen actually shows.
-    yield* page.until("Configure saying there is no choice", () =>
-      drawerShows(page.screen(), "offers no model"),
-    );
-    // Nothing fabricated: no empty list of models, and no effort section for a
-    // model nobody selected.
-    expect(drawerShows(page.screen(), "( )")).toBe(false);
-    expect(drawerShows(page.screen(), "Effort")).toBe(false);
+    yield* page.until("the read finishing", (one) => !one.shows("Reading what this agent"));
+    expect(drawerShows(page.screen(), "Model")).toBe(true);
+    expect(drawerShows(page.screen(), "Effort")).toBe(true);
+    expect(drawerShows(page.screen(), "○")).toBe(false);
     yield* applyConfigure(page);
     yield* drawerGone(page);
     expect(yield* savedPreference(repl)).toMatchObject({ model: null, effort: null });
@@ -1412,7 +1383,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
       yield* page.press("Close");
     }
     yield* drawerGone(page);
-    expect(page.screen().shows("[refresh]")).toBe(false);
+    expect(page.screen().shows("Refresh")).toBe(false);
 
     // Nothing was saved and nobody was asked: closing is not applying.
     expect((yield* chatKinds(repl)).length).toBe(records);
@@ -1500,12 +1471,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // the question here is whether the way out is still reachable.
     yield* openConfigure(page);
     yield* page.until("the drawer over a working Sidekick", (one) => one.shows("Apply"));
-    // Read across the drawer's rows: it is the Sidekick's own pane, 30 cells of
-    // interior at this size, and a sentence that long is wrapped prose there
-    // rather than one row.
-    yield* page.until("the drawer saying the Sidekick is working", () =>
-      drawerLines(page.screen()).join(" ").replace(/\s+/g, " ").includes("already working"),
-    );
+    expect(drawerShows(page.screen(), "already working")).toBe(false);
     yield* closing();
     // The drawer is gone, the turn is not: nothing stopped it, and it finishes
     // on its own when the provider is released.
@@ -1554,7 +1520,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     // The control says what it will do, because a different agent is a
     // different conversation and somebody has to know that before pressing it.
     yield* page.until("the control saying it starts a new conversation", (one) =>
-      applyReads(one, "starts a new conversation"),
+      applyReads(one, "Start new chat"),
     );
 
     yield* applyConfigure(page);
@@ -1608,7 +1574,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
 
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the control saying it starts a new conversation", (one) =>
-      applyReads(one, "starts a new conversation"),
+      applyReads(one, "Start new chat"),
     );
     yield* applyConfigure(page);
 
@@ -1628,7 +1594,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* page.until("Configure closing on the replacement", (one) =>
       headerNames(one, OTHER_MOUNTED_AGENT),
     );
-    expect(page.screen().shows("[refresh]")).toBe(false);
+    expect(page.screen().shows("Refresh")).toBe(false);
   }
 
   it("CFG4: a replacement closes Configure although the old conversation had a preference", function* () {
@@ -1671,11 +1637,11 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       // in the middle of is still theirs: still open, still naming the agent
       // they typed, and nothing of it applied by somebody else's answer.
       expect(yield* savedPreference(repl)).toMatchObject({ model: "fast" });
-      expect(page.screen().shows("[refresh]")).toBe(true);
+      expect(page.screen().shows("Refresh")).toBe(true);
       expect(agentName(page.screen())).toBe(OTHER_MOUNTED_AGENT);
       // And no replacement happened: that is still something to press.
       expect(repl.fake.ensured.map((one) => one.agent)).not.toContain(OTHER_MOUNTED_AGENT);
-      expect(applyReads(page.screen(), "starts a new conversation")).toBe(true);
+      expect(applyReads(page.screen(), "Start new chat")).toBe(true);
     } finally {
       writing.release();
     }
@@ -1695,22 +1661,20 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     const cancelling = repl.fake.holdCancellation();
     try {
       yield* openConfigure(page);
-      // Stop is drawn inside the drawer that covers the pane. The pane's own
-      // control is behind a modal, and a way to stop that somebody cannot
-      // reach is not one.
-      yield* page.until("Stop drawn inside the drawer", (one) => drawerShows(one, "[stop]"));
+      yield* page.until("Stop in the tray", (one) => one.shows("Stop Sidekick"));
+      expect(page.screen().shows("[stop]")).toBe(false);
 
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       // The choices read from the agent this conversation is with are not
       // offered for another one, and the drawer says why rather than leaving
       // controls that could do nothing.
       yield* page.until("the other agent's own settings being said", () =>
-        drawerShows(page.screen(), "has its own settings"),
+        drawerShows(page.screen(), "Start new chat"),
       );
       expect(drawerShows(page.screen(), "Balanced")).toBe(false);
       expect(drawerShows(page.screen(), "Effort for")).toBe(false);
       yield* page.until("the control saying it stops first", (one) =>
-        applyReads(one, "stops the turn and starts"),
+        applyReads(one, "This stops what Sidekick is doing now."),
       );
 
       const before = repl.fake.ensured.length;
@@ -1764,7 +1728,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       yield* openConfigure(page);
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       yield* page.until("the control saying it stops first", (one) =>
-        applyReads(one, "stops the turn and starts"),
+        applyReads(one, "This stops what Sidekick is doing now."),
       );
       yield* applyConfigure(page);
       yield* page.until("the new agent after the join", (one) =>
@@ -1807,7 +1771,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* page.until("initial Configure inspection settled", (one) => offered(one, "Balanced"));
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the control saying it starts a new conversation", (one) =>
-      applyReads(one, "starts a new conversation"),
+      applyReads(one, "Start new chat"),
     );
     yield* applyConfigure(page);
 
@@ -1816,7 +1780,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* page.until("the reason in the drawer", () =>
       drawerShows(page.screen(), "will not start"),
     );
-    expect(page.screen().shows("[refresh]")).toBe(true);
+    expect(page.screen().shows("Refresh")).toBe(true);
 
     // And the old conversation is still the active one: it takes a real message.
     yield* closeConfigure(page);
@@ -1865,9 +1829,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
-    yield* page.until("the replacement control", (one) =>
-      applyReads(one, "starts a new conversation"),
-    );
+    yield* page.until("the replacement control", (one) => applyReads(one, "Start new chat"));
     yield* applyConfigure(page);
     yield* drawerGone(page);
     yield* page.until("the new conversation starting empty", (one) =>
@@ -1888,9 +1850,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
-    yield* page.until("the replacement control", (one) =>
-      applyReads(one, "starts a new conversation"),
-    );
+    yield* page.until("the replacement control", (one) => applyReads(one, "Start new chat"));
     yield* applyConfigure(page);
     yield* page.until("the reason in the drawer", () =>
       drawerShows(page.screen(), "will not start"),
@@ -2029,7 +1989,7 @@ describe("Tier CFG — one order for everything this conversation writes", () =>
       yield* openConfigure(page);
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       yield* page.until("the control saying it stops first", (one) =>
-        applyReads(one, "stops the turn and starts"),
+        applyReads(one, "This stops what Sidekick is doing now."),
       );
       yield* applyConfigure(page);
       yield* cancelling.reached;
@@ -2390,7 +2350,7 @@ describe("Configure notice fitting", () => {
     },
   } as const;
 
-  it("the whole of a long unbroken token is drawn, inside the drawer's own rows", function* () {
+  it("a long typed agent stays inside the field", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     const repl = page.repl;
     repl.fake.configuration(ADVERTISED);
@@ -2407,44 +2367,35 @@ describe("Configure notice fitting", () => {
     // apply a choice and the way to read the agent again.
     expect(page.screen().shows("Close")).toBe(true);
     expect(page.screen().shows("Apply")).toBe(true);
-    expect(page.screen().shows("[refresh]")).toBe(true);
+    expect(page.screen().shows("Refresh")).toBe(true);
 
-    // Seventy characters with nothing to break on, inside an interior of
-    // thirty: the notice has to be paid out over rows, and every one of its
-    // characters has to be on one of them.
     const LONG = "x".repeat(70);
     yield* clearAgentField(page);
     yield* page.type(LONG);
-    yield* noticed(page, `${LONG} has its own settings.`);
+    yield* page.until(
+      "a clipped agent name",
+      (one) => one.shows("xxxxxxxx") && one.shows("Start new chat"),
+    );
 
     // And none of it is drawn outside the drawer. A row reaching past the
     // drawer's own width is a row written over the pane behind.
-    const width =
-      page.screen().size.columns -
-      (page.screen().locate("Apply", { onRow: "[refresh]" }).column - 2);
+    const width = page.screen().size.columns - (page.screen().locate("Refresh").column - 2);
     expect(width).toBeGreaterThan(0);
     for (const row of drawerLines(page.screen())) {
       expect(row.length).toBeLessThanOrEqual(width);
     }
     expect(outside(page).filter((row) => row.includes("x".repeat(8)))).toEqual([]);
 
-    // The way out and the way to read again are where they were, and a name
-    // this long has not moved them: fitting a sentence moves no control. Apply
-    // is deliberately not among them while a replacement is what it would do —
-    // that is this drawer's established semantics, not an effect of fitting.
     expect(page.screen().shows("Close")).toBe(true);
-    expect(page.screen().shows("[refresh]")).toBe(true);
-    expect(applyReads(page.screen(), "starts a new conversation")).toBe(true);
+    expect(page.screen().shows("Refresh")).toBe(true);
+    expect(applyReads(page.screen(), "Start new chat")).toBe(true);
   });
 
-  it("wide, combining and joined graphemes survive, and a shorter notice erases the longer", function* () {
+  it("a shorter agent name clears the clipped wide name", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     const repl = page.repl;
     repl.fake.configuration(ADVERTISED);
     repl.fake.script({ reply: "<Output>Ready.</Output>\n" });
-    // One message first, so this conversation has an agent of its own: the
-    // notice these rows are about is the one that says a *replacement* would
-    // start another conversation, and there is nothing to replace until then.
     yield* sendMessage(page, "hello");
     yield* page.until(
       "the first turn over",
@@ -2453,39 +2404,18 @@ describe("Configure notice fitting", () => {
     );
     yield* openConfigure(page);
 
-    // Twelve spaced wide words, a doubly combined letter and a joined emoji.
-    // Each is one grapheme that is not one cell, and none of them may be cut
-    // apart, dropped, or left behind when the notice that carries them goes.
+    // Exercise horizontal clipping with wide words, combining marks and a joined emoji.
     const WIDE = `${"界界 ".repeat(12).trim()} é́ \u{1F469}‍\u{1F4BB}`;
     yield* clearAgentField(page);
     yield* page.type(WIDE);
-    // Recovered as the grid can hold it: a cell carries a base character, and
-    // the zero-width joiner and the combining marks are not cells of their own.
-    // Every wide word is there, in order, and so is the whole of the sentence
-    // the name is in — which is what the builder this replaced drew none of.
-    const DRAWN = `${"界界 ".repeat(12).trim()} e \u{1F469}\u{1F4BB} has its own settings.`;
-    yield* noticed(page, DRAWN);
-
-    // Paid out over the drawer's own rows rather than clipped to one: the
-    // builder this replaced gave a notice this long a single row.
-    const wide = drawerLines(page.screen());
-    expect(wide.filter((row) => row.includes("界")).length).toBeGreaterThan(1);
-    for (const row of wide) {
-      expect(row.length).toBeLessThanOrEqual(
-        page.screen().size.columns -
-          (page.screen().locate("Apply", { onRow: "[refresh]" }).column - 2),
-      );
-    }
+    yield* page.until(
+      "the clipped wide name",
+      (one) => one.shows("界") && one.shows("Start new chat"),
+    );
+    expect(drawerLines(page.screen()).filter((row) => row.includes("界"))).toHaveLength(1);
     expect(outside(page).filter((row) => row.includes("界"))).toEqual([]);
-    // Each cluster is whole where it is drawn, in the form the grid holds: the
-    // base character occupies its cells and the zero-width joiner and the
-    // combining marks occupy none of their own. `DRAWN` above is that form,
-    // and recovering the whole of it is this assertion.
-
-    // Replaced by a short name: every cell the long one occupied is blank or
-    // the new notice's, rather than a tail of the old one left underneath.
     yield* retypeAgent(page, "ag");
-    yield* noticed(page, "ag has its own settings.");
+
     const after = drawerLines(page.screen());
     expect(after.filter((row) => row.includes("界"))).toEqual([]);
     expect(after.filter((row) => row.includes("\u{1F469}"))).toEqual([]);

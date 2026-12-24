@@ -116,7 +116,7 @@
         <Terminal.WaitForText text="Apply" as="apply" />
         <Terminal.Click at={apply} />
         <Terminal.WaitForText text="Balanced reasoning" row={opener.row} />
-        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Refresh" present={false} />
 
         <Each in={[[160,36],[120,30],[72,20]]} let="size">
           <Terminal.Resize columns={size[0]} rows={size[1]} />
@@ -144,13 +144,13 @@
           <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={box.top - 2} endOfLine={true} />
           <Terminal.WaitForText text="[U] Weigh the next parcel." row={box.top - 4} />
           <Terminal.Screenshot name={"model-working-" + size.join("x")} />
-          {/* The shortened name still opens the settings, which say all of it */}
+          {/* Settings show the provider name and ID in separate columns */}
           <Terminal.WaitForText text="…" row={box.top - 2} />
           <Terminal.Click at={settings} />
           <Terminal.WaitForText text="Agent" focused={true} />
-          <Terminal.WaitForText text="-parcel-routes-and-northern-" />
+          <Terminal.WaitForText text="balanced-reasoning-" />
           <Terminal.Key key="Escape" />
-          <Terminal.WaitForText text="[refresh]" present={false} />
+          <Terminal.WaitForText text="Refresh" present={false} />
         </Each>
         <Terminal.WaitForText text="Stop Sidekick" as="stop" />
         <Terminal.Click at={stop} />

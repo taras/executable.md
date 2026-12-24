@@ -255,6 +255,7 @@ import {
   createFitStore,
   createPlainFitStore,
   fitCells,
+  fitCellsTogether,
   fitPlain,
   measureCellWidths,
   fitEditor,
@@ -2520,7 +2521,10 @@ function* drive(
      * a route is being validated at has to be the reading that route names.
      */
     function sidekickReading(held: ReplState): ReplSidekickReading {
-      return sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
+      const reading = sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
+      return admissions.occupied("inspect") === undefined
+        ? reading
+        : { ...reading, inspectionBlocked: true };
     }
 
     function* consultArrivals(keys: readonly string[]): Operation<void> {
@@ -7516,18 +7520,18 @@ export function* prepareFrame(
     }
     let drawer: ReplBounds | undefined;
     if (workspace && presentedDrawer(view)?.kind === "configure") {
-      const trigger = layout.boundsOf(`box:${inspection}:sidekick:configure`);
+      const trigger = layout.boundsOf(trayDivider(inspection));
       const layer = layout.boundsOf("box:drawer:layer");
       if (trigger !== undefined && layer !== undefined) {
         const bottom = Math.floor(trigger.y);
         const top = Math.max(
-          Math.floor(layer.y),
+          Math.floor(layer.y) + 1,
           bottom - configurePanelHeight(view, widths.drawer, notices.value),
         );
         drawer = {
           x: Math.floor(trigger.x),
           y: top,
-          width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
+          width: Math.floor(trigger.width),
           height: Math.max(0, bottom - top),
         };
         presentation = measuringComposerAt(nextRows, drawer);
@@ -7872,23 +7876,57 @@ function* prepareNotices(
   width: number,
 ): Operation<Result<ReplPreparedNotices | undefined>> {
   const notices = drawerNoticesOf(view);
-  const room = width - NOTICE_INDENT.length;
+  const indent =
+    presentedDrawer(view)?.kind === "configure" ? " ".repeat(CONFIGURE_LABEL_WIDTH) : NOTICE_INDENT;
+  const room = width - indent.length;
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
   const prepared = new Map<string, { lines: string[]; cells?: number }>();
+  const prefix = "drawer:configure:model:";
+  const models = notices.filter((one) => one.key.startsWith(prefix));
+  if (models.length) {
+    const available = Math.max(2, width - CONFIGURE_LABEL_WIDTH - 5);
+    const names = yield* fitCellsTogether(
+      renderer,
+      view.size,
+      models.map((one) => ({ text: one.text, keep: "" })),
+      Math.floor(available / 2),
+    );
+    if (!names.ok) return names;
+    const sizes = yield* measureCellWidths(
+      renderer,
+      view.size,
+      names.value.map((one) => one.text),
+    );
+    if (!sizes.ok) return sizes;
+    const longest = Math.max(...sizes.value);
+    const ids = yield* fitCellsTogether(
+      renderer,
+      view.size,
+      models.map((one) => ({ text: one.key.slice(prefix.length), keep: "" })),
+      available - longest,
+    );
+    if (!ids.ok) return ids;
+    for (const [i, model] of models.entries()) {
+      prepared.set(model.key, {
+        lines: [names.value[i].text, " ".repeat(3 + longest - sizes.value[i]) + ids.value[i].text],
+      });
+    }
+  }
   const choice = (key: string) =>
     key.startsWith("drawer:configure:effort:") ||
-    key.startsWith("drawer:configure:model:") ||
     key.startsWith("drawer:permission:choice:") ||
     key === "drawer:permission:delegate";
   for (const inline of [false, true]) {
-    const lines = notices.filter((one) => choice(one.key) === inline);
+    const lines = notices.filter(
+      (one) => !one.key.startsWith(prefix) && choice(one.key) === inline,
+    );
     if (lines.length === 0) {
       continue;
     }
     const inset =
-      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH;
+      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH + 4;
     const fitted = yield* fitPlain(
       renderer,
       view.size,
@@ -7916,7 +7954,7 @@ function* prepareNotices(
     for (const one of fitted.value) {
       prepared
         .get(one.line)
-        ?.lines.push(inline ? one.text : `${NOTICE_INDENT}${" ".repeat(one.indent)}${one.text}`);
+        ?.lines.push(inline ? one.text : `${indent}${" ".repeat(one.indent)}${one.text}`);
     }
   }
   return Ok(prepared);
