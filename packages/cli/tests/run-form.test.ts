@@ -18,7 +18,7 @@ import {
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { type Operation, sleep, spawn, type Task } from "effection";
+import { ensure, type Operation, sleep, spawn, type Task, withResolvers } from "effection";
 import { ReplTerminal, type ReplTerminalSize } from "../src/repl/terminal.ts";
 import { createRunDisplay, installRunDisplay, type RunDisplay } from "../src/run-display.ts";
 import { installRunForms } from "../src/run-form.ts";
@@ -84,7 +84,7 @@ interface Host {
 }
 
 /** What `xmd run` installs, over a recorded terminal. */
-function* useHost(size?: ReplTerminalSize): Operation<Host> {
+function* useHost(size?: ReplTerminalSize, browser?: () => Operation<void>): Operation<Host> {
   const recording = recordingTerminal(size);
   const beneath: string[] = [];
   const display = createRunDisplay();
@@ -100,9 +100,11 @@ function* useHost(size?: ReplTerminalSize): Operation<Host> {
   yield* installRunDisplay(display);
   yield* Elicitation.around(
     {
-      // deno-lint-ignore require-yield
       *elicit([request]) {
         beneath.push(request.message.trim());
+        if (browser) {
+          yield* browser();
+        }
         return { version: "3.0.0" };
       },
     },
@@ -261,6 +263,61 @@ describe("xmd run: asking in the terminal", () => {
     expect(host.taken()).toBe(0);
     expect(host.terminal.raw).toEqual([]);
   });
+
+  for (const queued of [false, true]) {
+    const when = queued ? "queued behind a form" : "asked first";
+    it(`keeps the keyboard free through browser cleanup when the schema is ${when}`, function* () {
+      const announce = withResolvers<void>();
+      const warn = withResolvers<void>();
+      const readers: number[] = [];
+      const host = yield* useHost(undefined, function* () {
+        yield* announce.operation;
+        console.error("http://localhost/example");
+        readers.push(host.terminal.readers);
+        yield* spawn(function* () {
+          yield* warn.operation;
+          console.error("could not open a browser automatically");
+          readers.push(host.terminal.readers);
+        });
+        yield* ensure(function* () {
+          yield* sleep(0);
+          readers.push(host.terminal.readers);
+        });
+        yield* awaited("the browser warning", () => readers.length === 2);
+      });
+      let attempts = 0;
+      const { turn } = host.display;
+      host.display.turn = () => {
+        attempts += 1;
+        return turn();
+      };
+
+      const first = queued ? yield* running(VERSION) : undefined;
+      if (first) {
+        yield* shows(host, "Submit");
+      }
+      const schema = yield* running(SCHEMA);
+      yield* awaited("the schema requesting its turn", () => attempts === (queued ? 2 : 1));
+      const last = yield* running(VERSION);
+      yield* awaited("the last form requesting its turn", () => attempts === (queued ? 3 : 2));
+      if (first) {
+        expect(host.beneath).toEqual([]);
+        host.terminal.feed("1.0.0\r\r");
+        yield* first;
+      }
+      yield* awaited("the browser provider", () => host.beneath.length === 1);
+      announce.resolve();
+      yield* awaited("the browser URL", () => readers.length === 1);
+      warn.resolve();
+      expect(yield* schema).toContain("Ship 3.0.0.");
+      expect(readers).toEqual([0, 0, 0]);
+
+      yield* shows(host, "Submit");
+      host.terminal.feed("2.4.0\r\r");
+      expect(yield* last).toContain("Ship 2.4.0.");
+      expect([host.terminal.readers, host.terminal.listeners]).toEqual([0, 0]);
+    });
+  }
 
   it("fails without an answer when the terminal closes", function* () {
     const host = yield* useHost();
