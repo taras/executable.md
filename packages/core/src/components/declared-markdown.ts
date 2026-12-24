@@ -10,11 +10,11 @@
  * It is a composition mechanism, not a policy loader. Nothing a document, a
  * component, or middleware can write reaches this: the declaration crosses on
  * an `ExecutionInstallation`, by value, before any installation, middleware or
- * document code exists — the same terms a workflow component bundle crosses on.
+ * document code exists — the same terms a component bundle crosses on.
  *
  * ## Why it is its own tier
  *
- * A repository file, a workflow bundle member and an ordinary registration can
+ * A repository file, a component bundle member and an ordinary registration can
  * all answer for a name. A declared component answers ahead of every one of
  * them, beside a reserved registration, because the host is reserving the name
  * rather than offering a default for it. Two reservations of one name are a

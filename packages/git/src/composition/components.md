@@ -259,7 +259,7 @@ an intentional write. Write Git.Push first; the paired form uses this execution'
 own publication evidence to create or update the PR. Its bound result is the
 settled write identity, including the PR number, URL, head and base SHAs.
 
-See workflow-workspace-spec.md §7.5 for the full record, form rules, selection
+See git-spec.md §4 for the full record, form rules, selection
 and paging contract.
 
 ## PullRequest.Reviews
@@ -378,8 +378,7 @@ distinguish `matched` from `incomplete`. An incomplete result has a `reason`
 of `timeout` or `read-error`. Stop the entry to cancel a pending watch.
 
 Use a GitHub organization or user project URL that your credential can read.
-When starting a workflow, also list the URL in `XMD_WORKFLOW_GITHUB_PROJECTS`.
-See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
+See the [project items contract](../../../../specs/git-spec.md#52-github-project-items)
 for credential requirements.
 
 ## Project.Fields

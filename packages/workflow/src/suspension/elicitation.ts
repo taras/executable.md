@@ -11,10 +11,10 @@
  * ```
  *
  * Under `xmd run` that opens a form and blocks until somebody fills it in.
- * Under `xmd workflow` it publishes a retained request, settles the run
+ * Under a workflow run it publishes a retained request, settles the run
  * `suspended`, and gives the executor lock back — so the process, the Workspace
  * attachment and the Agent processes need not stay alive while a person thinks.
- * `xmd workflow answer` retains the answer and `xmd workflow resume` continues.
+ * Delivery retains the answer, and resuming the run continues it.
  *
  * The document says none of that. It names no suspension, no run, no position
  * and no controller, and there is no v1 Markdown spelling for `suspendFor()`

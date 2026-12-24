@@ -44,8 +44,8 @@ function invalid(): PullRequestReadError {
  * Install repository search over the host's GitHub read policy.
  *
  * `resolved` is the same read resolver the host's pull-request reads use. Its
- * default requires a matching `allowed` list, which is the workflow and
- * ordinary-run policy. A host whose policy admits reads without a list, as the
+ * default requires a matching `allowed` list, which is the ordinary-run
+ * policy. A host whose policy admits reads without a list, as the
  * REPL's does, supplies a resolver answering with an endpoint-only
  * configuration. Either way admission is decided before a credential or a
  * transport is opened, and the selected repository alone scopes the query.

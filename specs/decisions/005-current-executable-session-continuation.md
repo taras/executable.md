@@ -76,13 +76,13 @@ An earlier form of this decision also required a once-per-session warning when
 a session's recorded version differed from today's, a notice when the version
 could not be determined, fresh executable history in new routes to compare
 against, and an invocation-owned `compatibilityWarnings` set to deliver it.
-Review then found that newly established ACP-only workflow sessions had no
+Review then found that newly established ACP-only sessions had no
 place to keep that history.
 
 The user withdrew the requirement: “We don’t need to save the old version,l or
 show the message but if we did, we could store it in the journal”. The journal
 suggestion is conditional future guidance, not a request to add storage. The
-amendment supersedes the earlier warning requirement and the workflow warning
+amendment supersedes the earlier warning requirement and that warning
 gap; it does not repair that gap or approve the storage proposal made for it.
 The earlier warning-state approval remains historical evidence, not a reason to
 keep the member, which was removed with its consumers.

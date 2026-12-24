@@ -129,7 +129,7 @@ export interface ReplRecordingOptions {
    * How this entry performs native repository work.
    *
    * Production states none and gets the platform's own, built from the helper
-   * below. A suite states one so it can count, hold or refuse the twelve
+   * below. A suite states one so it can count, hold or refuse the fourteen
    * credential-free methods without a `git` subprocess — and without ever
    * holding a session, an attachment or a credential, none of which crosses
    * this boundary any more.

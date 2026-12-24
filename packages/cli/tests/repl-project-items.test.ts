@@ -436,7 +436,7 @@ describe("Project.Fields in a REPL entry", () => {
 });
 
 describe("GitHub project reads in the shipped Deno command", () => {
-  it("uses the private fallback for ordinary runs and admitted workflows", function* () {
+  it("uses the private fallback for ordinary runs, whatever the project list says", function* () {
     expect(ProjectGitHubSource.defaultValue).toBeUndefined();
     expect(yield* ProjectGitHubSource.get()).toBeUndefined();
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-command-")));
@@ -473,14 +473,7 @@ describe("GitHub project reads in the shipped Deno command", () => {
     const env = {
       HOME: root,
       GH_TOKEN: "projects-read-test-token",
-      XMD_EXPERIMENTAL_WORKFLOW: "1",
-      XMD_WORKFLOW_RUNS: join(root, "runs"),
     };
-    const snapshot = `<Project.Items ${attributes(ORG, "fields={[67890]}")} />
-
-<Json value={result} />
-`;
-    yield* writeTextFile(join(root, "snapshot.md"), snapshot);
     const guide = yield* readTextFile(
       new URL("../../git/src/composition/components.md", import.meta.url).pathname,
     );
@@ -506,7 +499,7 @@ describe("GitHub project reads in the shipped Deno command", () => {
     yield* exec("git", { cwd: root, arguments: ["init", "-q"] }).expect();
     yield* exec("git", {
       cwd: root,
-      arguments: ["add", "snapshot.md", "watch.md", "org.md", "user.md"],
+      arguments: ["add", "watch.md", "org.md", "user.md"],
     }).expect();
     yield* exec("git", {
       cwd: root,
@@ -536,9 +529,6 @@ globalThis.fetch = (input, options) => {
   if (Deno.args[0] === "run" && url.origin === ${JSON.stringify(ENDPOINT)}) {
     return send(endpoint + url.pathname + url.search, options);
   }
-  if (Deno.args[0] === "workflow" && url.origin === endpoint) {
-    return send(input, options);
-  }
   throw new Error("Unexpected GitHub endpoint: " + url.origin);
 };
 await import(${JSON.stringify(entry.href)});
@@ -565,7 +555,6 @@ await import(${JSON.stringify(entry.href)});
       });
 
     const otherProject = JSON.stringify({ allowed: [USER], endpoint });
-    const allowed = JSON.stringify({ allowed: [ORG, USER], endpoint });
 
     for (const configuration of [undefined, otherProject]) {
       const completed = yield* launch(["run", "org.md"], configuration).expect();
@@ -582,21 +571,9 @@ await import(${JSON.stringify(entry.href)});
           auth: "Bearer projects-read-test-token",
         },
       ]);
-
-      for (const [file, component] of [
-        ["snapshot.md", "Project.Items"],
-        ["org.md", "Project.Fields"],
-      ]) {
-        const refused = yield* launch(["workflow", "start", file], configuration).join();
-        expect(refused.code).not.toBe(0);
-        expect(refused.stderr).toContain(
-          `<${component}> URL must be listed in XMD_WORKFLOW_GITHUB_PROJECTS`,
-        );
-        expect(calls).toHaveLength(0);
-      }
     }
 
-    const completed = yield* launch(["workflow", "start", "user.md"], allowed).expect();
+    const completed = yield* launch(["run", "user.md"]).expect();
     expect(JSON.parse(completed.stdout)).toEqual([
       { ...ISSUE, fields: ISSUE.fields.map((field) => ({ ...field, id: userStatusId })) },
     ]);
@@ -613,14 +590,9 @@ await import(${JSON.stringify(entry.href)});
       },
     ]);
 
-    for (const args of [
-      ["run", "watch.md"],
-      ["workflow", "start", "watch.md"],
-    ]) {
-      const refused = yield* launch(args, allowed).join();
-      expect(refused.code).not.toBe(0);
-      expect(refused.stderr).toContain("watch requires a REPL entry");
-      expect(calls).toHaveLength(0);
-    }
+    const refused = yield* launch(["run", "watch.md"], otherProject).join();
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain("watch requires a REPL entry");
+    expect(calls).toHaveLength(0);
   });
 });

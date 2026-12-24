@@ -11,8 +11,8 @@
  */
 
 import { race, suspend, useScope, withResolvers, type Operation, type Scope } from "effection";
-import { useAdvisoryLock } from "@executablemd/workflow/deno";
-import type { AdvisoryLockFile } from "@executablemd/workflow/deno";
+import { useAdvisoryLock } from "./advisory-lock.ts";
+import type { AdvisoryLockFile } from "./advisory-lock.ts";
 import { ManagedCheckoutError } from "./errors.ts";
 import { lockOf } from "./checkout-layout.ts";
 

@@ -6,6 +6,7 @@ import { exec, Stdio } from "@effectionx/process";
 import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildNpmPackage } from "../build-npm.ts";
@@ -273,6 +274,7 @@ function* member(
   name: string,
   dependencies: Record<string, string>,
   source: string,
+  extra: Record<string, unknown> = {},
 ): Operation<void> {
   yield* ensureDir(new URL(`packages/${name}/`, root));
   yield* writeTextFile(
@@ -282,7 +284,7 @@ function* member(
   yield* writeTextFile(
     new URL(`packages/${name}/package.json`, root),
     `${JSON.stringify(
-      { name: scoped(name), version: FIXTURE_VERSION, type: "module", dependencies },
+      { name: scoped(name), version: FIXTURE_VERSION, type: "module", dependencies, ...extra },
       null,
       2,
     )}\n`,
@@ -568,6 +570,50 @@ describe("build-npm local closure", () => {
       message: `${scoped("c")} cannot be published: dependencies["fixture-local-dep"] is the local range file:${fileURLToPath(
         new URL("vendor/local-dep", root),
       )}`,
+    });
+  });
+
+  it("N6: a package that names a main module resolves by name, and no other changes", function* () {
+    const root = yield* closureWorkspace();
+    yield* member(root, "a", { [scoped("b")]: "workspace:*" }, "export default 1;\n", {
+      main: "./mod.ts",
+    });
+
+    yield* buildNpmPackage({ repoRoot: root, package: "packages/a", version: FIXTURE_VERSION });
+
+    const rootEntry = function* (name: string): Operation<Record<string, unknown>> {
+      const manifest = new URL(`packages/${name}/npm/package.json`, root);
+      return JSON.parse(yield* readTextFile(manifest)).exports["."];
+    };
+    // Conditions match in order, so an importer still takes the first.
+    expect(Object.keys(yield* rootEntry("a"))).toEqual(["import", "default"]);
+    expect(Object.keys(yield* rootEntry("b"))).toEqual(["import"]);
+
+    // A package resolves its own name through its export map, which is the map
+    // an installed copy answers with.
+    const own = createRequire(new URL("packages/a/npm/package.json", root));
+    expect(own.resolve(scoped("a"))).toBe(
+      fileURLToPath(new URL("packages/a/npm/esm/mod.js", root)),
+    );
+  });
+
+  it("N6: refuses a package that names a main module and exports no root entry", function* () {
+    const root = yield* closureWorkspace();
+    yield* member(root, "a", {}, "export default 1;\n", { main: "./mod.ts" });
+    yield* writeTextFile(
+      new URL("packages/a/deno.json", root),
+      `${JSON.stringify({ name: scoped("a"), version: FIXTURE_VERSION, exports: { "./other": "./mod.ts" } })}\n`,
+    );
+    let caught: unknown;
+
+    try {
+      yield* buildNpmPackage({ repoRoot: root, package: "packages/a", version: FIXTURE_VERSION });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toMatchObject({
+      message: `${scoped("a")} names a "main" module, and its build exports no root entry`,
     });
   });
 });

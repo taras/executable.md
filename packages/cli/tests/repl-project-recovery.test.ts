@@ -11,7 +11,6 @@ import type { ReplEntryInstallation } from "../src/repl-entry-installation.ts";
 import { runXmd } from "../src/cli.ts";
 import { Elicitation } from "@executablemd/core";
 import { Plugin } from "@executablemd/core/api";
-import { unsupportedWorkflowHost } from "../src/workflow.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -399,7 +398,6 @@ describe("1113: project placement before live recovery", () => {
               }),
             };
           },
-          unsupportedWorkflowHost,
           undefined,
           {
             install: () => screen.install(),

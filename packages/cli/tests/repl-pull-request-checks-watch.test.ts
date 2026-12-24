@@ -1,6 +1,6 @@
 /**
  * What `<PullRequest.Checks watch>` waits for in one REPL entry, and what it
- * binds, retains and restores (specs/workflow-workspace-spec.md §7.7.1).
+ * binds, retains and restores (specs/git-spec.md §4.4).
  *
  * Every row runs a document through canonical execution with the production
  * entry capability installed, against a GitHub model behind a real loopback
@@ -62,7 +62,7 @@ const URL_1 = "https://github.com/owner/repository/pull/1";
 const HEAD = "a".repeat(40);
 const MOVED = "b".repeat(40);
 const START = Date.UTC(2026, 10, 23, 12);
-// The cadence the workflow workspace spec states, held here rather than read
+// The cadence the Git spec states, held here rather than read
 // from the implementation so a changed interval fails this suite.
 const CHECK_WATCH_POLL_MS = 10_000;
 const CHECK_WATCH_RETRY_MS = 5_000;

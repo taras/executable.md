@@ -42,7 +42,7 @@ import type {
   CredentialOperations,
   CredentialRequest,
 } from "../src/deno/composition/authentication.ts";
-import { TEST_HELPER } from "./support/composition.ts";
+import { TEST_HELPER } from "./support/test-helper.ts";
 import { useInvokingHome } from "./support/credential-home.ts";
 
 /** The credential this suite arranges. Never compared, only detected. */
@@ -81,7 +81,7 @@ function asked(fields: Readonly<Record<string, string>>): string {
 
 const REQUEST = { protocol: "https", host: HOST, path: PATH } as const;
 
-describe("workflow credential helper answers", () => {
+describe("credential helper answers", () => {
   it("answers the exact locator it was given, and nothing else", function* () {
     const marks: string[] = [];
     const answer = answerCredentialRequest("get", asked(REQUEST), privately(), (path) =>
@@ -158,7 +158,7 @@ describe("workflow credential helper answers", () => {
   });
 });
 
-describe("workflow credential helper as Git runs it", () => {
+describe("credential helper as Git runs it", () => {
   /** Drive the launcher exactly as Git drives a helper. */
   function* driven(
     operation: string,
@@ -222,7 +222,7 @@ describe("workflow credential helper as Git runs it", () => {
   });
 });
 
-describe("workflow credential acquisition refusals", () => {
+describe("credential acquisition refusals", () => {
   /** The answers a fixture helper can give, and what each must produce. */
   const INCOMPLETE = [
     { named: "no username", lines: ["password=helper-secret"] },
@@ -340,7 +340,7 @@ describe("workflow credential acquisition refusals", () => {
   });
 });
 
-describe("workflow credential infrastructure failures", () => {
+describe("credential infrastructure failures", () => {
   /** Each boundary, and the injected fault that breaks it. */
   it("fails stop rather than reporting a credential this host does not lack", function* () {
     const home = yield* useInvokingHome([{ host: HOST, path: PATH, ...HELD }]);
@@ -387,7 +387,7 @@ describe("workflow credential infrastructure failures", () => {
   });
 });
 
-describe("workflow credential injected infrastructure faults", () => {
+describe("credential injected infrastructure faults", () => {
   /** The operations this host performs, each replaceable and each able to fail. */
   function operations(broken: string): CredentialOperations {
     const real = denoCredentialOperations();

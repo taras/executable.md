@@ -10,12 +10,12 @@
 
 Use this specification for authored syntax, interfaces and conformance. Start
 with [execution](#81-execute) for ordinary
-execution, retained workflows and replay; the [contract sections](#registration-and-resolution-order)
+execution, retained execution and replay; the [contract sections](#registration-and-resolution-order)
 route implementation questions to their owning rules.
 
 An executable MDX document is a markdown file containing embedded JSX
 component invocations and annotated code blocks. The system treats each
-document as an executable workflow: text is emitted immediately, component
+document as an executable program: text is emitted immediately, component
 references are resolved from the file system and expanded recursively,
 and code blocks marked as executable are either run as subprocess
 commands, evaluated in-process as Effection generator operations, or spawned as long-running
@@ -159,8 +159,8 @@ what lets one document mean the same thing in two environments.
 `<Dir>`, `<File>` (§6.13), `<File.Delete>` (§6.13.1), `<Glob>` (§6.14), and
 `<TempDir>` (§6.11) speak only that Api, hold no provider handle, and never learn
 which provider answered. `xmd run` installs a host provider that resolves those
-paths in the caller's filesystem; a workflow run installs one whose paths name
-entries in a logical filesystem the run owns.
+paths in the caller's filesystem; an installed Plugin may supply one whose paths
+name entries in a logical filesystem it owns.
 The Api has **no host default**: with no provider installed, every operation
 fails the execution rather than reaching the host.
 
@@ -173,8 +173,8 @@ The ordinary file-operation paths a document authors are relative and resolved
 by the provider against contextual `Env.cwd`. Directory resolution preserves
 Dir's directory selection: an absolute host `path` is used as written only with
 effective absolute and write permission; a relative operand resolves against
-the enclosing cwd. Workflow absolute paths remain logical Workspace paths. Nothing the provider
-resolves reaches a printed error or the journal: what crosses back is a reason
+the enclosing cwd. A provider over a logical filesystem keeps absolute paths
+logical. Nothing the provider resolves reaches a printed error or the journal: what crosses back is a reason
 from a fixed vocabulary (§6.13), never a resolved path, a symlink target, a
 temporary name, an errno code, or a platform message.
 
@@ -182,8 +182,8 @@ temporary name, an errno code, or a platform message.
 It recursively creates a missing target, succeeds for an existing directory
 without replacing it or clearing its contents, and refuses a file or another
 non-directory. Its success carries no path or handle. The absent-provider
-terminal throws like every other Files operation, and the host and workflow
-providers must both implement it; the Api's stable name is what lets separately
+terminal throws like every other Files operation, and every provider must
+implement it; the Api's stable name is what lets separately
 loaded copies compose.
 
 Dir asks for that ensure before installing the target as cwd and before
@@ -1216,7 +1216,6 @@ no shared runner infers it from whether a journal pathname was named.
 | --- | --- | --- |
 | `xmd run`, `xmd test` | as the table above | exit status only |
 | `xmd run --journal <path>` | unchanged | exit status, stdout, and stderr — diagnostic persistence of what the configured execution environment forwarded |
-| `xmd workflow start`, `xmd workflow resume` | unchanged | exit status, stdout, and stderr |
 | programmatic `execute()` | unchanged | exit status, stdout, and stderr |
 
 A diagnostic-traced `xmd test` also retains exit status, stdout and stderr on
@@ -1235,14 +1234,10 @@ artifact saving is never a reason to infer retention.
 `xmd run --journal` writes diagnostic history; `xmd run` has no command or
 option that reopens that file as continuation input. Runtime replay semantics
 still govern a retained stream supplied programmatically — by an embedder, a
-test, or a future retained execution host — but they do not imply a public CLI
-resume UX. `xmd workflow resume` is the current public continuation command and
-belongs to its separate retained workflow host.
-
-A workflow names no journal — it owns one — and retains durably within the
-environment it authorized, because its process results are part of the run's
-retained history: a resumed procedure reads back
-what a command printed rather than running it again to find out.
+test, or a host that retains execution — but they do not imply a public CLI
+resume UX. A host that supplies a retained stream to `execute()` keeps process
+results in it, so a continued execution reads back what a command printed rather
+than running it again to find out.
 
 Where nothing is retained the run never builds the complete strings: the Process
 operation accumulates only when the caller asked it to. The exceptions are the
@@ -1269,7 +1264,7 @@ so the document decides what the status means:
 
 ````md
 ```bash exec as="versions"
-npm view @executablemd/workflow versions --json
+npm view @executablemd/git versions --json
 ```
 ````
 
@@ -1721,6 +1716,17 @@ it sits at the base of the middleware chain. Where the two disagree — Node's
 tsx loader rejects `data:` URI imports, while Bun loses the generated module's
 exports when it imports a filesystem-backed dependency — that is a property of
 the loader, not of the eval block.
+
+A generated file resolves its imports from the directory it is written in, which
+is the document's rather than this program's. On Bun the entrypoint therefore
+answers a block's imports of `effection`, `@effectionx/converge`,
+`@executablemd/core` and `@executablemd/runtime` with the instances `xmd` itself
+runs on. A block never installs or reaches a second copy of them, and a
+standalone executable needs no `node_modules`. Only a file beneath `.xmd-eval`
+is answered: a Plugin keeps the packages its own installation resolves. This
+needs Bun 1.5.0 or later. Earlier versions resolve a package name without asking
+the entrypoint, so there a block's imports still depend on the document's
+directory.
 
 Because the entrypoint's compiler is a base provider, ordinary middleware
 wraps it rather than racing it. The behavior-document policy in
@@ -2220,23 +2226,13 @@ the read that asked for it rather than appearing in it.
 | `packages/cli/src/verbose-component.ts` | The static CLI run-profile `<Verbose>` declaration, whose implementation reads `Config.verbose` (§6.20) |
 | `packages/cli/src/service-host.ts` | shared XMD service handshake observer and supervised host-process adapter |
 | `packages/cli/src/{deno,node,bun,compiled}-service.ts` | runtime-named service adapters for token, environment and stdio behavior |
-| `packages/cli/src/{deno,node,bun,compiled}.ts` | Entrypoints — each installs matching `API.Env` and `API.Service` adapters, then calls `runXmd` |
-| `packages/workflow/src/service-denial.ts` | `useWorkflowServiceDenial()`, the non-delegating provider `xmd workflow` installs in every start and resume scope |
-| `packages/cli/src/workflow.ts` | the runtime-neutral `xmd workflow` lifecycle: grammar, run opening, execution records, statuses and exit codes |
-| `packages/cli/src/workflow-definition.ts` | establishing an immutable definition from a working-tree path, and loading a retained one again |
-| `packages/cli/src/deno-workflow.ts` | the Deno run store and Workspace attachment; Node and Bun install the refusing host instead |
-| `packages/workflow/src/deno/workspace/files.ts` | the transaction-bound `API.Files` provider — one durable Workspace effect per document read, write, directory ensure and search |
-| `packages/workflow/src/deno/workspace/host.ts` | `withWorkflowWorkspace()` — the run's effect coordinator, logical cwd `/`, and Files provider installed together inside one execution |
+| `packages/cli/src/{deno,node,bun,bun-compiled,compiled}.ts` | Entrypoints — each installs matching `API.Env` and `API.Service` adapters, then calls `runXmd`; the two Bun entrypoints state their command and upgrade assembly to the shared `bun-host.ts` |
 | `src/generated-xmd-preview.ts` | `previewGeneratedXmdRoot()`, `GeneratedXmdRootPreview`, `GeneratedXmdPreviewError` — projecting settled literal `<Output>` text a response prefix already says, including direct nested Output and withholding executable ancestors (§6.9). It takes the whole accumulated prefix and returns `Result<GeneratedXmdRootPreview>` directly rather than an `Operation`, because it performs no suspended work: no file is read, no name resolved, no component invoked, no expression evaluated, no admission granted and no history written. A prefix still arriving is a success stating `incomplete`, and source the language does not allow where it is written is an `Err` — told apart by the scan's own report of the constructs it began and could not finish, through the same walk that decides what a fence, a quoted `>`, an inline code span and a tag-like expression are. Only settled meaning projects: an expression, an interpolation and a nested component wait, and a passive fence is the literal example it looks like |
 | `src/generated-interpolation.ts` | `readsBinding()` — the one rule deciding whether a piece of text would read a binding, shared by admission, which refuses such text, and by the prefix preview, which leaves it out. Text one of them called literal and the other called a read would be two readings of one rule |
 | `packages/agent/src/publication.ts` | `useAgentPromptPublisher()`, `AgentPromptPublisher`, `AgentPromptPublication`, `AgentPromptObservation`, `AgentPromptHandle`, `AgentPromptAssociation` — where a trusted host retains something beside a canonical Prompt, and is shown that Prompt while it is still talking. `begin()` is called before the provider is asked and its opaque return is carried back on `publish()`, which appends the record inside whatever transaction the host opened; the optional `observe()` is offered the whole source received so far, already cleared for disclosure by the execution the turn runs in, after each delta and once more when the stream returns text the deltas did not say. An observation is a snapshot and not an account: no session, checkpoint, turn number or append, `null` withdraws the body for the rest of that turn, and an empty string is a cleared prefix that says nothing. A publisher that observes must also begin, refused where it is installed; a publisher with no `observe` accumulates no prefix and is scanned for nothing. A host that raises from either call has failed a trusted operation, so the run's durability failure is activated with its own error and no record claims the turn — never an agent failure |
 | `packages/agent/src/conversation.ts` | `useAgentConversation()`, `AgentConversation`, `AgentConversationRequest`, `AgentConversationError`, `AgentReplyWithheldError` — one agent conversation a trusted host holds open over the history stream it supplies, under the installations it captured through `executeInstalled()`. A host-declared identity component in a synthetic root core owns, because a provider and its launch coordinator are installed inside `Execution.document` and a durable preparation precedes both; the session is therefore placed under the engine's own claimant-issued identity and the host's conversation id names the history alone. The element serves turns and does not return, so the root records no terminal and reopening resumes a partial continuation. Each turn is one journaled Prompt under its own durable name, run in a task of its own, reaching the same `runPrompt()` the component does rather than a copy. Every operation of the conversation goes to the one `AgentConversationProvider` its host installed, read once from Context in the element's own scope after installation and before readiness — so a handler cannot forward a request's name past the setup that carries the configuration requirement, nor replace a prompt's session after one was checked, and a provider that installs no object refuses the opening before the conversation is bound rather than falling back to routing. The conversation's agent is resolved through that provider before the turn's session is resolved and is then stated to both of the turn's operations, so the session and the prompt are the same agent's while the request itself still carries no agent. The conversation keeps private evidence of the exact `Session` settling its own request produced, and refuses one it never settled or one substituted afterwards before asking for a prompt stream. `evaluateGeneratedXmdRoot()` is a third job on the same mailbox, sharing its admission guard and cancellation-join protocol: the element obtains the actual method on its own execution's handle through a private readiness bridge before announcing the conversation ready, and an evaluation sends no provider prompt, changes no configuration, and runs on a durable sequence distinct from the conversation's turns. A failure of the run that a caller caught is raised again by the release that ends the conversation, because a root that records no terminal leaves no completion for it to travel through. The first turn's activation commits one `agent_conversation_configuration` record — the provider, the resolved command and the complete active provider configuration — before any native work may begin; a later activation parses what the provider builds under today and writes nothing, so a changed adapter command or configuration continues the same native conversation, and a reopening re-offers that record in its own position so the turns written after it replay in order. Each turn's setup carries snapshots of the history's native assertion and of where its provider state is: the initial record's provider and command with the latest nonempty Prompt `sessionKey` |
 | `packages/agent/src/conversation-provider.ts` | `AgentConversationProvider` — one name for the interface and the Context, exported from `@executablemd/agent/api`, carrying the four operations a retained conversation does its work through: `agent()`, `session()` for the genuine opaque request under an explicit agent, `options()` and a cold `prompt()` for the exact Session the conversation supplies. A provider that serves saved conversations installs one in its own provider scope beside whatever `Agent` middleware it provides; the factory signature is unchanged and the object carries no coordinator, permission flag, configuration approval, history mapping or completion receipt. Selection is read once per conversation and is an ordinary local afterwards, so a later selection cannot reach an open chat; the object's lifetime is its provider's, and a method called after that provider's teardown refuses. Undefined is the default and an answer: ordinary `Agent` middleware alone does not serve conversations |
 | `packages/agent/src/provider-configuration.ts` | `ProviderSessionConfiguration`, `AdmitProviderConfiguration`, `parseProviderConfiguration()`, `freezeJson()` — what an installed provider says it is constructing a session under, held as values rather than a digest. All four members are required and absence is never a default, so a provider that cannot state one states none; the values are parsed into Core's own copy and frozen. It imports no transport type: the MCP connection shapes and permission spellings are the provider's vocabulary, validated by the provider and stored as JSON |
-| `packages/workflow/src/generated-observations.ts` | `evaluateGeneratedFragment()` — the workflow policy adapter over `evaluateGeneratedXmd()`, returning its rendered text directly as `Operation<string>`; `GeneratedObservation` remains the read-table entry type, not an output envelope |
-| `packages/workflow/src/journal.ts` | the `workflow_run` record, canonical-record recognition, and the refusals that name differing fields without their values |
-| `packages/workflow/src/run.ts` | `retainedWorkflowInstallation()` and `getWorkflowRun()` — associating one execution with a run already created, as the `ExecutionInstallation` a trusted host passes to `executeInstalled()`, contributing a mandatory run-identity admission and the `prepare` hook that reopens the run inside the durable root. The association resolves no revision and imports no Git feature, and a run retains the bytes it executes, so nothing afterwards reaches a repository for its Markdown |
-| `packages/workflow/src/bundle.ts` | `workflowBundleInstallation()` — the `ExecutionInstallation` that closes one execution over a workflow's component bundle, carrying the pinned execution view and the admission that holds every retained component import to it |
 | `packages/cli/src/file-stream.ts` | `FileStream` — JSONL-backed `DurableStream` implementation |
 
 Dependencies: `@effectionx/scope-eval`, `@effectionx/timebox`,
@@ -3006,7 +3002,7 @@ A component name is resolved in tiers, and the first tier that answers wins:
    Markdown a trusted host handed this execution. Both claim the name rather
    than offering a default for it, so two claims on one name are refused where
    they are installed and this tier never chooses between them.
-4. **the workflow component bundle** this execution is closed over, when a
+4. **the component bundle** this execution is closed over, when a
    trusted host installed one.
 5. **a repository-local file**, by the candidate order below.
 6. **a registered default**, including the components core supplies.
@@ -3198,7 +3194,7 @@ every default Plan prompt unnecessarily large.
 
 **Canonical core owns the name.** A repository `Syntax.md`, `Syntax.ts` or
 directory candidate never wins selection; an ordinary or reserved registration
-under the name is refused atomically at registration; a workflow bundle member
+under the name is refused atomically at registration; a bundle member
 and a host's declared Markdown under the name are each refused at admission,
 before the root import; and `Component.importComponent` middleware may observe
 the import, delegate it and refuse it by throwing, but cannot answer it, replace
@@ -3234,7 +3230,7 @@ fallback and a narrowing boundary rank against each other is defined under
 
 The execution's private fallback derives from the selection inputs captured
 before any installation, middleware or document code: includes, initial
-registry, host-declared identity components and exact Markdown, and the workflow
+registry, host-declared identity components and exact Markdown, and the
 component bundle when present. Bundled names are described from the retained
 bytes already in hand, at their canonical logical retained-source paths with
 the sources' own content hashes. Description imports or executes nothing and
@@ -3267,8 +3263,8 @@ decision, and what may run is still the execution's.
 **The symbols say where a component came from.** A protected component is reported under
 the symbol origin kind `protected`, carrying the canonical core origin — never
 as a reserved registration, which is a *host's* claim under a name and can be
-absent, replaced or refused where this cannot. A workflow-bundle member is
-reported under the kind `workflow`, carrying its canonical logical path **and**
+absent, replaced or refused where this cannot. A bundle member is
+reported under the kind `bundle`, carrying its canonical logical path **and**
 the retained source's own hash, so it stays distinguishable from a repository
 candidate, which is whatever that path holds now. Both kinds are part of the
 current **version 1** symbols shape.
@@ -3315,7 +3311,7 @@ available without the Git Plugin.
 
 They are one declaration source, read wherever the bundled Git Plugin's profile
 is assembled: an ordinary document execution, `xmd syntax`, `xmd plan`'s
-validation and generation, a workflow action that executes a document, and
+validation and generation, and
 `xmd repl` — which assembles that same bundled value with its own entry-history
 admission rather than installing it directly, and so declares these names
 through it, as specified in
@@ -3347,14 +3343,14 @@ before its body projects any content. It gives that authenticated site only to
 the host's own policy; no operation returns it, no public request carries it and
 no Context holds it.
 
-The bundle tier exists only inside a workflow run, and such a run searches no
-repository directories at all — so a declared name resolves to the exact
+The bundle tier exists only inside an execution a trusted host closed over a
+bundle, and such an execution searches no repository directories at all — so a declared name resolves to the exact
 retained source and to nothing beside it in a mutable checkout. Core's
 own components stay available underneath, and a bundle may claim neither
 structural syntax, a name core supplies, nor a name the host reserved: those
 collisions are refused before the root document is imported. Ordinary
 `execute()`, `xmd run` and every inspection resolve without the tier, so nothing
-outside a workflow run learns that a bundle exists.
+outside a bundled execution learns that a bundle exists.
 
 #### Declared Markdown
 
@@ -3441,7 +3437,7 @@ nothing about a handler that calls a function value it is holding: that is not
 component resolution, and nothing here pretends to be a defence against it.
 
 **Everywhere else the name resolves to nothing, before any tier answers.**
-Selection refuses a name some declaration keeps to itself, ahead of the workflow
+Selection refuses a name some declaration keeps to itself, ahead of the
 bundle, the repository and every registration — so a file, a bundle member or a
 registration under a private name never runs, and the printed error is the
 ordinary unresolved one. Inspection and document validation share that decision,
@@ -3778,10 +3774,9 @@ fails that import before the component runs. A refusal is still a refusal, and
 observation and delegation are unchanged.
 
 **Which imports are closed is a property of the name, not of the execution.** A
-component bundle closes every import a workflow run makes, including one that
-resolved to a core default underneath it: a run is a run *of* those retained
-sources,
-and a name resolving outside it is what the bundle exists to prevent. A declared
+component bundle closes every import its execution makes, including one that
+resolved to a core default underneath it: the execution is one *of* those
+retained sources, and a name resolving outside it is what the bundle exists to prevent. A declared
 Markdown component closes only the names it declares — the component itself and
 its private closure. Every other name in that execution resolves and composes
 exactly as it does in an execution that closes nothing: a handler may still
@@ -3805,7 +3800,7 @@ exactly the function core selected.
 The bundle reaches core as plain immutable data on an `ExecutionInstallation`,
 captured by value before any installation, middleware or document code exists —
 the same terms a journal admission, a durable preparation and a Markdown
-declaration cross on. It is execution-local: two concurrent workflows declaring
+declaration cross on. It is execution-local: two concurrent executions declaring
 one name with different sources resolve their own, and leaving the execution
 scope removes it. One retention answers for every closed tier an execution has,
 so which tier closed a name decides how its refusal reads and never whether an
@@ -3876,7 +3871,7 @@ description are present. It may not claim a name the engine's structural table
 owns, a name the canonical protected tier owns, a name a reserved registration
 claims, a name declared elsewhere in either arm, or a name some declaration
 keeps to itself. Resolution places it in the host tier beside declared Markdown,
-above the workflow component bundle, repository files and every registered
+above the component bundle, repository files and every registered
 default. A declaration that states neither arm is refused as it always was,
 before any other member of it is read.
 
@@ -4368,7 +4363,7 @@ before targets existed readable.
 type DurableSelection =
   | { kind: "repository"; path: string; content: string; target?: string }
   | { kind: "registered"; origin: string; reserved: boolean }
-  | { kind: "workflow"; path: string; sourceHash: string; content: string };
+  | { kind: "bundle"; path: string; sourceHash: string; content: string };
 
 function* durableImportComponent(
   name: string,
@@ -4447,16 +4442,16 @@ function* durableImportComponent(
     "reserved": false } }
 ```
 
-A component the workflow definition is closed over records its own shape. The
-path it records is the one that definition retains it under — a logical path
+A component the execution's bundle supplies records its own shape. The
+path it records is the one the bundle retains it under — a logical path
 inside the bundle — so an authored position inside a retained component names
-it by the same path the run does:
+it by the same path the bundle does:
 
 ```json
 { "type": "import_component", "name": "Discovery" }
 { "status": "ok", "value": {
-    "kind": "workflow",
-    "path": "workflows/Discovery.md",
+    "kind": "bundle",
+    "path": "components/Discovery.md",
     "sourceHash": "9fceb02d0ae598e95dc970b74767f19372d61af8",
     "content": "discovered.\n" } }
 ```
@@ -4484,7 +4479,7 @@ does not define, is stale input.
 One journal entry per component, whatever it resolved to. A repository entry
 captures both *which file was found* (path) and *what was in it* (content); a
 registration entry captures the origin that named it, because a function cannot
-be serialized and the implementation is looked up again on replay. A workflow
+be serialized and the implementation is looked up again on replay. A bundle
 entry captures the canonical logical path — never the `./Name.md` a root
 document wrote — the source's own hash and the exact retained source. Replay
 reconstructs the component from its own record without resolving a name or
@@ -4752,8 +4747,8 @@ selection cannot describe a contract or an effect the implementation does not
 have. An admitted element performs its work through contextual `API.Files` and
 `API.Fetch` exactly as an authored element does, so a generated read crosses the
 middleware an authored read crosses, reaches the provider the host installed —
-the caller's own filesystem under `xmd run`, a workflow run's transaction-bound
-one under `xmd workflow` — and is decided by the effective `Permissions` of the
+the caller's own filesystem under `xmd run`, a logical one where a Plugin
+installed it — and is decided by the effective `Permissions` of the
 scope it runs in. A directory an admitted fragment creates scopes its content
 through the ordinary invocation-owned working directory, and the invocation that
 installed it takes it away again.
@@ -4939,7 +4934,44 @@ Unchanged replay restores historical output and findings without repeating
 fragment bodies, Syntax documentation lookup, File reads or Glob traversal. A
 changed structural identity is stale; current information is not refreshed to
 validate history. Workspace progress and destination policy remain live as
-specified above and in `workflow-workspace-spec.md`, §8.4.
+specified above.
+
+Before the first effect, the evaluator parses the complete source, walks every
+element and its content, and resolves each admitted name **and authored form** to
+the captured definition and identity. It never consults a component search path, a
+registration or a component bundle. Ordinary structural constructs,
+fragment-local bindings and declarative data expressions are permitted.
+Executable code blocks, arbitrary JavaScript, prose interpolation that reads a
+binding, unadmitted components and forms outside the selected classes each refuse
+the whole fragment, so a fragment mixing an admitted write with anything
+unadmitted performs no write at all.
+
+A refusal retains the construct class and nothing else, so a rejected fragment
+publishes nothing — including a credential a rejected element carried. An
+admission retains the exact source, the canonical class selection, one row per
+selected spelling and the identity and form of each element the fragment named.
+One durable `generated_xmd` event records either decision. It crosses the
+journal's secret filter and commits before the first generated effect. The
+admission and every nested generated effect are offered inline by the owning
+expansion, in authored order and ahead of that expansion's later effects.
+
+A selected name is one implementation, and each spelling carries its own
+identity. `<File>` reads when it has no content and writes when it has some, so
+its self-closing form is offered as a read and its paired form, including the
+empty one that truncates, as a write. Dispatch then holds the body to the
+admitted form ([invocation form dispatch](#invocation-form-dispatch)): an admitted
+read cannot become a write, and no replaceable `Component.hasContent()` answer
+decides otherwise.
+
+A host that bounds a request states the complete request: the destination, the
+method and the headers whole, with nothing missing and nothing extra. Header
+names compare case-insensitively. A request that names one header twice is
+refused rather than normalized, and so is a bound that does, where it is
+installed.
+
+Approval is authored and ordinary. `<Evaluate>` neither prompts nor approves, so a
+document that requires approval reaches a branch or an elicitation before the
+write-enabled element.
 
 #### 5.3.3 Ordinary generated composition
 
@@ -5296,7 +5328,7 @@ selector. An untargeted import records no target member at all, so journals
 written before targets existed stay readable by untargeted runs.
 
 Selection validation is **execution-owned and non-contextual**. Exact canonical
-target is workflow-definition identity, and identity may not be decided by
+target is execution identity, and identity may not be decided by
 anything a document, a component, or an enclosing scope can replace — a public
 replay guard installed further out may decline to delegate, which is what
 composable policy is for. The check therefore lives inside the journal the
@@ -5313,7 +5345,7 @@ has, establishing none.
 
 **Weak journal provenance.** `JournalProvenance` is a non-operational,
 equality-only witness that the live publication stream descends from the exact
-journal backend selected for one workflow run. The provider retains its witness
+journal backend selected for one execution. The provider retains its witness
 and requires exact equality; the witness grants no append, read, execution,
 publication or reconciliation capability.
 
@@ -5431,7 +5463,7 @@ rather than read as that literal name; `pct%25zz.md` is how it is written.
 `formatDocumentReference()` takes a decoded path and, optionally, an
 already-canonical exact target. It encodes the path, validates the target rather
 than encoding it again, and joins them with `#`. It is the one formatter
-diagnostics, command output, and workflow handoff use. Making an authored glob
+diagnostics, command output, and handoffs use. Making an authored glob
 canonical is the selector parser's work, not this function's.
 
 It only formats what `fileSource()` reads back: the encoded path is decoded
@@ -5469,7 +5501,7 @@ function isCanonicalDocumentTarget(target: string): boolean;
 `isCanonicalDocumentTarget()` answers whether a fragment is an **exact**
 canonical target by the round-trip rule above: it is definitive on that
 question, so a consumer outside this package validates a target it holds by
-asking rather than by restating the rule. A stored workflow definition uses it
+asking rather than by restating the rule. A host that stores a definition uses it
 on the exact target it retained, because identity two packages define separately
 is identity they can disagree about. It takes no leading `#` — that delimiter
 belongs to a document reference, not to a target.
@@ -5535,7 +5567,7 @@ the same way, is stale input. No authored effect runs in either case.
 
 The recorded selector is sanitized invocation metadata, retained only so an
 ordinary failed execution can be reproduced. It never occupies the exact-target
-field and never reaches a workflow definition.
+field and never identifies stored source.
 
 ##### A recorded root selection is a closed protocol
 
@@ -5646,8 +5678,8 @@ preserved; it is neither truncated nor reduced to a sentence, and neither target
 encoding nor label normalization applies to prose.
 
 **A description describes; it never identifies.** It takes no part in a target
-path, a selector match, a projection, an execution, failure data, a workflow
-definition identity, retained history, or a replay decision.
+path, a selector match, a projection, an execution, failure data, stored source
+identity, retained history, or a replay decision.
 
 ##### The command line addresses a document
 
@@ -5898,20 +5930,9 @@ by being handled first.
 `registerComponents`, on the terms above. One that names durable work after its
 own invocation is supplied differently: the host declares it to the execution,
 which calls the host's factory once with the claimant it minted and registers
-what comes back (§5.3, §5.6). The workflow host supplies
-`<Evaluate text={…} />` that way, for a live or partial run — the operation an
-authored workflow document writes where an Agent's proposed fragment should be
-admitted and performed. Its schema is closed on one required string prop and one
-optional `allow` array selecting from the closed effect classes `read` and
-`write`, and paired content is refused. It renders the generated fragment's
-ordinary output and invents no result envelope. Fragment-local `as` bindings
-suppress their components' output normally, and the fragment may render chosen
-bound values through pure components such as `<Json>`. An authored `<Let>`
-around Evaluate captures that rendered text. Availability is all
-the registration decides; the ceilings it runs under come from values the host
-captured before any document existed, and no prop, binding or middleware return
-value supplies or widens one. [Workflow workspaces](./workflow-workspace-spec.md)
-§8.4 is the contract.
+what comes back (§5.3, §5.6). `<Evaluate>` is not one of these: canonical core
+owns it, and a host contributes only the generated selection it runs under
+([§5.3.2](#532-evaluate-the-protected-evaluation-component)).
 
 `env`, `evalScope`, and `persistent` are value operations — read without
 invocation (`yield* env`); a provider is middleware returning the value.
@@ -6069,8 +6090,9 @@ takes none.
 
 Supplied text reports the stable root identity `<eval>` (§8.1), so two inline
 runs of the same text derive the same identifiers. That is what `<eval>` means
-everywhere else, and workflow-wide identity is a run identifier together with an
-expansion identifier, never the expansion identifier alone.
+everywhere else. A host that needs an identity across executions pairs its own
+run identifier with the expansion identifier; the expansion identifier alone is
+never one.
 
 **The invocation a component is handed.** A function component is invoked with
 two arguments: its validated props, and the invocation the engine entered. The
@@ -7707,7 +7729,7 @@ Accepted exact terminal Stop skips Catch, joins the interrupted phase, runs and
 joins Finally once while lexical services and the journal remain live, and only
 then retains cancelled Close. Stop during entered Finally joins that one entry;
 a waiting finalizer may delay Stop indefinitely. Enclosing resumable Exit or
-workflow interruption joins physical cleanup and leaves unentered Finally pending.
+host interruption joins physical cleanup and leaves unentered Finally pending.
 An entered forward-path finalizer resumes acknowledged effects without repeating
 them. In-memory pause or UI detach alone unwinds nothing. All sibling abandonment
 runs Finally, while propagated resumable unwind does not terminalize its children.
@@ -9396,8 +9418,8 @@ a second one.
 `<File>` makes no filesystem call of its own. It calls `API.Files` (§1.2), a
 contextual Api of whole semantic operations, and what "the filesystem" means
 belongs to whichever provider is installed. `xmd run` installs a host provider;
-a workflow run installs one whose paths name entries in a logical filesystem
-the run owns. The component holds no host path, learns no resolved name, and
+an installed Plugin may supply one whose paths name entries in a logical
+filesystem it owns. The component holds no host path, learns no resolved name, and
 receives no handle or capability — the two forms it performs are `readTextFile`
 and `writeTextFile`, and each is one call.
 
@@ -9662,8 +9684,8 @@ controls — its own children — but check-then-use does not become atomic by b
 ordered more carefully, and no capability the shipped runtimes expose closes it
 without a native dependency.
 
-**A workflow run** resolves document paths in a logical filesystem the run
-owns. A document path never becomes a host path there, so there is no host
+**A provider over a logical filesystem** resolves document paths in the
+filesystem it owns. A document path never becomes a host path there, so there is no host
 namespace for another process to replace: lookup, symlink resolution, and
 traversal are all the provider's own, and a symlink target that looks like a
 host absolute path is an ordinary logical name.
@@ -9708,7 +9730,7 @@ permission still applies to the operation the provider is asked to perform,
 after any transformation, and a completed result is answered before that
 question is reached. What differs is only what a host established for the
 execution — through `Execution.init`, before any installation callback — and
-under `xmd run` and a workflow run no host journals these calls at all.
+under `xmd run` no host journals these calls at all.
 
 ---
 
@@ -9796,10 +9818,9 @@ out. A working directory that names itself — `.`, or a path normalizing onto i
 — is classified directly rather than through its parent, and fails as the
 directory it is.
 
-Under a **workflow run** the same rules hold against the run's logical
-Workspace, where there is no outside to reach: the path arithmetic is the
-provider's, the link is a logical one, and the entry removed is an entry in the
-run's own filesystem.
+Over a **logical filesystem** the same rules hold, and there is no outside to
+reach: the path arithmetic is the provider's, the link is a logical one, and the
+entry removed is an entry in that filesystem.
 
 #### The provider operation
 
@@ -9819,11 +9840,8 @@ operation.
 The removal is the operation's **single commit point**. A failure or a
 cancellation before it changes nothing; once the platform call has begun it is
 not retrospectively undone, and cancellation produces no Result and no printed
-error. Under a workflow run the removal, the resulting Workspace root, and the
-filtered journal result publish in one transaction — a documented refusal rolls
-its mutation back and publishes the failed effect on the unchanged root, and an
-infrastructure failure or a cancellation rolls the whole transaction back and
-publishes nothing.
+error. A provider that retains mutations publishes the removal and its journal
+result together, or neither.
 
 Nothing is acquired, so there is nothing to clean up: deletion creates no
 temporary and registers no destructor.
@@ -9852,16 +9870,11 @@ a completed journal restores the result without expanding the component, and a
 partial one reaches it and deletes again — which, absence being success, is the
 same answer.
 
-Under a workflow run the deletion is one durable effect. A completed replay
-restores its recorded outcome and removes nothing a second time, even where the
-path exists again; a partial replay continues live from the retained Workspace
-frontier and performs the first unrecorded deletion once.
-
 Under interactive `xmd repl`, deletion retention, coverage and replay are owned
 by [specs/repl-spec.md](./repl-spec.md#the-files-an-entry-wrote-in-the-checkout-you-are-standing-in).
 
-The component is the same component in
-all three: form dispatch, failed-child behavior, containment, the atomic native
+The component is the same component under
+every host: form dispatch, failed-child behavior, containment, the atomic native
 semantics, the printed and fatal failure split, and generated admission are
 unchanged by which host is beneath it.
 
@@ -9874,15 +9887,14 @@ and Deno and `EFAULT` under Bun, and the pinned Workspace filesystem removes one
 outright. Classifying the target before removing it is what makes those
 differences invisible.
 
-Generated XMD receives `<File.Delete>` through the standard Deno workflow run's
-generated selection (workflow-workspace-spec §8.4). This component's own
+Generated XMD receives `<File.Delete>` through the host's generated selection
+([§5.3.2](#532-evaluate-the-protected-evaluation-component)). This component's own
 declaration says what admitting it grants: its self-closing spelling is offered
 as a write, under `https://executable.md/components/file/delete`, and that is
 the identity a continuation is compared against. A write-enabled fragment
 therefore removes one file by writing this component, and it is this component
-that runs: an admitted deletion crosses `API.Files` into the run's
-transaction-bound provider and is retained by the ordinary `workspace_file`
-effect described above. The evaluator collects nothing from it and invents no
+that runs: an admitted deletion crosses `API.Files` into whichever provider the
+host installed, exactly as an authored one does. The evaluator collects nothing from it and invents no
 receipt, so a fragment that only deletes renders nothing unless it authors
 output around the deletion.
 The paired spelling is refused in whole-fragment preflight, before the
@@ -9904,8 +9916,7 @@ A document that writes several files in one place names that place once.
 
 Its paired spelling is offered to a generated fragment as a write, under
 `https://executable.md/components/dir/ensure` (§5.3). Whether a run admits the
-name at all is the host's — a workflow run has a `<Dir>` and an ordinary run has
-none — and what admitting it grants is this component's.
+name at all is the host's — the ordinary run selection omits it — and what admitting it grants is this component's.
 
 It does two things, in this order. First the directory named by `path` is made
 to exist: created recursively when it is missing, used as it stands when it is
@@ -9941,7 +9952,7 @@ is preserved separately from the effective absolute request. Mount conversion
 grants no permission: a new mapped absolute ensure, including a converted
 relative operand, needs effective absolute and write permission. A saved covered
 ensure restores its Unit or refusal before current policy. Ordinary hosts retain
-their relative-escape refusal, and workflow paths remain logical Workspace paths.
+their relative-escape refusal, and a logical provider's paths stay logical.
 
 A mapped ensure gains no external retention. Where existing coverage retains a
 prospective association, its own validated acknowledged Unit can permit
@@ -9970,15 +9981,12 @@ minting an invocation validates a `<Dir />` the document wrote no children for.
 Being invalid, it fails the operation it is part of; an authored
 `<PrintErrors>` region may recover from that explicitly.
 
-#### Under a workflow run
+#### Over a logical filesystem
 
-The component is the same one. A workflow run installs a Files provider whose
-paths are the run's own logical ones and whose mutations cross the run's effect
-transaction, so `<Dir>` creates a directory in that workspace rather than the
-caller's. Absolute logical Workspace paths need no host absolute opt-in, and a
-completed ensure replays without being performed again. Those
-semantics belong to the provider: `specs/workflow-workspace-spec.md` §§6.3 and
-10.1 state them.
+The component is the same one. A provider that owns a logical filesystem creates
+the directory there rather than in the caller's, and its absolute logical paths
+need no host absolute opt-in. What it retains, and what a replay restores, are
+that provider's contract.
 
 ---
 
@@ -10048,8 +10056,7 @@ the stable pathname namespace contract. The host checks the final entry
 without following it and joins a started copy during cancellation.
 An ordinary run starts fresh. Low-level partial host replay that reaches copy
 performs it live. Completed-root replay returns the saved outcome without
-expansion. [Workflow Workspace](workflow-workspace-spec.md#101-workspace-local-effects)
-restores a published effect. [Retained REPL](repl-spec.md#the-files-an-entry-wrote-in-the-checkout-you-are-standing-in)
+expansion. [Retained REPL](repl-spec.md#the-files-an-entry-wrote-in-the-checkout-you-are-standing-in)
 restores an acknowledged result within covered storage.
 
 Named `xmd syntax File.Copy` shows the invocation and required props.
@@ -10265,8 +10272,8 @@ As with `<File>`, the guarantee is about traversal rather than about the
 filesystem being stable. No provider follows a symlink, so nothing a search
 reads is chosen by one. Under `xmd run` a directory that is real when it is read
 could still be replaced afterwards: the host claim holds while the host pathname
-namespace is stable, and this is not a sandbox. A workflow run's traversal walks
-logical entries that no other process can replace.
+namespace is stable, and this is not a sandbox. A traversal over a logical
+filesystem walks entries that no other process can replace.
 
 #### Scope
 
@@ -10322,7 +10329,7 @@ shares.
 
 Mark a top-level string property with `writeOnly: true` to bind a protected live field. Nested, conditional and referenced secret declarations are outside this bounded surface and refuse before interaction. False or absent markers preserve ordinary behavior. Pass a field directly through `{answer.code}` in built-in exec, or render its safe view with `<Json value={answer} />`. JavaScript string operations and primitive/JSON conversions refuse actionably. Public sibling fields remain useful.
 
-Marked records contain receipts and field identities. Reached partial continuation asks for missing secret fields, shows recorded public fields as context, and validates the merged original answer. An omitted optional field remains absent. Original schema/message fingerprints still refuse changed questions. Completed roots ask nothing, and completed effects are not repeated. Workflow marked questions use this canonical receipt and a foreground live responder; unmarked workflow questions retain their suspension/delivery path.
+Marked records contain receipts and field identities. Reached partial continuation asks for missing secret fields, shows recorded public fields as context, and validates the merged original answer. An omitted optional field remains absent. Original schema/message fingerprints still refuse changed questions. Completed roots ask nothing, and completed effects are not repeated.
 
 `<WebForm>` is a browser form by construction. `<Elicit>` asks the same kind of
 question without saying where the asking happens:
@@ -10355,7 +10362,7 @@ Three steps happen in a fixed order, and the order is the contract:
 
 An answer that fails its schema fails once, with normalized validation
 printed errors. Core does not ask again: interactive correction belongs inside a
-provider, and workflow retry belongs in visible Markdown control flow. A
+provider, and retry belongs in visible Markdown control flow. A
 provider's own failure propagates as it was raised — the provider knows why it
 could not reach anyone, and `<Elicit>` does not. Halting the execution halts the
 provider and everything it owns; cancellation stays an Effection lifecycle
@@ -10385,27 +10392,17 @@ recorded answer it is looking for. What replay never repeats is the provider cal
 and the interaction it stands for. A recorded answer whose question does not match
 the one this run computed is refused rather than bound.
 
-**Under a workflow run the durability is different, and the Markdown is not.**
-`xmd workflow` resolves `Elicit` to a registration of its own, installed by the
-workflow host with the composition components and reached only for a live or
-partial attachment. It is an ordinary registration rather than a reserved one, so
-a repository component of the same name still shadows it in its own scope. It
-asks the same question in the same three steps and reaches the same Elicitation
-Api; what it does not do is write an `elicit` record. The host's provider
-suspends the run (§6.17), and a durable wait cannot sit inside another durable
-operation: the request would be published in the same coroutine ahead of the
-`elicit` entry that never settles, and the resumed execution would replay that
-coroutine and find the wrong entry waiting. So the answer is retained by the
-suspension protocol instead, once rather than twice, and it is claimed at the
-durable position that published the request. Two questions in one procedure sit
-at two positions, which is the identity the question fingerprint provides
-elsewhere.
+An `<Answers>` region answers before the host's provider — it installs at
+`{ at: "min" }` in a nested scope — so a document that says what the answer is
+never reaches a person.
 
-An `<Answers>` region still answers first — it installs at `{ at: "min" }` in a
-nested scope — so a document that says what the answer is never suspends, under
-either host.
+**A host may answer another way.** A trusted host may resolve `Elicit` to an
+ordinary registration of its own. It asks the same question in the same three
+steps and reaches the same Elicitation Api, and it may retain the answer by its
+own durable protocol instead of an `elicit` record. A repository component of the
+same name still shadows it in its own scope.
 
-**A host installs behavior; a component stays ordinary.** The workflow host's
+**A host installs behavior; a component stays ordinary.** Such an
 `Elicit` is one shape of that — an ordinary registration whose body reaches
 something only the host has. `<PullRequest.Reviews>`, `<PullRequest.Comments>`
 and `<PullRequest.Checks>` are the other shape, and the difference is worth
@@ -10415,8 +10412,8 @@ canonical URL and ask a public contextual Api,
 that Api — a provider that recognizes the URLs it can act on, delegates the rest
 untouched, and once it matches, owns the answer. The component closes over
 nothing; the decision is in the middleware and in the operator configuration
-that bounds it. See §7.7 of the workflow Workspace specification for the surface
-itself.
+that bounds it. [Pull-request evidence](./git-spec.md#43-pull-request-evidence)
+specifies the surface itself.
 
 `Elicit.test.md` is the authoring contract in Markdown.
 
@@ -10442,7 +10439,7 @@ interface ElicitationRequest {
 ```
 
 It returns an unknown structured value through an Effection operation. It does
-not receive `as`, workflow run identifiers, journal details, or component
+not receive `as`, run identifiers, journal details, or component
 execution identities, and it owns only its live interaction and transport
 lifetime.
 
@@ -10507,7 +10504,7 @@ body, and may appear once. `delegate` must be absent or `false`: child
 configuration never falls through to the run profile's live WebForm.
 
 A component that elicits internally asks whoever the host's provider reaches.
-Sometimes the surrounding document already knows the answer — a workflow
+Sometimes the surrounding document already knows the answer — a document
 exercising somebody else's component non-interactively, a demo, a region of a
 run that should not stop for a person:
 
@@ -10609,78 +10606,6 @@ the engine sees it and an out-of-scope one survives to be reported by the engine
 The matching constraint is the same either way; only which layer reports an
 absent binding differs. This is documented rather than normalized — the two
 paths agree on every question a document can ask about matching.
-
-### 6.17 Suspending a workflow for input
-
-A component or middleware that reaches a blocker under `xmd workflow` calls the
-provider-neutral operation exported by `@executablemd/workflow`:
-
-```ts
-interface WorkflowSuspensionRequest {
-  request: Json;
-  responseSchema: JsonObject;
-}
-
-suspendFor(request: WorkflowSuspensionRequest): Operation<Json>
-```
-
-This is an API operation, not a v1 document element. `request` is the structured
-description of what is awaited and why. `responseSchema` is the complete JSON
-Schema a later input must satisfy. The caller supplies no run ID, event ID,
-suspension ID or provider handle.
-
-The workflow execution assigns an opaque suspension ID from the run and durable
-coroutine position. It publishes one ordinary `suspension_request` Yield whose
-description contains that ID, request and schema. The existing secret gate sees
-the complete event before persistence. A successful result says the request was
-retained; it does not say the wait has an answer.
-
-A stable contextual route lets the operation reach the workflow executor when
-the component and binary loaded separate copies of the workflow package. The
-route carries a notice rather than an answer. Middleware may refuse or
-suppress a descendant's route, but a value it returns cannot make an unanswered
-`suspendFor()` continue. The executor accepts the notice only when the matching
-retained request is at the execution's exact current durable position.
-
-With no delivered input, the operation remains pending while the trusted host
-halts the document execution. It raises no document error and returns no value.
-Structured teardown releases every live child and attachment; the root records
-no Close, and the host retains `suspended` only after teardown. That partial
-journal is valid continuation input.
-
-On resume, prior effects and the suspension-request Yield replay. They execute
-nothing and append nothing. With no input, the same suspension ID releases the
-new executor again without duplicating the request.
-
-With a schema-validated input, the operation publishes one separate durable
-`suspension_answer` Yield before returning that value. Only retained delivery
-state can make it do so; the value a contextual handler returns never publishes an
-answer. Consuming that state and appending the answer are one database
-transaction, so an interruption cannot consume an answer the journal does not
-hold, and a replay that finds the answer event restores the value without
-reaching the live route again.
-
-A host retains one such answer with `xmd workflow answer <run-id>
-<suspension-id> <json>`, which is delivery and not execution: it takes no
-executor lock and leaves the run `suspended` until somebody resumes it. Resume
-scheduling belongs to #300.
-
-Suspension is distinct from `<Elicit>` under `xmd run`, where the provider is a
-live interaction and its validated answer is the one durable effect. Under
-`xmd workflow` it is the same mechanism reached from the same element: the host
-installs an Elicitation provider that calls `suspendFor()` with the rendered
-message as the request and the compiled schema as the response schema, so the
-retained request is what the person was asked and the delivered answer is judged
-against the schema the document compiled. `xmd workflow answer` recompiles that
-schema through the same preparation `<Elicit>` used, so one compiler decides
-both ends. The host chooses no answer and the document chooses no transport.
-
-Any other public Elicitation middleware sits where `<Answers>` sits: it may
-answer the question or refuse it, and in both cases the run it affects is a run
-that never suspended. None of them continues a suspended one — that takes a run
-whose status is `suspended`, whose stop reason names the retained request, a
-value that satisfies the retained response schema and the secret gate, and a
-resume claiming it at the exact position that published it.
 
 ### 6.18 Reading over HTTP: `<Fetch>`
 
@@ -10829,7 +10754,7 @@ nor the matched material (§Secret detection).
 - `xmd run` performs the request live and persists nothing.
 - `xmd run --journal` retains the request and the response under the diagnostic
   journal's policy.
-- `xmd workflow` retains the same event in the run's own journal, and a replay
+- A host that supplies a retained stream keeps the same event, and a replay
   restores the response without repeating the request.
 
 If cancellation or interruption wins before the event commits, there is no
@@ -10846,7 +10771,7 @@ invocation closes; no detached promise, task, timer, response body or service
 survives it.
 
 Generated XMD may use `<Fetch>` only where the trusted host selected the name
-(workflow-workspace-spec §8.4). What an admitted read may actually reach is a
+([§5.3.2](#532-evaluate-the-protected-evaluation-component)). What an admitted read may actually reach is a
 separate, **live** question: a host that bounds its requests states that bound
 as a `Permissions` restriction in the owner that performs the work, where it is
 asked of the request as it would go out — after every `API.Fetch`
@@ -11255,9 +11180,8 @@ the next sibling starts only after that commit.
 
 - `xmd run` waits live and persists nothing; with `--journal` the event is
   retained under the diagnostic journal's policy.
-- `xmd workflow` retains the event in the run's journal. It holds no resource a
-  fork would have to reattach, so a fork at or after it inherits the recorded
-  wait and does not wait again (workflow-workspace-spec §11.4).
+- A host that supplies a retained stream keeps the event there. The event holds
+  no live resource, so a continuation at or after it inherits the recorded wait.
 - A partial replay that reaches the committed event restores it without waiting
   again and continues with the work after it.
 - A wait cancelled or interrupted before its event commits left no record, so
@@ -11330,15 +11254,16 @@ The REPL expansion controller does not pause at initialization.
 
 #### The host's repository provider
 
-[Repository and Worktree](workflow-workspace-spec.md#6-repository-and-worktree)
+[Repository, Worktree and Dir](git-spec.md#2-repository-and-worktree)
 owns the distinction between execution-owned resources and persistent checkout
 bytes. The contracts below describe the two providers a document can reach.
 
 A document execution reaches repository operations only through the provider
 the command installed inside the execution scope, before the root document is
-imported. There are three — the ordinary one, the retained one and the entry
-one — and they differ in lifetime and permission rather than in what an author
-writes.
+imported. XMD supplies two — the ordinary one and the entry one — and they
+differ in lifetime and permission rather than in what an author writes. A Plugin
+may install its own, whose operations are durable effects of the history it
+retains.
 
 The **ordinary provider** is what the Deno source entrypoint and the compiled
 binary install for `xmd run`. Constructing it acquires nothing at all: no
@@ -11374,10 +11299,6 @@ leaves no managed root behind:
   in-memory stream and a run with `--journal` perform the same live operations,
   the same number of times, and a later run starts with a new identity, empty
   evidence and a new request.
-
-The **retained provider** is what a workflow host installs inside its Workspace
-attachment. Its operations are durable effects keyed by the WorkflowRun, so a
-completed one restores from the journal without contacting anything.
 
 The **entry provider** is what the Deno source entrypoint and the compiled
 binary install for one executing `xmd repl` entry, registered by the selected
@@ -11557,14 +11478,14 @@ on for `xmd run`, for the default form that omits `run`, for an inline `-e`
 document, and for `xmd test` against a file or a directory.
 
 ```sh
-xmd run workflow.md
+xmd run procedure.md
 xmd test workflows/adversarial-implementation
 ```
 
 `--no-secret-detection` turns it off for the whole invocation:
 
 ```sh
-xmd run workflow.md --no-secret-detection
+xmd run procedure.md --no-secret-detection
 xmd test workflows/adversarial-implementation --no-secret-detection
 ```
 
@@ -11763,7 +11684,7 @@ cancellation. Disclosure grants no permission, starts no document work, appends
 no record and changes no canonical execution outcome. Keeping a handle extends
 neither its owner nor its policy lifetime.
 
-Execution runs in its own scope. Before the durable workflow starts,
+Execution runs in its own scope. Before the durable `Workflow` starts,
 `execute` installs the document's scope-local runtime providers —
 the platform compiler, the Component providers for import, modifier
 execution, and the root eval scope (§5.5), and the output→stream
@@ -11810,8 +11731,7 @@ and no later policy replaces it.
 A **Plugin** is trusted code an operator selects, and it is installed before an
 execution imports a root document. XMD bundles exactly one —
 `@executablemd/git` — and activates it for the run-profile commands: `run`,
-`plan`, `syntax`, and the `workflow` actions that execute a document, namely
-`start`, `resume` and `fork`. Every other command carries none, including
+`plan` and `syntax`. Every other command carries none, including
 `xmd test`, which executes a document but is a harness rather than a run
 profile: its root must not claim names its children are entitled to shadow, and
 a nested `<Execution host="run">` child assembles the profile for itself. The
@@ -11820,6 +11740,14 @@ CLI accepts a repeatable `--plugin <specifier>` or
 follow the bundled value. `git` is a reserved host selector naming that value
 rather than a module: it resolves without loading anything and repeating it
 changes nothing.
+
+Every other specifier names a local module. A relative or absolute path, or a
+`file:` URL, resolves from the directory the command was invoked in. A path that
+names a directory selects that directory's **entry module**: the one `main` names
+in its `package.json`, or an `index` module where it names none. A directory with
+neither is refused, naming both remedies. A path that names a file loads that
+file. A bare name is a package and resolves through the package environment of the
+same directory. A remote URL is refused.
 
 A Plugin is a plain structural value:
 
@@ -11857,8 +11785,8 @@ interface PluginInstallation {
 
 `Plugin(input)` is the canonical constructor and preserves the value it is
 given. A selected module's default export is its Plugin. `command` is the
-normalized public top-level command — `run`, `plan`, `test`, `syntax`, `upgrade`,
-`workflow` or `repl`, with the shorthand document form reported as `run` — and `args`
+normalized public top-level command — `run`, `plan`, `test`, `syntax`, `upgrade`
+or `repl`, with the shorthand document form reported as `run` — and `args`
 is a frozen copy of the original argv, taken before `--plugin` extraction or any
 other scanner changed it. The internal `test-agent` worker mode, `--help` and
 `--version` install no Plugin and load no module.
@@ -12121,15 +12049,13 @@ preparation runs; on a live or partial continuation they run and record
 through the ordinary durable protocol, so an effect an earlier preparation
 completed is restored from its retained record rather than performed again.
 
-### The workflow component bundle
+### The component bundle
 
 An installation may also carry a `bundle`: the closed set of authored Markdown
-components one workflow execution is closed over, as plain immutable data —
-each entry's name, the canonical path its definition retains it under, that
+components one execution is closed over, as plain immutable data —
+each entry's name, the canonical path its owner retains it under, that
 source's own identity hash, and the exact source behind it. What that path and
-hash mean belongs to the workflow definition and not to core: a definition
-retains a logical path and the source's own content hash. Core receives
-immutable entries either way. It is read once and copied entry by entry before any `install()` runs,
+hash mean belongs to the host that built the bundle and not to core. It is read once and copied entry by entry before any `install()` runs,
 on the same terms as
 the admissions and preparations beside it, so what a name resolves to and which
 answers a document may invoke are fixed before anything can observe or replace
@@ -12385,7 +12311,7 @@ export function* useTerminalOutput(): Operation<void> {
 `cli.ts` makes no host-specific decision about **how this xmd is re-invoked,
 how an eval block compiles, how a service process is hosted, or which runtime
 it is on**. A runtime-named
-entrypoint — `deno.ts`, `node.ts`, `bun.ts`, `compiled.ts` — installs its
+entrypoint — `deno.ts`, `node.ts`, `bun.ts`, `bun-compiled.ts`, `compiled.ts` — installs its
 `API.Env` providers with `{ at: "min" }`, selects the bundled Plugin this host
 runs with, and passes the matching service installer and its own upgrade
 assembly to `runXmd(args, installService, upgrade, ...)`:
@@ -12404,13 +12330,7 @@ yield* API.Env.around(
   { at: "min" },
 );
 yield* BundledRunPlugin.set(denoRunRepositories(HELPER));
-yield* runXmd(
-  args,
-  useDenoService,
-  UPGRADE,
-  () => useDenoWorkflowHost(HELPER),
-  useMachineSessions(),
-);
+yield* runXmd(args, useDenoService, UPGRADE, useMachineSessions());
 ```
 
 The upgrade assembly is a required parameter rather than an optional one. It
@@ -12425,8 +12345,8 @@ The bundled Plugin is a selection rather than a parameter, and it states a
 different fact: what this runtime can *operate*, rather than what it is. One
 CLI-private Context holds it and its default is the provider-neutral Git
 Plugin; Deno and the compiled binary bind a configured native variant —
-`denoRunRepositories(HELPER)`, built from the same credential-helper assembly
-the workflow host uses — before any command is dispatched, and Node and Bun
+`denoRunRepositories(HELPER)`, built from the entrypoint's credential-helper
+assembly — before any command is dispatched, and Node and Bun
 leave the default in place. The shared command path reads the value and imports
 no adapter. What the Context holds is inert code and configuration, with no
 provider, lease, session or identity in it: the native variant delegates the
@@ -12447,21 +12367,13 @@ and the commands differ:
   the selected value into the settings a `host="run"` child builds its host
   from — an ordinary run whatever command hosts it, which installs that value in
   its own scope and receives an instance of its own;
-- a workflow execution initializes none at all, because its Workspace
-  attachment owns repositories for the run;
 - `xmd repl` initializes none either. What an entry does to files in the ambient
   checkout it was started in is retained by the entry's own recording, which the
   selected REPL host registers rather than this Plugin
   ([the REPL](./repl-spec.md)).
 
-The workflow host installer is invoked only for an enabled `xmd workflow`. The
-shared command reads `XMD_EXPERIMENTAL_WORKFLOW` through `API.Env` once per
-invocation, after help extraction and before the installer, the props phase and
-Plugin loading; any value other than exactly `1` refuses the whole command, or
-answers its help with the activation sentence, having reached none of them
-([Workflow workspaces](./workflow-workspace-spec.md) §2.2). Program help is
-assembled from the same command definitions with or without `workflow`, so what
-help offers is what this invocation runs.
+Program help is assembled from the same command definitions the parser reads, so
+what help offers is what this invocation runs.
 
 The service installer is invoked only for `xmd run` and `xmd test`, immediately
 before `execute()`. Help, inspection and agent-worker paths never install or
@@ -12501,6 +12413,7 @@ Argument order belongs to the adapter, because it differs per host:
 | `deno.ts` | `[execPath, "run", "--allow-all", entry, ...args]` | `compileDataUri` |
 | `node.ts` | `[execPath, ...execArgv-minus-inspect, entry, ...args]` | `compileTempFile` |
 | `bun.ts` | `[execPath, entry, ...args]` | `compileTempFile` |
+| `bun-compiled.ts` | `[execPath, ...args]` | `compileTempFile` |
 | `compiled.ts` | `[execPath, ...args]` | `compileDataUri` |
 
 **There is no inferred default.** With no adapter installed the operation
@@ -12731,7 +12644,7 @@ An authored durable operation may add a normalized source position under the
 stable namespaced `"executablemd.source-position"` field in its description
 before publication. It is non-identity metadata: only `type` and `name` match
 replay. The complete description crosses the journal's security filter.
-Workflow history parses the optional field as a `SourcePosition` and never
+A history reader parses the optional field as a `SourcePosition` and never
 reconstructs it from an expansion ID or current source. Root, Close and
 trusted-host events may have no authored source.
 
@@ -12782,8 +12695,8 @@ fragment's own scanned positions.
 | Sample LLM call | `sample` | `sample:{command_preview}` | Only when `sample` modifier is used; Sample Api middleware determines behavior |
 | Resolve components (glob) | `glob` | `resolve:{dir}` | Only when `useDurableGlobResolver` middleware is installed |
 | Read over HTTP | `fetch` | `fetch:{expansion id}` | Normalized request in `description.input`; status, detached headers and text body in the result (§6.18) |
-| Wait for a duration | `sleep` | `sleep:{expansion id}` | Admitted milliseconds as `description.input`, `{ ms }`; an `ok` result with a `null` value, committed when the timer fires. Replay restores it without waiting, and a changed valid duration restores it too; an invalid duration fails validation before the operation is reached. A workflow fork inherits it (§6.24) |
-| Admit generated XMD | `generated_xmd` | `generated:{fragment id}` | The canonical class selection, retained roots, selected root, every selected entry as a name, identity and admitted forms, and the exact request policy in `description.input`; the admitted source, that same policy, and the identity and form of each element the fragment named in the result (workflow-workspace-spec §8.4) |
+| Wait for a duration | `sleep` | `sleep:{expansion id}` | Admitted milliseconds as `description.input`, `{ ms }`; an `ok` result with a `null` value, committed when the timer fires. Replay restores it without waiting, and a changed valid duration restores it too; an invalid duration fails validation before the operation is reached. (§6.24) |
+| Admit generated XMD | `generated_xmd` | `generated:{fragment id}` | The canonical class selection, retained roots, selected root, every selected entry as a name, identity and admitted forms, and the exact request policy in `description.input`; the admitted source, that same policy, and the identity and form of each element the fragment named in the result (§5.3.2) |
 | Read the symbols | `syntax_symbols` | `syntax_symbols:{expansion id}` | One per authored `<Syntax />` occurrence. The payload is closed on exactly one member: `{ symbols: string }`, the rendered Markdown the component returned, or `{ refused: non-empty string }`, a named selection canonical core refused. Both are durable values, interpreted only after publication succeeds, so a retained refusal is classified identically live and on replay while a publication failure prevents interpretation and stays terminal. A continuation restores from the record without consulting the filesystem, registry, bundle, host or lexical reference again; existing `{ symbols }` histories remain readable, a missing, additional, mistyped, empty or simultaneous member is stale input and refuses before output or binding, and a cancelled read completes teardown and commits nothing (§5.3.1) |
 
 ### 10.2 Example journal for a multi-component document
@@ -13139,7 +13052,6 @@ journeys without adding acceptance permutations.
 | FG44 | `applyBoundModifiers` | Is exported from the package root like every other direct operation |
 | FG20 | `xmd run` without `--journal` | Forwards live; the record keeps the status and neither channel |
 | FG21 | `xmd run --journal` | The record keeps both channels |
-| FG22 | `xmd workflow start` | Retains its process results though it names no journal |
 
 ### Tier E — End-to-end
 
@@ -13998,17 +13910,17 @@ component that observes one at an authored site.
 | # | Test | Verify |
 |---|------|--------|
 | SYN1–SYN4 | One occurrence | The bare form renders the symbols once and `as` binds the same text emitting nothing; a paired spelling and an unknown prop refuse before any read; two occurrences read independently and a reused binding reads nothing again |
-| SYN5–SYN10 | The name canonical core owns | A repository `Syntax.md`, `Syntax.ts` and directory candidate never win selection, with an ordinary nearby component as the positive control that repository discovery is live; ordinary and reserved registrations are refused atomically; a workflow bundle member and a host's declared Markdown are each refused at admission before the root import |
+| SYN5–SYN10 | The name canonical core owns | A repository `Syntax.md`, `Syntax.ts` and directory candidate never win selection, with an ordinary nearby component as the positive control that repository discovery is live; ordinary and reserved registrations are refused atomically; a component bundle member and a host's declared Markdown are each refused at admission before the root import |
 | SYN6 | The origin selection reports | Selection answers `{ kind: "protected", origin: "@executablemd/core" }` — its own kind, not a reserved registration |
 | SYN11–SYN15 | The import chain | Middleware that answers, substitutes, mutates, redirects, delegates twice or reuses another import's definition cannot run a replacement; ordinary delegation reaches canonical `<Syntax>`; a deliberate middleware refusal stays a refusal; document-authored context and a look-alike reference change nothing |
-| SYN16–SYN18 | The site described | An ordinary run reports its own includes and registry; a workflow root reports its bundle without importing or running a member; a declared Markdown component's body reports the site it inherited |
+| SYN16–SYN18 | The site described | An ordinary run reports its own includes and registry; a bundled root reports its bundle without importing or running a member; a declared Markdown component's body reports the site it inherited |
 | SYN20–SYN22 | The record kept | Continuation restores the retained symbols after the environment moves and rediscovers nothing; missing, additional and wrong-typed payloads refuse before output or binding; a cancelled read completes teardown and commits nothing |
 | SYN23, SYN25b | Never permission | Symbols naming a component neither register, resolve nor authorize it. A fixed narrower reference without a generated availability input returns exactly its supplied symbols |
 | SYN47 | Generated presentation and availability | Bare reads keep the admitted component listing and empty structural and built-in categories before and after a named read. A fragment reports named `If` and `Loop` available and `Output` unavailable. A root reports named `If` and `Output` available. Both report `Content`, `Return`, and enclosing installed constructs and their regions unavailable by default |
 | SYN24 | One description | Inspection and validation describe the component identically, from one declaration |
 | SYN26 | Another loaded copy | A protected implementation built by a second loaded copy answers for nothing in the active execution |
 | SYN27 | Protected provenance | The symbols report the component under the `protected` origin kind in both the structured entry and the rendered Markdown, and never as a reserved registration; `inspectComponent` agrees |
-| SYN28 | Pinned provenance | A workflow-bundle component is reported at its canonical logical retained-source path *and* the retained source's own content hash, under the `workflow` origin kind, and stays in the user-provided category |
+| SYN28 | Pinned provenance | A bundle component is reported at its canonical logical retained-source path *and* the retained source's own content hash, under the `bundle` origin kind, and stays in the user-provided category |
 | SYN29 | The named form | Selected component and structural entries render their complete owner references once each in symbol order, not request order; installed regions state their parent and props; `as` binds identical text |
 | SYN30 | Availability and absence | Each entry states availability by full identity; custom components without authored documentation say so; structural references use owner metadata without a component fallback or handler invocation |
 | SYN31 | Atomic refusal | An unknown name, an empty list, a duplicate, a non-string member, a non-array value and an undeclared prop each refuse with no successful retained result |
@@ -14060,12 +13972,12 @@ through the captured capability because there is no other way to reach it.
 | FE16 | Repeated Evaluate occurrences cannot consume one another's records. |
 | FE17 | Actual cancellation stops active work, waits for cleanup, and records no false success. |
 | FE18 | One closed current record shape, marked as itself; a record an earlier build wrote is refused as unreadable history before the admission it would have restored performs anything. |
-| FE19 | Canonical `text` produces identical output across fresh workflow executions without warnings; `source` and `program` refuse before fragment effects under every profile. |
+| FE19 | Canonical `text` produces identical output across fresh executions without warnings; `source` and `program` refuse before fragment effects under every profile. |
 | FE20 | Admission retains no Workspace basis or request inventory; continuation checks the exact source and selected classes and spellings with their identities, forms and effects, while destination policy is asked live where each request is performed. |
-| FE21 | Ordinary and workflow hosts exercise the same fragment evaluator rather than separate semantic implementations. |
+| FE21 | Ordinary and Plugin-supplied hosts exercise the same fragment evaluator rather than separate semantic implementations. |
 | FE22 | `xmd plan` output remains ordinary text usable at the command boundary and acquires no special complete-root type. |
 | FE23 | An evaluation lacking write permission refuses the write before effects, including when the write component appears in trusted symbols. **Receives the Evaluate clause of #758's SY21**; the half that stays in #759 is that symbols text alone registers, resolves and authorizes nothing. |
-| FE24 | Repository files, workflow bundle members, declared Markdown, ordinary and reserved registrations, middleware answers or mutations, document context, and another loaded package copy each fail to replace `<Evaluate>`; honest middleware delegation reaches canonical core and a deliberate middleware refusal remains a refusal. |
+| FE24 | Repository files, bundle members, declared Markdown, ordinary and reserved registrations, middleware answers or mutations, document context, and another loaded package copy each fail to replace `<Evaluate>`; honest middleware delegation reaches canonical core and a deliberate middleware refusal remains a refusal. |
 | FE25 | A replacement whose body deliberately ignores `allow={["read"]}` and writes through wider ambient permission is never invoked; canonical `<Evaluate>` refuses the write before any provider call or mutation. |
 | FE26 | Protection itself grants nothing: a selection whose spellings all read stays unable to write, and selecting `<Evaluate>` refuses at capture because its declaration offers no generated form. |
 | FE27 | Structural constructs remain selected by structural dispatch, while repository replacements for ordinary `<File>`, `<Fetch>`, and `<Elicit>` still win at ordinary authored sites. Their replaceability does not let them enter a generated fragment unless the trusted profile admitted that exact identity and form. |
@@ -14083,7 +13995,7 @@ answer, request, file mutation, or other program effect occurred. The
 implementation tiers carrying the elaborated evidence are `GX` for the durable
 protocol, the ceiling table and the profile's entry rules, `CIV` for what a
 provider's stated identity is bound to, and `FT` for `<Fetch>` itself.
-FE31–FE35 join the existing Evaluate, generated-XMD and workflow-adapter tiers.
+FE31–FE35 join the existing Evaluate, and generated-XMD tiers.
 Journal evidence discriminates occurrence isolation, ordinary
 persist-before-resume replay and projection cleanup ordering; existing
 structured-concurrency and invocation failure behavior remains unchanged. FE34's
@@ -14135,7 +14047,7 @@ One checked-in Markdown suite runs the real command against a fixture directory.
 
 One root execution on every invocation, and no second one: the packaged plan
 command document, an adapter that invokes the packaged `<Plan>` Component,
-which owns the visible generation, repair, review and failure workflow. The
+which owns the visible generation, repair, review and failure procedure. The
 approved Plan is the result rather than something to run — stdout by default, or
 an exclusively created `--output` file — and whether that program runs is the
 caller's own composition with `xmd run`. Defined in
@@ -14189,7 +14101,7 @@ and host tripwires; Tier UC shells out under each runtime for that entrypoint's
 own refusal; Tier UH drives the real host against a real file and a real
 advisory lock under Deno.
 
-### Tier WB — The workflow component bundle in core
+### Tier WB — The component bundle in core
 
 Provider-neutral, and portable across every runtime. Defined in §5.3 and §8.1.
 
@@ -14207,41 +14119,9 @@ Provider-neutral, and portable across every runtime. Defined in §5.3 and §8.1.
 | WB15 | Ordinary execution | `execute()` installs no catalog: a handler still answers an import |
 | WB16/WB17/WB18 | Journal shape | One selection per import holding exactly `kind`, `path`, `sourceHash` and `content`; an exact replay reconstructs from the record and resolves nothing; an unreadable record is one fixed diagnostic |
 
-### Tier WBA — Holding retained history to the bundle
-
-Provider-neutral, and portable across every runtime. Defined in §5.3.
-
-| # | Test | Verify |
-|---|------|--------|
-| WBA1 | Exact history | A history recording exactly this bundle replays without importing again |
-| WBA2 | Mismatch | A changed path, hash or content is refused; a name the bundle does not declare is refused as undeclared |
-| WBA3 | Wrong kind | A declared name recorded as anything other than a bundled component is refused |
-| WBA4 | Repository selection | A repository selection that is not the root is refused |
-| WBA5 | Malformed | A member too many, a member too few, a value that is not an object, and a member whose accessor throws are each one fixed diagnostic that publishes nothing |
-| WBA6 | Unknown entry | A well-formed workflow selection for an undeclared name is refused |
-| WBA7 | Defaults | A registered default keeps replaying by its recorded origin |
-| WBA8 | The root | The run's own root import is not held to the bundle |
-
-Every refusal appends nothing and invokes nothing.
-
-### Tier WFD — Reading a workflow's component declaration
-
-Provider-neutral, and portable across every runtime. Defined in
-[Workflow workspaces](./workflow-workspace-spec.md) §3.
-
-| # | Test | Verify |
-|---|------|--------|
-| WFD1/WFD2/WFD3 | Normalization | The declaration normalizes against the root's own directory, and the order the author wrote is not the order identity keeps |
-| WFD4 | Aliasing | Two names may point at one blob |
-| WFD5/WFD6 | Absence | No `workflow` member is no bundle; an empty mapping is refused |
-| WFD7/WFD8 | Closed shape | `workflow` declares exactly `components`, a non-empty mapping of name to path |
-| WFD9 | Paths | Empty, absolute, backslashed, NUL-bearing, traversing, unnormalized, URL, package, glob, directory and non-`.md` values are each refused |
-| WFD10 | Names the engine owns | Structural syntax and core's components cannot be claimed |
-| WFD11/WFD12 | Grammar | A key that is not a component name is refused without being printed; a dotted name is accepted |
-
 ### Tier GT — The read-only Git query capability
 
-Defined in [Workflow runs](./workflow-spec.md) §7. `GitQuery` asks; the
+Defined in [the Git specification](./git-spec.md) §10. `GitQuery` asks; the
 separate `Git` Api performs the authored durable transitions, and a
 replacement installed here never becomes a route to one.
 
@@ -14255,120 +14135,9 @@ replacement installed here never becomes a route to one.
 | GT6 | The shipped default | Against a real checkout, and with nothing replaced, all four direct operations answer from Git: the committed object id, the working tree root asked from a directory inside it, the repository's own object format, and the bytes the commit holds rather than the ones the working tree holds now |
 | GT7 | Outside a working tree | The default refuses, naming what it could not answer, rather than reporting a root |
 
-### Tier WR — Workflow runs
-
-Defined in [Workflow runs](./workflow-spec.md).
-
-| # | Test | Verify |
-|---|------|--------|
-| WR1 | Lifetime | Unreadable before the execution, readable inside it, unreadable after — while the installing scope is still alive |
-| WR2 | One value | Every read in one execution answers with the same frozen object |
-| WR3 | Isolation | Concurrent executions each read their own run |
-| WR4 | Completed journal | The run is restored and Git is never consulted; the replayed output's middleware reads it |
-| WR5 | Retired: Git base comparison | Historical Git-definition check removed by #880. Current source-bundle identity is specified in [Workflow runs §9.1](./workflow-spec.md#91-what-identifies-a-run) |
-| WR6 | Retired: moving Git base | Historical pinned-commit check removed by #880; current workflow definitions retain source bytes rather than resolving branches |
-| WR7 | Retired: Git preparation failure | The first-party Git preparation helper was removed by #880. Generic host-preparation failure and replay remain covered by WR18 and WR19 |
-| WR8 | A later failure | A document that fails after the run was recorded does not erase it |
-| WR9 | No workflow | An execution without a workflow installation invokes no process at all |
-| WR20 | One installation, two executions | A host that passes the same installation value to two concurrent executions gets two runs: each journal records its own, each document reads the run its own journal records, a sibling preparing or completing changes neither, repeated reads in one execution answer with the same frozen object, and a later ordinary execution sees no workflow run at all |
-| WR10 | No workflow, inside | `getWorkflowRun()` throws inside an execution that installed none |
-| WR11 | A malformed record | Refused, and the refusal never quotes what the journal held |
-| WR12 | Retired: slow Git base | Historical Git base-resolution concurrency check removed by #880 |
-| WR13/WR14 | Seeded journals | A completed and a truncated journal written by hand restore without any live run having happened |
-| WR18 | Recorded preparation failure | A programmatic installation raises no missing-evidence objection to its recorded preparation failure; the root does not expand and nothing is appended |
-| WR19 | Replaying a failed preparation | A preparation that failed before the root import left the bound pre-root terminal, and the identical execution reads that failure back: no Git, no preparation, no document policy, no root import, no expansion and no append |
-| WM1 | A non-delegating handler | A document handler that answers instead of delegating cannot fabricate a successful run: core refuses it, nothing expands, and the journal holds the canonical `workflow_run` record and one failed terminal rather than the handler's value |
-| WM2 | A substitute result | A result returned after delegating replaces neither the document nor the recorded run |
-| WM3 | Preparation precedes policy | The `workflow_run` record is already in the journal when the first public document handler runs |
-| WM4 | A relayed installation | An installation handed to canonical core as an opaque record of closures composes exactly as the constructor's own value does |
-| WM5 | Valid observation | A handler that observes and delegates still composes, and the run is unaffected |
-
-### Tier WD — Workflow definitions and storage contracts
-
-Provider-neutral, and portable across every runtime. Defined in
-[Workflow runs](./workflow-spec.md) §9.
-
-| # | Test | Verify |
-|---|------|--------|
-| WD1 | Round trip | A descriptor parses, serializes and parses back to the same value |
-| WD2/WD3 | Closed shape | An undeclared member is refused, and so is anything that is not an object |
-| WD4/WD5/WD6 | Descriptor identity | The current source-bundle descriptor carries neither a version nor a kind discriminator; extra discriminator members refuse, and source hashes have the length and lowercase hexadecimal form required by the declared hash algorithm |
-| WD7/WD8 | Root document path | Absolute, backslashed, NUL-bearing, empty, `.`, `..` and unnormalized paths are refused; ordinary nested paths are not |
-| WD9 | No echo | A refusal never quotes the value it refused |
-| WD10/WD11/WD12 | Stored shapes | Exactly six statuses; both stop-reason variants, and neither a mixture nor a message |
-| WD13 | Canonical values | Key order does not change what a value is named |
-| WD14/WD15/WD16 | Compatible reuse | Every immutable field is compared and named when it differs; status, stop reason and timestamps take no part |
-| WD17 | No provider | `create` and `lookup` refuse rather than answering with an empty store |
-| WD25/WD26 | Bundle round trip | A descriptor closed over no bundle writes no `components` member; a bundled one round-trips a sorted five-entry array unchanged |
-| WD27 | Bundle hashes | A source hash is held to the length and case the descriptor's own object format requires |
-| WD28/WD29 | Canonical bundle | Sorted by name, one entry per name, non-empty; each entry closed and naming a repository-relative POSIX Markdown path |
-| WD30 | Retained descriptors still read | A descriptor stored before the member existed parses, means "closed over no components", and serializes back byte for byte; a written member naming no bundle is refused |
-| WD31 | No echo | A refusal never quotes a component's name, path or hash |
-| WD32/WD33/WD34/WD35 | Bundle identity | The same bundle is the same run; a changed name, path, hash or set conflicts as `definition`; a run closed over a bundle is never one closed over none; what a run accumulates still takes no part |
-
-### Tier WS — Retained workflow runs
-
-Runs against the production Deno adapter, on real files. Defined in
-[Workflow runs](./workflow-spec.md) §9.
-
-| # | Test | Verify |
-|---|------|--------|
-| WS1 | One file, no registry | A run is one file named for its ID, and nothing else appears |
-| WS2/WS3 | Compatible create | Creating an id twice addresses one run; props compare as values, not text |
-| WS4/WS5 | Conflict | Every immutable field refuses a different value, naming the field and never the value |
-| WS6 | Missing lookup | Creates no file |
-| WS7 | Collision | A database holding another run is refused rather than adopted |
-| WS8/WS9 | Unusable request | An unparseable request, and a storage root that is not absolute, are refused before anything is opened |
-| WS8b/WS8c | Fabricated input | A request that is not an object, an undeclared member, and a run id that is not a usable id all answer rather than throwing |
-| WS10–WS12 | Status and stop reason | All six statuses survive with their reasons; a journal reason names an event the run holds, and one that does not is refused; a reason is parsed on the way in |
-| WS13/WS14 | Document executions | Start and every resume get a record; an execution finishes once |
-| WS15–WS15c | Retrieval metadata | Replaceable and clearable without touching identity; two handles neither lose each other's revision nor carry one past a clear |
-| WS16/WS17 | Restart | Identity, state, retrieval and executions restore; an unfinished execution stays unfinished |
-| WS18 | Closed handle | Answers with a failure and reopens nothing |
-| WS19–WS21 | Not our database | A foreign application ID, non-SQLite bytes, and older and newer schema versions are refused and left unchanged |
-| WS21b | Not pristine | A file carrying a version, or somebody else's tables, is not initialized into |
-| WS22 | Not shaped like version 1 | A missing table, a missing singleton row, a dropped constraint, an extra table and an extra view are each damage |
-| WS23–WS26 | Values a record cannot use | A descriptor that describes nothing, an empty identity or base, a timestamp that is not an instant or names a day that never happened, a stored stop time, an empty journal identity, and props that are not an object are refused without quoting what they held |
-| WS24d | A number too large to hold | A 64-bit stored value reaches a parser instead of escaping as an error quoting it |
-| WS27 | Damage | A scribbled page is reported as damage, and the file stays where it is |
-| WS33a–WS33c | Version 1 amended for answers | Version 1 declares the retained answer table and creates it empty; the shape before it is refused unchanged as an incomplete pre-release; an answer table rebuilt without its constraints is damage rather than a row to read |
-
-### Tier WJ — The retained journal and caller-owned transactions
-
-Defined in [Workflow runs](./workflow-spec.md) §9.5–§9.6.
-
-| # | Test | Verify |
-|---|------|--------|
-| WJ1/WJ2 | Order and representation | Events replay in append order, stored as the protocol wrote them |
-| WJ3 | Stable identity | An event keeps its opaque ID across reads and across processes |
-| WJ4 | Unreadable row | A row that is not an event is refused rather than replayed |
-| WJ5–WJ5b | Filtering order | A gate that rejects leaves no row, through the standalone journal and through a transaction's |
-| WJ5c/WJ5d | Insertion failure | A real SQLite refusal leaves no partial event, and an append it had already accepted in the same transaction goes away with it |
-| WJ6/WJ6b | Cancelled filtering | A gate cancelled mid-scan leaves no row, through the standalone journal and through a transaction's |
-| WJ7/WJ8/WJ9 | Transaction outcome | A completed body publishes; a failed or cancelled one publishes nothing and leaves the handle usable |
-| WJ10/WJ11 | Nesting | A transaction inside a transaction, and an ordinary operation inside a body, are refused rather than deadlocked |
-| WJ12 | Escaped handle | A transaction handle kept past its body appends nothing |
-| WJ13/WJ14 | Teardown | Cleanup belonging to work the body started is inside the transaction when it commits, and rolls back with it when it fails |
-| WJ15–WJ15c | Savepoint and nesting | Nested work rolls back inside a transaction that still commits; a savepoint outside any transaction is refused; a transaction on another run does not hide the one already held |
-| WJ16/WJ17 | No accidental enlistment | An unrelated append waits for an open transaction, and neither joins it nor is rolled back with it |
-| WJ18/WJ19 | Serialization | Operations never overlap; one cancelled while queued never reaches the database |
-| WJ20/WJ21 | Two handles, one run | A second handle waits without stopping the host, and its work is not enlisted in the first's transaction |
-| WJ22/WJ23 | Concurrent creation | Compatible callers converge on one run; conflicting ones produce one winner and one conflict |
-| WJ24 | Two processes | Two real processes racing to create one run leave one winner and one conflict |
-| WJ25 | A second process | Restores the run, preserves journal order and identity, and performs no recorded operation again |
-| WJ26 | Exact routed publication | The existing secret gate completes before one exact active token delegates the already-filtered event to `transaction.journal` |
-| WJ27 | Routed gate refusal | Gate rejection and cancellation reach no routed insertion |
-| WJ28 | Invalid route | Missing, fabricated, foreign and cross-run routes are refused before insertion |
-| WJ29/WJ30 | Expired route | Completed, closed, stale-generation and escaped routes cannot bind or append |
-| WJ31 | No ambient enlistment | An unrelated concurrent append does not inherit a publication-local route and survives the routed transaction's rollback |
-| WJ32 | Nested run routes | A route for another WorkflowRun delegates to the enclosing run's destination instead of hiding it, even under a colliding loaded-copy handler |
-| WJ33 | Replay stays ordinary | `readAll()` never enlists and never invokes a secret gate |
-| WJ34 | Terminal ordinary destination | A same-named enclosing handler cannot suppress an unbound ordinary append ahead of the provider-owned terminal destination |
-| WJ35 | Terminal routed destination | A same-named enclosing handler cannot suppress a routed append or bypass provider-owned exact-token validation |
-
 ### Tier DLC — Live durable-operation coordination
 
-Defined in [Workflow runs](./workflow-spec.md) §9.5–§9.6.
+The coordination seam a live durable operation publishes through.
 
 | # | Test | Verify |
 |---|------|--------|
@@ -14381,92 +14150,11 @@ Defined in [Workflow runs](./workflow-spec.md) §9.5–§9.6.
 | DLC7 | Cancellation | Cancellation during execution or publication produces no late or duplicate Yield |
 | DLC8 | Explicit selection | A selected coordinator affects only the operation that names it and receives non-operational journal provenance rather than stream capabilities |
 | DLC9 | Callback compatibility | Callback-based durable effects retain their existing behavior |
-| DLC10 | Fail-closed Workspace | A missing Workspace provider activates fail-stop before execution or publication and persists no Yield or Close |
-| DLC11 | Workspace isolation | Replaceable context carries only provider routing; the selected provider directly invokes the credentialed execution-owned capability, while unrelated durable operations stay on the default coordinator |
-| DLC12 | Workspace replay | Replayed Workspace operations require no live provider |
-| DLC13 | Runtime-neutral boundary | No module of the shared coordination surface names a storage, connection, savepoint or transaction-token type outside its own prose, reads a host global, or loads a module only one host can resolve. Host globals (`process`, `Deno`, `Bun`, `Buffer`, `globalThis`, `navigator`, `__dirname`, `__filename`) are recognized as parsed identifier references, so a word containing one and a property of that name are not crossings, while cross-runtime Web APIs such as `crypto` are never crossings. Module loading is read from parsed syntax — static imports and re-exports, `import type`, type-position `import()`, dynamic `import()`, `import =` and `require()` — with quoted and no-substitution template specifiers decoded, so comments and strings that merely contain import syntax load nothing. A destination the surface computes cannot be shown not to be a host module and is refused. Host schemes (`node:`, `bun:`, `deno:`, `cloudflare:`, `workerd:`), whole path segments naming any runtime this repository builds an entry point for (`deno`, `node`, `bun`, `compiled`, `cloudflare`, `workerd`), vendored sources and host process modules are classified by shape rather than by an enumerated list |
 | DLC14 | Provider infrastructure failure | A selected coordinator activates one first failure by identity and fences later execution and publication |
-| DLC15 | One-shot Workspace invocation | A provider can use the execution-owned invocation capability only during its original call; retained execution, publication and failure operations are refused after completion |
-| DLC16 | Loaded-copy Workspace selection | A provider installed by one physical package copy coordinates one operation created by another copy exactly once without sharing a capability through context or a module registry; substituted selection and retained handles remain fail-closed |
-| DLC17 | Forged contextual completion | A same-named invocation middleware that returns a forged successful response reaches no provider, executor or publication; fail-stop prevents Yield and Close persistence and fences later durable work |
-| DLC18 | Missing-provider phase refusal | No same-named invocation middleware or execution capability is reached when provider selection is missing |
-| DLC19 | Authoritative published result | Middleware that delegates and replaces the returned response cannot replace the exact Result recorded by the execution-owned publication |
 | DLC20 | Post-completion isolation | Throwing, suppressing or delegating twice after authoritative completion cannot alter the result or repeat provider, execution or publication work |
 | DLC21 | Retained continuation refusal | A contextual continuation retained beyond its original live invocation is stale and cannot repeat execution or publication |
 | DLC22 | Minimum-priority invocation isolation | An enclosing same-named minimum-priority handler receives no invocation capability or operational phase and cannot acknowledge publication without delegation |
 | DLC23 | Minimum-priority failure isolation | A minimum-priority collision cannot replace first-failure activation; the exact execution-owned failure remains authoritative and no event persists |
-
-### Tier WAC — Atomic provider-level Workspace coordination
-
-Defined in [Workflow runs](./workflow-spec.md) §9.5–§9.6 and [Workflow
-workspaces](./workflow-workspace-spec.md) §13.
-
-| # | Test | Verify |
-|---|------|--------|
-| WAC1 | Atomic success | A real DOFS mutation, immutable root, current-root pointer and filtered Yield remain invisible until their one caller-owned transaction commits; the next serialized turn sees both state and event |
-| WAC2 | Supported topology | Write, overwrite, delete, rename, directory, mode, symlink and hardlink operations pass through the adapter-private proof operation |
-| WAC3 | Known operation failure | A documented filesystem refusal rolls back its mutation savepoint and commits one failed Yield against the previous root |
-| WAC4 | Backing insertion failure | A real journal refusal rolls back mutation, root, pointer and event, activates the exact `DurablePersistenceError`, and fences later work |
-| WAC5 | Secret-filter refusal | The existing gate runs before routed insertion; rejection rolls back the outer transaction and activates no compensating event |
-| WAC6 | Cancellation | Cancellation before mutation, during mutation and during child teardown publishes no state or event |
-| WAC7 | Infrastructure fail-stop | A caught provider infrastructure failure retains identity, rolls back everything and prevents later Workspace and ordinary durable execution |
-| WAC8 | Concurrency isolation | A second same-run handle waits cooperatively without enlisting while a different run remains usable inside the outer transaction scope |
-| WAC9 | Replay | A retained Workspace Yield bypasses the Deno coordinator and mutation completely |
-| WAC10 | Effect admission | Exact proof executors work; missing, symbol-forged, foreign, closed and stale handles are refused before savepoint SQL or mutation |
-| WAC11 | Journal provenance | The selected raw journal and explicitly preserved trusted wrappers of it, nested, publish and commit; an in-memory stream, another run's journal, copied properties, the former symbol name, a custom look-alike, an ordinary guard and a wrapper another loaded copy tried to prove are refused before savepoint, mutation or publication |
-| WAC12 | Post-publication rollback | A transaction-owner failure after the routed append rolls mutation, retained root, pointer and event back and fences later work |
-| WAC13 | Pre-commit cancellation | Cancellation after routed publication but before commit retains no mutation, root, pointer, Yield or Close |
-| WAC14 | DOFS continuation lifetime | The proof adapter uses only pinned synchronous byte operations; cancellation before a call performs no mutation, cancellation after it rolls back, mutation teardown precedes savepoint rollback, and the connection remains usable |
-| WAC15 | Mutation teardown failure | Child-teardown failure rolls the mutation and outer transaction back, activates that infrastructure failure and fences later work |
-| WAC16 | Current-root failure | A real current-root update refusal rolls the captured root, live mutation, pointer and event back |
-| WAC17 | Existing fail-stop precedence | An already-active `DurablePersistenceError` retains exact identity and prevents Workspace coordination and mutation |
-| WAC18 | Savepoint SQL failure | Actual savepoint create, rollback and release refusals poison the coordinated outer transaction and publish nothing |
-| WAC19 | Middleware publication isolation | Enclosing default-order Workspace middleware receives only provider selection and cannot replace publication with a no-op; mutation, root, pointer and one filtered Yield still commit together |
-| WAC20 | Middleware failure isolation | Enclosing Workspace middleware cannot replace failure activation; provider infrastructure failure rolls back all state, retains exact identity and fences later effects |
-| WAC21 | Selection refusal | A substituted or foreign provider selection is rejected before transaction or savepoint work and leaves no mutation, retained root, pointer change, Yield or Close |
-| WAC22 | Minimum-priority publication isolation | A minimum-priority same-named handler cannot observe or acknowledge publication; the real mutation, retained root, current pointer and filtered Yield commit together |
-| WAC23 | Minimum-priority failure isolation | A minimum-priority same-named handler cannot replace infrastructure-failure activation; the exact first failure rolls back mutation, roots and journal and fences later work |
-| WAC24 | Real host crash | A `SIGKILL` while the mutation, immutable root, current-root pointer and routed journal row are written and uncommitted leaves a second connection seeing only the baseline, and a fresh process recovers the baseline filesystem, root, retained counts and journal exactly |
-| WAC25 | Committed restart | A second process reopens a run whose Workspace effects committed in a process that has ended, observes the same filesystem, current root, ordered events, event identities and event-to-root associations, and performs no recorded effect again |
-| WAC26 | Historical reconstruction | A fresh process selects an older event's root through the adapter-private materializer, invalidates the authoritative negative resolution, rebuilds its exact topology, bytes, modes, hardlinks and symbolic links from that root's retained DOFS content, and resnapshots to the selected identity |
-| WAC27 | Storage-view commit | A row written through the mutation's storage view and its filesystem bytes commit together against the root its journal event names ([workspace-effect-transaction.test.ts](../packages/workflow/tests/workspace-effect-transaction.test.ts)) |
-| WAC28 | Storage-view rollback | A refused mutation rolls back its storage-view row and filesystem bytes, retains no new root and records its failed Yield against the baseline root ([workspace-effect-transaction.test.ts](../packages/workflow/tests/workspace-effect-transaction.test.ts)) |
-| WAC29 | Mutation capability lifetime | Storage, filesystem and savepoint capabilities retained by a completed mutation refuse even while its enclosing transaction remains open before commit ([workspace-effect-transaction.test.ts](../packages/workflow/tests/workspace-effect-transaction.test.ts)) |
-
-### Tier WTX — WorkflowRun savepoints and transaction ownership
-
-Defined in [Workflow runs](./workflow-spec.md) §9.6.
-
-| # | Test | Verify |
-|---|------|--------|
-| WTX1 | Successful operation savepoint | Release follows child teardown and retains the savepoint's work inside the outer transaction |
-| WTX2 | Nested and ordinary failure | Each failed savepoint rolls back only its own work, and the outer transaction may continue |
-| WTX3 | Cleanup failure | A failure during child teardown rolls back the operation savepoint |
-| WTX4 | Cancellation | Cancellation before entry, during mutation and during teardown strands no savepoint |
-| WTX5 | Shared allocator | Synchronous DOFS and operation savepoints draw collision-free names from one connection-owned allocator |
-| WTX6 | Savepoint SQL failure | Creation, rollback or release failure poisons the outer transaction so it cannot commit |
-| WTX7 | Exact active transaction | Handles and tokens authorize work only during their exact active transaction |
-| WTX8 | Foreign identity | Foreign, fabricated and cross-run identities are refused before SQL |
-| WTX9 | Lease and generation fences | Closed leases and stale connection generations cannot recover private handles |
-| WTX10 | Savepoint rollback cache coherence | A failed mutation restores the file and both authoritative caches before the caller continues and commits the outer transaction |
-
-### Tier WRR — Immutable retained Workspace roots
-
-Defined in [Workflow runs](./workflow-spec.md) §9.4 and §9.6–§9.7.
-
-| # | Test | Verify |
-|---|------|--------|
-| WRR1 | Canonical empty root | Fresh complete-v1 storage retains the exact root-only canonical manifest and its content-addressed identity |
-| WRR2 | Complete canonical topology | Paths, metadata, symlinks and deterministic hardlinks form canonical bytes; DOFS manifests and blobs are retained exactly without copied file bytes |
-| WRR3 | Mutation-derived roots | Create, overwrite, delete, rename, directory, mode, symlink and hardlink changes produce the corresponding immutable roots |
-| WRR4 | Historical restoration | An older root restores exact topology and content, resnapshots to its identity and clears authoritative negative caches |
-| WRR5 | Restoration rollback | A restoration failure rolls back its savepoint and preserves the prior live frontier and current-root pointer |
-| WRR6 | Read-only corruption | Root, reference, content, chunk, topology and live/current corruption is refused without changing the database |
-| WRR7 | Bigint-safe corruption | Maximum-width SQLite integers produce a redacted `WorkflowDatabaseCorruptError`, never a raw or value-leaking conversion failure |
-| WRR8 | Teardown before validation | Child cleanup finishes before final live/current validation, and a stale capture cannot commit |
-| WRR9 | No unsafe garbage collection | The production closure neither exposes nor invokes Cloudflare DOFS garbage collection |
-| WRR10/WRR10b | Outer rollback cache coherence | Failure and cancellation after an uncommitted removal and negative lookup roll back and invalidate both authoritative DOFS caches |
-| WRR11 | Historical file size | Every historical file entry's declared size agrees with its retained DOFS manifest during read-only recognition |
 
 ### Tier DT — Document target symbols, selectors, and projection
 
@@ -14536,68 +14224,6 @@ Defined in [Workflow runs](./workflow-spec.md) §9.4 and §9.6–§9.7.
 | TX43 | One read across phases | Two valid recorded selections behind one accessor — Alpha then Beta — resume as Alpha: Alpha's section executes, Beta's never does, the source is read once, and the appended Close describes the Alpha execution |
 | TX38–TX41 | Totality, on the envelope | A result that refuses to be read, a value that refuses to be read, a settlement that refuses to be read, and a successful result with no value are each malformed rather than unrelated — the fixed cause-free diagnostic, no recorded terminal result reused, no planted text anywhere, nothing expanded and nothing appended, for the original failing selector and for a different selector that would otherwise succeed |
 | TX42 | Ordinary failed settlement | A root import recorded as failed for non-selection reasons is left alone by this protocol |
-### Tier RR — Retained workflow-run installation
-
-Defined in [Workflow runs](./workflow-spec.md) §3.1.
-
-| # | Test | Verify |
-|---|------|--------|
-| RR1 | Exact record | The retained run is recorded verbatim; no identifier is allocated and Git is never consulted |
-| RR2/RR3 | Restoration | A truncated and a completed journal each restore the retained run without recording it again |
-| RR4 | A different run id | Refused as `StaleInputError` naming the field, never either value, and the root document does not expand |
-| RR5 | A different bundle or target | Refused on the same terms as RR4, naming `bundleHash` or `targetPath` rather than either value |
-| RR6 | A malformed record | Refused rather than coerced, without quoting what the journal held |
-| RR7 | An unusable installation | A missing or empty required `runId` or `bundleHash` is refused before any document executes |
-| RR8 | A completed journal recording no run, or more than one | A terminal result whose journal holds no successful `workflow_run` record, holds one that failed, or holds two is refused before the recorded root result is handed back, and without appending anything |
-| RR9 | A completed journal recording another run | A completed journal whose record names a different run, or holds a value that does not read as a run at all, is refused on the same terms as a truncated one |
-| RR10 | Suppressed guard policy | A completed run-a journal resumed as run-b is refused beneath a `ReplayGuard` that answers check, admit or decide without delegating — nothing expands, nothing is emitted, nothing is appended |
-| RR11 | A guard from another loaded copy | The same, beneath a suppressing handler installed through an independently constructed descriptor of the guard's stable name |
-| RR12 | Valid replay under the same suppression | A completed journal that does agree still returns its recorded result with zero live execution |
-| RR13 | Policy still composes | A public guard observes the admitted history, and one that rejects it still refuses |
-| RR14 | Non-canonical records | A same-typed Yield under another name, under a child coroutine, or holding a value with an extra member establishes nothing, and none of what it held is quoted back |
-| RR15 | Failed establishment in a truncated history | A recorded `workflow_run` failure fails closed rather than replaying its planted text for a run storage already describes |
-| RR16 | What a refusal retains | Inspecting the whole error object — not only its message — finds no immutable run-identity values or planted description members; historical `base` and `pinnedCommit` input is not reintroduced as run identity |
-| RR17 | Suppressed or reordered `Execution` policy | A handler that hands the durable run a different stream — the package's own descriptor or one built elsewhere, registered before or after the workflow installation — cannot make another run's journal replay |
-| RR18 | One retained snapshot | A journal whose recorded value shifts between reads is settled once: identity admission, guard observation and replay are handed the same objects, and the second answer is never reached |
-| RR20 | A hostile recorded value | A value whose `ownKeys`, `getOwnPropertyDescriptor` or getter refuses, and one whose classification refuses, each become the same fixed refusal — nothing reused, executed, emitted or appended, and the whole error object carries none of the planted text |
-| RR21 | A duplicate canonical record | Two entries under the canonical run identity are refused in every settlement combination — successful+successful, successful+failed, failed+successful, failed+failed — because the record is written once and a second entry describes a second run however it ended |
-
-### Tier WF — The workflow document filesystem
-
-Defined in [Workflow runs](./workflow-spec.md) §10.
-
-| # | Test | Verify |
-|---|------|--------|
-| WF1 | Public routing | `<File>`, `<Dir>` and `<Glob>` reach the run's logical Workspace, and a host `API.Files` spy installed outside the run observes nothing for any read, write, directory ensure, refusal or search |
-| WF2 | Atomic write | File bytes, the current-root pointer and one filtered Yield are all visible to a second connection together, and the newest journal row names the published root |
-| WF3 | Recorded read | A read is its own durable effect whose recorded value is the content it read |
-| WF4 | Historical read | A read restores its recorded content where the current frontier holds something else |
-| WF5 | Create/delete/create | A history built through the provider-private mutation seam replays recorded results in order, performing no mutation and consulting no current file |
-| WF6 | Lexical refusal | An empty, absolute or escaping path is refused without an effect being recorded and without a host call |
-| WF7 | Rolled-back refusal | A documented refusal publishes a `rolled-back` outcome, leaves the current root unchanged and creates none of the parents the attempt would have needed |
-| WF8 | Target refusal | Replacing a directory is refused as `unchanged` before anything is attempted |
-| WF9 | Foreign journal | A file effect published into a stream that is not the run's is refused before mutation, leaving the journal and the Workspace as they were |
-| WF10 | Denied temporary directory | `<TempDir>` receives the operation-denied infrastructure failure and no host directory |
-| WF11 | The search's shape | Sorted, deduplicated, POSIX-relative regular files, on HF3's contract: neither a file symlink nor a directory symlink is a result, and a file reachable through a directory symlink is reported once, by its own path |
-| WF12 | Discarded partial mutation | A write that refuses after creating two parent directories leaves neither behind, leaves what the Workspace already held untouched, records the sanitized refusal, and does not stop the next effect from committing |
-| WF13 | Unreadable history | A recorded outcome carrying a member its variant does not have, a member of the wrong type, or a phase or reason the operation's vocabulary does not hold, is refused as exactly the cause-free `protocol` provider invariant — nothing the record held is repeated back, and no later file effect is performed |
-| WF14 | The transaction filesystem is the provider's | Contextual middleware installed from inside the document — including descriptors rebuilt for every name a filesystem seam has used — neither observes nor replaces the filesystem a Workspace transaction hands its body |
-| WF15 | Atomic deletion | `<File.Delete>` removes one file and records one `delete` effect whose outcome is `{ kind: "deleted" }`; the current root, the newest journal row's root and the published effect agree, and a neighbouring file is untouched |
-| WF16 | Deleting nothing | Two deletions of a path that names nothing both record the same successful outcome, and the run's committed root is the one it started with |
-| WF17 | Logical links | A link to a file and a link to a directory are each removed as the link, and what either named is still there |
-| WF18 | Every directory | An empty directory and a full one are both refused at the target phase, with no removal performed and the committed root unchanged — the row that discriminates the pinned filesystem, whose nonrecursive `rm` removes an empty directory |
-| WF19 | Paths that name nothing removable | An empty path is refused by prop validation before the component runs; an absolute path and a `..` escape are refused lexically with no effect recorded; a parent link whose target leaves the Workspace root is refused at resolution and publishes that refusal against the unchanged root. None performs a removal |
-| WF20 | Rollback after the removal | An infrastructure failure between the removal and publication rolls the outer transaction back: the file, the committed root and the committed effect history are all the ones the run started with |
-| WF21 | Completed replay | A completed deletion restores its outcome without a second low-level removal, even where the path was privately recreated afterwards, and appends nothing |
-| WF22 | Cancelled deletion | A halt between the removal and the commit publishes no outcome and moves no root; the continuation, which has no record of it, performs and records the deletion exactly once |
-| WF23 | Atomic directory ensure | A recursive creation, its one `workspace_file` outcome and the resulting current Workspace root become visible together; content begins only after that commit |
-| WF24 | Directory refusal rollback | A target or intermediate non-directory rolls its savepoint back, publishes only the sanitized refusal against the unchanged root and begins no content; neither a partial parent nor host detail survives |
-| WF25 | Existing directory and retained root | Ensuring an existing populated directory preserves its contents and commits a successful effect whose resulting root is the run's authoritative current root |
-| WF26 | Directory replay and cancellation | Completed replay restores the recorded success and retained root without creating again; cancellation before commit publishes no effect or root, while cancellation of later content leaves the committed directory and restores the enclosing cwd |
-| WF27 | A denied write | The live performer publishes the ordinary sanitized `permission-denied` refusal in the phase it stopped at, the current root and the Workspace are the ones it started with, and a read in the same run is still permitted — the class each operation asked for is what decided it |
-| WF28 | A completed effect under a narrower policy | Replay restores the recorded outcome, asks no permission at all and enters no performer, and appends no journal event |
-| WF29 | Unrecorded work | After an interrupted run, the continuation's one unrecorded write asks current policy and is refused, while the recorded write ahead of it neither asks nor reaches the filesystem |
-
 ### Tier EP — The execution protocol
 
 Defined in §8.1.
@@ -14669,194 +14295,9 @@ Defined in §8.1.
 | DP28 | The complete canonical terminal | A recorded success carrying an otherwise-valid binding, inner failure data of the wrong shape or carrying an extra member, and rendered output a pre-root terminal never has are each the fixed unreadable-root diagnostic, quoting nothing the record held |
 | DP29 | Hostile after inspection | At both pre-root boundaries, a failure that answers safely while canonical core inspects it and throws afterwards is not the object the completion reports: reading the reported error repeatedly, every way, never throws; no planted text is in the result or the journal; and the bound terminal still replays without running preparation, policy, import or authored work |
 | DP30 | A mutated canonical refusal | Middleware that catches the refusal the expansion raised, installs throwing `name`, `stack` and `cause` accessors and a planted `message`, and rethrows the same object does not decide what the completion reports: the result is a fresh `DocumentProtocolError` carrying core's original reason, repeated inspection never throws, no planted text is in the result or the journal, nothing authored runs, and the bound terminal replays without policy, preparation, import or append |
-### Tier WFC — `xmd workflow start` and `xmd workflow resume`
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §3.
-
-| # | Test | Verify |
-|---|------|--------|
-| WFC1 | Two starts | Two starts without `--id` report two different run ids and both complete |
-| WFC2 | Reuse | A compatible reuse of an explicit id addresses the same run; an incompatible one is refused, publishes no status and leaves the stored run as it was |
-| WFC3 | Properties | Generated `--props-*` arguments and their help come from the pinned definition; every property form is refused on `resume` |
-| WFC4 | Pinned bytes | An uncommitted working-tree edit does not reach the run: the committed document executes |
-| WFC5 | Resume | A resume names only a run and finds its definition through retained metadata; a document argument is refused |
-| WFC6 | Failure | A failing document exits 1 and retains `failed`; a compatible reuse replays that failure. The component search path is empty, so a component beside the definition never resolves |
-| WFC7 | Storage | A missing run and an unreadable database are reported without a status line, and the database is left byte-identical |
-| WFC8 | Grammar | A missing or unknown subcommand, a missing target, a third argument, `--id` on resume, an agent option and an inline document are each refused |
-| WFC13 | Answer grammar | `answer` is an action whose refusal names the run; each of its three arguments is required and named when missing; a value that is not JSON, a fourth argument, and every option belonging to another action are refused, while `--no-secret-detection` is its own; `resume` grows no second positional |
-| WFC9 | Definition | A non-Markdown root and a path outside the repository fail before a run id is reported |
-| WFC10 | `xmd run` | Ordinary `xmd run` is unchanged and still writes into the caller's own filesystem |
-| WFC14 | Bundled stages | A root declaring five components reaches each of them, and a nested one, from the commit — while every checkout copy says something else |
-| WFC15/WFC16 | Establishment | A declared component the commit does not hold, one that is not Markdown the engine can read, and one that names a directory each refuse before a run id is reported |
-| WFC17 | Bundle reuse | A compatible reuse addresses the same run; a committed change to one component refuses as `definition`, publishes no status, exposes no source or path, and leaves the history byte-identical |
-| WFC18 | Resume from the tree | A resume reaches every stage after the root and every component are deleted from the checkout |
-| WFC19 | Unreachable bundle | A resume whose retained repository is gone is refused, publishes no status, and leaves the lifecycle records exactly as they were |
-
-### Tier WLI — Immutable lifecycle inspection
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §4. Runs against
-the production Deno adapter, on real run files.
-
-| # | Test | Verify |
-|---|------|--------|
-| WLI1 | One snapshot, one moment | The record, executions, journal frontier and current Workspace root are read together, so no two of them describe different commits |
-| WLI2 | An absent run | Reported as absent, and no database is created by having looked |
-| WLI3 | Reading changes nothing | `status`, `list` and `history` leave every byte, row and file mode as they found them |
-| WLI4 | List order and namespace | Newest update first, and only the `<hash>.sqlite` namespace is enumerated |
-| WLI5/WLI5b/WLI5c | One bad candidate fails the list | A foreign candidate, a healthy database at another run's name, and a retained id no reader can see each fail the whole request rather than returning the healthy subset |
-| WLI6 | History is what was retained | Every event with its exact id, Workspace root and authored source |
-| WLI7 | An unparseable source | A present source position that does not parse makes that entry unreadable rather than the run |
-| WLI8 | Inspection reaches nothing | A partial run is inspected without reaching storage, Git or the journal |
-| WLI9 | Ids are not patterns | An id holding `*` or `?` addresses exactly its own run |
-| WLI10 | A crashed run reports its committed state | A run whose host was killed mid-transaction reports the state it committed — not the record change, deletions or insertions that transaction held — and its database and journal are byte-for-byte what the crash left, still refusing a direct read-only reader with `SQLITE_READONLY_ROLLBACK` |
-| WLI11 | Discovery is still complete | A healthy run and two crashed ones are listed together in the order the same runs were answered in while all three were readable, which is still newest update first with the run id breaking ties; at most one private copy exists at a time |
-| WLI12 | The pair is copied under coordination | A real second process opening the same database through the production registry cannot finish its first read while inspection holds coordination with the pair copied; and an owner that recovers the source first is read as an ordinary run, with nothing copied |
-| WLI13 | Recognition survives recovery | Four crashed candidates — an undeclared schema object, a run under another run's name, a retained row that is not the timestamp its column claims, and a current Workspace root the run does not retain — each answer after recovery with the identical refusal, class and message the same damage produces while the candidate is still readable; none is folded into the recovery refusal, none quotes a retained value or the removed copy, and each still fails the whole list |
-| WLI14 | Only the exact condition recovers | `SQLITE_READONLY_ROLLBACK` alone enters recovery; the primary readonly code and every other extended readonly code — including ones carrying the identical message — do not |
-| WLI15 | A recovery that cannot finish | A sidecar that cannot be opened, a scratch directory gone before the copy, and a copy that is not a database each refuse with the typed inspection-recovery error, an undefined `scratchPath`, no residue, no SQLite wording and no cause, and fail a list whole. Cancellation with successful cleanup stays Effection control flow and leaves no copy. A real removal refusal is the authoritative outcome however the call is ending — answered, cancelled before the answer, or cancelled after it while the removal itself is suspended — carrying the retained database and the directory that remains, which is really there. Every branch leaves the retained pair byte-identical and still hot |
-| WLI17 | An open connection owns the pair | A write-capable connection opened while the run was healthy keeps the pair when a later crash leaves a hot journal: inspection creates no copy and the journal survives untouched while that connection is open, and only closing it lets inspection recover a copy and answer |
-| WLI16 | The common path costs nothing, and recovery buys no ownership | A clean run is read directly, creating no private copy, no coordination sidecar and no recovery step. A crashed one recovers under refusing storage and Git probes without reaching either, takes no executor-lock sidecar, receives nothing from recovery coordination, and leaves the retained pair byte-identical |
-
-### Tier WFI — What a run hands to canonical core
-
-| # | Test | Verify |
-|---|------|--------|
-| WFI1 | One installation, one execution | A run reaches core as exactly one `ExecutionInstallation` carrying its retained-run admission and its `prepare` hook, through exactly one execution — not an `executeInstalled()` followed by an `execute()` |
-| WFI2 | Completed replay attaches nothing | A live pass attaches the run's Workspace; a completed replay of the same journal attaches none |
-| WFI3 | Terminal resume refusal | A `failed` or `cancelled` run refuses `resume` with exit 1, and the substituted Git Api — which records every operation — is never invoked: no definition is retrieved, no Workspace attached, no executor run, no status line published, and status, stop reason, definition, props, retrieval metadata, every document-execution record and every journal entry under its own id remain structurally unchanged |
-| WFI4 | Admission controls | `completed` and `interrupted` runs are both admitted and both reach the executor; only the completed one is spared a Workspace |
-| WFI5 | Normal lifecycle-storage refusal | A refused completion record stops the run-state write from being attempted; a refused run-state write after a successful record keeps that failure; captured stderr carries no `workflow status:` line and does carry the refusal; both exit 1, and neither is relabelled `interrupted` |
-| WFI6 | Interruption lifecycle-storage refusal | Halting a live document at a barrier reaches the real interruption finalizer: a refused completion record attempts only `finish:interrupted`, a refused run state attempts both in order, neither publishes `workflow status: interrupted`, and the first refusal is reported |
-
-### Tier WFH — Workflow host boundary
-
-Every row runs with `XMD_EXPERIMENTAL_WORKFLOW=1`; Tier WFA owns the disabled
-command.
-
-| # | Test | Verify |
-|---|------|--------|
-| WFH1/WFH3 | Unsupported host | Node and Bun refuse `start` and `resume` with the settled sentence, report no run id or status, and create no run store |
-| WFH2 | One grammar | Every runtime renders the same `xmd workflow` help |
-| WFH4 | Unsupported delivery | Node and Bun refuse `answer` with the same sentence, write no delivery line and create no run store |
-
-### Tier WFA — Retained workflow activation
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §2.2.
-
-| # | Test | Verify |
-|---|------|--------|
-| WFA1 | Exact value | Unset, empty, `0`, `true`, `01`, `1 ` and ` 1` refuse `start` with the activation sentence and exit 1; exactly `1` reaches the host's own behavior |
-| WFA2 | One boundary | Every action, artifact inspection, a bare or unknown action, `--` and a leading or trailing `--plugin` refuse alike, with no run store, export, Plugin load or change to any input byte |
-| WFA3 | Help | Disabled workflow help in every position prints only the activation sentence and exits 0; enabled help keeps its grammar and repeats the sentence |
-| WFA4 | Plugin control | The same leading `--plugin` command line, enabled, loads the Plugin |
-| WFA5 | Ordinary commands | A file named `workflow` run explicitly, shorthand run, inline source naming the variable and `xmd repl --help` behave as without the feature |
-| WFA6 | Saved state | A completed run resumes, inspects and exports when enabled; disabled, its resume, status, artifact status and history and export refuse and leave the run store, artifact and directory byte-identical |
-| WFA7–WFA9 | Contextual environment | In-process `runXmd` follows the contextual `API.Env` answer over the host's, reaches no workflow host, service, standard input or Plugin loader while disabled, reaches the workflow host under `1`, and reads each invocation's answer afresh in one process |
-| WFA10 | REPL | A disabled invocation still reaches the REPL host |
-
-### Tier WGP — Workflow Git push reconciliation
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §7.4, §9 and
-§10.2. Runs the real component against a real run database, a real local bare
-remote and a real `git`.
-
-| # | Test | Verify |
-|---|------|--------|
-| WGP1 | An ordinary advance | A branch published, worked on with at least one unpushed commit in between, and published again: the remote advances from the first commit to the second, and the run holds two successful Push records |
-| WGP2 | What the advance retains | That second record retains the predecessor, `relation: "ancestor"`, the published commit as its observation and result, and the decision `performed` |
-| WGP3 | Divergence | A destination holding a commit this one does not contain conflicts with both commits readable in the authenticated source, the ancestry question is asked and answered, and the destination ref does not move |
-| WGP4 | What cannot be proved | A destination naming a commit the authenticated source cannot read conflicts without fetching it and without asking about its ancestry; an ancestry proof that answers neither ancestry nor divergence is a boundary failure that publishes no outcome and moves nothing |
-| WGP5 | Preserved classifications | An unreachable observation is still temporary unavailability and an undecidable one is still ambiguity, and neither performs |
-| WGP6 | An uncertain completion | A push that lands while reporting failure earns exactly one more observation, is accepted only because the destination equals the commit, and mutates the remote no further; a killed process's publication is adopted by the next execution |
-| WGP7 | What an advance never does | No force, force-with-lease, upstream establishment, reset, merge, rebase, fetch, checkout mutation or second push attempt, in the command trace or the retained checkout configuration |
-| WGP8 | Pull-request evidence | A numbered `<PullRequest>` update accepts this iteration's Push record even after an earlier publication of the same branch; the run's last relevant publication decides, so a history holding only an earlier one, and one whose last record names another commit, are both conflicting without the Git host being contacted |
-| WGP9 | Compatibility | An `ancestor`/`performed` record and the two shapes written before relations existed all replay without reaching `init`, `ls-remote`, `merge-base`, `fetch` or `push`; a relation beside a proven absence, an unknown relation, an undeclared pre-state member, an adoption carrying a relation and a performance over an unattested predecessor each fail the replay closed |
-| WGP10 | Resuming a branch published twice | A run that publishes A, commits B and publishes B resumes after only its root `Close` is removed: both Push records restore in order with their own source commits, the run stays at B, and no `init`, `ls-remote`, `merge-base`, `fetch` or `push` runs — each completed Push names its request from the Workspace root its own journal event was appended against, and reading that root publishes nothing and moves no frontier |
-| WGP11 | Equality is never an attested advance | A record pairing `performed` with `{ remoteCommit: <the commit it published>, relation: "ancestor" }` is unreadable, directly and through a replay, while the adoption it would have to have been still reads |
-
-### Tier WAD — Delivering an answer to a durable wait
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §3.5. Runs
-against the production Deno adapter, on real run files.
-
-| # | Test | Verify |
-|---|------|--------|
-| WAD1 | Correlation | A value is retained only for the exact wait it names; a wait this run is not at, and a run that holds no such wait, are refused with nothing written |
-| WAD2 | The retained schema judges | Every value the response schema refuses is refused before persistence, and a value it describes still goes in afterwards |
-| WAD3 | The secret gate | A credential-shaped answer is refused with neither the value nor the match in the diagnostic; `--no-secret-detection` retains the same value |
-| WAD4 | Delivery is not execution | Status, stop reason, document-execution records and retained history are byte-for-byte what the suspension left |
-| WAD5 | No executor lock | A delivery succeeds while a live workflow executor holds the run's lock |
-| WAD6/WAD7/WAD8 | Refusals | A duplicate, an answer already spent, a completed run, a cancelled run and a run nothing is stored for are each refused, and none of them writes |
-| WAD9 | The resume spends it | One `suspension_answer` event naming the wait, the pending state consumed, and `suspendFor()` returning the delivered value |
-| WAD10 | Replay | A later resume restores the answer from its retained event, reaching no live controller, publishing no second event and consuming nothing again |
-| WAD11/WAD12 | One transaction | A journal insertion that fails, and a consumption that fails, each leave the answer pending and no answer event; the next resume publishes exactly one |
-
-### Tier WAP — The strict workflow Agent profile
-
-The retained Claude adapter confirms backend identity before a live session
-answers, through its Query's successful SessionStart response. Confirmation alone
-is not acceptance, an asserting save or a workflow mapping. WAP9 and WSL3/9/10
-retain that ordering; native Claude construction stays client-allocated even
-when the adapter returns confirmation metadata.
-
-Defined in [ACP client](./acp-client-spec.md) §The workflow Agent profile.
-
-| # | Test | Verify |
-|---|------|--------|
-| WAP1 | Strict inputs | The runtime is created with the host's own directory and `mcpServers: []`, each session with `allowedTools: []`, under `deny-all` and non-interactive denial; no Workspace or caller path appears in any provider input |
-| WAP2 | Denial outranks approval | A native permission request under an authored approve-all scope is rejected, the public permission chain is consulted zero times, and the Prompt fails with the fixed diagnostic even though the adapter reported success |
-| WAP3 | Teardown | A completed, failed, cancelled and interrupted turn each finish their turn and close their handle |
-| WAP4 | `xmd run` unchanged | The ordinary provider keeps the caller cwd, omits `mcpServers` and `sessionOptions`, and honours the authored policy's `allow_once` |
-| WAP5 | Refusal precedes ACPX | A session request the host refuses creates no session and starts no turn |
-| WAP6 | Nothing echoed | No tool title, raw input, path or command reaches the failure message or its stack |
-| WAP7 | Sibling Sessions | Two `<Session name="review">` sites in one document place two engine identities the middleware cannot touch while its rename reaches the provider; a request kept from the first site and routed for the second refuses before the provider names anything |
-| WAP8 | The request only | A new `<Session>` under this profile ensures nothing, opens no handle, writes no provider record and retains nothing; the host is asked to place and is not asked to retain |
-| WAP9 | Retention follows acceptance | Nothing is retained until the backend accepts the session's first turn, and the ordered log is ensure, turn start, adapter acceptance, the provider's asserting save, then the host's retention — with the mapping absent at every earlier point |
-
-### Tier WSL — Retained workflow Agent sessions
-
-The acceptance and promotion rows cover adapters declaring strong first-turn
-acceptance. Standard ACP creation instead retains `acpx.acpSessionId` when no
-native assertion exists, commits the mapping before events and reopens only
-through supported loading. A changed assertion kind refuses. An ACP loading
-target supplies no native handoff or stronger acceptance proof.
-
-SI3-SI4 retain public confirmation through transport close and failed or
-interrupted turns. Strong first attempts without acceptance expose no pair or
-started event. Publication follows the asserting save and required host mapping;
-a refused mapping admits no new public association. Explicit supported loading
-continues the exact pair or refuses without replacement; metadata changes none
-of those decisions.
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.5.
-
-| # | Test | Verify |
-|---|------|--------|
-| WSL1 | The key | The mapping key is the engine-derived Session expansion identity alone; provider and agent command change it not at all |
-| WSL2 | Creation | A session is created only when neither the mapping nor the provider holds anything. A provider record held for a first turn nobody accepted holds nothing: it is occupancy, so this still answers "create" |
-| WSL3 | The pre-commit window | Exactly one canonical assertion reconciles an interrupted creation; two are ambiguity and refuse. The window opens where the provider's asserting save succeeded and the mapping did not, which is after the backend accepted the first turn rather than after the session was created |
-| WSL9 | An unaccepted first turn | A first turn the backend never accepted leaves the construction route standing, the provider record non-asserting, no mapping, and no identity on the `Session` the document holds; the same value retried creates fresh backend state and establishes once |
-| WSL10 | Promotion order | The provider's asserting record is saved before the host is asked to retain anything, so an interruption between them leaves exactly one canonical assertion for the next attachment to reconcile and commit |
-| WSL4 | Refusals | A missing assertion, a different value, a different kind, a changed agent, a changed provider, a changed policy and more than one assertion each refuse |
-| WSL5 | Reattachment | A matching assertion reattaches the retained mapping unchanged |
-| WSL6 | The run's transaction | The mapping commits in the run's own transaction and reads back per Session site; a transaction that fails commits none |
-| WSL7 | Directories | Owning the sidecar allocates none of it; every attachment gets an empty directory, and neither it nor the host directory outlives the attachment |
-| WSL8 | Deletion | Deletion reports and removes both categories, and a live run keeps them |
-
-### Tier WSR — A restart reattaches each Session site
-
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.5. Runs a real
-document against a real run database.
-
-| # | Test | Verify |
-|---|------|--------|
-| WSR1 | Restart | After an interruption, two same-named `<Session>` sites hold two committed rows carrying the tagged identities the provider store actually asserted; a new attachment establishes exactly those two sites and leaves both rows unchanged. A row is known committed only once that site's first turn was accepted — a turn being requested proves nothing — so the interruption is taken after each site's events began. Removing the mapping commit fails it |
-| WSR2 | Recorded run | A fully recorded run restores both sites without entering the provider at all |
-| WSR3 | Claude belongs to the run | A `<Session>` naming `claude` — the agent `xmd run` owns machine-wide — runs under this profile, commits its `acpx.agentSessionId` mapping once its first turn was accepted, and a restart reattaches the same assertion and leaves the row unchanged. Removing the profile's explicit empty capability sets fails it before the agent is contacted |
-
 ### Tier GXC — The effect classes a generated fragment draws on
 
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.4.
+Defined in [§5.3.2](#532-evaluate-the-protected-evaluation-component).
 
 | # | Test | Verify |
 |---|------|--------|
@@ -14871,7 +14312,7 @@ Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.4.
 
 ### Tier GX — Generated continuation in the owning expansion
 
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §§8.4 and 9.
+Defined in [§5.3.2](#532-evaluate-the-protected-evaluation-component).
 
 | # | Test | Verify |
 |---|------|--------|
@@ -14888,7 +14329,7 @@ Defined in [Workflow workspaces](./workflow-workspace-spec.md) §§8.4 and 9.
 
 ### Tier WGAC — Generated `<File>` effects and the `<Evaluate>` boundary
 
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.4.
+Defined in [§5.3.2](#532-evaluate-the-protected-evaluation-component).
 
 | # | Test | Verify |
 |---|------|--------|
@@ -14896,43 +14337,39 @@ Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.4.
 | WGAC13 | The deletion entry | The pinned `<File.Delete>` entry is admitted for the self-closing form alone, under `https://executable.md/components/file/delete` as a write, and carries the exact definition object core holds rather than one shaped like it |
 | WGAC2 | Preflight | A paired `<File>` — empty or not — and an unadmitted component anywhere in a mixed fragment each perform zero reads and zero writes, and nothing of the source reaches the record |
 | WGAC3 | Closed schema | `<Evaluate>` refuses content, refuses every prop but `source` and `allow`, and refuses a missing `source` |
-| WGAC4 | Host-owned roots | The stated ceiling is the run's retained roots and the root it is on, following the run as it moves, in a deterministic order; generated source cannot reach the component even while it is live |
 | WGAC5 | Host-owned requests | An empty ceiling admits no `<Fetch>` at all, an exact one admits only the request it names, and neither performs anything else |
 | WGAC6 | Distinct sites | Two `<Evaluate>` sites keep distinct durable names under a component that rebinds what a component can |
-| WGAC7 | The import boundary | Through public `importComponent` middleware: calling the implementation with an invocation it built, with the first site's routed at the second, with a live content-bearing parent's routed into the sites inside it, by keeping the declared implementation and running it at another element's invocation, and by keeping one attachment's implementation — with that attachment's whole registration record answered for the name inside a second, simultaneously live attachment — and running it at the second attachment's own `<Evaluate>` site, are each refused. Nothing is admitted and no request performed under an identity the author did not write at that site, and neither run's database receives a record the other's expansion named: a redirected registry answer carries behavior, never the claimant this execution delivered. Honest delegation, forwarding the genuine invocation, admits each site under its own name, nested or not; and an interrupted run resumes into each site's own record — a completed read restores and the first interrupted request runs |
+| WGAC7 | The import boundary | Through public `importComponent` middleware: calling the implementation with an invocation it built, with the first site's routed at the second, with a live content-bearing parent's routed into the sites inside it, by keeping the declared implementation and running it at another element's invocation, and by keeping one attachment's implementation — with that attachment's whole registration record answered for the name inside a second, simultaneously live attachment — and running it at the second attachment's own `<Evaluate>` site, are each refused. Nothing is admitted and no request performed under an identity the author did not write at that site, and neither execution's history receives a record the other's expansion named: a redirected registry answer carries behavior, never the claimant this execution delivered. Honest delegation, forwarding the genuine invocation, admits each site under its own name, nested or not; and an interrupted run resumes into each site's own record — a completed read restores and the first interrupted request runs |
 | WGAC8 | Ordinary output | Evaluate emits exactly what the generated fragment renders. Bound component results emit nothing unless the fragment explicitly renders them, and no read is copied into an implicit result collection |
 | WGAC9 | The class selection | Exact core Json remains available from the trusted composition table. An empty, repeated, unknown or non-array `allow` is refused before any admission; `read`, `write` and both in either order are admitted and retained in canonical order; omitting it retains exactly composition plus read, and the writing spellings are not in that policy at all |
 | WGAC10 | The standard writing spellings | An admitted paired `<File>` beneath a generated `<Dir>` first recursively creates the directory through one ordinary `workspace_file` effect, then lands the file at the nested logical path through another; the retained policy holds all three standard rows with their spellings, in the canonical order the selection is admitted in — paired `<Dir>` under `https://executable.md/components/dir/ensure`, core's paired `<File>` under `.../file/write`, then core's self-closing `<File.Delete>` under `.../file/delete`, each as a `write` — and a `<Git.Push>` and a self-closing `<File />` are each refused under the same selection with no effect |
-| WGAC14 | The admitted deletion | A write-only fragment holding one self-closing `<File.Delete>` removes the file from the run's own Workspace, read back through the run's own transaction; it performs exactly one further `workspace_file` effect, whose outcome is `{ kind: "deleted" }`; it is retained under `@executablemd/core#File.Delete` in the self-closing form; and it renders no synthetic receipt |
 | WGAC15 | Preflight covers the deletion | A fragment placing an admitted `<File.Delete>` first and an executable code block second is refused for the block — the class proving the deletion was admitted, since a refusal names no name — and the file remains with no deletion effect performed or retained |
 | WGAC11 | Explicit composition | A fragment binds read results locally, composes selected values through Json, and renders no value or mutation receipt it did not explicitly render |
 | WGAC12 | Committed mutations | A completed replay of a write-enabled document journals nothing new, performs no second mutation, and leaves the retained content |
-| WGAC16 | Bundled continuation | `<Evaluate>` inside a committed bundled Markdown component, then a parent `<File>` write and the real `<Elicit>` outside it, for a generated read and a generated write alike: the real start suspends holding the exactly ordered `generated_xmd → nested workspace_file → parent workspace_file → suspension_request` subsequence; answer delivery and the completed resume leave the journal counts, that subsequence, the Workspace root-publication count and the authoritative current root unchanged; and the delivered value reaches the document after the wait. `API.Files` component calls are not evidence here — re-expansion legitimately enters that boundary before the durable effect restores |
 | WGAC18 | A generated question is the host's to offer | This host's generated selection names no question, so a fragment writing `<Elicit>` under `allow={["write"]}` is refused for a component it did not offer, with nothing asked and nothing performed; a host that offers the name admits the same fragment. A host whose own replacement answers for `Elicit` and offers no generated use of the paired form refuses setup rather than reaching core's default |
 | WGAC17 | Directory mutation permission | `allow={["write"]}` admits the paired `<Dir>` under the identity core's own declaration offers it as, and intentionally authorizes its persistent recursive creation; a continuation retaining another identity for that spelling refuses before generated execution and creates nothing, without publishing which identity moved, while an unchanged current admission replays without a second ensure |
 
-### Tier WAL — The workflow Agent observation loop
+### Tier WAP — The strict Agent profile
 
-Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.
+The retained Claude adapter confirms backend identity before a live session
+answers, through its Query's successful SessionStart response. Confirmation alone
+is not acceptance, an asserting save or a host's mapping. WAP9
+retains that ordering; native Claude construction stays client-allocated even
+when the adapter returns confirmation metadata.
 
-| # | Test | Verify |
-|---|------|--------|
-| WAL1 | The loop | Two observations then a proposal across three turns in one provider session, each observation reaching the next turn, with no Workspace or caller path in provider setup |
-| WAL2 | Completed replay | The same document over its own journal restores identical output, journals nothing new, and never enters the provider |
-| WAL3 | Partial replay | An interrupted run resumes, asks only for the turn it never finished, repeats no committed observation or read, and reattaches the same session |
-| WAL4 | Exhaustion | Reaching the authored bound fails at the document's own final gate, with every completed turn and admission retained |
-| WAL5 | Inert proposal | A mutation-shaped proposal comes back exactly, is admitted nowhere, and performs no file effect |
-| WAL6 | Denied tool | A denied native tool becomes the retained Prompt failure, carrying nothing the request named |
-| WAL7 | No Agent | A workflow naming no Agent enters no runtime and allocates no provider-session sidecar |
-| WAL8 | ACP-only Claude | The profile states both ordinary-run native capability sets empty, so an agent `xmd run` would own machine-wide is served here over ACP alone. A provider handed a coordinator, a route store and an executable observer under those empty sets reaches none of them for a Claude prompt |
-| WAL8 | An observed response reaches the next turn | An admitted `<Fetch>`'s complete retained response — name, status, headers and body — is rendered into the next `<Prompt>` with `<Json>`, and a completed replay restores it without asking the server or the agent again |
-| WAL9 | Authored approval | The same proposal under the production profile: the approved branch reaches `<Evaluate allow={["write"]}>`, records one admission naming both write identities and the class, and leaves the change where an ordinary read in the run's Workspace finds it; the refused branch never expands the element, so no admission and no file effect exist |
-
-### Tier WFX — A killed run resumes from its frontier
+Defined in [the ACP client specification](./acp-client-spec.md#the-strict-agent-profile).
 
 | # | Test | Verify |
 |---|------|--------|
-| WFX1 | SIGKILL and resume | A real `SIGKILL` part-way through leaves the run `running` with the effects that committed; the resume replays those exact events by id, performs the rest once each with no duplicate and no gap, advances the current root, and completes |
+| WAP1 | Strict inputs | The runtime is created with the host's own directory and `mcpServers: []`, each session with `allowedTools: []`, under `deny-all` and non-interactive denial; no Workspace or caller path appears in any provider input |
+| WAP2 | Denial outranks approval | A native permission request under an authored approve-all scope is rejected, the public permission chain is consulted zero times, and the Prompt fails with the fixed diagnostic even though the adapter reported success |
+| WAP3 | Teardown | A completed, failed, cancelled and interrupted turn each finish their turn and close their handle |
+| WAP4 | `xmd run` unchanged | The ordinary provider keeps the caller cwd, omits `mcpServers` and `sessionOptions`, and honours the authored policy's `allow_once` |
+| WAP5 | Refusal precedes ACPX | A session request the host refuses creates no session and starts no turn |
+| WAP6 | Nothing echoed | No tool title, raw input, path or command reaches the failure message or its stack |
+| WAP7 | Sibling Sessions | Two `<Session name="review">` sites in one document place two engine identities the middleware cannot touch while its rename reaches the provider; a request kept from the first site and routed for the second refuses before the provider names anything |
+| WAP8 | The request only | A new `<Session>` under this profile ensures nothing, opens no handle, writes no provider record and retains nothing; the host is asked to place and is not asked to retain |
+| WAP9 | Retention follows acceptance | Nothing is retained until the backend accepts the session's first turn, and the ordered log is ensure, turn start, adapter acceptance, the provider's asserting save, then the host's retention — with the mapping absent at every earlier point |
 
 ### Tier SL — Own-scope context updates
 
@@ -15496,7 +14933,6 @@ subject.
 | FT32–FT34 | The secret gate | The scanner sees URL, request headers, status, response headers and body in one event; a canary in the request or the response refuses the append, binds nothing, and stops the document |
 | FT35 | Independence | Cancelling one invocation tears down only its own request |
 | FTC1–FTC2 | Diagnostic retention | A run without `--journal` performs the request and writes nothing; with one, exactly one Fetch Yield holds the normalized request and the complete response |
-| FTW1 | Workflow retention | A killed run holds one committed response, and a resume restores it without asking the server again |
 
 ### Tier CIV — The identity a host's component names its work after
 
@@ -15550,7 +14986,7 @@ timed.
 | NEX12–NEX15 | Journal | A transient run selects no authored diagnostic journal and retains no process channels (host-private failure artifacts are separate); `<CollectJournal>` without a selected journal fails before the root import; `<DiagnosticJournal>` retains and is collectable; every declaration is settled before the host is first asked for a child |
 | NEX16–NEX22 | Host-profile admission | `<Execution>` outside a canonical `<Test>`, under a repository `Test`, and with no trusted host profile each refuse; middleware that returns without delegating, that delegates twice, or that delegates another invocation's request publishes nothing; a declaration outside `<Execution>` refuses; a repository component of a declaration's name is an ordinary component |
 | NEX23–NEX31 | Harness transport | A canonical `<Test>` whose host attached no installer refuses; installers planted under the delivery context's name are handed nothing and displace no real delivery; providers planted under the former public context are ignored; public `Component` middleware cannot change bound/unbound classification, rescue an unbound child failure, or suppress early publication; host middleware sees no replacement operation and cannot mutate the frozen profile or props; the `<Test>` behavior hook is called with the test's props alone, so middleware and a second loaded copy composing there acquire nothing |
-| NEXH1–NEXH4 | Production assembly | Under `xmd test`, a child resolves `./dir/kebab-name.md` and `file.md#Target`, runs a foreground command through the entrypoint's own adapter, collects a diagnostic journal, leaves no file behind for inline source, and refuses `<WorkflowRun>` on a host with no workflow profile |
+| NEXH1–NEXH4 | Production assembly | Under `xmd test`, a child resolves `./dir/kebab-name.md` and `file.md#Target`, runs a foreground command through the entrypoint's own adapter, collects a diagnostic journal, and leaves no file behind for inline source |
 
 ### Tier VB — `<Verbose>` (§6.20)
 
@@ -15613,7 +15049,6 @@ being gone once the halt returns.
 | SLP7 | Prop validation | A missing duration, a non-string duration and an unknown prop are refused before any wait |
 | SLPR1 | A REPL entry | The wait commits in the entry's own records and the text after it follows |
 | SLPR2 | Stop in a REPL entry | A double over the host timer delegates to the real one and opens the barrier only once the Sleep's own timer is armed; Stop then clears exactly that timer, and the entry closes `cancelled` with no committed wait and no text after it. Without the element the barrier never opens |
-| WFK1 / WFF12 | Workflow fork (workflow-workspace-spec §11.4) | `sleep` is inheritable; a real fork at the recorded wait asking for ten minutes completes inside a one-minute bound with the wait inherited once and the command after it live, a fork after it inherits both, and a fork asking for `0s` is refused at preflight as divergent at the `sleep` event with no run created |
 
 ### Tier DM — Declared Markdown selection and exact source (§5.3)
 
@@ -15722,12 +15157,12 @@ Plugin is the run it always was.
 | PL14 | The key, not the name | An Api built under the bare names `Document`, `RootMetadata` or `ActivePlugins` composes nothing and observes nothing; one built under the published key composes, including from a second loaded copy inside the compiled binary |
 | PL15 | Selection by package | A bare specifier resolves in the invocation directory's package environment, and the Plugin's own name is what identifies it — not the package or module it came from |
 | PL16 | Cancellation | A command halted while a Plugin is still installing releases what the Plugins before it acquired, installs nothing after it, and stays a cancellation; a scope whose body and teardown both fail reports exactly what it reported before Plugins existed |
-| PL17 | Bundled and configured selection | A command that names no `--plugin` installs the bundled `@executablemd/git` where its profile carries it, and no bundled Plugin for `xmd test`, `upgrade`, or workflow management. `xmd test` also uses its [package configuration](testing-spec.md#package-test-plugins). An unselected Plugin is absent from the symbols and from a run until named. |
+| PL17 | Bundled and configured selection | A command that names no `--plugin` installs the bundled `@executablemd/git` where its profile carries it, and no bundled Plugin for `xmd test` or `upgrade`. `xmd test` also uses its [package configuration](testing-spec.md#package-test-plugins). An unselected Plugin is absent from the symbols and from a run until named. |
 | PL18 | REPL services | Selected `repl` contributions compose once per live logical session with independent child state; descriptive reads and UI attachment start no setup; failed or cancelled setup joins cleanup before operational work. |
 | PL19 | One declaration | REPL identity declarations supply entry syntax, eligible generated forms and documentation without granting extra execution authority; deselected contributions are absent. |
 | PL20 | Conversation composition | Sidekick setup shares session state, runs once per live conversation and ends with it; pre-capture provider decoration preserves the selected agent and exact checked Session without reaching entry Prompts. |
 
-| PL19 | The reserved selector | `--plugin git` names the bundled value rather than a module: it loads nothing, and writing it once or repeatedly leaves one `@executablemd/git` first where the profile carries it. For a workflow management action or `xmd test`, this flag adds no Plugin. |
+| PL19 | The reserved selector | `--plugin git` names the bundled value rather than a module: it loads nothing, and writing it once or repeatedly leaves one `@executablemd/git` first where the profile carries it. For `xmd test`, this flag adds no Plugin. |
 | PL20 | The selector is not the name | `--plugin @executablemd/git` is an ordinary specifier: it loads, and a module claiming the bundled Plugin's name is refused as a duplicate like any other collision. Identity-based idempotence belongs to the host's own selector for its own value, and a nested run child prefixing the bundled value drops it by identity so an impostor still collides |
 | PL21 | Test isolation | The outer `xmd test` root carries no bundled Plugin and resolves none of its names; a nested `<Execution host="run">` child assembles the run profile in its own scope and resolves all of them, and does not inherit what its parent declined |
 | PL18 | Both arms, every consumer | A Plugin declaring structural syntax and no Markdown component has its construct and region described by `xmd syntax` with the pair reported, accepted by Plan structural validation, and expanded by a run under the same installation; the same candidate is refused where nothing declared it |
@@ -15766,9 +15201,6 @@ user's own `~/.xmd/repositories`.
 | ORC6c | Context boundaries | Repository and Worktree bodies observe their checkout; `<Dir>` content observes the ensured directory; the enclosing cwd is restored after success, printed failure and cancellation |
 | ORC6d | Repository remains selected | Entering a directory inside a selected checkout changes only cwd; every Repository identity member and provider selection remains unchanged |
 | ORC6e | Host persistence | An ordinary host-created directory persists after successful, failed and cancelled content, and no teardown deletion occurs |
-| ORC6f | Workflow atomic ensure | Recursive creation, one durable `workspace_file` success and the resulting Workspace root commit together before content; the root retained by the effect is the authoritative current root |
-| ORC6g | Workflow refusal rollback | A target or intermediate non-directory rolls back its mutation savepoint, publishes a sanitized refusal against the unchanged root, creates no partial parent and begins no content |
-| ORC6h | Workflow replay and cancellation | Completed replay restores the recorded success and retained root without ensuring again; cancellation before commit publishes neither, while later content cancellation preserves the committed directory and restores cwd |
 | ORC6i | Generated write permission | `allow={["write"]}` admits the paired `<Dir>` under `https://executable.md/components/dir/ensure` and authorizes persistent recursive creation; a retained entry naming another identity for that spelling refuses before generated execution and mutation |
 | ORC7 | Session placement | A Session launched in a managed Worktree receives that Git root and a distinct worktree session key; `.git`-file discovery remains the boundary |
 | ORC8 | Persistent lifecycle | Managed paths, metadata and working files survive normal completion, authored failure and cancellation; no teardown Git or delete command occurs |
@@ -15783,7 +15215,6 @@ user's own `~/.xmd/repositories`.
 | ORC17 | Live PullRequests | Configured details, reviews, comments and checks reads, and a Push-authorized upsert, run under ordinary Deno; the read ceiling and the local evidence check both precede credential and network access |
 | ORC18 | The journal is diagnostic | The same fixture without and with `--journal` performs the same live operations once per invocation; the trace is newly created and never consumed as continuation or evidence |
 | ORC19 | Nested run profile | An isolated `host="run"` child receives the declarations and a fresh provider; its evidence and locks reach neither its parent nor a sibling |
-| ORC20 | Retained workflow regression | Repository and Worktree replay, transactional Git, Push and pull-request history evidence, Issue effects, forks and completed replay keep their records, identities, provider call counts and native-launch refusal unchanged; directory ensure adds only its own `workspace_file` event and resulting retained root |
 | ORC21 | Compiled binary | A compiled smoke creates a root-level ambient Worktree, runs a command there, proves `.git` is a file and the checkout persists after exit; a second gated process proves lock refusal and release |
 
 ### Tier ERC — Repository composition inside a REPL entry (§5.3, §8.1)
@@ -15833,7 +15264,7 @@ acknowledgement.
 | EPB6 | Admission | Portable codec rows refuse an unknown version, a hostile or malformed value, an origin outside the closed locator grammar, inputs belonging to another Repository and an object id of the wrong width, and round-trip both object-id formats; the provider holds every record it reads back to the origin the Repository identity in it was fingerprinted from, on the resolved path and the restored one alike, because that digest is the runtime-named half's; history admission refuses a misnamed request, a foreign owner, a saved place no placement described, an orphan outcome, a request answered twice, a mismatched receipt and a refusal word outside the closed set, while accepting a trailing request with no outcome; a live validation refusal rejects a completion before its append |
 | EPB7 | Acknowledgement, not completion | A refused request append contacts nothing, publishes nothing and fences the work after it; a refused outcome append leaves the remote as it is with no false receipt and no compensating Close, and the next attempt adopts that completion; accepted definitive failures replay provider-free; an unauthored throw is withheld rather than published |
 | EPB8 | Resources and ownership | A fresh and a pending publication each take the selected placement's managed slot before any native read, and contention appends neither a request nor an outcome while preserving a previously saved pending one; the checkout's own `pushurl`, hooks and credential helpers reach nothing because the transport runs in a control repository with a read-only alternate; one attempt's scratch transport, object source and credential session survive both phases and are closed and joined before publication, and a cleanup that failed acknowledges neither a success nor a worker-authored refusal; a publication cancelled while its scratch space or its credential session is still pending delivers nothing it then leaves behind, releases what it did receive before the halt settles, publishes no outcome and preserves any acknowledged request, and a cancelled blocked native child closes before the entry settles |
-| EPB9 | Assembly and unsupported runtimes | The per-entry factory is inert — no directory, no `git`, no credential, no configuration read and no managed root — and declares exactly this entry's six external components: publication, issues, the pull request and its three evidence reads; exactly one core initialization happens per executing entry; a passive reading, a frozen position and a refused location initialize nothing; the file work, selections, local Git and issues of the same entry survive the combined assembly; an entry with no managed root reads a GitHub pull-request URL without workflow allowlist configuration and still reports an absent provider for `<Git.Push />` and for an upsert, and a runtime that installs no entry capability reports an absent provider for `<Git.Push />`, for `<PullRequest>` and for an evidence read before any remote contact, credential read or managed root |
+| EPB9 | Assembly and unsupported runtimes | The per-entry factory is inert — no directory, no `git`, no credential, no configuration read and no managed root — and declares exactly this entry's six external components: publication, issues, the pull request and its three evidence reads; exactly one core initialization happens per executing entry; a passive reading, a frozen position and a refused location initialize nothing; the file work, selections, local Git and issues of the same entry survive the combined assembly; an entry with no managed root reads a GitHub pull-request URL without allowlist configuration and still reports an absent provider for `<Git.Push />` and for an upsert, and a runtime that installs no entry capability reports an absent provider for `<Git.Push />`, for `<PullRequest>` and for an evidence read before any remote contact, credential read or managed root |
 
 ---
 
@@ -15966,7 +15397,7 @@ must preserve the trace for diagnosis or remove it before starting a new run.
 | 100 | `<Let>` → `<Json>` → `<Parse>` is the explicit JSON direction | A document names a value, renders it as text, and validates text back into a value at three boundaries a reader can see. `{binding}` interpolation keeps its ordinary string coercion — there is no hidden JSON conversion — and `<Json>` takes no `indent`, `pretty`, replacer, sorting, canonicalization or newline option, so nothing about the format has to be agreed on per invocation. A file that must end in a newline authors that newline at the point it is written, rather than buying an option every other caller then has to reason about |
 | 101 | A capture is delivered from the authored expression | The scanner resolves a `{…}` prop whose text reads as JSON, but it runs before a name resolves and so cannot know the prop is a capture. Keeping the authored text beside the reading lets expansion decide with the selected definition in hand: a captured prop gets what its expression produced, every other prop gets the reading it always had, and an overriding repository file is an ordinary component either way. Without it `value={undefined}` reached a capturing component as `null`, which is the projection a capture exists to avoid |
 | 102 | A successful `undefined` omits an ordinary prop | Absence is the fact an author has to be able to state: an optional identity that a preceding result will supply is not there yet, and there is no value that means "not there" — `null` is a value, and a second element written for the other case duplicates the invocation. The omission is decided in the one resolver both component kinds pass through, before validation, so the schema answers it: optional stays unset, a `default` applies, a required prop fails as missing. It stops at the root and at that boundary — nested members keep native `JSON.stringify` normalization, failures stay failures, and captures and `<Let>` keep binding the exact value — and it puts `undefined` nowhere durable, because a prop that was never there is nothing to record |
-| 103 | Protected `<Evaluate>` and an authored loop, not hidden `<Prompt>` behavior | A workflow Agent's request/result exchange is written in the document: `<Loop max>` owns the bound, `<Parse>` and `<If>` own the branch, and `<Evaluate text={…} />` is where a generated fragment is admitted and performed. `<Prompt>` stays exactly one durable turn, with no hidden retry, schema repair or observation loop inside it, and the Agent Api gains no second operation. A component rather than a new execution primitive, because the operation needs a name a trusted document can write and a schema a reader can check. Canonical core supplies [protected Evaluate](#532-evaluate-the-protected-evaluation-component); the host offers its generated selection, read and resolved before public execution policy. Protection fixes the implementation and grants no permission; every ceiling comes from that captured selection and the declarations that own the implementations it named. Exhaustion is therefore the document's own failure, stated where the bound is, with the turns that produced it retained |
+| 103 | Protected `<Evaluate>` and an authored loop, not hidden `<Prompt>` behavior | An Agent's request/result exchange is written in the document: `<Loop max>` owns the bound, `<Parse>` and `<If>` own the branch, and `<Evaluate text={…} />` is where a generated fragment is admitted and performed. `<Prompt>` stays exactly one durable turn, with no hidden retry, schema repair or observation loop inside it, and the Agent Api gains no second operation. A component rather than a new execution primitive, because the operation needs a name a trusted document can write and a schema a reader can check. Canonical core supplies [protected Evaluate](#532-evaluate-the-protected-evaluation-component); the host offers its generated selection, read and resolved before public execution policy. Protection fixes the implementation and grants no permission; every ceiling comes from that captured selection and the declarations that own the implementations it named. Exhaustion is therefore the document's own failure, stated where the bound is, with the turns that produced it retained |
 
 
 ### Try/Catch/Finally conformance

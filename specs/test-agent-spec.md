@@ -418,6 +418,10 @@ xmd test-agent --connect <opaque-controller-route>
 It appears in CLI help and operates only as a controller-launched worker. It
 does not accept a standalone behavior-document argument.
 
+ACPX is given that command as an argument array, for the availability probe and
+for every session, so the worker starts with exactly those arguments whatever its
+path contains. ACPX refuses a command string on Windows.
+
 The opaque route identifies the controller and the resolved scenario.
 This control-plane identity is established before ACPX starts the process
 because ACP does not carry Executable.md's logical session name. Public agent

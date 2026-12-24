@@ -289,7 +289,7 @@ function* history(f: Fixture) {
 }
 
 /**
- * The REPL's GitHub settings for one test: its API base, the workflow setting
+ * The REPL's GitHub settings for one test: its API base, the ordinary-run setting
  * the REPL must ignore, and the credential the platform transport reads.
  */
 function* replGitHub(base: string, workflow: string | undefined, token?: string) {
@@ -592,7 +592,7 @@ describe("joined entry diagnostics", () => {
   });
 
   beforeEach(journalBeforeEach(OWNER));
-  it("searches and reads a PR of the selected repository without workflow configuration (#1682)", function* () {
+  it("searches and reads a PR of the selected repository without ordinary-run configuration (#1682)", function* () {
     const token = "repl-search-test-token";
     const server = yield* usePullRequestServer({
       token,
@@ -636,7 +636,7 @@ describe("joined entry diagnostics", () => {
     yield* f.task.halt();
   });
 
-  it("ignores a workflow endpoint and allowlist that exclude the selected repository", function* () {
+  it("ignores an ordinary-run endpoint and allowlist that exclude the selected repository", function* () {
     const token = "repl-search-test-token";
     const server = yield* usePullRequestServer({ token });
     yield* replGitHub(

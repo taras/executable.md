@@ -9,7 +9,7 @@ import type {
   LiveDurableOperationCoordinator,
 } from "@executablemd/durable-streams";
 import { posix, win32 } from "node:path";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { admitDocumentHostPath } from "@executablemd/core/host";
 import type {
   AuthoredFileOperation,

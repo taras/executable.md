@@ -211,33 +211,6 @@ describe("Tier UC — xmd upgrade", { sanitizeOps: false, sanitizeResources: fal
     }
   });
 
-  it("UC8: xmd workflow keeps its own --status", function* () {
-    // Two commands define an option of the same name and different shape: a
-    // switch here, a run-state value there. A parse that let one answer for the
-    // other would either refuse a valid workflow query or read a workflow state
-    // as consent.
-    const { code, stderr } = yield* runCli(["workflow", "list", "--status=nonsense"], {
-      env: { XMD_EXPERIMENTAL_WORKFLOW: "1" },
-    }).join();
-
-    expect(code).toBe(1);
-    // Whatever this host says about `xmd workflow`, it is not this command's
-    // grammar: `--status=nonsense` was never read as a value written on
-    // upgrade's switch.
-    expect(stderr).not.toContain("xmd upgrade");
-    expect(stderr).not.toContain("does not take a value");
-
-    if (cliRuntime() === "deno") {
-      // Only the Deno entrypoint carries the command, so only there does the
-      // value reach the parser that defines it and get judged as a run state.
-      expect(stderr).toContain("unrecognized value for --status: nonsense");
-      expect(stderr).toContain("running, suspended, interrupted, completed, failed, cancelled");
-      return;
-    }
-    // Node and Bun refuse the command before any of its options are read.
-    expect(stderr).toContain("only through the Deno entrypoint or compiled xmd binary");
-  });
-
   it("UC9: --journal writes one new trace and changes nothing a reader sees", function* () {
     yield* useDirectory(function* (dir) {
       const plain = yield* runCli(["upgrade", "--status"], { cwd: dir }).join();

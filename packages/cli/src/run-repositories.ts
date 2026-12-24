@@ -2,8 +2,7 @@
  * Where an ordinary `xmd run` keeps the repositories it manages, and what it is
  * allowed to reach.
  *
- * This is the only module in the CLI that names the managed root, exactly as
- * `deno-workflow.ts` is the only one that names the run store. What a document
+ * This is the only module in the CLI that names the managed root. What a document
  * writes decides which repository it wants; this decides where a clone of it
  * lands, which issue trackers and pull requests this deployment authorizes, and
  * how the host writes its own credential helper.
@@ -20,9 +19,8 @@
  * provider-absence error before anything local or remote is touched.
  *
  * Nothing here imports the Deno adapter. This module is on the shared command
- * path, and the adapter's module graph reaches `node:sqlite` — a built-in Bun
- * does not have — so a static import of it here would stop `xmd` loading there
- * at all. The configured Plugin that holds this root lives beside the
+ * path, and the adapter's checkout locks need the `Deno` global, which Node and
+ * Bun do not have. The configured Plugin that holds this root lives beside the
  * entrypoints that can use it, in `deno-repositories.ts`.
  */
 

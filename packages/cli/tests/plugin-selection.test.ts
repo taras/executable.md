@@ -87,7 +87,7 @@ describe("PS4 — the command a Plugin is told about", () => {
 
   // deno-lint-ignore require-yield
   it("reports each public command by its own name", function* () {
-    for (const command of ["run", "plan", "test", "syntax", "upgrade", "workflow", "repl"]) {
+    for (const command of ["run", "plan", "test", "syntax", "upgrade", "repl"]) {
       expect(selectPlugins([command]).command).toBe(command);
       expect(selectPlugins(["--plugin=./a.mjs", command]).command).toBe(command);
     }
@@ -125,7 +125,7 @@ describe("PS5 — describing a command line loads nothing", () => {
 
   // deno-lint-ignore require-yield
   it("installs them for every command that can run a document", function* () {
-    for (const command of ["run", "plan", "test", "syntax", "upgrade", "workflow"]) {
+    for (const command of ["run", "plan", "test", "syntax", "upgrade"]) {
       expect(`${command}: ${selectPlugins([command]).loads}`).toBe(`${command}: true`);
     }
   });

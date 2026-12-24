@@ -4,7 +4,7 @@
  * Two closed executions need the same guarantee: the definition a document
  * expands is the one canonical execution selected, whatever the public
  * `Component.importComponent` chain did to the answer on its way back. A
- * workflow closed over a component bundle needs it, and so does a generated
+ * document closed over a component bundle needs it, and so does a generated
  * fragment closed over an allowlist of pinned observation identities.
  *
  * The mechanism is one table. A witness is issued where the answer is produced
@@ -37,8 +37,8 @@ export interface ComponentResolution {
    *
    * Owning a name's resolution includes refusing it canonically when no
    * definition is admitted; it does not mean a usable definition was found.
-   * Ownership covers *that name*, not the whole execution. A workflow bundle
-   * closes every import because a workflow run is a run of one pinned tree; a
+   * Ownership covers *that name*, not the whole execution. A component bundle
+   * closes every import because the execution is one of that exact set; a
    * host declaring exact Markdown closes only the names it declared, so an
    * unrelated name resolves and composes exactly as it does in an execution
    * that closes nothing.
@@ -770,7 +770,7 @@ function capturePosition(position: Readonly<SourcePosition>): Readonly<SourcePos
  * How one closed tier words a refusal of an answer it did not produce.
  *
  * The tiers share retention because an execution has one answer per import, and
- * word their own refusals because "a workflow bundle" and "the Markdown this
+ * word their own refusals because "a component bundle" and "the Markdown this
  * host declared" are different things for a reader to be told about.
  */
 export interface ImportTier {
@@ -780,8 +780,8 @@ export interface ImportTier {
    * Whether this tier closes every import in the execution, or only the names
    * it reserves.
    *
-   * A workflow bundle closes the execution: a run is a run *of* that pinned
-   * tree, and a name resolving outside it is the thing the bundle exists to
+   * A component bundle closes the execution: it is an execution *of* that exact
+   * set, and a name resolving outside it is the thing the bundle exists to
    * prevent. Exact declared Markdown closes only what it declares: the host
    * reserved those names and nothing else, so closing an unrelated import
    * would take away a supported way to decide what a name means without any

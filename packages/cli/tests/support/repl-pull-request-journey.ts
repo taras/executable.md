@@ -83,9 +83,8 @@ import {
   REACH_MS,
   remoteHolding,
   remoteRef,
-  click,
 } from "./repl-push-journey.ts";
-import { printedLocation } from "./repl-files-journey.ts";
+import { click, printedLocation } from "./repl-files-journey.ts";
 import type { ReplCommand } from "./repl-push-journey.ts";
 import { usePullRequestServer } from "./pull-request-server.ts";
 import type { PullRequestServer } from "./pull-request-server.ts";
@@ -261,10 +260,8 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
   return scoped(function* (): Operation<void> {
     // Loaded here rather than at the top of this module, because this file is
     // also on the import graph of `replUnsupportedPullRequest` below. The Deno
-    // entrypoint reaches Workflow's storage adapter and so `node:sqlite`, which
-    // Bun does not have; a static import is evaluated before either journey is
-    // chosen, so it would turn "this runtime installs no entry provider" from
-    // something that suite observes into a module it cannot even load.
+    // provider belongs to the journey that uses it, and a static import is
+    // evaluated before either journey is chosen.
     const { PULL_REQUEST_READ: read } = yield* until(import("@executablemd/git/deno"));
     const home = yield* useTempDirectory("xmd-repl-pull-request-pty-");
     // Named before it exists, because the shim's mapping is what makes the
@@ -461,8 +458,8 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
 /**
  * What a pull request does on a runtime with no entry capability.
  *
- * Node and Bun assemble none — the Deno adapter's module graph reaches
- * `node:sqlite`, which Bun has not got — so `<PullRequest>` and its evidence
+ * Node and Bun assemble none — only the Deno entrypoints configure the
+ * adapter — so `<PullRequest>` and its evidence
  * reads there say no provider is installed rather than reaching anything, and
  * say it before a credential is read or a managed root is made.
  */

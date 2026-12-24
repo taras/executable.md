@@ -1,7 +1,7 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cliRuntime, runCli } from "@executablemd/test-support/launch";
+import { runCli } from "@executablemd/test-support/launch";
 import { ensureDir, writeTextFile, readTextFile } from "@effectionx/fs";
 import { chmod, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import type {
   AgentSessionOwnershipRecord,
 } from "@executablemd/runtime";
 import { runXmd } from "../src/cli.ts";
+import { ownsSessions } from "./support/session-host.ts";
 import { SOURCE_UPGRADE } from "./support/upgrade-assembly.ts";
 
 const D = agentSessionKeyDigest({
@@ -67,7 +68,6 @@ function invoke(args: string[], administration?: AgentSessionOwnershipAdministra
       SOURCE_UPGRADE,
       forbidden,
       forbidden,
-      forbidden,
       {
         ownershipAdministration: administration,
         advertiseNativeLaunch: [],
@@ -84,7 +84,7 @@ function invoke(args: string[], administration?: AgentSessionOwnershipAdministra
 }
 
 describe("Session ownership command", () => {
-  it("SO1: runXmd routes exact capabilities before stdin, document/plugin, service, workflow, REPL or provider selection", function* () {
+  it("SO1: runXmd routes exact capabilities before stdin, document/plugin, service, REPL or provider selection", function* () {
     const calls: unknown[] = [];
     const admin: AgentSessionOwnershipAdministration = {
       *inspectOwnership(keyDigest) {
@@ -253,7 +253,7 @@ describe("Session ownership command", () => {
       ["session", "ownership", "--key-digest", D, "--json"],
       options,
     ).join();
-    if (cliRuntime() !== "deno") {
+    if (!(yield* ownsSessions())) {
       expect(inspected.code).toBe(1);
       expect(inspected.stderr).toContain("unsupported-capability");
       const recovered = yield* runCli(

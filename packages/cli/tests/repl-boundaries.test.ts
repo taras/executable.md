@@ -22,7 +22,6 @@ import { createContext, ensure, Err, type Operation, scoped, suspend, until } fr
 
 import { useHostFiles } from "@executablemd/runtime";
 import { runXmd } from "../src/cli.ts";
-import { unsupportedWorkflowHost } from "../src/workflow.ts";
 import type { UpgradeAssembly } from "../src/upgrade.ts";
 import { refusedStandardInput } from "./support/standard-input.ts";
 import { refusedPluginModules } from "./support/plugin-modules.ts";
@@ -40,8 +39,8 @@ import { runReplSubmit } from "../src/sidekick-acp/submit.ts";
 const CLI = fileURLToPath(new URL("../", import.meta.url));
 const REPL = join(CLI, "src", "repl");
 
-/** Every authored production source under the REPL, by path. */
-function* authored(): Operation<string[]> {
+/** Every authored production source under one directory, by path. */
+function* authored(root: string = REPL): Operation<string[]> {
   const found: string[] = [];
   const walk = function* (directory: string): Operation<void> {
     for (const entry of yield* until(readdir(directory, { withFileTypes: true }))) {
@@ -60,7 +59,7 @@ function* authored(): Operation<string[]> {
       }
     }
   };
-  yield* walk(REPL);
+  yield* walk(root);
   return found.sort();
 }
 
@@ -823,7 +822,6 @@ function* invoke(
         UPGRADE,
         refusedStandardInput,
         loadPlugin,
-        unsupportedWorkflowHost,
         undefined,
         {
           select: function* (): Operation<void> {
@@ -1093,8 +1091,31 @@ describe("Sidekick attachment boundaries", () => {
     expect(specifier).toBe(`npm:${imported}@${pkg.dependencies?.[imported]}`);
   });
   it("installs transport only at the four runtime assemblies and shared attachment code uses the contextual host", function* () {
-    for (const entry of ["deno", "compiled", "node", "bun"]) {
-      expect(yield* read(join(CLI, "src", entry + ".ts"))).toContain("usePosixSidekickTransport");
+    const src = join(CLI, "src");
+    const assemblies = ["bun-host.ts", "compiled.ts", "deno.ts", "node.ts"];
+    for (const name of assemblies) {
+      const text = yield* code(join(src, name));
+      // Direct submission and the command itself are separate scopes, and each
+      // needs its own transport.
+      const installs = text.match(/yield\* usePosixSidekickTransport\(process\.platform\);/g) ?? [];
+      expect([name, installs.length]).toEqual([name, 2]);
+    }
+    const naming: string[] = [];
+    for (const path of yield* authored(src)) {
+      if ((yield* code(path)).includes("usePosixSidekickTransport")) {
+        naming.push(path.slice(src.length + 1));
+      }
+    }
+    expect(naming).toEqual([...assemblies, join("sidekick-acp", "posix.ts")]);
+    // Both Bun entrypoints reach the transport through their shared host, and
+    // neither has another way to run a command or a submission.
+    for (const name of ["bun.ts", "bun-compiled.ts"]) {
+      const text = yield* code(join(src, name));
+      expect(text).toContain('import { runBunHost } from "./bun-host.ts";');
+      expect([name, /^await runBunHost\(\{$/m.test(text)]).toEqual([name, true]);
+      for (const bypass of ["runXmd", "runReplSubmit"]) {
+        expect([name, bypass, text.includes(bypass)]).toEqual([name, bypass, false]);
+      }
     }
     for (const name of ["server", "client", "bridge", "protocol", "command"]) {
       const text = yield* read(join(CLI, "src/sidekick-acp", name + ".ts"));

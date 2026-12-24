@@ -4,9 +4,8 @@
  * Repository and Worktree components ask this Api for work; the installed
  * provider decides how to do it. This package names no subprocess, no host
  * filesystem and no runtime: whichever host has the permission to touch a Git
- * checkout installs a concrete provider, and there are two of them. A workflow
- * host installs one inside its `withWorkflowWorkspace()` attachment, where a
- * checkout is a retained Workspace root; the Deno and compiled `xmd run`
+ * checkout installs a concrete provider, and there are two of them. A host
+ * that retains runs installs one, where a checkout is a retained root; the Deno and compiled `xmd run`
  * entrypoints install another, where a checkout is a directory on the caller's
  * own filesystem held open by an advisory lock.
  *
@@ -61,7 +60,7 @@ export interface RepositoryApi {
    * provider has none.
    *
    * One operation rather than a creation and an attachment, because a component
-   * has one question: which repository am I acting on. A workflow provider
+   * has one question: which repository am I acting on. A retaining provider
    * still performs both halves inside it — one durable effect that clones,
    * resolves, pins and retains, then an ephemeral reattachment that proves the
    * retained state is still there — and a live provider acquires a lease,
@@ -83,7 +82,7 @@ export interface RepositoryApi {
    * this profile has an ambient Repository and this invocation is in one. A
    * throw means it has ambient Repositories and this invocation is not in one,
    * and the sentence says how to run inside one. `undefined` means the profile
-   * has no such thing at all — a workflow document names its repositories, and
+   * has no such thing at all — the document names its repositories, and
    * the component's own refusal is what says so.
    */
   ambient(): Operation<RepositorySelection | undefined>;

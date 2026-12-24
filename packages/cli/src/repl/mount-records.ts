@@ -2,7 +2,7 @@ import { Ok } from "effection";
 import { parseJson } from "@executablemd/core";
 import { z } from "zod";
 import { posix, win32 } from "node:path";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import type { Operation } from "effection";
 import type { DurableEvent, Json } from "@executablemd/durable-streams";
 import { StaleInputError } from "@executablemd/durable-streams";

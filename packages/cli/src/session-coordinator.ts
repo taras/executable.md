@@ -14,14 +14,16 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createDenoAgentSessionHost } from "@executablemd/runtime";
+import { createBunAgentSessionHost, createDenoAgentSessionHost } from "@executablemd/runtime";
 import type {
   AgentSessionCoordinator,
+  AgentSessionHost,
   AgentSessionOwnershipAdministration,
 } from "@executablemd/runtime";
 import {
   ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
   ADVERTISED_NATIVE_LAUNCH,
+  createBunSessionRouteStore,
   createDenoSessionRouteStore,
 } from "@executablemd/acp";
 import type { AgentSessionRouteStore, PromptUsageHost } from "@executablemd/acp";
@@ -37,8 +39,7 @@ export function sessionCoordinatorRoot(): string {
  * choices — handing a session to a native UI and later joining that same
  * conversation through ACP prove different things — and a profile whose session
  * capabilities differ from ordinary `xmd run` must not acquire either by
- * omission. The workflow Agent profile is exactly such a profile: its sessions
- * belong to a run, not to this machine.
+ * omission.
  */
 export interface MachineSessionAssembly {
   coordinator?: AgentSessionCoordinator;
@@ -68,8 +69,29 @@ export function useSessionRouteStore(): AgentSessionRouteStore | undefined {
  * proven against the installed CLI.
  */
 export function useMachineSessions(): MachineSessionAssembly {
-  const host = createDenoAgentSessionHost(sessionCoordinatorRoot());
-  const routeStore = useSessionRouteStore();
+  return assembled(createDenoAgentSessionHost(sessionCoordinatorRoot()), useSessionRouteStore());
+}
+
+/**
+ * The same profile on Bun, over the same namespace, so a session one runtime
+ * owns is busy to the other and one it created is continued by the other.
+ *
+ * Bun before 1.5, Windows on another processor than x64, and a Linux whose C
+ * library is not glibc have no lock to own one with, and refuse as
+ * {@link unassembledMachineSessions} does.
+ */
+export function useBunMachineSessions(): MachineSessionAssembly {
+  const root = sessionCoordinatorRoot();
+  const host = createBunAgentSessionHost(root);
+  return host === undefined
+    ? unassembledMachineSessions()
+    : assembled(host, createBunSessionRouteStore(root, host));
+}
+
+function assembled(
+  host: AgentSessionHost | undefined,
+  routeStore: AgentSessionRouteStore | undefined,
+): MachineSessionAssembly {
   return {
     ...(host
       ? { coordinator: host.coordinator, ownershipAdministration: host.ownershipAdministration }
@@ -83,11 +105,11 @@ export function useMachineSessions(): MachineSessionAssembly {
 /**
  * The same advertised names on a host that assembles none of the answers.
  *
- * Node and Bun run the same commands and offer the same agents, and neither can
- * take a kernel-released advisory lock, keep durable routes, or observe a
- * build. Keeping the names is what makes the refusal say so: every advertised
- * operation stops before provider work rather than acting while a native UI may
- * be in the conversation.
+ * Node runs the same commands and offers the same agents, and cannot take a
+ * kernel-released advisory lock; neither can Bun where it has none. Keeping the
+ * names is what makes the refusal say so: every advertised operation stops
+ * before provider work rather than acting while a native UI may be in the
+ * conversation.
  */
 export function unassembledMachineSessions(): MachineSessionAssembly {
   return {

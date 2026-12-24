@@ -16,15 +16,9 @@ import { parseWorkspaceMounts } from "./workspace-mounts.ts";
  *   xmd <document-reference> [options]   (run is the default command)
  *   xmd plan "<request>" [options]
  *   xmd upgrade [<tag>] [--status] [--allow-downgrade] [--allow-prerelease] [--journal <path>]
- *   xmd workflow start <document.md> [options]
- *   xmd workflow resume <run-id>
- *   xmd workflow status|history <run-id> [--json]
- *   xmd workflow status|history --artifact=<path.xmd> [--json]
- *   xmd workflow list [--status=<status>] [--json]
  *
  * A document reference is a path, optionally followed by `#` and one target
- * selector naming a section of the document (spec §5.4). `workflow start` takes
- * a plain path: a definition descriptor cannot record a target yet.
+ * selector naming a section of the document (spec §5.4).
  *
  * Examples:
  *   xmd run packages/core/examples/hello-world.md
@@ -33,8 +27,6 @@ import { parseWorkspaceMounts } from "./workspace-mounts.ts";
  *   xmd packages/core/examples/hello-world.md --verbose
  *   xmd run packages/core/examples/hello-world.md --journal events.jsonl
  *   xmd run README.md#Release/Publish
- *   xmd workflow start --id=release-1.4 flows/prepare-release.md
- *   xmd workflow resume release-1.4
  */
 
 import {
@@ -98,7 +90,7 @@ import {
   useNormalizedOutput,
   useTerminalOutput,
 } from "@executablemd/core";
-import { Agent, AgentProviders } from "@executablemd/agent/api";
+import { Agent } from "@executablemd/agent/api";
 import { agentIdentityComponents, installAgentComponents } from "@executablemd/agent/host";
 import { executeInstalled } from "@executablemd/core/host";
 import type { ExecutionInstallation, MarkdownComponent } from "@executablemd/core/host";
@@ -109,7 +101,7 @@ import type {
   RootDocumentSource,
 } from "@executablemd/core";
 import { useAcpxProvider } from "@executablemd/acp";
-import { API, command as hostCommand, cwd, env, Permissions } from "@executablemd/runtime";
+import { API, command as hostCommand, cwd, Permissions } from "@executablemd/runtime";
 import { runReplProgram, withColdReplStartup } from "./repl/program.ts";
 import { ReplTerminal } from "./repl/terminal.ts";
 import { describeReopen } from "./repl/reopen-command.ts";
@@ -196,17 +188,6 @@ import { EVAL_ALIAS, EVAL_OPTION, evalGrammarError, readEvalFlags } from "./eval
 import type { EvalFlags } from "./eval-source.ts";
 import { STANDARD_INPUT_FAILURE, STANDARD_INPUT_PATH } from "./standard-input.ts";
 import type { StandardInputReader } from "./standard-input.ts";
-import {
-  parseWorkflowRequest,
-  runWorkflow,
-  UNSUPPORTED_WORKFLOW_HOST,
-  unsupportedWorkflowHost,
-} from "./workflow.ts";
-import type { HostWorkflowInstaller, WorkflowHost, WorkflowStart } from "./workflow.ts";
-import { runWorkflowManagement } from "./workflow-management.ts";
-import { establishDefinition } from "./workflow-definition.ts";
-import type { EstablishedDefinition } from "./workflow-definition.ts";
-import { useWorkflowServiceDenial } from "@executablemd/workflow";
 import denoJson from "../deno.json" with { type: "json" };
 
 const SECRET_DETECTION_OPTION = "--secret-detection";
@@ -538,7 +519,7 @@ const testConfig = command(
 /**
  * `xmd syntax` — inspection only, so its grammar is only what selection needs.
  *
- * No document, props, agent, timeout, journal, raw, testing, workflow or
+ * No document, props, agent, timeout, journal, raw, testing or
  * secret-detection option: the command runs nothing, so there is nothing for
  * any of them to configure. `--include` is the same ordered, repeatable field
  * `run` and `test` declare, and explicit values replace the defaults.
@@ -686,94 +667,6 @@ const sidekickConfig = command(
   cliDescription("Attach to or passively read one live Sidekick."),
   checkpoint(),
 );
-const workflowConfig = command(
-  cliName("workflow"),
-  cliDescription("start, resume, fork, answer, status, list, history, cancel, delete or export"),
-  argument(
-    cliName("action"),
-    cliDescription("start, resume, fork, answer, status, list, history, cancel, delete or export"),
-    schema(z.string().optional()),
-  ),
-  argument(
-    cliName("target"),
-    cliDescription(
-      "markdown definition to start, the run a fork continues, or the run id every other " +
-        "action addresses",
-    ),
-    schema(z.string().optional()),
-  ),
-  argument(
-    cliName("argument"),
-    cliDescription("the definition a fork runs, or the wait an answer is delivered to"),
-    schema(z.string().optional()),
-  ),
-  argument(
-    cliName("value"),
-    cliDescription("the answer itself, as one JSON value (answer only)"),
-    schema(z.string().optional()),
-  ),
-  option(
-    cliName("id"),
-    cliDescription("run id to create or address (start and fork only; generated when absent)"),
-    schema(z.string().optional()),
-  ),
-  option(
-    cliName("at"),
-    cliDescription("the retained event a fork continues from (fork only)"),
-    schema(z.string().optional()),
-  ),
-  toggle(
-    cliName("verbose"),
-    cliDescription("log journal entries to stderr"),
-    schema(z.boolean().default(false)),
-  ),
-  toggle(
-    cliName("raw"),
-    cliDescription("output raw markdown without normalization or terminal formatting"),
-    schema(z.boolean().default(false)),
-  ),
-  toggle(
-    cliName("secretDetection"),
-    cliDescription(
-      "scan durable events for credentials before they persist; " +
-        "disable with --no-secret-detection",
-    ),
-    schema(z.boolean().default(true)),
-  ),
-  toggle(
-    cliName("json"),
-    cliDescription("write the inspection result as JSON (status, list and history only)"),
-    schema(z.boolean().default(false)),
-  ),
-  toggle(
-    cliName("forkable"),
-    cliDescription("add each event's forkability to the history (history only)"),
-    schema(z.boolean().default(false)),
-  ),
-  option(
-    cliName("status"),
-    cliDescription("list only runs retaining this status"),
-    schema(z.string().optional()),
-  ),
-  option(
-    cliName("artifact"),
-    cliDescription(
-      "inspect this sealed .xmd artifact instead of a retained run (status and history only)",
-    ),
-    schema(z.string().optional()),
-  ),
-  option(
-    cliName("output"),
-    cliDescription(
-      "the .xmd file to write the artifact to (export only); the artifact contains this " +
-        "run's complete retained Workspace, which may include source, generated files and " +
-        "secrets — treat it as confidential",
-    ),
-    schema(z.string().optional()),
-  ),
-  checkpoint(),
-);
-
 const xmd = command(
   cliName("xmd"),
   cliVersion(XMD_VERSION),
@@ -787,7 +680,6 @@ const xmd = command(
   sessionConfig,
   sidekickConfig,
   testAgentConfig,
-  workflowConfig,
 );
 const fmtHelp = command(cliName("fmt"), cliDescription("format XMD source"));
 const commandRoutes = xmd.phases.flatMap((phase) => phase.routes);
@@ -826,10 +718,7 @@ function parseCommand(
       // A bare dash selects the default test target. Only run reads stdin.
       return ".";
     }
-    if (
-      arg === VERBOSE_ALIAS &&
-      (!named || first === "run" || first === "test" || first === "workflow")
-    ) {
+    if (arg === VERBOSE_ALIAS && (!named || first === "run" || first === "test")) {
       return VERBOSE_OPTION;
     }
     return arg;
@@ -908,23 +797,9 @@ function commandModel(intent: CommandIncrement) {
       return selected("sidekick", intent.model);
     case "/test-agent":
       return selected("test-agent", intent.model);
-    case "/workflow":
-      return selected("workflow", intent.model);
     case "/":
       return selected("run", intent.model);
   }
-}
-
-/** The operator variable whose exact value `1` enables `xmd workflow`. */
-const WORKFLOW_ACTIVATION_VARIABLE = "XMD_EXPERIMENTAL_WORKFLOW";
-
-/** What a disabled `xmd workflow` says, and what enabled workflow help repeats. */
-const WORKFLOW_ACTIVATION =
-  "xmd workflow is experimental. Set XMD_EXPERIMENTAL_WORKFLOW=1 to enable it.";
-
-/** Whether this invocation's operator environment enables `xmd workflow`. */
-function* workflowActivated(): Operation<boolean> {
-  return (yield* env(WORKFLOW_ACTIVATION_VARIABLE)) === "1";
 }
 
 /** The switches `xmd upgrade` defines, and the whole of what it accepts. */
@@ -1559,29 +1434,19 @@ interface DocumentConfig {
   /** Whether this document's durable events are scanned before they persist. */
   secretDetection: boolean;
   /**
-   * The journal this execution reads and appends, when the caller owns one.
+   * The journal this execution appends, when the caller owns one.
    *
-   * A workflow run does: its journal is the run's retained history, and
-   * replacing it with a fresh stream would make every execution a first one.
-   * `xmd run` supplies none and gets the empty stream below.
+   * `xmd test` does, so it can save a failed document's journal. `xmd run`
+   * supplies none and gets the empty stream below.
    */
   stream?: DurableStream;
   /**
    * Whether this execution keeps what its commands printed.
    *
-   * Stated by the host path that starts the run, never inferred here. A
-   * pathname is not a retention policy: a workflow owns its journal without
-   * naming one, and reading `journal === undefined` as "keep nothing" would
-   * quietly empty the process results a resumed workflow reads back.
+   * Stated by the command that starts the run, never inferred here.
    */
   retainProcessOutput: boolean;
-  /**
-   * Whether what this execution renders is kept from the reader.
-   *
-   * A fork's compatibility replay re-renders history that already happened in
-   * another run, and the fork's own execution renders it again a moment later.
-   * The default is that a reader sees what a document produced.
-   */
+  /** Whether what this execution renders is kept from the reader. */
   discardOutput?: boolean;
 }
 
@@ -1703,14 +1568,11 @@ export function* installDocumentComponents(mode: DocumentMode, verbose: boolean)
   // `<Elicit>` is not a property of the components a document runs with: it is
   // whichever host attached this run, and a host says so by installing its own
   // provider in the scope it composes around this one. `xmd run` and the nested
-  // run profile install the browser form there; `xmd test` and `xmd workflow`
-  // install nothing there, and the workflow attachment's suspending provider is
-  // the only one a workflow document can reach.
+  // run profile install the browser form there; `xmd test` installs nothing.
   //
   // Deciding it here instead would put the answer in the one assembly every
   // profile shares, where a provider is only ever a scope away from the wrong
-  // run — and where the workflow's provider, installed further out, would lose
-  // to it at the same `{ at: "min" }`.
+  // run.
 
   // Agent flags belong to the two commands that end in a document execution —
   // `xmd test` drives agents through the deterministic TestAgent stack instead.
@@ -1753,7 +1615,7 @@ function* runDocument(
 
   // The packaged `<Plan>` Component, declared to this execution before the root is
   // imported. The run profile is where `<Plan>` belongs — a document that writes
-  // one is asking for the same workflow `xmd plan` runs — and the surface is
+  // one is asking for the same procedure `xmd plan` runs — and the surface is
   // fixed here, so the thin command adapter cannot supply or derive it and a
   // Plan a later `xmd run` executes is an ordinary run that receives
   // `component` from its own declaration.
@@ -1904,7 +1766,7 @@ function* runDocument(
 
   // What a generated fragment may write here, offered in the scope this
   // execution runs in. It delegates first, so a host that attached its own
-  // selection — a workflow attachment states its own — keeps it, and this
+  // selection keeps it, and this
   // command's ordinary selection answers only where nothing else did.
   yield* useOrdinaryGeneratedSelection();
 
@@ -2403,18 +2265,9 @@ interface PropsPhase {
   /** argv with document-derived tokens removed. */
   args: string[];
   /**
-   * The subcommand and target `xmd workflow` resolved, when it is the command.
-   *
-   * Carried rather than re-parsed downstream: `args` is the head, so a
-   * positional written after `--` is not in it, and asking the parser again
-   * would lose exactly the token the separator was there to protect.
-   */
-  workflow?: { action?: string; target?: string; argument?: string; value?: string };
-  /**
    * What fixed grammar established about an `xmd plan` command line.
    *
-   * Carried rather than re-derived downstream, for the same reason the workflow
-   * positionals are: the request may have been written after `--`, where the
+   * Carried rather than re-derived downstream: the request may have been written after `--`, where the
    * parser never sees it, and the generated property occurrences are the ones
    * this scan classified.
    */
@@ -2434,15 +2287,6 @@ interface PropsPhase {
    */
   targetInfo?: readonly DocumentTargetInfo[];
   error?: string;
-  /**
-   * The immutable definition a `workflow start` established, when it did.
-   *
-   * Established here rather than later because the props a run is created with
-   * are the ones the *retained* document declares: binding against one reading
-   * of the file and then executing another would let help and parsing describe
-   * a document that is not the one running.
-   */
-  established?: EstablishedDefinition;
 }
 
 /** The document argument that names standard input, and nothing else. */
@@ -2451,8 +2295,7 @@ const STANDARD_INPUT_ARGUMENT = "-";
 /**
  * Whether these arguments select the `run` command by naming it.
  *
- * Read from argv rather than from a parse, exactly as `workflow` and `plan`
- * are: the shorthand form resolves to the same parsed command, and the two have
+ * Read from argv rather than from a parse, exactly as `plan` is: the shorthand form resolves to the same parsed command, and the two have
  * to stay distinguishable for the standard-input sentinel below.
  */
 function namesRun(args: string[]): boolean {
@@ -2464,9 +2307,9 @@ function referencePath(reference: string): string {
   return fragment === -1 ? reference : reference.slice(0, fragment);
 }
 
-function readDocumentArguments(head: string[], recover: boolean) {
+function readDocumentArguments(head: string[]) {
   const [first] = head;
-  if (!recover || (COMMAND_NAMES.some((name) => name === first) && first !== "run")) {
+  if (COMMAND_NAMES.some((name) => name === first) && first !== "run") {
     return { args: head, references: [], parsed: parseCommand(beforeProperties(head)) };
   }
 
@@ -2583,7 +2426,6 @@ function replPluginFlags(options: PluginCommandOptions): Set<string> {
 
 const RUN_VALUE_FLAGS = valueFlags(runConfig);
 const TEST_VALUE_FLAGS = valueFlags(testConfig);
-const WORKFLOW_VALUE_FLAGS = valueFlags(workflowConfig);
 
 /**
  * Every root document this command line named, in the order it was written.
@@ -2660,26 +2502,17 @@ function* preparePropsPhase(
     return { args: scan.fixed, bindings: [], plan: scan };
   }
 
-  // `xmd workflow` reads its options from the head and its remaining positionals
-  // from the tail. The parser only ever sees the head, so a dash-leading token
-  // after `--` is never offered to it as an option; the grammar check below
-  // still sees the argv that had the separator, because where options stopped
-  // is what decides whether a later token is a third positional.
-  const workflow = namesWorkflow(args);
-  const separated = separateArgs(args);
-  const head = workflow ? separated.head : args;
   // A run's parse takes at most one path, and a token beginning with `-` it
   // takes none of. Every other command keeps whatever `-` already means to it.
-  const recovered = readDocumentArguments(head, !workflow);
+  const recovered = readDocumentArguments(args);
   const fixed = recovered.references.length === 0 ? args : recovered.args;
-  const parsed = recovered.args;
   const provisional = recovered.parsed;
   // `program` short-circuits on `--version` and leaves no configuration
   // behind, so there is nothing to inspect.
   const selected = provisional.ok ? provisional.value.config : undefined;
   const command = selected?.name;
   const parsedPath = selected?.name === "run" ? selected.config.path : undefined;
-  const roots = writtenRoots(head, recovered.references, parsedPath);
+  const roots = writtenRoots(args, recovered.references, parsedPath);
   // The sentinel is one exact argument on one command form. Only the form the
   // caller wrote separates `xmd run -` from the shorthand `xmd -`, which
   // resolves to the same parsed command and names a file called `-`.
@@ -2687,15 +2520,6 @@ function* preparePropsPhase(
   const describeRoot = (root: string): string =>
     standardInput && root === STANDARD_INPUT_ARGUMENT ? "standard input" : root;
   const [supplied] = evalFlags.values;
-
-  if (selected?.name === "workflow") {
-    return yield* prepareWorkflowProps(
-      args,
-      parsed,
-      { ...selected.config, ...workflowPositionals(selected.config, separated.tail) },
-      supplied,
-    );
-  }
 
   if (supplied !== undefined && command !== undefined && command !== "run") {
     return {
@@ -2825,239 +2649,6 @@ function exactRoot(root: RootDocumentSource, target: string | undefined): RootDo
     return root;
   }
   return root.source === undefined ? { path: root.path, target } : { ...root, target };
-}
-
-/**
- * The props phase of a `workflow` invocation.
- *
- * `start` reads what the definition it establishes declares, so its generated
- * `--props-*` arguments are exactly `xmd run`'s for that document. A `fork`
- * reads the same way, from the definition it names as its third argument: the
- * fork is a run of that document, so its props are that document's — merged
- * over what the source retained, which happens later, once the run store can be
- * read. `resume` declares nothing at all: its props are the ones the run
- * retained, and any spelling that would supply new ones is refused rather than
- * ignored.
- */
-function* prepareWorkflowProps(
-  rawArgs: string[],
-  args: string[],
-  config: { action?: string; target?: string; argument?: string; value?: string },
-  inlineDocument: string | undefined,
-): Operation<PropsPhase> {
-  const workflow = {
-    action: config.action,
-    target: config.target,
-    argument: config.argument,
-    value: config.value,
-  };
-  if (inlineDocument !== undefined) {
-    return {
-      args: rawArgs,
-      bindings: [],
-      workflow,
-      error: `unrecognized option for xmd workflow: ${EVAL_OPTION} — inline documents are exclusive to xmd run`,
-    };
-  }
-
-  const stray = findPropsFlag(args);
-  // Only the two actions that name a definition declare properties. A fork
-  // names its own, as its third argument: it is a run of that document, so the
-  // generated arguments are that document's rather than the source run's.
-  const definitionPath = workflowDefinitionPath(config);
-  if (definitionPath === undefined || definitionPath === "") {
-    const extra = extraWorkflowArgument(rawArgs, config.action);
-    if (extra !== undefined) {
-      return {
-        args,
-        bindings: [],
-        workflow,
-        error:
-          `unrecognized argument for xmd workflow: ${extra} — start names one definition, ` +
-          "resume names one run, and answer names a run, a wait and one JSON value",
-      };
-    }
-  }
-  if (definitionPath === undefined) {
-    if (stray) {
-      const action = config.action ?? "resume";
-      return {
-        args,
-        bindings: [],
-        workflow,
-        error:
-          `unrecognized option for xmd workflow ${action}: ${stray} — document properties ` +
-          "belong to the start that created the run, whose props it retained",
-      };
-    }
-    return { args, bindings: [], workflow };
-  }
-
-  if (definitionPath === "") {
-    return { args, bindings: [], workflow };
-  }
-
-  const established = yield* establishDefinition(definitionPath);
-  if (!established.ok) {
-    return { args, bindings: [], workflow, error: established.error.message };
-  }
-
-  const { definition } = established.value;
-  const root = retainedSource(definition.entrypoint, established.value.source, {
-    ...(definition.targetPath === undefined ? {} : { target: definition.targetPath }),
-  });
-  try {
-    const document = yield* inspectDocument(root);
-    const bindings = buildBindings(document.props);
-    const extraction = extractPropsArgs(args, bindings);
-    const checkedArgs = [...extraction.rest, ...rawArgs.slice(args.length)];
-    const extra = extraWorkflowArgument(checkedArgs, config.action);
-    if (extra !== undefined) {
-      return {
-        args,
-        bindings: [],
-        workflow,
-        error:
-          `unrecognized argument for xmd workflow: ${extra} — start names one definition, ` +
-          "resume names one run, and answer names a run, a wait and one JSON value",
-      };
-    }
-    return {
-      args: extraction.rest,
-      workflow,
-      root,
-      bindings,
-      extraction,
-      propsSchema: document.props,
-      declared: declaredProperties(document.props),
-      established: established.value,
-    };
-  } catch (error) {
-    return { args, bindings: [], workflow, root, error: describeError(error) };
-  }
-}
-
-/**
- * The document one `workflow` invocation runs, when it names one.
- *
- * `start` names it as its only argument and `fork` as its second; every other
- * action names a run and no definition at all. The empty string is a definition
- * the caller has not written yet, which the props phase reports later as a
- * missing argument rather than as an establishment failure.
- */
-function workflowDefinitionPath(config: {
-  action?: string;
-  target?: string;
-  argument?: string;
-}): string | undefined {
-  if (config.action === "start") {
-    return config.target ?? "";
-  }
-  if (config.action === "fork") {
-    return config.argument ?? "";
-  }
-  return undefined;
-}
-
-/**
- * Whether these arguments select the `workflow` command.
- *
- * Read from argv rather than from a parse, because the answer is needed before
- * the props phase and the props phase is what makes a parse meaningful.
- * Whatever the command turns out to be, only `workflow` names it first.
- */
-function namesWorkflow(args: string[]): boolean {
-  return args[0] === "workflow";
-}
-
-/**
- * A third positional argument to `xmd workflow`, when one was written.
- *
- * The parser stops at the first token it does not define rather than rejecting
- * it, so `xmd workflow resume <id> <document>` would otherwise run the resume
- * and silently ignore the document — exactly the confusion the lifecycle rule
- * exists to prevent, since a document never selects a run.
- *
- * Read from the argv the props phase already stripped, so a generated property
- * value is not mistaken for an argument. `--` ends option parsing: every token after it is
- * positional, including one that begins with `-`.
- */
-function extraWorkflowArgument(args: string[], action?: string): string | undefined {
-  const start = args.indexOf("workflow");
-  if (start === -1) {
-    return undefined;
-  }
-  // The action is itself the first positional. Most actions take one more;
-  // `fork` takes two, because it names the run it continues and the document it
-  // continues with; `answer` takes three, because a delivery names the run, the
-  // wait inside it and the value in that order.
-  const allowed = action === "answer" ? 4 : action === "fork" ? 3 : 2;
-  let positionals = 0;
-  let skip = false;
-  let parsingOptions = true;
-  for (const arg of args.slice(start + 1)) {
-    if (parsingOptions && !skip && arg === "--") {
-      // The end of *option* parsing, and nothing more. What follows is
-      // positional however it is spelled, so a third argument is still a third
-      // argument — writing it after `--` used to end the check instead of the
-      // options, which let it through to storage.
-      parsingOptions = false;
-      continue;
-    }
-    if (skip) {
-      skip = false;
-      continue;
-    }
-    if (parsingOptions && arg.startsWith("-")) {
-      skip = WORKFLOW_VALUE_FLAGS.has(arg);
-      continue;
-    }
-    positionals += 1;
-    if (positionals > allowed) {
-      return arg;
-    }
-  }
-  return undefined;
-}
-
-/**
- * An argv split at its end-of-options separator.
- *
- * The tail is carried rather than folded back in. Dropping the separator and
- * rejoining would hand a dash-leading positional — `-run-id`, `-definition.md`
- * — back to a parser that reads a leading dash as an option, which is exactly
- * what `--` was written to prevent.
- */
-interface SeparatedArgs {
-  /** Everything before `--`: the options, and any positionals written early. */
-  head: string[];
-  /** Everything after it, each token positional however it is spelled. */
-  tail: string[];
-}
-
-function separateArgs(args: string[]): SeparatedArgs {
-  const at = args.indexOf("--");
-  return at === -1
-    ? { head: args, tail: [] }
-    : { head: args.slice(0, at), tail: args.slice(at + 1) };
-}
-
-/**
- * The subcommand and target one `xmd workflow` invocation names.
- *
- * The parser classifies what it can — everything before `--` — and the tail
- * supplies the rest in order. A token's spelling decides nothing here: after the
- * separator it is positional because of where it is.
- */
-function workflowPositionals(
-  config: { action?: string; target?: string; argument?: string; value?: string },
-  tail: string[],
-): { action?: string; target?: string; argument?: string; value?: string } {
-  const named = [config.action, config.target, config.argument, config.value].filter(
-    (written) => written !== undefined,
-  );
-  const [action, target, argument, value] = [...named, ...tail];
-  return { action, target, argument, value };
 }
 
 /**
@@ -3197,7 +2788,8 @@ const PLUGIN_HELP = [
   "PLUGINS",
   "  --plugin <specifier>  load a Plugin before the command runs (repeatable)",
   "",
-  "A Plugin is a package or a file this invocation names. They install in the",
+  "A Plugin is a package, a file or a directory this invocation names. A",
+  "directory selects the entry module its package.json names. They install in the",
   "order they are written, and that order is the whole order: xmd ships no",
   "Plugin and installs none unless one is named.",
   "",
@@ -3214,17 +2806,14 @@ const PLUGIN_HELP = [
  * during the props phase is reinstated there rather than falling back to
  * program help.
  */
-function renderHelp(phase: PropsPhase, workflowEnabled: boolean): string {
+function renderHelp(phase: PropsPhase): string {
   const [first] = phase.args;
   const command = COMMAND_NAMES.some((name) => name === first)
     ? first
     : phase.root
       ? "run"
       : undefined;
-  const offered = workflowEnabled
-    ? commandRoutes
-    : commandRoutes.filter((route) => route.name !== "workflow");
-  const parsed = renderCommandHelp([...offered, fmtHelp], command);
+  const parsed = renderCommandHelp([...commandRoutes, fmtHelp], command);
   const base = `${parsed}\n\n${PLUGIN_HELP}`;
   const epilogue =
     command === "run"
@@ -3237,9 +2826,7 @@ function renderHelp(phase: PropsPhase, workflowEnabled: boolean): string {
             ? AGENT_OPTIONS_HELP
             : command === "repl"
               ? REPL_HELP + "\n\n" + SIDEKICK_HELP
-              : command === "workflow"
-                ? WORKFLOW_ACTIVATION
-                : "";
+              : "";
   const withSource = epilogue === "" ? base : `${base}\n\n${epilogue}`;
 
   if (!phase.root) {
@@ -3312,10 +2899,6 @@ function* resolveRunProps(
  * deadline — document inspection, target and props preparation, provider
  * installation, execution and output consumption all included. Nothing here
  * reads an option the caller has not already had validated.
- *
- * `workflowHost` is present only for `xmd workflow`, and only on a host that
- * supports it: every other invocation is handed nothing, which is what keeps a
- * run store from being inherited by omission.
  */
 interface ColdReplCommand {
   readonly startup: ReplStartup;
@@ -3325,11 +2908,9 @@ interface ColdReplCommand {
 function* dispatch(
   evalFlags: EvalFlags,
   helpRequest: { requested: boolean; args: string[] },
-  workflowEnabled: boolean,
   installService: HostServiceInstaller,
   upgrade: UpgradeAssembly,
   readStandardInput: StandardInputReader,
-  workflowHost: WorkflowHost | undefined,
   sessions: MachineSessionAssembly | undefined,
   replHost: ReplHostAssembly | undefined,
   /**
@@ -3375,7 +2956,7 @@ function* dispatch(
       : Ok({ version: undefined, config: parsedRepl, error: undefined });
 
   if (helpRequest.requested) {
-    console.log(renderHelp(propsPhase, workflowEnabled));
+    console.log(renderHelp(propsPhase));
     yield* exit(0);
     return;
   }
@@ -3416,7 +2997,7 @@ function* dispatch(
   const strictError = parsed.value.error;
   if (
     strictError &&
-    !["test", "workflow", "agent", "plan", "upgrade", "session", "sidekick"].includes(command.name)
+    !["test", "agent", "plan", "upgrade", "session", "sidekick"].includes(command.name)
   ) {
     console.error(strictError);
     yield* exit(1);
@@ -3946,108 +3527,6 @@ function* dispatch(
     case "test-agent":
       yield* runTestAgentWorker({ connect: command.config.connect });
       break;
-    case "workflow": {
-      // The parser saw only the head, so the positionals the separator carried
-      // come from the props phase rather than from a second parse of an argv
-      // they are not in.
-      const config = { ...command.config, ...propsPhase.workflow };
-      const agentFlag = findAgentOnlyFlag(evalFlags.rest);
-      if (agentFlag) {
-        console.error(
-          `unrecognized option for xmd workflow: ${agentFlag} — agent options are exclusive to ` +
-            belongsTo(agentFlag),
-        );
-        yield* exit(1);
-        break;
-      }
-      if (workflowHost === undefined) {
-        console.error(UNSUPPORTED_WORKFLOW_HOST);
-        yield* exit(1);
-        break;
-      }
-      const invocation = parseWorkflowRequest(config, evalFlags.rest);
-      if (!invocation.ok) {
-        console.error(invocation.error.message);
-        yield* exit(1);
-        break;
-      }
-      if (strictError) {
-        console.error(strictError);
-        yield* exit(1);
-        break;
-      }
-      if (invocation.value.kind === "manage") {
-        const managed = yield* runWorkflowManagement(invocation.value.request, workflowHost);
-        yield* exit(managed.exitCode);
-        break;
-      }
-      const request = invocation.value.request;
-      const props = yield* resolveRunProps(propsPhase);
-      if (props.error) {
-        console.error(props.error);
-        yield* exit(1);
-        break;
-      }
-      const start: WorkflowStart | undefined =
-        propsPhase.established === undefined
-          ? undefined
-          : {
-              established: propsPhase.established,
-              props: props.value ?? {},
-              // What the *candidate* declares. A fork merges the properties its
-              // source retained under its own, and the result is held to the
-              // document that is about to run.
-              propsSchema: propsPhase.propsSchema ?? {},
-            };
-      announceSecretDetection(config.secretDetection);
-      const outcome = yield* runWorkflow(request, start, workflowHost, (execution) =>
-        scoped(function* () {
-          const privacy = yield* useSecretInputs();
-          yield* installWebElicitation();
-          return yield* execution.around(
-            runScopedDocument(
-              {
-                root: execution.root,
-                // A workflow definition is one immutable object. A component
-                // search path would read the mutable checkout beside it, so a
-                // repository component fails to resolve rather than resolving
-                // to content the definition does not describe.
-                include: [],
-                verbose: request.verbose,
-                journal: undefined,
-                raw: request.raw,
-                secretDetection: request.secretDetection,
-                stream: execution.stream,
-                // A workflow owns its journal, so its process results are part of
-                // the run's retained history: a resumed procedure reads back what
-                // its commands printed rather than re-running them to find out.
-                // It names no `--journal`, which is exactly why this is stated
-                // here and never derived from that pathname.
-                retainProcessOutput: true,
-                // A fork's compatibility replay renders history another run
-                // already produced; the fork's own execution renders it again.
-                ...(execution.discardOutput === true ? { discardOutput: true } : {}),
-              },
-              // The live provider surrounds the workflow's suspending adapter:
-              // marked questions delegate outward, while unmarked questions
-              // retain suspension and durable answer delivery.
-              {
-                testing: false,
-                plugins,
-                props: execution.props,
-                installations: [privacy, ...execution.installations],
-              },
-              // The workflow permission boundary sits exactly where a host
-              // service adapter would: installed inside the execution scope,
-              // before the root document is imported.
-              useWorkflowServiceDenial,
-            ),
-          );
-        }),
-      );
-      yield* exit(outcome.exitCode);
-      break;
-    }
   }
 }
 
@@ -4071,14 +3550,9 @@ export function* runXmd(
   // it and calls it; it reaches no loader of its own, and nothing a document
   // can write reaches this.
   loadPluginModule: PluginModuleLoader,
-  // Defaults to the host that refuses. A caller driving this without naming a
-  // workflow host has no run store, and inheriting one by omission is the
-  // failure mode the whole boundary exists to prevent — so the default is the
-  // one that creates and executes nothing.
-  installWorkflowHost: HostWorkflowInstaller = unsupportedWorkflowHost,
-  // What this host states about machine-wide agent sessions. Node and Bun
-  // advertise the same agents and assemble none of the answers, so every
-  // advertised operation refuses there rather than acting without knowing who
+  // What this host states about machine-wide agent sessions. A host with no
+  // kernel lock advertises the same agents and assembles none of the answers,
+  // so every advertised operation refuses there rather than acting without knowing who
   // owns the session or which build it belongs to. A caller that names none
   // gets no machine sessions at all, which is the ordinary ACP behaviour.
   sessions?: MachineSessionAssembly,
@@ -4157,7 +3631,6 @@ export function* runXmd(
     upgrade,
     readStandardInput,
     loadPluginModule,
-    installWorkflowHost,
     sessions,
     replHost,
   );
@@ -4176,8 +3649,7 @@ export function* runXmd(
  * one Plugin XMD bundles, for the run-profile commands the Plugin itself
  * declares for, and then whatever the operator selected in the order they wrote
  * it. A package that happens to be installed stays inert until it is named,
- * and a command outside that profile — `xmd test`, `upgrade`, a workflow
- * management action — carries no Plugin it did not ask for.
+ * and a command outside that profile — `xmd test`, `upgrade` — carries no Plugin it did not ask for.
  */
 function* withPlugins(
   selection: PluginSelection | undefined,
@@ -4241,7 +3713,6 @@ function* runCommand(
   upgrade: UpgradeAssembly,
   readStandardInput: StandardInputReader,
   loadPluginModule: PluginModuleLoader,
-  installWorkflowHost: HostWorkflowInstaller,
   sessions: MachineSessionAssembly | undefined,
   replHost: ReplHostAssembly | undefined,
 ): Operation<void> {
@@ -4257,37 +3728,6 @@ function* runCommand(
 
   const helpRequest = takeHelpFlag(evalFlags.rest);
 
-  // Before the workflow host, the props phase and every Plugin. A saved run, an
-  // artifact or a definition grants nothing here: each invocation reads its own
-  // environment, and a disabled one has created, read and loaded nothing.
-  const workflowEnabled = yield* workflowActivated();
-  if (!workflowEnabled && namesWorkflow(helpRequest.args)) {
-    if (helpRequest.requested) {
-      console.log(WORKFLOW_ACTIVATION);
-      yield* exit(0);
-      return;
-    }
-    console.error(WORKFLOW_ACTIVATION);
-    yield* exit(1);
-    return;
-  }
-
-  // Before the props phase, because that phase establishes a workflow start's
-  // definition in order to read what the *retained* document declares. On a
-  // host without workflow support the first thing a caller would otherwise see
-  // is a refusal about their document, which is not the reason the command is
-  // not going to run. Help is exempt: the grammar is the same everywhere, and
-  // describing it costs nothing.
-  let workflowHost: WorkflowHost | undefined;
-  if (!helpRequest.requested && namesWorkflow(helpRequest.args)) {
-    try {
-      workflowHost = yield* installWorkflowHost();
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      yield* exit(1);
-      return;
-    }
-  }
   // Recognized before anything reads a document: a malformed duration is a
   // grammar failure, and a grammar failure never depends on what is on disk.
   // Help, `--version`, and the commands that execute nothing stay outside a run
@@ -4344,11 +3784,9 @@ function* runCommand(
     dispatch(
       evalFlags,
       helpRequest,
-      workflowEnabled,
       installService,
       upgrade,
       readStandardInput,
-      workflowHost,
       sessions,
       replHost,
       plugins,

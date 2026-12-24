@@ -3,8 +3,8 @@
  *
  * A Markdown test can run another document as a real root execution
  * (specs/testing-spec.md). That is a capability no ordinary component may have:
- * a nested root execution imports its own root, selects its own journal, owns
- * its own scope and — under the workflow profile — writes durable run state. If
+ * a nested root execution imports its own root, selects its own journal and
+ * owns its own scope. If
  * the thing that decided who may do it were a name, a prop, a public Api or a
  * replaceable Context, then a repository `Test.md`, a package that registers
  * `Test`, or middleware installed anywhere would decide it too.

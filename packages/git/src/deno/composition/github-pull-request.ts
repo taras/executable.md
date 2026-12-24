@@ -59,7 +59,7 @@ const NOTHING_PROVEN = pullRequestPreStateJson({ pullRequest: null });
 /**
  * The provider that answers this exact reconciliation, and no other.
  *
- * Installed around one `reconcileGitHostEffect()` call and reachable only from
+ * Installed around one `reconcileOwnedGitHostEffect()` attempt and reachable only from
  * inside it. Its closure holds the parsed repository name, the endpoint and the
  * credential source; what it receives from the engine is the frozen request,
  * which it parses and holds to the inputs this invocation admitted. A request

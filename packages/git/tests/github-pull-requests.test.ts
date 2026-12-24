@@ -139,7 +139,7 @@ function scripted(
   };
 }
 
-describe("workflow GitHub locator admission", () => {
+describe("GitHub locator admission", () => {
   it("names the repository the admitted github.com forms describe", function* () {
     for (const locator of [
       "https://github.com/octo/project",
@@ -186,7 +186,7 @@ describe("workflow GitHub locator admission", () => {
   });
 });
 
-describe("workflow GitHub credentials", () => {
+describe("GitHub credentials", () => {
   function holding(token: string | undefined): GitHubLogin {
     return {
       // deno-lint-ignore require-yield
@@ -292,7 +292,7 @@ function restore(name: string, value: string | undefined): void {
   process.env[name] = value;
 }
 
-describe("workflow GitHub response normalization", () => {
+describe("GitHub response normalization", () => {
   it("reads exactly the eleven facts a snapshot holds", function* () {
     expect(normalized(PAYLOAD)).toEqual({
       providerId: "PR_node_1",
@@ -357,7 +357,7 @@ describe("workflow GitHub response normalization", () => {
   });
 });
 
-describe("workflow GitHub numbered lookup", () => {
+describe("GitHub numbered lookup", () => {
   const numbered: PullRequestInputs = Object.freeze({ ...INPUTS, number: 7 });
 
   it("finds the pull request the number names", function* () {
@@ -422,7 +422,7 @@ describe("workflow GitHub numbered lookup", () => {
   });
 });
 
-describe("workflow GitHub update", () => {
+describe("GitHub update", () => {
   const numbered: PullRequestInputs = Object.freeze({ ...INPUTS, number: 7 });
 
   /** The snapshot an observation of this stored pull request would produce. */
@@ -507,7 +507,7 @@ describe("workflow GitHub update", () => {
   });
 });
 
-describe("workflow GitHub observation", () => {
+describe("GitHub observation", () => {
   it("proves absence only when the open and the all-state listings are empty", function* () {
     const state = store();
     expect((yield* pulls(state).observe(INPUTS)).state).toBe("absent");
@@ -692,7 +692,7 @@ describe("workflow GitHub observation", () => {
   });
 });
 
-describe("workflow GitHub creation", () => {
+describe("GitHub creation", () => {
   it("creates one pull request with exactly what was asked for", function* () {
     const state = store();
     const created = yield* pulls(state).create(INPUTS);

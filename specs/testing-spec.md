@@ -444,19 +444,13 @@ invocation that named no `--plugin` therefore receives Git's thirteen names and
 nothing else, and one that selected a Plugin also receives whatever that Plugin
 contributes for command `run`.
 
-`host="workflow"`, and the `<WorkflowRun>` scope it requires, are specified in
-issue #454 and are not built: a host that provides no workflow profile refuses
-them, naming that.
-
 ### Outcome and failure
 
 With `as`, the binding receives one outcome, and it is readable from the
 assertion body:
 
 ```ts
-type ExecutionOutcome =
-  | { kind: "settled"; result: Result<Json> }
-  | { kind: "suspended"; runId: string; suspensionId: string };
+type ExecutionOutcome = { kind: "settled"; result: Result<Json> };
 ```
 
 A settled `Ok` or `Err` is test data: the assertion body runs and can assert
@@ -632,7 +626,7 @@ installer to the execution, canonical `<Test>` calls it inside the invocation
 with that invocation's harness, and the installer registers the definitions that
 can run a child with the harness in their closure — shadowing a refusing default
 for exactly that test's body. There is nothing to read, so a repository component
-named `Test`, `Execution` or `WorkflowRun`, a package registering those names,
+named `Test` or `Execution`, a package registering those names,
 `printErrors(fn)`, public middleware on any surface including the `<Test>`
 behavior hook, a separately loaded package copy, and replaceable context all
 acquire none of it. A document whose host attached no installer recognizes
@@ -1086,6 +1080,23 @@ out, or unexpectedly skips makes that dependency non-success.
 The first Bun shard also runs the source CLI worker-relaunch smoke on pull
 requests and pushes to `main`. If the smoke fails, the shard fails and
 `green` rejects its matrix result.
+
+The Bun shards run on Bun 1.5.0, the first version that lets the entrypoint
+answer an eval block's imports, and each confirms that version after its
+installs and before its tests. `measure-test-weights.yml` pins the same one,
+because it runs the same corpus.
+
+The required `standalone-bun` job is a `fail-fast: false` matrix of the release
+targets, each on its own native runner. It alone runs
+`scripts/tests/bun-standalone.test.ts`, `scripts/tests/advisory-lock.test.ts`,
+`scripts/tests/bun-session-ownership.test.ts` and
+`scripts/tests/bun-sidekick-sessions.test.ts` under Bun, so all four are
+excluded from the Bun shards; the Deno shards keep the second. Each suite runs
+even when an earlier one fails, so each row reports all of its own. The last suite
+drives POSIX terminals and signals, and the Windows row does not run it. The job
+needs the required `standalone-bun-inputs` job, which prepares
+the generated modules every row embeds. The [release process
+spec](release-process-spec.md#the-standalone-bun-build) states what a row proves.
 
 Concurrency inside a shard is not enabled.
 

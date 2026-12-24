@@ -9,7 +9,7 @@
  * not be enclosed by a durable boundary above it, which is what retention here
  * means.
  *
- * A host may retain beneath the Api instead, and a workflow run does: it makes
+ * A host may retain beneath the Api instead, and a retained run does: it makes
  * the upsert durable in the Git-host reconciliation below, and each read
  * durable as policy on `PullRequestReadExecution`. That needs no binding. What
  * needs one is a boundary *over* the chain, which is why all six are bound

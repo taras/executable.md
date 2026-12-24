@@ -215,7 +215,7 @@ function retainedWait(
   ) {
     throw new WorkflowAnswerDeliveryError(
       `workflow run ${runId} is not waiting at ${suspensionId}. A run waits at one suspension ` +
-        "at a time, and `xmd workflow status` names the request event it stopped on.",
+        "at a time, and its status names the request event it stopped on.",
     );
   }
 
@@ -371,7 +371,7 @@ function describeDetection(findings: readonly SecretFinding[]): string {
   return (
     `${detected.name}: this answer was not retained because secret detection matched it: ` +
     `${where}. Neither the value nor the match is recorded. Disable detection for this ` +
-    "delivery with --no-secret-detection only when the value is known not to be a credential."
+    "delivery with secretDetection={false} only when the value is known not to be a credential."
   );
 }
 

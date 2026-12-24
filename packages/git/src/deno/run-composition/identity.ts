@@ -1,6 +1,6 @@
 /**
  * Capture the invoking user's effective Git author and committer for ordinary
- * commits. Workflow commits keep their fixed identity.
+ * commits. Commits in a retained run keep a fixed identity.
  *
  * The first Git.Commit captures `git var GIT_AUTHOR_IDENT` and
  * `GIT_COMMITTER_IDENT` once through the trusted entrypoint's reader, using the
@@ -11,7 +11,7 @@
  * Only four identity strings are borrowed. Hooks, filesystem monitors, signing
  * programs and repository credential helpers remain disabled by fixed command-line
  * configuration, and HOME stays disposable. Missing identity refuses Git.Commit
- * with corrective commands; it never substitutes the workflow identity or affects
+ * with corrective commands; it never substitutes the fixed identity or affects
  * other components.
  */
 

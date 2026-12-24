@@ -105,8 +105,12 @@ function* packagedDocuments(pkgDir: URL): Operation<string[]> {
   return [...shipped, ...found];
 }
 
-/** Package-relative notices of prepared runtimes a package's module graph imports. */
-const PREPARED_NOTICES = ["generated/tty/NOTICE.txt", "markdown-boundary-NOTICE.txt"];
+/** Package-relative notices of third-party code a package's module graph imports. */
+const NOTICES = [
+  "generated/tty/NOTICE.txt",
+  "markdown-boundary-NOTICE.txt",
+  "vendor/cloudflare-computer-dofs/LICENSE",
+];
 
 const ExportsSchema = z.union([z.string(), z.record(z.string(), z.string())]);
 
@@ -120,6 +124,8 @@ const PackageJsonSchema = z.object({
   description: z.string().optional(),
   dependencies: z.record(z.string(), z.string()).optional(),
   bin: z.record(z.string(), z.string()).optional(),
+  /** The module `xmd --plugin` selects when it is given this package. */
+  main: z.string().optional(),
 });
 
 const RootDenoSchema = z.object({
@@ -175,6 +181,8 @@ interface BuiltArtifact {
   dir: string;
   /** Internal dependency name -> the workspace version to finalize it to. */
   internal: Record<string, string>;
+  /** Whether the package's root entry is selected by name with `xmd --plugin`. */
+  selectable: boolean;
 }
 
 interface BuildContext {
@@ -449,9 +457,9 @@ function* buildPackage(pkgArg: string, version: string, ctx: BuildContext): Oper
     yield* copyFile(new URL(asset, pkgDir), target);
   }
 
-  // A prepared runtime's notice is no module, so dnt never emits it beside the
+  // A third party's notice is no module, so dnt never emits it beside the
   // modules it covers.
-  for (const notice of PREPARED_NOTICES) {
+  for (const notice of NOTICES) {
     if (yield* exists(new URL(notice, pkgDir))) {
       const target = new URL(`esm/${notice}`, outDir);
       yield* ensureDir(fromFileUrl(new URL(".", target)));
@@ -459,7 +467,12 @@ function* buildPackage(pkgArg: string, version: string, ctx: BuildContext): Oper
     }
   }
 
-  ctx.built.set(denoJson.name, { name: denoJson.name, dir: pkgArg, internal });
+  ctx.built.set(denoJson.name, {
+    name: denoJson.name,
+    dir: pkgArg,
+    internal,
+    selectable: packageJson.main !== undefined,
+  });
   yield* ctx.observe({ type: "package-build-completed", package: denoJson.name });
   console.log(`built ${denoJson.name}@${version} -> ${pkgArg}/npm`);
 }
@@ -493,6 +506,23 @@ function* strings(value: unknown): Generator<string> {
       yield* strings(item);
     }
   }
+}
+
+/**
+ * Let a package's root entry resolve under every condition.
+ *
+ * dnt answers `import` alone. `xmd --plugin=<package>` resolves a name through
+ * `createRequire()`, which asks for `require`, so a Plugin published without
+ * this could be imported and never selected.
+ */
+function answerEveryCondition(name: string, manifest: Record<string, unknown>): void {
+  const root = isRecord(manifest.exports) ? manifest.exports["."] : undefined;
+  const entry = isRecord(root) && isRecord(root.import) ? root.import.default : undefined;
+  if (!isRecord(root) || typeof entry !== "string") {
+    throw new Error(`${name} names a "main" module, and its build exports no root entry`);
+  }
+  // Conditions match in order, so the general answer comes last.
+  root.default = entry;
 }
 
 /**
@@ -565,6 +595,9 @@ function* finalizeClosure(ctx: BuildContext): Operation<void> {
           map[name] = `^${version}`;
         }
       }
+    }
+    if (artifact.selectable) {
+      answerEveryCondition(artifact.name, manifest);
     }
     candidates.push({ name: artifact.name, url, manifest });
   }

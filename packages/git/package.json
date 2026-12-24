@@ -1,7 +1,7 @@
 {
   "name": "@executablemd/git",
   "version": "0.15.0",
-  "description": "The Git Plugin for executable.md: repositories, worktrees, Git operations, pull requests and issues, retained in a workflow run's Workspace.",
+  "description": "The Git Plugin for executable.md: repositories, worktrees, Git operations, pull requests and issues.",
   "type": "module",
   "exports": {
     ".": "./mod.ts",
@@ -15,7 +15,6 @@
     "@executablemd/core": "workspace:*",
     "@executablemd/durable-streams": "workspace:*",
     "@executablemd/runtime": "workspace:*",
-    "@executablemd/workflow": "workspace:*",
     "effection": "4.1.0"
   }
 }

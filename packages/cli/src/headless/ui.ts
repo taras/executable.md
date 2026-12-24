@@ -43,9 +43,14 @@ export function serveChildUi(
             size = event.size;
             appliedFrame = false;
           }
-          if ((event.kind === "pointer" || event.kind === "wheel") && !appliedFrame) {
+          if (
+            (event.kind === "pointer" || event.kind === "pointer-move" || event.kind === "wheel") &&
+            !appliedFrame
+          ) {
             continue;
           }
+          // Forward pointer-up while unapplied so the host can cancel an active drag;
+          // ReplLiveScreen rejects its unapplied coordinates.
           events.send(event);
           if (event.kind === "eof") {
             return;

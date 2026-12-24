@@ -4066,11 +4066,20 @@ function* drive(
             observedEvents.push({ event: wake.event, accepted });
           }
           if (!accepted) {
+            if (wake.event.kind === "pointer-up") {
+              // A stale release cancels an active drag without acting on unapplied coordinates.
+              if (activeDrag !== undefined) {
+                activeDrag = undefined;
+                skipFrame = false;
+              }
+              continue;
+            }
             // An unsourced disconnect resize must still reach liveScreen cleanup.
             skipFrame = false;
             continue;
           }
         }
+        const hadFollowHover = followHover !== undefined;
         if (wake.kind === "screen" && wake.event.kind !== "pointer-move") {
           followHover = undefined;
         }
@@ -4114,7 +4123,8 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "pointer") {
-          skipFrame = false;
+          const hadFocusPrefix = focusPrefix;
+          const hadHighlight = activeDrag?.kind === "readable" && activeDrag.moved;
           focusPrefix = false;
           // Resolved only against the frame that produced these coordinates. A
           // stale frame, a node the tree has removed and a target behind a drawer
@@ -4141,6 +4151,7 @@ function* drive(
               ? undefined
               : hitEditor(committedFrame, wake.event.at);
           if (editorHit !== undefined) {
+            skipFrame = false;
             activeDrag = {
               kind: "editor",
               hit: editorHit,
@@ -4159,6 +4170,10 @@ function* drive(
               ? Ok(undefined)
               : yield* hitReadablePane(yield* rendering(), committedFrame, wake.event.at);
           if (readableHit.ok && readableHit.value !== undefined) {
+            // Avoid a redundant frame before pointer-up when nothing visual changed.
+            if (hadFollowHover || hadFocusPrefix || hadHighlight) {
+              skipFrame = false;
+            }
             activeDrag = {
               kind: "readable",
               hit: readableHit.value,
@@ -4169,6 +4184,7 @@ function* drive(
             };
             continue;
           }
+          skipFrame = false;
           activeDrag = undefined;
           if (aimed !== undefined) {
             if (yield* act(aimed)) {
@@ -4176,10 +4192,24 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "pointer-move") {
+          const size = yield* screen.size();
+          if (
+            rendered === undefined ||
+            committedFrame === undefined ||
+            size.columns !== rendered.size.columns ||
+            size.rows !== rendered.size.rows
+          ) {
+            if (activeDrag !== undefined || followHover !== undefined) {
+              skipFrame = false;
+            }
+            activeDrag = undefined;
+            followHover = undefined;
+            continue;
+          }
           if (activeDrag === undefined) {
             const at = wake.event.at;
-            const follow = committedFrame?.nodeByKey.get("work:follow");
-            const over = follow !== undefined && rendered?.map.at(at.column, at.row) === follow;
+            const follow = committedFrame.nodeByKey.get("work:follow");
+            const over = follow !== undefined && rendered.map.at(at.column, at.row) === follow;
             if (over !== (followHover !== undefined)) {
               skipFrame = false;
             }
@@ -4209,6 +4239,15 @@ function* drive(
           skipFrame = false;
           const drag = activeDrag;
           activeDrag = undefined;
+          const size = yield* screen.size();
+          const valid =
+            rendered !== undefined &&
+            committedFrame !== undefined &&
+            size.columns === rendered.size.columns &&
+            size.rows === rendered.size.rows;
+          if (!valid) {
+            continue;
+          }
           if (
             !drag.moved &&
             (wake.event.at.column !== drag.anchorAt.column ||
@@ -4316,6 +4355,9 @@ function* drive(
       }
 
       if (skipFrame && !ended && !departing) {
+        if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
+          observePass("complete");
+        }
         continue;
       }
 

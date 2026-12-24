@@ -1,6 +1,6 @@
 /**
  * Switch the contextual checkout to a branch
- * (specs/workflow-workspace-spec.md §7.1).
+ * (specs/git-spec.md §3.1).
  *
  * `<Git.Switch branch="release/1.4" base="main" />` uses the enclosing Repository
  * and contextual cwd; a Dir may select one of its linked worktrees. Both values

@@ -1,4 +1,10 @@
-import { until } from "effection";
+import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
+import { ensure, until } from "effection";
+import type { Operation } from "effection";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { usePluginProgram } from "./support/plugin-program.ts";
 /**
  * Tier PM — what a `--plugin` specifier names.
@@ -18,7 +24,11 @@ import { usePluginProgram } from "./support/plugin-program.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { classifyPluginSpecifier, resolvePluginSpecifier } from "../src/host-plugin-modules.ts";
+import {
+  classifyPluginSpecifier,
+  importPluginModule,
+  resolvePluginSpecifier,
+} from "../src/host-plugin-modules.ts";
 
 const OWNER = "packages/cli/tests/plugin-modules.test.ts";
 
@@ -156,5 +166,62 @@ describe("REPL Plugin author API", () => {
     held.host.fake.script({ reply: "<Output>Example conversation.</Output>" });
     expect((yield* held.root.owner.message("Read the counter")).ok).toBe(true);
     expect(held.host.fake.prompts[0]).toContain("Session counter: 2");
+  });
+});
+
+describe("PM4 — a path to a directory selects its entry module", () => {
+  /** A directory of modules, each exporting the name it was selected by. */
+  function* modules(files: Record<string, string>): Operation<string> {
+    const root = yield* until(mkdtemp(join(tmpdir(), "xmd-plugin-directory-")));
+    yield* ensure(() => rm(root, { recursive: true, force: true }));
+    for (const [path, text] of Object.entries(files)) {
+      yield* ensureDir(join(root, path, ".."));
+      yield* writeTextFile(join(root, path), text);
+    }
+    return root;
+  }
+
+  function* selected(specifier: string, directory: string): Operation<unknown> {
+    const module = yield* importPluginModule(specifier, directory);
+    return typeof module === "object" && module !== null && "default" in module
+      ? module.default
+      : undefined;
+  }
+
+  it("loads the module package.json names, by relative path and by file URL", function* () {
+    const root = yield* modules({
+      "plugin/package.json": '{ "type": "module", "main": "./entry.js" }',
+      "plugin/entry.js": 'export default "entry";',
+      "plugin/index.js": 'export default "index";',
+    });
+    expect(yield* selected("./plugin", root)).toBe("entry");
+    expect(yield* selected("./plugin/", root)).toBe("entry");
+    expect(yield* selected(pathToFileURL(join(root, "plugin")).href, "/elsewhere")).toBe("entry");
+  });
+
+  it("refuses a directory with no entry module, naming both remedies", function* () {
+    const root = yield* modules({ "plugin/notes.txt": "no module here" });
+    let refused = "";
+    try {
+      yield* selected("./plugin", root);
+    } catch (error) {
+      refused = error instanceof Error ? error.message : String(error);
+    }
+    expect(refused).toContain("is a directory with no Plugin entry module");
+    expect(refused).toContain('"main" field of its package.json');
+    expect(refused).toContain("select the module file itself");
+  });
+
+  it("still loads an explicit file and an installed bare package", function* () {
+    const root = yield* modules({
+      "plugin/package.json": '{ "type": "module", "main": "./entry.js" }',
+      "plugin/entry.js": 'export default "entry";',
+      "plugin/other.js": 'export default "other";',
+      "node_modules/@acme/reviews/package.json":
+        '{ "name": "@acme/reviews", "type": "module", "main": "./review.js" }',
+      "node_modules/@acme/reviews/review.js": 'export default "package";',
+    });
+    expect(yield* selected("./plugin/other.js", root)).toBe("other");
+    expect(yield* selected("@acme/reviews", root)).toBe("package");
   });
 });

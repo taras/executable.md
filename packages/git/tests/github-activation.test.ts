@@ -181,7 +181,7 @@ describe("what installing the bundled GitHub adapter costs", () => {
       throw new Error("the Git Plugin installed nothing");
     }
     const contribution = yield* install.call(gitPlugin, { command: "run", args: ["run"] });
-    expect(contribution?.admissions).toHaveLength(2);
+    expect(contribution?.admissions ?? []).toEqual([]);
     // And the adapters themselves, installed as the host installs them.
     yield* useGitHubIssues({
       host: () => ({

@@ -35,7 +35,7 @@ import { parseWorkspaceManifest } from "../src/deno/workspace/manifest.ts";
 import type { WorkspaceRootEntry } from "../src/deno/workspace/manifest.ts";
 import { WorkflowRequestError } from "../src/storage/errors.ts";
 import { gitBlobId } from "./support/artifact-fixture.ts";
-import { runDocument } from "../../git/tests/support/composition.ts";
+import { runDocument } from "./git/support/composition.ts";
 import { git, gitOutput, useBareRemote } from "../../git/tests/support/git-remotes.ts";
 import { creation, definition, SHA1, useStorageRoot, withExecutorRun } from "./support/storage.ts";
 import type { WorkflowDefinition } from "../mod.ts";

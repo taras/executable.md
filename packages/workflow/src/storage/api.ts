@@ -4,7 +4,7 @@
  * Shared code asks for a run by its public id and receives a handle. What is
  * behind the handle — a local SQLite file, something a remote host owns — is
  * the provider's business, and no part of this contract names one. That is what
- * lets `xmd workflow` keep a host-neutral lifecycle while the initial host
+ * lets the workflow host keep a host-neutral lifecycle while the initial host
  * stores everything in one file per run.
  *
  * The default handler throws. There is no in-memory fallback here on purpose: a
@@ -174,7 +174,7 @@ export class WorkflowStorageProviderError extends WorkflowStorageError {
     super(
       `no workflow run storage provider is configured, so ${operation}() cannot answer — a ` +
         "host installs one in the scope that owns the run, such as " +
-        'yield* useWorkflowRunStorage({ root }) from "@executablemd/workflow/deno".',
+        'yield* useWorkflowRunStorage({ root }) from "packages/workflow/deno.ts".',
     );
   }
 }

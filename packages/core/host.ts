@@ -15,7 +15,7 @@
  *   journaled: on a live run they execute and record, on a partial continuation
  *   they run again and restore what they already recorded rather than
  *   performing it twice, and on a completed terminal replay they are not
- *   entered at all. They are what lets a host — the workflow package, for one —
+ *   entered at all. They are what lets a host
  *   prepare a run in the journal that the document then runs against.
  *
  * A third act of infrastructure sits beside them, and it is not on this module
@@ -163,7 +163,7 @@ export type { IdentityClaimant, IdentityComponent } from "./src/invocation-ident
 /**
  * Core's own `<Elicit>` schema, for a host that registers a second one.
  *
- * A workflow run resolves `Elicit` to a registration of its own, which asks the
+ * A host may resolve `Elicit` to a registration of its own, which asks the
  * same question and reaches the same Elicitation Api but writes no durable
  * record of its own. What it must not do is declare a *different* component:
  * two hand-written copies of one props schema are two schemas, and no test
@@ -200,8 +200,8 @@ export {
   hasInvocationTeardown,
 } from "./src/errors.ts";
 export { readSourceOwnerDescription } from "./src/source-owner.ts";
-export { WorkflowBundleError } from "./src/components/bundle.ts";
-export type { WorkflowBundleComponent, WorkflowComponentBundle } from "./src/components/bundle.ts";
+export { ComponentBundleError } from "./src/components/bundle.ts";
+export type { BundleComponent, ComponentBundle } from "./src/components/bundle.ts";
 
 /**
  * Exact Markdown a trusted host declares to an execution — see

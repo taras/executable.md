@@ -194,7 +194,7 @@ function useLoadedCopy(): Operation<LoadedCopy> {
 
     yield* until(cp(join(workflow, "src"), join(directory, "src"), { recursive: true }));
     yield* until(cp(join(workflow, "mod.ts"), join(directory, "mod.ts")));
-    yield* until(cp(join(workflow, "deno.json"), join(directory, "deno.json")));
+    yield* until(cp(join(workflow, "package.json"), join(directory, "package.json")));
     yield* until(symlink(join(root, "node_modules"), join(directory, "node_modules")));
 
     const loaded = yield* until(import(pathToFileURL(join(directory, "mod.ts")).href));

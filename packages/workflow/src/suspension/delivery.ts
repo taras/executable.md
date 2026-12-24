@@ -72,7 +72,7 @@ export class WorkflowInputDeliveryProviderError extends WorkflowStorageError {
     super(
       "no workflow input delivery provider is configured, so deliver() cannot answer — a " +
         "host installs one for the runs it keeps, such as " +
-        'yield* useWorkflowInputDelivery({ root }) from "@executablemd/workflow/deno".',
+        'yield* useWorkflowInputDelivery({ root }) from "packages/workflow/deno.ts".',
     );
   }
 }

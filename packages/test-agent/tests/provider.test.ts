@@ -5,12 +5,13 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, sleep, spawn, withResolvers, useScope, until } from "effection";
+import { ensure, scoped, sleep, spawn, withResolvers, useScope, until } from "effection";
 import type { Operation } from "effection";
 import { Agent } from "@executablemd/agent/api";
 import { createAcpRuntime } from "@executablemd/acp";
 import type { AcpRuntimeHandle, AcpRuntimeOptions, SessionRouteContext } from "@executablemd/acp";
 import { tmpdir } from "node:os";
+import process from "node:process";
 import { cliBase } from "@executablemd/test-support/launch";
 import { readAgentOptions } from "../../acp/src/session-configuration.ts";
 import { configOptions } from "../src/configuration.ts";
@@ -79,7 +80,7 @@ describe("Tier TS — test-agent ACPX state", () => {
     );
     // Outside the seam the route is released — the registry falls
     // back to the probe route.
-    expect(registry.resolve("test")).toBe(`xmd test-agent --connect ${PROBE}`);
+    expect(registry.resolve("test")).toEqual(["xmd", "test-agent", "--connect", PROBE]);
   });
 
   it("TS2: withSessionRoute is a bounded critical section, not held across turn consumption", function* () {
@@ -118,9 +119,12 @@ describe("Tier TS — test-agent ACPX state", () => {
     // ensure/start) and is now consuming — the route slot is free,
     // so the registry reads the probe fallback again.
     expect(routes.length).toBe(2);
-    expect(harness.createdOptions[0]!.agentRegistry.resolve("test")).toBe(
-      `xmd test-agent --connect ${PROBE}`,
-    );
+    expect(harness.createdOptions[0]!.agentRegistry.resolve("test")).toEqual([
+      "xmd",
+      "test-agent",
+      "--connect",
+      PROBE,
+    ]);
 
     harness.turns[0]!.finish([{ type: "text_delta", text: "ok", stream: "output" }], {
       status: "completed",
@@ -328,13 +332,13 @@ describe("inspection acquisition", () => {
         haltFinished = true;
       });
       expect(haltFinished).toBe(false);
-      expect(dependencies.agentRegistry?.resolve(agent)).toBe(
+      expect(dependencies.agentRegistry?.resolve(agent)).toEqual(
         workerAgentCommand(workerCommand, INSPECTION),
       );
       lookup.resolve();
       yield* closing.operation;
       expect(haltFinished).toBe(false);
-      expect(dependencies.agentRegistry?.resolve(agent)).toBe(
+      expect(dependencies.agentRegistry?.resolve(agent)).toEqual(
         workerAgentCommand(workerCommand, INSPECTION),
       );
       cleanup.resolve();
@@ -343,9 +347,81 @@ describe("inspection acquisition", () => {
       yield* waiter.operation;
       yield* competing;
     });
-    expect(command).toBe(workerAgentCommand(workerCommand, PROBE));
+    expect(command).toEqual(workerAgentCommand(workerCommand, PROBE));
     expect(harness.ensureCalls).toEqual([]);
   });
+
+  for (const [platform, program, entry] of [
+    ["win32", "C:\\Program Files\\o'b\\xmd.exe", 'C:\\a "b"\\'],
+    ["linux", "/opt/o'b \\ my/xmd", '/a "b"/$HOME'],
+  ]) {
+    it(`gives ACPX on ${platform} the exact worker argv for its probe and its session`, function* () {
+      // ACPX refuses a command string on Windows before it launches anything, and
+      // it reads the platform when it launches.
+      const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+      yield* ensure(() => {
+        Object.defineProperty(process, "platform", original);
+      });
+      Object.defineProperty(process, "platform", { configurable: true, value: platform });
+      yield* useFlatWorld("/work");
+      const launches: [string, string[]][] = [];
+      const { provider } = yield* useTestAgentProvider({
+        defaultAgent: "test",
+        agents: ["test"],
+        workerCommand: [program, entry, "test-agent"],
+        probeRoute: PROBE,
+        // deno-lint-ignore require-yield
+        *routeFor() {
+          return { route: INST, resolved: () => {} };
+        },
+        coordinator: createDeterministicSessionCoordinator(),
+        dependencies: {
+          createRuntime(options) {
+            const purpose = options.probeAgent === undefined ? "session" : "probe";
+            const runtime = createAcpRuntime({
+              ...options,
+              processLifecycle: {
+                onBeforeSpawn(launch) {
+                  launches.push([purpose, [launch.command, ...launch.args]]);
+                  throw new Error("nothing is started here");
+                },
+              },
+            });
+            if (purpose === "session") {
+              return runtime;
+            }
+            const doctor = runtime.doctor.bind(runtime);
+            // The probe's own launch is recorded; the session is reached past it.
+            return Object.assign(runtime, {
+              doctor: () => doctor().then((report) => ({ ...report, ok: true })),
+            });
+          },
+        },
+      });
+      yield* Agent.around(
+        {
+          *agent([name], _next) {
+            return yield* provider.agent(name);
+          },
+          *prompt([content, options], _next) {
+            return provider.promptStream(content, options);
+          },
+        },
+        { at: "min" },
+      );
+      let failure: unknown;
+      try {
+        yield* drainPrompt();
+      } catch (error) {
+        failure = error;
+      }
+      expect(String(failure)).toContain("nothing is started here");
+      expect(launches).toEqual([
+        ["probe", [program, entry, "test-agent", "--connect", PROBE]],
+        ["session", [program, entry, "test-agent", "--connect", INST]],
+      ]);
+    });
+  }
 
   it("refuses another agent before probing or registering a worker", function* () {
     const harness = createFakeRuntime();

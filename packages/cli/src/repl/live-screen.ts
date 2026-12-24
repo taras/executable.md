@@ -12,6 +12,15 @@ interface Connection {
   end(): void;
 }
 
+function isCoordinateEvent(event: ReplScreenEvent): boolean {
+  return (
+    event.kind === "pointer" ||
+    event.kind === "pointer-move" ||
+    event.kind === "pointer-up" ||
+    event.kind === "wheel"
+  );
+}
+
 export interface ReplLiveScreen {
   readonly screen: ReplScreen;
   readonly generation: number;
@@ -85,7 +94,7 @@ export function* useReplLiveScreen(): Operation<ReplLiveScreen> {
         current !== undefined &&
         current.active &&
         source?.connection === current &&
-        ((event.kind !== "pointer" && event.kind !== "wheel") ||
+        (!isCoordinateEvent(event) ||
           (source.frame !== undefined && source.frame === current.frame))
       );
     },
@@ -132,6 +141,7 @@ export function* useReplLiveScreen(): Operation<ReplLiveScreen> {
               if (held.active) {
                 if (next.value.kind === "resize") {
                   lastSize = next.value.size;
+                  held.frame = undefined;
                 }
                 report(held, next.value);
               }

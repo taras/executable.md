@@ -1,19 +1,33 @@
 {
   "name": "@executablemd/workflow",
   "version": "0.15.0",
-  "description": "Workflow runs for executable.md: one pinned definition per run, retained durably so another process can find it.",
+  "description": "The Workflow Plugin for executable.md: runs a document as a retained workflow run that can stop and continue.",
   "type": "module",
+  "main": "./plugin.ts",
   "exports": {
-    ".": "./mod.ts",
-    "./deno": "./deno.ts"
+    ".": "./plugin.ts"
   },
   "dependencies": {
     "@effectionx/context-api": "0.6.0",
     "@effectionx/fs": "0.3.0",
+    "@executablemd/acp": "workspace:*",
     "@executablemd/agent": "workspace:*",
     "@executablemd/core": "workspace:*",
     "@executablemd/durable-streams": "workspace:*",
+    "@executablemd/git": "workspace:*",
     "@executablemd/runtime": "workspace:*",
-    "effection": "4.1.0"
+    "effection": "4.1.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@effectionx/converge": "0.1.4",
+    "@effectionx/node": "0.2.5",
+    "@effectionx/process": "0.8.1",
+    "@effectionx/stream-helpers": "0.8.3",
+    "@effectionx/timebox": "0.4.3",
+    "@executablemd/cli": "workspace:*",
+    "@executablemd/test-support": "workspace:*",
+    "@executablemd/testing": "workspace:*",
+    "@executablemd/web": "workspace:*"
   }
 }

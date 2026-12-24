@@ -42,7 +42,8 @@ conformance follows from the text - without reading the implementation.
   architecture.md.
 - Authored syntax, observable behavior, conformance: executable-mdx-spec.md.
   Feature specifications refine their own surfaces and interfaces.
-- Workflow behavior: workflow-workspace-spec.md (single home). REPL behavior
+- Repositories, Git operations, pull requests, GitHub reads and issues:
+  [git-spec.md](git-spec.md). REPL behavior
   and shared composition contracts: [REPL specification](repl-spec.md).
   Agent conversations:
   acp-client-spec.md; native handoff: native-agent-session-launch-spec.md.

@@ -60,8 +60,7 @@ export class AgentPromptCheckpointError extends Error {
  * lifetime one: nothing here accumulates. An entry is keyed by one terminal
  * event, is read once by the prompt that produced it, and is collected with that
  * event — there is no run whose entries are still answering questions during the
- * next one. `workspaceEffectOwners` in `@executablemd/workflow` holds an owner
- * association the same way, for the same reason.
+ * next one.
  */
 const associations = (() => {
   const entries = new WeakMap<object, AgentPromptCheckpoint>();

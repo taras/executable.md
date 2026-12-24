@@ -1,4 +1,4 @@
-import { printedLocation, projectGitLog } from "./repl-files-journey.ts";
+import { click, printedLocation, projectGitLog } from "./repl-files-journey.ts";
 /**
  * The one real-terminal journey an entry's publications rest on.
  *
@@ -214,8 +214,8 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
 /**
  * What a publication does on a runtime with no entry capability.
  *
- * Node and Bun assemble none — the Deno adapter's module graph reaches
- * `node:sqlite`, which Bun has not got — so `<Git.Push />` there says no
+ * Node and Bun assemble none — only the Deno entrypoints configure the
+ * adapter — so `<Git.Push />` there says no
  * provider is installed rather than reaching a remote, and says it before
  * anything is contacted or any managed root is made.
  */
@@ -499,22 +499,6 @@ function* slotsBeneath(base: string, depth: number): Operation<string[]> {
     level = next;
   }
   return level;
-}
-
-/** Activate the control holding this text with a pointer. */
-export function* click(pty: Pty, text: string): Operation<void> {
-  const screen = yield* pty.shows();
-  const row = screen.findIndex((line) => line.includes(text));
-  if (row < 0) {
-    throw new Error(
-      `nothing on this screen holds ${JSON.stringify(text)} to click. screen=` +
-        JSON.stringify(screen.map((one) => one.trimEnd())),
-    );
-  }
-  const column = (screen[row] ?? "").indexOf(text) + 1;
-  yield* pty.type(`\u001b[<0;${column};${row + 1}M`);
-  yield* pty.type(`\u001b[<0;${column};${row + 1}m`);
-  yield* sleep(300);
 }
 
 /** Wait until this file holds this exact text. */

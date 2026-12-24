@@ -4061,7 +4061,7 @@ The binding reports a match, timeout, or read error. Omit `watch` for an array
 of the items visible now.
 Draft **Stop** cancels the pending read or wait. Reopening an acknowledged
 result restores that observation without a GitHub read.
-See the [project items contract](workflow-workspace-spec.md#github-project-items).
+See the [project items contract](git-spec.md#52-github-project-items).
 
 ### Watching a pull request's checks
 
@@ -4075,7 +4075,7 @@ Wait for CI in the same entry that needs the answer:
 The entry watches the pinned head until the checks settle, the head changes,
 or the entry is stopped. A terminal read error ends the watch early. Supply
 `timeoutSeconds` to set a deadline. The
-[watch contract](workflow-workspace-spec.md#771-watching-checks) defines the
+[watch contract](git-spec.md#44-watching-checks) defines the
 `{ outcome, reason?, headSha, checks }` result. While it waits, **Output · live** shows the short head and how many
 checks passed, failed and are pending, and says when a read is being retried.
 Those lines are live only: the entry's output is what the document renders once
@@ -4189,7 +4189,7 @@ GitHub authentication. It ignores `XMD_WORKFLOW_GITHUB_PULL_REQUESTS`,
 including any endpoint or repository list set there. A search requires an
 authenticated Repository selection with a GitHub origin. That selection
 supplies the repository for the query at the chosen API base. The
-[repository search contract](workflow-workspace-spec.md#github-repository-search)
+[repository search contract](git-spec.md#51-github-repository-search)
 owns query scoping, response validation and replay.
 
 ## What the head says the execution is doing

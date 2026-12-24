@@ -2,7 +2,7 @@
  * `<Dir path="..">` — lexical working directory
  * (specs/executable-mdx-spec.md §6.13.2). A workflow run's logical paths and
  * directory transactions are the same component under a different provider
- * (specs/workflow-workspace-spec.md §§6.3, 10.1).
+ * (specs/git-spec.md §2.3).
  *
  * Two acts, in this order. First the directory named by `path` is made to
  * exist: it is created recursively when it is missing, used as it stands when
@@ -114,7 +114,7 @@ export function* dirBody(
   // somewhere nobody chose.
   //
   // One provider-neutral call, and nothing else: which filesystem this reaches
-  // — the caller's own or a workflow run's logical one — is the installed
+  // — the caller's own or a logical one — is the installed
   // provider's business, and a component that asked would be a component that
   // behaves differently under the two profiles.
   const request = prepared?.ok ? prepared.value.request : { cwd: enclosing, path };

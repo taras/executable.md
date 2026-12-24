@@ -17,6 +17,7 @@ import {
 import { ensureDir, readTextFile, rm, walk, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { createAcpRuntime, resolveAgentCommand } from "../src/acpx-runtime.ts";
 import type {
@@ -85,6 +86,31 @@ function* runtimeWorld() {
   );
   return { ...current, runtime, handle };
 }
+
+describe("Client version", { sanitizeOps: false, sanitizeResources: false }, () => {
+  it("tells an agent the version of the package the runtime is in", function* () {
+    const current = yield* world();
+    const log = join(current.dir, "client.json");
+    const recorder = fileURLToPath(new URL("./fixtures/client-recorder.cjs", import.meta.url));
+    const runtime = createAcpRuntime({
+      cwd: current.dir,
+      sessionStore: current.store,
+      agentRegistry: { resolve: () => ["node", recorder, log], list: () => ["recorder"] },
+      permissionMode: "deny-all",
+      nonInteractivePermissions: "deny",
+    });
+    yield* ensure(() => until(runtime.shutdown()));
+    yield* until(
+      runtime.ensureSession({ sessionKey: "version", agent: "recorder", mode: "persistent" }),
+    );
+
+    const manifest = fileURLToPath(new URL("../package.json", import.meta.url));
+    expect(JSON.parse(yield* readTextFile(log))).toEqual({
+      name: "acpx",
+      version: JSON.parse(yield* readTextFile(manifest)).version,
+    });
+  });
+});
 
 describe("Session information", { sanitizeOps: false, sanitizeResources: false }, () => {
   beforeEach(journalBeforeEach(OWNER));

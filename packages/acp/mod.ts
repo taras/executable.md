@@ -32,7 +32,7 @@ export type {
 export type { PromptUsageHost } from "./src/usage.ts";
 /** The agent ACPX selects when nothing else is configured. */
 export { DEFAULT_AGENT_NAME } from "./src/acpx-runtime.ts";
-export { createAcpRuntime, createAgentRegistry } from "./src/acpx-runtime.ts";
+export { agentCommandIdentity, createAcpRuntime, createAgentRegistry } from "./src/acpx-runtime.ts";
 
 /**
  * Native session launch: the adapters whose resume command shape this package
@@ -109,6 +109,7 @@ export {
   routeNamesKey,
   serializeAgentSessionRoute,
 } from "./src/session-route.ts";
+export { createBunSessionRouteStore } from "./src/bun-session-route.ts";
 export type {
   AgentSessionRoute,
   AgentSessionRouteStore,

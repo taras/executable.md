@@ -247,8 +247,7 @@ export interface PlanScan {
   /**
    * The argv the built-in option parser sees.
    *
-   * Tokens after `--` are left out for the same reason the workflow command
-   * leaves them out — a dash-leading positional handed back to a parser is read
+   * Tokens after `--` are left out: a dash-leading positional handed back to a parser is read
    * as an option again.
    */
   fixed: string[];

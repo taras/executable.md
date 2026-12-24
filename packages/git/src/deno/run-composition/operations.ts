@@ -1,12 +1,12 @@
 /**
  * What an ordinary run does to a checkout, and what it remembers about it.
  *
- * The three local operations are the workflow provider's own performers, run
+ * The three local operations are the retaining provider's own performers, run
  * against a real directory instead of an exported materialization. That is
  * deliberate reuse rather than a parallel implementation: `<Git.Switch>` refuses
  * a branch another checkout holds, `<Git.Add>` stages exactly the pathspecs a
  * document wrote, and `<Git.Commit>` records the index and nothing else — and
- * those are the authored semantics, not a workflow detail.
+ * those are the authored semantics, not a detail of retention.
  *
  * What is different is everything around them. There is no Workspace
  * transaction to enclose a person's own repository in, so a failure rolls back
@@ -114,7 +114,7 @@ export interface PushEvidence {
 /**
  * Which registered checkout this repository and working directory select.
  *
- * The same two observations a workflow operation makes, decided the same way:
+ * The same two observations a retained operation makes, decided the same way:
  * the repository says which checkouts are candidates, and the working directory
  * says which of them the element was written in. The longest match wins, so a
  * `<Dir>` inside a linked worktree selects the worktree rather than the

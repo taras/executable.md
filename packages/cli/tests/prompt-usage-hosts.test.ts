@@ -3,9 +3,8 @@
  * (specs/acp-client-spec.md §Prompt usage).
  *
  * Every row drives the product's own assembly — the agent stack, the Plan
- * writer's dependencies, the REPL profile and its headless wrapper, the
- * workflow Agent profile and the Sidekick's installation — and replaces only
- * the runtime leaf. What each row asserts is the canonical record the history
+ * writer's dependencies, the REPL profile and its headless wrapper, and the
+ * Sidekick's installation — and replaces only the runtime leaf. What each row asserts is the canonical record the history
  * actually retains and reads back, not that a dependency was constructed.
  */
 
@@ -29,7 +28,6 @@ import { agentIdentityComponents } from "@executablemd/agent/host";
 import type { PromptUsage } from "@executablemd/agent/api";
 import { executeInstalled } from "@executablemd/core/host";
 import { parsePromptRecord, useAgentConversation } from "@executablemd/agent/host";
-import { withWorkflowWorkspace } from "@executablemd/workflow/deno";
 import type { AcpxProviderDependencies, PromptUsageHost } from "@executablemd/acp";
 import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
 import type { AgentStack } from "../src/agent-stack.ts";
@@ -38,10 +36,8 @@ import { planWriterDependencies } from "../src/plan-writer-profile.ts";
 import { assembleReplProfile } from "../src/repl-profile.ts";
 import { NO_PLUGINS } from "../src/plugin-host.ts";
 import { sidekickAssembly } from "../src/repl/sidekick/assembly.ts";
-import { useWorkflowAgentProfile } from "../src/workflow-agent.ts";
 import { createFakeAcp, makeStore } from "./support/fake-acp.ts";
 import type { FakeAcp } from "./support/fake-acp.ts";
-import { createRun, useStorageRoot, withStorage } from "./support/workflow-run.ts";
 import { records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { parseDurableEvent } from "@executablemd/durable-streams";
 import { sleep } from "effection";
@@ -210,50 +206,6 @@ describe("Tier HU — Prompt usage through the host assemblies", () => {
     });
     expect(answered.ok ? "ok" : answered.error.message).toBe("ok");
     expectRetained(usageIn(yield* history.readAll())[0], "0.70.0");
-  });
-
-  it("HU5: the workflow Agent profile retains usage in the run's journal", function* () {
-    yield* useHostFiles();
-    const root = yield* useStorageRoot();
-    const fake = createFakeAcp();
-    fake.script({ reply: "ok", usage: RETAINED });
-    yield* withStorage(root, function* () {
-      const database = yield* createRun();
-      yield* withWorkflowWorkspace(
-        database,
-        scoped(function* () {
-          return yield* collect(
-            yield* executeInstalled(
-              {
-                ...retainedSource(
-                  "workflows/usage.md",
-                  '<Session name="review"><Prompt>measure me</Prompt></Session>',
-                ),
-                stream: database.journal,
-              },
-              [{ components: [...agentIdentityComponents()] }],
-            ),
-          );
-        }),
-        {
-          agent: (attachment) =>
-            useWorkflowAgentProfile({
-              // deno-lint-ignore require-yield
-              agentProcessEnv: function* () {
-                return undefined;
-              },
-              root,
-              attachment,
-              defaultAgent: "codex",
-              sessionStore: makeStore(),
-              createRuntime: fake.create,
-              adapters: { ...createEmbeddedAdapters(join(root, "adapters")), *materialize() {} },
-              promptUsageHost: HOST,
-            }),
-        },
-      );
-      expectRetained(usageIn(yield* database.journal.readAll())[0], "1.8.0");
-    });
   });
 
   it("HU6: a host that states no usage facts collects none, and runs the same turn", function* () {

@@ -215,26 +215,10 @@ The child is real: its own journal, its own output, its own lifecycle. Pass
 `source` instead of `target` to supply the Markdown directly, and `props` for
 the child's properties.
 
-`as` binds the child's outcome — a settled result, or a suspension. Bind it:
-**without `as`, a settled failure fails the owning test rather than passing
+`as` binds the child's outcome, which holds its settled result. Bind it:
+**without `as`, a failure fails the owning test rather than passing
 vacuously**, which is the safe direction but not usually what you meant to
 write. The content is the child's declarations, then the assertions about it.
-
-## WorkflowRun
-
-Scopes a workflow-hosted execution.
-
-```mdx
-<WorkflowRun>
-<Execution host="workflow" source={document} as="run">
-…
-</Execution>
-</WorkflowRun>
-```
-
-A region that owns the workflow-hosted executions inside it, so a test that
-drives a workflow has somewhere for that run's resources to belong and be torn
-down.
 
 ## DiagnosticJournal
 

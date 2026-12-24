@@ -12,7 +12,7 @@
  * the first invoked operation that needs one, and not before.
  */
 
-import { call, ensure, resource, scoped, until } from "effection";
+import { ensure, scoped, until } from "effection";
 import type { Operation } from "effection";
 import { tmpdir } from "node:os";
 import process from "node:process";

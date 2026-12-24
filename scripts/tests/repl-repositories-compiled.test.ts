@@ -34,7 +34,7 @@ const BINARY = join(ROOT, "dist", "xmd");
 
 /** How this suite invokes the compiled `xmd`. */
 function compiled(args: readonly string[]): string {
-  return [shellQuote(BINARY), ...args].join(" ");
+  return [BINARY, ...args].map(shellQuote).join(" ");
 }
 
 /** Refuse the row rather than skip it: a missing binary is missing evidence. */

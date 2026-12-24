@@ -9,9 +9,17 @@ export * from "../vendor/acpx/generated/runtime.js";
 
 import type { AcpAgentRegistry } from "../vendor/acpx/generated/runtime.d.ts";
 
-/** Preserve string identities; argv identities use the runtime's persisted spelling. */
 export function resolveAgentCommand(registry: AcpAgentRegistry, agent: string): string {
-  const command = registry.resolve(agent);
+  return agentCommandIdentity(registry.resolve(agent));
+}
+
+/**
+ * The one string a session, a route and a record name an agent's command by.
+ *
+ * A string is its own identity. An argument array takes the spelling the runtime
+ * persists for it, which is for comparing and never for launching.
+ */
+export function agentCommandIdentity(command: string | readonly string[]): string {
   return typeof command === "string"
     ? command
     : command

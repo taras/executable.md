@@ -1,7 +1,7 @@
 /**
  * Scanning candidate files with the execution's scanner.
  *
- * The Workflow snapshot path materializes candidate files under a scope-owned
+ * A snapshot path materializes candidate files under a scope-owned
  * temporary directory and must clear every one of them before any Git object
  * exists. It reuses the execution's scanner so a snapshot is held to exactly
  * the rules the journal was.

@@ -40,7 +40,7 @@ import {
 import type { HostFilesEvent } from "@executablemd/runtime";
 import type { WorkflowRunDatabase } from "../mod.ts";
 import { withWorkflowWorkspace } from "../src/deno/workspace/host.ts";
-import { gitWorkspaceAttachment } from "../../git/src/deno/attachment.ts";
+import { gitWorkspaceAttachment } from "../src/git/attachment.ts";
 import { gitPlugin } from "../../git/src/plugin.ts";
 
 /**

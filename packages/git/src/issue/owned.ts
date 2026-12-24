@@ -2,8 +2,8 @@
  * The durable envelope an Issue operation runs inside, for whoever owns it.
  *
  * `effect.ts` used to be both halves of this: the envelope, and the decision
- * that a workflow run and an expansion are what name it. Two profiles now
- * retain Issue work — a workflow run, and a REPL entry — and they agree about
+ * that a retained run and an expansion are what name it. Two profiles now
+ * retain Issue work — a retained run, and a REPL entry — and they agree about
  * everything except where the name comes from and what the live attempt does.
  * So the agreement is here and the two decisions stay with their profiles.
  *
@@ -14,7 +14,7 @@
  *
  * The transport call a live attempt ends in is fixed too, and is here:
  * {@link liveIssueRead} and {@link liveIssueUpsert}. What differs is only what
- * the profile wraps around it — a workflow run installs this envelope at the
+ * the profile wraps around it — a retained run installs this envelope at the
  * `IssueOperations` seam and calls the transport directly beneath the public
  * chain, and a REPL entry owns the envelope above that chain and composes it
  * per live attempt. That is why the live operation is still a callback.
@@ -24,7 +24,7 @@
  * The two members of the retained identity, named for what they are rather than
  * for the profile that first supplied them. `owner` is whoever this operation's
  * history belongs to and `site` is which invocation inside it this is; a
- * workflow run supplies its run id and the expansion, and a REPL entry supplies
+ * retained run supplies its run id and the expansion, and a REPL entry supplies
  * its own private owner and the invocation identity canonical core minted. The
  * `runId`/`expansionId` field spellings in the record are a compatibility
  * encoding of exactly those two, so a history written under either profile is
@@ -78,7 +78,7 @@ export interface IssueUpsertEffectRequest {
 
 /** Whose retained history this operation belongs to, and which invocation it is. */
 interface OwnedIssue {
-  /** The history this operation is retained in: a workflow run, or one entry. */
+  /** The history this operation is retained in: a retained run, or one entry. */
   readonly owner: string;
   /** The invocation inside that history, as its own profile authenticated it. */
   readonly site: string;

@@ -3,7 +3,7 @@
  *
  * Production hosts offer `Component.generated` from the scope that executes the
  * document — a command's run scope, a REPL entry's own scope, an isolated
- * child's assembly, a workflow attachment. A test that builds its execution
+ * child's assembly, a host's attachment. A test that builds its execution
  * with `executeInstalled()` has that scope too, and these helpers are the two
  * ways of reaching it:
  *

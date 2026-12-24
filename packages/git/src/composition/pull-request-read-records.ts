@@ -1,6 +1,6 @@
 /**
  * What a pull-request evidence read binds, and how it is read back
- * (specs/workflow-workspace-spec.md §7.7).
+ * (specs/git-spec.md §4.3).
  *
  * A network-denied reviewer judges what its prompt renders, so these records
  * are what "every existing review, comment and check result" means in a value.

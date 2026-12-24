@@ -168,7 +168,6 @@ const COMPANIONS: readonly string[] = [
   "readGitFile",
   "readGitFiles",
   "readGitObject",
-  "reconcileGitHostEffect",
   "resolveGitRevision",
   "withGitHostProvider",
 ];

@@ -15,9 +15,8 @@
  * from `@executablemd/git/api`. A seam a consumer can answer is a different
  * kind of thing from a record it can read, and one route to each is what
  * keeps that legible. What stays here is the Plugin and its profile
- * predicate, the component registrations and definitions, the workflow
- * installation, the durable effect identifiers, the errors, and the record
- * parsers and their types.
+ * predicate, the component registrations and definitions, the durable effect
+ * identifiers, the errors, and the record parsers and their types.
  *
  * ```md
  * <Repository name="site" url="https://github.com/octo/site.git">
@@ -27,24 +26,21 @@
  * </Repository>
  * ```
  *
- * A `<Repository>` is retained in the run's Workspace: its bytes, the row that
- * names it, and the Workspace root they were published against all commit
- * together or not at all. So a resumed run continues from the checkout it
- * recorded rather than from whatever is on the machine now, and a replay
- * performs no Git at all.
+ * What performs those operations is the host's. `xmd run` works on native
+ * checkouts under its managed root or the directory it stands in, and
+ * `xmd repl` retains each operation in the entry that asked for it.
  *
  * ## Git-host effects
  *
  * A **Git host** is an external service that owns remote Git repositories and
  * associated collaboration objects such as branches, pull requests and issues.
- * GitHub is one Git-host adapter; a Git host is not the local Git capability
- * and not the trusted workflow host.
+ * GitHub is one Git-host adapter; a Git host is not the local Git capability.
  *
  * A Git host owns state no local transaction can enclose, so pushing, opening a
  * pull request and filing an issue all face the same question after an
  * interruption: did the previous attempt already succeed?
- * `reconcileGitHostEffect()` answers it once, for all three. A live attempt
- * observes under an identity derived from the run and the expansion, then
+ * `reconcileOwnedGitHostEffect()` answers it for a host that retains external
+ * work. A live attempt observes under the identity its owner states, then
  * adopts a proven compatible completion, performs a proven absence exactly
  * once, or refuses.
  *
@@ -54,27 +50,15 @@
  * operation that settles no completion — middleware may inspect, narrow or
  * refuse a request, and nothing it can hold or combine can answer one.
  *
- * ## Durable identity does not move with the source
+ * ## The durable origin is fixed
  *
- * These components were published by `@executablemd/workflow` before this
- * package existed, and every journal, database row and artifact a released
- * build wrote names that origin. Those strings identify retained history rather
- * than current source ownership, so the `@executablemd/workflow/composition`
- * origin is preserved exactly here. What a generated `<Dir>` runs as is not
- * among them: that is stated by core's own declaration, which owns the
- * implementation.
+ * Retained REPL histories name these components by the origin
+ * `@executablemd/workflow/composition`. That string identifies a component in a
+ * history and names no package this one depends on.
  */
 
 export { default } from "./src/plugin.ts";
 export { gitCompositionInstallation, gitPlugin } from "./src/plugin.ts";
-/**
- * `<Dir>`'s entry in a workflow run's generated-XMD write table.
- *
- * Published because the component is this package's and the table is
- * Workflow's: a host assembling the generated-evaluation profile asks the
- * owner for the entry rather than either package writing the identity twice.
- */
-export { gitDirectorySelection } from "./src/composition/definitions.ts";
 /**
  * Whether *this* Plugin declares anything for a command.
  *
@@ -90,14 +74,6 @@ export { gitDirectorySelection } from "./src/composition/definitions.ts";
  * one this package ships.
  */
 export { declaresFor as gitPluginDeclaresFor } from "./src/plugin.ts";
-/**
- * Whether this command's executions install their own policy under the six
- * operations no local transaction encloses, rather than registering them.
- *
- * Named for the Plugin it classifies, for the same reason as the predicate
- * above: a host assembling a command needs this answer and the vocabulary's own
- * gating to agree.
- */
 export { GitObjectError, GitRepositoryError, GitRevisionError } from "./src/git.ts";
 export type { GitObjectFormat } from "./src/git.ts";
 export {

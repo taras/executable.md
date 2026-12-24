@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { utimes } from "node:fs/promises";
 import { lstat, readdir } from "@effectionx/fs";
 import { collect, execute, inlineSource, registerComponents } from "@executablemd/core";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { COMPOSITION_ORIGIN } from "../src/composition/definitions.ts";
 import {
   COMPOSITION_REGISTRATIONS,

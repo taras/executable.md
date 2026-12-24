@@ -144,7 +144,7 @@ describe("Tier FE — the ordinary selection is middleware, and it delegates", (
     // Delegate first, default only on absence. A host that stated its own
     // keeps it, and the ordinary selection answers only where nothing did.
     // This command's handler first, so it is the outer one and the host's
-    // answer is what its `next()` reaches — which is the composition a workflow
+    // answer is what its `next()` reaches — which is the composition a retaining
     // attachment makes, where the attachment's scope encloses the run's.
     const stated = yield* scoped(function* () {
       yield* useOrdinaryGeneratedSelection();

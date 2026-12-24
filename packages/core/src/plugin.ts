@@ -43,7 +43,7 @@ export type PluginCommandOptions = Readonly<Record<string, PluginCommandOption>>
  * What one command tells a Plugin about the invocation installing it.
  *
  * `command` is the normalized public top-level command — `run`, `plan`, `test`,
- * `syntax`, `upgrade` or `workflow` — with the shorthand document form reported
+ * `syntax` or `upgrade` — with the shorthand document form reported
  * as `run`. It is the whole of what most Plugins need: a Plugin decides whether
  * it is active for this command and returns nothing when it is not.
  *

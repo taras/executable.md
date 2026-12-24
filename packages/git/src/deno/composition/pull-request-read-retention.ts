@@ -1,6 +1,6 @@
 /**
  * What one admitted pull-request evidence read retains, and when it may say so
- * (specs/workflow-workspace-spec.md §7.7).
+ * (specs/git-spec.md §4.3).
  *
  * The caller has already admitted the read — matched the request, held the
  * target to the host ceiling, and parsed the URL — so everything here describes
@@ -11,7 +11,7 @@
  * It is handed the normalized request, the source position its diagnostic
  * carries, and the operation that would perform the read. It obtains no owner
  * and performs no admission: who the read belongs to is the installing
- * profile's, which is what lets one recipe serve the Workflow policy that
+ * profile's, which is what lets one recipe serve a policy that
  * derives its pair from a run and expansion and a caller that derives one
  * elsewhere.
  *

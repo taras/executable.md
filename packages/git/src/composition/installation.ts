@@ -20,7 +20,7 @@
  * `<Issue>`, `<GitHub.Search>`, `<Project.Fields>` and `<Project.Items>` — reach something no local transaction encloses. Each of those has
  * exactly one implementation, here, and it asks a semantic feature operation
  * for its work. How that operation is performed, retained and replayed is the
- * host's: an ordinary run and a workflow run forward to the public feature
+ * host's: an ordinary run and a retained run forward to the public feature
  * Apis, a runtime with no provider keeps each Api's own refusing default, and a
  * REPL entry retains and reconciles beneath them.
  *

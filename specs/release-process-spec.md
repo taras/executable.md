@@ -54,8 +54,7 @@ and both manifests are present.** That is the whole definition, and everything
 that selects release members uses it: the publish-workflow generator, the npm
 builder, `deno task bump`, both tag-time gates and the pull-request check.
 Membership is therefore the workspace and not a list — a new package joins by
-existing. `packages/test-support` is the one private member, and it stays at
-`0.0.0`.
+existing. `packages/test-support` is private, and it stays at `0.0.0`.
 
 Identity comes from `deno.json` because that is the name the packages actually
 publish under. Nothing requires the two manifests to agree about it, so a
@@ -153,7 +152,7 @@ The bump touches nothing else.
   (leaves run in parallel), plus one `jsr` job for the whole workspace.
 
   `@executablemd/agent` publishes after `core`, `durable-streams` and
-  `runtime`, which it depends on, and before `acp`, `workflow`, `test-agent`
+  `runtime`, which it depends on, and before `acp`, `test-agent`
   and `cli`, which declare it. Those edges come from the manifests like every
   other, so a package that starts importing Agent gains its edge at the next
   regeneration.
@@ -182,7 +181,7 @@ tarballs. Verify it on the emitted manifest: after a `scripts/build-npm.ts` run,
 
 ### Building a package
 
-The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A prepared runtime's notice is no module, so the builder copies it beside the emitted modules it covers.
+The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A third party's notice is no module, so the builder copies it beside the emitted modules it covers: the prepared runtimes' notices and the licence of the vendored filesystem in `@executablemd/workflow`.
 
 One build serves both purposes, and it runs in two phases.
 
@@ -210,6 +209,14 @@ npm installs a local directory and on what that sibling's own build left in its
 `install-links=true` the dependent's install fails. Finalizing at the end is
 what makes the build independent of both. No install or type check runs after
 finalization begins.
+
+**A package that names `main` can be selected by name.** dnt writes an export map
+that answers the `import` condition alone. `xmd --plugin=<package>` resolves the
+name as `require` does, so that map would publish a Plugin nobody could select.
+For a member whose `package.json` names a `main` module, finalization adds a
+`default` condition to the root entry. It names the same module and comes last,
+so an importer gets what it got before. The build fails when such a member
+exports no root entry.
 
 **The result is publishable, or the build fails.** Before reporting success the
 builder inspects every generated manifest and refuses a dependency range
@@ -385,8 +392,8 @@ reason discarded.
 No read decides whether to publish. A read is a claim about a moment that has
 passed, and npm accepts a write before its package reads report it — so a
 reservation a read finds missing may have been made since, and one it makes may
-not be visible yet. Both failure modes were observed bootstrapping
-`@executablemd/workflow`: a completed run reported as failed because the read
+not be visible yet. Both failure modes were observed bootstrapping a
+package: a completed run reported as failed because the read
 back still answered 404, and the re-run that followed planning a publish for a
 version that already existed. The placeholder is therefore always offered, and
 npm's answer settles it. npm 11.17 asks the registry for the package's versions
@@ -541,6 +548,8 @@ release job adds target preparation on top, for the target it is compiling:
   the Node typecheck resolves the module's literal dynamic import, and
   `deno task deps` rewrites `node_modules` into Deno's layout, so pnpm's install
   has to come last. The build between them changes nothing there.
+- **`ci.yml`'s `standalone-bun-inputs` job**, whose generated modules every
+  `standalone-bun` row compiles into the standalone Bun executable (§10).
 - **`ci.yml`'s `jsr` job**, so the dry run validates the artifact the release
   uploads rather than a bundle-less variant of it.
 - **`ci.yml`'s `smoke` job**, through the root `build` task, which chains the
@@ -775,6 +784,90 @@ discoverable kinds and holds the lists to what it finds in **both** directions �
 a missing entry ships a binary without its asset, a stale one embeds nothing
 while reading as coverage, and a redundant one is rejected against the
 whole-package entry that already covers it.
+
+### The standalone Bun build
+
+`bun scripts/compile-bun.ts [--output <path>]` compiles
+`packages/cli/src/bun-compiled.ts` into an executable that carries Bun, for the
+host it runs on. No release publishes it and no release job runs it; `deno task
+build` and `release.yml` are unaffected. It refuses an unprepared worktree and
+installs nothing, like every other build.
+
+It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
+module into one, which would give each the same `import.meta.url` and send six
+`components.md` lookups to one address. The build states each module's repository
+path in place of that shared URL and embeds each asset at its repository path, so
+the lookup in §9 is unchanged. Those paths resolve from the entry's URL, so the
+build's entry is a module of its own at the repository root.
+
+It builds with Bun 1.5.0 or later. An executable an earlier Bun compiles runs,
+but an eval block that uses an import fails in it.
+
+The executable reads no `.env` and no `bunfig.toml` from the directory it is run
+in. It does read `package.json`, because a selected Plugin's packages resolve
+through their manifests.
+
+`scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
+directory: eval blocks against the source entrypoint, packaged documents and
+documentation, a build with the documents left out, help, formatting, a Plugin,
+the browser client, a worker relaunch and a reopened REPL session. No runtime is
+on the executable's `PATH`, its package cache is empty and its registry is
+unreachable. Reading any document runs the WebAssembly boundary module (§13), and
+the REPL draws through the WebAssembly terminal engine (§12); neither has a
+fallback.
+
+On macOS and Linux the executable needs no native addon. On Windows it carries
+one: `@effectionx/process` stops a child through `ctrlc-windows`, an addon that
+runs a helper program. That package finds both files by a path it computes, which
+Bun does not embed, and an executable without the addon fails before its first
+line. The build names both files literally. The executable writes the helper to a
+temporary directory for each use and removes it afterwards. One suite row gives up
+on a running command, which on Windows works only through both.
+
+`ci.yml`'s `standalone-bun` job builds and runs it on the machine each of these
+release targets runs on, with Bun 1.5.0:
+
+| Target | Runner |
+| --- | --- |
+| `aarch64-apple-darwin` | `macos-15` |
+| `x86_64-apple-darwin` | `macos-15-intel` |
+| `x86_64-unknown-linux-gnu` | `ubuntu-24.04` |
+| `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` |
+| `x86_64-pc-windows-msvc` | `windows-2025` |
+
+`scripts/record-bun-host.ts` prints each row's target, system, processor and Bun,
+and refuses a machine or a Bun that is not the one the row names, including an x64
+Bun its system translates. The rows cover glibc Linux and no other. Every row
+checks out line endings unchanged, because the executable embeds Markdown.
+
+The Windows row leaves out what needs a POSIX terminal: the reopened REPL session
+and the Sidekick suite below. It therefore says nothing about the REPL or its
+terminal engine on Windows.
+
+The same job runs `scripts/tests/advisory-lock.test.ts`: real processes contend
+for the operating system's lock, Bun against Bun and Bun against Deno. It also
+compiles a lock probe with Bun and runs that executable against itself. The probe
+is separate from `xmd`, which takes the lock for agent sessions alone; Git
+checkouts and `xmd upgrade` still have no Bun lock to select.
+
+`scripts/tests/bun-session-ownership.test.ts` proves the executable's own
+ownership on every row, with no terminal and no agent. A Deno process and a Bun
+process each own one session in turn. While either does, both the Deno `xmd` and
+the executable inspect the session and neither can recover it. Once the owner is
+killed, the build of the other runtime recovers it. A session's construction route
+is the first one published, whichever runtime reads it.
+
+`scripts/tests/bun-sidekick-sessions.test.ts` moves a real chat on every macOS and
+Linux row. It moves a retained Claude and a retained Codex Sidekick
+chat from Deno to the executable and back in real terminals. With a Claude turn
+held open, each build asks for the session; the owner is then killed and its
+session recovered. Both packaged adapters are real and install from npm; the
+agent CLIs they launch are scripted.
+
+The generated modules are the same bytes for every target, and
+`standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
+pinned Rust toolchain for that host compiles the Markdown module to bytes the
+recipe (§13) refuses.
 
 ### The documentation smoke
 

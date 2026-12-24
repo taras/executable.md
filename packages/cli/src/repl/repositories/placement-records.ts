@@ -57,7 +57,7 @@
 import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { members, optionalText, text } from "@executablemd/git";
 import { parseRepositoryIdentity, repositoryIdentityJson } from "@executablemd/git";
 import { type RepositoryIdentity } from "@executablemd/git";

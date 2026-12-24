@@ -47,7 +47,7 @@ import type { DurableEvent } from "@executablemd/durable-streams";
 import { collect, Elicitation } from "@executablemd/core";
 import { Execution } from "@executablemd/core/api";
 import { executeInstalled } from "@executablemd/core/host";
-import { useAdvisoryLock } from "@executablemd/workflow/deno";
+import { useAdvisoryLock } from "@executablemd/git/deno";
 import { useReplRepositoryRecording } from "../src/repl/repositories/deno/provider.ts";
 import { admitReplRepositoryHistory } from "../src/repl/repositories/admission.ts";
 import { repositorySlot, worktreeSlot } from "@executablemd/git/deno";
@@ -153,6 +153,9 @@ function countingOperations(counted: Counters): () => Operation<DenoRepositoryOp
       ),
       selectWorktree: note("selectWorktree", (slot, creation) =>
         operations.selectWorktree(slot, creation),
+      ),
+      createWorktree: note("createWorktree", (repository, checkout, branch, base) =>
+        operations.createWorktree(repository, checkout, branch, base),
       ),
       add: note("add", (checkout, directory, paths) => operations.add(checkout, directory, paths)),
       switch: note("switch", (checkout, directory, branch, base) =>

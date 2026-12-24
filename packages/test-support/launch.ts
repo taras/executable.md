@@ -21,7 +21,7 @@ function entry(runtime: string): string {
  * Which entrypoint `runCli` launches.
  *
  * Runtime detection belongs to this package and nowhere else (Code Rule 12), so
- * a suite whose subject differs by host — `xmd workflow`, which only the Deno
+ * a suite whose subject differs by host — `xmd repl`, which only the Deno
  * entrypoints support — asks here rather than reading a global of its own.
  */
 export function cliRuntime(): "deno" | "bun" | "node" {
@@ -84,7 +84,12 @@ export function cliShellCommand(args: string[]): string {
   return [cli.command, ...cli.arguments].map(shellQuote).join(" ");
 }
 
-/** One shell word, quoted — a path a composed line names goes through here too. */
+/**
+ * One shell word, quoted — a path a composed line names goes through here too.
+ *
+ * So does a program's path given to `exec`, which splits its first argument as a
+ * POSIX shell would: at a space, and dropping a Windows path's separators.
+ */
 export function shellQuote(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
@@ -104,6 +109,12 @@ const INHERITED = [
   "TMPDIR",
   // Where a CI job collects the journals of failed `xmd test` runs.
   "XMD_TEST_ARTIFACTS",
+  // What Windows keeps in the environment and not in the system. Absent elsewhere.
+  "SystemRoot",
+  "ComSpec",
+  "PATHEXT",
+  "TEMP",
+  "TMP",
 ];
 
 const DEFAULT_TIMEOUT = 60_000;
@@ -207,7 +218,7 @@ function* bounded(
     if (input !== undefined) {
       return yield* withInput(launch, options, partial, mode, input);
     }
-    const child = yield* exec(launch.command, {
+    const child = yield* exec(launch.shell ? launch.command : shellQuote(launch.command), {
       arguments: launch.arguments,
       shell: launch.shell,
       cwd: options.cwd,

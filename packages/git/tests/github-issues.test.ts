@@ -64,7 +64,7 @@ const PAYLOAD = {
   assignees: [{ login: "octocat" }],
 };
 
-describe("workflow Issue tracker canonicalization", () => {
+describe("Issue tracker canonicalization", () => {
   it("gives one container one spelling", function* () {
     expect(canonicalIssueTarget("https://github.com/octo/project/")).toBe(TARGET);
     expect(canonicalIssueTarget("HTTPS://GitHub.com/octo/project")).toBe(TARGET);
@@ -105,7 +105,7 @@ describe("workflow Issue tracker canonicalization", () => {
   });
 });
 
-describe("workflow GitHub issue targets", () => {
+describe("GitHub issue targets", () => {
   it("recognizes the public service, and only it", function* () {
     expect(recognizesGitHubUrl(TARGET)).toBe(true);
     expect(recognizesGitHubUrl(`${TARGET}/issues`)).toBe(true);
@@ -137,7 +137,7 @@ describe("workflow GitHub issue targets", () => {
   });
 });
 
-describe("workflow Issue tag normalization", () => {
+describe("Issue tag normalization", () => {
   it("is a set, ordered by code point", function* () {
     expect(normalizedTags(["b", "a", "b"])).toEqual(["a", "b"]);
     expect(normalizedTags(undefined)).toEqual([]);
@@ -155,7 +155,7 @@ describe("workflow Issue tag normalization", () => {
   });
 });
 
-describe("workflow GitHub issue payloads", () => {
+describe("GitHub issue payloads", () => {
   it("reads the facts an issue answer has to carry, and normalizes them", function* () {
     expect(readGitHubIssue(PAYLOAD)).toEqual({
       state: "open",

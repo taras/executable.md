@@ -77,7 +77,7 @@ function withTags(tags: readonly string[] | undefined): IssueUpsertRequest {
   return { ...REQUEST, issue: { ...ISSUE, tags } };
 }
 
-describe("workflow Issue durable identity", () => {
+describe("Issue durable identity", () => {
   it("keys an attempt by its destination and its position, not by its text", function* () {
     const key = issueIdempotencyKey(IDENTITY, "upsert", TARGET);
     expect(issueIdempotencyKey(IDENTITY, "upsert", TARGET)).toBe(key);

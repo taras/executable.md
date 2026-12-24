@@ -4,7 +4,7 @@
  * A **Git host** is an external service that owns remote Git repositories and
  * associated collaboration objects such as branches, pull requests and issues.
  * GitHub is one Git-host adapter. A Git host is distinct from the local Git
- * capability and from the trusted workflow host.
+ * capability and from the trusted host that runs the document.
  *
  * There is exactly one contextual operation here, and it routes. Public
  * middleware receives one frozen, one-use request describing the complete
@@ -115,7 +115,7 @@ export interface GitHostApi {
    * Route one Git-host request.
    *
    * The public call answers nothing: a return value is not evidence, and
-   * `reconcileGitHostEffect()` ignores it.
+   * `reconcileOwnedGitHostEffect()` ignores it.
    */
   route(call: GitHostCall): Operation<unknown>;
 }

@@ -19,7 +19,7 @@ import { dirBody } from "./Dir.ts";
  * replaceable registry. What stays replaceable is the *provider*: `API.Files`
  * middleware still answers, transforms, delegates and refuses every operation
  * these bodies perform, because which filesystem a run reaches — the caller's
- * own, a workflow run's transaction-bound logical one — was never these
+ * own, or a logical one the host keeps — was never these
  * components' decision.
  *
  * ## Why they are not built per execution

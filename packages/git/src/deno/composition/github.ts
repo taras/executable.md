@@ -33,7 +33,7 @@
  * request for the same branch.
  */
 
-import { ensure, resource, scoped, until } from "effection";
+import { resource } from "effection";
 import type { Operation } from "effection";
 import { gitObjectId } from "../../composition/git-push-records.ts";
 import type { GitObjectFormat } from "../../composition/records.ts";

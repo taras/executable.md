@@ -194,6 +194,8 @@ export {
   createDenoAgentSessionHost,
   hasDenoAgentSessionCoordinator,
 } from "./deno-agent-session-coordinator.ts";
+export { createBunAgentSessionHost } from "./bun-agent-session-io.ts";
+export type { BunAgentSessionHost } from "./bun-agent-session-io.ts";
 export { ExecutableObservationError } from "./executable-observer.ts";
 export type {
   ExecutableObserver,

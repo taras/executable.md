@@ -1,6 +1,6 @@
 /**
  * Commit the staged index and bind its full object id
- * (specs/workflow-workspace-spec.md §7.3), or read an existing commit (§7.8).
+ * (specs/git-spec.md §3.3), or read an existing commit (§6).
  *
  * `<Git.Commit message={summary} as="commit"><Git.Add paths="notes.md" /></Git.Commit>`
  * completes child expansions and their own transactions before describing the

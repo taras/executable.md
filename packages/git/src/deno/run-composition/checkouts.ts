@@ -1,7 +1,7 @@
 /**
  * Managed checkouts: creating one, reusing one, and refusing everything else.
  *
- * A workflow Repository is created once and restored from a journal. A managed
+ * A retained run's Repository is created once and restored from a journal. A managed
  * one is created once and then *found again* by later executions that have no
  * journal at all, so everything a run needs to trust about it has to be
  * re-established from what is on disk, every time, under the slot's lock.

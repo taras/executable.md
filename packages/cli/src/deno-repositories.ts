@@ -2,10 +2,9 @@
  * The live repository behavior, assembled where it can be.
  *
  * Kept apart from `run-repositories.ts` because that module is on the shared
- * command path and this one names the Deno adapter, whose module graph reaches
- * `node:sqlite`. Bun has no such built-in, so a static import of this from
- * shared code would stop `xmd` loading there — not refuse a repository
- * operation, but fail to start at all. Only `deno.ts`, `compiled.ts` and the
+ * command path and this one names the Deno adapter, whose
+ * checkout locks need the `Deno` global. Node and Bun configure no native
+ * provider, so shared code does not import it. Only `deno.ts`, `compiled.ts` and the
  * two REPL hosts beside them import this file, and all of them are Deno.
  *
  * Ordinary managed checkouts live beneath `~/.xmd/repositories`; workspace-marked
@@ -84,9 +83,8 @@ export function denoRunRepositories(
         return undefined;
       }
       // Only for the command whose documents are ordinary runs. `repl` records
-      // its entries through the REPL host below, `plan` and `syntax` describe a
-      // document without executing anybody's, and a workflow run's provider is
-      // the one its Workspace attachment installs.
+      // its entries through the REPL host below, and `plan` and `syntax`
+      // describe a document without executing anybody's.
       if (request.command !== "run") {
         return declared;
       }

@@ -10,6 +10,7 @@ import { createSignal, ensure, Ok, race, scoped, sleep, spawn } from "effection"
 import type { Operation, Scope } from "effection";
 import { api } from "effection/experimental";
 import { attachChildUi } from "../src/headless/ui.ts";
+import { ReplClipboard, type ReplClipboardWrite } from "../src/repl/clipboard.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { useReplScreen } from "../src/repl/screen.ts";
 import { Reply, SidekickTransport } from "../src/sidekick-acp/protocol.ts";
@@ -414,6 +415,25 @@ function* locate(
 
 function pointerPress(at: { row: number; column: number }): string {
   return `\x1b[<0;${at.column + 1};${at.row + 1}M`;
+}
+
+function pointerMove(at: { row: number; column: number }): string {
+  return `\x1b[<32;${at.column + 1};${at.row + 1}M`;
+}
+
+function pointerRelease(at: { row: number; column: number }): string {
+  return `\x1b[<0;${at.column + 1};${at.row + 1}m`;
+}
+
+function pointerClick(at: { row: number; column: number }): string {
+  return pointerPress(at) + pointerRelease(at);
+}
+
+function pointerDrag(
+  from: { row: number; column: number },
+  to: { row: number; column: number },
+): string {
+  return pointerPress(from) + pointerMove(to) + pointerRelease(to);
 }
 
 function pressAt(terminal: Terminal, at: { row: number; column: number }): void {
@@ -1508,5 +1528,388 @@ describe("marked ACP absence", () => {
     expect(
       held.host.fake.prompts.some((prompt) => prompt.includes("live form-capable responder")),
     ).toBe(true);
+  });
+});
+
+function bounded<T>(what: string, operation: Operation<T>): Operation<T> {
+  return race([
+    operation,
+    (function* (): Operation<never> {
+      yield* sleep(10000);
+      throw new Error(`Timed out waiting for ${what}.`);
+    })(),
+  ]);
+}
+
+type HeadlessFixture = ReturnType<typeof useHeadlessFixture> extends Operation<infer T> ? T : never;
+
+function* submitChildOutput(held: HeadlessFixture, output: string): Operation<void> {
+  held.host.fake.script({
+    reply: `<Let as="code" select="code">\n\`\`\`xmd\n<Output>${output}</Output>\n\`\`\`\n</Let><REPL.EntryInput>{code}</REPL.EntryInput><REPL.Submit />`,
+  });
+  held.host.fake.script({ reply: "<Output>Readable output ready.</Output>" });
+  const submitted = yield* held.root.session.submit(promptChild(`Produce ${output}.`));
+  if (!submitted.ok) {
+    throw submitted.error;
+  }
+  const joined = yield* submitted.value.join();
+  if (!joined.ok) {
+    throw joined.error;
+  }
+}
+
+function* interceptWireSend(onSend: (value: unknown) => void): Operation<void> {
+  const transport = yield* SidekickTransport.expect();
+  yield* SidekickTransport.set({
+    ...transport,
+    *connect(path) {
+      const connected = yield* transport.connect(path);
+      const wire = connected.wire;
+      return {
+        ...connected,
+        wire: {
+          ...wire,
+          *send(value) {
+            yield* wire.send(value);
+            onSend(value);
+          },
+        },
+      };
+    },
+  });
+}
+
+function* recordClipboard(): Operation<string[]> {
+  const writes: string[] = [];
+  yield* ReplClipboard.around(
+    {
+      // deno-lint-ignore require-yield
+      *write([text]) {
+        writes.push(text);
+        const confirmed: ReplClipboardWrite = { kind: "confirmed" };
+        return Ok(confirmed);
+      },
+    },
+    { at: "min" },
+  );
+  return writes;
+}
+
+describe("attached child mouse press, drag motion and release", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("delivers SGR press, drag motion and release in order, copies a valid readable drag once, and survives one-feed clicks and bursts", function* () {
+    const clipboardWrites = yield* recordClipboard();
+    const held = yield* useHeadlessFixture();
+    yield* submitChildOutput(held, "ATTACH_DRAG_TEXT");
+
+    const recording = recordingTerminal();
+    const terminal = recording.terminal;
+    const delivered: unknown[] = [];
+    const ui = yield* spawn(function* () {
+      yield* recording.install();
+      yield* interceptWireSend((value) => {
+        const candidate = z
+          .object({
+            kind: z.enum(["pointer", "pointer-move", "pointer-up"]),
+            at: z.object({ column: z.number(), row: z.number() }).strict(),
+          })
+          .strict()
+          .safeParse(value);
+        if (candidate.success) {
+          delivered.push(candidate.data);
+        }
+      });
+      yield* attachChildUi(held.reference.sessionId);
+    });
+
+    yield* visible(terminal, "ATTACH_DRAG_TEXT");
+    yield* held.input.ready(terminal);
+
+    // Ordinary press + release in one terminal feed on a real control (BINDINGS tab).
+    const bindings = yield* locate(terminal, "BINDINGS");
+    terminal.feed(pointerClick(bindings));
+    yield* gone(terminal, COMPOSER);
+    yield* held.input.ready(terminal);
+
+    // Ordinary press + release in one terminal feed on a real linked Transcript row.
+    const linkedRow = yield* locate(terminal, "[X] Round 1 result");
+    terminal.feed(pointerClick(linkedRow));
+    yield* visible(terminal, "Receipt · turn 2");
+    yield* held.input.ready(terminal);
+    terminal.feed(pointerClick(yield* locate(terminal, "Round 1 ›")));
+    yield* visible(terminal, "ATTACH_DRAG_TEXT");
+    yield* held.input.ready(terminal);
+
+    // Valid paced readable-pane drag delivers exact ordered events and copies once.
+    const readable = yield* locate(terminal, "ATTACH_DRAG_TEXT");
+    const readStart = { row: readable.row, column: readable.column };
+    const readMid = { row: readable.row, column: readable.column + 6 };
+    const readEnd = { row: readable.row, column: readable.column + "ATTACH_DRAG_TEXT".length - 1 };
+    const beforeDragCount = delivered.length;
+    yield* held.input.input(terminal, pointerPress(readStart));
+    yield* held.input.input(terminal, pointerMove(readMid));
+    yield* held.input.input(terminal, pointerMove(readEnd));
+    yield* held.input.input(terminal, pointerRelease(readEnd));
+    yield* visible(terminal, "Copied 16 characters");
+    expect(clipboardWrites).toEqual(["ATTACH_DRAG_TEXT"]);
+    expect(delivered.slice(beforeDragCount, beforeDragCount + 4)).toEqual([
+      { kind: "pointer", at: readStart },
+      { kind: "pointer-move", at: readMid },
+      { kind: "pointer-move", at: readEnd },
+      { kind: "pointer-up", at: readEnd },
+    ]);
+
+    // Burst press + move + release in one terminal feed with no intervening readiness waits.
+    const connection = yield* held.input.ready(terminal);
+    const burstIndex = connection.inputs.length;
+    terminal.feed(pointerDrag(readStart, readEnd));
+    yield* awaited("burst pointer-up processed by host", () => {
+      const release = connection.inputs
+        .slice(burstIndex)
+        .find(
+          (one) =>
+            one.event.kind === "pointer-up" &&
+            one.event.at.column === readEnd.column &&
+            one.event.at.row === readEnd.row,
+        );
+      return release !== undefined && connection.completed.has(release.index);
+    });
+    yield* held.input.ready(terminal);
+    expect(terminal.screen?.styleAt(readStart.column, readStart.row).background).not.toBe(
+      REPL_PALETTE.selectionSurface,
+    );
+
+    // Continued interaction: open New Round via one-feed click, drag-select in draft, replace, detach.
+    const newRound = yield* locate(terminal, "+ New Round");
+    terminal.feed(pointerClick(newRound));
+    yield* visible(terminal, "New round draft");
+    yield* held.input.input(terminal, "alpha beta gamma");
+    yield* visible(terminal, "alpha beta gamma");
+    yield* held.input.ready(terminal);
+
+    const beta = yield* locate(terminal, "beta");
+    const dragStart = { row: beta.row, column: beta.column };
+    const dragEnd = { row: beta.row, column: beta.column + 3 };
+    yield* held.input.input(terminal, pointerPress(dragStart));
+    yield* held.input.input(terminal, pointerMove(dragEnd));
+    yield* held.input.input(terminal, pointerRelease(dragEnd));
+    yield* held.input.input(terminal, "BETA");
+    yield* visible(terminal, "alpha BETA gamma");
+
+    yield* held.input.ready(terminal);
+    terminal.feed(pointerClick(yield* locate(terminal, "XMD REPL")));
+    yield* visible(terminal, "Detach REPL");
+    yield* held.input.ready(terminal);
+    terminal.feed(pointerClick(yield* locate(terminal, "Detach REPL")));
+    yield* ui;
+
+    expect(terminal.readers).toBe(0);
+    expect(terminal.listeners).toBe(0);
+    expect(terminal.raw).toEqual([true, false]);
+    yield* held.task.halt();
+  });
+
+  it("validates pointer-move and pointer-up strictly and ignores unapplied or resized coordinate events", function* () {
+    expect(physical.safeParse({ kind: "pointer-move", at: { column: 0, row: 0 } }).success).toBe(
+      true,
+    );
+    expect(physical.safeParse({ kind: "pointer-up", at: { column: 12, row: 4 } }).success).toBe(
+      true,
+    );
+    for (const invalid of [
+      { kind: "pointer-move", at: { column: -1, row: 0 } },
+      { kind: "pointer-up", at: { column: 0, row: -1 } },
+      { kind: "pointer-move", at: { column: 1.5, row: 2 } },
+      { kind: "pointer-up", at: { column: 1, row: 2.5 } },
+      { kind: "pointer-move" },
+      { kind: "pointer-up" },
+      { kind: "pointer-move", at: { column: 1, row: 2 }, extra: true },
+      { kind: "pointer-up", at: { column: 1, row: 2, extra: true } },
+    ]) {
+      expect(physical.safeParse(invalid).success).toBe(false);
+    }
+
+    const held = yield* useHeadlessFixture();
+    yield* scoped(function* () {
+      const terminal = recordingTerminal();
+      const ui = yield* spawn(function* () {
+        yield* terminal.install();
+        yield* attachChildUi(held.reference.sessionId);
+      });
+      yield* visible(terminal.terminal, "XMD REPL");
+      yield* held.input.ready(terminal.terminal);
+      terminal.terminal.feed(pointerClick(yield* locate(terminal.terminal, "+ New Round")));
+      yield* visible(terminal.terminal, focusOn("New round draft"));
+      terminal.terminal.end();
+      yield* ui;
+    });
+
+    yield* scoped(function* () {
+      const { wire, descriptor } = yield* (yield* SidekickTransport.expect()).connect(held.path);
+      yield* wire.send({ id: 0, request: { method: "hello", descriptor } });
+      expect(Reply.parse(yield* wire.receive()).kind).toBe("value");
+      yield* wire.send({ id: 1, request: { method: "ui", size: { columns: 160, rows: 36 } } });
+      expect(Reply.parse(yield* wire.receive()).kind).toBe("value");
+      let frame = presentation.parse(yield* wire.receive());
+      const projected = yield* useTerminalScreen(frame.size);
+      projected.feed(Uint8Array.from(frame.bytes));
+      const row = projected.rows().findIndex((one) => one.includes("XMD REPL"));
+      const column = projected.rows()[row]?.indexOf("XMD REPL") ?? -1;
+      expect(row).toBeGreaterThanOrEqual(0);
+      expect(column).toBeGreaterThanOrEqual(0);
+      yield* wire.send({ kind: "pointer", at: { column, row } });
+      yield* wire.send({ kind: "pointer-move", at: { column: column + 2, row } });
+      yield* wire.send({ kind: "pointer-up", at: { column: column + 2, row } });
+      yield* wire.send({ kind: "input", event: { kind: "text", text: "after unapplied drag" } });
+      yield* wire.send({
+        kind: "applied",
+        sequence: frame.sequence,
+        size: frame.size,
+        applied: true,
+      });
+      do {
+        frame = presentation.parse(yield* wire.receive());
+        projected.feed(Uint8Array.from(frame.bytes));
+        yield* wire.send({
+          kind: "applied",
+          sequence: frame.sequence,
+          size: frame.size,
+          applied: true,
+        });
+      } while (!projected.rows().join("\n").includes("after unapplied drag"));
+      expect(projected.rows().join("\n")).not.toContain("Detach REPL");
+
+      yield* wire.send({ kind: "resize", size: { columns: 100, rows: 26 } });
+      yield* wire.send({ kind: "pointer", at: { column, row } });
+      yield* wire.send({ kind: "pointer-move", at: { column: column + 2, row } });
+      yield* wire.send({ kind: "pointer-up", at: { column: column + 2, row } });
+      let resized = presentation.parse(yield* wire.receive());
+      while (resized.size.columns !== 100 || resized.size.rows !== 26) {
+        yield* wire.send({
+          kind: "applied",
+          sequence: resized.sequence,
+          size: { columns: 100, rows: 26 },
+          applied: false,
+        });
+        resized = presentation.parse(yield* wire.receive());
+      }
+      const smaller = yield* useTerminalScreen(resized.size);
+      smaller.feed(Uint8Array.from(resized.bytes));
+      yield* wire.send({
+        kind: "applied",
+        sequence: resized.sequence,
+        size: resized.size,
+        applied: true,
+      });
+      expect(smaller.rows().join("\n")).toContain("XMD REPL");
+      expect(smaller.rows().join("\n")).not.toContain("Detach REPL");
+      yield* wire.send({ kind: "eof" });
+      let end = Reply.safeParse(yield* wire.receive());
+      while (!end.success) {
+        end = Reply.safeParse(yield* wire.receive());
+      }
+      expect(end.data).toMatchObject({ kind: "value", value: { detached: true } });
+    });
+    yield* held.task.halt();
+  });
+
+  it("cancels an active readable drag without copying when pointer-up arrives against an unapplied frame", function* () {
+    const clipboardWrites = yield* recordClipboard();
+    const held = yield* useHeadlessFixture();
+    yield* submitChildOutput(held, "DRAG_CANCEL_WITNESS");
+
+    const recording = recordingTerminal();
+    const terminal = recording.terminal;
+    let holdNextWrite = false;
+    let sawHighlight = false;
+    let expectedRelease: { readonly row: number; readonly column: number } | undefined;
+    const writeHeld = withResolvers<void>();
+    const highlightDrawn = withResolvers<void>();
+    const releaseWrite = withResolvers<void>();
+    yield* ensure(() => {
+      releaseWrite.resolve();
+    });
+    const releaseSent = withResolvers<void>();
+    const ui = yield* spawn(function* () {
+      yield* recording.install();
+      yield* interceptWireSend((value) => {
+        if (expectedRelease === undefined) {
+          return;
+        }
+        const parsed = physical.safeParse(value);
+        if (
+          parsed.success &&
+          parsed.data.kind === "pointer-up" &&
+          parsed.data.at.column === expectedRelease.column &&
+          parsed.data.at.row === expectedRelease.row
+        ) {
+          expectedRelease = undefined;
+          releaseSent.resolve();
+        }
+      });
+      yield* ReplTerminal.around({
+        *write([bytes], next) {
+          let heldThisWrite = false;
+          if (holdNextWrite) {
+            holdNextWrite = false;
+            heldThisWrite = true;
+            writeHeld.resolve();
+            yield* releaseWrite.operation;
+          }
+          yield* next(bytes);
+          if (heldThisWrite) {
+            sawHighlight =
+              terminal.screen?.styleAt(dragStart.column, dragStart.row).background ===
+              REPL_PALETTE.selectionSurface;
+            highlightDrawn.resolve();
+          }
+        },
+      });
+      yield* attachChildUi(held.reference.sessionId);
+    });
+
+    yield* visible(terminal, "DRAG_CANCEL_WITNESS");
+    yield* held.input.ready(terminal);
+    terminal.feed(pointerClick(yield* locate(terminal, "BINDINGS")));
+    yield* gone(terminal, COMPOSER);
+    yield* held.input.ready(terminal);
+    const witness = yield* locate(terminal, "DRAG_CANCEL_WITNESS");
+    const dragStart = { row: witness.row, column: witness.column };
+    const dragEnd = { row: witness.row, column: witness.column + "DRAG_CANCEL_WITNESS".length - 1 };
+
+    yield* held.input.input(terminal, pointerPress(dragStart));
+    yield* held.input.ready(terminal);
+    holdNextWrite = true;
+    terminal.feed(pointerMove(dragEnd));
+    yield* bounded("held highlight frame write", writeHeld.operation);
+
+    // Arm only after writeHeld so earlier pointer-up events cannot satisfy this barrier.
+    expectedRelease = dragEnd;
+    terminal.feed(pointerRelease(dragEnd));
+    yield* bounded("stale pointer-up transmitted over wire", releaseSent.operation);
+    const ackGate = held.input.holdNextAcknowledgement();
+    yield* ensure(() => ackGate.release());
+    releaseWrite.resolve();
+    yield* bounded("highlight frame drawn", highlightDrawn.operation);
+    expect(sawHighlight).toBe(true);
+    yield* bounded("highlight frame acknowledgement reached server", ackGate.reached);
+    ackGate.release();
+
+    yield* visible(terminal, {
+      name: "cleared selection highlight on DRAG_CANCEL_WITNESS",
+      on: (shown) =>
+        shown.screen?.styleAt(dragStart.column, dragStart.row).background !==
+        REPL_PALETTE.selectionSurface,
+    });
+    yield* held.input.ready(terminal);
+    expect(clipboardWrites).toEqual([]);
+
+    terminal.feed(pointerClick(yield* locate(terminal, "+ New Round")));
+    yield* visible(terminal, "New round draft");
+
+    terminal.end();
+    yield* ui;
+    yield* held.task.halt();
   });
 });

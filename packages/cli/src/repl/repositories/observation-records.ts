@@ -42,7 +42,7 @@ import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import type { Operation } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { members, optionalText, text } from "@executablemd/git";
 import { GitObservationError } from "@executablemd/git";
 import type { GitObservationReason } from "@executablemd/git";

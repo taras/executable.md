@@ -23,7 +23,6 @@
  */
 
 import { StaleInputError } from "@executablemd/durable-streams";
-import { WorkflowStorageError } from "@executablemd/workflow";
 
 /** A word from the fixed vocabulary a Repository refusal is reported under. */
 export type RepositoryFailureReason =
@@ -103,14 +102,11 @@ export class RepositoryStaleStateError extends StaleInputError {
 }
 
 /** No Repository composition provider is installed in this scope. */
-export class RepositoryCompositionProviderError extends WorkflowStorageError {
+export class RepositoryCompositionProviderError extends Error {
   override name = "RepositoryCompositionProviderError";
 
   constructor(operation: string) {
-    super(
-      `no Repository composition provider is installed, so ${operation} cannot answer. A ` +
-        "workflow host installs one for a live or partial execution.",
-    );
+    super(`no Repository composition provider is installed, so ${operation} cannot answer.`);
   }
 }
 
@@ -140,7 +136,7 @@ export class RepositorySelectionError extends StaleInputError {
 }
 
 /** The provider answered with something that is not a record. */
-export class RepositoryCompositionProtocolError extends WorkflowStorageError {
+export class RepositoryCompositionProtocolError extends Error {
   override name = "RepositoryCompositionProtocolError";
 
   constructor(operation: string) {
@@ -271,7 +267,7 @@ export class PullRequestAdmissionError extends StaleInputError {
  * Nothing Git printed travels with it. The condition is named by what this
  * provider was doing, which is what a reader needs and all it may have.
  */
-export class GitOperationInfrastructureError extends WorkflowStorageError {
+export class GitOperationInfrastructureError extends Error {
   override name = "GitOperationInfrastructureError";
 
   readonly operation: string;
@@ -286,14 +282,11 @@ export class GitOperationInfrastructureError extends WorkflowStorageError {
 }
 
 /** No Git composition provider is installed in this scope. */
-export class GitCompositionProviderError extends WorkflowStorageError {
+export class GitCompositionProviderError extends Error {
   override name = "GitCompositionProviderError";
 
   constructor(operation: string) {
-    super(
-      `no Git composition provider is installed, so ${operation} cannot answer. A workflow ` +
-        "host installs one for a live or partial execution.",
-    );
+    super(`no Git composition provider is installed, so ${operation} cannot answer.`);
   }
 }
 
@@ -359,7 +352,7 @@ export class PullRequestContentError extends StaleInputError {
   }
 }
 
-export class GitOperationProtocolError extends WorkflowStorageError {
+export class GitOperationProtocolError extends Error {
   override name = "GitOperationProtocolError";
 
   constructor(operation: string) {
@@ -419,7 +412,7 @@ export class GitObservationError extends Error {
 }
 
 /** No provider answers local Git observations in this scope. */
-export class GitObservationProviderError extends WorkflowStorageError {
+export class GitObservationProviderError extends Error {
   override name = "GitObservationProviderError";
 
   constructor(element: string) {

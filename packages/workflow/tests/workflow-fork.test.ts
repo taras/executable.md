@@ -27,8 +27,8 @@ import {
   isRootImportEvent,
   isRunRecordEvent,
   selectForkPrefix,
-} from "@executablemd/workflow";
-import type { ForkCandidate } from "@executablemd/workflow";
+} from "../mod.ts";
+import type { ForkCandidate } from "../mod.ts";
 
 const ROOT_A = "a".repeat(64);
 const ROOT_B = "b".repeat(64);

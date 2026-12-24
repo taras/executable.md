@@ -15,7 +15,7 @@
  * Git reads the caller's environment, and almost everything it finds there can
  * change what a clone produces: `~/.gitconfig` can set `core.hooksPath`,
  * `init.templateDir` or a URL rewrite; `GIT_DIR` and `GIT_WORK_TREE` can point a
- * command at a repository nobody named. A workflow's retained state must not
+ * command at a repository nobody named. Retained state must not
  * depend on whose machine it was created on, so the environment is built from
  * nothing and `HOME` points at the disposable materialization rather than at a
  * person.
@@ -96,13 +96,13 @@ export interface GitInvocation {
   readonly committedAt?: number;
   /**
    * Who this command records as author and committer, when it is not the
-   * workflow identity below.
+   * fixed identity below.
    *
-   * Absent on every command a workflow run issues, and on every command that
+   * Absent on every command a retained run issues, and on every command that
    * writes no object. An ordinary run supplies the invoking user's own
    * effective identity for its one commit, because that commit lands in that
    * person's checkout — and everything else about the environment stays exactly
-   * as fixed as it is for a workflow.
+   * as fixed as it is for a retained run.
    */
   readonly identity?: GitCommitIdentity;
   /**
@@ -173,7 +173,7 @@ export function* useGitAuthentication(
 }
 
 /**
- * The settings a workflow run's Git may not take from a repository.
+ * The settings a retained run's Git may not take from a repository.
  *
  * Each one names a program. `/dev/null` is a hook directory nothing can be found
  * in, which is what makes every hook absent rather than merely skipped.
@@ -191,7 +191,7 @@ const CONFIGURATION: readonly string[] = [
   "push.gpgSign=false",
 ];
 
-/** Who a workflow run's Git state is written by, on every host. */
+/** Who a retained run's Git state is written by, on every host. */
 const IDENTITY_NAME = "Executable.md workflow";
 const IDENTITY_EMAIL = "workflow@executable.md.invalid";
 

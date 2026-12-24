@@ -8,7 +8,7 @@
  * provider's answer is what decides which checkout, if any, those two select.
  *
  * What lifecycle the work has is the installed provider's, not this Api's. A
- * workflow provider runs each of these as one durable Workspace effect, so a
+ * retaining provider runs each of these as one durable Workspace effect, so a
  * completed one restores from the journal and moves no branch. The ordinary
  * `xmd run` provider performs them directly against the selected checkout:
  * there is no transaction to enclose a person's own repository in, and none is

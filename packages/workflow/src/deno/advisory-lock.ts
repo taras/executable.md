@@ -24,8 +24,6 @@
 import { ensure, type Operation, resource, sleep } from "effection";
 import { ensureDir } from "@effectionx/fs";
 import { dirname } from "node:path";
-import { WorkflowRequestError } from "../storage/errors.ts";
-
 /**
  * The open lock file this host holds, as much of it as this module uses.
  *
@@ -72,21 +70,20 @@ function opensFiles(candidate: unknown): candidate is LockingRuntime {
   );
 }
 
-function locking(): LockingRuntime {
+/** The runtime that opens lock files, or a refusal where there is none. */
+export function locking(): LockingRuntime {
   const runtime: unknown = Reflect.get(globalThis, "Deno");
   if (!opensFiles(runtime)) {
-    throw new WorkflowRequestError(
-      "this host takes a run's advisory lock through the Deno runtime, and no Deno runtime that " +
-        "opens files is present.",
+    throw new Error(
+      "this host takes an advisory lock through the Deno runtime, and no Deno runtime that opens " +
+        "files is present.",
     );
   }
   return runtime;
 }
 
-/** How long a waiting acquisition rests before asking again. */
-const RETRY_INTERVAL = 10;
-
-function release(file: AdvisoryLockFile): void {
+/** Unlock and close a held lock file. */
+export function releaseAdvisoryLock(file: AdvisoryLockFile): void {
   try {
     file.unlockSync();
   } finally {
@@ -101,8 +98,8 @@ function release(file: AdvisoryLockFile): void {
  * holds nothing has nothing to release, and keeping it open until the scope
  * ends would make a refusal cost the caller a handle it never acquired.
  *
- * The release is registered before the file is opened, like its waiting sibling
- * below, so no acquisition and no cancellation between the open and the lock can
+ * The release is registered before the file is opened
+ * so no acquisition and no cancellation between the open and the lock can
  * leave an open or locked file nothing owns. Registering it afterwards is the
  * ordering a descriptor outliving its owner comes from: `ensure` suspends, and
  * an owner halted while it registers unwinds with no cleanup on it at all.
@@ -120,7 +117,7 @@ export function useAdvisoryLock(path: string): Operation<AdvisoryLockFile | unde
       }
       closed = true;
       if (locked) {
-        release(file);
+        releaseAdvisoryLock(file);
       } else {
         file.close();
       }
@@ -144,6 +141,9 @@ export function useAdvisoryLock(path: string): Operation<AdvisoryLockFile | unde
     yield* provide(file);
   });
 }
+
+/** How long a waiting acquisition rests before asking again. */
+const RETRY_INTERVAL = 10;
 
 /**
  * Wait for the exclusive lock at `path` and hand it to an owner that outlives
@@ -186,17 +186,12 @@ export function* takeAdvisoryLock(
   } finally {
     if (!handed && file !== undefined) {
       if (locked) {
-        release(file);
+        releaseAdvisoryLock(file);
       } else {
         file.close();
       }
     }
   }
-}
-
-/** Give back a lock `takeAdvisoryLock` handed over. */
-export function releaseAdvisoryLock(file: AdvisoryLockFile): void {
-  release(file);
 }
 
 /**
@@ -222,7 +217,7 @@ export function useWaitingAdvisoryLock(path: string): Operation<void> {
         return;
       }
       if (locked) {
-        release(file);
+        releaseAdvisoryLock(file);
       } else {
         file.close();
       }

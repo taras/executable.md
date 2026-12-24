@@ -250,7 +250,7 @@ interface ProviderOptions {
    * Testing isolation here would prove neither.
    */
   coordinator?: AgentSessionCoordinator;
-  /** Host-owned session requests and retention, as a workflow host supplies. */
+  /** Host-owned session requests and retention, as a retaining host supplies. */
   sessions?: AcpxSessionPolicy;
   /**
    * The directory an Agent runs in.
@@ -4251,7 +4251,7 @@ describe("Tier LU — legacy unbound client-native", () => {
  * (specs/acp-client-spec.md §ACPX provider).
  *
  * A specialized host may not acquire ordinary-run capabilities by omission. The
- * workflow profile is exactly such a host: its sessions belong to a run, and
+ * strict Agent profile is exactly such a host: its sessions belong to a run, and
  * the coordinator, the construction route and the executable observer describe
  * a different account entirely. Stating both sets empty is what makes that
  * true, and the only way to say it is to hand this provider all three seams and

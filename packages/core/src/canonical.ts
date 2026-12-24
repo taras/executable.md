@@ -41,6 +41,18 @@ export function canonicalize(value: Json): Json {
   return sorted;
 }
 
+/**
+ * The stable spelling of a JSON value: two values differing only in key order
+ * have one.
+ */
+export function canonicalJson(value: Json): string {
+  const text = JSON.stringify(canonicalize(value));
+  if (typeof text !== "string") {
+    throw new TypeError("canonicalJson: value has no JSON representation");
+  }
+  return text;
+}
+
 /** The SHA-256 of a canonicalized value, as hex. */
 export function canonicalFingerprint(value: Json): string {
   return createHash("sha256")

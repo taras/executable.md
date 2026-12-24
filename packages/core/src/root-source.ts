@@ -31,9 +31,9 @@ export interface InlineRootDocument {
 /**
  * A root document whose text came from somewhere the engine cannot read again.
  *
- * A workflow definition is the case this exists for: the bytes are the ones a
- * pinned Git object held, and the identity they report is the document's path
- * inside that object. Text and identity travel together, as they do for an
+ * A host that retained a document is the case this exists for: the bytes are the
+ * ones it retained, and the identity they report is the path the document had
+ * when it did. Text and identity travel together, as they do for an
  * inline document, so nothing can execute one document while reporting another.
  *
  * `retained` is what keeps supplied text from travelling under an identity
@@ -109,13 +109,12 @@ export function fileSource(reference: string): FileRootDocument {
  * inside it.
  *
  * The path arrives decoded and is encoded here; the target arrives already
- * canonical — `DocumentInfo.target`, or a stored workflow definition's — and is
+ * canonical — `DocumentInfo.target`, or one a host stored — and is
  * validated rather than encoded again, so a canonical `%2F` is never turned
  * into `%252F`. Making an authored glob canonical is the selector parser's job,
  * not this one's.
  *
- * This is the one formatter diagnostics, command output, and workflow handoff
- * use, so a reference printed by one of them is a reference the others accept.
+ * This is the one formatter diagnostics, and command output use, so a reference printed by one of them is a reference the others accept.
  */
 export function formatDocumentReference(path: string, target?: string): string {
   if (path.length === 0) {
