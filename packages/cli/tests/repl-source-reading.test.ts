@@ -2749,6 +2749,65 @@ describe("1342 written Markdown as display lines", () => {
     expect(lines[0]).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
   });
 
+  const outputRoles = (output: string) =>
+    entryReading({
+      entry: entryOf(output, { terminal: settled("ok", output), settled: true }),
+      lifecycle: NO_LIFECYCLE,
+      live: "",
+      inspected: false,
+    }).output.lines.map((line) => line.runs.map((run) => `${run.token}:${run.text}`));
+
+  it("draws the terminal styles Output holds, and ends each at its reset", function* () {
+    const log = [
+      "\x1b[1m\x1b[31mFAILED\x1b[0m | 1 failed \x1b[38;5;245m(3s)\x1b[0m",
+      "  \x1b[32mok\x1b[39m plain \x1b[1mbold\x1b[22m plain",
+      "\x1b[31mred",
+      "still\x1b[m **\x1b[90mgray\x1b[0m**",
+      "\x1b[4;36;48;5;1mother\x1b[38;2;1;31;1m styles\x1b[0m",
+    ].join("\n");
+    const drawn = [
+      ["failed-strong:FAILED", "output: | 1 failed ", "metadata:(3s)"],
+      [
+        "output:  ",
+        "successful-outcome:ok",
+        "output: plain ",
+        "markdown-strong:bold",
+        "output: plain",
+      ],
+      ["failed-outcome:red"],
+      ["failed-outcome:still", "output: ", "metadata-strong:gray"],
+      ["output:other styles"],
+    ];
+    expect(outputRoles(log)).toEqual(drawn);
+    expect(outputRoles(log.replaceAll("\x1b", "\\x1b"))).toEqual(drawn);
+  });
+
+  it("keeps a spelled-out style in code, and styles the bytes there", function* () {
+    const example = "\\x1b[31mFAILED\\x1b[0m";
+    expect(outputRoles(`\`${example}\` ${example} \\${example}`)[0]).toEqual([
+      `markdown-code:${example}`,
+      "output: ",
+      "failed-outcome:FAILED",
+      "output: \\x1b[31mFAILED",
+    ]);
+    expect(outputRoles("```\n" + example + "\n\x1b[31mFAILED\x1b[0m 1\n```")).toEqual([
+      ["punctuation:```"],
+      [`markdown-code:${example}`],
+      ["failed-outcome:FAILED", "markdown-code: 1"],
+      ["punctuation:```"],
+    ]);
+  });
+
+  it("keeps every other control inert beside a style", function* () {
+    expect(outputRoles("\x1b[31ma\x1b[2Jb\x1b]0;t\x07\x1b[0m\x1b[?25l\x9b31mc")).toEqual([
+      ["failed-outcome:a\\x1b[2Jb\\x1b]0;t\\x07", "output:\\x1b[?25l\\x9b31mc"],
+    ]);
+  });
+
+  it("leaves a chat body's terminal styles as the text they are", function* () {
+    expect(markdownShown("\x1b[31mFAILED\x1b[0m")).toEqual(["\\x1b[31mFAILED\\x1b[0m"]);
+  });
+
   it("keeps a code span's line break as a line break", function* () {
     expect(markdownRoles("`one\ntwo`")).toEqual([["markdown-code:one"], ["markdown-code:two"]]);
   });

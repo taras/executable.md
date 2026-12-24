@@ -13,6 +13,7 @@ import { InMemoryStream } from "@executablemd/durable-streams";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { openReplSession } from "../src/repl/session.ts";
 import { decodeLocation } from "../src/repl/route.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useMountedHost } from "./support/mounted-repl.ts";
 
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
@@ -439,6 +440,91 @@ describe("REPL command routing, containment and history E2–E5", () => {
       yield* page.until("returning to rendered output", (one) => one.index > before);
     }
     expect(page.screen().shows("captured\\x1b[2J\\x0d\\x09END")).toBe(true);
+  });
+
+  it("#1861: draws a failed test run's colours and keeps the log it recorded", function* () {
+    const summary = (red: string, reset: string, gray: string) =>
+      `${red}FAILED${reset} | 52 passed (244 steps) | 1 failed (1 step) ${gray}(3m12s)${reset}`;
+    const actual = summary("\x1b[31m", "\x1b[0m", "\x1b[38;5;245m");
+    const spelled = summary("\\x1b[31m", "\\x1b[0m", "\\x1b[38;5;245m");
+    const bold = "\x1b[1m\x1b[31merror\x1b[0m: cart.test.ts:12:3 \x1b[2J";
+    const example = 'const RED = "\\x1b[31m";';
+    const print = (text: string) => `printf '%b\\n' '${text.replaceAll("\x1b", "\\0033")}'`;
+    const page = yield* useReplPage({ size: { columns: 160, rows: 44 } });
+    yield* submit(
+      page,
+      [
+        '```sh exec as="log"',
+        print(actual),
+        "```",
+        "{log.stdout}",
+        "",
+        '```sh exec as="saved"',
+        `printf '%s\\n' '${spelled}'`,
+        "```",
+        "{saved.stdout}",
+        "",
+        "```ts",
+        example,
+        "```",
+        "",
+        "```sh exec",
+        print(actual),
+        `${print(bold)} >&2`,
+        "exit 1",
+        "```",
+      ].join("\n"),
+    );
+    yield* page.until("the failed run settling", (one) => railMark(one, 1) === RAIL.err);
+    const shown = yield* page.until(
+      "the failed run's output",
+      (one) => one.shows("Command stderr") && one.shows("cart.test.ts:12:3"),
+    );
+    const rowsOf = (text: string) =>
+      shown.rows.flatMap((row, at) => (row.includes(text) ? [at] : []));
+    // The rendered log, its escaped spelling, and the command's own stdout.
+    const summaries = rowsOf("FAILED | 52 passed (244 steps) | 1");
+    const times = rowsOf("(3m12s)");
+    expect([summaries.length, times.length]).toEqual([3, 3]);
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("this terminal drew no screen");
+    }
+    const inkAt = (row: number, text: string) => {
+      const column = shown.rows[row].indexOf(text);
+      const { foreground, attrs } = screen.styleAt(column, row);
+      return { foreground, bold: attrs.includes(1) };
+    };
+    for (const row of summaries) {
+      expect(inkAt(row, "FAILED")).toEqual({ foreground: REPL_PALETTE.failure, bold: false });
+      expect(inkAt(row, "| 52")).toEqual({ foreground: REPL_PALETTE.output, bold: false });
+    }
+    for (const row of times) {
+      expect(inkAt(row, "(3m12s)")).toEqual({ foreground: REPL_PALETTE.muted, bold: false });
+    }
+    // The command's stderr, then the failure's reason, which quotes it.
+    const errors = rowsOf("error:");
+    const places = rowsOf("cart.test.ts:12:3 \\x1b[2J");
+    expect([errors.length, places.length]).toEqual([2, 2]);
+    for (const row of errors) {
+      expect(inkAt(row, "error:")).toEqual({ foreground: REPL_PALETTE.failure, bold: true });
+    }
+    expect(places.map((row) => inkAt(row, "cart"))).toEqual([
+      { foreground: REPL_PALETTE.output, bold: false },
+      { foreground: REPL_PALETTE.failure, bold: false },
+    ]);
+    expect(shown.shows(example)).toBe(true);
+    expect(rowsOf("\\x1b[")).toHaveLength(3);
+
+    const saved = yield* mountedReading(page.repl);
+    const entry = saved.model.entries[0];
+    expect(entry.records.flatMap((one) => (one.exec === undefined ? [] : [one.exec]))).toEqual([
+      { stdout: `${actual}\n`, stderr: "", exitCode: 0 },
+      { stdout: `${spelled}\n`, stderr: "", exitCode: 0 },
+      { stdout: `${actual}\n`, stderr: `${bold}\n`, exitCode: 1 },
+    ]);
+    expect(entry.terminal?.output).toContain(actual);
+    expect(entry.terminal?.output).toContain(spelled);
   });
 
   for (const cancel of [false, true]) {

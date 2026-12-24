@@ -3082,6 +3082,33 @@ same conversion applies to rendered Output, including explicit interpolation of
 captured diagnostics and saved output. It changes display copies only; captured
 values, retained channel strings and source bytes remain intact.
 
+Colour and weight are the exception, because they are how a test run marks what
+failed. Command stdout and stderr, an entry's rendered Output and the reason a
+failed entry ends with read each SGR sequence (`ESC [`, digits and semicolons,
+`m`) as a style and leave the sequence out of the text:
+
+| SGR | Drawn as |
+| --- | --- |
+| red: `31`, `91`, `38;5;1`, `38;5;9` | the failure colour |
+| green: `32`, `92`, `38;5;2`, `38;5;10` | the success colour |
+| gray: `90`, `38;5;8`, `38;5;232` to `38;5;255` | the metadata colour |
+| bold: `1`, ended by `22` | bold |
+| reset: `0` or no number, and `39` for colour alone | the text's own style again |
+
+Any other SGR number draws nothing, and another foreground colour ends the one
+in force. A style runs across line breaks until something ends it, and each
+command section and each reason starts without one. The styles lie over the
+roles written Markdown gives the same text. Under `NO_COLOR` bold remains and
+the words, counts and times are the same. Copying the reading copies the text
+drawn; the recorded output keeps the sequences.
+
+Rendered Output can also hold a log whose escapes were already spelled out as
+`\x1b[31m`. It reads that spelling as the same style in ordinary text. In a
+Markdown code span or block, or after another backslash, the spelling is an
+example and stays as written. Command stdout and stderr read only the escape
+bytes, so a command that prints source shows the source. Source, recorded
+packets and chat bodies read no terminal styles.
+
 Source is the exact text the entry admitted. Beside each row is a rail saying
 which region the row is in, and against the pane's right inner edge is the
 reading of the element that owns it — glyph and word together, so the reading
@@ -3297,7 +3324,8 @@ same layout.
 
 The command-text conversion above makes every displayed run of both bodies inert
 before the Markdown is read, so a carriage return cannot become a line break and
-a control sequence stays readable text.
+a control sequence stays readable text. The terminal styles Output reads are
+taken out at the same point, so none of their characters is read as Markdown.
 
 Formatting changes display copies only. It draws exactly the body its owner
 supplies — the selected live or retained Output, the admitted preview, the

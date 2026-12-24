@@ -25,13 +25,24 @@
  * one written line is one logical line, and wrapping stays with the measured
  * fitting every reading already uses.
  *
+ * An entry's Output can hold what a command printed, so its reader asks for
+ * terminal styles: the colour and weight written there are read off before the
+ * grammar sees the text and laid over the roles the Markdown gave it.
+ *
  * A reading that prepares the same body every frame holds its formatted lines
  * in a {@link ReplMarkdownStore}.
  */
 
 import { Autolink, parser, Table, TaskList } from "@lezer/markdown";
 import type { InlineContext } from "@lezer/markdown";
-import { inertCommandText } from "./command-output.ts";
+import {
+  inertCommandText,
+  styledCommandText,
+  styledParts,
+  styledRole,
+  withSpelledStyles,
+} from "./command-output.ts";
+import type { ReplStyledText } from "./command-output.ts";
 import { tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
 import type { ReplPresentationRole } from "./presentation-style.ts";
@@ -87,6 +98,7 @@ export interface ReplMarkdownStore {
     showDestinations?: boolean,
     streamKey?: string,
     settledDocument?: boolean,
+    terminalStyles?: boolean,
   ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
@@ -98,8 +110,15 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
   let previous: PreviewParse | undefined;
   let current: PreviewParse | undefined;
   return {
-    lines(source, role, showDestinations = false, streamKey, settledDocument = false) {
-      const key = `${role}\u0000${showDestinations}\u0000${settledDocument}\u0000${source}`;
+    lines(
+      source,
+      role,
+      showDestinations = false,
+      streamKey,
+      settledDocument = false,
+      terminalStyles = false,
+    ) {
+      const key = `${role}\u0000${showDestinations}\u0000${settledDocument}\u0000${terminalStyles}\u0000${source}`;
       let found = asked.get(key) ?? held.get(key);
       if (streamKey !== undefined) {
         const prior = current ?? previous;
@@ -119,7 +138,7 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
               ? [{ from: 0, to: end, offset: 0, tree: prior.tree, openStart: false, openEnd: true }]
               : undefined;
           const tree = parsePreview(text, fragments);
-          found = renderMarkdown(text, tree, role, showDestinations, settledDocument);
+          found = renderMarkdown({ text }, tree, role, showDestinations, settledDocument);
           current = {
             streamKey,
             key,
@@ -132,7 +151,7 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
           };
         }
       }
-      found ??= markdownLines(source, role, showDestinations, settledDocument);
+      found ??= markdownLines(source, role, showDestinations, settledDocument, terminalStyles);
       asked.set(key, found);
       return found;
     },
@@ -155,9 +174,30 @@ export function markdownLines(
   role: ReplPresentationRole,
   showDestinations = false,
   settledDocument = false,
+  terminalStyles = false,
 ): readonly ReplMarkdownLine[] {
-  const text = inertCommandText(source);
-  return renderMarkdown(text, parseMarkdown(text), role, showDestinations, settledDocument);
+  const read = terminalStyles ? styledOutput(source) : { text: inertCommandText(source) };
+  return renderMarkdown(read, parseMarkdown(read.text), role, showDestinations, settledDocument);
+}
+
+/**
+ * Output with its terminal styles read off. A sequence spelled out in a code
+ * span or block is an example somebody wrote and stays the text it is.
+ */
+function styledOutput(source: string): ReplStyledText {
+  const read = styledCommandText(source);
+  if (!read.text.includes("\\x1b[")) {
+    return read;
+  }
+  const code = new Uint8Array(read.text.length);
+  parseMarkdown(read.text)
+    .cursor()
+    .iterate(({ name, from, to }) => {
+      if (name === "InlineCode" || name === "FencedCode" || name === "CodeBlock") {
+        code.fill(1, from, to);
+      }
+    });
+  return withSpelledStyles(read, (at) => code[at] === 1);
 }
 
 interface PreviewParse {
@@ -171,7 +211,7 @@ interface PreviewParse {
 }
 
 function renderMarkdown(
-  text: string,
+  { text, styles }: ReplStyledText,
   tree: ReturnType<typeof MARKDOWN.parse>,
   role: ReplPresentationRole,
   showDestinations: boolean,
@@ -180,6 +220,7 @@ function renderMarkdown(
   const top = tree.topNode;
   const reading: Reading = {
     text,
+    styles,
     role,
     showDestinations,
     settledDocument,
@@ -264,9 +305,8 @@ export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDO
 
 type SyntaxNode = ReturnType<typeof MARKDOWN.parse>["topNode"];
 
-interface Reading {
+interface Reading extends ReplStyledText {
   readonly settledDocument: boolean;
-  readonly text: string;
   readonly role: ReplPresentationRole;
   readonly showDestinations: boolean;
   readonly defined: ReadonlyMap<string, SyntaxNode | null>;
@@ -610,10 +650,13 @@ function blockLines(
     for (const [index, one] of written.entries()) {
       if (index >= first && index < last) {
         if (outermost) {
-          lines.push(one.length === 0 ? [] : [{ text: one, token: role }]);
+          lines.push(one.length === 0 ? [] : styledParts(reading, at, at + one.length, role));
         } else {
-          const rest = text.slice(contentStart(text, at, containers), at + one.length);
-          lines.push(rest.trim() === "" ? [] : [{ text: rest, token: role }]);
+          const rest = contentStart(text, at, containers);
+          const end = at + one.length;
+          lines.push(
+            text.slice(rest, end).trim() === "" ? [] : styledParts(reading, rest, end, role),
+          );
         }
       }
       at += one.length + 1;
@@ -643,7 +686,7 @@ function blockLines(
       // A body with no block at all: its last written line too.
       const written = text.slice(from, to).split("\n");
       const last = written[written.length - 1];
-      lines.push(last.length === 0 ? [] : [{ text: last, token: role }]);
+      lines.push(last.length === 0 ? [] : styledParts(reading, to - last.length, to, role));
     }
   }
   return lines;
@@ -654,11 +697,11 @@ function blockOf(reading: Reading, block: Block, containers: readonly Container[
     case "inline":
       return inlineLines(reading, block, containers);
     case "code":
-      return codeLines(reading.text, block, containers);
+      return codeLines(reading, block, containers);
     case "literal":
-      return writtenLines(reading.text, block, containers).map((one) => [
-        { text: one, token: block.token },
-      ]);
+      return writtenLines(reading.text, block, containers).map((one) =>
+        styledParts(reading, one.from, one.to, block.token),
+      );
     case "quote":
       return blockLines(
         reading,
@@ -673,8 +716,8 @@ function blockOf(reading: Reading, block: Block, containers: readonly Container[
     case "table": {
       const table = tableOf(reading, block.node);
       return writtenLines(reading.text, block, containers).map((one) => {
-        const line: Line = [{ text: one, token: reading.role }];
-        reading.tables.set(line, { table, own: one.length });
+        const line: Line = styledParts(reading, one.from, one.to, reading.role);
+        reading.tables.set(line, { table, own: one.to - one.from });
         return line;
       });
     }
@@ -774,7 +817,7 @@ function cellOf(reading: Reading, cell: SyntaxNode | undefined, header: boolean)
   }
   const { text } = reading;
   const block = inline(reading, cell, header ? "markdown-strong" : reading.role);
-  const { hidden, roles } = inlineRoles(block, cell.from, cell.to);
+  const { hidden, roles } = inlineRoles(reading, block, cell.from, cell.to);
   const line: Line = [];
   for (let at = cell.from; at < cell.to; at += 1) {
     const destination = block.destinations.get(at);
@@ -790,14 +833,14 @@ function cellOf(reading: Reading, cell: SyntaxNode | undefined, header: boolean)
   return Object.freeze({ text: runs.map((run) => run.text).join(""), runs });
 }
 
-/** The text of each source line a block spans, inside its containers. */
-function writtenLines(text: string, span: Span, containers: readonly Container[]): string[] {
+/** Where the text of each source line a block spans is, inside its containers. */
+function writtenLines(text: string, span: Span, containers: readonly Container[]): Span[] {
   const end = withoutTrailingBreaks(text, span.to);
-  const lines: string[] = [];
+  const lines: Span[] = [];
   for (let at = lineStart(text, span.from); ; ) {
     const next = text.indexOf("\n", at);
     const lineEnd = next < 0 || next > end ? end : next;
-    lines.push(text.slice(contentStart(text, at, containers), lineEnd));
+    lines.push({ from: Math.min(contentStart(text, at, containers), lineEnd), to: lineEnd });
     if (next < 0 || next >= end) {
       return lines;
     }
@@ -814,21 +857,23 @@ function writtenLines(text: string, span: Span, containers: readonly Container[]
  * its opening line.
  */
 function codeLines(
-  text: string,
+  reading: Reading,
   block: { readonly from: number; readonly to: number; readonly fenced: boolean },
   containers: readonly Container[],
 ): Line[] {
-  const written = writtenLines(text, block, containers);
-  if (!block.fenced) {
-    return written.map((one) => [{ text: one, token: "markdown-code" }]);
-  }
-  const closed = written.length > 1 && closes(written[0], written[written.length - 1]);
-  return written.map((one, at) => [
-    {
-      text: one,
-      token: at === 0 || (closed && at === written.length - 1) ? "punctuation" : "markdown-code",
-    },
-  ]);
+  const written = writtenLines(reading.text, block, containers);
+  const line = (one: Span) => reading.text.slice(one.from, one.to);
+  const closed = written.length > 1 && closes(line(written[0]), line(written[written.length - 1]));
+  return written.map((one, at) =>
+    styledParts(
+      reading,
+      one.from,
+      one.to,
+      block.fenced && (at === 0 || (closed && at === written.length - 1))
+        ? "punctuation"
+        : "markdown-code",
+    ),
+  );
 }
 
 function closes(opening: string, line: string): boolean {
@@ -933,7 +978,7 @@ function inlineLines(
   const { text } = reading;
   const begin = lineStart(text, block.from);
   const end = withoutTrailingBreaks(text, block.until);
-  const { hidden, roles } = inlineRoles(block, begin, end);
+  const { hidden, roles } = inlineRoles(reading, block, begin, end);
   const lines: Line[] = [];
   for (let start = begin; start < end || lines.length === 0; ) {
     const next = text.indexOf("\n", start);
@@ -987,6 +1032,7 @@ function appendLinkDestination(
 
 /** Over `begin` to `end`, which characters are hidden and what role each of the rest takes. */
 function inlineRoles(
+  reading: Reading,
   block: Extract<Block, { kind: "inline" }>,
   begin: number,
   end: number,
@@ -1003,6 +1049,11 @@ function inlineRoles(
         depth[at - begin] = one.depth;
         roles[at - begin] = one.role;
       }
+    }
+  }
+  if (reading.styles !== undefined) {
+    for (let at = begin; at < end; at += 1) {
+      roles[at - begin] = styledRole(roles[at - begin], reading.styles[at]);
     }
   }
   return { hidden, roles };

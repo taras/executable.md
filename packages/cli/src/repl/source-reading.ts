@@ -49,7 +49,7 @@ import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts
 import { tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
 import { sourceDocumentRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
-import { inertCommandText } from "./command-output.ts";
+import { inertCommandText, styledCommandText, styledParts } from "./command-output.ts";
 import { markdownLines } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
 import type { ReplCommandChunk } from "./command-output.ts";
@@ -311,7 +311,7 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
         Object.freeze({
           caption: `Command ${chunk.channel}`,
           captionStyle: styleOf("pane-heading", { inspected: request.inspected }),
-          lines: plain(
+          lines: commandLines(
             chunk.text,
             `command:${index}`,
             styleOf("output", { inspected: request.inspected }),
@@ -357,6 +357,8 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
           "output:live",
           styleOf("output", { inspected }),
           formatted,
+          false,
+          true,
         ),
       });
     }
@@ -376,6 +378,7 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
         styleOf("output", { inspected }),
         formatted,
         request.tab === "output",
+        true,
       ),
     });
   }
@@ -402,12 +405,13 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
  * show, and inventing text for them would describe a failure that did not
  * happen. It is apart from the Output because an entry can render something
  * and then fail, and the reason follows what it rendered and what its commands
- * wrote.
+ * wrote. A failed command's reason quotes what that command wrote, so it is
+ * read as command text too.
  */
 function failureLines({ entry, inspected }: ReplReadingRequest): readonly ReplReadingLine[] {
   const terminal = entry.terminal;
   return terminal?.status === "err" && terminal.message !== undefined
-    ? plain(
+    ? commandLines(
         `failed: ${terminal.message}`,
         "output:reason",
         styleOf("failed-outcome", { inspected }),
@@ -505,12 +509,40 @@ function written(
   style: ReplRowStyle,
   formatted: ReplMarkdownStore | undefined,
   settledDocument = false,
+  terminalStyles = false,
+): readonly ReplReadingLine[] {
+  return unobserved(
+    formatted?.lines(text, style.role, true, undefined, settledDocument, terminalStyles) ??
+      markdownLines(text, style.role, true, settledDocument, terminalStyles),
+    prefix,
+    style,
+  );
+}
+
+/** What a command wrote, line by line, in the colours and weight it wrote it in. */
+function commandLines(
+  text: string,
+  prefix: string,
+  style: ReplRowStyle,
+): readonly ReplReadingLine[] {
+  const read = styledCommandText(text);
+  let from = 0;
+  const lines = read.text.split("\n").map((one) => {
+    const runs = tokenRuns(styledParts(read, from, from + one.length, style.role));
+    from += one.length + 1;
+    return { text: one, runs };
+  });
+  return unobserved(lines, prefix, style);
+}
+
+/** Display lines as reading lines nothing has been observed in. */
+function unobserved(
+  lines: readonly ReplMarkdownLine[],
+  prefix: string,
+  style: ReplRowStyle,
 ): readonly ReplReadingLine[] {
   return Object.freeze(
-    (
-      formatted?.lines(text, style.role, true, undefined, settledDocument) ??
-      markdownLines(text, style.role, true, settledDocument)
-    ).map((one, index) =>
+    lines.map((one, index) =>
       Object.freeze({
         key: `${prefix}:${index}`,
         ...one,
