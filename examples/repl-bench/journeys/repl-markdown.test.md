@@ -4,7 +4,7 @@
       <ReplBench.SidekickPrompt text="Show the Markdown fixture." as="exchange" />
       <AssertEquals actual={exchange.ending.joined} expected={true} />
       <AssertStringIncludes actual={exchange.output} expected="Markdown fixture receipt read." />
-      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
 
       <ReplBench.EntryOutput entry={1} as="entry" />
@@ -29,10 +29,11 @@
       <ReplBench.WaitForText text="(https://example.test/sidekick-target)" />
       <ReplBench.WaitForText text="• sidekick first item" />
       <ReplBench.WaitForText text="• [ ] sidekick task item" />
+      <ReplBench.Scroll delta={2} at={receipt} />
       <ReplBench.WaitForText text="Sidekick fixture end." />
 
       <ReplBench.Resize columns={72} rows={20} />
-      <ReplBench.WaitForText text="Sidekick" row={1} />
+      <ReplBench.WaitForText text="Sidekick" row={0} />
       <ReplBench.Key key="Ctrl+C" />
     </ReplBench>
     <AssertEquals actual={closed.exitCode} expected={0} />
@@ -43,10 +44,10 @@
       </ReplBench.Region>
       <ReplBench.Screenshot name="markdown-reopen-composer" />
 
-      <ReplBench.WaitForText text="Rounds" row={1} as="roundsTab" />
+      <ReplBench.WaitForText text="Rounds" row={0} as="roundsTab" />
       <ReplBench.Click at={roundsTab} />
-      <ReplBench.WaitForText text="* Rounds" row={1} />
-      <ReplBench.WaitForText text="› Round 1" row={2} />
+      <ReplBench.WaitForText text="Rounds" bold={true} row={0} />
+      <ReplBench.WaitForText text="Round 1" row={2} />
       <ReplBench.WaitForText text="Entry fixture heading" />
       <ReplBench.WaitForText text="fixture heading" bold={true} />
       <ReplBench.WaitForText text="entry strong plain" bold={true} />

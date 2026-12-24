@@ -385,6 +385,8 @@ export interface ReplSession {
   readonly overlay: ReplOverlay;
   /** What expansion is doing. Always readable, never actionable. */
   readonly expansion: ExpansionView;
+  /** When expansion entered the state it is in, in seconds of this process's clock. */
+  readonly expansionStarted: number | undefined;
   /**
    * The controller that owns this process's expansion, or none.
    *
@@ -415,6 +417,20 @@ export interface ReplSession {
   readonly permissions: ReplAgentAuthority;
   /** Whether an entry's execution is still running in this process. */
   readonly live: boolean;
+  /**
+   * When the entry running here started, in seconds of this process's clock.
+   *
+   * None for an entry an earlier process admitted: no record holds its start.
+   */
+  readonly entryStarted: number | undefined;
+  /**
+   * How many seconds each entry this process started took, by its key.
+   *
+   * Counted until everything the entry held has come down, which is when
+   * {@link live} ends. Kept in memory alone, so an entry an earlier process
+   * started has none.
+   */
+  readonly entrySeconds: ReadonlyMap<string, number>;
   /**
    * The entry running in this process and what it has printed, or none.
    *
@@ -840,6 +856,17 @@ function* start(
     // a terminal observation can reach them.
     const lifecycle = yield* useReplLifecycle();
     const expansion = yield* useExpansionController(lifecycle);
+    let expansionStarted: number | undefined;
+    const expansionStates = yield* expansion.states;
+    yield* spawn(function* () {
+      while (true) {
+        const next = yield* expansionStates.next();
+        if (next.done === true) {
+          return;
+        }
+        expansionStarted = yield* ReplClock.operations.now();
+      }
+    });
     const elicitation = yield* useReplElicitation(lifecycle);
     // Created here and installed into each entry's execution below, so the
     // middleware it owns belongs to this session's scope and dies with it. An
@@ -886,6 +913,7 @@ function* start(
     /** How the last entry to finish finished. */
     let finished: Result<unknown> | undefined;
     const executions = new Map<string, ReplEntryExecution>();
+    const entrySeconds = new Map<string, number>();
     yield* ensure(() => {
       executions.clear();
     });
@@ -1091,6 +1119,9 @@ function* start(
         };
       },
       expansion,
+      get expansionStarted() {
+        return expansionStarted;
+      },
       get controller(): ExpansionController | undefined {
         // The capability, not a disabled copy of it: once nothing is expanding
         // there is no continuation for Continue to release, and offering one
@@ -1115,6 +1146,10 @@ function* start(
       get live() {
         return live;
       },
+      get entryStarted() {
+        return live && positioned ? running?.startedAt : undefined;
+      },
+      entrySeconds,
       get printing(): ReplPrinting | undefined {
         // The task's own key, so the text is credited to the entry that is
         // actually producing it. `live` is what ends it: a task whose entry
@@ -1790,7 +1825,10 @@ function* start(
         // and the Agent attachment all come down first, and only then does the
         // session say it is no longer live. The two readings that describe
         // work in flight go with it, because by now there is none.
-        yield* ensure(() => {
+        yield* ensure(function* () {
+          if (startedAt !== undefined) {
+            entrySeconds.set(key, (yield* ReplClock.operations.now()) - startedAt);
+          }
           live = false;
           lifecycle.close(key);
           // Said on the ordinary path, because nothing else will: an entry

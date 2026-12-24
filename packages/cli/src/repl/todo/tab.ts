@@ -2,26 +2,49 @@ import { Err, Ok, type Result } from "effection";
 import { parseFilesFailure } from "@executablemd/runtime";
 import { defineReplTab, type ReplCaret, type TabPart, type TabReveal } from "../../repl-api.ts";
 import { SidekickIdleSend } from "../sidekick/dispatch.ts";
-import { editTodo, TodoEditError, type TodoDocument, type TodoItem } from "./document.ts";
+import {
+  editTodo,
+  todoNeighbour,
+  TodoEditError,
+  type TodoDocument,
+  type TodoItem,
+} from "./document.ts";
 import { Todo } from "./service.ts";
 import { TodoSourceError } from "./source.ts";
 import { todoInline } from "./inline.ts";
 
-type Action = "add" | "edit" | "toggle" | "up" | "down" | "remove" | "save" | "cancel";
+type Action =
+  | "add"
+  | "edit"
+  | "toggle"
+  | "up"
+  | "down"
+  | "remove"
+  | "save"
+  | "cancel"
+  | "completed";
 type Editor = {
   readonly source: string;
   readonly index: number;
   readonly text: string;
   readonly caret?: ReplCaret;
 };
+type Reading = {
+  readonly editor?: Editor;
+  /** Completed items start hidden behind their heading in every live session. */
+  readonly completedOpen: boolean;
+};
 type Save = { readonly opening: string; readonly replacement: string; readonly index: number };
+type Saved = { readonly items: readonly TodoItem[]; readonly index: number };
 type Checklist = {
   readonly part: Extract<TabPart<Action>, { kind: "list" }>;
   readonly positions: ReadonlyMap<string, number>;
 };
 
 const HEADER: TabReveal = { kind: "header" };
+const COMPLETED = "completed";
 const EDITOR: TabReveal = { kind: "part", key: "editor" };
+const COUNT: TabReveal = { kind: "item", list: "tasks", key: COMPLETED };
 const ADD: TabPart<Action> = {
   kind: "row",
   key: "add",
@@ -39,9 +62,46 @@ function taskKeys(items: readonly TodoItem[]): readonly string[] {
   });
 }
 
-function checklistOf(document: TodoDocument): Checklist {
+/** Where focus goes once a change is saved, among the rows this reading shows. */
+function savedReveal({ items, index }: Saved, completedOpen: boolean): TabReveal {
+  let at = Math.max(0, Math.min(index, items.length - 1));
+  if (items[at] === undefined) {
+    return HEADER;
+  }
+  if (items[at].completed && !completedOpen) {
+    const following = items.findIndex((item, other) => other > at && !item.completed);
+    const open = following < 0 ? items.findLastIndex((item) => !item.completed) : following;
+    if (open < 0) {
+      return COUNT;
+    }
+    at = open;
+  }
+  return { kind: "item", list: "tasks", key: taskKeys(items)[at] };
+}
+
+/** The item a removal leaves in this one's place, by its position after the removal. */
+function removedIndex(items: readonly TodoItem[], index: number): number {
+  const following = todoNeighbour(items, index, 1);
+  return following === undefined ? (todoNeighbour(items, index, -1) ?? index) : following - 1;
+}
+
+function checklistOf(document: TodoDocument, completedOpen: boolean): Checklist {
   const keys = taskKeys(document.items);
   const positions = new Map(keys.map((key, index) => [key, index]));
+  const rows: Checklist["part"]["items"] = document.items.map((item, index) => ({
+    key: keys[index],
+    runs: [{ text: item.completed ? "☑ " : "☐ ", token: "source" }, ...todoInline(item.text)],
+    role: item.completed ? "subdued-strikethrough" : "source",
+    on: { activate: "edit", space: "toggle" },
+    trailing: { up: "up", down: "down", remove: "remove" },
+  }));
+  const completed = document.items.length - document.openItems;
+  const heading: Checklist["part"]["items"][number] = {
+    key: COMPLETED,
+    runs: [{ text: `${completedOpen ? "▾" : "▸"} Completed ${completed}`, token: "source" }],
+    role: "source",
+    on: { activate: "completed", space: "completed" },
+  };
   return {
     positions,
     part: {
@@ -53,32 +113,31 @@ function checklistOf(document: TodoDocument): Checklist {
         { name: "remove", label: "x" },
       ],
       beyond: { down: "add" },
-      items: document.items.map((item, index) => ({
-        key: keys[index],
-        runs: [{ text: item.completed ? "☑ " : "☐ ", token: "source" }, ...todoInline(item.text)],
-        role: item.completed ? "subdued-strikethrough" : "source",
-        on: { activate: "edit", space: "toggle" },
-        trailing: { up: "up", down: "down", remove: "remove" },
-      })),
+      items: [
+        ...rows.filter((_, index) => !document.items[index].completed),
+        ...(completed === 0 ? [] : [heading]),
+        ...(completedOpen ? rows.filter((_, index) => document.items[index].completed) : []),
+      ],
     },
   };
 }
 
 function todoModel(source: Result<TodoDocument>) {
-  let checklist: Checklist | undefined;
+  const checklists = new Map<boolean, Checklist>();
   return {
     source,
-    checklist: () => (source.ok ? (checklist ??= checklistOf(source.value)) : undefined),
+    checklist(completedOpen: boolean) {
+      if (!source.ok) {
+        return undefined;
+      }
+      const checklist = checklists.get(completedOpen) ?? checklistOf(source.value, completedOpen);
+      checklists.set(completedOpen, checklist);
+      return checklist;
+    },
   };
 }
 
-export const todoTab = defineReplTab<
-  ReturnType<typeof todoModel>,
-  Editor | undefined,
-  Action,
-  Save,
-  string | undefined
->({
+export const todoTab = defineReplTab<ReturnType<typeof todoModel>, Reading, Action, Save, Saved>({
   id: "todo",
   decodeAction(value) {
     switch (value) {
@@ -90,6 +149,7 @@ export const todoTab = defineReplTab<
       case "remove":
       case "save":
       case "cancel":
+      case "completed":
         return value;
     }
   },
@@ -100,7 +160,7 @@ export const todoTab = defineReplTab<
     }
     let model = todoModel(service.current);
     return {
-      initial: undefined,
+      initial: { completedOpen: false },
       current() {
         const source = service.current;
         if (model.source !== source) {
@@ -113,8 +173,7 @@ export const todoTab = defineReplTab<
         try {
           const send = yield* SidekickIdleSend.get();
           const items = yield* service.save(intent.opening, intent.replacement, send);
-          const keys = taskKeys(items);
-          return Ok(keys[Math.max(0, Math.min(intent.index, keys.length - 1))]);
+          return Ok({ items, index: intent.index });
         } catch (error) {
           if (
             !(error instanceof TodoEditError) &&
@@ -132,8 +191,8 @@ export const todoTab = defineReplTab<
     const count = source.ok ? source.value.openItems : 0;
     return count > 0 ? `TODO ${count}` : "TODO";
   },
-  view(model, editor) {
-    const checklist = model.checklist();
+  view(model, { editor, completedOpen }) {
+    const checklist = model.checklist(completedOpen);
     const parts: TabPart<Action>[] = [];
     if (checklist !== undefined) {
       parts.push(ADD, checklist.part);
@@ -158,36 +217,41 @@ export const todoTab = defineReplTab<
     }
     return parts;
   },
-  update(editor, event, model) {
+  update(state, event, model) {
+    const { editor, completedOpen } = state;
     if (event.kind === "completed") {
       if (!event.result.ok) {
-        return { state: editor, refusal: event.result.error.message };
+        return { state, refusal: event.result.error.message };
       }
-      const key = event.result.value;
       return {
-        state: undefined,
+        state: { completedOpen },
         clearRefusal: true,
-        reveal: key === undefined ? HEADER : { kind: "item", list: "tasks", key },
+        reveal: savedReveal(event.result.value, completedOpen),
       };
     }
     if (event.kind === "field") {
       return {
         state:
           editor === undefined
-            ? editor
-            : { ...editor, text: event.caret.value, caret: event.caret },
+            ? state
+            : { ...state, editor: { ...editor, text: event.caret.value, caret: event.caret } },
       };
     }
     if (event.action === "cancel") {
-      return { state: undefined, reveal: HEADER };
+      return { state: { completedOpen }, reveal: HEADER };
+    }
+    if (event.action === "completed") {
+      // A click acts on a row without focusing it, and the next Enter has to
+      // reach the row that was clicked.
+      return { state: { ...state, completedOpen: !completedOpen }, reveal: COUNT };
     }
     try {
       if (event.action === "save") {
         if (editor === undefined) {
-          return { state: editor };
+          return { state };
         }
         return {
-          state: editor,
+          state,
           intent: {
             opening: editor.source,
             index: editor.index,
@@ -196,39 +260,52 @@ export const todoTab = defineReplTab<
         };
       }
       if (!model.source.ok) {
-        return { state: editor };
+        return { state };
       }
       const document = model.source.value;
       if (event.action === "add") {
         return {
-          state: { source: document.source, index: document.items.length, text: "" },
+          state: {
+            completedOpen,
+            editor: { source: document.source, index: document.items.length, text: "" },
+          },
           reveal: EDITOR,
         };
       }
       const index =
-        event.item === undefined ? undefined : model.checklist()?.positions.get(event.item);
+        event.item === undefined
+          ? undefined
+          : model.checklist(completedOpen)?.positions.get(event.item);
       if (index === undefined) {
-        return { state: editor };
+        return { state };
       }
       if (event.action === "edit") {
         return {
-          state: { source: document.source, index, text: document.items[index].text },
+          state: {
+            completedOpen,
+            editor: { source: document.source, index, text: document.items[index].text },
+          },
           reveal: EDITOR,
         };
       }
       return {
-        state: editor,
+        state,
         intent: {
           opening: document.source,
           replacement: editTodo(document.source, index, event.action),
-          index: index + (event.action === "up" ? -1 : event.action === "down" ? 1 : 0),
+          index:
+            event.action === "up" || event.action === "down"
+              ? (todoNeighbour(document.items, index, event.action === "up" ? -1 : 1) ?? index)
+              : event.action === "remove"
+                ? removedIndex(document.items, index)
+                : index,
         },
       };
     } catch (error) {
       if (!(error instanceof TodoEditError)) {
         throw error;
       }
-      return { state: editor, refusal: error.message };
+      return { state, refusal: error.message };
     }
   },
 });

@@ -2,7 +2,7 @@
   <TempDir>
     <XMD.Repl columns={160} rows={36} waitTimeout="5s">
       <Terminal.Screenshot name="conversation-tabs" />
-      <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+      <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
       <Terminal.Click at={sessions} />
       <Terminal.WaitForText text="Transcript" row={sessions.row} />
       <Terminal.WaitForText text="All sessions" present={false} />
@@ -18,7 +18,7 @@
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
-          <Terminal columns={160} rows={36}>
+          <Terminal columns={160} rows={38}>
             <XMD.Repl sidekick-agent={checkout+"/examples/repl-bench/fixtures/parcel-private.md"} expectExit={true} as="seed">
               <XMD.Repl.SidekickPrompt text="Keep the loading code private." />
               <Terminal.WaitForText text="Private loading code confirmed." />
@@ -32,12 +32,12 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="Round 475" as="group" />
+              <Terminal.WaitForText text="475" column={3} as="group" />
               <Terminal.Screenshot name="observed" />
             </XMD.Repl>
           </Terminal>
@@ -49,8 +49,8 @@
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="left" value={screen.split("\n").map(line => line.split("│")[0].trim())} />
-    <Let as="groups" value={left.slice(left.findIndex(row => row.includes("Round 473")),left.lastIndexOf("Claude · copy edit")+1)} />
-    <AssertEquals actual={groups} expected={["── Round 473","Codex · route review","Claude · label proof","","── Round 474","Codex · route review","Claude · copy edit","","── Round 475","Codex · route review","Codex · route review","Claude · label proof","","── Round 476","Claude · label proof","Claude · copy edit","Codex · Unnamed session","","── Round 477 · × failed","Codex · route review","Claude · label proof","","── Round 478 · ■ interrupted","Codex · route review","Claude · copy edit","","── Round 479","Codex · route review","Claude · label proof","Claude · copy edit"]} />
+    <Let as="groups" value={left.slice(left.findIndex(row => row === "473"),left.lastIndexOf("Claude · copy edit")+1)} />
+    <AssertEquals actual={groups} expected={["473","Codex · route review","Claude · label proof","","474","Codex · route review","Claude · copy edit","","475","Codex · route review","Codex · route review","Claude · label proof","","476","Claude · label proof","Claude · copy edit","Codex · Unnamed session","","477 · × failed","Codex · route review","Claude · label proof","","478 · ■ interrupted","Codex · route review","Claude · copy edit","","479","Codex · route review","Claude · label proof","Claude · copy edit"]} />
   </Then>
 </Scenario>
 
@@ -76,15 +76,15 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="Round 475" as="group" />
+              <Terminal.WaitForText text="475" column={3} as="group" />
               <Terminal.Key key="ArrowDown" />
-              <Terminal.WaitForText text="── Round 473" focused={true} />
-              <Each in={["Codex · route review","Claude · label proof","── Round 474","Codex · route review","Claude · copy edit","── Round 475","Codex · route review","Codex · route review"]} let="label">
+              <Terminal.WaitForText text="473" column={3} focused={true} />
+              <Each in={["Codex · route review","Claude · label proof","474","Codex · route review","Claude · copy edit","475","Codex · route review","Codex · route review"]} let="label">
                 <Terminal.Key key="ArrowDown" />
                 <Terminal.WaitForText text={label} focused={true} />
               </Each>
@@ -92,11 +92,11 @@
               <Terminal.Key key="Enter" />
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Codex · route review" row={clear.row} />
-              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="479" column={3} as="latest" />
               <Terminal.Scroll at={latest} delta={-48} />
               <Terminal.WaitForText text="south Read the south" />
               <Terminal.WaitForText text="south Compare" />
-              <Terminal.WaitForText text="Round 473" as="empty" />
+              <Terminal.WaitForText text="473" column={3} as="empty" />
               <Terminal.Scroll at={empty} delta={24} />
               <Terminal.WaitForText text="south Confirm" />
               <Terminal.Screenshot name="observed" />
@@ -111,7 +111,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="left" value={screen.split("\n").map(line => line.split("│")[0]).join("\n")} />
     <AssertStringIncludes actual={left} expected="south Confirm" />
-    <AssertStringIncludes actual={left} expected="── Round 479" />
+    <AssertStringIncludes actual={left} expected="479" />
     <AssertFalse expr={left.includes("north ")} />
   </Then>
 </Scenario>
@@ -138,18 +138,18 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="Round 475" as="group" />
+              <Terminal.WaitForText text="475" column={3} as="group" />
               <Terminal.WaitForText text="Codex · route review" row={group.row+2} as="participant" />
               <Terminal.Click at={participant} />
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Codex · route review" row={clear.row} />
               <Terminal.Click at={clear} />
-              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="479" column={3} as="latest" />
               <Terminal.WaitForText text="[A] north Prepare the final" />
               <Terminal.WaitForText text="north Count" present={false} />
               <Terminal.Scroll at={latest} delta={-200} />
@@ -161,7 +161,7 @@
               <Terminal.WaitForText text="Clear" at={clear} />
               <Terminal.Click at={clear} />
               <Terminal.WaitForText text="[A] north Count" at={saved} />
-              <Terminal.WaitForText text="Round 473" as="first" />
+              <Terminal.WaitForText text="473" column={3} as="first" />
               <Terminal.Click at={first} />
               <Terminal.WaitForText text="Six blue cartons are ready." />
               <Terminal.Screenshot name="observed" />
@@ -203,22 +203,22 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="Round 475" as="group" />
-              <Terminal.WaitForText text="Round 473" as="first" />
+              <Terminal.WaitForText text="475" column={3} as="group" />
+              <Terminal.WaitForText text="473" column={3} as="first" />
               <Terminal.Click at={first} />
               <Terminal.WaitForText text="Six blue cartons are ready." />
-              <Terminal.WaitForText text="── Round 479" as="last" />
+              <Terminal.WaitForText text="479" column={3} as="last" />
               <Terminal.Click at={last} />
               <Terminal.WaitForText text="Dispatch receipt signed." />
-              <Terminal.WaitForText text="Transcript" row={1} as="feed" />
+              <Terminal.WaitForText text="Transcript" row={2} as="feed" />
               <Terminal.Click at={feed} />
               <Terminal.WaitForText text="[A] north Prepare the final" />
-              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="479" column={3} as="latest" />
               <Terminal.Scroll at={latest} delta={-200} />
               <Terminal.WaitForText text="[A] north Count" />
               <Terminal.Screenshot name="observed" />
@@ -232,7 +232,7 @@
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="rows" value={screen.split("\n").map(line => line.split("│"))} />
-    <Let as="first" value={rows.findIndex(row => row[0].includes("Round 473"))} />
+    <Let as="first" value={rows.findIndex(row => row[0].trim() === "473")} />
     <AssertStringIncludes actual={rows[first+1][0]} expected="[A] north Count" />
     <AssertStringIncludes actual={rows.map(r=>r[1]).join("\n")} expected="Dispatch receipt signed." />
     <AssertFalse expr={rows.some(r=>r[0].includes("Private loading code"))} />
@@ -262,17 +262,17 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="Round 475" as="group" />
+              <Terminal.WaitForText text="475" column={3} as="group" />
               <Terminal.WaitForText text="Codex · route review" row={group.row+1} as="participant" />
               <Terminal.Click at={participant} />
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Codex · route review" row={clear.row} />
-              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="479" column={3} as="latest" />
               <Terminal.Scroll at={latest} delta={-48} />
               <Terminal.WaitForText text="[A] north Count" as="prompt" />
               <Terminal.WaitForText text="north reported" row={prompt.row+1} as="reply" />
@@ -318,22 +318,22 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="Round 475" as="group" />
+              <Terminal.WaitForText text="475" column={3} as="group" />
               <Terminal.WaitForText text="Codex · route review" row={group.row+1} as="participant" />
               <Terminal.Click at={participant} />
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Codex · route review" row={clear.row} />
               <Terminal.Resize columns={72} rows={20} />
-              <Terminal.WaitForText text="Sessions" row={1} as="surface" />
+              <Terminal.WaitForText text="Sessions" row={0} as="surface" />
               <Terminal.Click at={surface} />
               <Terminal.WaitForText text="Clear" as="narrowClear" />
               <Terminal.WaitForText text="Codex · route review" row={narrowClear.row} />
-              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="479" column={3} as="latest" />
               <Terminal.Scroll at={latest} delta={-48} />
               <Terminal.WaitForText text="north reported on north Count" as="reply" />
               <Terminal.Click at={reply} />
@@ -382,10 +382,10 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] north Prepare the final" />
-              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="479" column={3} as="latest" />
               <Terminal.Scroll at={latest} delta={-200} />
               <Terminal.WaitForText text="[A] north Count" as="prompt" />
               <Terminal.WaitForText text="north reported on north" row={prompt.row+1} as="reply" />
@@ -395,24 +395,24 @@
                 <Terminal.WaitForText text="The dispatch label matches" present={false} />
               </Terminal.Region>
               <Terminal.Screenshot name="message-spacing" as="spacing" />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
-              <Terminal.WaitForText text="── Round 477" as="failed" />
+              <Terminal.WaitForText text="477" column={3} as="failed" />
               <Terminal.WaitForText text="Claude · label proof" row={failed.row+2} as="proof" />
               <Terminal.Click at={proof} />
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Claude · label proof" row={clear.row} />
-              <Terminal.WaitForText text="── Round 479" as="proofLatest" />
+              <Terminal.WaitForText text="479" column={3} as="proofLatest" />
               <Terminal.Scroll at={proofLatest} delta={36} />
               <Terminal.WaitForText text="× Barcode reader unavailab" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Codex · Unnamed session" />
-              <Terminal.WaitForText text="── Round 478" as="stopped" />
+              <Terminal.WaitForText text="478" column={3} as="stopped" />
               <Terminal.WaitForText text="Claude · copy edit" row={stopped.row+2} as="copy" />
               <Terminal.Click at={copy} />
               <Terminal.WaitForText text="Claude · copy edit" row={clear.row} />
-              <Terminal.WaitForText text="── Round 479" as="copyLatest" />
+              <Terminal.WaitForText text="479" column={3} as="copyLatest" />
               <Terminal.Scroll at={copyLatest} delta={36} />
               <Terminal.WaitForText text="agent prompt cancelled" />
               <Terminal.WaitForText text="Interrupted" />

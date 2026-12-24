@@ -7,24 +7,24 @@
       <Terminal.Type text="Check the parcel." />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="[R] Round 1 · ● running" />
-      <Terminal.WaitForText text="Rounds" row={1} as="tab" />
+      <Terminal.WaitForText text="Rounds" row={0} as="tab" />
       <Terminal.Click at={tab} />
-      <Terminal.WaitForText text="* Rounds" />
+      <Terminal.WaitForText text="Rounds" bold={true} />
       <Terminal.WaitForText text="Parcel gate held" />
       <File path="release-parcel">release</File>
-      <Terminal.WaitForText text="1 Live ✓" />
+      <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="× Sidekick reply failed" count={1} />
       <Terminal.Resize columns={74} rows={20} />
       <Terminal.WaitForText text="× Sidekick reply failed" count={1} />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Rounds" />
+      <Terminal.WaitForText text="Rounds" bold={true} />
       <Terminal.Screenshot name="hidden-follow-failure" />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Click X or press Esc" present={false} />
-      <Terminal.WaitForText text="* Rounds" />
+      <Terminal.WaitForText text="Rounds" bold={true} />
       <Repl.Focus.Message />
       <Terminal.Resize columns={160} rows={36} />
-      <Terminal.WaitForText text="Transcript" row={1} />
+      <Terminal.WaitForText text="Transcript" row={2} />
       <Terminal.WaitForText text="component MissingParcelFeedback" />
       <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="origin" />
       <Terminal.WaitForText text="Feedback receipt unknown." at={{row:origin.row+1,column:origin.column+4}} />
@@ -48,7 +48,7 @@
     <XMD.Repl columns={72} rows={20} resume={closed.resume} waitTimeout="8s">
       <Each in={[[72,20],[160,36],[120,30]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
-        <Terminal.WaitForText text="1 Live ✓" row={size[1] - 1} />
+        <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
         <Repl.Focus.Message />
         <Terminal.WaitForText text="Clean ownership" />
         <Terminal.WaitForText text="[Start new chat]" />

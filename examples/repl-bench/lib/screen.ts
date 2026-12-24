@@ -4,9 +4,13 @@ import { composerInput } from "../../../packages/cli/tests/support/composer-inpu
 import { focusedLabels } from "../../../packages/cli/tests/support/focused-control.ts";
 import type { Point, Region, Size } from "./protocol.ts";
 
+/** A divider across a pane, with or without an open tab's line on it. */
+const RULE = /^[─━]+$/;
+
 type Box = { left: number; right: number; top: number; bottom: number };
 
-export function viewport(backend: TerminalBackend, size: Size) {
+/** One screen as it is drawn now. With `noColor` the program under test was told to use none. */
+export function viewport(backend: TerminalBackend, size: Size, noColor = false) {
   const { totalRows, screenRows } = backend.getScrollback();
   const bufferStart = totalRows - screenRows;
   const styled = Array.from({ length: size.rows }, (_, row) => backend.getRow(bufferStart + row));
@@ -25,6 +29,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
     const underline = styled[row]?.[column]?.underline;
     return {
       surface: background(row, column),
+      ink: foreground({ row, column }),
       underlined: underline !== undefined && underline !== false && underline !== "none",
     };
   });
@@ -50,14 +55,25 @@ export function viewport(backend: TerminalBackend, size: Size) {
   function detailsButton(): boolean {
     const at = matches("XMD REPL", { ...full, bottom: 1 }).next().value;
     const surface = at === undefined ? undefined : background(at.row, at.column);
-    return surface === REPL_PALETTE.buttonSurface || surface === REPL_PALETTE.highlightSurface;
+    return (
+      surface === REPL_PALETTE.buttonSurface ||
+      surface === REPL_PALETTE.highlightSurface ||
+      surface === REPL_PALETTE.focus ||
+      (noColor && at !== undefined)
+    );
   }
 
   const history = rows.findIndex((row) => /^ HISTORY\s/.test(row));
   const bodyBottom = history < 0 ? size.rows : history;
   // The bordered input, found from its edge rather than from what it holds.
   const input = composerInput(cells, (row, column) => foreground({ row, column }), bodyBottom);
-  const sidebar = rows.slice(0, 4).map((row) => row.split("│", 1)[0]?.trim() ?? "");
+  const sidebar = rows.slice(0, 4).map(
+    (row) =>
+      row
+        .split("│", 1)[0]
+        ?.replace(/‹\s*$/, "")
+        .trim() ?? "",
+  );
   const transcriptTitle = sidebar.findIndex(
     (heading, index) =>
       /^TRANSCRIPT\b/.test(heading) ||
@@ -128,10 +144,14 @@ export function viewport(backend: TerminalBackend, size: Size) {
     composerCell: input && { row: input.top, column: input.left },
     composerFocused: input?.focused === true,
     readRoundPane() {
+      // One pane at a time: the open view is the tab with the line on the row below it.
       const surfaces = rows.findIndex(
-        (line, index) => index < 4 && /Sessions\s+\* Rounds\s+Sidekick/.test(line),
+        (line, index) =>
+          index < 4 &&
+          /Sessions\s+Rounds\s+Sidekick/.test(line) &&
+          rows[index + 1]?.[line.indexOf("Rounds")] === "━",
       );
-      const title = transcriptDivider < 0 ? (surfaces < 0 ? -1 : surfaces + 1) : transcriptTitle;
+      const title = transcriptDivider < 0 ? (surfaces < 0 ? -1 : surfaces + 2) : transcriptTitle;
       const right =
         transcriptDivider < 0 ? size.columns : cells[title]?.indexOf("│", transcriptDivider + 1);
       if (title < 0 || right === undefined || right < 0) {
@@ -144,23 +164,25 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .trimEnd(),
       );
       // A running Round's activity row, then its actions row.
-      const actions = lines.findLastIndex((line) => /^\s*\+ New Round(?:\s+Stop)?\s*$/.test(line));
-      const bar = lines.findLastIndex(
-        (line, index) => /● Running\s*$/.test(line) && (actions < 0 || index < actions),
+      const actions = lines.findLastIndex((line) =>
+        /^\s*\+ New Round(?:\s+(?:Pause|Resume))?(?:\s+Stop)?\s*$/.test(line),
       );
-      const end = rows.findIndex((line) => /^\s*History\s/.test(line));
-      if (bar < 0 && actions < 0 && end < 0) {
-        return undefined;
-      }
+      const bar = lines.findLastIndex(
+        (line, index) => /^\s*[●‖] Round \d+  /.test(line) && (actions < 0 || index < actions),
+      );
+      // The timeline, and the divider above it.
+      const end = size.rows - 1 - (RULE.test(rows[size.rows - 2] ?? "") ? 1 : 0);
       const channels = lines.findIndex((line) =>
         /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
       );
-      const bodyEnd =
+      const below =
         channels >= 0 ? channels : bar >= 0 ? bar : actions >= 0 ? actions : end - title;
+      const bodyEnd = RULE.test(lines[below - 1] ?? "") ? below - 1 : below;
       let headingHeight = 1;
       while (/^\s*(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")) {
         headingHeight++;
       }
+      const bodyStart = headingHeight + (RULE.test(lines[headingHeight] ?? "") ? 1 : 0);
       const headerBox = {
         left: transcriptDivider + 1,
         right,
@@ -182,9 +204,11 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .slice(0, headingHeight)
           .join(" ")
           .trim()
+          .replace(/\s+Source\s+Output$/, "")
           .replace(/\s+›\s+/g, " › "),
-        body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
-        bar: bar < 0 ? "" : lines[bar].trim(),
+        body: lines.slice(bodyStart, bodyEnd).join("\n").trimEnd(),
+        // Without the running time, which no two frames need to agree on.
+        bar: bar < 0 ? "" : lines[bar].replace(/\s+\d+[hms][\d hms]*$/, "").trim(),
         actions: actions < 0 ? "" : lines[actions].trim(),
         // Where the pane and its footer rows end, in screen cells: the pane's
         // last column, and the last drawn cell of the activity and action rows.
@@ -196,7 +220,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
           actionsEnd: { row: title + actions, column: transcriptDivider + lines[actions].length },
         }),
         // The colour of each body row's first angle bracket, which shows its call's state.
-        brackets: lines.slice(headingHeight, bodyEnd).flatMap((line, index) => {
+        brackets: lines.slice(bodyStart, bodyEnd).flatMap((line, index) => {
           const column = line.indexOf("<");
           return column < 0
             ? []
@@ -204,7 +228,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
                 {
                   line: line.trim(),
                   foreground: foreground({
-                    row: title + headingHeight + index,
+                    row: title + bodyStart + index,
                     column: transcriptDivider + 1 + column,
                   }),
                 },
@@ -236,7 +260,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     focusHints(): string[] | undefined {
       for (const { row, column } of matches(" move focus · Esc closes")) {
-        if (row !== 0 && background(row, column + 1) !== REPL_PALETTE.drawerSurface) {
+        const surface = background(row, column + 1);
+        if (row !== 0 && !noColor && surface !== REPL_PALETTE.drawerSurface) {
           continue;
         }
         const before = cells[row].slice(0, column).join("");
@@ -244,7 +269,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
         if (
           offered !== undefined &&
           [...matches(`[${offered[0]}]`)].some(
-            ({ row, column }) => background(row, column) === REPL_PALETTE.focusHint,
+            ({ row, column }) => noColor || background(row, column) === REPL_PALETTE.focusHint,
           )
         ) {
           return offered;
@@ -254,8 +279,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     get sidekickAnswerFocused(): boolean {
       return (
-        focused.some((label) => /^\s*=/.test(label.text)) &&
-        matches("[submit]").next().value !== undefined
+        focused.some((label) => /^\s*[▎◉○]/.test(label.text)) &&
+        matches("Submit to Sidekick").next().value !== undefined
       );
     },
     box(region?: Region): Box | undefined {
@@ -271,12 +296,12 @@ export function viewport(backend: TerminalBackend, size: Size) {
       }
     },
     sidekickControl(): Point | undefined {
-      const header = { ...full, bottom: Math.min(size.rows, 3) };
-      // The identity and notice rows share the chrome surface and can name the Sidekick in prose.
-      const tab = (point: Point) =>
-        background(point.row, point.column) !== REPL_PALETTE.chromeSurface;
+      const header = { ...full, bottom: Math.min(size.rows, 4) };
+      // A notice can name the Sidekick in prose, so the narrow tab is read with its neighbours.
+      const views = /Sessions\s+Rounds\s+Sidekick/;
       return (
-        [...matches("SIDEKICK", header)].find(tab) ?? [...matches("Sidekick", header)].find(tab)
+        matches("SIDEKICK", header).next().value ??
+        [...matches("Sidekick", header)].find(({ row }) => views.test(rows[row] ?? ""))
       );
     },
   };

@@ -133,11 +133,15 @@ export function eraseAt(caret: ReplCaret): ReplCaret {
 }
 
 export function caretRow(rows: readonly ReplCaretRow[], offset: number, backward = false): number {
+  // Find the last row starting at or before the caret, including shared seams.
   let at = 0;
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    if ((rows[index].stops[0]?.offset ?? 0) <= offset) {
-      at = index;
-      break;
+  let end = rows.length;
+  while (at + 1 < end) {
+    const middle = Math.floor((at + end) / 2);
+    if ((rows[middle].stops[0]?.offset ?? 0) <= offset) {
+      at = middle;
+    } else {
+      end = middle;
     }
   }
   // A row-end caret retains the preceding row at a shared soft-wrap boundary.

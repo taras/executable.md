@@ -42,6 +42,8 @@ import { slicedRuns } from "./fitting.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import type { ReplTokenRun } from "./description.ts";
 import {
+  edgedOnFocus,
+  INVERSE,
   REPL_PALETTE,
   runStyleOf,
   surfaceOf,
@@ -125,6 +127,8 @@ export interface ReplViewportSlot {
   /** The clipped box the engine measures. */
   readonly id: string;
   readonly region: ReplRegion;
+  /** The cells of that box in front of what its rows hold. */
+  readonly gutter?: number;
   /**
    * Which window moves inside this viewport.
    *
@@ -262,7 +266,7 @@ const DRAWER_BACKGROUND = terminalColour(REPL_PALETTE.drawerSurface);
  * that — enough to tell a title from the text it is in front of, and not enough
  * to cost the content a column it needed.
  */
-const DRAWER_INSET = 1;
+export const DRAWER_INSET = 1;
 
 /** Which profile a size gets. */
 export function profileFor(size: ReplTerminalSize): ReplProfile {
@@ -332,14 +336,14 @@ export function drawerRect(
     return undefined;
   }
   const body = staged ? workspaceBodyRows(size) : bodyRows(size);
-  const top = staged ? 1 : 0;
+  const top = staged ? workspaceTopRows(size) : 0;
   const x = Math.floor(size.columns / DRAWER_SHARE);
-  const y = top + Math.floor(body / DRAWER_SHARE);
+  const inset = Math.floor(body / DRAWER_SHARE);
   return Object.freeze({
     x,
-    y,
+    y: top + inset,
     width: size.columns - 2 * x,
-    height: body - 2 * y,
+    height: body - 2 * (staged ? inset + 1 : inset),
   });
 }
 
@@ -372,21 +376,23 @@ export function routeDrawerRect(
   guidanceBottom: number | undefined,
   staged = false,
   /**
-   * Keep the staged conversation column uncovered.
+   * Keep the staged right-hand column uncovered.
    *
-   * A permission drawer opened while the Sidekick's chat is drawn stays over the
-   * Transcript and selected work, so the chat that submitted the Round remains
-   * readable beside the request.
+   * A permission drawer stays over the Transcript and selected work, so the chat
+   * that submitted the Round remains readable beside the request.
    */
   besideConversation = false,
+  /** Whether the Sessions and Transcript column is folded away. */
+  folded = false,
 ): ReplBounds | undefined {
-  const conversation = staged && besideConversation ? workspaceConversationWidth(size) : undefined;
+  const conversation =
+    staged && besideConversation ? workspaceConversationWidth(size, folded) : undefined;
   if (conversation !== undefined) {
     const body = drawerRect(size, staged);
     if (body !== undefined) {
       return Object.freeze({
         x: 0,
-        y: 1,
+        y: workspaceTopRows(size),
         width: Math.max(0, size.columns - conversation),
         height: workspaceBodyRows(size),
       });
@@ -425,16 +431,21 @@ export function routeDrawerRect(
  * drawing and hit testing alike — a second opinion about where this rectangle
  * is would be a drawer whose cells and whose targets disagreed.
  */
-export function sidekickDrawerRect(size: ReplTerminalSize, staged = false): ReplBounds | undefined {
+export function sidekickDrawerRect(
+  size: ReplTerminalSize,
+  staged = false,
+  /** Whether the Sessions and Transcript column is folded away. */
+  folded = false,
+): ReplBounds | undefined {
   const profile = profileFor(size);
   if (profile === "too-small") {
     return undefined;
   }
-  const inspection = staged ? workspaceConversationWidth(size) : inspectionWidth(size);
+  const inspection = staged ? workspaceConversationWidth(size, folded) : inspectionWidth(size);
   const width = inspection ?? size.columns;
   return Object.freeze({
     x: size.columns - width,
-    y: staged ? 1 : 0,
+    y: staged ? workspaceTopRows(size) : 0,
     width,
     height: staged ? workspaceBodyRows(size) : bodyRows(size),
   });
@@ -752,7 +763,8 @@ export function paneContentProps(topGap = 0): ReplBoxProps {
   };
 }
 
-export function roundEditorOutlineProps(): ReplBoxProps {
+/** The Round editor's box, whose edge shows focus as the Sidekick composer's does. */
+export function roundEditorOutlineProps(focused: boolean): ReplBoxProps {
   return {
     layout: {
       ...paneContentProps().layout,
@@ -760,7 +772,7 @@ export function roundEditorOutlineProps(): ReplBoxProps {
     },
     bg: terminalColour(REPL_PALETTE.draftSurface),
     border: {
-      color: terminalColour(REPL_PALETTE.chromeEdge),
+      color: terminalColour(focused ? REPL_PALETTE.focus : REPL_PALETTE.chromeEdge),
       top: 1,
       bottom: 1,
       left: 1,
@@ -802,6 +814,24 @@ export function trayPartProps(gutter: number, surface?: number): ReplBoxProps {
     ...(surface === undefined ? {} : { bg: terminalColour(surface) }),
   };
 }
+
+/** The rows {@link dividerRowProps} takes. */
+export const TRAY_DIVIDER_ROWS = 1;
+
+/** A line on a row of its own: across its whole pane, or `width` cells of it. */
+export function dividerRowProps(width?: number): ReplBoxProps {
+  return {
+    layout: {
+      width: width === undefined ? grow() : fixed(width),
+      height: fixed(TRAY_DIVIDER_ROWS),
+      direction: "ltr",
+    },
+    border: { color: terminalColour(REPL_PALETTE.chromeEdge), top: 1 },
+  };
+}
+
+/** The cells of divider after a control set into its right end. */
+export const DIVIDER_TAIL_CELLS = 2;
 
 /** The rows the composer's edge takes: one above its value rows and one below. */
 export const COMPOSER_EDGES = 2;
@@ -935,17 +965,22 @@ export function bandProps(): ReplBoxProps {
 export function drawerLayerProps(
   rect: ReplBounds,
   capture: "capture" | "passthrough" = "capture",
-  framed = true,
+  kind: "drawer" | "configure" | "form" = "drawer",
+  sharedTop = false,
 ): ReplBoxProps {
   return {
     layout: {
       width: fixed(rect.width),
       height: fixed(rect.height),
       direction: "ttb",
-      padding: { left: DRAWER_INSET, right: DRAWER_INSET },
+      ...(kind === "form" ? {} : { padding: { left: DRAWER_INSET, right: DRAWER_INSET } }),
     },
-    bg: framed ? DRAWER_BACKGROUND : terminalColour(REPL_PALETTE.configureSurface),
-    ...(framed ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } } : {}),
+    bg: kind === "configure" ? terminalColour(REPL_PALETTE.conversationSurface) : DRAWER_BACKGROUND,
+    ...(kind === "configure" && !sharedTop
+      ? { border: { color: terminalColour(REPL_PALETTE.chromeEdge), top: 1 } }
+      : kind === "drawer"
+        ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } }
+        : {}),
     // Vertically only: every row inside clips itself to the layer's width, so
     // nothing paints past the rectangle. Clipping horizontally here would make
     // each of those rows resolve its width against its own text instead.
@@ -956,6 +991,48 @@ export function drawerLayerProps(
       attachTo: "root",
       zIndex: 10,
       pointerCaptureMode: capture,
+    },
+  };
+}
+
+/**
+ * The heading row of an answer form, and the rest of the form below its rule.
+ *
+ * The inset is on these two rather than on the layer, because the rule between
+ * them runs the whole width of the pane. Below the rule it is only at the right:
+ * the cell in front of each row belongs to the row, which is where a focused
+ * option's fill and edge start.
+ */
+export function formHeadingProps(): ReplBoxProps {
+  return {
+    layout: {
+      width: grow(),
+      height: fixed(1),
+      direction: "ltr",
+      padding: { left: DRAWER_INSET, right: DRAWER_INSET },
+    },
+  };
+}
+
+export function formBodyProps(): ReplBoxProps {
+  return {
+    layout: {
+      width: grow(),
+      height: grow(),
+      direction: "ttb",
+      padding: { right: DRAWER_INSET },
+    },
+  };
+}
+
+/** One row of an answer form, `width` cells wide behind the cell in front of it. */
+export function formRowProps(width: number | undefined): ReplBoxProps {
+  return {
+    layout: {
+      width: width === undefined ? grow() : fixed(DRAWER_INSET + Math.max(0, width)),
+      height: fixed(1),
+      direction: "ltr",
+      padding: { left: DRAWER_INSET },
     },
   };
 }
@@ -1011,6 +1088,7 @@ export function skeletonOps(root: ReplBox): Op[] {
     () => undefined,
     undefined,
     undefined,
+    true,
   );
 }
 
@@ -1042,6 +1120,8 @@ export function committedOps(
    */
   focused: string | undefined,
   highlights?: ReadonlyMap<string, { readonly from: number; readonly to: number }>,
+  /** Whether the screen is drawn in colour. */
+  colour = true,
 ): Op[] {
   return opsOf(
     [root],
@@ -1055,6 +1135,7 @@ export function committedOps(
     (id) => cells.get(id),
     focused,
     highlights,
+    colour,
   );
 }
 
@@ -1064,6 +1145,7 @@ function opsOf(
   textOf: (id: string) => string | undefined,
   focused: string | undefined,
   highlights: ReadonlyMap<string, { readonly from: number; readonly to: number }> | undefined,
+  colour: boolean,
 ): Op[] {
   const ops: Op[] = [];
   for (const box of boxes) {
@@ -1076,9 +1158,9 @@ function opsOf(
     const content = textOf(id) ?? box.text;
     if (content !== undefined && content !== "") {
       const highlight = box.key === undefined ? undefined : highlights?.get(box.key);
-      appendWritten(ops, content, box, here, highlight);
+      appendWritten(ops, content, box, here, colour, highlight);
     }
-    ops.push(...opsOf(box.children, idOf, textOf, focused, highlights));
+    ops.push(...opsOf(box.children, idOf, textOf, focused, highlights, colour));
     ops.push(close());
   }
   return ops;
@@ -1091,9 +1173,12 @@ function opsOf(
  * measured width: the engine paints an element's background across every cell it
  * was given, and text only covers the cells it filled — so a selected row whose
  * label got shorter would otherwise be half selected.
+ *
+ * A focused tab is filled behind its own text instead: a tab can be given more
+ * room than its name, and the fill marks the name.
  */
 function decorated(box: ReplBox, focused: boolean): ReplBoxProps {
-  if (box.style === undefined) {
+  if (box.style === undefined || box.style.control === "tab") {
     return box.props;
   }
   const surface = surfaceOf(box.style, focused);
@@ -1125,6 +1210,7 @@ function appendWritten(
   content: string,
   box: ReplBox,
   focused: boolean,
+  coloured: boolean,
   highlight?: { readonly from: number; readonly to: number },
 ): void {
   const style = box.style;
@@ -1141,11 +1227,24 @@ function appendWritten(
     highlight.to > highlight.from &&
     highlight.from < content.length &&
     highlight.to > 0;
-  const baseRuns =
+  const written =
     runs !== undefined && runs.length > 0 && runText(runs) === content ? runs : undefined;
+  // The first cell of a row is always kept free, so the edge moves nothing.
+  const baseRuns =
+    focused && edgedOnFocus(style) && content.startsWith(" ")
+      ? tokenRuns([
+          { text: FOCUS_EDGE, token: "focus-edge" },
+          ...slicedRuns(
+            written ?? [{ text: content, token: style.role }],
+            FOCUS_EDGE.length,
+            content.length,
+          ),
+        ])
+      : written;
+  const fill = focused && style.control === "tab" ? terminalColour(REPL_PALETTE.focus) : undefined;
   if (!highlighted && (baseRuns === undefined || room === "unknown")) {
-    const { colour, attrs } = textStyleOf(style, focused);
-    appendDrawn(ops, content, colour, attrs, padded);
+    const { colour, attrs } = textStyleOf(style, focused, coloured);
+    appendDrawn(ops, content, colour, attrs, padded, fill);
     return;
   }
   const effectiveRuns = highlighted
@@ -1167,6 +1266,7 @@ function appendWritten(
         text(run.text, {
           color: terminalColour(REPL_PALETTE.composerSurface),
           bg: terminalColour(REPL_PALETTE.focus),
+          ...(coloured ? {} : { attrs: INVERSE }),
         }),
       );
       continue;
@@ -1176,16 +1276,17 @@ function appendWritten(
         text(run.text, {
           color: terminalColour(REPL_PALETTE.output),
           bg: terminalColour(REPL_PALETTE.selectionSurface),
+          ...(coloured ? {} : { attrs: INVERSE }),
         }),
       );
       continue;
     }
-    const { colour, attrs } = runStyleOf(run.token, style, focused);
-    if (run.token === "configure-agent-value") {
+    const { colour, attrs } = runStyleOf(run.token, style, focused, coloured);
+    if (style.role === "configure-agent" && run.token !== "configure-agent-value") {
       ops.push(
         text(run.text, {
           color: terminalColour(colour),
-          bg: terminalColour(REPL_PALETTE.buttonSurface),
+          bg: terminalColour(REPL_PALETTE.conversationSurface),
           attrs,
         }),
       );
@@ -1213,9 +1314,12 @@ function appendWritten(
       );
       continue;
     }
-    appendDrawn(ops, run.text, colour, attrs, padded);
+    appendDrawn(ops, run.text, colour, attrs, padded, fill);
   }
 }
+
+/** The edge a focused row starts with, on its first cell. */
+const FOCUS_EDGE = "▎";
 
 function appendDrawn(
   ops: Op[],
@@ -1223,15 +1327,19 @@ function appendDrawn(
   colour: number,
   attrs: number,
   padded: boolean,
+  bg?: number,
 ): void {
   if (padded) {
     const label = piece.replace(/ +$/, "");
     if (label.length > 0 && label.length < piece.length) {
-      ops.push(drawn(label, colour, attrs), drawn(piece.slice(label.length), colour, attrs));
+      ops.push(
+        drawn(label, colour, attrs, bg),
+        drawn(piece.slice(label.length), colour, attrs, bg),
+      );
       return;
     }
   }
-  ops.push(drawn(piece, colour, attrs));
+  ops.push(drawn(piece, colour, attrs, bg));
 }
 
 /**
@@ -1274,8 +1382,12 @@ function bounded(runs: readonly ReplTokenRun[], room: number | "whole"): readonl
   return kept;
 }
 
-function drawn(content: string, colour: number, attrs: number): Op {
-  return text(content, { color: terminalColour(colour), ...(attrs === 0 ? {} : { attrs }) });
+function drawn(content: string, colour: number, attrs: number, bg?: number): Op {
+  return text(content, {
+    color: terminalColour(colour),
+    ...(attrs === 0 ? {} : { attrs }),
+    ...(bg === undefined ? {} : { bg }),
+  });
 }
 
 /** Every box of one tree, outermost first, for a caller that wants the list. */
@@ -1307,10 +1419,9 @@ export function box(input: {
   });
 }
 
-const WORKSPACE_WIDE_TRANSCRIPT = 36;
-const WORKSPACE_WIDE_CONVERSATION = 70;
-const WORKSPACE_MEDIUM_TRANSCRIPT = 24;
-const WORKSPACE_MEDIUM_CONVERSATION = 56;
+const WORKSPACE_CONVERSATION_MIN = 56;
+/** Wide enough for a chat line of 90 cells, which is as long as one stays easy to read. */
+const WORKSPACE_CONVERSATION_MAX = 99;
 
 /**
  * The cells between the Draft's field and the control beside it.
@@ -1341,41 +1452,101 @@ export function workspaceQueueRows(size: ReplTerminalSize): number {
   return profile === "wide" ? 5 : profile === "medium" ? 4 : 3;
 }
 
-/**
- * The rows the staged composition keeps around its body.
- *
- * One identity row above it, and one compact History row and one guidance row
- * below — three, where the ordinary composition's footer is seven. Stated here
- * so the drawer rectangles and the body are measured against the same budget.
- */
-export const WORKSPACE_CHROME_ROWS = 2;
+/** The most waiting messages the queue has rows of at once, or none where only its rows bound it. */
+export function workspaceQueueMessages(size: ReplTerminalSize): number | undefined {
+  const profile = profileFor(size);
+  return profile === "wide" ? undefined : profile === "medium" ? 2 : 1;
+}
 
-/** How many rows the staged body has between identity and History. */
-export function workspaceBodyRows(size: ReplTerminalSize): number {
-  return Math.max(0, size.rows - WORKSPACE_CHROME_ROWS);
+/** The blank rows under the queue. */
+export const WORKSPACE_QUEUE_GAP = 1;
+
+/**
+ * The narrowest row of Sidekick controls that has room for **Answer Sidekick**.
+ *
+ * It is measured on the row itself, so it holds however wide the column is made.
+ */
+export const ANSWER_SIDEKICK_ROW_CELLS = 68;
+
+/** The fewest rows the message box holds for text, where the screen has room for them. */
+export function workspaceMessageRows(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 1 : 3;
 }
 
 /**
- * How wide the staged Transcript column is, or none where there is one outlet.
+ * The rows the staged top bar takes.
  *
- * A legibility requirement rather than a share, for the reason the ordinary
- * sidebar's is: the rows in it are text whose meaning is lost when it is cut.
+ * The narrow top bar holds the tabs that switch views, so a row under it holds
+ * their divider and the open one's line.
  */
-export function workspaceTranscriptWidth(size: ReplTerminalSize): number | undefined {
+export function workspaceBarRows(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 2 : 1;
+}
+
+/** The blank rows between the top bar and the headings of the staged columns. */
+export function workspaceHeadingGap(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 0 : 1;
+}
+
+/** The rows above the staged headings. */
+export function workspaceTopRows(size: ReplTerminalSize): number {
+  return workspaceBarRows(size) + workspaceHeadingGap(size);
+}
+
+/** The rows the staged History takes below the body: its divider, then its numbers. */
+export const WORKSPACE_HISTORY_ROWS = 2;
+
+/**
+ * The rows around the running Round's own row: a divider above it and a blank
+ * row below it, where the frame has rows for them.
+ */
+export function workspaceActivitySpacing(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 0 : 2;
+}
+
+/** How many rows the staged body has between what is above it and History. */
+export function workspaceBodyRows(size: ReplTerminalSize): number {
+  return Math.max(0, size.rows - workspaceTopRows(size) - WORKSPACE_HISTORY_ROWS);
+}
+
+/**
+ * How wide the staged Sessions and Transcript column is, or none where there is
+ * one outlet.
+ *
+ * It takes a small share of a wider terminal and stops at 48 cells, because its
+ * rows name conversations and Rounds rather than hold their text. Folded it
+ * takes no cell at all.
+ */
+export function workspaceTranscriptWidth(
+  size: ReplTerminalSize,
+  folded: boolean,
+): number | undefined {
   const profile = profileFor(size);
-  if (profile === "wide") {
-    return WORKSPACE_WIDE_TRANSCRIPT;
+  if (profile !== "wide" && profile !== "medium") {
+    return undefined;
   }
-  return profile === "medium" ? WORKSPACE_MEDIUM_TRANSCRIPT : undefined;
+  if (folded) {
+    return 0;
+  }
+  const { columns } = size;
+  // In whole tenths of a cell: `0.3` is not exact, and the half it can miss by
+  // is the one that decides a column.
+  return columns <= 160
+    ? 24 + Math.round(((columns - 120) * 3) / 10)
+    : Math.min(48, 36 + Math.floor((columns - 160) / 8));
 }
 
 /** How wide the staged conversation column is, or none at one outlet. */
-export function workspaceConversationWidth(size: ReplTerminalSize): number | undefined {
-  const profile = profileFor(size);
-  if (profile === "wide") {
-    return WORKSPACE_WIDE_CONVERSATION;
+export function workspaceConversationWidth(
+  size: ReplTerminalSize,
+  folded: boolean,
+): number | undefined {
+  const sessions = workspaceTranscriptWidth(size, folded);
+  if (sessions === undefined) {
+    return undefined;
   }
-  return profile === "medium" ? WORKSPACE_MEDIUM_CONVERSATION : undefined;
+  const share = Math.floor(((size.columns - sessions) * 4) / 7);
+  return Math.min(WORKSPACE_CONVERSATION_MAX, Math.max(WORKSPACE_CONVERSATION_MIN, share));
 }
 
 /**
@@ -1393,13 +1564,65 @@ export function workspaceConversationWidth(size: ReplTerminalSize): number | und
  * two separators and the widest badge it could hold, and what survives that is
  * the source.
  */
-export function workspaceWorkWidth(size: ReplTerminalSize): number | undefined {
-  const left = workspaceTranscriptWidth(size);
-  const right = workspaceConversationWidth(size);
+export function workspaceWorkWidth(size: ReplTerminalSize, folded: boolean): number | undefined {
+  const left = workspaceTranscriptWidth(size, folded);
+  const right = workspaceConversationWidth(size, folded);
   if (left === undefined || right === undefined) {
     return undefined;
   }
   return Math.max(0, size.columns - left - right);
+}
+
+/** The narrowest Round column that shows Source and Output beside each other. */
+const SIDES_WIDTH = 121;
+
+/** Whether a frame's Round column has room for Source and Output beside each other. */
+export function sidesFit(size: ReplTerminalSize, folded: boolean): boolean {
+  return (workspaceWorkWidth(size, folded) ?? 0) >= SIDES_WIDTH;
+}
+
+/**
+ * How a Round column `inside` cells wide is shared between its two sides.
+ *
+ * Output's width includes the one-cell rule that starts it.
+ */
+export function sideWidths(inside: number): { readonly source: number; readonly output: number } {
+  const source = Math.floor(Math.max(0, inside - 1) / 2);
+  return { source, output: Math.max(0, inside - source) };
+}
+
+/** Source and Output in one row that takes the rest of the Round column. */
+export function sidesRowProps(inside: number): ReplBoxProps {
+  return { layout: { width: fixed(Math.max(0, inside)), height: grow(), direction: "ltr" } };
+}
+
+/** One side of a Round, with the rule that starts it when it is not the first. */
+export function sideProps(width: number, divided: boolean): ReplBoxProps {
+  return {
+    ...columnProps(width),
+    ...(divided ? { border: { color: terminalColour(REPL_PALETTE.sideDivider), left: 1 } } : {}),
+  };
+}
+
+/** The cells of the button that folds the Sessions and Transcript column. */
+const FOLD_CELLS = 3;
+
+/**
+ * Where the parts of the Sessions and Transcript row stand in a column `inside`
+ * cells wide, when its two tabs take `tabs` cells.
+ *
+ * A column with room keeps the tabs under XMD REPL and one cell free after the
+ * fold button. A narrower one gives up that cell, then the tabs' inset, and
+ * last the fill after the button's glyph, so every label stays whole.
+ */
+export function conversationTabsPlacement(
+  inside: number,
+  tabs: number,
+): { readonly inset: number; readonly fold: number; readonly end: number } {
+  const room = Math.max(0, inside - tabs);
+  const fold = Math.min(FOLD_CELLS, room);
+  const inset = Math.min(TAB_INSET, room - fold);
+  return { inset, fold, end: Math.min(WORKSPACE_LIST_GUTTER, room - fold - inset) };
 }
 
 /**
@@ -1434,9 +1657,13 @@ export function workspaceColumnProps(
   width: number | undefined,
   surface: number,
   divided: boolean,
+  /** Blank rows above its heading, which the pane's edge runs beside. */
+  top = 0,
+  /** Blank cells in place of a divider, for a column with nothing to its left. */
+  left = 0,
 ): ReplBoxProps {
   return {
-    ...columnProps(width),
+    layout: { ...columnProps(width).layout, padding: { left, top } },
     bg: terminalColour(surface),
     ...(divided ? { border: { color: terminalColour(REPL_PALETTE.paneDivider), left: 1 } } : {}),
   };
@@ -1447,6 +1674,7 @@ export function workspaceHeaderProps(
   surface: number,
   gap = 2,
   left = WORKSPACE_LIST_GUTTER,
+  right = WORKSPACE_LIST_GUTTER,
 ): ReplBoxProps {
   return {
     layout: {
@@ -1454,7 +1682,21 @@ export function workspaceHeaderProps(
       height: fixed(1),
       direction: "ltr",
       gap,
-      padding: { left, right: WORKSPACE_LIST_GUTTER },
+      padding: { left, right },
+    },
+    bg: terminalColour(surface),
+  };
+}
+
+/** Narrow's view switcher: as wide as its labels, one cell short of the top bar's right edge. */
+export function viewSwitcherProps(surface: number): ReplBoxProps {
+  return {
+    layout: {
+      width: fit(),
+      height: fixed(1),
+      direction: "ltr",
+      gap: TAB_GAP,
+      padding: { right: WORKSPACE_LIST_GUTTER },
     },
     bg: terminalColour(surface),
   };
@@ -1573,26 +1815,6 @@ export function partsRowProps(height: number | "fit" = 1, gap = 1, width?: numbe
  */
 export function inlineActionRowProps(): ReplBoxProps {
   return { layout: { width: grow(), height: fixed(1), direction: "ltr", gap: 1 } };
-}
-
-/**
- * The same row at a width this frame measured its own controls to need.
- *
- * Stated rather than grown, so the engine divides a row that is big enough
- * instead of compressing fitted children into one that is not: a `fit` child's
- * returned width is an answer about the room it was given, and a row too small
- * for its controls hands every one of them part of a cell. The leading spacer
- * inside it is what absorbs whatever is genuinely spare.
- */
-export function statedActionRowProps(width: number): ReplBoxProps {
-  return {
-    layout: {
-      width: fixed(Math.max(0, width)),
-      height: fixed(1),
-      direction: "ltr",
-      gap: 1,
-    },
-  };
 }
 
 /**

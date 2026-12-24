@@ -271,34 +271,33 @@ for (const size of [
             `- [${index === 0 ? "x" : " "}] task-${index} ${"wrapped label ".repeat(6)}`,
         ).join("\n") + "\n- [ ] <Sidekick.Todo> {inert} \u001b[31m\n";
       yield* replaceOutside(file, source);
-      yield* page.until("external task rows", (one) => one.shows("task-0"));
+      yield* page.until("external task rows", (one) => one.shows("task-1 "));
+      expect(page.screen().shows("task-0")).toBe(false);
       expect(page.repl.fake.prompts).toHaveLength(0);
       capture(page, "overflow-wrapped");
-      const task = page.screen().locate("task-0");
-      expect(page.repl.terminal.screen?.styleAt(task.column, task.row).attrs).toContain(9);
-      yield* page.press("task-0");
+      yield* page.press("task-1 ");
       yield* page.until("editing preserves source", (one) => one.shows("Task:"));
       yield* page.key("Escape");
       yield* page.until("editor cancelled", (one) => !one.shows("Task:"));
       yield* page.press("SIDEKICK");
-      yield* page.until("Sidekick hides the checklist", (one) => !one.shows("task-0"));
-      yield* replaceOutside(file, source.replace("task-0", "background-0"));
+      yield* page.until("Sidekick hides the checklist", (one) => !one.shows("task-1 "));
+      yield* replaceOutside(file, source.replace("task-1 ", "background-1 "));
       const before = page.screen().index;
       yield* page.until("collapsed refresh", (one) => one.index > before);
-      expect(page.screen().shows("background-0")).toBe(false);
+      expect(page.screen().shows("background-1")).toBe(false);
       capture(page, "collapsed-background-change");
       yield* page.press("TODO", { onRow: "SIDEKICK" });
-      yield* page.until("expanded current tasks", (one) => one.shows("background-0"));
+      yield* page.until("expanded current tasks", (one) => one.shows("background-1"));
       yield* page.until("expanded header owns focus", (one) => one.focuses("TODO"));
       const timings: number[] = [];
       let navigationInputs = 0;
-      for (let taskIndex = 0; taskIndex < 13; taskIndex++) {
-        const expected = taskIndex === 0 ? "☑" : `☐ task-${taskIndex}`;
+      for (let taskIndex = 1; taskIndex < 13; taskIndex++) {
+        const expected = taskIndex === 1 ? "☐ background-1" : `☐ task-${taskIndex}`;
         const matches =
           taskIndex === 12 ? inertFocused : (one: ScreenReading) => one.focuses(expected);
         for (
           let attempt = 0;
-          attempt < (taskIndex === 0 ? 10 : 1) && !matches(page.screen());
+          attempt < (taskIndex === 1 ? 10 : 1) && !matches(page.screen());
           attempt++
         ) {
           const previousFocus = focusOf(page.screen());
@@ -307,14 +306,11 @@ for (const size of [
           yield* page.key("ArrowDown");
           yield* page.until(
             "keyboard focus write",
-            (one) => matches(one) || (taskIndex === 0 && focusOf(one) !== previousFocus),
+            (one) => matches(one) || (taskIndex === 1 && focusOf(one) !== previousFocus),
           );
           timings.push(performance.now() - start);
         }
         yield* page.until(`focus on task ${taskIndex}`, (one) => matches(one));
-        if (taskIndex === 0) {
-          capture(page, "completed-focus");
-        }
       }
       const taskText = page
         .screen()
@@ -370,6 +366,19 @@ for (const size of [
         );
         resizeTimings.push(performance.now() - started);
       }
+      // Completed items stay hidden until their heading is opened, and this task
+      // has to stay on the screen once it joins them.
+      yield* page.key("ArrowDown");
+      yield* page.until("the completed heading focused", (one) => one.focuses("▸ Completed 1"));
+      yield* page.key("Enter");
+      yield* page.until("the completed items opened", (one) => one.focuses("▾ Completed 1"));
+      capture(page, "completed-opened");
+      yield* page.key("ArrowUp");
+      yield* page.until(
+        "the last open task focused again, with its actions",
+        (one) =>
+          inertFocusAnswer(page, one, "☐") === "settled" && inertFocused(one) && inertActions(one),
+      );
       // The baseline this refresh is measured against, asserted rather than
       // assumed: the last completed pass settled with this task holding focus,
       // its local controls are drawn and its escaped text is on screen.
@@ -432,7 +441,7 @@ for (const size of [
           )
           .map((row) =>
             row
-              .replace(/> (?=[☐☑])/, "  ")
+              .replace(/▎ (?=[☐☑])/, "  ")
               .replace(/ {2,}[↑↓x >]+(?=\s*$)/, "")
               .trimEnd(),
           );
@@ -522,13 +531,10 @@ describe("TODO human semantic actions", () => {
     );
     inputCount++;
     yield* page.press("scribe", { onRow: "∞" });
-    yield* page.until("Configure covers task editor", (one) => one.shows("[refresh]"));
+    yield* page.until("Configure covers task editor", (one) => one.shows("Refresh"));
     inputCount++;
-    yield* page.press("Close", { onRow: "[refresh]" });
-    yield* page.until(
-      "task editor returns",
-      (one) => one.shows("Task:") && !one.shows("[refresh]"),
-    );
+    yield* page.press("Close", { onRow: "Refresh" });
+    yield* page.until("task editor returns", (one) => one.shows("Task:") && !one.shows("Refresh"));
     inputCount += 2;
     yield* page.key("Ctrl+G");
     yield* page.until("TODO shortcut", (one) => one.shows("[7]"));
@@ -577,11 +583,27 @@ describe("TODO human semantic actions", () => {
     const extent = page.screen().locate("renamed rich code label");
     inputCount++;
     yield* page.type(" ");
+    yield* page.until(
+      "the completed task counted, and the next open one focused",
+      (one) =>
+        one.shows("▸ Completed 1") &&
+        !one.shows("renamed rich code label") &&
+        one.focuses("☐ duplicate"),
+    );
+    inputCount++;
+    yield* page.press("▸ Completed 1");
+    yield* page.until(
+      "the completed task shown",
+      (one) => one.focuses("▾ Completed 1") && one.shows("☑ renamed rich code label"),
+    );
+    inputCount++;
+    yield* page.key("ArrowDown");
     yield* page.until("completed task", (one) => one.focuses("☑ renamed rich code label"));
-    expect(page.screen().locate("renamed rich code label")).toEqual(extent);
     inputCount++;
     yield* page.type(" ");
     yield* page.until("reopened task", (one) => one.focuses("☐ renamed rich code label"));
+    expect(page.screen().locate("renamed rich code label")).toEqual(extent);
+    expect(page.screen().shows("Completed")).toBe(false);
     inputCount++;
     yield* page.press("↓", { onRow: "renamed rich code label" });
     yield* page.until(
@@ -733,11 +755,10 @@ describe("TODO fills the mounted Sidekick reading slot", () => {
       const composer = composerAt(first);
       const task = first.locate("TASK-0");
       expect(first.shows("END-15")).toBe(false);
-      expect(first.rows.at(-1)).toContain("History");
       const rows = first.rows
         .slice(task.row, composer.row)
         .filter((row) => row.slice(task.column).includes("wrapped label"));
-      expect(rows.length).toBeGreaterThan(3);
+      expect(rows.length).toBeGreaterThan(2);
       yield* page.wheel("down", task);
       const stepped = yield* page.until(
         "one notch moves off the first task",
@@ -749,7 +770,6 @@ describe("TODO fills the mounted Sidekick reading slot", () => {
       yield* page.wheel("down", task, 40);
       const last = yield* page.until("the final wrapped row", (one) => one.shows("END-15"));
       expect(composerAt(last)).toEqual(composer);
-      expect(last.rows.at(-1)).toContain("History");
       expect(last.locate("END-15").row).toBeLessThan(composer.row);
       expect(last.rows[last.locate("END-15").row]).not.toContain("TASK-15");
       yield* page.wheel("up", task, 40);
@@ -811,7 +831,10 @@ describe("TODO default launch refresh", () => {
       }
       yield* page.until("task focused", (one) => one.focuses("☐ externally refreshed"));
       yield* page.type(" ");
-      yield* page.until("task checked", (one) => one.shows("☑ externally refreshed"));
+      yield* page.until(
+        "task checked",
+        (one) => one.focuses("▸ Completed 1") && !one.shows("externally refreshed"),
+      );
       yield* page.press("SIDEKICK");
       yield* page.until("Todo wake answered", (one) => one.shows("Human edit acknowledged."));
       expect(page.repl.fake.prompts[0]).toContain(TODO_WAKE);

@@ -74,23 +74,17 @@
       <Terminal.Key key="Home" />
 
       <Repl.Focus.Transcript />
-      <Repl.Focus.History />
-      <Terminal.WaitForText text="History" focused={true} bold={true} />
-      <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="History" focused={true} bold={true} />
-      <Terminal.WaitForText text="[close]" present={false} />
-
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="› No Round yet" focused={true} />
+      <Terminal.WaitForText text="No Round yet" focused={true} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="codex" as="configure" />
       <Terminal.Click at={configure} />
-      <Terminal.WaitForText text="[refresh]" />
+      <Terminal.WaitForText text="Refresh" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="1" />
-      <Terminal.WaitForText text="[refresh]" />
+      <Terminal.WaitForText text="Refresh" />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="[refresh]" present={false} />
+      <Terminal.WaitForText text="Refresh" present={false} />
 
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>
@@ -116,7 +110,7 @@
       <Repl.Focus.Transcript />
       <Terminal.WaitForText text="Sessions" focused={true} />
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="› No Round yet" focused={true} row={1} />
+      <Terminal.WaitForText text="No Round yet" focused={true} row={2} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="+ New Round" focused={true} />
       <Repl.Focus.Tabs />
@@ -125,18 +119,16 @@
       <Terminal.WaitForText text="No messages yet." bold={true} />
       <Repl.Focus.Todo />
       <Terminal.WaitForText text="TODO" focused={true} />
-      <Repl.Focus.History />
-      <Terminal.WaitForText text="History" focused={true} />
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Sessions" row={1} />
+      <Terminal.WaitForText text="Sessions" row={0} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="+ New Round" focused={true} />
       <Repl.Focus.SurfaceBar />
-      <Terminal.WaitForText text="Sessions" focused={true} row={1} />
+      <Terminal.WaitForText text="Sessions" focused={true} row={0} />
     </XMD.Repl>
   </Terminal>
 </Test>

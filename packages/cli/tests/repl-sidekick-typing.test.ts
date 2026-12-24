@@ -10,8 +10,8 @@ import {
   composerShown,
   draftShows,
   draftText,
-  footerHeading,
-  headingFocused,
+  newestNumber,
+  numberFocused,
   intoComposer,
   intoDraft,
   openConfigure,
@@ -22,6 +22,7 @@ import {
   sidekickShows,
   sidekickStopShown,
   typed,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 
 function* completedKey(page: ReplPage, key: PageKey): Operation<void> {
@@ -35,7 +36,7 @@ import type { ReplLiveTurn } from "../src/repl/agent.ts";
 import { projectRepl } from "../src/repl/model.ts";
 import {
   createChatPreparationStore,
-  nextChatActivitySecond,
+  nextActivitySecond,
   SIDEKICK_WINDOW,
   SESSIONS_WINDOW,
   withWorkspace,
@@ -55,7 +56,7 @@ import {
 import { decodeLocation } from "../src/repl/route.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import { settledReading } from "./support/mounted-history.ts";
-import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
+import { useReplPage } from "./support/repl-page.ts";
 import { generateTypingHistory, typingReading, typingView } from "./support/typing-history.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-typing.test.ts";
@@ -210,7 +211,7 @@ describe("1048 — selected chat preparation", () => {
         if (!visible.ok) {
           throw visible.error;
         }
-        expect(nextChatActivitySecond(sample, visible.value.admission)).toBe(1001);
+        expect(nextActivitySecond(sample, visible.value.admission)).toBe(1001);
         const hidden = {
           ...sample,
           state: { ...sample.state, route: { ...sample.state.route, view: undefined } },
@@ -219,10 +220,52 @@ describe("1048 — selected chat preparation", () => {
         if (!offscreen.ok) {
           throw offscreen.error;
         }
-        expect(nextChatActivitySecond(hidden, offscreen.value.admission)).toBeUndefined();
+        expect(nextActivitySecond(hidden, offscreen.value.admission)).toBeUndefined();
       }
     }
     expect(results[1]).toBe(results[0]);
+  });
+
+  it("measures no finished Round's heading again while other rows change", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 12, 1);
+    const view = typingView(read, WIDE);
+    const renderer = yield* useReplRenderer(WIDE);
+    const measure = renderer.measure;
+    let measured = 0;
+    renderer.measure = (ops, dimensions) => {
+      measured++;
+      return measure(ops, dimensions);
+    };
+    const counts: number[] = [];
+    for (const known of [0, 12]) {
+      const roundSeconds = new Map(
+        read.model.entries.slice(0, known).map((entry) => [entry.key, 200]),
+      );
+      const activity = { agent: "Reviewer", label: "Running focused tests", started: 1000 };
+      const slot = { key: "probe", entry: read.model.entries[0].key, order: 0, activity };
+      const slots = [{ ...slot, last: undefined, durable: undefined }];
+      const sample = {
+        ...view,
+        live: { ...view.live, roundSeconds, agent: { ...view.live.agent, slots } },
+        frameAt: 1000,
+      };
+      const store = createChatPreparationStore(createPlainFitStore());
+      const warm = yield* store.prepare(sample, renderer, 68);
+      if (!warm.ok) {
+        throw warm.error;
+      }
+      measured = 0;
+      const next = yield* store.prepare({ ...sample, frameAt: 1001 }, renderer, 68);
+      if (!next.ok) {
+        throw next.error;
+      }
+      counts.push(measured);
+      expect(
+        next.value.rows.filter((row) => row.kind === "text" && row.label.endsWith("  3m 20s")),
+      ).toHaveLength(known);
+    }
+    expect(counts[1]).toBe(counts[0]);
   });
 
   it("shows a permission receipt on the first frame after the decision", function* () {
@@ -242,7 +285,11 @@ describe("1048 — selected chat preparation", () => {
     const decision = {
       entry: work.entry,
       request: "audit",
+      turn: "turn-1",
+      toolCallId: "call-1",
       title: "Run audit",
+      command: undefined,
+      denied: true,
       choice: "Deny once",
       by: "sidekick" as const,
     };
@@ -722,12 +769,13 @@ describe("1048 — generated retained output", () => {
           yield* page.until("the completed chat scroll", (one) => one.index > before);
         }
         yield* page.press(link);
-        const selected = yield* page.until(`Round ${entry} selected`, (one) =>
-          one.shows(`› Round ${entry}`),
+        const title = `Round ${entry}`;
+        const selected = yield* page.until(`${title} selected`, (one) =>
+          one.rows.some((row) => row.includes(title) && row.includes("Source")),
         );
-        const trail = selected.locate(`› Round ${entry}`);
-        const tab = selected.locate("Source", { onRow: "Output" });
-        const cell = { column: tab.column, row: tab.row + 2 };
+        // Output starts under the title. The tabs sit at the right edge of that row.
+        const trail = selected.locate(title, { onRow: "Source" });
+        const cell = { column: trail.column, row: trail.row + 2 };
         for (
           let step = 0;
           step < 100 &&
@@ -735,7 +783,7 @@ describe("1048 — generated retained output", () => {
           step++
         ) {
           const before = page.screen().index;
-          yield* page.wheel("up", { column: trail.column + 4, row: trail.row + 3 });
+          yield* page.wheel("up", cell);
           yield* page.until("the completed Output scroll", (one) => one.index > before);
         }
         const remaining = new Set(["BEGIN", "MIDDLE", "END"]);
@@ -772,11 +820,11 @@ describe("1048 — generated retained output", () => {
     yield* page.until("the middle Draft caret before History", (one) => draftShows(one, "draf!t"));
     yield* page.key("Backspace");
     yield* page.until("the Draft probe erased", (one) => draftShows(one, "draft"));
-    // The History heading takes focus away from the editor without changing the
-    // reading: the submitted Round's heading shows its steps and reads nothing.
-    expect(footerHeading(page.screen())).toBe("Round 2");
-    yield* page.press("Round 2", HISTORY_ROW);
-    yield* page.until("the History heading focused", headingFocused);
+    // The timeline takes focus away from the editor without changing the reading.
+    expect(newestNumber(page.screen())).toBe(2);
+    yield* page.key("Ctrl+G");
+    yield* page.type("8");
+    yield* page.until("the selected number focused", (one) => numberFocused(one, 2));
     yield* intoDraft(page);
     yield* page.type("!");
     yield* page.until("the saved middle Draft caret", (one) => draftShows(one, "draf!t"));
@@ -792,7 +840,7 @@ describe("1048 — generated retained output", () => {
       "Transcript stays separate from private Sidekick",
       (one) =>
         one.focuses("Transcript") &&
-        one.shows("── Round 1") &&
+        groupHeaded(one, 1) &&
         one.shows("Round 1 result sent to") &&
         one.shows("Round 2 result sent to"),
     );
@@ -803,7 +851,7 @@ describe("1048 — generated retained output", () => {
     yield* applyConfigure(page);
     yield* page.until(
       "the replacement's empty chat",
-      (one) => one.shows("No messages yet.") && !one.shows("[refresh]"),
+      (one) => one.shows("No messages yet.") && !one.shows("Refresh"),
     );
     const replaced = yield* settledReading(page.repl);
     const projected = projectSidekick(replaced.chat);

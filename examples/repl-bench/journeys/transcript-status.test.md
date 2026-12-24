@@ -10,7 +10,7 @@
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Checkout output witness" />
-      <Terminal.WaitForText text="1 Live ✓" />
+      <Terminal.WaitForText text="1 ✓" />
       <Terminal.Region name="transcript">
         <Terminal.WaitForText text="· completed" present={false} />
       </Terminal.Region>
@@ -22,7 +22,7 @@
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Checkout fixture failed" />
-      <Terminal.WaitForText text="2 Live ×" />
+      <Terminal.WaitForText text="2 ×" />
 
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
@@ -30,14 +30,13 @@
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Held checkout" />
-      <Terminal.WaitForText text="3 Live ⠋" />
-      <Terminal.WaitForText text="Round 3" row={35} />
+      <Terminal.WaitForText text="3 ⠋" />
       <Terminal.WaitForText text="Tab regions" present={false} />
       <Terminal.Screenshot name="running" />
       <Terminal.WaitForText text="Stop" as="stop" />
       <Terminal.Click at={stop} />
-      <Terminal.WaitForText text="- interrupted" row={1} />
-      <Terminal.WaitForText text="3 Live -" row={35} />
+      <Terminal.WaitForText text="- interrupted" row={2} />
+      <Terminal.WaitForText text="3 -" row={35} />
       <Terminal.Screenshot name="interrupted" />
     </XMD.Repl>
   </Terminal>
@@ -54,7 +53,7 @@
       </Terminal.Region>
       <Terminal.WaitForText text="items.reduce" as="indented" />
       <Terminal.WaitForText text="[S] Reading cart.md." row={indented.row - 2} />
-      <Terminal.WaitForText text="› No Round yet" row={1} />
+      <Terminal.WaitForText text="No Round yet" row={2} />
       <Terminal.WaitForText text="· completed" present={false} />
       <Terminal.Screenshot name="trimmed-output" />
 
@@ -69,13 +68,12 @@
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.WaitForText text="Sidekick reply failed" as="narrow" />
-      <AssertEquals actual={narrow.row < 5 && narrow.column < 10} expected={true} />
-      <Terminal.WaitForText text="History" row={19} />
+      <AssertEquals actual={narrow.row < 6 && narrow.column < 10} expected={true} />
       <Terminal.Screenshot name="failure-notification-narrow" />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Sidekick reply failed" present={false} />

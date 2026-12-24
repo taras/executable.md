@@ -1,4 +1,10 @@
-import { turnUsage, usageSummary } from "../src/repl/usage.ts";
+import {
+  turnUsage,
+  turnUsageInDetails,
+  turnUsageSummary,
+  usageSummary,
+  type ReplUsage,
+} from "../src/repl/usage.ts";
 import { scoped, spawn, suspend, withResolvers } from "effection";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import {
@@ -602,6 +608,43 @@ describe("REPL model: the Agent conversations it projects", () => {
     expect(usageSummary([exact, {}], "Total")).toBe("Total · ↓ 123+ ↑ 245+ · 1 turn unavailable");
     expect(usageSummary([exact, unsure], "Total")).toBe("Total · ↓ 1,323? ↑ 425?");
     expect(usageSummary([{}], "Total")).toBe("Total · Usage unavailable · 1 turn unavailable");
+  });
+
+  it("says that a final report is missing in a turn's details and not in its summary", function* () {
+    const without = (
+      outerPrompt: "partial" | "unknown",
+      readings: ReplUsage["readings"],
+    ): ReplUsage => ({
+      readings,
+      coverage: { finalReport: "unavailable", outerPrompt, limitations: [] },
+    });
+    const counted = without("partial", [
+      {
+        source: "response",
+        scope: "main-loop",
+        kind: "tokens",
+        counter: "turn-total",
+        tokens: { inputTokens: 819, outputTokens: 415 },
+      },
+    ]);
+    const silent = without("unknown", []);
+    const cases = [counted, silent, undefined];
+    expect(cases.map((one) => turnUsageSummary(one))).toEqual([
+      "↓ 819+ ↑ 415+",
+      "Usage unavailable",
+      "Usage unavailable",
+    ]);
+    expect(cases.map((one) => turnUsageInDetails(one))).toEqual([
+      "↓ 819+ ↑ 415+ · final report unavailable",
+      "Usage unavailable · final report unavailable",
+      "Usage unavailable",
+    ]);
+    // The Sidekick conversation keeps one line for both.
+    expect(cases.map((one) => turnUsage(one))).toEqual([
+      "↓ 819+ ↑ 415+",
+      "Usage unavailable · final report unavailable",
+      "Usage unavailable",
+    ]);
   });
 
   it("M1: projects each retained Prompt as one turn owned by its exact scope", function* () {

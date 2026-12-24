@@ -22,7 +22,7 @@ import {
   chooseInlineRound,
   intoComposer,
   intoDraft,
-  liveLabel,
+  newestNumber,
   pasteDraft,
   pressLive,
   RAIL,
@@ -195,7 +195,10 @@ describe("reopening a REPL with silent work", () => {
       });
       yield* page.until(
         "the selected entry beside the running entry",
-        (one) => one.shows("Saved entry") && one.shows("Round 2 running"),
+        (one) =>
+          one.shows("Saved entry") &&
+          railMark(one, 2) === RAIL.unfinished &&
+          one.shows("● Round 2  "),
       );
       yield* awaitedFact("the operation resumed", function* () {
         return runningCalls === 2;
@@ -594,7 +597,6 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* pasteDraft(page, "entry draft remains");
     yield* page.until("the entry draft", (one) => one.shows("entry draft remains"));
     yield* chooseInlineRound(page, 1);
-    yield* page.until("the earlier Round with its way back", (one) => liveLabel(one) !== undefined);
     yield* page.type("\x073");
     yield* page.until(
       "the earlier reading",
@@ -619,7 +621,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     const frozen = yield* page.until("focus and selection surviving late output", (one) =>
       one.shows("message draft focused"),
     );
-    expect(liveLabel(frozen) !== undefined).toBe(true);
+    expect(newestNumber(frozen)).toBe(2);
     expect(frozen.shows("Round 1")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("entry draft remains")).toBe(true);
@@ -909,6 +911,13 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         return performed.asks > 1 || performed.starts > 1;
       });
     }
+    function* roundHeading(page: ReplPage, order: number): Operation<void> {
+      const row = page
+        .screen()
+        .rows.findIndex((one) => (one.split("│", 1)[0] ?? "").trim() === String(order));
+      expect(row).toBeGreaterThan(0);
+      yield* page.click({ row, column: 3 });
+    }
     function* transcriptRow(page: ReplPage, label: string): Operation<void> {
       const screen = page.screen();
       const row = screen.rows.findIndex((one) => (one.split("│", 1)[0] ?? "").includes(label));
@@ -927,8 +936,8 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* held(page, "the reopen");
 
       // A Transcript divider opens that Round's Output at this position.
-      yield* transcriptRow(page, "── Round 1");
-      yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
+      yield* roundHeading(page, 1);
+      yield* page.until("Round 1's Output", (one) => one.rows[2].includes("Round 1"));
       yield* held(page, "a Transcript divider");
 
       // A recorded turn opens its inspector at this position.
@@ -940,7 +949,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* page.press("Open Round 1 Output ›");
       yield* page.until(
         "Round 1's Output from the inspector",
-        (one) => one.shows("› Round 1") && !one.shows("Open Round 1 Output ›"),
+        (one) => one.rows[2].includes("Round 1") && !one.shows("Open Round 1 Output ›"),
       );
       yield* held(page, "Open Round Output");
 
@@ -954,8 +963,8 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       // A Sessions divider is the same action from the other tab.
       yield* page.press("Sessions", { onRow: "Transcript" });
       yield* page.until("the Sessions tab", (one) => !one.shows("[A] second-ask"));
-      yield* transcriptRow(page, "Round 1");
-      yield* page.until("Round 1's Output from Sessions", (one) => one.shows("› Round 1"));
+      yield* roundHeading(page, 1);
+      yield* page.until("Round 1's Output from Sessions", (one) => one.rows[2].includes("Round 1"));
       yield* held(page, "a Sessions divider");
 
       const opened = yield* host.repository.open(before.execution);
@@ -980,8 +989,8 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         "the frozen second Round",
         (one) => readsHistoryPosition(one) && one.shows("[A] second-ask"),
       );
-      yield* transcriptRow(page, "── Round 1");
-      yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
+      yield* roundHeading(page, 1);
+      yield* page.until("Round 1's Output", (one) => one.rows[2].includes("Round 1"));
       yield* transcriptRow(page, "[A] first-ask");
       yield* page.until("the turn inspector", (one) => one.shows("Open Round 1 Output ›"));
       yield* held(page, "an inspected turn before Live");
@@ -990,7 +999,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         "the newest Round at the head",
         (one) =>
           !readsHistoryPosition(one) &&
-          one.shows("› Round 3") &&
+          one.rows[2].includes("Round 3") &&
           one.shows("Tail answered resumed"),
       );
       expect({ starts: performed.starts, asks: performed.asks }).toEqual({ starts: 1, asks: 2 });

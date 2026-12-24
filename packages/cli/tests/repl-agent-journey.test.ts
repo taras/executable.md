@@ -50,17 +50,24 @@ import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading, ReplPage } from "./support/repl-page.ts";
 import {
+  chooseOption,
   composerShown,
   DRAFT as DRAFT_HEADING,
   DRAFT_VALUE,
-  closeDrawer,
   draftText,
+  drawerOpen,
   entrySettles,
-  openRoundSteps,
+  fieldShows,
+  formOpen,
+  groupHeaded,
+  intoSecondField,
+  nestedLocation,
+  numberFocused,
   pasteDraft,
   pressLive,
   railMark,
   selectPane,
+  submitForm,
 } from "./support/screen-journeys.ts";
 
 import { ENTRIES_FILE, PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
@@ -181,7 +188,7 @@ describe("J1 — the Story, from one entry to one README", () => {
     const held = holds([AUTHORSHIP]);
 
     yield* scoped(function* (): Operation<void> {
-      const { page, hostRoot, workspace } = yield* beginJourney({ fake, held, size: WIDE });
+      const { page, host, hostRoot, workspace } = yield* beginJourney({ fake, held, size: WIDE });
 
       yield* submitted(page, STORY, 1);
 
@@ -203,7 +210,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       );
       expect(page.screen().shows("A first draft")).toBe(true);
 
-      yield* chooseOption(page, "decision", "Request changes");
+      yield* submitOption(page, "Request changes");
       yield* page.until("the review refusing the missing feedback", (frame) =>
         entryDrawerShows(frame, "required property"),
       );
@@ -212,14 +219,14 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(recorded(yield* journal(hostRoot)).filter((kind) => kind === "elicit")).toEqual([]);
 
       yield* answerField(page, "feedback", FEEDBACK);
-      yield* page.press("[submit]");
+      yield* submitForm(page);
       yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
       expect(fake.prompts[1]).toContain(FEEDBACK);
       expect(new Set(fake.turns.map((turn) => turn.handle.sessionKey)).size).toBe(1);
 
       yield* openQuestion(page);
       yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
 
       yield* openQuestion(page);
       yield* page.until("the program's first question", (frame) =>
@@ -242,7 +249,7 @@ describe("J1 — the Story, from one entry to one README", () => {
 
       yield* answerField(page, "project", "Ledger");
       yield* answerField(page, "summary", "A tiny ledger.");
-      yield* page.press("[submit]");
+      yield* submitForm(page);
 
       yield* openQuestion(page);
       yield* page.until("the confirmation", (frame) =>
@@ -254,7 +261,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
       expect(page.screen().found(CREATED, { rightOf: "Transcript" })).toBe(0);
 
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
       const output = yield* entrySettles(page, 1, "ok");
       expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(1);
       expect(output.found(STOPPED, { rightOf: "Transcript" })).toBe(0);
@@ -271,13 +278,11 @@ describe("J1 — the Story, from one entry to one README", () => {
         "agent_prompt",
       ]);
       yield* readPlanTurns(page);
-      yield* openRoundSteps(page);
-      expect(stepsShown(page.screen())).toContain("Plan");
-      expect(stepsShown(page.screen())).toContain("generated");
-      expect(yield* answeredUnder(page, "Plan", "answered @executablemd/cli/Plan")).toBe(2);
+      const plan = yield* reopenedUnder(page, host, "Plan");
+      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(2);
 
       expect(fake.prompts).toHaveLength(2);
-      yield* leave(page);
+      yield* leave(plan);
     });
   });
 
@@ -295,16 +300,16 @@ describe("J1 — the Story, from one entry to one README", () => {
       yield* page.until("the review offering changes", (frame) =>
         entryDrawerShows(frame, "Request changes"),
       );
-      yield* chooseOption(page, "decision", "Request changes");
+      yield* submitOption(page, "Request changes");
       yield* page.until("the review refusing the missing feedback", (frame) =>
         entryDrawerShows(frame, "required property"),
       );
       yield* answerField(page, "feedback", FEEDBACK);
-      yield* page.press("[submit]");
+      yield* submitForm(page);
       yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
       yield* openQuestion(page);
       yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
 
       yield* openQuestion(page);
       yield* page.until("the program's first question", (frame) =>
@@ -312,7 +317,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       );
       yield* answerField(page, "project", "Ledger");
       yield* answerField(page, "summary", "A tiny ledger.");
-      yield* page.press("[submit]");
+      yield* submitForm(page);
 
       yield* openQuestion(page);
       yield* page.until("the confirmation", (frame) =>
@@ -321,7 +326,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(page.screen().shows('"project": "Ledger"')).toBe(true);
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
 
-      yield* chooseOption(page, "decision", "Decline");
+      yield* submitOption(page, "Decline");
       const output = yield* entrySettles(page, 1, "ok");
       expect(output.found(STOPPED, { rightOf: "Transcript" })).toBe(1);
       expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(0);
@@ -705,7 +710,7 @@ describe("A2–A5 — the selected REPL component environment", () => {
       yield* page.until("the review offering approval", (frame) =>
         entryDrawerShows(frame, "Approve"),
       );
-      yield* chooseOption(page, "decision", "Approve");
+      yield* submitOption(page, "Approve");
       yield* page.until("the approved draft shown", (frame) => frame.shows("Included draft"));
       yield* awaitedFact("approved Plan entry never closed", function* () {
         return (yield* journal(hostRoot)).some(
@@ -763,7 +768,11 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
     const cold = createFakeAcp();
     yield* scoped(function* (): Operation<void> {
-      const { page, workspace: elsewhere } = yield* beginJourney({
+      const {
+        page,
+        host,
+        workspace: elsewhere,
+      } = yield* beginJourney({
         fake: cold,
         hostRoot,
         size: WIDE,
@@ -779,15 +788,10 @@ describe("J3 — durable truth, and a cold process over it", () => {
         yield* page.until(`${line} shown`, (frame) => frame.shows(line));
       }
       yield* readPlanTurns(page);
-      yield* openRoundSteps(page);
-      for (const step of ["Plan", "generated"]) {
-        yield* page.until(`${step} among the recorded steps`, (frame) =>
-          stepsShown(frame).includes(step),
-        );
-      }
-      expect(yield* answeredUnder(page, "Plan", "answered @executablemd/cli/Plan")).toBe(2);
-      yield* chooseStep(page, "generated");
-      const fragment = yield* page.until(
+      const plan = yield* reopenedUnder(page, host, "Plan");
+      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(2);
+      const generated = yield* reopenedUnder(plan, host, "generated");
+      const fragment = yield* generated.until(
         "the fragment's retained questions",
         (frame) => frame.occurrences("answered 3:1") > 0 && frame.occurrences("answered 11:1") > 0,
       );
@@ -799,8 +803,8 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       expect(cold.prompts).toEqual([]);
       expect(cold.started).toBe(false);
-      expect(page.screen().shows("[submit]")).toBe(false);
-      expect(page.screen().shows("( ) Approve")).toBe(false);
+      expect(formOpen(page.screen())).toBe(false);
+      expect(page.screen().shows("○ Approve")).toBe(false);
       expect(yield* untilResolved(readdir(elsewhere))).toEqual([]);
       yield* leave(page);
     });
@@ -877,8 +881,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
-      yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-1)).toMatch(/^\s*Round 2\s/);
+      expect(page.screen().rows[2].includes("Round 2")).toBe(true);
 
       yield* page.until(
         "both replies",
@@ -1079,48 +1082,43 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(frozen.shows("Round 3")).toBe(false);
       expect(settledAgentTurns(frozen)).toHaveLength(1);
 
-      // A frozen reading offers no History launcher, so the History shortcut is
-      // unavailable: its digit leaves the hints open and lands on neither the
-      // footer nor the XMD REPL button.
       yield* page.key("Ctrl+G");
-      const hinted = yield* page.until("focus hints", (frame) => frame.shows("[2]"));
-      expect(hinted.shows("[8]")).toBe(false);
-      yield* page.type("8");
+      yield* page.until("focus hints", (frame) => frame.shows("[2]") && frame.shows("[8]"));
       yield* page.type("2");
       const transcript = yield* page.until("hints dismissed", (frame) => !frame.shows("[2]"));
       expect(transcript.focusedAt(-1)).toBeUndefined();
       expect(transcript.focuses("XMD REPL")).toBe(false);
       // Backwards from the Transcript is the XMD REPL button, and then the
-      // footer's numbered Live.
+      // newest number on the timeline.
       yield* page.key("Backtab");
       yield* page.until("the XMD REPL button focused", (frame) => frame.focuses("XMD REPL"));
       yield* page.key("Backtab");
       yield* page.until(
-        "Live focused",
-        (frame) => frame.focusedAt(-1)?.startsWith("3 Live") === true,
+        "the newest number focused",
+        (frame) => frame.focusedAt(-1)?.startsWith("3") === true,
       );
       expect(readingRetained(page.screen())).toBe(true);
       yield* page.key("Enter");
 
-      // The head's newest Round opens, its group revealed, and focus stays on Live.
+      // The head's newest Round opens, its group revealed, and focus stays on its number.
       const head = yield* page.until(
         "Round 3 read at the head",
         (frame) =>
           !readingRetained(frame) &&
-          frame.shows("› Round 3") &&
-          frame.shows("── Round 3") &&
+          frame.rows[2].includes("Round 3") &&
+          groupHeaded(frame, 3) &&
           frame.shows(replies[2]),
       );
-      expect(head.focusedAt(-1)).toMatch(/^3 Live/);
+      expect(head.focusedAt(-1)).toMatch(/^3 /);
       for (const size of [{ columns: 200, rows: 61 }, TALL]) {
         yield* page.resize(size);
         const kept = yield* page.until(
           `the Round 3 reading at ${size.columns}x${size.rows}`,
           (frame) => frame.rows.length === size.rows,
         );
-        expect(kept.focusedAt(-1)).toMatch(/^3 Live/);
-        expect(kept.shows("› Round 3")).toBe(true);
-        expect(kept.shows("── Round 3")).toBe(true);
+        expect(kept.focusedAt(-1)).toMatch(/^3 /);
+        expect(kept.rows[2].includes("Round 3")).toBe(true);
+        expect(groupHeaded(kept, 3)).toBe(true);
       }
       yield* leave(page);
     });
@@ -1225,8 +1223,11 @@ describe("J2 — three conversations at once, through the terminal", () => {
       expect(conversationFilter(page.screen())).toBeDefined();
       const standing = conversationFilter(page.screen());
 
-      yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-1)).toMatch(/^\s*Round 1\s/);
+      yield* page.key("Ctrl+G");
+      yield* page.type("8");
+      yield* page.until("the Round's number focused", (frame) => numberFocused(frame, 1));
+      yield* page.key("Enter");
+      yield* sleep(100);
       expect(conversationFilter(page.screen())).toBe(standing);
 
       held.start(PLAN_IT);
@@ -1524,26 +1525,26 @@ function* takeTheJourney(
   yield* page.until("the review offering changes", (frame) =>
     entryDrawerShows(frame, "Request changes"),
   );
-  yield* chooseOption(page, "decision", "Request changes");
+  yield* submitOption(page, "Request changes");
   yield* page.until("the review refusing the missing feedback", (frame) =>
     entryDrawerShows(frame, "required property"),
   );
   yield* answerField(page, "feedback", FEEDBACK);
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
   yield* openQuestion(page);
   yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
-  yield* chooseOption(page, "decision", "Approve");
+  yield* submitOption(page, "Approve");
   yield* openQuestion(page);
   yield* page.until("the program's first question", (frame) =>
     entryDrawerShows(frame, "Name the project"),
   );
   yield* answerField(page, "project", "Ledger");
   yield* answerField(page, "summary", "A tiny ledger.");
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* openQuestion(page);
   yield* page.until("the confirmation", (frame) => entryDrawerShows(frame, "Write this README?"));
-  yield* chooseOption(page, "decision", "Approve");
+  yield* submitOption(page, "Approve");
   const output = yield* entrySettles(page, 1, "ok");
   expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(1);
   yield* awaitedFact("the entry never settled", function* () {
@@ -1552,15 +1553,20 @@ function* takeTheJourney(
   expect(yield* untilResolved(readdir(workspace))).toEqual(["README.md"]);
 }
 
-function* answeredUnder(page: ReplPage, scope: string, text: string): Operation<number> {
-  yield* chooseStep(page, scope);
+/** Leave this command and open its first Round's nested component from a saved location. */
+function* reopenedUnder(page: ReplPage, host: JourneyHost, name: string): Operation<ReplPage> {
+  const { model } = yield* mountedReading(page.repl);
+  const location = nestedLocation(yield* leave(page), model, 1, name);
+  const reopened = yield* useReplPage({ host, size: WIDE, location });
+  yield* reopened.until(`${name} read`, (one) => one.shows(`› ${name}`));
+  return reopened;
+}
+
+function* answeredHere(page: ReplPage, text: string): Operation<number> {
   if (composerShown(page.screen())) {
     yield* selectPane(page, "bindings");
   }
-  const reading = yield* page.until(
-    `a row saying ${text} after selecting ${scope}`,
-    (frame) => frame.occurrences(text) > 0,
-  );
+  const reading = yield* page.until(`a row saying ${text}`, (frame) => frame.occurrences(text) > 0);
   return reading.occurrences(text);
 }
 
@@ -1951,46 +1957,34 @@ function promptEntry(text: string): string {
   return `<Session name="planner"><Prompt text="${text}" /></Session>\n`;
 }
 function* openQuestion(page: ReplPage): Operation<void> {
-  yield* page.until("the entry question", (one) => one.shows("[answer]") && !one.shows("[submit]"));
-  yield* page.press("[answer]");
-  yield* page.until("the entry form", (one) => one.shows("[submit]"));
+  yield* page.until("the entry question", (one) => one.shows("Answer") && !formOpen(one));
+  yield* page.press("Answer");
+  yield* page.until("the entry form", formOpen);
 }
 
 function* answerField(page: ReplPage, name: string, value: string): Operation<void> {
   const label =
     name === "project"
-      ? "Project name:"
+      ? "Project name"
       : name === "summary"
-        ? "One-sentence description:"
-        : "feedback:";
-  if (name !== "project") {
+        ? "One-sentence description"
+        : "feedback";
+  if (name === "feedback") {
+    yield* intoSecondField(page);
+  } else if (name === "summary") {
     yield* page.key("Alt+ArrowDown");
     yield* sleep(30);
     yield* page.key("Alt+ArrowDown");
     yield* sleep(30);
   }
   yield* page.type(value);
-  yield* page.until(`${name} taking the answer`, (one) => one.shows(`${label} ${value}`));
+  yield* page.until(`${name} taking the answer`, (one) => fieldShows(one, label, value));
 }
 
-function chooseOption(page: ReplPage, _field: string, option: string): Operation<void> {
-  return page.press("( ) " + option);
-}
-
-/** The separate line above History. */
-function stepsShown(one: ScreenReading): string {
-  return one.rows.at(-2) ?? "";
-}
-
-/** Read one nested component of the selected Round through its recorded step. */
-function* chooseStep(page: ReplPage, name: string): Operation<void> {
-  if (page.screen().shows("[close]")) {
-    yield* closeDrawer(page);
-  }
-  yield* openRoundSteps(page);
-  yield* page.until(`${name} among the recorded steps`, (one) => stepsShown(one).includes(name));
-  yield* page.press(name, { onRow: stepsShown(page.screen()) });
-  yield* page.until(`${name} read`, (one) => one.shows(`› ${name}`));
+/** Choose this option and send the form with it. */
+function* submitOption(page: ReplPage, option: string): Operation<void> {
+  yield* chooseOption(page, option);
+  yield* submitForm(page);
 }
 
 /** Every retained position this command's Journal holds, by kind and marker. */
@@ -2011,7 +2005,7 @@ function sessionTurns(one: ScreenReading): string[] {
 
 /** Both Plan prompts reuse one recorded participant. Read its long replies through the terminal. */
 function* readPlanTurns(page: ReplPage): Operation<void> {
-  yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
+  yield* page.press("Sessions", { onRow: "Transcript" });
   yield* page.until("the Plan participant", (frame) => frame.shows("Scripted-agent · xmd-plan:"));
   yield* page.press("Scripted-agent · xmd-plan:");
   yield* page.until("the Plan feed", (frame) => frame.shows("Clear"));
@@ -2053,8 +2047,8 @@ function* openSelector(page: ReplPage): Operation<void> {
 
 function offeredConversations(one: ScreenReading): string[] {
   return one.rows
-    .map((row) => (row.split("│", 1)[0] ?? "").trim().replace(/^>\s*/, ""))
-    .filter((row) => /^[A-Za-z0-9_-]+ · /.test(row) && !row.includes("Clear"));
+    .map((row) => (row.split("│", 1)[0] ?? "").trim().replace(/^▎\s*/, ""))
+    .filter((row) => /^[A-Za-z0-9_-]+ · (?![●×■] )/.test(row) && !row.includes("Clear"));
 }
 
 function* chooseConversation(page: ReplPage, name: string): Operation<void> {
@@ -2070,7 +2064,7 @@ function* chooseConversation(page: ReplPage, name: string): Operation<void> {
 }
 
 function* chooseEveryConversation(page: ReplPage): Operation<void> {
-  yield* page.press("Clear", { within: { top: 0, bottom: 5, left: 0, right: 36 } });
+  yield* page.press("Clear");
   yield* page.until("the whole chronology", (one) => !one.shows("Clear"));
 }
 
@@ -2080,10 +2074,10 @@ function* closeSelector(page: ReplPage): Operation<void> {
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
-  const title = one.rows.findIndex((row) => /(?:^|\s)Answer\s*$/.test(row));
-  if (title < 0 || !one.shows("[close]")) {
+  const title = one.rows.findIndex((row) => /Round \d+ asks/.test(row));
+  if (title < 0 || !drawerOpen(one)) {
     return false;
   }
-  const column = one.rows[title].lastIndexOf("Answer");
+  const column = one.rows[title].search(/Round \d+ asks/);
   return one.rows.slice(title + 1).some((row) => row.slice(column).includes(text));
 }

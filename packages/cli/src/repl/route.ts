@@ -785,7 +785,7 @@ function openDrawer(
     if (route.surface !== "entries") {
       return Err(
         new ReplRouteError(
-          "a live question belongs to the entry that is asking it, which is read on the Entries " +
+          "a live question belongs to the entry that is asking it, which is read on the Rounds " +
             "surface. Activate the waiting question to go there.",
         ),
       );

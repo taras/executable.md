@@ -187,6 +187,9 @@ export class SidekickOwnerError extends Error {
   }
 }
 
+/** A stopped exchange ends its wait without a refusal in the composer. */
+export class SidekickStopped extends SidekickOwnerError {}
+
 export class WaitingAttachmentCancelled extends SidekickOwnerError {}
 
 export class SidekickContinuationUnavailable extends Error {
@@ -2160,7 +2163,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       joined = undefined;
       held.answer.resolve(
         Err(
-          new SidekickOwnerError(
+          new SidekickStopped(
             "the Sidekick was stopped. Nothing it had already done was undone, and an entry it " +
               "admitted is still running.",
           ),

@@ -400,14 +400,15 @@ import { mountedExecution, awaited } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
   chooseOption,
-  sendMessage,
-  openQuestion,
-  submitForm,
-  stopSidekick,
-  sidekickIdle,
   formOpen,
+  openQuestion,
   pasteDraft,
+  pressClose,
+  sendMessage,
+  sidekickIdle,
   sidekickStopShown,
+  stopSidekick,
+  submitForm,
 } from "./support/screen-journeys.ts";
 
 describe("mounted asset import", () => {
@@ -423,18 +424,18 @@ describe("mounted asset import", () => {
     repl.fake.script({ reply: invocation(source, "assets/mock.html") });
     repl.fake.script({ reply: "<Output>Imported.</Output>" });
     yield* sendMessage(page, "Import this file");
-    yield* page.until("the import question", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("the import question", (one) => one.shows("Answer Sidekick"));
     yield* openQuestion(page);
-    expect(page.screen().shows("( ) Import")).toBe(true);
-    expect(page.screen().shows("( ) Decline")).toBe(true);
+    expect(page.screen().shows("○ Import")).toBe(true);
+    expect(page.screen().shows("○ Decline")).toBe(true);
     yield* submitForm(page);
     yield* page.until("untouched field refusal", (one) => one.shows("required"));
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
-    yield* page.press("[close]", { after: "Answer" });
+    yield* pressClose(page);
     yield* page.until(
       "closed unanswered form",
-      (one) => !formOpen(one) && one.shows("[answer sidekick]"),
+      (one) => !formOpen(one) && one.shows("Answer Sidekick"),
     );
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
@@ -534,7 +535,7 @@ describe("mounted asset import", () => {
       const repl = page.repl;
       repl.fake.script({ reply: invocation(source, "assets/held.bin") });
       yield* sendMessage(page, "Import");
-      yield* page.until("approval pending", (one) => one.shows("[answer sidekick]"));
+      yield* page.until("approval pending", (one) => one.shows("Answer Sidekick"));
       yield* openQuestion(page);
       yield* chooseOption(page, "Import");
       yield* submitForm(page);
@@ -785,24 +786,24 @@ describe("asset import acknowledgement and independent owners", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
-    yield* page.until("entry question", (one) => one.shows("[answer]"));
+    yield* page.until("entry question", (one) => one.shows("Answer"));
     page.repl.fake.script({ reply: invocation(source, "assets/never.bin") });
     yield* sendMessage(page, "Import");
-    yield* page.until("import question", (one) => one.shows("[answer sidekick]"));
+    yield* page.until("import question", (one) => one.shows("Answer Sidekick"));
     yield* openQuestion(page);
-    yield* page.press("[close]", { after: "Answer" });
+    yield* pressClose(page);
     yield* page.until(
       "closed pending import",
-      (one) => !formOpen(one) && one.shows("[answer sidekick]"),
+      (one) => !formOpen(one) && one.shows("Answer Sidekick"),
     );
     yield* stopSidekick(page);
     yield* page.until(
       "joined unanswered import",
-      (one) => sidekickIdle(one) && !one.shows("[answer sidekick]"),
+      (one) => sidekickIdle(one) && !one.shows("Answer Sidekick"),
     );
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
-    yield* page.until("independent entry still asking", (one) => one.shows("[answer]"));
+    yield* page.until("independent entry still asking", (one) => one.shows("Answer"));
     const read = yield* settledReading(page.repl);
     expect(read.model.entries).toHaveLength(1);
     expect(read.model.entries[0]?.settled).toBe(false);

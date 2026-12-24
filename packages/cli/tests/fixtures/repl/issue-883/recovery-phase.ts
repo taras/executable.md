@@ -849,7 +849,7 @@ function* phases(): Operation<unknown> {
           source +
           "\n```\n</Let>\n<REPL.EntryInput>{code}</REPL.EntryInput>\n<REPL.Submit />",
       });
-      yield* journeys.asked(page, "perform workspace work and wait", "waiting for an answer");
+      yield* journeys.asked(page, "perform workspace work and wait", "Waiting for you");
       const read = yield* settledReading(repl);
       return {
         execution: id,

@@ -293,7 +293,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     // the screen rather than as an absent managed checkout. What Git was asked
     // travels with that report, because the sentence alone cannot say which
     // locator a clone actually attempted.
-    yield* reached(first, "waiting for an answer", shim.log, service);
+    yield* reached(first, "Waiting for you", shim.log, service);
     const working = yield* managedCheckout(home, "worktrees");
 
     // The prefix ran: the file is there, the commit was made, and the branch
@@ -378,7 +378,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
     yield* replOpened(second, REACH_MS);
-    yield* showing(second, "waiting for an answer", ACT_MS);
+    yield* showing(second, "Waiting for you", ACT_MS);
 
     // And the two first-run files are still exactly as that run left them:
     // these bytes say nothing was rewritten, which is a different claim from
@@ -404,7 +404,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     expect(yield* gitSaid(working, ["rev-parse", "HEAD"], home)).toBe(advanced);
     expect(yield* exists(join(working, "after.md"))).toBe(false);
 
-    yield* click(second, "[answer]");
+    yield* click(second, "Answer");
     // Everything acknowledged answers historically, and the proof is the
     // question itself: its text is evaluated again as this entry is projected,
     // so the number, the URL, the state and all three counts on this screen are
@@ -416,7 +416,8 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     // controls the footer offers. What the first run resolved is already established by
     // opened.md and evidence.md, written from the same bindings.
     yield* showingAcross(second, ASKED, ACT_MS);
-    yield* click(second, "( ) continue");
+    yield* click(second, "○ continue");
+    yield* click(second, "Submit");
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // The suffix executed for the first time on the answer: the write landed,

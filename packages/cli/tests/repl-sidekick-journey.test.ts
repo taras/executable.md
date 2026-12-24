@@ -145,7 +145,9 @@ import {
   trayFound,
   typed,
   unwrapped,
+  newestNumber,
 } from "./support/screen-journeys.ts";
+import { openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-journey.test.ts";
 
@@ -1546,8 +1548,8 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     expect(during.chat.filter((record) => record.kind === "control")).toEqual([]);
     expect(during.chat.filter((record) => record.kind === "response")).toEqual([]);
     expect(during.model.entries).toEqual([]);
-    // History shows the empty execution while the editor still holds the draft.
-    expect(page.screen().shows("HEAD · EMPTY")).toBe(true);
+    // The timeline numbers no Round while the editor still holds the draft.
+    expect(newestNumber(page.screen())).toBeUndefined();
     // Both composers keep newer text while the active exchange owns Stop.
     expect(draftHolds(page.screen(), "mine")).toBe(true);
     expect(composerHolds(page.screen(), "later")).toBe(true);
@@ -1582,7 +1584,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
       expect(complete.chat.filter((record) => record.kind === "response")).toEqual([]);
       expect(complete.model.entries).toEqual([]);
       expect(draftHolds(page.screen(), "mine")).toBe(true);
-      expect(page.screen().shows("HEAD · EMPTY")).toBe(true);
+      expect(newestNumber(page.screen())).toBeUndefined();
       expect(repl.terminal.fed).toBe(fed);
 
       repl.fake.releaseDeltas();
@@ -1958,7 +1960,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
    * the automatic follow-up carrying its result, which also says nothing. Both
    * turns really happened — the control ran, its literal result reached the
    * next prompt, and both turns are saved — and neither of them told the person
-   * anything, so the chat shows only their usage metadata.
+   * anything, so the chat shows only what they ran and their usage metadata.
    */
   it("ER1: a reply that only runs controls leaves the request and no reply text", function* () {
     const page = yield* useReplPage();
@@ -1981,7 +1983,10 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     expect(saidByPerson(page.screen(), "look")).toBe(true);
     expect(page.screen().shows("answered without saying")).toBe(false);
     expect(page.screen().shows("(preview)")).toBe(false);
-    expect(page.screen().shows("REPL.Bindings")).toBe(false);
+    // The commands are named once, by the row that opens their receipt.
+    expect(page.screen().shows("<REPL.Bindings")).toBe(false);
+    expect(page.screen().found("REPL.Bindings", SIDEKICK_PANE)).toBe(1);
+    expect(page.screen().found("[S] Explored", SIDEKICK_PANE)).toBe(1);
     expect(page.screen().shows("Nothing to add.")).toBe(false);
     expect(yield* composedChat(repl)).toEqual([
       "  you: look",
@@ -2399,7 +2404,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       yield* page.until(
         "the exact retained Round in the Round pane",
         (one) =>
-          one.shows("› Round 1") &&
+          one.rows[2].includes("Round 1") &&
           one.shows("the first entry ran") &&
           one.shows("First round second line."),
       );
@@ -6111,18 +6116,17 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       yield* reveal(
         page,
         "the narrow chat's round link",
-        (one) => one.shows("Round 1 · ✓ completed ›"),
+        (one) => one.shows("Round 1 · ✓ completed ›") && one.shows("Entrymark heading…"),
         inChat,
         "down",
       );
-      expect(page.screen().shows("Entrymark heading…")).toBe(true);
       expect(page.screen().shows("Entryend marker.")).toBe(false);
       yield* page.press("Round 1 · ✓ completed ›");
-      yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));
+      yield* page.until("the narrow Round pane", (one) => openTab(one.rows, "Rounds"));
       // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({
         column: 4,
-        row: one.rows.findIndex((row) => row.includes("› Round 1")) + 4,
+        row: one.rows.findIndex((row, at) => at === 2 && row.includes("Round 1")) + 4,
       });
       yield* reveal(
         page,
@@ -6418,7 +6422,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
   });
 
   it("lays out live, settled and reopened Round Output at the reading's width", function* () {
-    const wide = { columns: 240, rows: 36 };
+    const wide = { columns: 264, rows: 36 };
     const markdown = [
       "| Work item | Assignee | Progress | Evidence | Decision | Priority | Category |",
       "| --- | --- | --- | --- | --- | --- | --- |",
@@ -6468,7 +6472,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         one.rows.some((row) => row.includes("Sessions") && row.includes("Rounds")),
       );
       yield* page.press("Rounds", { onRow: "Sessions" });
-      yield* page.until("the selected Round reading", (one) => one.shows("› Round 1"));
+      yield* page.until("the selected Round reading", (one) => one.rows[2].includes("Round 1"));
       const stacked = (one: ScreenReading) =>
         one.rows.some(
           (row, at) =>
@@ -6476,7 +6480,9 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         );
       for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
         const index = page.screen().index;
-        const trail = page.screen().rows.findIndex((row) => row.includes("› Round 1"));
+        const trail = page
+          .screen()
+          .rows.findIndex((row, at) => at === 2 && row.includes("Round 1"));
         yield* page.wheel("up", { column: 4, row: trail + 4 });
         yield* page.until("the scrolled Round reading", (one) => one.index > index);
       }
@@ -6488,7 +6494,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* ensure(() => release.resolve());
       yield* intoDraft(page);
       yield* page.type(source);
-      yield* page.until("the draft", (one) => one.shows("| Fenced | example |"));
+      yield* page.until("the draft", (one) => one.shows("Hold the round.</Elicit>"));
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("live Round Output", (one) => one.shows("Output · live"));
       yield* columns(page);

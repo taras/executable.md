@@ -83,7 +83,7 @@ import {
   sidekickTabPresented,
   admitsSubmission,
   admitted,
-  nextChatActivitySecond,
+  nextActivitySecond,
   answered,
   applied,
   askingFor,
@@ -101,22 +101,22 @@ import {
   permissionWithdrawn,
   delegationOrigin,
   permissionPresentable,
-  permissionBesideConversation,
+  permissionBesidePane,
+  sessionsFolded,
   presentationFor,
-  createHistoryMapPreparation,
   presentedDrawer,
   previewedMessage,
   prepareInlineRecovery,
   retainedDetailsOf,
   MESSAGE_VALUE_ROWS,
   drawerGuidance,
-  executionRefusal,
   guidanceSentence,
   readinessOf,
   readingColumns,
   selectedWorkLines,
   SIDEBAR_BODY,
   SIDEKICK_BODY,
+  NO_SESSION_ROWS,
   SESSIONS_WINDOW,
   READING_WINDOW,
   SIDEKICK_WINDOW,
@@ -127,19 +127,16 @@ import {
   CONFIGURE_LABEL_WIDTH,
   configureLabelOf,
   drawerNoticesOf,
+  requiredNow,
   configurePanelHeight,
-  configureRoomOf,
   roundEditorVisible,
   NOTICE_INDENT,
-  historyMapWidth,
-  historyProbeOf,
-  historySplitOf,
-  wideHistoryWidths,
   queueTextWidth,
   QUEUE_TEXT,
   queueLinesOf,
   queueStatusLinesOf,
   stagedWorkspace,
+  timelineOf,
   workspaceHeaderLines,
   DETAILS_BUTTON,
   inputHeld,
@@ -151,6 +148,10 @@ import {
   refusedView,
   replacedAgent,
   stateFor,
+  SOURCE_BODY,
+  sideKeepingFocus,
+  sidesShown,
+  sideView,
   TRANSCRIPT_BODY,
   unavailable,
   viewFor,
@@ -160,6 +161,7 @@ import {
   LABEL_ROOM,
   selectorName,
   selectorRoomOf,
+  trayDivider,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -167,7 +169,7 @@ import type { Json, NormalizedIssue } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
-import type { ReplQuestion } from "./elicitation.ts";
+import type { ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAction,
   ReplFormMessage,
@@ -221,6 +223,7 @@ import type {
 import {
   SidekickContinuationUnavailable,
   SidekickOwnerError,
+  SidekickStopped,
   useSidekickOwner,
 } from "./sidekick/owner.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "./sidekick/dispatch.ts";
@@ -232,7 +235,7 @@ import {
   retryable,
   SAVED_WITHOUT_REPLY,
 } from "./sidekick/model.ts";
-import type { SidekickReading, SidekickSavedTurn } from "./sidekick/model.ts";
+import type { SidekickOperation, SidekickReading, SidekickSavedTurn } from "./sidekick/model.ts";
 import type { ReplExecution } from "./journal.ts";
 import { lifecycleRefusal, openReplSession } from "./session.ts";
 import type { ReplReading, ReplSession, ReplSubmission } from "./session.ts";
@@ -245,12 +248,14 @@ import {
   routeDrawerRect,
   sidekickNoticeWidth,
   skeletonOps,
+  workspaceMessageRows,
 } from "./layout.ts";
 import { focusHintOps, focusRouteHint, followTooltipOps } from "./focus-hints.ts";
 import {
   createFitStore,
   createPlainFitStore,
   fitCells,
+  fitCellsTogether,
   fitPlain,
   measureCellWidths,
   fitEditor,
@@ -261,7 +266,7 @@ import { prepareRail } from "./history-rail.ts";
 import { inertCommandText } from "./command-output.ts";
 import { sourceDocumentRuns, sourceRuns } from "./presentation-text.ts";
 import type { ReplBounds, ReplBox, ReplLayoutManifest, ReplRegion } from "./layout.ts";
-import { admitRows, capacityOf, NOTHING_ADMITTED } from "./layout-admission.ts";
+import { capacityOf, NOTHING_ADMITTED } from "./layout-admission.ts";
 import type { ReplAdmission } from "./layout-admission.ts";
 import { resolveWheel, resolvePointer, useReplRenderer } from "./renderer.ts";
 import type { ReplDrawnBox, ReplMeasured, ReplRendered, ReplRenderer } from "./renderer.ts";
@@ -289,13 +294,14 @@ import {
   extractSelectedText,
   hitEditor,
   hitReadablePane,
+  sideAt,
   readableHighlights,
   type ReplCommittedFrame,
   type ReplEditorHit,
   type ReplReadableHit,
   type ReplSelectionPoint,
 } from "./selection.ts";
-import { caretFor } from "./caret.ts";
+import { caretFor, caretRow, moveCaret, moveCaretFromRows } from "./caret.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
 import { projectRepl } from "./model.ts";
@@ -304,12 +310,12 @@ import { ReplTerminal } from "./terminal.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplLiveScreen } from "./live-screen.ts";
 
-function hasRetainedFailure(error: Error): boolean {
-  return error instanceof SidekickOwnerError && error.failedTurn?.turn != null;
+function skipCompletionNotice(error: Error): boolean {
+  return (
+    error instanceof SidekickStopped ||
+    (error instanceof SidekickOwnerError && error.failedTurn?.turn != null)
+  );
 }
-
-/** How soon a second activation of the same target counts as a double click. */
-const POINTER_REPEAT_SECONDS = 0.5;
 
 export interface ChildReferenceChange {
   readonly decision: string;
@@ -1996,7 +2002,7 @@ function* drive(
           readonly recovery: boolean;
           settle(): void;
         }
-      | { readonly kind: "refused"; readonly refusal: string }
+      | { readonly kind: "refused"; readonly refusal: string; readonly owner?: "round" }
       | {
           readonly kind: "inspected";
           readonly conversation: string | undefined;
@@ -2085,7 +2091,12 @@ function* drive(
           state = replacedAgent(state, report.conversation, report.revision, report.answer);
           continue;
         }
-        state = Object.freeze({ ...state, refusal: report.refusal });
+        state = Object.freeze({
+          ...state,
+          refusal: report.refusal,
+          refusalOwner: report.owner ?? "sidekick",
+        });
+        refusedByReadiness = false;
       }
     }
 
@@ -2301,7 +2312,7 @@ function* drive(
       if (sent.ok) {
         renderingOwner.run(function* () {
           const result = yield* sent.value.completion;
-          if (!result.ok && !hasRetainedFailure(result.error)) {
+          if (!result.ok && !skipCompletionNotice(result.error)) {
             sidekickReports.push({ kind: "refused", refusal: result.error.message });
           }
           wakes.send({ kind: "session" });
@@ -2510,7 +2521,10 @@ function* drive(
      * a route is being validated at has to be the reading that route names.
      */
     function sidekickReading(held: ReplState): ReplSidekickReading {
-      return sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
+      const reading = sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
+      return admissions.occupied("inspect") === undefined
+        ? reading
+        : { ...reading, inspectionBlocked: true };
     }
 
     function* consultArrivals(keys: readonly string[]): Operation<void> {
@@ -2631,7 +2645,6 @@ function* drive(
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
-              historySteps: undefined,
               route: {
                 ...state.route,
                 at: undefined,
@@ -2652,7 +2665,7 @@ function* drive(
         // is true of the document, and readiness moving on does not make it
         // admissible — dropping that one would take away the only explanation
         // of why the draft is still sitting there.
-        state = Object.freeze({ ...state, refusal: report.refusal, refusalPosition: undefined });
+        state = Object.freeze({ ...state, refusal: report.refusal, refusalOwner: "round" });
         refusedByReadiness = report.byReadiness;
       }
     }
@@ -2696,7 +2709,7 @@ function* drive(
       return liveScreen === undefined ? showing : withView(showing, { detachable: true });
     }
 
-    function prepareInput(view: ReplView, renderer: ReplRenderer) {
+    function prepareInput(view: ReplView, renderer: ReplRenderer, window = draftWindow) {
       return prepareFrame(
         renderer,
         view,
@@ -2706,7 +2719,7 @@ function* drive(
         guidanceFits,
         draftFits,
         queueFits,
-        draftWindow,
+        window,
       );
     }
 
@@ -2881,7 +2894,12 @@ function* drive(
           const destinationView = yield* inputView(candidate, view.size);
           descriptions = [];
           if (destinationView.refusal === undefined && !inputHeld(destinationView)) {
-            const frame = yield* prepareInput(destinationView, yield* rendering());
+            const frame = yield* prepareInput(
+              destinationView,
+              yield* rendering(),
+              // Asking what another view would offer leaves this one's window alone.
+              { ...draftWindow },
+            );
             if (!frame.ok) {
               throw frame.error;
             }
@@ -2978,7 +2996,40 @@ function* drive(
         dispatched.ok && dispatched.value.outcome === "action"
           ? dispatched.value.action
           : undefined;
+      // Consecutive arrows share the painted rows, but each starts at the
+      // caret left by the previous key.
+      let moved: ReplAction | undefined;
+      if (action?.kind === "move-caret" && action.purpose === "draft") {
+        const editor = committedFrame?.context.editors?.get("footer:input");
+        const caret = state.draftCaret;
+        if (
+          editor !== undefined &&
+          caret?.value === state.draft &&
+          editor.caret.value === state.draft &&
+          caret.offset !== editor.caret.offset
+        ) {
+          let fitted;
+          if (action.key === "ArrowLeft" || action.key === "ArrowRight") {
+            const active = caretRow(editor.rows, caret.offset, caret.backward);
+            const neighbors = editor.rows.slice(Math.max(0, active - 1), active + 2);
+            fitted = moveCaretFromRows(caret, action.key, neighbors);
+          }
+          moved = { ...action, caret: fitted ?? moveCaret(caret, action.key, editor.rows) };
+        }
+      }
       if (action?.kind === "viewport-wheel" && action.window === DRAFT_WINDOW) {
+        // Follow any edit earlier in this burst before holding the wheel
+        // position. Otherwise the next paint follows the caret over it.
+        if (
+          draftWindow.draft !== state.draft ||
+          draftWindow.caret !== (state.draftCaret?.offset ?? state.draft.length)
+        ) {
+          const view = yield* inputView(state, yield* screen.size(), true);
+          const ready = yield* prepareInput(view, yield* rendering());
+          if (!ready.ok) {
+            throw ready.error;
+          }
+        }
         if (draftWindow.count !== undefined && draftWindow.length !== undefined) {
           draftWindow.manual = true;
           draftWindow.from = Math.max(
@@ -3018,8 +3069,12 @@ function* drive(
         if (tab !== undefined && transition !== undefined) {
           const id = tab.id;
           function* apply(update: TabTransition) {
-            if (update.refusal !== undefined || update.clearRefusal === true) {
-              state = { ...state, refusal: update.refusal, refusalPosition: undefined };
+            const refusalOwner = `tab:${id}` as const;
+            if (
+              update.refusal !== undefined ||
+              (update.clearRefusal === true && state.refusalOwner === refusalOwner)
+            ) {
+              state = { ...state, refusal: update.refusal, refusalOwner };
               refusedByReadiness = false;
             }
             if (
@@ -3096,7 +3151,7 @@ function* drive(
       const before = state;
       const transition = reduceRepl(
         state,
-        dispatched.value.action,
+        moved ?? dispatched.value.action,
         reading.model,
         liveOf(current, preparingOf(admitting), sidekickReading(state)),
         geometry,
@@ -3110,6 +3165,16 @@ function* drive(
         yield* discardSavedMessage();
       }
       state = transition.state;
+      // Switching outlets can uncover a refusal that arrived behind the current view.
+      if (
+        before.refusal !== undefined &&
+        state.refusal === undefined &&
+        (action?.kind === "select-surface" ||
+          action?.kind === "select-pane" ||
+          action?.kind === "select-sidekick-tab")
+      ) {
+        state = { ...state, refusal: before.refusal };
+      }
       if (action?.kind === "format-draft" || action?.kind === "undo-format") {
         state = reindentedWindow(before, state, draftWindow);
       }
@@ -3406,7 +3471,7 @@ function* drive(
                     canStartNewChat: true,
                     restoreMessage: { text, held },
                   });
-                } else if (!hasRetainedFailure(completed.error)) {
+                } else if (!skipCompletionNotice(completed.error)) {
                   sidekickReports.push({ kind: "refused", refusal: completed.error.message });
                 }
                 wakes.send({ kind: "session" });
@@ -3494,7 +3559,7 @@ function* drive(
           },
         },
         (refusal: string): void => {
-          sidekickReports.push({ kind: "refused", refusal });
+          sidekickReports.push({ kind: "refused", refusal, owner: "round" });
         },
         requestClipboardCopy,
       );
@@ -3543,9 +3608,16 @@ function* drive(
         });
       }
       if (performed.refusal !== undefined) {
-        state = Object.freeze({ ...state, refusal: performed.refusal, refusalPosition: undefined });
+        const kind = transition.intent.kind;
+        const sidekick =
+          kind === "send-message" || kind === "retry-message" || kind === "delegate-permission";
+        state = Object.freeze({
+          ...state,
+          refusal: performed.refusal,
+          refusalOwner: sidekick ? "sidekick" : "round",
+        });
         refusedByReadiness = performed.refusedByReadiness === true;
-      } else if (transition.state.refusal === undefined) {
+      } else if (state.refusal === undefined) {
         // The action was taken, or refused for its own reasons and then cleared.
         // Either way whatever the readiness last refused is not what is showing.
         refusedByReadiness = false;
@@ -3653,11 +3725,6 @@ function* drive(
         };
     let activeDrag: ActiveDrag | undefined;
     let followHover: ReplPointerAt | undefined;
-    // The last primary pointer activation, so a second one on the same mounted
-    // target soon after can be told apart from a first. Any other input, any
-    // other press and a new terminal generation spend it; moving or releasing
-    // the pointer does not, since both are part of the press itself.
-    let repeatable: { readonly target: string; readonly at: number } | undefined;
     let copyReceipt: { readonly label: string; readonly expiresAt: number } | undefined;
     let copyGeneration = 0;
     let copyTask: Task<void> | undefined;
@@ -3777,10 +3844,20 @@ function* drive(
           : state.restore;
       const candidate =
         route === state.route && restore === state.restore ? state : { ...state, route, restore };
-      const rawView =
+      const built =
         broken === undefined
           ? build(candidate, reading, at, sidekickReading(state))
           : refusedView(state, broken, at, focused);
+      // A new size can turn Source and Output from tabs into two sides or back.
+      // The one that was being read keeps focus.
+      const side =
+        candidate.restore === undefined && committedFrame !== undefined
+          ? sideKeepingFocus(committedFrame.view, built, holding)
+          : undefined;
+      const rawView =
+        side === undefined
+          ? built
+          : withView(built, { state: { ...candidate, restore: { kind: "reveal", key: side } } });
       const view = tabs.length === 0 ? rawView : withTabs(rawView, true);
       const canShowHints =
         view.refusal === undefined && profileFor(at) !== "too-small" && !inputHeld(view);
@@ -3900,7 +3977,10 @@ function* drive(
             turn.reply.failure === undefined;
         }
       }
-      if (focusMessage) {
+      const opening = state.route.tab;
+      if (opening !== undefined && sidesShown(yield* inputView(state, yield* screen.size()))) {
+        state = { ...state, restore: { kind: "reveal", key: `round-tab:${opening}` } };
+      } else if (focusMessage) {
         yield* focusShortcut("1", true);
       }
     }
@@ -3943,7 +4023,7 @@ function* drive(
     const presentedRequests = new Set<string>();
     visibleWindows = first?.admission.windows;
     let activitySecond =
-      first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
+      first === undefined ? undefined : nextActivitySecond(first.view, first.admission);
     while (true) {
       const receiptExpiry = copyReceipt?.expiresAt;
       const second =
@@ -3987,8 +4067,6 @@ function* drive(
         rendered = undefined;
         committedFrame = undefined;
         activeDrag = undefined;
-        // A press on another terminal's frame is not the first of two here.
-        repeatable = undefined;
         presenting = undefined;
         wheelGeometry = undefined;
       }
@@ -4036,13 +4114,6 @@ function* drive(
             // An unsourced disconnect resize must still reach liveScreen cleanup.
             skipFrame = false;
             continue;
-          }
-          if (
-            wake.event.kind !== "pointer" &&
-            wake.event.kind !== "pointer-move" &&
-            wake.event.kind !== "pointer-up"
-          ) {
-            repeatable = undefined;
           }
         }
         const hadFollowHover = followHover !== undefined;
@@ -4101,13 +4172,17 @@ function* drive(
             committedFrame !== undefined &&
             size.columns === rendered.size.columns &&
             size.rows === rendered.size.rows;
+          // Neither side holds a control of its own, so a press on one chooses it.
+          const side =
+            !valid || committedFrame === undefined
+              ? undefined
+              : sideAt(committedFrame, wake.event.at);
           const aimed =
-            !valid || rendered === undefined ? undefined : resolvePointer(rendered, wake.event.at);
-          // Every press spends the one before it; only a press on an actionable
-          // target below becomes the one a next press can repeat. A press that
-          // starts an editor or readable gesture is between two, not one of them.
-          const previous = repeatable;
-          repeatable = undefined;
+            !valid || rendered === undefined
+              ? undefined
+              : side === undefined
+                ? resolvePointer(rendered, wake.event.at)
+                : { kind: "pointer" as const, target: side, frame: rendered.tree };
           const editorHit =
             !valid || committedFrame === undefined
               ? undefined
@@ -4149,13 +4224,7 @@ function* drive(
           skipFrame = false;
           activeDrag = undefined;
           if (aimed !== undefined) {
-            const now = yield* ReplClock.operations.now();
-            const repeat =
-              previous !== undefined &&
-              previous.target === aimed.target &&
-              now - previous.at <= POINTER_REPEAT_SECONDS;
-            repeatable = repeat ? undefined : { target: aimed.target, at: now };
-            if (yield* act(repeat ? { ...aimed, repeat: true } : aimed)) {
+            if (yield* act(aimed)) {
               departing = true;
             }
           }
@@ -4410,7 +4479,6 @@ function* drive(
         rendered = undefined;
         committedFrame = undefined;
         activeDrag = undefined;
-        repeatable = undefined;
         presenting = undefined;
       }
 
@@ -4472,9 +4540,10 @@ function* drive(
       }
 
       // A live request that needs a person opens its drawer on a free screen.
-      // Presenting it answers nothing. Under another modal the request is offered
-      // through `Permission requested` instead, and it opens here once that
-      // screen is free again.
+      // Presenting it answers nothing. Under another modal, or over unfinished
+      // text, the request is offered instead, and it opens here once the screen
+      // is free again. Each request opens itself once, so one somebody closed
+      // stays closed until they ask for it.
       for (const key of [...presentedRequests]) {
         if (!current.agent.requests.some((request) => request.key === key)) {
           presentedRequests.delete(key);
@@ -4492,13 +4561,7 @@ function* drive(
           liveOf(current, preparingOf(admitting), sidekickReading(state)),
         );
         if (presented.state.refusal === undefined) {
-          // Opened by arrival, so focus starts on the request's reading rather
-          // than on a choice: a key already in flight decides nothing, and a
-          // person moves to a choice before Enter can select it.
-          state = Object.freeze({
-            ...presented.state,
-            restore: Object.freeze({ kind: "reveal" as const, key: "drawer:permission:anchor" }),
-          });
+          state = presented.state;
         }
       } else if (
         arriving !== undefined &&
@@ -4591,7 +4654,7 @@ function* drive(
         }
       }
       if (broken !== undefined) {
-        state = Object.freeze({ ...standing, refusal: broken });
+        state = Object.freeze({ ...standing, refusalOwner: "round", refusal: broken });
       } else if (built !== undefined && built.ok) {
         state = adopting;
         reading = candidate;
@@ -4612,7 +4675,7 @@ function* drive(
         // The route did not resolve at that position. The standing reading is
         // kept and the reason is said beside it: unlike the refusal above,
         // there *is* a reading to stand beside.
-        state = Object.freeze({ ...standing, refusal: built.error.message });
+        state = Object.freeze({ ...standing, refusalOwner: "round", refusal: built.error.message });
         const back = yield* reproject(state, reading, current);
         if (back.broken === undefined) {
           reading = back.reading;
@@ -4624,6 +4687,7 @@ function* drive(
       }
       presentedAt = showing();
       rendered = painted.rendered;
+      const previousFocus = committedFrame?.view.focused;
       rememberCommitted(painted);
       presenting = presentedDrawer(painted.view);
       let committed = painted;
@@ -4639,7 +4703,7 @@ function* drive(
       // A focus claim this commit satisfied is spent here, at the commit that
       // satisfied it: what the tree answers is the only thing that says whether
       // the control a claim named actually took it.
-      state = focusSettled(view, settledFocus, painted.admission);
+      state = focusSettled(view, settledFocus, painted.admission, previousFocus);
       if (settledFocus !== focused) {
         focused = settledFocus;
         const again = yield* draw();
@@ -4656,7 +4720,7 @@ function* drive(
       }
       keepCommitted(committed);
       visibleWindows = committed.admission.windows;
-      activitySecond = nextChatActivitySecond(committed.view, committed.admission);
+      activitySecond = nextActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
       }
@@ -4776,8 +4840,11 @@ function liveOf(
     commandOutput: session.commandOutput,
     question: session.overlay.question,
     expansion: session.expansion.state,
+    expansionStarted: session.expansionStarted,
     pausable: session.controller !== undefined,
     running: session.live,
+    roundStarted: session.entryStarted,
+    roundSeconds: session.entrySeconds,
     agent: session.agent,
     lifecycle: session.lifecycle,
     componentActivity: session.activity?.activity(),
@@ -5144,8 +5211,15 @@ function savedTurnRows(
     known.answers.map((one) => [`${one.conversation}:${one.turn}`, one.message]),
   );
   const controls = new Map<string, string[]>();
+  const operations = new Map<string, SidekickOperation[]>();
   for (const operation of known.operations) {
     const key = `${operation.conversation}:${operation.response}`;
+    const ran = operations.get(key);
+    if (ran === undefined) {
+      operations.set(key, [operation]);
+    } else {
+      ran.push(operation);
+    }
     const names = controls.get(key);
     if (names === undefined) {
       controls.set(key, [operation.component]);
@@ -5177,6 +5251,10 @@ function savedTurnRows(
         own === undefined
           ? undefined
           : Object.freeze(controls.get(`${turn.conversation}:${own}`) ?? []),
+      operations:
+        own === undefined
+          ? undefined
+          : Object.freeze(operations.get(`${turn.conversation}:${own}`) ?? []),
       title: titleOf(turn.asked, turn.title),
       state: savedState(turn),
       usage: turn.usage,
@@ -5745,23 +5823,32 @@ function* watch(
  * One normalized issue as a form message.
  *
  * The field is read from the issue's own instance path, so a message sits under
- * the field it is about. An issue about the object as a whole — a missing
- * required name — carries no field and is shown against the form.
+ * the field it is about. A missing required name has no such path and its
+ * parameters are withheld, so its field is one the form requires and the answer
+ * left out: the one the sentence names, or, where the sentence is withheld too,
+ * the next one in the form's order. An issue that fits none of them carries no
+ * field and is shown against the form.
  */
-function reported(outcome: { readonly issues: readonly NormalizedIssue[] }): ReplFormMessage[] {
+function reported(
+  outcome: { readonly issues: readonly NormalizedIssue[] },
+  form: ReplQuestionForm,
+  values: Readonly<Record<string, string>>,
+): ReplFormMessage[] {
+  const missing = form.fields
+    .filter((one) => values[one.name] === undefined && requiredNow(form, values, one))
+    .map((one) => one.name);
   return outcome.issues.map((issue) => {
     const named = /^\/([^/]+)/.exec(issue.instancePath)?.[1];
-    const missing =
-      issue.keyword === "required" && isObject(issue.params)
-        ? issue.params["missingProperty"]
-        : undefined;
-    const field = named ?? (typeof missing === "string" ? missing : undefined);
+    const absent =
+      issue.keyword !== "required" || named !== undefined
+        ? undefined
+        : (missing.find((name) => issue.message.includes(`'${name}'`)) ?? missing[0]);
+    if (absent !== undefined) {
+      missing.splice(missing.indexOf(absent), 1);
+    }
+    const field = named ?? absent;
     return { ...(field === undefined ? { field: undefined } : { field }), message: issue.message };
   });
-}
-
-function isObject(value: Json): value is { [key: string]: Json } {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** What performing one intent produced. */
@@ -6001,7 +6088,7 @@ function* perform(
       chat.accepted(intent.held);
       yield* spawn(function* (): Operation<void> {
         const sent = yield* admitted.value.completion;
-        if (!sent.ok && !hasRetainedFailure(sent.error)) {
+        if (!sent.ok && !skipCompletionNotice(sent.error)) {
           chat.refuse(sent.error.message);
         }
         wakes.send({ kind: "session" });
@@ -6093,14 +6180,15 @@ function* perform(
       //
       // The schema decides, through the same compiled validator the request
       // carries. Nothing here reads the form or judges a value.
-      const outcome = session.overlay.question?.submit(intent.values);
+      const question = session.overlay.question;
+      const outcome = question?.submit(intent.values);
       wakes.send({ kind: "session" });
-      if (outcome === undefined) {
+      if (question === undefined || outcome === undefined) {
         return {};
       }
       return outcome.kind === "answered"
         ? { answered: outcome.answer }
-        : { messages: reported(outcome) };
+        : { messages: reported(outcome, question.form, intent.values) };
     }
     case "answer-sidekick": {
       // The one question this key names, checked here and nowhere else. A key
@@ -6119,7 +6207,7 @@ function* perform(
       const outcome = asked.submit(intent.values);
       return outcome.kind === "answered"
         ? { askingAnswered: true }
-        : { askingMessages: reported(outcome) };
+        : { askingMessages: reported(outcome, asked.form, intent.values) };
     }
     case "inspect-configuration": {
       const asked = intent.model;
@@ -6195,7 +6283,7 @@ function* perform(
       }
       yield* spawn(function* (): Operation<void> {
         const sent = yield* admitted.value.completion;
-        if (!sent.ok && !hasRetainedFailure(sent.error)) {
+        if (!sent.ok && !skipCompletionNotice(sent.error)) {
           chat.refuse(sent.error.message);
         }
         wakes.send({ kind: "session" });
@@ -6415,6 +6503,7 @@ function* prepared(
       renderer.resize(size);
       let view = yield* compose(size);
       if (
+        view.live.roundStarted !== undefined ||
         view.live.componentActivity !== undefined ||
         view.live.sidekick?.responseActivity !== undefined ||
         view.live.sidekick?.pending !== undefined ||
@@ -6618,10 +6707,12 @@ export function* commitReplFrame(
       route !== undefined || (region !== undefined && hasRegion(presentation.descriptions, region))
     );
   });
-  const hintGeometry =
-    offered.length === 0 ? undefined : yield* renderer.measure(skeletonOps(root), view.size);
-  if (hintGeometry !== undefined && !hintGeometry.ok) {
-    return hintGeometry;
+  const overlayGeometry =
+    offered.length === 0 && overlay?.copyReceipt === undefined
+      ? undefined
+      : yield* renderer.measure(skeletonOps(root), view.size);
+  if (overlayGeometry !== undefined && !overlayGeometry.ok) {
+    return overlayGeometry;
   }
   // Revalidated here: after the measurement, and before anything is mounted.
   // This is the last moment abandoning the frame is free — one statement later
@@ -6665,7 +6756,15 @@ export function* commitReplFrame(
   // tree owns focus, and decoration is the one thing that needs to know where it
   // ended up. A row's own `>` cue is the view's and is therefore a frame behind;
   // this is the frame's own answer.
-  const ops = committedOps(root, nodeByKey, mounted, cells, tree.focused(), overlay?.highlights);
+  const ops = committedOps(
+    root,
+    nodeByKey,
+    mounted,
+    cells,
+    tree.focused(),
+    overlay?.highlights,
+    renderer.colour,
+  );
   const follow = prepared.value.followBounds;
   const hover = overlay?.followHover;
   if (
@@ -6682,18 +6781,38 @@ export function* commitReplFrame(
   ) {
     ops.splice(-1, 0, ...followTooltipOps(follow));
   }
-  if (hintGeometry !== undefined) {
-    ops.splice(-1, 0, ...focusHintOps(root, hintGeometry.value, view.size, offered));
+  if (overlayGeometry !== undefined && offered.length > 0) {
+    ops.splice(-1, 0, ...focusHintOps(root, overlayGeometry.value, view.size, offered));
   }
-  if (overlay?.copyReceipt !== undefined) {
-    ops.splice(-1, 0, ...copyReceiptOps(view.size, prepared.value.footerTop, overlay.copyReceipt));
+  if (overlayGeometry !== undefined && overlay?.copyReceipt !== undefined) {
+    const scrolling = new Set(presentation.manifest.viewports.map((slot) => slot.id));
+    ops.splice(
+      -1,
+      0,
+      ...copyReceiptOps(
+        view.size,
+        prepared.value.footerTop,
+        overlay.copyReceipt,
+        standingControls(root, scrolling).flatMap((id) => overlayGeometry.value.boundsOf(id) ?? []),
+      ),
+    );
   }
   const drawn = yield* renderer.draw({
     ops,
     boxes: drawnBoxesOf(root, nodeByKey, mounted),
     scrolls: presentation.manifest.viewports.flatMap((slot) => {
       const node = slot.owner === undefined ? undefined : nodeByKey.get(slot.owner);
-      return node === undefined || !mounted.has(node) ? [] : [{ id: slot.id, node }];
+      if (node === undefined || !mounted.has(node)) {
+        return [];
+      }
+      // The divider ends the chat and holds its Jump to latest, so the wheel
+      // over it moves the chat too.
+      return slot.window === SIDEKICK_WINDOW
+        ? [
+            { id: slot.id, node },
+            { id: trayDivider(slot.region), node },
+          ]
+        : [{ id: slot.id, node }];
     }),
     // Every region and every viewport, so where one landed is a fact the frame
     // carries rather than something a later caller works out again.
@@ -6719,6 +6838,23 @@ export function* commitReplFrame(
     context: prepared.value.context,
     nodeByKey,
   });
+}
+
+/**
+ * The controls standing outside every scrolling viewport.
+ *
+ * Rows inside a viewport are left out because they fill it: counting them would
+ * leave a pane of selectable rows nowhere to show an overlay, and a person can
+ * scroll one of them clear.
+ */
+function standingControls(root: ReplBox, scrolling: ReadonlySet<string>): readonly string[] {
+  if (scrolling.has(root.id)) {
+    return [];
+  }
+  return [
+    ...(root.control ? [root.id] : []),
+    ...root.children.flatMap((child) => standingControls(child, scrolling)),
+  ];
 }
 
 /** Which boxes this frame may publish a target for, and under which node. */
@@ -6749,8 +6885,6 @@ export interface ReplPrepared {
   readonly footerTop: number | undefined;
   readonly followBounds?: ReplBounds;
 }
-
-const MESSAGE_MIN_ROWS = 3;
 
 /** One measuring context, which describes every scrolling viewport empty. */
 function measuringAt(
@@ -6917,9 +7051,9 @@ export function* prepareFrame(
   // allocated it would otherwise describe none — leaving the queue no width to
   // fit against, and so no fitted rows for any later pass to admit. It is a
   // blank row until something has been fitted, so it makes no column wider.
-  const historyRuns = createHistoryMapPreparation(view);
+  const timeline = stagedWorkspace(view) === undefined ? undefined : timelineOf(view);
   const probe = presentationFor(view, {
-    historyRuns,
+    timeline,
     ...measuringAt(undefined, false, undefined),
     queueProbe: true,
   });
@@ -6930,41 +7064,22 @@ export function* prepareFrame(
   const widths = widthsOf(probe.manifest, first.value);
   const staged = stagedWorkspace(view);
   const workspace = staged !== undefined;
-  const reasonInHeader = workspace ? executionRefusal(view) : undefined;
-  const header =
-    reasonInHeader === undefined || widths.surfaceBody < 1
-      ? Ok([])
-      : yield* fitPlain(
-          renderer,
-          view.size,
-          [{ key: "header-refusal", text: reasonInHeader }],
-          view.size.columns,
-          guidanceStore,
-        );
-  if (!header.ok) {
-    return header;
-  }
-  const headerLimit = Math.max(1, Math.floor(view.size.rows / 4));
-  const refusalPosition = view.state.refusalPosition;
-  const headerRefusalWindow =
-    header.value.length > headerLimit
-      ? admitRows({
-          offset: refusalPosition?.reason === view.state.refusal ? (refusalPosition?.from ?? 0) : 0,
-          total: header.value.length,
-          capacity: headerLimit - 1,
-        })
-      : undefined;
-  const headerRefusal = (
-    headerRefusalWindow === undefined
-      ? header.value
-      : header.value.slice(
-          headerRefusalWindow.from,
-          headerRefusalWindow.from + headerRefusalWindow.count,
-        )
-  ).map((row) => row.text);
-  if (headerRefusalWindow !== undefined) {
-    const { from, count, total } = headerRefusalWindow;
-    headerRefusal.push(`Wheel here to read the refusal · ${from + 1}–${from + count} of ${total}`);
+  let actionRefusal: string | undefined;
+  if (workspace && view.state.refusal !== undefined) {
+    // The Round buttons span both readings. Leave a cell at either edge.
+    const room =
+      (view.state.refusalOwner ?? "round") === "round" ? widths.surface - 2 : widths.body;
+    const fitted = yield* fitCells(
+      renderer,
+      view.size,
+      `× ${view.state.refusal.replace(/\s+/g, " ").trim()}`,
+      "",
+      room,
+    );
+    if (!fitted.ok) {
+      return fitted;
+    }
+    actionRefusal = fitted.value.text;
   }
   const drawerRoom = widths.drawer ?? 0;
   const help =
@@ -7078,22 +7193,16 @@ export function* prepareFrame(
   // engine gave it, and a header that overflows draws as two rows of its own
   // pane's body.
   const configureLabel = workspace ? configureLabelOf(view) : undefined;
-  const configureRoom = workspace ? configureRoomOf(widths) : undefined;
   let configure: ReplFittedLabel | undefined;
-  const headerContext: ReplPresentationContext = {
-    ...measuringAt(widths, false, undefined),
-    jumpToLatest: true,
-  };
+  const headerContext = measuringAt(widths, false, undefined);
   const wrapped = new Set<string>();
-  const lateWrapped = new Set<string>();
   const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
-  const measureConfigure =
-    configureLabel !== undefined &&
-    configureRoom !== undefined &&
-    initialHeaders.some((line) => line.key === "header:tray");
+  const trayLine = initialHeaders.find((line) => line.key === "header:tray");
   const headerBatch = [
     ...initialHeaders.map((line) => line.text),
-    ...(measureConfigure ? [configureLabel] : []),
+    ...(trayLine === undefined || configureLabel === undefined
+      ? []
+      : [trayLine.text.replace(configureLabel, () => "")]),
   ];
   if (headerBatch.length > 0) {
     const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
@@ -7101,61 +7210,42 @@ export function* prepareFrame(
       return measuredHeaders;
     }
     for (const [index, line] of initialHeaders.entries()) {
-      if (measuredHeaders.value[index] > line.room) {
-        if (line.withLatest) {
-          lateWrapped.add(line.key);
-        } else {
-          wrapped.add(line.key);
+      if (measuredHeaders.value[index] <= line.room) {
+        continue;
+      }
+      if (line !== trayLine) {
+        wrapped.add(line.key);
+      } else if (configureLabel !== undefined) {
+        // The settings name is the only part of this row without a fixed length,
+        // and the panel it opens says all of it.
+        const fitted = yield* fitCells(
+          renderer,
+          view.size,
+          configureLabel,
+          "",
+          Math.max(1, line.room - measuredHeaders.value[initialHeaders.length]),
+        );
+        if (!fitted.ok) {
+          return fitted;
         }
+        configure = fitted.value;
       }
-    }
-    if (measureConfigure && measuredHeaders.value[initialHeaders.length] > configureRoom) {
-      const fitted = yield* fitCells(renderer, view.size, configureLabel, "", configureRoom);
-      if (!fitted.ok) {
-        return fitted;
-      }
-      configure = fitted.value;
-      wrapped.add("header:tray");
     }
   }
-  let showJumpToLatest = false;
   let messageText: number | undefined;
-  let historyRoom: number | undefined;
-  let historySpace: number | undefined;
-  /**
-   * How the non-wide History row divides itself, in whole cells.
-   *
-   * Copied out of one bounded measurement of the row's two parts asked on their
-   * own, before anything is admitted, and then stated in every pass after it.
-   * A `fit` child answers about the room its parent was given, so a map fitted
-   * beside the controls takes the room first and every control comes back on
-   * part of a cell; measuring them apart is what makes the split whole.
-   */
-  let historyParts: { readonly map: number; readonly actions: number } | undefined;
-  /**
-   * The accepted wide row's own map, bounded by its controls' own need. See
-   * {@link wideHistoryWidths}.
-   */
-  let historyWideMap: number | undefined;
   const queuing = (context: ReplPresentationContext): ReplPresentationContext => ({
     ...context,
-    historyRuns,
-    headerRefusal,
-    headerRefusalWindow,
+    timeline,
+    actionRefusal,
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
     recovery: recovery.value,
     queueStatus: queueStatus.value,
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
-    ...(historySpace === undefined ? {} : { historyGap: historySpace }),
     ...(messageText === undefined ? {} : { queueText: messageText }),
-    ...(historyRoom === undefined ? {} : { historyMap: historyRoom }),
-    ...(historyParts === undefined ? {} : { historySplit: historyParts }),
-    ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
-    ...(showJumpToLatest ? { jumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -7232,63 +7322,6 @@ export function* prepareFrame(
     (id) => fitted.value.boundsOf(id)?.width,
     widths.body,
   );
-  historyRoom = historyMapWidth(
-    probed.manifest,
-    (id) => fitted.value.boundsOf(id)?.width,
-    view.size.columns,
-  );
-  // How each row divides itself, from its two parts asked on their own. One
-  // bounded measurement of a tree that mounts nothing and publishes no target:
-  // a fitted row holding exactly the offered control nodes with their own
-  // labels and gap, and a fitted row holding the map's own runs. What is
-  // copied out is whole widths, before the next engine call takes the engine's
-  // memory of this one.
-  //
-  // Not a loop, and not derived from the row that was compressed: the question
-  // is what these things need, and a rectangle one of them was squeezed into is
-  // the answer this replaces.
-  const parts = historyProbeOf(probed.manifest, view.size);
-  if (parts !== undefined) {
-    // This tree contains the actual runs, control labels and layout props
-    // the probe would send to the engine. Keep one copied answer per command.
-    const key =
-      store === undefined ? undefined : JSON.stringify([view.size.columns, view.size.rows, parts]);
-    const held = store?.historyProbe;
-    const apart =
-      held !== undefined &&
-      held.renderer === renderer &&
-      held.engine === renderer.engines().measuring &&
-      held.key === key
-        ? Ok(held.measured)
-        : yield* renderer.measure(skeletonOps(parts), view.size);
-    if (!apart.ok) {
-      return apart;
-    }
-    if (store !== undefined && key !== undefined && held?.measured !== apart.value) {
-      store.historyProbe = {
-        renderer,
-        engine: renderer.engines().measuring,
-        key,
-        measured: apart.value,
-      };
-    }
-    if (profileFor(view.size) === "wide") {
-      const bounded = wideHistoryWidths(
-        (id) => {
-          const width = fitted.value.boundsOf(id)?.width;
-          // Overflowing map text can enlarge the measured row beyond the terminal.
-          return width === undefined ? undefined : Math.min(width, view.size.columns);
-        },
-        (id) => apart.value.boundsOf(id)?.width,
-      );
-      if (bounded !== undefined) {
-        historyWideMap = bounded.map;
-        historySpace = bounded.gap;
-      }
-    } else {
-      historyParts = historySplitOf((id) => apart.value.boundsOf(id)?.width, view.size.columns);
-    }
-  }
   // Where a route drawer goes, now that the block it must stay clear of has
   // been fitted and placed. The guidance is as many rows as its words need, so
   // this is read from the rows the frame published rather than counted here.
@@ -7302,7 +7335,8 @@ export function* prepareFrame(
     view.size,
     guidanceBottomOf(probed.manifest, fitted.value),
     workspace,
-    permissionBesideConversation(view),
+    permissionBesidePane(view),
+    sessionsFolded(view),
   );
   // The structural skeleton, under that envelope: every scrolling viewport
   // empty, with the controls that sit around it already in place. This is the
@@ -7370,7 +7404,7 @@ export function* prepareFrame(
   };
   // A waiting queue can change its own height as the composer grows.
   const initialComposer = yield* measureComposer(
-    (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS,
+    (staged?.queued.length ?? 0) > 0 ? 1 : workspaceMessageRows(view.size),
   );
   if (!initialComposer.ok) {
     return initialComposer;
@@ -7396,22 +7430,40 @@ export function* prepareFrame(
   // small publishes no transcript and no routed outlet, so there is no measured
   // region to fit one to. That is different from a pane too narrow to hold a
   // grapheme, which is a refusal and stays one.
+  const sides = sidesShown(view);
+  const shownReading = sides ? sideView(view, "output") : view;
   const reading =
     widths.surfaceBody < 1
       ? Ok(undefined)
       : yield* prepareReading(
           renderer,
           view.size,
-          selectedWorkLines(view, store?.formatted, store?.sourceInspections),
+          selectedWorkLines(shownReading, store?.formatted, store?.sourceInspections),
           widths.surfaceBody,
           store,
-          readingColumns(view),
+          readingColumns(shownReading),
+        );
+  const sourceBody = sides ? (widths.sourceBody ?? 0) : 0;
+  const sourceView = sourceBody < 1 ? undefined : sideView(view, "source");
+  const sourceReading =
+    sourceView === undefined
+      ? Ok(undefined)
+      : yield* prepareReading(
+          renderer,
+          view.size,
+          selectedWorkLines(sourceView, store?.formatted, store?.sourceInspections),
+          sourceBody,
+          store?.source,
+          readingColumns(sourceView),
         );
   // What this frame formatted is all the reading goes on holding.
   store?.formatted.settle();
   store?.sourceInspections.settle();
   if (!reading.ok) {
     return reading;
+  }
+  if (!sourceReading.ok) {
+    return sourceReading;
   }
   // A drawer row is one displayed row: fitting the presented question or
   // permission text before admission keeps wrapped content reachable.
@@ -7487,7 +7539,11 @@ export function* prepareFrame(
   const height =
     message.value === undefined
       ? 1
-      : Math.min(Math.max(MESSAGE_MIN_ROWS, fittedRows), MESSAGE_VALUE_ROWS, maxRows);
+      : Math.min(
+          Math.max(workspaceMessageRows(view.size), fittedRows),
+          MESSAGE_VALUE_ROWS,
+          maxRows,
+        );
   // The newest rows, because the end is where somebody is typing.
   const messageSlice = (rows: number): readonly string[] | undefined =>
     message.value === undefined
@@ -7544,18 +7600,18 @@ export function* prepareFrame(
     }
     let drawer: ReplBounds | undefined;
     if (workspace && presentedDrawer(view)?.kind === "configure") {
-      const trigger = layout.boundsOf(`box:${inspection}:sidekick:configure`);
+      const trigger = layout.boundsOf(trayDivider(inspection));
       const layer = layout.boundsOf("box:drawer:layer");
       if (trigger !== undefined && layer !== undefined) {
         const bottom = Math.floor(trigger.y);
         const top = Math.max(
-          Math.floor(layer.y),
+          Math.floor(layer.y) + 1,
           bottom - configurePanelHeight(view, widths.drawer, notices.value),
         );
         drawer = {
           x: Math.floor(trigger.x),
           y: top,
-          width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
+          width: Math.floor(trigger.width),
           height: Math.max(0, bottom - top),
         };
         presentation = measuringComposerAt(nextRows, drawer);
@@ -7577,10 +7633,10 @@ export function* prepareFrame(
   if (!initialPlacement.ok) {
     return initialPlacement;
   }
-  let placed = initialPlacement.value.presentation;
-  let geometry = initialPlacement.value.measured;
-  let configureDrawer = initialPlacement.value.configureDrawer;
-  let shown = messageSlice(initialPlacement.value.rows);
+  const placed = initialPlacement.value.presentation;
+  const geometry = initialPlacement.value.measured;
+  const configureDrawer = initialPlacement.value.configureDrawer;
+  const shown = messageSlice(initialPlacement.value.rows);
   // The History band, measured against the terminal's own width. Prepared
   // beside the reading: where a mark lands is a proportion of the rail's
   // measured columns, so the pass that asks how wide the band is cannot
@@ -7692,7 +7748,9 @@ export function* prepareFrame(
     return details;
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
-  const fittedSessions = yield* sessions.fit(view, renderer, widths.listBody);
+  const fittedSessions = sessionsFolded(view)
+    ? Ok(NO_SESSION_ROWS)
+    : yield* sessions.fit(view, renderer, widths.listBody);
   if (!fittedSessions.ok) {
     return fittedSessions;
   }
@@ -7704,44 +7762,18 @@ export function* prepareFrame(
       manifest,
       widths,
       reading: reading.value,
+      sourceReading: sourceReading.value,
       preview: preview.value,
       chatSequence: chat.value,
       queue: queued.value,
       ...(tabList === undefined ? {} : { tabList }),
       notices: notices.value,
       details: details.value,
-      headerRefusalWindow,
       boundsOf: (id: string) => measured.boundsOf(id),
     });
-  let admission = admitFrom(placed.manifest, geometry);
-  // `sidekick:latest` joins the tray only after chat admission proves newer
-  // rows lie below the viewport. Apply its precomputed wrap decision and
-  // re-measure viewport room so neither the tray nor the chat overflows.
-  if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
-    showJumpToLatest = true;
-    let trayChanged = false;
-    for (const key of lateWrapped) {
-      if (!wrapped.has(key)) {
-        wrapped.add(key);
-        trayChanged = true;
-      }
-    }
-    if (trayChanged || wrapped.has("header:tray-actions")) {
-      const nextPlacement = yield* placeAt(height);
-      if (!nextPlacement.ok) {
-        return nextPlacement;
-      }
-      placed = nextPlacement.value.presentation;
-      geometry = nextPlacement.value.measured;
-      configureDrawer = nextPlacement.value.configureDrawer;
-      if (nextPlacement.value.rows !== initialPlacement.value.rows) {
-        shown = messageSlice(nextPlacement.value.rows);
-      }
-      admission = admitFrom(placed.manifest, geometry);
-    }
-  }
+  const admission = admitFrom(placed.manifest, geometry);
   const context: ReplPresentationContext = {
-    historyRuns,
+    timeline,
     widths,
     admission,
     measuring: false,
@@ -7749,6 +7781,7 @@ export function* prepareFrame(
     entriesRows,
     capture: "capture",
     reading: reading.value,
+    sourceReading: sourceReading.value,
     preview: preview.value,
     chat: chat.value?.fitted,
     chatSequence: chat.value,
@@ -7757,18 +7790,13 @@ export function* prepareFrame(
     sessionMaterialize: sessions.materialize,
     message: shown,
     guidance: guidanceRows,
-    headerRefusal,
-    headerRefusalWindow,
+    actionRefusal,
     drawerHelp,
     refusal: refusalRows,
     rail: rail.value,
     drawer: envelope,
     ...(configureDrawer === undefined ? {} : { configureDrawer }),
     queueText: messageText,
-    historyMap: historyRoom,
-    historyGap: historySpace,
-    historySplit: historyParts,
-    wideHistoryMap: historyWideMap,
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
     draft: draftRows,
@@ -7896,7 +7924,7 @@ export function* prepareFrame(
       return edited;
     }
   }
-  const footerBounds = geometry.boundsOf("box:footer") ?? geometry.boundsOf("box:round-bar");
+  const footerBounds = geometry.boundsOf("box:footer");
   const footerTop = footerBounds === undefined ? undefined : Math.floor(footerBounds.y);
   const followBounds =
     geometry.boundsOf("box:transcript:work:follow") ?? geometry.boundsOf("box:content:work:follow");
@@ -7928,23 +7956,63 @@ function* prepareNotices(
   width: number,
 ): Operation<Result<ReplPreparedNotices | undefined>> {
   const notices = drawerNoticesOf(view);
-  const room = width - NOTICE_INDENT.length;
+  const indent =
+    presentedDrawer(view)?.kind === "configure" ? " ".repeat(CONFIGURE_LABEL_WIDTH) : NOTICE_INDENT;
+  const room = width - indent.length;
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
   const prepared = new Map<string, { lines: string[]; cells?: number }>();
+  const prefix = "drawer:configure:model:";
+  const models = notices.filter((one) => one.key.startsWith(prefix));
+  if (models.length) {
+    const available = Math.max(2, width - CONFIGURE_LABEL_WIDTH - 5);
+    const names = yield* fitCellsTogether(
+      renderer,
+      view.size,
+      models.map((one) => ({ text: one.text, keep: "" })),
+      Math.floor(available / 2),
+    );
+    if (!names.ok) {
+      return names;
+    }
+    const sizes = yield* measureCellWidths(
+      renderer,
+      view.size,
+      names.value.map((one) => one.text),
+    );
+    if (!sizes.ok) {
+      return sizes;
+    }
+    const longest = Math.max(...sizes.value);
+    const ids = yield* fitCellsTogether(
+      renderer,
+      view.size,
+      models.map((one) => ({ text: one.key.slice(prefix.length), keep: "" })),
+      available - longest,
+    );
+    if (!ids.ok) {
+      return ids;
+    }
+    for (const [i, model] of models.entries()) {
+      prepared.set(model.key, {
+        lines: [names.value[i].text, " ".repeat(3 + longest - sizes.value[i]) + ids.value[i].text],
+      });
+    }
+  }
   const choice = (key: string) =>
     key.startsWith("drawer:configure:effort:") ||
-    key.startsWith("drawer:configure:model:") ||
     key.startsWith("drawer:permission:choice:") ||
     key === "drawer:permission:delegate";
   for (const inline of [false, true]) {
-    const lines = notices.filter((one) => choice(one.key) === inline);
+    const lines = notices.filter(
+      (one) => !one.key.startsWith(prefix) && choice(one.key) === inline,
+    );
     if (lines.length === 0) {
       continue;
     }
     const inset =
-      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH;
+      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH + 4;
     const fitted = yield* fitPlain(
       renderer,
       view.size,
@@ -7972,7 +8040,7 @@ function* prepareNotices(
     for (const one of fitted.value) {
       prepared
         .get(one.line)
-        ?.lines.push(inline ? one.text : `${NOTICE_INDENT}${" ".repeat(one.indent)}${one.text}`);
+        ?.lines.push(inline ? one.text : `${indent}${" ".repeat(one.indent)}${one.text}`);
     }
   }
   return Ok(prepared);
@@ -8020,6 +8088,7 @@ function widthsOf(manifest: ReplLayoutManifest, measured: ReplMeasured): ReplMea
     const found = manifest.contents.find((content) => content.id === id);
     return found === undefined ? paneOf(...names) : widthOf(measured, found.id);
   };
+  const drawer = manifest.viewports.find((slot) => slot.region === "drawer");
   return {
     // Narrow has one routed outlet and no columns, so every row that would land
     // in a column lands there instead.
@@ -8028,9 +8097,12 @@ function widthsOf(manifest: ReplLayoutManifest, measured: ReplMeasured): ReplMea
     inspection: paneOf("inspection", "content"),
     // Each column's body, which is its pane less the gutter on each side.
     surfaceBody: bodyOf(TRANSCRIPT_BODY, "transcript", "content"),
+    sourceBody: manifest.contents.some((content) => content.id === SOURCE_BODY)
+      ? widthOf(measured, SOURCE_BODY)
+      : undefined,
     listBody: bodyOf(SIDEBAR_BODY, "sidebar", "content"),
     body: bodyOf(SIDEKICK_BODY, "inspection", "content"),
-    drawer: widthOf(measured, manifest.viewports.find((slot) => slot.region === "drawer")?.id),
+    drawer: Math.max(0, widthOf(measured, drawer?.id) - (drawer?.gutter ?? 0)),
     queue: widthOf(measured, manifest.contents.find((content) => content.id === QUEUE_TEXT)?.id),
   };
 }

@@ -20,15 +20,18 @@
           <Terminal.Type text="Save the label colour." />
           <Terminal.Key key="Enter" />
           <Repl.Sidekick.OpenAnswer />
-          <Terminal.Type text="amber" />
+          <Terminal.WaitForText text="○ amber" focused={true} />
           <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="◉ amber" focused={true} />
+          <Terminal.WaitForText text="Submit to Sidekick" as="submitAnswer" />
+          <Terminal.Click at={submitAnswer} />
           <Terminal.WaitForText text="The saved label is amber." />
           <Repl.Focus.Message />
           <Terminal.Type text="Inspect the earlier run." />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="[R] Round 235 · × failed" />
           <Terminal.WaitForText text="Automatic feedback · generating" />
-          <Terminal.WaitForText text="Stop" as="stop" />
+          <Terminal.WaitForText text="Stop Sidekick" as="stop" />
           <Terminal.Click at={stop} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="failed" />
           <Terminal.WaitForText text="Feedback receipt unknown." at={{row:failed.row+1,column:failed.column+4}} />
@@ -42,7 +45,7 @@
             <Terminal.WaitForText text="Discard" as="bar" />
             <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={n + " Live ✓"} row={35} />
+            <Terminal.WaitForText text={n + " ✓"} row={35} />
           </Each>
           <Repl.Focus.Message />
           <Terminal.Type text="Inspect the next run separately." />

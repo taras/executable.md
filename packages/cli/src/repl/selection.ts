@@ -16,9 +16,13 @@ import {
   DRAWER_WINDOW,
   MARKER_ROOM,
   READING_WINDOW,
+  SIDE_COLUMNS,
+  sidesShown,
+  SOURCE_WINDOW,
   SESSIONS_WINDOW,
   SIDEKICK_WINDOW,
   inputHeld,
+  permissionEdgeOf,
   stagedWorkspace,
   type ReplPresentationContext,
   type ReplView,
@@ -40,7 +44,7 @@ export interface ReplCommittedFrame {
   readonly nodeByKey: ReadonlyMap<string, string>;
 }
 
-type ReadablePane = "reading" | "chat" | "transcript" | "inspection";
+type ReadablePane = "reading" | "source" | "chat" | "transcript" | "inspection";
 
 /** One visible selectable row inside a readable pane. */
 export interface ReplSelectableRow {
@@ -235,10 +239,13 @@ function isReadableDrawer(view: ReplView): boolean {
   );
 }
 
-function rawReadingRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] {
-  const reading = frame.context.reading;
-  const win = frame.context.admission.windows.get(READING_WINDOW);
-  const viewport = viewportBox(frame, READING_WINDOW);
+function rawReadingRows(
+  frame: ReplCommittedFrame,
+  name: typeof READING_WINDOW | typeof SOURCE_WINDOW,
+): readonly RawSelectableRow[] {
+  const reading = name === SOURCE_WINDOW ? frame.context.sourceReading : frame.context.reading;
+  const win = frame.context.admission.windows.get(name);
+  const viewport = viewportBox(frame, name);
   if (reading === undefined || win === undefined || viewport === undefined) {
     return [];
   }
@@ -398,8 +405,8 @@ function rawInspectionRows(frame: ReplCommittedFrame): readonly RawSelectableRow
         (candidate) => `${" ".repeat(candidate.indent)}${candidate.text}` === raw,
       );
     }
-    const prefix = piece === undefined ? 0 : piece.indent;
-    const textSlice = piece === undefined ? raw : piece.text;
+    const prefix = piece === undefined ? permissionEdgeOf(child.key, raw) : piece.indent;
+    const textSlice = piece === undefined ? raw.slice(prefix) : piece.text;
     found.push({
       key: child.key,
       row: Math.floor(bounds.y),
@@ -494,6 +501,27 @@ function graphemeAt(
   return { start: row.stops[last].offset, end: row.stops[last + 1].offset };
 }
 
+/** Whether a form or drawer takes the pointer from the panes under it here. */
+function covered(frame: ReplCommittedFrame, at: ReplPointerAt): boolean {
+  if (inputHeld(frame.view)) {
+    return true;
+  }
+  const drawerLayer = frame.rendered.map.regionOf("box:drawer:layer");
+  return drawerLayer !== undefined && containsPoint(drawerLayer, at);
+}
+
+/** The stop of the Round's Source or Output under a press, where both are drawn. */
+export function sideAt(frame: ReplCommittedFrame, at: ReplPointerAt): string | undefined {
+  if (!sidesShown(frame.view) || covered(frame, at)) {
+    return undefined;
+  }
+  const side = SIDE_COLUMNS.find(({ id }) => {
+    const bounds = frame.rendered.map.regionOf(id);
+    return bounds !== undefined && containsPoint(bounds, at);
+  });
+  return side === undefined ? undefined : frame.nodeByKey.get(side.anchor);
+}
+
 function paneContaining(frame: ReplCommittedFrame, at: ReplPointerAt): ReadablePane | undefined {
   const drawerViewport = viewportBox(frame, DRAWER_WINDOW);
   if (drawerViewport !== undefined && isReadableDrawer(frame.view)) {
@@ -502,14 +530,11 @@ function paneContaining(frame: ReplCommittedFrame, at: ReplPointerAt): ReadableP
       return "inspection";
     }
   }
-  if (inputHeld(frame.view)) {
-    return undefined;
-  }
-  const drawerLayer = frame.rendered.map.regionOf("box:drawer:layer");
-  if (drawerLayer !== undefined && containsPoint(drawerLayer, at)) {
+  if (covered(frame, at)) {
     return undefined;
   }
   for (const [windowName, pane] of [
+    [SOURCE_WINDOW, "source"],
     [READING_WINDOW, "reading"],
     [SIDEKICK_WINDOW, "chat"],
     [SESSIONS_WINDOW, "transcript"],
@@ -537,8 +562,8 @@ export function* hitReadablePane(
     return Ok(undefined);
   }
   const rawRows =
-    pane === "reading"
-      ? rawReadingRows(frame)
+    pane === "reading" || pane === "source"
+      ? rawReadingRows(frame, pane === "source" ? SOURCE_WINDOW : READING_WINDOW)
       : pane === "chat"
         ? rawChatRows(frame)
         : pane === "transcript"
@@ -671,19 +696,37 @@ export function readableHighlights(
 }
 
 /**
- * Draw one transient confirmed-copy receipt at the lower-right edge of the
- * terminal, immediately above the footer, without altering layout or targets.
+ * Draw one transient confirmed-copy receipt at the right edge of the terminal,
+ * without altering layout or targets.
+ *
+ * It takes the lowest row above the footer where it covers none of `controls`,
+ * because an action a person cannot read is one they cannot safely press. A
+ * frame with no such row keeps the row above the footer, so the confirmation
+ * is still shown.
  */
 export function copyReceiptOps(
   size: ReplTerminalSize,
   footerTop: number | undefined,
   label: string,
+  controls: readonly ReplBounds[],
 ): Op[] {
   const pill = ` ${label} `;
   const width = Math.min(size.columns, pill.length);
   const shown = pill.slice(0, width);
   const x = Math.max(0, size.columns - width);
-  const y = Math.max(1, (footerTop ?? size.rows - 1) - 1);
+  const lowest = Math.max(1, (footerTop ?? size.rows - 1) - 1);
+  const covers = (row: number): boolean =>
+    controls.some(
+      (one) =>
+        one.x < x + width && one.x + one.width > x && one.y < row + 1 && one.y + one.height > row,
+    );
+  let y = lowest;
+  while (y > 1 && covers(y)) {
+    y -= 1;
+  }
+  if (covers(y)) {
+    y = lowest;
+  }
   return [
     open("copy-receipt", {
       layout: { width: fixed(width), height: fixed(1) },

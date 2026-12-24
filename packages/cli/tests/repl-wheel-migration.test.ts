@@ -9,19 +9,20 @@ import type { Operation } from "effection";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
-import type { PageKey, ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
+import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
-  chooseInlineRound,
-  openRoundSteps,
   applyConfigure,
-  footerHeading,
+  chooseInlineRound,
+  formOpen,
   intoDraft,
+  nestedLocation,
   openConfigure,
   replaceAgent,
   sendMessage,
   SIDEKICK_PANE,
   sidekickIdle,
   sidekickStopShown,
+  submitForm,
 } from "./support/screen-journeys.ts";
 import {
   awaited,
@@ -114,10 +115,9 @@ describe("wheel remaining migration journeys", () => {
   });
 
   it("narrow History reaches the oldest Round and its nested scope, whose reading the wheel scrolls without selecting", function* () {
-    const page = yield* useReplPage({
-      size: { columns: 72, rows: 20 },
-      includes: [REFERENCE_DIRECTORY],
-    });
+    const host = yield* useMountedHost({ includes: [REFERENCE_DIRECTORY] });
+    const size = { columns: 72, rows: 20 };
+    let page = yield* useReplPage({ host, size });
     for (let at = 1; at <= 8; at += 1) {
       yield* intoDraft(page);
       const title =
@@ -145,12 +145,19 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type("3");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
     // The oldest Round, from inline History, then its first nested call from
-    // the Round's recorded steps.
+    // the location that names it.
     yield* chooseInlineRound(page, 1);
-    yield* openRoundSteps(page);
-    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
-    expect(band(page.screen())).toContain("Checklist #1");
-    yield* page.press("Checklist #1", { onRow: band(page.screen()) });
+    const { model } = yield* settledReading(page.repl);
+    page.repl.terminal.end();
+    yield* awaited("the command leaving", () => page.repl.outcome() !== undefined);
+    const left = page.repl.outcome();
+    if (!left?.ok) {
+      throw left?.error ?? new Error("the command returned no outcome");
+    }
+    const location = nestedLocation(left.value.location, model, 1, "Checklist");
+    page = yield* useReplPage({ host, size, location });
+    yield* page.key("Ctrl+G");
+    yield* page.type("3");
     yield* page.until("nested selection", (one) => one.shows("› Checklist"));
     yield* page.until("nested output", (one) => one.shows("Nested work 00"));
     const nested = page.screen().locate("Nested work 00");
@@ -196,12 +203,12 @@ describe("wheel remaining migration journeys", () => {
     );
     yield* page.until("source", (one) => one.shows("</Elicit>"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("answer available", (one) => one.shows("[answer]"));
-    yield* page.press("[answer]");
-    yield* page.until("form", (one) => one.shows("[submit]"));
+    yield* page.until("answer available", (one) => one.shows("Answer"));
+    yield* page.press("Answer");
+    yield* page.until("form", (one) => formOpen(one));
     yield* page.type(Array.from({ length: 80 }, (_, at) => `Answer witness ${at}`).join(" "));
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
-    yield* page.press("[submit]");
+    yield* submitForm(page);
     yield* page.until("settled", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
@@ -234,7 +241,7 @@ describe("wheel remaining migration journeys", () => {
     yield* ticks(page, "up", cell, 30);
     yield* key(page, "End");
     expect(page.screen().shows("Answer witness 79")).toBe(true);
-    expect(page.screen().shows("[submit]")).toBe(false);
+    expect(formOpen(page.screen())).toBe(false);
     yield* key(page, "Home");
     expect(page.screen().shows('"type": "object"')).toBe(true);
     absentButtons(page);
@@ -268,12 +275,9 @@ describe("wheel remaining migration journeys", () => {
       yield* wheel(page, direction, { column: empty.column, row: empty.row + 1 });
       expect(page.screen().shows("Resize work 00")).toBe(true);
     }
-    // The heading reads the submitted Round, which the Round pane names too, so
-    // it is found on the footer row.
-    const heading = footerHeading(page.screen()) ?? "History";
     for (const target of [
       page.screen().locate("+ New Round"),
-      page.screen().locate(heading, HISTORY_ROW),
+      page.screen().locate("1 ", HISTORY_ROW),
       page.screen().locate("BINDINGS"),
     ]) {
       yield* wheel(page, "down", target);
@@ -312,7 +316,7 @@ describe("wheel remaining migration journeys", () => {
     yield* openConfigure(page);
     yield* wheel(page, "down", cell);
     yield* page.key("Escape");
-    yield* page.until("work returns", (one) => !one.shows("[refresh]"));
+    yield* page.until("work returns", (one) => !one.shows("Refresh"));
     expect(page.screen().shows("Resize work 09")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("draft-retained!")).toBe(true);

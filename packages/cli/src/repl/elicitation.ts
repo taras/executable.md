@@ -43,6 +43,7 @@ import { projectElicitationAnswer } from "@executablemd/core/host";
  */
 
 import { action, createSignal } from "effection";
+import { ReplClock } from "./frame.ts";
 import type { ReplWaits } from "./lifecycle.ts";
 import type { Operation, Stream } from "effection";
 import { Elicitation, ElicitationProviderError, prepareElicitation } from "@executablemd/core";
@@ -99,6 +100,8 @@ export type ReplFormOutcome =
 export interface ReplQuestion {
   readonly schema?: Json;
   readonly active?: boolean;
+  /** When this process was asked, in seconds of its own clock. */
+  readonly started?: number;
   readonly message: string;
   readonly form: ReplQuestionForm;
   /**
@@ -471,6 +474,7 @@ export function* useReplElicitation(
         // This element is waiting on an answer, from here until the question
         // stops existing — however it stops: answered, halted or failed above.
         const release = yield* waits?.hold("question") ?? noWait();
+        const started = yield* ReplClock.operations.now();
         try {
           return yield* action<Json>(function (resolve, reject) {
             let settled = false;
@@ -481,6 +485,7 @@ export function* useReplElicitation(
               get active() {
                 return !settled;
               },
+              started,
               message: request.message,
               form,
               refuse(error) {

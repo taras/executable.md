@@ -359,6 +359,13 @@ export interface SidekickOperation {
   readonly order: number;
   readonly component: string;
   /**
+   * What the control was given, as its intent recorded it.
+   *
+   * An expression's value is here and not in the reply's source, so whoever
+   * shows one of these has to establish that a reader may already see it.
+   */
+  readonly arguments: unknown;
+  /**
    * `unfinished` is the one that matters: the intent is retained and no outcome
    * ever was, so this operation began and its result is unknown.
    */
@@ -1447,6 +1454,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           response: record.response,
           order: record.order,
           component: intent.record.component,
+          arguments: intent.record.arguments,
           status: record.outcome.status === "ok" ? "ok" : "failed",
           failure: record.outcome.status === "err" ? record.outcome.error.message : undefined,
         });
@@ -1544,6 +1552,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       response: held.record.response,
       order: held.record.order,
       component: held.record.component,
+      arguments: held.record.arguments,
       status: "unfinished",
       failure: undefined,
     });

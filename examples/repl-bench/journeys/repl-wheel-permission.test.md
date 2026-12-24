@@ -10,6 +10,7 @@
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Choice 00" />
     <ReplBench.WaitForText text="Choice" focused={true} present={false} />
+    <ReplBench.WaitForText text="Permission requested" as="heading" />
     <ReplBench.Key key="ArrowDown" />
     <ReplBench.WaitForText text="Choice 00" focused={true} as="first" />
     <ReplBench.WaitForText text="Permission prose 00" present={false} />
@@ -50,14 +51,14 @@
     <ReplBench.WaitForText text="Enter decides" present={false} />
     <ReplBench.Scroll delta={80} at={prose} />
     <ReplBench.WaitForText text="Choice 99" />
-    <ReplBench.WaitForText text="[close]" />
+    <ReplBench.WaitForText text="Close" row={heading.row} />
     <ReplBench.Scroll delta={-80} at={prose} />
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
     <ReplBench.WaitForText text="Choice 99" as="last" />
-    <ReplBench.WaitForText text="[close]" />
+    <ReplBench.WaitForText text="Close" row={heading.row} />
     <ReplBench.WaitForText text="completed." present={false} />
     <Each in={[1,2,3,4,5,6,7,8]} let="page">
       <ReplBench.Key key="PageUp" />
@@ -75,11 +76,11 @@
     </Each>
     <ReplBench.WaitForText text="Choice 99" at={last} />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Source" as="output" />
     <ReplBench.WaitForText text="Permission prompt completed." row={output.row+2} />
-    <ReplBench.WaitForText text="completed" row={1} />
+    <ReplBench.WaitForText text="completed" row={2} />
     <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 99." present={false} />
   </ReplBench>
 </Test>

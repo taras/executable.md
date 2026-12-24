@@ -354,9 +354,9 @@ a later read establishes current contents only.
 
 Selecting TODO shows the retained checklist in the Sidekick reading area.
 Background task or message activity preserves the selected tab. `+` creates a
-task. Task Space checks or reopens and Enter edits. Down from the last task
-creates another. Enter saves the editor, Escape cancels, arrows edit its caret
-and Tab leaves the region. Tasks show ☐ when incomplete and ☑ when complete. Only the task with keyboard focus
+task. Task Space checks or reopens and Enter edits. Down from the last row of
+the list creates another. Enter saves the editor, Escape cancels, arrows edit
+its caret and Tab leaves the region. Tasks show ☐ when incomplete and ☑ when complete. Only the task with keyboard focus
 on its label or an action shows ↑, ↓ and x beside its first displayed row for
 move up, move down and remove. These controls share the list background.
 Left/Right reaches them within the focused task row. Alt+Up/Down navigates locally
@@ -372,9 +372,25 @@ shows three value rows. Each wheel notch moves three fitted rows, clamped to
 the list ends and the displayed extent of the focused task. Focus outside the
 list allows scrolling to either end without moving focus.
 
-Completed rows retain position and use subdued strikethrough with readable
-focus. Markdown links display their labels. Braces and component-like text
-execute nothing. Source terminal escapes never reach the terminal.
+Open tasks come first, in file order. Completed ones are behind one row below
+them that counts them, and they start hidden in every live session:
+
+```text
++
+☐ Implement the grouping
+☐ Complete the formatting
+▸ Completed 9
+```
+
+Enter, Space or a click on that row shows them below it in file order, turns
+its mark to ▾ and focuses it, and the same again hides them. There is no such row while no task
+is completed. Completing a task while they are hidden moves focus to the next
+open task, or to the counting row when none is left. Moving a task up or down
+moves it past the next task of its own group. `todo.md` keeps its own order.
+
+Completed rows use subdued strikethrough with readable focus. Markdown links
+display their labels. Braces and component-like text execute nothing. Source
+terminal escapes never reach the terminal.
 
 The live TODO service owns external refresh independently of frame demand.
 Explicit reads reread current source. Outside edits refresh views without
@@ -512,7 +528,7 @@ alone.
 ## One live journey
 
 Run `xmd repl`. The screen shows **+ New Round**, a Sessions list that says it is
-empty, an Entries list with nothing in it yet, and a location of the form
+empty, a Rounds view with nothing in it yet, and a location of the form
 `xmd://repl/<execution>/entries` — the execution already exists, as an empty history
 file, before you have typed anything.
 
@@ -531,33 +547,84 @@ what you typed stays exactly as you typed it, character for character. When that
 entry has both settled and finished coming down, the same draft becomes the next
 entry — and only then does it leave the input and the location.
 
-When the entry asks a question, the identity header says an entry is waiting for
-an answer and the existing Answer action in History remains available. Focus,
-the route and the Sessions filter stay where they were. Activate Answer with
-Enter or a pointer and the question's drawer opens: the whole message, and then
+When the entry asks a question, the row above the Round's actions says it is
+waiting for an answer, and **Answer** appears at the right end of
+[the timeline](#choosing-a-round-from-the-timeline). Focus,
+the route, the draft and the Sessions filter stay where they were. A question
+opens only when somebody activates **Answer**, with Enter or a pointer. The
+question's drawer then opens in the Round pane: the whole message, and then
 every field the schema declares, with its title, its description, whether it
 is required, and exactly the values it will accept. All of that is one ordered
 whole, and it is that whole — not the message alone — that scrolls when it is
 taller than the drawer. Wheel input and the Content paging keys reach the rest.
 The title, Submit and Close stay outside the moving content, so every field and
 offered value remains reachable while the submission and closing actions stay
-visible. Fill them in, or activate one of an enum's offered values, and
-press Enter from any of them to offer the whole object. The answer is recorded,
-and what the document renders after it changes because of the recorded answer
-rather than because of anything this process remembered. An answer the schema
+visible.
+
+A field that offers values is answered only by choosing one of them. Each value
+has its own row, `◉` before the chosen one and `○` before the others, and there
+is no line to type a value into. Enter or a click on a value chooses it and sends
+nothing. [Focus](#what-the-emphasis-says) marks a row with the blue fill and a
+cyan edge, and the filled circle, in cyan, marks the choice, on one row or on
+two. A value without focus has the drawer's own surface. Choosing the chosen value again lets an optional
+field go, which leaves it unanswered; a field that is required, always or by what
+another field now holds, keeps its choice. A protected field that offers values
+shows `********` after its name once it has one, and marks none of them. Any other
+field has a line for its text, and a protected one shows `********` there. Enter
+on such a line, or activating the button that submits, offers the whole object.
+
+The drawer's first row names who asks, **Round 12 asks**, in bold bright text with
+a filled **Close** at its end, and a rule in the panes' edge colour runs under it
+across the pane. The schema's own title, when it has one that is not the message,
+is the first line of the form in bold. Every field then has the same order, with a
+blank row before it and one left edge for all of it:
+
+- its name in bold, followed by **Required** in grey while it has to be answered;
+- its description in grey, on as many rows as it needs;
+- its values, or its line;
+- what the last attempt was told is wrong with it.
+
+A line for text is one filled row, 29 cells wide, that starts with a coloured edge:
+grey, cyan while it has focus, and red once its answer was refused, with focus or
+without. A longer answer makes the row wider, up to the pane's width. Focus on it
+is that edge and the caret, and its fill stays.
+
+An error is `×` and its sentence in red, and a sentence that needs more rows
+continues under its own first word. One about no field of the form comes after the
+last field. While any are shown, the row of the buttons starts with how many there
+are to fix, as in `× 2 to fix`, because the fields scroll and that row does not.
+An arrow that moves to a line or a value brings the error right under it into view
+as well.
+
+The button that submits is filled, names who asks, **Submit to Round 12**, in cyan
+until it has focus, and is at the end of the drawer's last row, with a blank row above that one.
+
+The answer is recorded, and what the document renders after it changes because
+of the recorded answer rather than because of anything this process remembered.
+An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
-it belongs to. Escape closes the drawer without answering and discards what was
-typed into it — an *entry's* drawer, whose own close works this way and whose
-rule the Sidekick's form does not share; the question stays open, so the row
-that announces it is still there and activating it opens the drawer again. An answer the schema accepts ends
+it belongs to; a required field that was left out has its message under it too.
+Escape closes the drawer without answering and discards what was
+typed into it — an *entry's* drawer, whose own close works this way unless the
+[Sidekick is waiting too](#the-sidekicks-question) and whose
+rule the Sidekick's form does not share; the question stays open, so **Answer**
+is back in the timeline and activating it opens the drawer again. An answer the schema accepts ends
 the question, and the drawer goes with it: it leaves the screen and it leaves the
 location, because a URL naming a drawer nothing mounts describes a view nobody can
 be shown. A question that disappears some other way — teardown, or a settlement
 elsewhere — takes its drawer with it in the same way, and nothing becomes an
 answer, because none was given.
 
-A question belongs to the entry that is asking it, which is read on the Entries
-surface. Activating the announcement therefore goes to that surface, selects the
+The drawer takes the Round pane from its heading down to the row that names the
+Round at work, so that row, Pause, Stop and the other panes stay in view. At
+72×20 it takes every row between the top bar and the timeline. While a new Round
+is being written it stands in the editor's place, and the draft waits behind it:
+an accepted answer, Close and Escape each bring the editor back with focus, and
+with its text, caret and scroll as they were. None of them submits or discards
+the draft. **Answer** is not on the screen while a question is open.
+
+A question belongs to the entry that is asking it, which is read on the Rounds
+surface. Activating **Answer** therefore goes to that surface, selects the
 entry still running, and leaves the draft and the Sessions filter where they
 were — so a question is reachable from either surface without the screen moving
 on its own first. A location naming that drawer beside Sessions, beside an earlier
@@ -576,11 +643,11 @@ gives the terminal back once, prints what reopens the location it was at — min
 the drawers only a running process could have mounted, so what it prints is a
 location a second process can be handed — and exits zero.
 
-Press Enter on `[pause]` to stop expansion at its next boundary. `[continue]`
-exists only while a continuation is actually held — not while a pause is still
-being taken — and releases the holds. Pausing cancels nothing: the execution is
-suspended, not abandoned. Inline History reads an earlier Round while the
-execution stays paused, and Live returns to the newest one.
+Press Enter on **Pause** to stop expansion at its next boundary. **Resume**
+stands in its place only while a continuation is actually held — not while a
+pause is still being taken — and releases the holds. Pausing cancels nothing:
+the execution is suspended, not abandoned. The timeline reads an earlier Round
+while the execution stays paused, and the newest number returns to that one.
 
 Pause is offered from the moment Run reserves the next entry, which is before
 that entry exists. Submitting validates the document first, and validating reads
@@ -589,22 +656,21 @@ disk or an import takes, in which the person has pressed Run and nothing is
 running yet. The control is there throughout it, and activating it asks that
 this exact entry stop before it expands anything.
 
-The button and what expansion is doing are separate: the control reads `[pause]`
-in every state, and the state stands beside it as plain text that is neither a
-button nor a keyboard stop.
+Pause sits beside **Stop** in the Round's action row, and is one control: the
+same key, in the same place, whichever word it shows. What expansion is doing is
+said on the row above, which is neither a button nor a keyboard stop.
 
-```text
-[pause] preparing
-[pause] pausing
-[pause] paused [continue]
-```
+| the row above says | the control | what it means |
+| --- | --- | --- |
+| `● Round 2  preparing` | Pause | a submission is being prepared and nobody has asked it to stop |
+| `‖ Round 2  Pausing…` | Pause, inactive | somebody has asked and nothing is held yet |
+| `‖ Round 2  Paused` | Resume | a continuation is really held |
 
-`preparing` means a submission is being prepared and nobody has asked it to
-stop. `pausing` means somebody has and nothing is held yet — the same word for a
-preparation and for a live walk that has been asked and has not yet stopped,
-because it is the same situation. `paused` means a continuation is really held,
-and `[continue]` exists only then. Expansion that is playing shows the control
-and no word at all.
+`Pausing…` is the same reading for a preparation and for a live walk that has
+been asked and has not yet stopped, because it is the same situation. An
+inactive Pause keeps focus, so the key that asked for the pause is the one that
+resumes. The row stays in the colour this screen uses for waiting until the
+Round resumes.
 
 The request is applied when that entry is admitted, which is the earliest moment
 a hold means anything. Starting an entry imports `__root__` before it expands
@@ -617,7 +683,7 @@ be paused expansion above a history that says nothing was submitted.
 So a Pause pressed during startup — after Run, after validation, while the
 execution is being built — is still a request and not a hold. It waits for that
 entry's admission exactly as one pressed during validation does, and until then
-there is no continuation, so no `[continue]`. The setup import is not an
+there is no continuation, so no Resume. The setup import is not an
 authored expansion step: holding it would hold the very operation the position
 comes from.
 
@@ -634,62 +700,67 @@ the body keep their count throughout.
 When the root settles, its recorded output is what the transcript shows, and the
 screen stops asking for frames.
 
-## Choosing a Round from History
+## Choosing a Round from the timeline
 
-The live History footer is one row: a heading, the numbers of the admitted
-Rounds before the newest, each followed by a glyph for its outcome, and one
-`N Live` for the newest Round, where `N` is its number. The newest Round is
-named once, by Live, and never also as a number beside it. Click a number, or
-focus it and press Enter, to open that Round's Source. The reading pane names
-the Round and its status, the Transcript divider identifies the same Round, and
-the position shows its number out of the current total. The Output tab reads the
-same Round, and Source and Output keep their own scroll. A newer Round can
+The timeline is the last row of the screen: the numbers of the admitted Rounds,
+each followed by a glyph for its outcome. At every size a divider across the
+screen stands on the row above it, with or without numbers. An empty cell follows
+each glyph, whichever glyph it is. A Round that waits for an answer or a permission
+has an amber `?`. The timeline has no heading. Its only other
+control is **Answer**, while a Round waits for either. It stays on the screen at
+every size while a new Round is being written, with the same numbers in the same places. With no Round at work the
+numbers use the whole row, and the newest Round ends it on every page. While a
+Round runs or is paused, the numbers leave the last nine cells of the row free and
+the newest Round ends before them. **Answer** takes eight of those cells, one short
+of the right edge, for as long as the Round has a question or a permission request
+that is not on the screen. It is there in every view and while a new Round is being written, always in the same
+place, and no number moves when it comes or goes. A frozen position does not offer
+it.
+
+**Answer** opens what the Round has waited on longest. When a question and a
+permission request both wait, it opens the older one, and stays for the other when
+that one is settled. While the permission drawer is open it holds the keys and the
+pointer, so **Answer** for a waiting question works once that drawer closes. The mark, the row above the Round's actions and the
+Sidekick conversation all name the one **Answer** opens.
+
+Click a number, or focus it and press Enter, to open that Round's Source.
+The newest number instead returns to the present: it opens the newest Round's own
+reading, from an older Round and from a frozen position alike. The reading pane
+names the Round and its status, the Transcript divider identifies the same Round,
+and its position shows its number out of the current total where the title row has
+[room for it](#source-and-output-on-the-title-row). Output reads
+the same Round, and Source and Output keep their own scroll. A newer Round can
 finish while an older one is selected. The older reading keeps its address,
 scroll and focus.
 
 Numbers that do not fit the row are paged. Pages are fitted from the newest end,
 so the oldest page is the one that may be short, and they depend only on the
-Rounds and the row's width — not on which Round is selected or focused — so a
-number does not move between two clicks. Where the row has room, `‹` and `›`
-beside the numbers move one page older or newer and focus the adjacent number
-on it. They are pointer targets; from the keyboard Left and Right walk the
-numbers one Round at a time and cross onto the next page, which is drawn before
-focus lands on it. Every earlier Round is reachable either way. Moving along the
-row or between pages changes only which control has focus: the reading, its
-scroll and its reveal stay as they were. New admissions advance the newest page
-while it is the one shown, and a page a person browsed to stays where it is.
-Where the row is too narrow for even one number between the arrows — beside the
-paused controls at 72×20 — the arrows go first, and a number the row cannot
-hold whole is not drawn.
+Rounds and the width the numbers have — not on which Round is selected or
+focused — so a number does not move between two clicks. `‹` and `›` beside the numbers move one
+page older or newer and focus the adjacent number on it. They are pointer
+targets; from the keyboard Left and Right walk the numbers one Round at a time
+and cross onto the next page, which is drawn before focus lands on it. Every
+earlier Round is reachable either way. Moving along the row or between pages
+changes only which control has focus: the reading, its scroll and its reveal stay
+as they were. New admissions advance the newest page while it is the one shown,
+and a page a person browsed to stays where it is. A number the row cannot hold
+whole is not drawn.
 
-The heading reads `History` until a Round is chosen — by its number, by Live or
-by submitting one — and `Round N` after that. It is as wide as the longest name
-it can take, so the numbers after it stay where they are when the selection
-changes. Activating `History` focuses the number being read, or the nearest
-shown one, and changes no reading. Activating `Round N` shows that Round's
-recorded steps on their own line directly above History, and activating it
-again hides them; neither changes the reading or its tab. Activating a number
-moves focus to the heading, so Enter then opens the steps. Right from the
-heading reaches the number being read when it is on the shown page, otherwise
-the nearest edge, and Live when the row holds no number. Two primary clicks on
-the same number within half a second read it on the first and open its steps on
-the second. Enter on a number always reads its Source and nothing more.
-The steps line lists nested component occurrences in depth-first call order. Repeated
+Activating the number of the Round being read does nothing, by pointer or
+keyboard, and neither does a second click on a number. The reading, its tab and
+scroll, focus and an open editor's text and caret stay as they are. Activating
+another number reads that Round and keeps focus on the number. Before any Round is
+admitted the timeline is blank and is skipped by the keyboard.
 
-calls are numbered in that order, as in `OwnerLeaf #1` and `OwnerLeaf #2`.
-Activating one opens its saved scope address and keeps focus on that step.
-File reads follow all nested occurrences and show their paths and line counts. Source, File and return steps use
-the Round address with the occurrence marker in `step`. Down from the line
-returns to the heading. A Round without steps
-shows “No recorded steps”. Steps that do not fit are paged with their own `‹`
-and `›`. Choosing another Round, Live, opening the draft or submitting a Round hides
-the line. Reopening a
-location that names a step shows the line with that step selected.
+A Round records its nested components, file reads and return, and no control
+lists them. A saved location whose `step` names one of those records opens what
+it names in the Round pane, and one whose scopes name a nested component opens
+that component. Source and Output return from a step to the Round's own reading,
+and another Round's number leaves it too.
 
-Activating a Round in inline History, by pointer or keyboard, also reveals
-that Round's group in the Sessions or Transcript pane when that pane is
-visible. Activating Live returns to the head, opens the latest Round's
-reading and reveals that Round's group in the same way. A group is
+Activating another Round's number, by pointer or keyboard, also reveals that Round's
+group in the Sessions or Transcript pane when that pane is visible, the newest
+one included. A group is
 its divider and every displayed row up to the next Round's divider. A
 filtered Transcript group with no matching messages is its divider alone.
 
@@ -701,30 +772,25 @@ filtered Transcript group with no matching messages is its divider alone.
 - A Round with no group in the visible tab leaves its scroll position and
   whether it follows new rows unchanged.
 
-Focus moves to the heading after a number and stays on Live after Live, and
-the active tab and exact-session filter stay as they were. Live is offered on
-every live reading and stays when focus moves elsewhere. It is drawn selected
-while the newest Round is read, and unselected while an older Round, one of its
-steps or a frozen position is read. Its glyph is the newest Round's outcome
-where the reading holds that Round; a frozen prefix that ends before it shows
-`N Live` alone, and one whose head has no numbered Round shows `Live`. While the
-compact editor holds History's row at 120×30 and 72×20, Live stands among the
-header's controls only while an older Round is read, as the way back to the
-newest. Only the visible tab moves. A pane
-that is not visible, the other tab and each tab's remembered row keep what
+Focus stays on the number, and the active tab and exact-session filter stay as
+they were. Every number stays on the row when focus moves elsewhere. The Round
+being read is drawn selected, including while a saved step of it is read. A number's
+glyph is its Round's outcome where the reading holds that Round; a frozen prefix
+that ends before it shows the number alone. An open draft has no number and no
+mark there. Only the visible tab moves. A pane that is not visible, the other tab and each tab's remembered row keep what
 they held. A reveal that leaves the Transcript above its newest rows stops it
 following them, as a scroll there would, so the revealed group stays in place
 in later frames. One that leaves it at its newest rows follows them again.
 
-Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
+The timeline is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
 
 ## Entries: Rounds in admission order
 
 Every entry this execution has admitted is a Round, numbered in the order it was
 submitted. That order is what it is: an entry's place comes from when it was
 admitted, so one that finished first, published first or failed cannot move
-ahead of one submitted before it. History shows each Round's outcome on its
-chip, and the selected Round's heading names it.
+ahead of one submitted before it. The timeline shows each Round's outcome beside
+its number, and the selected Round's heading names it.
 
 Each entry has a stable key from that same order — `entry-1`, `entry-2`, and so
 on — and it is the key a location names, so a link to what you are reading keeps
@@ -732,12 +798,12 @@ meaning it. The first entry's key and every marker spelling it ever had are
 unchanged, so a location written before an execution could hold more than one
 entry still opens on exactly what it always did.
 
-A Round is selected from History or by a location that names it, and its nested
-components from its recorded steps. Selecting one changes what you are reading
-and nothing else. The transcript becomes that entry's own, its scopes and
+A Round is selected from the timeline or by a location that names it, and a
+finished Round's nested components by a location that names them. Selecting one
+changes what you are reading and nothing else. The transcript becomes that entry's own, its scopes and
 published values become the ones to inspect, and the entry you selected is part
 of the location. Live execution, the draft, the history position, the Sessions
-chronology, the Sessions filter and focus outside History all stay where they
+chronology, the Sessions filter and focus outside the timeline all stay where they
 were — and output from the entry that is still running appears under that entry,
 never under the settled one you are reading.
 
@@ -957,17 +1023,20 @@ Select an entry, open the Bindings tab, and the pane shows that entry's
 **Input**: the ordinary root values it was started with. Choose **Output** above
 the rows to see the complete root data its successful result carried — every
 name, including the ones it inherited and never touched, not only the ones it
-changed. The heading names the entry and the view, so `entry-1 Output` and
-`entry-2 Input` are never mistaken for one another, and each row opens its whole
+changed. The heading names the Round and the view, so `Round 1 output` and
+`Round 2 input` are never mistaken for one another, and each row opens its whole
 value in a drawer of its own.
 
 ```text
 Input   Output
-entry-2 Input
+Round 2 input
 count = 1
 config = {"mode":"draft"}
 kept = "same"
 ```
+
+When the live reading shows the newest Round without an explicit selection,
+opening Bindings selects that Round for inspection. A saved selection keeps its scope.
 
 When there are more values than the pane has rows, the choices and the heading
 stay where they are and the values scroll beneath them, like any other list
@@ -1026,9 +1095,10 @@ than 536,870,888 UTF-16 code units including its newline refuses with the
 record number and the limit.
 
 An interactive cold reopen identifies the execution and shows its reopen
-command, elapsed time and the status and duration of each restore phase. The
-clock starts when the attempt begins and stops on failure or when the requested
-reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
+command, elapsed time and the status and duration of each restore phase, each
+[written as every elapsed time is](#elapsed-time), so a phase that took less than a
+second reads `<1s`. The clock starts when the attempt begins and stops on failure or
+when the requested reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
 the owner asks the session to resume its final entry: on the first frame of a
 location at the head, and otherwise on the first frame after a return to the
 head. A location frozen at an earlier position presents its reading and starts
@@ -1115,10 +1185,10 @@ participated. Transcript shows the messages those participants exchanged.
 Both tabs group their rows by the originating Round in admission order. A
 retained turn belongs to the entry whose journal range holds its Prompt. A
 live turn belongs to the entry that started it. Selecting another Round in
-the reader leaves these associations intact. Each inline divider reads
-`── Round n`. A failed, interrupted or running Round adds its status after a
-middle dot: `── Round n · × failed`, `── Round n · ■ interrupted` or
-`── Round n · ● running`. A divider opens that Round's recorded Output in the
+the reader leaves these associations intact. Each group's divider is its Round's
+number alone, as in `498`. A failed, interrupted, running or waiting Round adds its
+status after a middle dot: `498 · × failed`, `498 · ■ interrupted`,
+`498 · ● running` or, in amber, `498 · ? Waiting`. A divider opens that Round's recorded Output in the
 shared Source/Output reader by click or Enter.
 
 Sessions lists each exact participating session once within a Round, in order
@@ -1145,6 +1215,28 @@ state whole at the end of its row. Later lines appear only in the recorded
 event. The first message sits directly below its divider.
 Independent messages have exactly one blank terminal row between them. A
 message's status and diagnostics remain adjacent to it.
+
+Below a message, the Transcript lists the commands its agent ran, one row each in
+the order they were first reported, marked `↳`:
+
+```text
+  500 · ● running
+  [A] Check the parcel totals
+  ↳ git status --short
+  ↳ rm -rf build  × Denied
+  ↳ git push  Allowed by you
+```
+
+While a Round runs the list holds every tool call its agents have made: the
+command where one was reported and the tool's own title otherwise. Once the Round
+settles, only the calls whose permission was decided in this process stay. A call
+still waiting for its answer is the message's amber `asks:` row
+instead, which starts at the same column as the message's own text. A plain row was allowed by the Sidekick, or asked nobody. A request
+that was refused or dismissed adds `× Denied`, and one a person allowed adds
+`Allowed by you`. The command shortens before either. Where every `git -C` in the
+Round names the same directory, and more than one does, the rows leave the
+directory out. The Sidekick conversation keeps the whole command and says who
+decided.
 
 Transcript uses the recorded origin and role. A component-generated Prompt
 carries the agent mark. Actual failure and interruption stay with the message.
@@ -1221,7 +1313,12 @@ history.
 
 When checked, each saved turn in the Transcript shows its reported token usage
 beneath it, and saved Sidekick turns show it beneath their recording and outcome
-in the saved turn readings. A failed or cancelled Prompt, a
+in the saved turn readings. A turn's own details show it too, and there it ends
+in **final report unavailable** where the turn ended without its final report,
+which is why its counts are missing or incomplete. The Transcript leaves that
+reason out. A turn that reported nothing at all reads **Usage unavailable** in
+both. A row for a result sent to the Sidekick is in the Transcript whether usage
+is shown or not; only the usage beneath it follows the checkbox. A failed or cancelled Prompt, a
 failed evaluated reply and a saved Prompt without an evaluated reply each
 retain their own usage. An unavailable report, an unrecorded turn and a
 reported zero remain distinguishable. Reading a saved chat exposes its token
@@ -1381,7 +1478,7 @@ reachable only after a cold `?sidekick=` launch; mid-session return to live
 unsent composer text or in-flight work awaits
 [#1758](https://github.com/taras/executable.md/issues/1758)). It clears only
 the chat selector: the Sidekick stays the selected reading, and the current
-message comes back exactly as it was. Selecting Entries, Sessions or Bindings
+message comes back exactly as it was. Selecting Rounds, Sessions or Bindings
 keeps the selection available for returning. Background work and resizing never
 retarget a chat somebody explicitly selected and never take focus. An agent
 change asked for from the chat being read returns to the new current chat by
@@ -1412,20 +1509,38 @@ without an explanation ask “Allow this tool request?” The provider's named
 choices appear in provider order, followed by **Let Sidekick decide** when available.
 The drawer renders them as one group of filled buttons with plain labels. They
 flow from left to right and wrap when the next button exceeds the available
-width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: a drawer that opened by itself puts focus on
-the request's reading rather than on a choice, so a key already in flight
+width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: however it opened, focus starts on
+**Your decision** rather than on a choice, so a key already in flight
 decides nothing and a person moves to a choice before Enter can select it.
-Escape and `[close]` keep their meaning and deny it. While another modal holds
+
+The drawer has the layout of an [answer form](#one-live-journey): a white
+**Permission requested** heading, a filled **Close** at the right end of that row,
+and the ordinary divider below. Under it come the question, the command, the tool
+kind, the waiting turn, **Your decision**, the choices and `Escape denies this
+request. The session keeps running.` One blank row separates each part, and each
+wrapped row of buttons from the next. The tool kind has no blank row between it
+and the waiting turn. Everything starts at the same left edge, and the command has
+a grey line at its left on every row it takes. At 72×20 the drawer fills the space
+between the top bar and the timeline.
+
+Escape denies the request, as the provider's own deny choice does. **Close** hides
+the drawer and answers nothing. The request keeps waiting, the draft or modal it
+interrupted comes back, and **Answer** or **Answer permission** opens it again. A
+request opens by itself at most once, so one that was closed stays closed until a
+person asks for it. A different request can still open by itself. While another modal holds
 focus, or while a person is typing unfinished text in the Draft or the
-Sidekick's message, that input keeps focus and the request is offered as a
-`Permission requested` action — inside the modal, or in the footer. If a request arrives while the
+Sidekick's message, that input keeps focus. The request is then offered as
+**Answer** in [the timeline](#choosing-a-round-from-the-timeline), and inside an open
+modal as a `Permission requested` action. A question that closes over a draft gives
+the draft its focus back, so a waiting request does not open over it. If a request arrives while the
 person is typing in either editor and its Round offers delegation, the chat
-buttons and footer action remain available after typing ends. The drawer
+buttons and **Answer** remain available after typing ends. The drawer
 opens when the person asks to answer. A request without delegation can open
-automatically once the screen is free. Activating the action opens the live request without answering it;
+automatically once the screen is free. Activating either opens the live request without answering it;
 settling or withdrawing that request returns to the interrupted modal — a route
 drawer, Configure, the Sidekick's question or an inspection — with
-its input and the control that held focus. A request that arrived under a modal opens by itself once the
+its input and the control that held focus. A request opened from **Answer** while a
+new Round is being written returns to that draft the same way, at 72×20 included. A request that arrived under a modal opens by itself once the
 screen is free again. A frozen position presents no live request.
 
 The drawer shows remaining time only for an effective deadline the host knows,
@@ -1434,7 +1549,7 @@ runtime from a moment the host does not observe, so no current provider gives
 the REPL a known deadline and the drawer shows no countdown; an unbounded
 Prompt shows none either. Presenting a request never changes its deadline. A
 request that expires or is withdrawn retires its drawer, its `Permission
-requested` action and its Sidekick actions, including while its turn is still
+requested` action, its **Answer** and its Sidekick actions, including while its turn is still
 cleaning up. A late activation, choice or delegated reply addressed to it
 settles nothing, including any later request.
 
@@ -1475,19 +1590,22 @@ answerable.
 
 When the tool call carries a string `rawInput.command`, the drawer shows that
 command whole, wrapped to the drawer, even where the provider's title is
-generic. While the Sidekick's chat is drawn, the drawer covers only the
-Transcript and selected work, so the chat that submitted the Round stays
-readable beside it. A choice that
+generic. Beside other panes the drawer covers only the
+Transcript and selected work, whichever tab is open on the right, so the chat
+that submitted the Round stays readable beside it. A choice that
 lasts says it lasts *for this Agent session*, because nothing here can make a
 rule that outlives the conversation asking. The drawer is windowed like the list
 behind it, so however many options a provider offers, each one can be reached and
-`[close]` never scrolls away.
+**Close** never scrolls away. A drawer taller than its space opens with **Your
+decision** and the first row of choices in view, and brings each button into view as
+focus reaches it.
 
-Choosing one answers that request; closing the drawer denies it, which is the
+Choosing one answers that request, and Escape denies it, which is the
 same decision the session's own policy would make and is recorded as such. Either
-way the drawer closes only when the request is settled — a screen that closed
+way the drawer goes only when the request is settled — a screen that closed
 first would be claiming an answer nobody gave — and focus returns to the turn
-that was waiting.
+that was waiting. **Close** claims no answer, so it takes effect at once, and focus
+goes to **Answer** where no draft or modal was interrupted.
 
 A retained audit is inert. What the history holds is what was granted, read and
 never answered again — a recorded request offers no control, and a cold process
@@ -1503,16 +1621,18 @@ One private grant ledger belongs to each inherited Prompt scope.
 
 From the Round editor, Tab focuses Discard, then Submit when enabled. Left from
 Discard focuses Format when enabled. Continue
-with Tab to reach the tabs, right reading, Message, History, Transcript, Round reading
-and the editor again. When the editor is closed, the Draft region enters **+ New Round**. Shift+Tab reverses the same cycle. Both directions use each
+with Tab to reach the tabs, right reading, Message, timeline, **Answer** while a
+Round waits for one, Transcript, Round reading and the editor again. When the
+editor is closed, the Draft region enters **+ New Round** where the Round pane is
+drawn. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
 and answers nothing.
 
 ```text
 Transcript -> Round reading -> Draft -> Round actions -> Tabs/Configure
-    ^                                      |
-    |                                      v
- History <- Message <- TODO <- Right reading <-----+
+  ^                                                 |
+  |                                                 v
+Answer <- Timeline <- Message <- TODO <- Right reading
 ```
 
 Ctrl+G shows a numbered focus hint near each displayed shortcut destination.
@@ -1520,7 +1640,7 @@ It lists destinations the shortcut can reveal with the route each digit opens.
 The hints appear without moving focus or changing either draft or the selection.
 Escape or Ctrl+G again dismisses them and keeps focus. An offered digit enters
 the region at the same fixed control as Tab and dismisses the hints. From the
-Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Entries breadcrumb.
+Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Round breadcrumb.
 
 | Digit | Region |
 | --- | --- |
@@ -1531,14 +1651,17 @@ Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Entries breadcr
 | 5 | Tabs/Configure |
 | 6 | Right reading |
 | 7 | Sidekick tab |
-| 8 | History |
+| 8 | Timeline |
 | 9 | Narrow surface bar |
+
+**Answer** has no digit of its own: press 8, then Tab.
 
 A shortcut reveals the destination's outlet when needed, including on an
 attached terminal. It preserves both
 drafts and the selected entry and conversation. Unavailable digits are omitted
-and pressing one leaves the hints open. Digit 8 is available exactly where the
-footer shows the History launcher, including before the first Round. A modal keeps focus in its own branch
+and pressing one leaves the hints open. Digit 8 is available once
+a Round has been admitted, and enters at the number being read, or at the newest
+one where that number is on another page. A modal keeps focus in its own branch
 and suppresses focus hints. The prefix and digit are consumed without entering
 either field. Digit 7 opens the last explicitly selected eligible Sidekick tab
 or the first eligible tab in contribution order. Its hint names the same tab.
@@ -1652,32 +1775,34 @@ behind it stops, and its title and its rows start one cell in from each side, so
 title cannot be read as one more line of what the drawer is covering. Both belong
 to the rectangle and both are measured: the window is measured at what is left
 after them, so a reading one row longer than that window is reached with
-wheel or keyboard scrolling rather than drawn over the rule. A drawer holding a question nobody has
-answered yet — the question itself, or a pending permission request — is named in
-the accent this screen uses for waiting, so the drawer you have to act on says so
-before you have read a word of it.
+wheel or keyboard scrolling rather than drawn over the rule. An answer form and a
+permission request have their rule [under their heading](#one-live-journey)
+instead. An answer form's heading names who asks.
 
 The title and Close stay outside the moving content.
-A question's `[submit]` is fixed beside Close and any available Sidekick Stop,
-even when its fields are below the content window. Tab cycles Content -> Actions
--> History/Exit; Shift+Tab reverses it. Content enters the first admitted editable
-value for a question, Agent for Configure, the first admitted list row for
-History, the first offered permission option, or a reading anchor.
-Actions enters Submit for a question, Apply for Configure, and Close
+A question's Close is fixed at the end of its heading and its Submit on the last
+row, after any available **Stop Sidekick**, even when its fields are below the
+content window. The two stay one group for the keyboard. A waiting permission
+request is offered on the row above Submit.
+Tab cycles Content -> Actions -> Exit; Shift+Tab reverses it. Content enters the
+first admitted field of a question (its text line, its chosen value, or its first
+value when none is chosen), Agent for Configure, the first offered permission
+option, or a reading anchor. Actions enters Submit for a question, Apply for Configure, and Close
 otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
-editable value. Escape closes the top drawer.
+field, and opening a permission request starts on **Your decision**. Escape closes the top drawer.
 
-Permission close settles its denial before restoring its waiting turn, or the
-modal it interrupted; entry
-question close discards its values, Sidekick question close keeps them, and
-Configure close discards unapplied choices. Successful answers retain their own
+Escape on a permission request settles its denial before restoring its waiting
+turn, or the modal it interrupted, and **Close** restores the same modal and leaves the
+request waiting; entry
+question close discards its values unless the Sidekick is waiting too, Sidekick
+question close keeps them, and Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
 restoration. The rows around the body stay where they are — **XMD REPL** stays
-reachable from inside an open drawer, where it belongs to that drawer. History
-offers no launcher while a modal is open.
+reachable from inside an open drawer, where it belongs to that drawer. The
+timeline keeps its numbers under a modal and takes no focus or pointer.
 
-The drawer is measured within the space between the identity header and History,
+The drawer is measured within the space between the identity header and the timeline,
 in the rectangle its owner already uses. Its fixed title and actions carry its
 guidance. Above Content, show what Enter does for the focused control, Esc to
 close, Tab to move, and PageUp/PageDown to read more. Keep reading and editing
@@ -1687,9 +1812,9 @@ window, and the fixed controls stay reachable. The [draft discard confirmation](
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a
-title of the column's own. Which one is showing is its active styling, and
-keyboard focus is the separate mark it has always been — focus on a tab does not
-select it until it is activated. Each tab is as wide as its own name, so a
+title of the column's own. Which one is showing is its bright name and the
+[line under it](#what-the-emphasis-says), and keyboard focus is a separate
+mark — focus on a tab does not select it until it is activated. Each tab is as wide as its own name, so a
 pointer aimed at a name reaches the tab bearing it. When the Sidekick is the one
 showing, the pane holds its acknowledged chat, the one box its messages are typed
 into, and the [composer controls](#message-and-the-sidekick-tray).
@@ -1706,16 +1831,19 @@ The chat follows its newest messages. A message arriving, or a live preview
 growing, moves the window far enough to keep the latest rows at the bottom;
 earlier ones move up and stay reachable with the wheel and reading keys. Scrolling up is how you stop following, and that reading stays where you
 left it while messages continue to arrive and be saved — reaching the end again
-resumes following. The bottom-right `jump to latest` control appears while
-newer rows are below the current reading. Activating it shows the latest rows
-and resumes following. A turn chosen from Sessions takes precedence over
-following, and a previous chat stays where it was put while the current one
+resumes following. While newer rows are below the current reading,
+`Jump to latest ↓` is set into the right end of the line that ends the chat, with
+two cells of the line after it. It takes no row, so the chat keeps its size when
+it comes and goes. It has no fill until it has focus, and is still a control for
+the pointer and the keyboard. The wheel over the line or over the control
+scrolls the chat. Activating it shows the latest
+rows and resumes following. A turn chosen from Sessions takes
+precedence over following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
 
-Outside drawers, the identity header explains whatever keeps the next Round from
-starting and the action available, and says nothing once the next Round may
-start. The Round editor heading reads **New round draft**. Other focus destinations remain available
+Outside drawers, the [execution state](#what-the-screen-says-the-execution-is-doing)
+explains what keeps the next Round from starting. The Round editor heading reads **New round draft**. Other focus destinations remain available
 through the existing Tab traversal and Ctrl+G hints.
 
 The Round editor holds this execution's next document. Its Submit runs that
@@ -1728,21 +1856,70 @@ An empty box sends nothing.
 Each of the three columns keeps one blank row above its first heading. It is
 layout space rather than a row of content: it holds no text, reaches no pointer
 and is no stop for Tab, and both passes measure it, so what a column has left
-for its reading is the engine's own remainder after it. Where a column has a
-header band — the Transcript's and the right pane's — the band owns that row and
-paints it with the header's own surface, so the space reads as the top of the
-heading rather than as a strip of the reading pushed down. The sidebar has no
-band and keeps its own surface there. The sidebar's lower `Entries` heading is
-that column's second reading rather than the top of another column, and takes no
-second gap. The narrow profile routes one outlet, heads no shared column and
-takes no gap at all.
+for its reading is the engine's own remainder after it. The lines between the
+columns run through it. The narrow profile routes one outlet, heads no shared
+column and takes no gap at all.
+
+A divider across the pane lies directly under every row of tabs and every pane
+title, the new Round draft's included, and an open tab's line is drawn on it. A
+title that needs several rows has it under the last of them. It is a row of its
+own: what is under it starts on the next one, and an open question's heading and
+divider take the same two rows. It holds no text and is no target.
 
 The Transcript's name is inset by the same two cells its body is, so the column's
 heading lines up with what it names. The band around it keeps the whole inner
 width: it draws the header surface and the rule that closes it, and only the row
 holding the text moves.
 
-The three columns share the row. The sidebar is thirty-six columns at both the
+#### Column widths
+
+In the staged workspace the widths of the three columns depend on the terminal's
+columns alone, from 120 up. Each width includes the column's margins and divider.
+
+- **Sessions and Transcript:** `round(24 + (columns - 120) * 0.3)` up to 160
+  columns, which is 24 to 36 cells. Then one more cell for every 8 columns, up to 48.
+- **Sidekick:** four sevenths of what that column leaves, rounded down, at least 56
+  and at most 99. At 99 a chat line holds 90 cells.
+- **Round:** the rest.
+
+| columns | Sessions and Transcript | Round | Sidekick | Round, folded | Sidekick, folded |
+| --- | --- | --- | --- | --- | --- |
+| 120 | 24 | 40 | 56 | 52 | 68 |
+| 157 | 35 | 53 | 69 | 68 | 89 |
+| 160 | 36 | 54 | 70 | 69 | 91 |
+| 190 | 39 | 65 | 86 | 91 | 99 |
+| 240 | 46 | 95 | 99 | 141 | 99 |
+| 320 | 48 | 173 | 99 | 221 | 99 |
+
+<a id="folding-sessions-and-transcript"></a>
+#### Folding Sessions and Transcript
+
+`‹` at the right end of the row holding the **Sessions** and **Transcript** tabs
+folds their column. The column takes no cell, no divider is left behind, and the
+Round and Sidekick take its room by the widths above. The Round's text then starts
+under the name in the top bar.
+
+While the column is folded, **Sessions** and **Transcript** are buttons in the top
+bar, after **XMD REPL**. Neither is marked as the open one. Either opens the column
+on its tab. Focus goes to the row that tab last held, or to the tab where it held
+none. Folding puts focus on the button of the tab that was open.
+
+A click works each of the three. By keyboard, Tab enters the column's tabs, or their
+buttons while it is folded; Left and Right move along them and to `‹`; Enter
+activates. Ctrl+G 2 goes to the same place as Tab.
+
+The column starts open each time the REPL starts, and the choice is in no location
+and no record. Resizing neither folds nor opens it. A narrow frame shows one view at
+a time, draws no `‹`, and keeps the choice for the next wider frame. Going **Back**
+to a message or Round opened from the column opens it, because the focus it restores
+is in there. Folding keeps each tab's place, filter and scroll, both drafts, the open
+Round and any waiting request. The timeline stays whole.
+
+From 120 to 131 columns the row of tabs is too short for everything on it. The cell
+after `‹` goes first, then the cells before **Sessions**, then the cell of fill after
+`‹`. Both names stay whole at every width.
+
+Outside the staged workspace the sidebar is thirty-six columns at both the
 wide and the medium profile, and what is left is split equally between the
 Transcript and the right pane, in whole cells, with the spare cell of an odd
 remainder going to the Transcript. The right pane holds a conversation, which is
@@ -1759,15 +1936,16 @@ inset — so the same rows fit, at the medium profile as well as the wide one.
 
 The reading has no window buttons or extra Tab stops. Wheel input and the
 reading's keyboard navigation move its content. Meaningful navigation controls
-keep their pane's surface, while Send, Stop, Apply, footer actions and drawer
-choices keep the draft's action surface. Focus is the
-[highlight surface with a bold, underlined label](#what-the-emphasis-says).
+keep their pane's surface. The Round's and Sidekick's buttons have a fill of their
+own, and Apply, footer actions and drawer choices keep the draft's action surface.
+[What the emphasis says](#what-the-emphasis-says) defines how each of them shows
+focus.
 
 Every shared column's body sits two cells in from its pane on each side: the
 Sidekick's chat viewport, composer and announcements; the
 Transcript's directions and retained reading; and the sidebar's Sessions and
-Entries lists. Each column's heading — the
-Transcript's band, the right pane's tab row, `Sessions` and `Entries` — spans the
+Rounds lists. Each column's heading — the
+Transcript's band, the right pane's tab row, `Sessions` and `Rounds` — spans the
 whole column, because a column says what it is across its full width, and the
 edge under a band spans it too. The gutters hold no text, are part of no row and
 are no part of any pointer target; they carry the surface of the column they are
@@ -1782,21 +1960,74 @@ its own.
 
 <a id="message-and-the-sidekick-tray"></a>
 
-Message is the input box at the foot of the Sidekick pane, above the fixed
-footer. The row above it holds the pane's controls on the pane's own
-unshaded surface (`#0a0c0e`). When Sidekick is idle, the row shows `∞`
-and **Send**. While Sidekick is working, the order is **Stop**, `∞`,
-**Enqueue**. The loop toggle is Follow. It draws only `∞`, is named
+Message is the input box at the foot of the Sidekick pane, and nothing of the
+pane is below it. From top to bottom the pane is the conversation, a line across
+its full width, any waiting messages, all of the Sidekick's controls, then the
+box. The line takes one row and is there at every size wherever the box is. No
+blank row stands between the controls and the box. The controls
+are on the pane's own unshaded surface (`#0a0c0e`). This is the pane at 120×30 while
+Sidekick works and asks, with six messages waiting and the chat scrolled up:
+
+```text
+─ Answer Sidekick ───────────────── Jump to latest ↓ ──
+   Queue
+   [U] Weigh parcel 1.                              X
+   [U] Weigh parcel 2.                              X
+   ↓ 4 more
+
+  gpt-6.2-sol medium  ∞       Enqueue   Stop Sidekick
+ ┌───────────────────────────────────────────────────┐
+ │ Send sidekick a message                           │
+ └───────────────────────────────────────────────────┘
+```
+
+This is it at 72×20:
+
+```text
+──────────────────────────────────────────────────── Jump to latest ↓ ──
+   Queue
+   [U] Weigh parcel 1.                                              X
+   ↓ 5 more
+
+ gpt-6.2-sol medium  ∞  Answer Sidekick       Enqueue   Stop Sidekick
+┌────────────────────────────────────────────────────────────────────┐
+│ Send sidekick a message                                            │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+The settings button and `∞` are at the left of the row of controls. At its right
+are **Enqueue** and **Stop Sidekick** while Sidekick works, and **Send** when it
+is idle. The full label tells **Stop Sidekick** from the Round's own **Stop**.
+[Waiting messages](#waiting-messages) are directly under the line, and one blank row
+follows them at every size.
+
+Without a queue, the controls sit directly below the divider at every size.
+**Answer Sidekick** follows `∞` when the control row itself is at least 68 cells
+wide. This includes 72×20, and starts at 161 columns with
+[Sessions and Transcript](#folding-sessions-and-transcript) open or 125 folded.
+On shorter rows the button sits in the left end of the divider, aligned with
+the settings button. Its amber fill turns cyan on focus. `Jump to latest ↓`
+keeps the right end of the divider. Showing, hiding or focusing either button
+leaves the chat, queue, controls and message box in place.
+
+The controls take one row at every size and never
+wrap. When they do not all fit, the name on the settings button is shortened and ends
+in `…`. The panel it opens gives the settings in full, and every other label
+stays whole. A row that can hold **Answer Sidekick** keeps the cells for it while
+nothing is asked, so a question that arrives moves no control and changes no name.
+Alt+Up walks from Message through the controls from right to left, then **Answer
+Sidekick** when it sits in the divider, the waiting messages and `Jump to latest ↓`.
+Alt+Down walks back to Message.
+The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
-is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
+is grey (`#7b858d`) when released. On the fill focus puts behind it, it is dark
+and bold when pressed and grey (`#495259`) when released. Enter or Space toggles it
 where it has focus. It takes three cells — a blank cell, the glyph and one
-more — with no fill, so one blank cell separates the glyph from each button.
-Stop, Send and Enqueue are filled rectangles (`#151d21`) with one cell of fill
-on either side of the full title. The composer action ends the row when
-`jump to latest` is absent. Stop's title is coral (`#c3756e`). Send and Enqueue are light
+more — with no fill, so one blank cell separates the glyph from the button on
+either side of it. Stop, Send and Enqueue are filled rectangles (`#26343e`) with
+one cell of fill on either side of the full title. Stop Sidekick's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
-when the composer is empty. Focus puts the highlight surface under a control's
-cells and changes none of its text, so nothing moves.
+when the composer is empty. Focus fills a control's own cells, so nothing moves.
 The box is a thin edge around the message, with no heading,
 label or focus styling of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
@@ -1804,12 +2035,14 @@ edge at the box's measured inner width. For editable-cell pointer focus, see
 [pointer focus on Sidekick](./sidekick.test.md#pointer-focus-on-sidekick)
 and [pointer focus on TODO](./sidekick.test.md#pointer-focus-on-todo).
 An empty message shows the muted placeholder `Send sidekick a message` in the
-first row. The placeholder never enters the message value. The first character typed replaces
+first row, behind the cell the caret takes, so it stays in place when focus
+arrives. The placeholder never enters the message value. The first character typed replaces
 the placeholder, and clearing the message brings it back without sending
 anything.
 
 The [composer sizing](./sidekick.test.md#composer-sizing) journey defines the default
-editable-row limits for newlines and soft wraps. The visible window follows
+editable-row limits for newlines and soft wraps at 160×36. At 72×20 the box has one
+row for text while it is empty and grows from there, up to the same limit. The visible window follows
 caret movement. Rows outside it remain in the message. Where
 space is limited, the box uses fewer editable rows, down to one, to leave a
 row of chat. Growth takes rows from chat, which keeps following its newest
@@ -1834,9 +2067,12 @@ queue, the Sidekick's exchange and any admitted entry stay as they were. On an
 empty Message, Control-C leaves as it does everywhere else.
 
 Sending from the composer starts one pending Sidekick message in the chat.
-It shows a spinner and elapsed seconds starting at `working · 0s`. The status
-reports evaluation or a specific wait when the owner observes it. A live preview
-keeps the status with that response. Completion, Stop and failure settle the
+Its status is Sidekick's own row: a spinner, `Sidekick`, and what it is doing after
+a dot, starting at `⠋ Sidekick · working`. At the right end is the time of
+Sidekick's whole turn, which goes on when those words change, so
+`⠹ Sidekick · waiting for Round 667` can end in `22m 12s` when the wait itself is
+shorter. The status reports evaluation or a specific wait when the owner observes it.
+A live preview keeps the status with that response. Completion, Stop and failure settle the
 pending status. While Sidekick is working, you can compose the next message. Enter in Message
 or clicking Enqueue appends the nonempty draft once to the waiting queue and
 clears the composer. The active turn continues and the queue keeps admission
@@ -1925,7 +2161,8 @@ no drawer and moved no counter.
 Every answer is validated by the compiler that will judge it, so what the screen
 enforces and what the record accepts cannot disagree. An invalid answer keeps the
 question open with its issues under the fields they belong to. A field that was
-deliberately cleared is present and empty; one nobody touched is absent.
+deliberately cleared of its text is present and empty; one nobody touched, or
+whose choice was let go, is absent.
 
 ## Cold Agent reconstruction
 
@@ -2041,7 +2278,7 @@ Pressing and releasing without movement on a linked row opens its destination
 without requesting a clipboard write. Once dragging selects text, releasing
 copies once and leaves the selected reading unchanged. On a truncated Transcript
 row, dragging copies only the visible text; clicking opens the underlying event
-details with its full text. Buttons, tabs and History numbers keep their
+details with its full text. Buttons, tabs and Round numbers keep their
 existing click activation with no copy write.
 
 Dragging inside Round Draft or Sidekick Message selects text for editing
@@ -2051,10 +2288,12 @@ write the focused editor's selected substring to the clipboard, leaving plain
 `Control-C` with its existing clear-Message or exit contract.
 
 After the host confirms a clipboard write, one transient **Copied N characters**
-receipt (singular **Copied 1 character** for one cluster) appears at the
-lower-right edge of the terminal immediately above the footer, with Sidekick
-open or closed and at wide and narrow sizes. The count measures the exact
-written payload in extended grapheme clusters, including one cluster for each
+receipt (singular **Copied 1 character** for one cluster) appears at the right
+edge of the terminal, with Sidekick open or closed and at wide and narrow
+sizes. It takes the lowest row above the footer where it covers no control
+outside scrolling content, so **Send**, **Enqueue** and the Round's controls
+stay readable while it shows: with the Sidekick's message box open that is the
+box's bottom edge. It never moves content. The count measures the exact written payload in extended grapheme clusters, including one cluster for each
 logical LF. Refused writes and request-only terminal transports such as OSC 52
 show no success receipt. Receipt expiry removes only the overlay and leaves
 content bounds, scroll position, focus, unsent drafts and footer controls
@@ -2063,7 +2302,8 @@ unchanged.
 ## The upper-left corner
 
 **XMD REPL** is the first text on the screen. It and the **Sessions** tab start in
-one column. It is a control: click it, or reach it with Tab after History, and
+one column, from 129 terminal columns up. A narrower terminal starts the tab nearer
+the edge, [to make room for `‹`](#folding-sessions-and-transcript). It is a control: click it, or reach it with Tab after the timeline, and
 press Enter or Space.
 
 It opens the session's details directly below itself, aligned to its left edge.
@@ -2082,9 +2322,9 @@ question stays unanswered and an unfinished entry stays unfinished.
 
 | terminal | what it shows |
 | --- | --- |
-| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by compact History on the last row, with a chosen Round's steps line directly above it while it is open |
+| `160x36` and larger | an identity row, and a blank row below it; Transcript, Round reading or its Round editor, and Sidekick, 36, 54 and 70 columns wide at this size and [wider in a larger one](#column-widths); the drawer layer; the round bar at the base of Round reading, then the timeline's divider, then the timeline on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar, when present, is directly above History, with a chosen Round's steps line between it and History while it is open. History names the selected Round and its outcome in every outlet, and nothing repeats them above it. The identity header shows execution status across all three outlets. |
+| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher and, on its second row, their divider with the open view's line on it. The timeline is the final row, below its divider. The Rounds outlet's round bar, when present, is directly above that divider. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2094,7 +2334,8 @@ replies preserve indentation, internal spacing and recorded output.
 
 An addressed Sidekick exchange keeps the person's message and the explicit
 Output from its saved replies. A control result or entry result that reached a
-completed receiving turn appears as a separate `[X]` row. The association
+completed receiving turn appears as a separate `[X]` row, or as a row of the
+group described below when it only reads. The association
 comes from the response and request records. A queued person's message keeps
 its own request even when the same prompt delivers earlier feedback.
 When Follow sends a Round result with a waiting message, the Round shows
@@ -2106,6 +2347,56 @@ inspectable after its delivery is recorded. Reopening restores the recorded
 association. Other messages stay in the waiting queue until dispatched, and
 the reply shows the provider's evaluated Output. See the
 [combined Round and message journey](./sidekick.test.md#round-result-with-a-waiting-message).
+
+Consecutive control results share one group in the Sidekick chat when every
+command behind them only read something. The group is always open. Its `[S]`
+heading reads **Exploring** in the active lifecycle color while the results of
+such a response are being answered, and **Explored** in the metadata color
+afterwards. The word carries the state without the color. The heading takes no
+focus. Each result adds one row below it, `↳` and a sentence, once its receiving
+turn completes, and that row is the result's own feedback row under the same
+receipt. It leaves out `[X]` and `result sent to Sidekick`. While the next turn
+runs, its `⠋ Sidekick · Automatic feedback · generating` status is the group's last
+line. Where that does not fit beside the turn's time, `Automatic feedback · ` is left
+out before anything is cut.
+
+A group begins with the first such result after a person's message, a Sidekick
+reply with Output or a Round, and the next one of those ends it. A reply that
+says something and then reads begins a group below itself. A turn that ran
+nothing and said nothing neither ends a group nor adds a row. A group never
+crosses into another conversation. These responses also end a group and keep
+their own feedback rows outside it:
+
+- one that changes something, waits for a decision or runs a command this build
+  does not know to be a read, even beside reads
+- one whose command has no recorded outcome, or whose packet reports a refusal
+  with no failed command recorded for it
+- one that failed, stopped or was saved without an evaluated reply
+
+The rows are fixed sentences filled in from the recorded commands. They say
+what happened and never why, and no agent writes them.
+
+| command | row | when it failed |
+| --- | --- | --- |
+| `<REPL.Search>` | `Searched files for "Count zero"`; the scope reads `files`, `history`, `files and history` or `earlier chats` | `Couldn't search files for "Count zero"` |
+| `<REPL.File.Read>` | `Read notes.txt` | `Couldn't read notes.txt` |
+| `<REPL.InspectImage>` | `Looked at an image` | `Couldn't look at an image` |
+| `<REPL.ImportAsset>` | `Imported an image`, or `a file` where the path does not name an image | `Couldn't import an image` |
+| `<REPL.Entry.Output>` | `Read Round 4's output` | `Couldn't read Round 4's output` |
+| `<REPL.Entry.Journal>` | `Checked Round 4's history` | `Couldn't check Round 4's history` |
+| `<REPL.Chat>` | `Looked through earlier chats` | `Couldn't look through earlier chats` |
+| any other read, by its name | `Ran REPL.Bindings` | `REPL.Bindings failed` |
+
+A response with several commands lists their sentences on one row, separated by
+semicolons, when they fit on one terminal line. Otherwise the row reads
+`Ran 3 commands`, with `, 1 failed` when some failed.
+
+A query, path, scope or Round number appears in a row only when the row's own
+receipt shows that same value, in its source or its recorded packet. A command
+can record what an expression came to while the receipt shows the expression
+alone. The row then says less: `Searched saved text`, `Read a file` or
+`Read a Round's output`. Terminal control characters in a shown value are drawn
+inert.
 
 Clicking a feedback row or pressing Enter on it opens Output in Selected Work.
 The receipt URL identifies the conversation, originating response and receiving
@@ -2131,7 +2422,9 @@ successful sequential Round, the reading starts with the admitted document.
 A self-closing call gives its authored slot to the recorded definition. Each
 line of the definition starts at the slot’s column plus its own indentation.
 An authored pair keeps its opening and closing delimiters around its content.
-The breadcrumb retains the complete entered path. Each caller keeps its
+The breadcrumb retains the complete entered path. Use `›` only between parts,
+as in `Round 1 › Checkout › Totals`. The first name and `No Round yet` start
+at the same column, without a leading marker. Each caller keeps its
 surrounding text and pending instructions in document order.
 
 A visible entered delimiter shows its call's state in its angle brackets:
@@ -2175,15 +2468,12 @@ projected reading to follow. Hovering over the button or focusing it with the ke
 and resumes automatic following. The button then leaves, and keyboard focus
 moves to the innermost breadcrumb beside it. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
-final Output. The selected Round's heading, which is the innermost breadcrumb while the Round
-itself is read, and the innermost breadcrumb of a nested reading open that
-Round's recorded steps above the History row, with focus on its first step. The
-reading, location and drafts stay as they are. At a frozen position
-the steps are those of the frozen prefix: only the occurrences it admitted,
-numbered by it alone, and choosing one keeps the position and its inspection. There is no
-full-screen Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
+final Output. Once a Round has settled, its heading and the innermost breadcrumb
+of a nested reading only name what is being read. Activating either gives it
+focus and changes nothing else. Every name before the innermost one still returns to its own reading.
+There is no full-screen Rounds catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
-72×20 it opens the Entries view. An empty editor shows the muted
+72×20 it opens the Rounds view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
 conversation and unsent Message remain available.
 
@@ -2191,9 +2481,16 @@ The editor highlights Executable Markdown with the reading panes' colors,
 following a tag or fence from line to line and leaving unfinished source
 readable. Highlighting changes no text, caret, selection or scroll position.
 
-Immediately below the editor, the filled **Format**, the secondary **Discard**
-and the filled primary **Submit** actions align right with one cell between
-them. Empty Format and empty Submit are disabled and skipped by the keyboard.
+Immediately below the editor, the **Format**, **Discard** and **Submit** buttons
+align right with one cell between them. Empty Format and empty Submit are disabled
+and skipped by the keyboard.
+
+These buttons, and the **Pause** and **Stop** of a Round at work, share one fill
+(`#26343e`), which covers one cell on each side of the label. Without focus, Submit
+is cyan (`#7fd3e8`), Stop is coral (`#c3756e`) and the others are light
+(`#e6ecf0`), **Undo format** and **Resume** included. A disabled button keeps the
+fill and its label is muted (`#495259`). [Focus](#what-the-emphasis-says) replaces
+the fill and the label's colour, so no button changes its size or place.
 
 **Format** indents the whole draft as [`xmd fmt`](./formatter-spec.md) does.
 Nothing else formats it: typing, pasting, a Sidekick fill and a person's Submit
@@ -2207,9 +2504,7 @@ stays as it is.
 After Format changes the draft, **Undo format** stands in its place. It
 restores the text, selection and scroll position from before, once. The next
 change to the draft, from typing, a Sidekick fill, Discard or admission, brings
-**Format** back. Where the action row cannot hold **Undo format** beside the
-session's controls it reads **Undo**, and a row with no room for that either
-offers neither.
+**Format** back.
 
 Discarding an empty editor restores the prior
 selection in the Round pane immediately. With any text, **Discard this draft?** opens with
@@ -2218,30 +2513,38 @@ immediately below the question. Keep editing or Escape restores editor focus, te
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
-At 160×36, while the editor is open, History marks the open draft with a
-pencil and places the single **+ New Round** at its far right. History also
-holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden History row and its steps line contribute no focus targets, and Live is a header control only while an older Round is read. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
-preserves text, focus and caret.
+While the editor is open, **+ New Round** is not on the screen. The timeline keeps
+its row below the editor at every size, so an earlier
+Round is one press away with the draft intact. Reading that Round brings
+**+ New Round** back, and it reopens the same draft with its text and caret.
+Resizing preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
 admitted work with the heading **Round n · running** before its first Output.
-The compact editor keeps **XMD REPL** and the current session actions
-reachable, including Pause during preparation, Continue while paused, and
-Answer for a waiting question. At 120×30 these controls sit in the identity
-header. At 72×20 they sit to the left of the draft actions while editing.
 The bottom of the Round pane keeps **+ New Round** at its left edge while the
-editor is closed. While the Round runs, the row above it names the actual active
-agent tool beside **● Running**, as in `Read cart.md · ● Running`, right-aligned.
-Component expansion without an active tool call shows **● Running** alone. A
-long tool label shortens before it crowds Running. **Stop** for that Round sits
-on the lower row directly below **● Running**: both rows span the pane from its
-left edge to one cell short of its right, so Running and Stop end in the same
-column with exactly one pane cell after them, at every size. Stop disappears
-when the Round settles, including after a failure. A Round the Sidekick started shows the same rows and
+editor is closed, and **Pause** beside **Stop** at its right edge while a Round is
+at work. While the editor is open the draft's actions stay directly below it, and
+the row that names the Round at work and the row that holds Pause and Stop follow
+them in their usual places. With no Round at work the editor takes those rows:
+
+```text
+└──────────────────────────────────────────────┘
+                      Format   Discard   Submit
+● Round 2  git status --short                14s
+                                   Pause   Stop
+ 1 ✓  2 ●
+```
+
+[One row above](#what-the-screen-says-the-execution-is-doing) names the Round at
+work, what it is doing and how long the Round has taken. Both rows span the pane from
+its left edge to one cell short of its right, so the time and Stop end in the same
+column with exactly one pane cell after them, at every size. A long name shortens
+before it crowds the time. The row, Pause and Stop leave when the Round settles,
+including after a failure. A Round the Sidekick started shows the same rows and
 stays linked from its Sidekick turn. Output appears on the same Round as it
 arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
-shows the round's `── Round n` divider alongside the conversation rows.
+shows the round's numbered divider alongside the conversation rows.
 
 The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
 **Sidekick** and **Bindings** in the current conversation. The narrow Sidekick
@@ -2259,9 +2562,11 @@ Bindings is available at the two three-column sizes.
 
 Follow starts pressed and keeps its live setting across rounds, navigation and
 resizing. A held queue offers **Resume queue** beside the other fixed actions.
-Stop shows `Held · Sidekick stopped` in gold. A reply failure shows
-`Held · Sidekick reply failed` in gold. When the actions cannot fit one row,
-each control stays whole.
+When Stop holds the queue, it shows `Held · Sidekick stopped` in gold.
+Stop adds no separate notice, with or without a queue. It still cancels the
+turn, resolves its waits and preserves recorded outcomes and execution work.
+A reply failure shows
+`Held · Sidekick reply failed` in gold.
 
 A new Sidekick reply failure in the active conversation opens a notification
 without moving focus, including when an automatic feedback turn fails. The
@@ -2278,26 +2583,34 @@ diagnostic after dismissal, and the Sidekick header shows the failed status
 until the next turn. Dismissal and retry presentation belong to the current
 process, and reopening a saved failure shows its record without a notification.
 
-While messages wait, a list above the composer shows them in admission order.
+<a id="waiting-messages"></a>
+
+While messages wait, a list directly under the line across the Sidekick pane shows
+them in admission order, under the heading **Queue**.
 Each message shows its origin, text and `X`, accessible as *Remove message*.
 X withdraws its exact still-pending message. The list collapses when the final
 message leaves. The queue has no tab or count.
 An attached client receives an ACP `cancelled` result for its withdrawn prompt.
 
-At 160, 120 and 72 columns the queue shows up to five, four and three fitted
-rows respectively, as constrained by the available height. Overflow scrolls
-within the list. A cue above the list shows `↓ more` at the top, `↑↓ more` when
-rows are hidden on both sides, and `↑ more` at the end. There is no cue row
-when all messages fit. When the queue holds two or three more rows than fit,
-a wheel tick moves at most one row fewer than that overflow, so the first
-tick from either end can show both cues.
+At 160×36, 120×30 and 72×20 the queue shows up to five, four and three fitted
+rows respectively, as constrained by the available height. Those rows are never
+part of more than two messages at 120×30, or of more than one at 72×20, wherever
+the queue is scrolled. At 72×20 a queue of two or more messages therefore shows
+one row at a time, and one waiting message can show three. Overflow scrolls
+within the list. A row below the messages counts the ones out of sight each way:
+`↓ 4 more` at the top, `↑ 2 ↓ 2 more` in between and `↑ 4 more` at the end. An
+arrow without a number means that way holds only more rows of a message already
+in view. There is no such row when all messages fit. A wheel tick moves at most
+as many rows as the list shows, so no message is passed over. When the queue
+holds two or three more rows than fit, a tick moves at most one row fewer than
+that overflow, so the first tick from either end can show both arrows.
 
 Message is the fixed entry of its keyboard region. Follow, the composer action,
-Stop, Resume and the vertical group of pending X controls belong to that same
-region, adding no Tab stop. Local navigation reveals a hidden neighbour before
+Stop, Resume, `Jump to latest ↓` and the vertical group of pending X controls
+belong to that same region, adding no Tab stop. Local navigation reveals a hidden neighbour before
 focusing it. Wheel scrolls only the queue viewport, preserves focus and stops before hiding its
 focused X. Fixed controls stay reachable during overflow. Background queue
-changes request no focus and change no drafts, selection, History, filter or
+changes request no focus and change no drafts, selection, timeline, filter or
 route. Existing modal ownership contains the queue controls.
 
 The accepted `160x36`, `120x30` and `72x20` compositions retain their geometry,
@@ -2316,7 +2629,7 @@ it. What stays is the way between them: Sessions, Rounds and Sidekick are on the
 you on.
 
 The narrow Tab cycle is Surface bar -> routed content -> composer when present
--> History. The bar enters Sessions without selecting it. Explicit Sidekick
+-> timeline. The bar enters Sessions without selecting it. Explicit Sidekick
 selection reaches Message when available. Bindings is absent. For continued
 editing across narrowing and widening, see
 [Focused Message across resize](./sidekick.test.md#focused-message-across-resize).
@@ -2330,7 +2643,7 @@ questions are not on it in any sense — not drawn, not something a pointer can
 reach, and not a stop Tab or Shift+Tab visits. What a wider window shows there,
 the narrow one does not pretend to offer. Answering a question at that size
 therefore leaves you on the entry the answer belongs to, which is a control you
-can see, and the Entries list moves as far as it has to for that entry to be showing.
+can see, and the Rounds list moves as far as it has to for that entry to be showing.
 Which entry and which scope you had selected does not change, and a wider window
 shows the record itself again.
 
@@ -2360,25 +2673,17 @@ inaccessible launcher evidence has the same result.
 Source text, provider output and event origins are shown as written, URLs
 included.
 
-When visible, History occupies one compact row. On a live reading it holds the
-heading, a page of Round numbers and Live, as [Choosing a Round from
-History](#choosing-a-round-from-history) describes, then the controls that are
-available now. At a frozen position, and beneath a modal, it is instead an inert
-map: one mark for each entry in admission order, the head's own state, and the
-controls that are available now. The map is a map of the whole recorded order, which is the one thing on this screen
-not read at the selected prefix. The positions after the selected one are where
-a reader can go next, so a map that stopped at the selection would be a map of
-the part of the file they had already reached. What crosses is a marker and a
-kind per position, and nothing of what any of them holds: an entry inside the
-selected prefix shows the outcome it had reached by then, and a later one shows
-only that it exists.
+At a frozen position the timeline still numbers the whole recorded order, which is
+the one thing on this screen not read at the selected prefix. The Rounds after the
+selected position are where a reader can go next, so a timeline that stopped at
+the selection would number the part of the file they had already reached. A Round
+inside the selected prefix shows the outcome it had reached by then, and a later
+one shows its number alone.
 
-An entry's mark is a way to go to that entry, not a checkpoint. An exact
-retained position — an entry's or a minor one between them — is reached through
-a saved location that names it, or through a recorded Sessions turn that selects
-its own marker. No control lists the positions. Live returns from any of them
-to the head. The selected position keeps its own surface and the head its own
-colour, so the two can sit side by side.
+The newest number returns from any frozen position to the head. The other numbers
+are inert there. An exact retained position is reached through a saved location
+that names it, or through a recorded Sessions turn that selects its own marker. No
+control lists the positions. Under a modal every number is inert.
 
 A saved location may name `+history`, the drawer earlier versions opened over a
 frozen position. It still decodes and spells exactly as written, and every
@@ -2386,31 +2691,15 @@ other member it names is resolved, or refused, exactly as without it. The
 segment opens nothing, so the screen shows the frozen reading it names and
 every location the screen prints afterwards omits it.
 
-The map and the content are one reading, taken from one acknowledged array and
+The timeline and the content are one reading, taken from one acknowledged array and
 carried together through the frame. Nothing on this screen pairs a prefix with
-a map the file no longer has: a record retained while the terminal is being
+a timeline the file no longer has: a record retained while the terminal is being
 measured changes the next reading, not half of this one. Where that reading
 cannot be built at all, because the file holds a record this process can no
-longer read, the whole screen is the refusal — not a map standing beside a
+longer read, the whole screen is the refusal — not a timeline standing beside a
 prefix that still looks plausible.
 
-The History map yields space to the footer controls as entries accumulate.
-Its allocation never exceeds the terminal width left after those controls,
-including when measuring an overflowing map reports a wider row. On a live
-reading, the History heading remains visible and operable at supported widths,
-and the numbers yield room before it does. It is where the History region
-begins: the History shortcut and Tab reach it, and Left and Right move along
-the row from there. Before any Round is admitted, the heading is a focus target
-only: activating it opens nothing and changes neither the route nor the
-reading. A frozen position keeps the map inert beside Live until the reader
-opens steps from the heading or innermost breadcrumb. The numbers then offer
-every earlier Round admitted by the prefix, including those without session
-activity. Choosing one or a step keeps the checkpoint and starts no work. A screen with a
-modal open offers no heading. Where no heading is offered, the History shortcut
-is unavailable; it never focuses another control in the heading's place. No trailing
-History link is shown.
-
-When History is visible, its contextual controls sit at the right of the row, side by side, each
+An action row holds its controls side by side, each
 as wide as its own label so a pointer on one reaches that one. Order is priority:
 a control that will not fit whole is not drawn at all rather than drawn half off
 the row. It is not there in any sense — not a cell, not something a pointer can
@@ -2436,21 +2725,113 @@ decides which rows and which controls exist. So what you can see, focus and clic
 are the same set, at every size, and a row the frame has no room for is never
 described as though it had somewhere to be.
 
-Execution action refusals use the identity header. Field refusals stay with their
-fields and Sidekick notices stay in the Sidekick pane. History is the last row
-and follows the round bar directly whenever the bar is visible. History keeps
-its existing map, head or frozen-position label, and admitted actions.
+Action refusals stay beside the controls they concern. Field errors stay
+with their fields. The timeline is the last
+row, and only its divider stands between it and the round bar.
 
 ## What the screen says the execution is doing
 
-The identity header shows what the execution is doing and any action needed to
-proceed, using compact wording at 72×20. Once the next Round may start there is
-nothing to act on, so the header holds **XMD REPL** alone. A visible execution
-action refusal appears within the header, wrapping at the
-measured width as needed. Keep the execution's state visible during a refusal. The refusal
-gives the reason and any available recovery. When the refusal exceeds the
-header's available rows, the header shows which rows are visible and wheel
-scrolling over the refusal reveals the remaining rows without moving focus.
+At the wide and medium sizes the top bar holds **XMD REPL** alone, in every
+state. At the narrow size it also holds the view switcher at its right end:
+Sessions, Rounds and Sidekick, in that order. A second row that belongs to the bar
+holds the divider under them, with a line under the view on the screen. The two cells after Sidekick stay free for the mark a waiting question puts
+there, an amber `?` (`#c99a3f`), so the switcher keeps its place whichever view
+is showing and whatever is waiting. It is reached first by Tab and by digit 9,
+while **XMD REPL** stays last in the cycle. The top bar says nothing about a
+Round at any size.
+
+**+ New Round** belongs to the Round pane, so at the narrow size only the Rounds
+view shows it. Digit 4 goes there from the other two. Each view starts directly
+below the top bar, and nothing is ever added above its tabs. A Round's question or
+permission request adds no row to any view: **Answer** is in the timeline.
+
+What a Round is doing is said once, on the row above the Round's
+actions. It names the Round and what it is doing now, and ends with how long the
+Round has taken.
+Where three panes are drawn, a divider across the pane stands above it and a blank
+row below it:
+
+```text
+─────────────────────────────────────────────────────
+● Round 2  deno test --filter repl · 40s      1m 02s
+
+  + New Round                          Pause   Stop
+```
+
+A question and an opened event leave all of these rows in view. At 72×20 the row
+stands directly above the actions, with neither. With nothing to say, the row, its
+divider and its blank row are all gone, and only the actions are left.
+
+What it is doing is the active agent tool's own label where a tool call is running,
+otherwise the innermost component being expanded, such as `Checkout › Totals`. A
+command written in the document reads `Shell`: its interpolated text has not been
+through disclosure, and the Round's source shows it. The row stays while an older Round, a
+saved step or the editor is on the screen, and keeps naming the Round at work. Nothing
+else in the Round pane repeats that the Round runs.
+
+| the row says | when |
+| --- | --- |
+| `● Round 2  preparing` | the document is being validated, before the Round exists |
+| `● Round 2  git status --short  14s` | the Round is running, and this command has run for less than 10 seconds |
+| `● Round 2  deno test --filter repl · 40s  1m 02s` | this command has run for 10 seconds or more |
+| `? Round 2  Waiting for your answer · 3m 10s  24m 02s` | a question is unanswered; **Answer** is in the timeline |
+| `? Round 2  Waiting for permission · 10s  17s` | a request is undecided; **Answer** is in the timeline |
+| `‖ Round 2  Pausing… · 10s  15s` | a pause was asked for and is not yet held |
+| `‖ Round 2  Paused · 5m 00s  29m 20s` | expansion is held |
+| `● Round 2  settling  29m 31s` | the outcome is recorded and the Round's work is still coming down |
+| `Round 2  unfinished · no successor can start` | the Round reached no outcome and nothing holds it |
+| `Reading history  Send unavailable · 2 is live` | a frozen position is being read; the newest number returns |
+
+<a id="elapsed-time"></a>
+
+The time at the end of the row is the Round's. It counts from when the Round started,
+after its document was validated, through every wait and pause, and does not start
+again when the work changes. The time after a dot belongs to the words before it: the
+command from its first report, the component from its entry, the question or permission
+request from when it was asked, and `Pausing…` or `Paused` from when that state began.
+It is shown from 10 seconds on, so quick work does not flicker. `running` and `settling`
+have no time of their own.
+
+These starts are kept in memory by the process that saw them, and nothing saves them.
+A Round that an earlier process started shows no time for the Round. A question that
+is asked again after reopening counts from then.
+
+| how long | while it runs | |
+| --- | --- | --- |
+| under a minute | `0s`, `42s` | whole seconds |
+| under an hour | `1m 05s`, `22m 12s` | seconds take two digits |
+| under a day | `1h 05m`, `23h 40m` | minutes take two digits, and there are no seconds |
+| a day or more | `1d 03h`, `2d 11h` | hours take two digits, and there are no minutes |
+
+A time that has stopped is written the same way without a zero at its end, `3m 14s` or
+`30m`, and as `<1s` under one second. Text that a command or document prints keeps its
+own times.
+
+A time at the right end of any row belongs to whatever starts that row, and a time
+after a dot belongs to the words before it. The [Sidekick conversation](#round-links-and-current-prompt-status)
+follows the same rule. A Submit receipt keeps its exact seconds, because it is data
+Sidekick reads and a Round can take less than one.
+
+A time is drawn whole or not at all, always in grey (`#7b858d`). Where the running row
+is too short, `Waiting for your answer` and `Waiting for permission` become `Waiting for you`, and the name of a command
+or component ends in `…` while at least 8 cells of it are left. The time after the dot
+goes next, then the rest of the words, and the Round's time last. At 120×30 a waiting
+Round's row holds its whole time beside `Waiting for you`.
+
+A running Round's row is in the running colour, and one that waits or is paused is
+in the waiting colour. At 72×20 the row belongs to the Rounds outlet. The timeline
+marks the Round and holds **Answer** in all three outlets.
+
+A refused action shows its reason and any recovery on one red line beginning
+with `×`. Fit the text to the pane, ending with an ellipsis when it runs long.
+A refused Sidekick action or message takes the last conversation row directly
+above the divider. The divider, queue and controls stay put. A refused Round
+action uses the blank row directly above the Round buttons. Where there is
+no gap, including at 72×20, it takes the preceding content row instead.
+
+The notice belongs to the view that owns the action. Switching views hides
+it and returning shows it again if it is still current. A subsequent action
+can clear or replace it, and a readiness refusal expires when readiness changes.
 
 **Readiness is read from the file and from this process together.** The durable
 side cannot answer it alone: a root close is recorded the moment a document
@@ -2458,8 +2839,8 @@ settles, while the task that produced it is still coming down, and a submission
 taken in that window has nowhere to go. So there is a state between "settled" and
 "ready" — the close is retained, the entry's task has not been joined, and no
 successor may start yet. It resolves without anybody typing: when the teardown
-finishes, the header goes quiet and the newest Round carries its outcome in
-History.
+finishes, the row above the actions leaves and the newest Round carries its
+outcome on the timeline.
 
 The states a person can tell apart: no entry yet; an entry running; an entry
 waiting for an answer; an entry waiting for a permission; an entry whose close is
@@ -2480,18 +2861,18 @@ nonenumerable own property carrying its normalized sentence. Across loaded
 copies, the screen obtains both classification and displayed text from that
 same mark, never from a writable error name or an independent member.
 
-**A failed entry says what it failed with.** The reason the Journal recorded is
-drawn beside the compact outcome, on its own row, flattened to one line and cut to
-the region it is drawn in — the whole of it, introduction included. A reason is
-whatever the thing that failed said, and what failed may be a compiler; the
-unbounded text stays in the file, which is where something unbounded belongs. An
-entry that did not fail is given no failure text.
+**A failed entry says what it failed with.** The Round's heading carries
+`× failed`. Its Output follows the same rules as any other Round's and ends with
+the reason the Journal recorded, introduced by `failed: ` and wrapped to the pane.
+The reason comes last, after the rendered text and any command output shown there,
+whether the Round just failed, is an older one or was reopened from the file. The Output adds no section of its own for the task or for an agent's last
+message. An entry that did not fail is given no failure text.
 
 **A waiting permission is presented, not decided.** Permission belongs to
 Sessions. A live request that needs a person opens the Sessions permission drawer
 on a free screen and changes neither the draft nor the history position. Under
 another modal it is offered as `Permission requested`, and that modal keeps focus
-and its input. Neither presentation answers the request. The control that answers
+and its input. Over unfinished text it is offered as **Answer** in the timeline. Neither presentation answers the request. The control that answers
 it is the one Sessions already had.
 
 **A frozen position says what it cannot do.** It begins by naming itself, states
@@ -2528,22 +2909,45 @@ than as the first line of it. The rule between two columns and the rule that
 closes a header or opens the footer are different readings and are drawn
 differently. A header's own edge is a row of the screen, taken out of the band
 the title sits in and measured there, so a column with a title holds one row
-fewer of its reading than a column without one — and compact History keeps its row
-at every supported size, because that edge is the header's and not History's. None of this is needed to operate the screen. Where
-focus is stays legible as a bold, underlined label, and what the execution is
-doing and which of the two inputs you are typing into are said in text as well,
-so a terminal that ignores colour loses nothing you need. The two pane tabs are the one exception: which of them is
-selected is their styling, because the heading of the reading you are looking at
-should not also spell out that you are looking at it. Which reading is showing is
-legible without colour from the pane itself — the Sidekick's body is the box its
-messages are typed into, and Bindings has none.
+fewer of its reading than a column without one — and the timeline keeps its row
+at every supported size, because that edge is the header's and not the timeline's.
 
-Active tabs, selected links and focused controls share one blue highlight. The
-focused control has it across its measured width under a bold, underlined label,
-and nothing is written in front of that label. A selected control has the
-highlight without the underline, so focus on it is still visible, and it returns
-to that appearance as focus moves. The focus cue is the same after Tab, Shift+Tab
+A fill in the focus colour, cyan (`#7ed3e8`), means that a control has focus, and
+nothing else has that fill. What is open, chosen or current looks different:
+
+| Control | With focus | Current, without focus |
+| --- | --- | --- |
+| Tab, the narrow view switcher included | Cyan fill, dark bold name | Bright bold name, no fill, and a cyan line on the divider below it |
+| Button or link, **Answer**, **Stop** and **Submit** included | Cyan fill, dark bold label | |
+| Round number | Cyan fill, dark bold number | Blue fill, bold number |
+| Row, such as a binding, a todo or a checkbox | Blue fill, bold text, a cyan edge in its first cell | Blue fill |
+| Value in an answer form | Blue fill, bold text, a cyan edge in its first cell | `◉` in cyan, no fill |
+| Text field in a form | A cyan edge, or a red one once its answer was refused, and the caret | |
+| Message box and Round editor | A cyan outline and the caret | |
+
+An open tab keeps its line while it has focus. A number that is both current and
+focused looks like any other focused number, and the Round pane's title says which
+Round is open. **Answer** and **Answer Sidekick** are amber (`#d3a347`) with dark
+bold text until they have focus. The cue is the same after Tab, Shift+Tab, a click
 and a direct shortcut.
+
+A fill covers one cell on each side of the label, and an edge takes the first cell
+of its row. A control keeps those cells free whether or not it has focus, so
+nothing moves when focus arrives or leaves. In colour, no label is underlined to
+show focus.
+
+`NO_COLOR` turns colour off. The screen writes no colour at all when the REPL
+starts with that variable set to anything but an empty value, and ordinary colour
+when it is unset or empty. It is read once, for the whole session, and it changes
+only this screen: not the text a command prints before or after it, and not the
+environment a document's commands get. A label with focus is then bold and
+underlined, on the label itself, while an open tab keeps its bold name and the
+line on the row below it. A focused row keeps the edge, a chosen value keeps its
+`◉`, and a caret or a selection swaps the terminal's own two colours, which is how
+a text field, the message box and the Round editor show focus. No size, row or
+column differs from the screen in colour. The REPL asks the terminal nothing
+about colour: one that ignores colour while `NO_COLOR` is unset gets the ordinary
+screen, where only bold text and the edge of a row are left to show focus.
 
 Source and JSON are read character by character. In a draft, in a read-only
 source row and in the source a question shows you, a heading, the characters that
@@ -2558,8 +2962,9 @@ is anything guessed at: a value is read as JSON because this product serialized
 one, not because some text happens to begin with a brace.
 
 A reading of this screen with the colour thrown away loses nothing it needs. An
-outcome is spelled `[ok]` or `[err]`, a selected row keeps its `*`, a focused
-control keeps its bold and underline, the round bar says `draft` while the editor is open, and every state the emphasis
+outcome is spelled `[ok]` or `[err]`, a selected row keeps its `*`, an open tab
+keeps the line under it, a focused control is bold and, with `NO_COLOR`,
+underlined, the round bar says `draft` while the editor is open, and every state the emphasis
 distinguishes is also said in words. The emphasis is how the screen is read
 quickly; the text is how it is read at all.
 
@@ -2629,18 +3034,17 @@ written and something was recorded — never that anything is running now.
 
 Marked input is projected before command bytes enter the entry’s output buffer or undergo control escaping. The producing entry owns that privacy operation through provider cleanup after root Close and through Stop/join, preserving channel routing, selection and drafts.
 
-Selecting a completed Round opens its retained Output, except from History's
-numbers, which open its Source. The
-switch immediately below the heading spans the interior width. Source occupies
-the left half and Output the right half. The selected tab is visibly marked.
-Pointer activation or Enter on a focused tab switches the content pane. Source
+Selecting a completed Round opens its retained Output, except from the timeline's
+numbers, which open its Source as described in the timeline rules. The
+[Round pane](#source-and-output-on-the-title-row) shows both readings when
+they fit. Otherwise a click or Enter on a focused tab switches readings. Source
 reads the admitted document, including the original text of an Evaluate.
 Output reads the Round's recorded result. Each reading keeps its own scroll
 position during navigation.
 
 The canonical addresses use the Round's entry path with `view=source` or
 `view=output`. Reopening either address against the same session selects that
-Round and tab. The next-entry draft stays available when the reader returns to
+Round and reading. When both are visible, the addressed reading takes focus. The next-entry draft stays available when the reader returns to
 the editor. Opening a completed Round performs no evaluation.
 
 At the live head, the active component document keeps the entry's already-emitted
@@ -2651,8 +3055,8 @@ the last entry the prefix admitted.
 Output says which of four things is true, and never two of them. Text still
 arriving is `Output · live`. The retained final result replaces it once and the
 label becomes `Output`. A root that settled having rendered nothing reads `No
-rendered output.` and then the outcome it closed with, and a recorded reason
-beside it. A prefix that retained no output for its entry reads `No entry
+rendered output.` and then the outcome it closed with. A recorded reason ends
+either reading. A prefix that retained no output for its entry reads `No entry
 output recorded at this checkpoint.` — never text borrowed from a later
 position or from a run still going. Output text is drawn as
 [written Markdown](#written-markdown-in-output-and-in-the-chat).
@@ -2711,34 +3115,61 @@ Replacing what is displayed rewrites no submitted source and no record.
 Each round appears beside the Sidekick message that submitted it. An active
 round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 14% green tint. A settled Round keeps its number and shows its outcome,
-for example `Round N · ✓ completed ›`. A Round with recorded Output shows
+for example `Round N · ✓ completed ›`. A Round that waits for a person says so in
+amber: `Round N · ? waiting for permission` or `Round N · ? waiting for your answer`. A Round with recorded Output shows
 its first nonblank line after its activity and before its receipts. The preview
 fits one terminal row and ends in an ellipsis if further lines or cells remain.
+While a Round runs, waits or is paused, its heading ends at the right with the
+[Round's whole time](#elapsed-time), in grey. The time is left out when this process
+did not see the Round start. A completed or failed Round keeps its time there,
+[frozen](#elapsed-time) once the Round's work has come down, such as `3m 20s`. The
+time is the process's own and is not saved, so after a reopen the Rounds from before
+have none. An interrupted Round's heading has no time.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
 Each pending native permission request stays under the Round that submitted it,
-including when another message arrives. The request shows the command the agent
-wants to run (or the prompt headline when there is no command). Its filled
-**Answer permission** button appears directly below and opens the live request.
+including when another message arrives. The Round's status rows come first and stay
+together: Follow's state, the agent's activity and the component path. The request
+follows, with one blank row before it. It shows the whole command the agent
+wants to run (or the request's headline when there is no command) in white, with a
+grey line at its left on every row it takes. After another blank row its filled
+**Answer permission** button opens the live request.
 When delegation is available, **Let Sidekick decide** sits beside it on the same
-row. If delegation fails, the reason appears between the command or prompt and
-its buttons. Once this process settles the request, the submitting exchange shows which
+row. The command and the buttons start at the same column as the status rows. One
+blank row separates the buttons from whatever follows: another request, or the
+Sidekick's own row. If delegation fails, the reason appears directly below the
+command or headline, before the blank row. At 72×20 there is no blank row between
+the command and its buttons.
+
+The buttons are offered only while every row of their command or headline is in
+view, because **Let Sidekick decide** acts at once. Otherwise their row stays blank,
+so nothing moves, and neither the pointer nor the keyboard reaches them. They come
+back with the command. A command taller than the pane never offers them, and
+**Answer** in the timeline opens every request, whatever is in view. When a button that
+has focus is hidden or scrolls out of the pane, focus goes to its command's row if
+that is in view and otherwise to the conversation, never to another request's
+button. The command's row is a stop only then; Right goes from it to the buttons
+once they are offered.
+
+Once this process settles the request, the submitting exchange shows which
 choice was made and whether the person or Sidekick decided it. None of these
 lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
-suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
+suffix `· Follow off, won’t continue`, which takes the next row without its dot where
+it does not fit beside the time. When the Round completes and the Sidekick
 skips continuation because Follow is off, the conversation keeps the plain
 note `Round n completed · not sent, because Follow is off` beside the
 inspectable result for the open REPL. The note reflects the decision at
 settlement.
 
 During sequential Round work at the live head, Sidekick chat shows one read-only
-component path under the running Round that belongs to the displayed exchange. The line joins the
-ancestors with ` › ` and ends with elapsed whole seconds from the deepest
-active component's entry. Known Agent and Session display names appear in
-parentheses. When a child exits, the parent uses its original entry time,
+component path under the running Round that belongs to the displayed exchange,
+directly below the agent's activity. The line joins the
+ancestors with ` › ` and ends with the [time](#elapsed-time) since the deepest
+active component's entry, after a dot and from the first second.
+Known Agent and Session display names appear in parentheses. When a child exits, the parent uses its original entry time,
 including the time spent in the child.
 
 A component invoked directly in the Sidekick response shows its path in that
@@ -2757,8 +3188,8 @@ The running round has no Prompt status row until its first canonical Prompt begi
 At the live head, the heading has one read-only child per observed Prompt, in
 the order the Prompts began. Each muted row begins under the first letter of the
 heading and shows the agent, logical session name when reported by the provider,
-activity and elapsed seconds. At 72×20 each row fits on one line and elides long
-text while keeping the elapsed time visible.
+activity and its [time](#elapsed-time) after a dot, from the first second.
+At 72×20 each row fits on one line and elides long text while keeping the elapsed time visible.
 
 Waiting begins when the canonical Prompt begins. The first nonempty text delta
 changes the waiting label to `streaming` and keeps the Prompt’s elapsed time.
@@ -2771,7 +3202,7 @@ Overlapping Prompts track these values independently.
 The REPL schedules timer redraws while the conversation window is visible.
 
 `Completed`, `Failed`, and `Stopped` replace the current label and freeze
-its elapsed seconds, including when that stage was waiting. Publication supplies
+its elapsed time, including when that stage was waiting. Publication supplies
 the canonical outcome and keeps the duration frozen at the provider's terminal
 event when one arrived. Entry Stop freezes unfinished Prompt rows when it begins
 stopping the entry. A sibling already terminal keeps its outcome and duration. The
@@ -2912,10 +3343,35 @@ enough for every reading a badge can hold — including a cleanup wait, which sa
 two things at once — so an element settling cannot reflow the document beside
 it.
 
-In a completed Round or a recorded Sidekick receipt, Source and Output leave one blank row below their
-equal-width tabs and two cells of padding on each side. The first document row
-is two rows below the tabs. Text wraps across the pane interior minus four
-cells. The pane boundaries enclose the document and the tab labels identify it.
+In a completed Round or a recorded Sidekick receipt, each reading has two cells
+of padding on each side. Text wraps within the remaining width and begins two
+rows below its tab or heading.
+
+### Source and Output on the title row
+
+At 121 cells across the Round column, including its edge, Source and Output
+appear together. This starts at 268 terminal columns with Sessions open and
+220 with it folded. The Round number and status span both readings. Below the
+title rule, plain bold headings identify Source on the left and Output on the
+right. A one-cell vertical rule in `#1f2a31` separates them. Divide the interior
+after the rule equally, giving Output any extra cell. Drafts, questions,
+permission requests and individual step readings keep the full pane.
+
+Each side has its own reading stop and scroll position. Tab moves from Source
+to Output and Shift+Tab returns. Clicking a heading or its reading focuses that
+side. The wheel scrolls only the side under the pointer. When the column
+narrows, the last side focused or scrolled becomes the selected tab. Widening
+returns focus to the corresponding reading when its tab or text held focus.
+Folding Sessions applies the same rule and leaves the timeline available.
+A receipt opens on Output and keeps its Round links above the readings.
+
+Below 121 cells, Source and Output end the row that names the Round, each as wide as its name with
+three blank cells between them, and only those cells answer a click. A Round's
+title gives way to them. It drops the position first, then says the outcome
+in fewer cells: `Round 12 · ✓ completed`, then `Round 12 ✓ completed`, then
+`Round 12 ✓`. So at 120×30 a failed Round reads `Round 12 × failed` beside them
+and a completed one reads `Round 12 ✓`. A receipt whose own links
+do not fit beside its title puts them, and then the tabs, on rows below it.
 
 Source displays the in-process formatter’s indentation and XMD syntax colors.
 Copying selects the corresponding admitted text, including its original
@@ -2996,7 +3452,7 @@ provider or execution capability: a stored location is no right to continue an
 old conversation. It is encoded after every member that was canonical before it,
 so a location written before it existed still comes back out spelled exactly as
 it went in. A fresh ordinary REPL opens with focus in Message when the
-composer is available. On the Entries landing location, use the latest request in
+composer is available. On the Rounds landing location, use the latest request in
 the active conversation to decide reopen focus. See
 [completed exchange on reopen](./sidekick.test.md#completed-exchange-on-reopen) and
 [reopen focus exceptions](./sidekick.test.md#reopen-focus-exceptions).
@@ -3006,7 +3462,7 @@ initial Message focus. An opening dialog keeps its focus.
 A location that selects a reading opens that reading. The pane shows one of
 its two readings at a time. Only the visible reading contributes cells and
 focus targets. Activating the Sidekick tab focuses Message when available.
-Selecting the Sidekick sets both and changes nothing else; selecting Entries
+Selecting the Sidekick sets both and changes nothing else; selecting Rounds
 or Sessions clears the reading and selects that surface; selecting Bindings
 retains the pane and puts the saved surface back. Each of those keeps the selected chat available for returning to.
 When the previous frame was wide or medium and Message held keyboard focus,
@@ -3741,35 +4197,33 @@ owns query scoping, response validation and replay.
 
 ## What the head says the execution is doing
 
-Seven states and no eighth, in one precedence, each a fact about retained
-records and about work this process actually owns. The inert History map ends
-with this reading at a frozen position, and before any Round is admitted. A live
-reading with Rounds says it in the identity header instead — `Round n settling`
-until the newest Round's work has come down, then nothing — and marks the newest
-Round's outcome on Live:
+One reading at a time, in one precedence, each a fact about retained records and
+about work this process actually owns. [The row above the Round's
+actions](#what-the-screen-says-the-execution-is-doing) says it, and says nothing
+when nothing is retained and nothing owned, or when no work is owned and the
+latest Round has an outcome.
 
-| | Reading | When |
+| | the row says | when |
 | --- | --- | --- |
-| 1 | `HEAD · SETTLING` | an outcome is retained and the entry's work is still coming down |
-| 2 | `HEAD · EXPANSION PAUSED` | no outcome, and the controller is paused |
-| 3 | `HEAD · PAUSING EXPANSION` | no outcome, and it is pausing |
-| 4 | `HEAD · LIVE` | work this process owns, and none of the above |
-| 5 | `HEAD · EMPTY` | nothing retained and nothing owned |
-| 6 | `HEAD · SETTLED` | no owned work, and the latest entry has an outcome |
-| 7 | `HEAD · UNFINISHED` | no owned work, and it has none |
+| 1 | `settling` | an outcome is retained and the Round's work is still coming down |
+| 2 | `Paused` | no outcome, and the controller is paused |
+| 3 | `Pausing…` | no outcome, and it is pausing |
+| 4 | what the Round is doing | work this process owns, and none of the above |
+| 5 | `unfinished · no successor can start` | no owned work, and the latest Round has no outcome |
 
 Owned work means every resource the entry acquired is still standing — its
 outer Agent attachment and its consumers included. A body that returned and a
 root Close that was recorded are both earlier than that, so neither of them
-says an entry has finished; `SETTLING` is the window between them, and it is
+says an entry has finished; `settling` is the window between them, and it is
 the one a reader watching a run end is actually in. A retained success, a
-failure and a cancellation all become a neutral `SETTLED`: which of them it
-was belongs to the reading, not to the head. An entry with no outcome and
-nothing holding it is `UNFINISHED` — stopped, never an inferred pause.
+failure and a cancellation all clear the row: which of them it was belongs to the
+timeline and the reading. An entry with no outcome and
+nothing holding it is `unfinished` — stopped, never an inferred pause.
 
 Pausing stops expansion, not work that has already started elsewhere. A head
 that changes while nothing is appended publishes through the wake the session
-and the controller already send; History has no clock of its own.
+and the controller already send. The row draws a new frame each second for as long
+as it shows a time, a paused Round's included.
 
 ## History is immutable; the present is explicit
 
@@ -3779,7 +4233,7 @@ reached by then. It fills nothing from the live head: no live output, no waiting
 question, no pause capability, and it cannot open the question this process is
 asking. What it does not freeze is the draft, which is the next entry's and
 belongs to no position — it stays editable beneath the selected Round, and
-Live brings it back to the head with the current Rounds. Choosing a position from before the selected
+the newest number brings it back to the head with the current Rounds. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
 the position itself. Switching a Round between Source and Output, choosing a
@@ -4588,21 +5042,31 @@ starts. Removing a message or starting it takes it out of the queue that a
 later Exit can save. Requests from attachments and automatic work end with
 their live owner. An unexpected process loss saves no queue.
 
-A reply may ask a question, and it is answered in the Sidekick's own pane. When
-one is waiting, the pane says so and offers one control that opens its form; the
-Sidekick's tab says so too while that pane is the hidden one. Arrival announces
+<a id="the-sidekicks-question"></a>
+
+A reply may ask a question, and it is answered in the Sidekick's own pane. While
+one waits, **Answer Sidekick** is [among the Sidekick's controls or in the
+divider above them](#message-and-the-sidekick-tray), and opens the form. While the conversation is
+hidden, the control that shows it has an amber `?` after its name: the top bar's **Sidekick**
+in the other views at the narrow size, and the pane's own **SIDEKICK** tab with
+Todo or Bindings in front. The mark is part of that control and takes cells kept
+free for it, so no tab moves when a question arrives or ends. Activating the
+control shows the conversation and its button and opens no question. A saved
+earlier chat has neither the button nor the row. Arrival announces
 and nothing more: it changes no selected tab, no route, no History position, no
 focus and neither composer, and it opens nothing. Opening is a deliberate act,
 and only that act opens it.
 
 The form is the same bounded form an entry's question is asked through — the
-complete message, the fields in their declared order, an enum's offered values,
-the conditional required markers, what the last attempt was told was wrong, and
-the control that submits — shown through one window inside the pane that owns it,
+complete message, the fields in their declared order, the values they offer,
+the conditional **Required**, what the last attempt was told was wrong, and
+the control that submits — headed **Sidekick asks**, ending in **Submit to
+Sidekick**, and shown through one window inside the pane that owns it,
 above the unchanged rows below the body. It covers that pane while it is open, so
-Stop comes with it: a question a reply is waiting on can be stopped from in
-front of it. The way out of the form is its own close, exactly as an entry's
-drawer is left before anything behind it can be reached.
+**Stop Sidekick** comes with it, before the button that submits: a question a reply is
+waiting on can be stopped from in front of it. The way out of the form is its own
+close, exactly as an entry's drawer is left before anything behind it can be
+reached.
 
 What is typed into it is kept. An answer the schema rejects leaves the same
 question waiting with every value where it was typed and says what is wrong;
@@ -4622,32 +5086,59 @@ entry may be asking at the same moment, neither answer can be taken for the
 other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
 
-The current Sidekick composer has one filled Configure button immediately above
-the input at its left edge. The button shows only the saved model and effort,
-or the last confirmed settings when there is no saved request. It uses names
+When the Round and the Sidekick both wait, **Answer** is in the timeline and **Answer Sidekick** with the
+Sidekick's controls, each with the same name and place it has alone. One question
+is open at a time and neither button is drawn while one is, so the other is reached by
+closing or answering the one in front. The chat keeps its place while the
+button is hidden. Afterwards the button of whatever
+still waits is back; a question never opens because another one ended. Answering,
+closing or stopping either leaves the other waiting with everything typed into
+it. The Round's question also keeps its values through its own close while the
+Sidekick is waiting too, because closing is the way from one to the other.
+
+The current Sidekick composer has one filled Configure button at the left of the
+controls row immediately above the input. The button shows only the saved model
+and effort, or the last confirmed settings when there is no saved request. It uses names
 from the connected agent's offers when known, and IDs otherwise. With neither
-setting, it identifies the agent. The idle loop and Send controls, or Stop, loop and
-Enqueue while working, stay grouped at the right.
+setting, it identifies the agent. The idle loop and Send controls, or Stop
+Sidekick, loop and Enqueue while working, stay grouped at the right. The button's
+name is [shortened](#message-and-the-sidekick-tray) where they leave it too little room.
 
-Configure opens immediately above the still-visible button, aligned with its
-left edge where room permits. The panel fits its content up to the available
-height and follows the button when the composer grows or the terminal resizes.
-Its fixed bottom row starts with filled Apply and Close, in that keyboard
-order, with one blank row above and one cell between the buttons. Refresh
-stays available at the other end of the row. The editable applied Agent name
-and stacked model choices start at the same column, beside left-aligned
-Agent and Model labels.
-Another name or alias does not require list membership. Editing the name
-discards the previous agent's staged model and effort, and Apply warns before
-replacing the conversation.
+Configure takes rows from the conversation between the Sidekick tabs and
+the tray divider. A divider forms its top edge. When a list fills the pane
+at 72×20, the tabs' divider serves as that edge. The active tab keeps its
+cyan underline (`#7fd3e8`) across its name. The form follows the tray
+as the composer or queue changes size. The tray divider, queue, controls and
+message stay visible. The tray's **Stop Sidekick** remains available while
+working and is the only Stop for Configure.
 
-Opening Configure reads the connected agent's offers. A running turn refuses
-the read and the choices already read for this conversation stay usable.
-The model picker shows display names with distinct full IDs in parentheses.
-The selected model has a gray background. Effort choices belong only to the
-selected model. They run left to right and wrap at choice boundaries when
-needed. The active choice uses accent text and an underline. A read of that model with no offered effort leaves
-no effort picker. An agent that advertises no models can be applied alone.
+**Agent**, **Model** and **Effort** are bold and left aligned. The editable
+Agent value alone has a filled background (`#1c262d`). Its first text cell
+is one cell inside the fill. The right edge of the fill lines up with the
+right edge of Apply at every size. Type any agent name or alias.
+Editing the name discards staged model and effort choices. Opening Configure
+asks the connected agent for its offers when the read is available. A running
+turn leaves the existing offers usable and shows no busy refusal. Reading
+status, pending settings and provider refusals appear below the Agent field.
+
+Keep both choice headings in place. Dim each heading with no choices beside
+it when its list is unavailable. An empty or different agent has no lists.
+Each model occupies one row, with its display name followed by its ID in an
+aligned gray column. Fit long names and IDs with ellipses. Efforts belong
+only to the selected model and wrap between choices. Both lists mark the
+selection with `◉` and the other choices with `○`. An agent with no models
+can be applied alone.
+
+The row above the fixed buttons shows `↓ more` when content continues
+below the visible list. It is blank at the end and whenever everything fits.
+Resting buttons share the `#26343e` fill, including Close and Refresh.
+Focus and amber actions retain their own fills. Disabling a button dims its
+ink. The same controls stay usable without color.
+**Refresh** sits at the left, **Close** then **Apply** at the right. Dim
+Refresh when there is no current agent to query or the read would be refused.
+Dim Apply for an empty name. For a different agent, **Start new chat** takes
+Apply's place. Only while Sidekick is working, show
+`This stops what Sidekick is doing now.` in amber under that changed name.
 
 A saved request that differs from the provider's confirmation shows one
 pending line naming the requested settings. Confirmation removes it. Refusal
@@ -4683,8 +5174,7 @@ question, entry completion, inspection or setup.
 
 An agent that advertises more choices than the drawer can draw is read with the
 wheel or Content paging keys. A choice below the window remains available;
-nothing is dropped to make the list fit. Apply and Close stay outside the
-window, so the list cannot scroll them away.
+nothing is dropped to make the list fit. The actions stay outside the window.
 
 Apply saves and closes — the selection that asked for it, and only that one. A
 drawer closed and deliberately opened again, or edited while an Apply was still

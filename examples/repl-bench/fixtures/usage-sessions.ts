@@ -25,11 +25,33 @@ function reading(
   };
 }
 
+/** A turn that ended without its final report, after any interim counts. */
+function unfinished(tokens?: PromptUsage["readings"]): PromptUsage {
+  return {
+    provenance: { host: "deno-source", xmd: {}, runtime: {}, adapter: {} },
+    readings: tokens ?? [],
+    coverage: { finalReport: "unavailable", outerPrompt: "unknown", limitations: [] },
+  };
+}
+
 /** What each prompt's turn reports. A prompt that is not listed reports nothing. */
 const REPORTED: ReadonlyMap<string, PromptUsage> = new Map([
   ["Review case", reading("verified", 123, 245)],
   ["Count zero", reading("verified", 0, 0)],
   ["Check totals", reading("partial", 819, 415)],
+  [
+    "Weigh parcels",
+    unfinished([
+      {
+        source: "update",
+        scope: "last-request",
+        kind: "tokens",
+        counter: "snapshot",
+        tokens: { inputTokens: 1200, outputTokens: 180 },
+      },
+    ]),
+  ],
+  ["Seal crates", unfinished()],
 ]);
 
 export default Plugin({

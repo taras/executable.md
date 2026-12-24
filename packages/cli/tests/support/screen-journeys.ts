@@ -14,12 +14,21 @@
 import { race, sleep, withResolvers } from "effection";
 import type { Operation } from "effection";
 
-import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
+import type { ReplModel, ReplScope } from "../../src/repl/model.ts";
+import { decodeLocation, encodeLocation } from "../../src/repl/route.ts";
 import { ReplTerminal } from "../../src/repl/terminal.ts";
+import { controlsTop } from "./composer-input.ts";
 import { MOUNTED_DEADLINE_MS } from "./mounted-repl.ts";
-import { frameOpened } from "./repl-frame.ts";
+import { frameOpened, roundStatusRow } from "./repl-frame.ts";
 import type { Terminal } from "./mounted-repl.ts";
-import type { PageKey, ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./repl-page.ts";
+import type {
+  PageKey,
+  ReplPage,
+  ScreenBounds,
+  ScreenCell,
+  ScreenReading,
+  ScreenScope,
+} from "./repl-page.ts";
 
 /** The suffix in the Round editor heading. */
 export const DRAFT = "New round draft";
@@ -65,7 +74,7 @@ export const SIDEKICK_PANE: ScreenScope = {
       top: 0,
       left: 0,
       right: reading.size.columns,
-      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("History") ? 1 : 0),
+      bottom: reading.size.rows - 1,
     }),
   },
 };
@@ -110,14 +119,25 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
   },
 };
 
-/** The selected work's Stop sits in the action row below the running activity. */
+/**
+ * The selected work's Stop sits in the action row below the running activity,
+ * with a blank row between them where three panes are drawn.
+ *
+ * The Sidekick's controls are drawn on that same row wherever both panes are,
+ * so this ends at the composer's edge.
+ */
 export const ROUND_RUNNING: ScreenScope = {
   within: {
     name: "the running Round action row",
     of: (reading) => {
-      const activity = reading.rows.findLastIndex((row) => row.includes("● Running"));
+      const activity = reading.rows.findLastIndex((row) => /[●?‖] Round \d+  /.test(row));
       const top = activity < 0 ? 0 : activity + 1;
-      return { top, bottom: activity < 0 ? 0 : top + 1, left: 0, right: reading.size.columns };
+      return {
+        top,
+        bottom: activity < 0 ? 0 : top + 2,
+        left: 0,
+        right: reading.composer === undefined ? reading.size.columns : reading.composer.left - 1,
+      };
     },
   },
 };
@@ -128,20 +148,20 @@ export const LOOP = "∞";
 /** The Sidekick tray's filled buttons. */
 export const ENQUEUE = "Enqueue";
 export const SEND = "Send";
-export const STOP = "Stop";
+export const STOP = "Stop Sidekick";
 
 /**
- * The Sidekick tray's controls row: the one row directly above the composer's
- * edge, at or right of that edge. The titles Send and Stop are ordinary words,
- * so the row itself is the scope — the placeholder, the chat and the Round bar
- * all say them elsewhere.
+ * The Sidekick tray's controls: the rows directly above the composer's edge, from
+ * the settings button's row down, at or right of that edge. Send is an ordinary word, so
+ * the rows themselves are the scope — the placeholder and the chat say it
+ * elsewhere.
  */
 export const TRAY_CONTROLS: ScreenScope = {
   within: {
-    name: "the Sidekick tray's controls row",
+    name: "the Sidekick tray's controls",
     of: (reading) =>
       reading.composer && {
-        top: reading.composer.top - 2,
+        top: controlsRow(reading),
         bottom: reading.composer.top - 1,
         left: reading.composer.left - 1,
         right: reading.size.columns,
@@ -149,14 +169,56 @@ export const TRAY_CONTROLS: ScreenScope = {
   },
 };
 
+/** The row the tray's controls start on, which holds the settings button. */
+export function controlsRow(reading: ScreenReading): number {
+  if (reading.composer === undefined) {
+    throw new Error("this screen draws no Sidekick composer");
+  }
+  return controlsTop(
+    reading.rows.map((row) => [...row]),
+    reading.composer,
+  );
+}
+
 /** How many times the tray's controls row shows this title, or none where no composer is drawn. */
 export function trayFound(reading: ScreenReading, title: string): number {
   return reading.composer === undefined ? 0 : reading.found(title, TRAY_CONTROLS);
 }
 
-/** Whether any Stop for the Sidekick is offered: the tray's button or a drawer's `[stop]`. */
+/** What the button that sends an open question's form starts with, before who asked. */
+export const FORM_SUBMIT = "Submit to ";
+
+/** The heading of an open question's or permission request's form, whose row also ends with its Close. */
+const FORM_HEADING = /(?:(?:Round \d+|Sidekick) asks|Permission requested) +Close/;
+
+/** The cells of the open form's heading row, from its first letter through its Close. */
+export function formHeading(reading: ScreenReading): ScreenBounds {
+  const top = reading.rows.findIndex((row) => FORM_HEADING.test(row));
+  const heading = FORM_HEADING.exec(reading.rows[top] ?? "");
+  if (heading === null) {
+    throw new Error("this screen draws no form heading");
+  }
+  return {
+    top,
+    bottom: top + 1,
+    left: heading.index,
+    right: heading.index + heading[0].length,
+  };
+}
+
+/** A form's text field, by the edge it starts with. */
+export const FIELD_EDGE = "▎";
+
+/** The Sidekick's Stop as its own question's form offers it. */
+const FORM_STOP = "Stop Sidekick";
+
+/** Whether any Stop for the Sidekick is offered: the tray's button, a form's or Configure's. */
 export function sidekickStopShown(reading: ScreenReading): boolean {
-  return trayFound(reading, STOP) > 0 || reading.shows("[stop]");
+  return (
+    trayFound(reading, STOP) > 0 ||
+    reading.shows("[stop]") ||
+    (formOpen(reading) && reading.found(FORM_STOP, { onRow: FORM_SUBMIT }) > 0)
+  );
 }
 
 /** How the History rail marks an entry that reached each outcome. */
@@ -320,6 +382,9 @@ export function stopSidekick(page: ReplPage): Operation<void> {
   if (trayFound(reading, STOP) === 1) {
     return page.press(STOP, TRAY_CONTROLS);
   }
+  if (formOpen(reading)) {
+    return page.press(FORM_STOP, { onRow: FORM_SUBMIT });
+  }
   if (reading.occurrences("[stop]") === 1) {
     return page.press("[stop]");
   }
@@ -375,53 +440,80 @@ export function entrySettles(
 /**
  * The mark the History rail gives one entry, or none where no screen names it.
  *
- * Read from the band's own row and only as far as its divider: what follows the
- * divider is where the reading is, and a number there is a position rather than
- * an outcome. The newest Round is `N Live` followed by its mark.
+ * Read from the timeline's own row, where each number is followed by its mark.
  */
 export function railMark(reading: ScreenReading, order: number): string | undefined {
-  const band = reading.rows.at(-1) ?? "";
-  const rail = band.split("\u2500\u2500")[0] ?? "";
   // The cancelled mark is a hyphen, which is a range inside a class anywhere but
   // the end of one: it goes last, beside the mark a refused entry wears.
   const marks = Object.values(RAIL).filter((mark) => mark !== RAIL.cancelled);
-  const mark = new RegExp(`(?:^|\\s)${order}(?: Live)?\\s*([${marks.join("")}U⠋-])`).exec(
-    rail,
+  const mark = new RegExp(`(?:^|\\s)${order} ([${marks.join("")}U⠋‖?-])`).exec(
+    reading.rows.at(-1) ?? "",
   )?.[1];
-  return mark === "⠋" ? RAIL.unfinished : mark;
+  return mark === "⠋" || mark === "‖" || mark === "?" ? RAIL.unfinished : mark;
 }
 
-/**
- * The History heading that starts the History row, as drawn: `History` until a Round is selected, then `Round N`. None where no heading is offered.
- */
-export function footerHeading(reading: ScreenReading): string | undefined {
-  return /^\s*(History|Round \d+)\b/.exec(reading.rows.at(-1) ?? "")?.[1];
+/** Whether focus is on the timeline's number for this Round, or on any of its numbers. */
+export function numberFocused(reading: ScreenReading, order?: number): boolean {
+  return new RegExp(`^${order ?? "\\d+"}\\b`).test(reading.focusedAt(-1) ?? "");
 }
 
-/** Whether focus is on the History heading. */
-export function headingFocused(reading: ScreenReading): boolean {
-  return /^(History|Round \d+)\b/.test(reading.focusedAt(-1) ?? "");
+/** Whether the Sessions or Transcript pane heads a group with this Round's number. */
+export function groupHeaded(reading: ScreenReading, order: number): boolean {
+  return reading.rows.some((row) =>
+    new RegExp(`^\\s*${order}(?: ·|\\s*$)`).test(row.split("│", 1)[0] ?? ""),
+  );
 }
 
-/** The footer's numbered way back to the newest Round, as drawn: `N Live`. */
-export function liveLabel(reading: ScreenReading): string | undefined {
-  return /(?:^|\s)(\d+ Live)\b/.exec(reading.rows.at(-1) ?? "")?.[1];
+/** The newest Round's number, as the timeline ends with it. */
+export function newestNumber(reading: ScreenReading): number | undefined {
+  const found = /(?:^|\s)(\d+)(?: \S)?\s*$/.exec(reading.rows.at(-1) ?? "")?.[1];
+  return found === undefined ? undefined : Number(found);
 }
 
-/** Press the footer's numbered Live, whatever Round it names. */
+/** Press the newest Round's number, which returns an older reading to the live one. */
 export function* pressLive(page: ReplPage): Operation<void> {
-  const reading = page.screen();
-  const label = liveLabel(reading);
-  const row = reading.rows.at(-1);
-  if (label === undefined || row === undefined) {
-    throw new Error(`the footer row offers no numbered Live: ${JSON.stringify(row)}`);
+  const newest = newestNumber(page.screen());
+  if (newest === undefined) {
+    throw new Error(`the timeline has no number: ${JSON.stringify(page.screen().rows.at(-1))}`);
   }
-  yield* page.press(label, { onRow: row });
+  yield* pressNumber(page, newest);
 }
 
-/** Whether a drawer is open: its own way out is the one every drawer draws. */
+/** Press one Round's number where the timeline draws it. */
+export function* pressNumber(page: ReplPage, order: number): Operation<void> {
+  yield* pressOnTimeline(
+    page,
+    new RegExp(`(?:^|\\s)(${order})(?=\\s|$)`),
+    `Round ${order}'s number`,
+  );
+}
+
+function* pressOnTimeline(page: ReplPage, pattern: RegExp, what: string): Operation<void> {
+  const shown = page.screen();
+  const row = shown.rows.at(-1) ?? "";
+  const found = pattern.exec(row);
+  if (found === null) {
+    throw new Error(`${what} is not on the timeline: ${JSON.stringify(row)}`);
+  }
+  const left = found.index + found[0].length - found[1].length;
+  yield* page.press(found[1], {
+    within: {
+      top: shown.rows.length - 1,
+      bottom: shown.rows.length,
+      left,
+      right: left + found[1].length,
+    },
+  });
+}
+
+/** Whether a drawer is open: its own way out is drawn, as a form's button or as a drawer's. */
 export function drawerOpen(reading: ScreenReading): boolean {
-  return reading.shows("[close]");
+  return reading.shows("[close]") || formOpen(reading) || permissionOpen(reading);
+}
+
+/** Whether a permission request's form is open: its heading row says so. */
+export function permissionOpen(reading: ScreenReading): boolean {
+  return reading.rows.some((row) => /Permission requested +Close/.test(row));
 }
 
 /** The value the Round {@link retainBinding} submits keeps under `kept`. */
@@ -461,90 +553,80 @@ export function* openBindingDrawer(page: ReplPage): Operation<void> {
 }
 
 /**
- * Open the selected Round's recorded steps from its innermost breadcrumb.
+ * This location, reading one nested component of a Round instead.
  *
- * A live pinned trail opens the current definition first; activating the
- * breadcrumb again opens the steps. Ends with the History row relabelled with
- * the Round.
+ * A finished Round offers no control for its nested components, so a saved
+ * location is how a reading of one opens. `occurrence` counts the calls of that
+ * name in depth-first order.
  */
-export function* openRoundSteps(page: ReplPage): Operation<void> {
-  const breadcrumb = (one: ScreenReading) => one.rows.find((line) => /› Round \d+/.test(line));
-  if (!breadcrumb(page.screen())) {
-    yield* page.type("\x073");
-    yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);
+export function nestedLocation(
+  location: string,
+  model: ReplModel,
+  order: number,
+  name: string,
+  occurrence = 0,
+): string {
+  const decoded = decodeLocation(location);
+  if (!decoded.ok) {
+    throw decoded.error;
   }
-  const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
-  const opened = (one: ScreenReading) =>
-    /^\s*Round \d+\s/.test(band(one)) && /source|No recorded steps|‹/.test(one.rows.at(-2) ?? "");
-  for (let press = 0; press < 2 && !opened(page.screen()); press += 1) {
-    const heading = breadcrumb(page.screen())!;
-    const offset = heading.lastIndexOf("›");
-    yield* page.press("›", {
-      onRow: heading,
-      within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
+  const entry = model.entries[order - 1]?.scope;
+  if (entry === undefined) {
+    throw new Error(`this history holds no Round ${order}`);
+  }
+  const paths = (scope: ReplScope, above: readonly string[]): readonly (readonly string[])[] =>
+    scope.scopes.flatMap((child) => {
+      const path = [...above, child.key];
+      return [...(child.name === name ? [path] : []), ...paths(child, path)];
     });
-    yield* page.until(
-      "the selected Round's steps or definition",
-      (one) => opened(one) || one.shows("Markdown definition") || one.shows("Invocation"),
-    );
+  const scopes = paths(entry, [entry.key])[occurrence];
+  if (scopes === undefined) {
+    throw new Error(`Round ${order} called ${name} fewer than ${occurrence + 1} times`);
   }
-  yield* page.until("the selected Round's recorded steps", opened);
+  return encodeLocation({ ...decoded.value, scopes, tab: undefined, step: undefined, drawers: [] });
 }
 
 /**
- * Read an older Round through inline History, the way a person does: its number
- * on the footer row, turning pages with `‹` and `›` until the number is drawn.
- * Ends with the Round's Source open and focus on the heading that names it.
+ * Read one Round through the timeline, the way a person does: its number, turning
+ * pages with `‹` and `›` until the number is drawn. Ends with focus on it.
+ *
+ * Activating the number of the Round being read asks for nothing, so that Round
+ * is left alone and focus stays where it was.
  */
 export function* chooseInlineRound(page: ReplPage, order: number): Operation<void> {
-  const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
-  const pressOnBand = function* (pattern: RegExp, what: string): Operation<void> {
-    const shown = page.screen();
-    const row = band(shown);
-    const found = pattern.exec(row);
-    if (found === null) {
-      throw new Error(`${what} is not on the History row: ${JSON.stringify(row)}`);
-    }
-    const left = found.index + found[0].length - found[1].length;
-    yield* page.press(found[1], {
-      within: {
-        top: shown.rows.length - 1,
-        bottom: shown.rows.length,
-        left,
-        right: left + found[1].length,
-      },
-    });
-  };
-  // The newest Round is not a number: Live is the way to it.
-  if (liveLabel(page.screen()) === `${order} Live`) {
-    yield* pressLive(page);
-    yield* page.until(`Round ${order} read through Live`, (one) =>
-      new RegExp(`^\\s*>?\\s*Round ${order}\\b`).test(band(one)),
-    );
+  if (new RegExp(`Round ${order}\\b`).test(page.screen().rows[2] ?? "")) {
     return;
   }
-  const number = new RegExp(`(?:^|\\s)(${order} \\S)(?=\\s|$)`);
-  const shown = (one: ScreenReading) =>
-    [...band(one).matchAll(/(?:^|\s)(\d+) \S(?=\s|$)/g)].map((found) => Number(found[1]));
-  while (!number.test(band(page.screen()))) {
-    const numbers = shown(page.screen());
+  const drawn = (one: ScreenReading) =>
+    [...(one.rows.at(-1) ?? "").matchAll(/(?:^|\s)(\d+)(?=\s|$)/g)].map((found) =>
+      Number(found[1]),
+    );
+  while (!drawn(page.screen()).includes(order)) {
+    // The newest number is on every page, so the others say where this page is.
+    const numbers = drawn(page.screen()).slice(0, -1);
     const before = page.screen().index;
-    if (numbers.length === 0 || order < Math.min(...numbers)) {
-      yield* pressOnBand(/(?:^|\s)(‹)(?=\s|$)/, "the older page control");
-    } else {
-      yield* pressOnBand(/(?:^|\s)(›)(?=\s|$)/, "the newer page control");
-    }
-    yield* page.until("another History page", (one) => one.index > before && shown(one).length > 0);
+    const older = numbers.length === 0 || order < Math.min(...numbers);
+    yield* pressOnTimeline(
+      page,
+      older ? /(?:^|\s)(‹)(?=\s|$)/ : /(?:^|\s)(›)(?=\s|$)/,
+      older ? "the older page control" : "the newer page control",
+    );
+    yield* page.until("another page of numbers", (one) => one.index > before);
   }
-  yield* pressOnBand(number, `the number for Round ${order}`);
-  yield* page.until(`Round ${order} read from History`, (one) =>
-    new RegExp(`^\\s*>?\\s*Round ${order}\\b`).test(band(one)),
-  );
+  yield* pressNumber(page, order);
+  yield* page.until(`Round ${order} read from the timeline`, (one) => numberFocused(one, order));
+}
+
+/** Press the open drawer's own way out, a form's button or a drawer's. Waits for nothing. */
+export function pressClose(page: ReplPage): Operation<void> {
+  return formOpen(page.screen()) || permissionOpen(page.screen())
+    ? page.press("Close", { within: formHeading(page.screen()) })
+    : page.press("[close]");
 }
 
 /** Put the open drawer away with its own Close. */
 export function* closeDrawer(page: ReplPage): Operation<void> {
-  yield* page.press("[close]");
+  yield* pressClose(page);
   yield* page.until(
     "the drawer closing and restoring its input destination",
     (one) => !drawerOpen(one) && !one.shows("Enter closes"),
@@ -615,7 +697,10 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
   if (!draftOpen(reading)) {
     throw new Error("the Round editor is closed");
   }
-  const bar = reading.locate("Submit", { onRow: "Discard" }).row;
+  const actions = reading.locate("Discard").row;
+  // A refusal or compact running status can separate the editor from its actions.
+  const above = reading.rows[actions - 1] ?? "";
+  const bar = roundStatusRow(above) || above.includes("× ") ? actions - 1 : actions;
   const bottomEdge = /└─+┘/.exec(reading.rows[bar - 1]);
   if (bottomEdge === null) {
     throw new Error("the open Round editor has no bottom border");
@@ -645,31 +730,33 @@ export function composerHolds(reading: ScreenReading, text: string): boolean {
   return reading.found(text, COMPOSER_VALUE) > 0;
 }
 
-/** Whether a question form or Configure is open: its own submit or refresh says so. */
+/** Whether a question's form is open: its own button says so. */
 export function formOpen(reading: ScreenReading): boolean {
-  return reading.shows("[submit]");
+  return reading.shows(FORM_SUBMIT);
 }
 
 /** Open the Sidekick's own question and wait for the form it draws. */
 export function* openQuestion(page: ReplPage): Operation<void> {
-  yield* page.press("[answer sidekick]");
+  yield* page.press("Answer Sidekick");
   yield* page.until(
-    "the question's editable field owning input",
-    (one) => formOpen(one) && one.shows("Enter answers"),
+    "the question's first field owning input",
+    (one) => formOpen(one) && (one.shows("Enter answers") || one.shows("Enter chooses")),
   );
 }
 
 /**
- * Answer a question form's second field, the one that takes text.
+ * Reach a question form's second field, the one that takes text.
  *
- * Two local moves from the first editable value pass the second field's label
- * and reach its value. An enum field is chosen rather than typed into,
- * so the text field is the second of this product's review forms.
- * Receipt: work/terminal-field-routes-2/receipts/.
+ * This product's review forms ask for a choice and then for text, so the local
+ * moves run through the options, however many there are, to the first line that
+ * is typed into.
  */
 export function* intoSecondField(page: ReplPage): Operation<void> {
-  yield* page.key("Alt+ArrowDown");
-  yield* page.key("Alt+ArrowDown");
+  while (!page.screen().focuses(FIELD_EDGE)) {
+    const before = page.screen().index;
+    yield* page.key("Alt+ArrowDown");
+    yield* page.until("the next stop in the form", (one) => one.index > before);
+  }
 }
 
 /** Walk that route and type this answer, which is what says the field took it. */
@@ -677,18 +764,31 @@ export function* answerField(page: ReplPage, name: string, text: string): Operat
   yield* intoSecondField(page);
   yield* page.type(text);
   yield* page.until(`${name} holding ${JSON.stringify(text)}`, (one) =>
-    one.shows(`*${name}: ${text}`),
+    fieldShows(one, name, text),
   );
 }
 
-/** Choose one of the options a form draws for an enum field. */
+/** Whether the open form shows this text in the first text field under this name. */
+export function fieldShows(reading: ScreenReading, name: string, text: string): boolean {
+  return reading.rows.some(
+    (row, at) =>
+      row.includes(name) &&
+      reading.rows
+        .slice(at + 1)
+        .find((one) => one.includes(`${FIELD_EDGE} `))
+        ?.includes(text) === true,
+  );
+}
+
+/** Choose one of the options a form draws for a choice field, and wait for its mark. */
 export function* chooseOption(page: ReplPage, label: string): Operation<void> {
-  yield* page.press(`( ) ${label}`);
+  yield* page.press(`○ ${label}`);
+  yield* page.until(`${label} being chosen`, (one) => one.shows(`◉ ${label}`));
 }
 
 /** Submit the open form with its own control. */
 export function submitForm(page: ReplPage): Operation<void> {
-  return page.press("[submit]");
+  return page.press(FORM_SUBMIT);
 }
 
 /** Open Configure from the Sidekick composer and wait for what it draws. */
@@ -699,9 +799,9 @@ export function* openConfigure(page: ReplPage): Operation<void> {
     throw new Error("this screen draws no Sidekick composer");
   }
   yield* page.press(configureLabel(screen), {
-    within: { ...composer, top: composer.top - 2, bottom: composer.top - 1 },
+    within: { ...composer, top: controlsRow(screen), bottom: controlsRow(screen) + 1 },
   });
-  yield* page.until("Configure", (one) => one.shows("[refresh]"));
+  yield* page.until("Configure", (one) => one.shows("Refresh"));
 }
 
 /**
@@ -716,7 +816,7 @@ export function configureLabel(reading: ScreenReading): string {
   const row =
     composer === undefined
       ? ""
-      : (reading.rows[composer.top - 2]?.slice(composer.left - 1, composer.right + 1) ?? "");
+      : (reading.rows[controlsRow(reading)]?.slice(composer.left - 1, composer.right + 1) ?? "");
   return row.trimStart().replace(/^>/, "").split(/ {2,}/)[0].trim();
 }
 
@@ -745,10 +845,10 @@ export function drawerShows(reading: ScreenReading, text: string): boolean {
  * mark and the name together rather than by one string.
  */
 function choiceRow(reading: ScreenReading, name: string): string | undefined {
-  if (!reading.shows("[refresh]")) {
+  if (!reading.shows("Refresh")) {
     return undefined;
   }
-  const bottom = reading.locate("Apply", { onRow: "[refresh]" }).row;
+  const bottom = reading.locate("Refresh").row;
   return drawerLines(reading)
     .slice(0, bottom)
     .find((row) => row.includes(name));
@@ -771,13 +871,9 @@ export function chosen(page: ReplPage, name: string): boolean {
   if (onRow === undefined) {
     return false;
   }
-  const at = reading.locate(name, { onRow });
-  const style = page.repl.terminal.screen?.styleAt(at.column, at.row);
-  // Focus shares the chosen model's surface and leaves its label's own colour.
   return (
-    (style?.background === REPL_PALETTE.highlightSurface &&
-      style.foreground === REPL_PALETTE.output) ||
-    style?.foreground === REPL_PALETTE.focus
+    onRow.slice(0, onRow.indexOf(name)).lastIndexOf("◉") >
+    onRow.slice(0, onRow.indexOf(name)).lastIndexOf("○")
   );
 }
 
@@ -790,15 +886,12 @@ export function* chooseOffered(page: ReplPage, name: string): Operation<void> {
 
 /** Wait for the open drawer to go, however it was asked to. */
 export function drawerGone(page: ReplPage): Operation<ScreenReading> {
-  return page.until(
-    "the drawer closing",
-    (one) => !one.shows("[close]") && !one.shows("[refresh]"),
-  );
+  return page.until("the drawer closing", (one) => !drawerOpen(one) && !one.shows("Refresh"));
 }
 
 /** Press the drawer's own way out and wait for it to go. */
 export function* closeConfigure(page: ReplPage): Operation<void> {
-  yield* page.press("Close", { onRow: "[refresh]" });
+  yield* page.press("Close", { onRow: "Refresh" });
   yield* drawerGone(page);
 }
 
@@ -864,30 +957,32 @@ export function* scrollDrawerTo(page: ReplPage, text: string): Operation<void> {
 
 /** The open drawer's own rows, from the way out it draws rightward. */
 function drawerEdge(reading: ScreenReading): number {
-  if (reading.shows("[refresh]")) {
-    return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
+  if (reading.shows("Refresh")) {
+    return reading.locate("Refresh").column - 2;
   }
+  if (formOpen(reading) || permissionOpen(reading)) {
+    return formHeading(reading).left;
+  }
+  const wayOut = "[close]";
   return Math.min(
-    ...["[submit]", "[stop]", "[close]"]
-      .filter((label) => reading.found(label, { onRow: "[close]" }) === 1)
-      .map((label) => reading.locate(label, { onRow: "[close]" }).column),
+    ...["[stop]", wayOut]
+      .filter((label) => reading.found(label, { onRow: wayOut }) === 1)
+      .map((label) => reading.locate(label, { onRow: wayOut }).column),
   );
 }
 
 export function drawerLines(reading: ScreenReading): string[] {
-  if (!reading.shows("[close]") && !reading.shows("[refresh]")) {
+  if (!drawerOpen(reading) && !reading.shows("Refresh")) {
     return [];
   }
   const edge = drawerEdge(reading);
-  const bottom = reading.shows("[refresh]")
-    ? reading.locate("Apply", { onRow: "[refresh]" }).row + 1
-    : reading.rows.length;
+  const bottom = reading.shows("Refresh") ? reading.locate("Refresh").row + 1 : reading.rows.length;
   return reading.rows.slice(0, bottom).map((row) => row.slice(Math.min(edge, row.length)));
 }
 
 /** The rows to the left of the open drawer, which is what it does not cover. */
 export function besideDrawer(reading: ScreenReading): string[] {
-  if (!reading.shows("[close]") && !reading.shows("[refresh]")) {
+  if (!drawerOpen(reading) && !reading.shows("Refresh")) {
     return [...reading.rows];
   }
   const edge = drawerEdge(reading);
@@ -902,5 +997,7 @@ export function besideDrawer(reading: ScreenReading): string[] {
  * its place. Waits for nothing: what adopting does is the case's question.
  */
 export function* applyConfigure(page: ReplPage): Operation<void> {
-  yield* page.press("Apply", { onRow: "[refresh]" });
+  yield* page.press(drawerShows(page.screen(), "Start new chat") ? "Start new chat" : "Apply", {
+    onRow: "Refresh",
+  });
 }

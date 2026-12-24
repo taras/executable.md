@@ -33,7 +33,7 @@ const DESTINATIONS: Readonly<
   "4": { label: "Draft", anchors: ["footer:input"] },
   "5": { label: "Tabs", anchors: ["tab:sidekick", "tab:bindings"] },
   "6": { label: "Reading pane", anchors: ["sidekick:heading:usage:", "binding:anchor"] },
-  "8": { label: "History", anchors: ["footer:history"] },
+  "8": { label: "Timeline", anchors: ["rail:round:"] },
   "9": { label: "View switcher", anchors: ["surface:sidekick", "entries:heading"] },
 };
 
@@ -44,7 +44,7 @@ export function focusRouteHint(route: ReplRoute, narrow: boolean): string {
   if (route.view === "sidekick") {
     return "opens Sidekick";
   }
-  return route.surface === "sessions" ? "opens Sessions" : "opens Entries";
+  return route.surface === "sessions" ? "opens Sessions" : "opens Rounds";
 }
 
 const BADGE_WIDTH = 3;

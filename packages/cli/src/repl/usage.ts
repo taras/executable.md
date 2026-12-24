@@ -86,7 +86,19 @@ function counts(tokens: Tokens, input: Certainty, output: Certainty, total: Cert
   return `↓ ${count(inputTokens, input)} ↑ ${count(outputTokens, output)}`;
 }
 
-export function turnUsage(usage: ReplUsage | undefined): string {
+const FINAL_REPORT_UNAVAILABLE = "final report unavailable";
+
+function finalReportMissing(usage: ReplUsage | undefined): boolean {
+  return usage?.coverage.finalReport === "unavailable";
+}
+
+/**
+ * What one turn reported, for a list that has one line to say it in.
+ *
+ * The marks on the counts say that they are incomplete. Why a turn's final
+ * report is missing is for `turnUsageInDetails` to say.
+ */
+export function turnUsageSummary(usage: ReplUsage | undefined): string {
   if (usage === undefined) {
     return "Usage unavailable";
   }
@@ -100,7 +112,6 @@ export function turnUsage(usage: ReplUsage | undefined): string {
       )
         ? ["unknown coverage"]
         : []),
-      ...(coverage.finalReport === "unavailable" ? ["final report unavailable"] : []),
     ].join(" · ");
   }
   const certainty =
@@ -110,6 +121,21 @@ export function turnUsage(usage: ReplUsage | undefined): string {
         ? "+"
         : "";
   return counts(shown.tokens, certainty, certainty, certainty);
+}
+
+/** What one turn reported, and that its final report is missing where it is. */
+export function turnUsageInDetails(usage: ReplUsage | undefined): string {
+  return [
+    turnUsageSummary(usage),
+    ...(finalReportMissing(usage) ? [FINAL_REPORT_UNAVAILABLE] : []),
+  ].join(" · ");
+}
+
+/** What one turn reported, with the missing final report named where no count is shown. */
+export function turnUsage(usage: ReplUsage | undefined): string {
+  return usage !== undefined && select(usage).shown === undefined
+    ? turnUsageInDetails(usage)
+    : turnUsageSummary(usage);
 }
 
 export function usageDetails(usage: ReplUsage): readonly string[] {
@@ -159,7 +185,7 @@ export function usageSummary(
       continue;
     }
     const { counted } = select(usage);
-    finalUnavailable ||= usage.coverage.finalReport === "unavailable";
+    finalUnavailable ||= finalReportMissing(usage);
     unknown ||= usage.coverage.outerPrompt === "unknown";
     if (counted === undefined) {
       const reported = usage.readings.some(
@@ -227,7 +253,7 @@ export function usageSummary(
       : []),
     ...(unknown && (explained || !hasCounts) ? ["unknown coverage"] : []),
     ...entryLimitations,
-    ...(explained && finalUnavailable ? ["final report unavailable"] : []),
+    ...(explained && finalUnavailable ? [FINAL_REPORT_UNAVAILABLE] : []),
     ...(unavailable === 0
       ? []
       : [`${unavailable} ${unavailable === 1 ? "turn" : "turns"} unavailable`]),

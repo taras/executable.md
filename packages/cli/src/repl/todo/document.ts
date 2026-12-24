@@ -169,6 +169,27 @@ export function applyTodoDiff(document: TodoDocument, patch: string): TodoDocume
   }
 }
 
+/**
+ * The next item in a direction that is as open or as completed as this one.
+ *
+ * Open and completed items are read as two groups, so an item moves past one of
+ * its own. Moving past one of the other group would change the file and nothing
+ * on the screen.
+ */
+export function todoNeighbour(
+  items: readonly TodoItem[],
+  index: number,
+  step: -1 | 1,
+): number | undefined {
+  const completed = items[index]?.completed;
+  for (let at = index + step; at >= 0 && at < items.length; at += step) {
+    if (items[at].completed === completed) {
+      return at;
+    }
+  }
+  return undefined;
+}
+
 export function editTodo(
   source: string,
   index: number,
@@ -193,8 +214,9 @@ export function editTodo(
   } else if (action === "remove") {
     lines.splice(at, 1);
   } else if (action === "up" || action === "down") {
-    const other = document.tasks[index + (action === "up" ? -1 : 1)];
-    if (other !== undefined) {
+    const neighbour = todoNeighbour(document.items, index, action === "up" ? -1 : 1);
+    if (neighbour !== undefined) {
+      const other = document.tasks[neighbour];
       const saved = lines[at];
       lines[at] = lines[other];
       lines[other] = saved;

@@ -4,32 +4,28 @@
 <Test name="#971 layout keeps Sidekick visible at each supported width" timeout="40s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl>
-      <Terminal.WaitForText text="Sessions" row={1} />
-      <Terminal.WaitForText text="Transcript" row={1} />
-      <Terminal.WaitForText text="› No Round yet" row={1} />
-      <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickWide" />
-      <Terminal.WaitForText text="BINDINGS" row={1} as="bindingsWide" />
+      <Terminal.WaitForText text="Sessions" row={2} />
+      <Terminal.WaitForText text="Transcript" row={2} />
+      <Terminal.WaitForText text="No Round yet" row={2} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekickWide" />
+      <Terminal.WaitForText text="BINDINGS" row={2} as="bindingsWide" />
       <AssertEquals actual={sidekickWide.column < bindingsWide.column} expected={true} />
-      <Terminal.WaitForText text="History" row={35} />
       <Terminal.Screenshot name="layout-wide" />
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="Sessions" row={1} />
-      <Terminal.WaitForText text="Transcript" row={1} />
-      <Terminal.WaitForText text="SIDEKICK" row={1} />
-      <Terminal.WaitForText text="History" row={29} />
+      <Terminal.WaitForText text="Sessions" row={2} />
+      <Terminal.WaitForText text="Transcript" row={2} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} />
       <Terminal.Screenshot name="layout-medium" />
       <Repl.Focus.Draft />
       <Repl.Sidekick.Activate />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>
-      <Terminal.WaitForText text="HEAD · EMPTY" row={19} as="history" />
-      <AssertEquals actual={history.row > composer.row} expected={true} />
+      <AssertEquals actual={composer.row < 19} expected={true} />
       <Terminal.WaitForText text="No Round yet" present={false} />
-      <Terminal.WaitForText text="Transcript" row={1} present={false} />
-      <Terminal.WaitForText text="History" row={19} />
+      <Terminal.WaitForText text="Transcript" row={2} present={false} />
       <Terminal.Screenshot name="layout-narrow" />
     </XMD.Repl>
   </Terminal>
@@ -38,9 +34,9 @@
 <Test name="#971 Sidekick is the default and the TODO tab counts open items" timeout="45s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl sidekick-agent={fixtureRoot + "/repl-ui-layout.md"}>
-      <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
-      <Terminal.WaitForText text="TODO" row={1} />
-      <Terminal.WaitForText text="TODO 0" row={1} present={false} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
+      <Terminal.WaitForText text="TODO" row={2} />
+      <Terminal.WaitForText text="TODO 0" row={2} present={false} />
       <XMD.Repl.SidekickPrompt text="Populate the TODO list." as="turn" />
       <AssertStringIncludes actual={turn.output} expected="Four TODOs saved." />
       <Terminal.WaitForText text="TODO 4" as="todoTab" />
@@ -55,7 +51,9 @@
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="☐ Reproduce checkout" focused={true} />
       <Terminal.Type text=" " />
-      <Terminal.WaitForText text="☑ Reproduce checkout" />
+      <Terminal.WaitForText text="▸ Completed 1" />
+      <Terminal.WaitForText text="Reproduce checkout" present={false} />
+      <Terminal.WaitForText text="☐ Fix checkout" focused={true} />
       <Terminal.WaitForText text="TODO 3" />
       <Terminal.Screenshot name="todo-three-open" />
       <Repl.Sidekick.Activate />
@@ -63,10 +61,14 @@
       <XMD.Repl.SidekickPrompt text="Finish the remaining TODOs." as="finished" />
       <AssertStringIncludes actual={finished.output} expected="All TODOs complete." />
       <Terminal.Click at={todoTab} />
+      <Terminal.WaitForText text="▸ Completed 4" as="completed" />
+      <Terminal.WaitForText text="Review checkout" present={false} />
+      <Terminal.Click at={completed} />
+      <Terminal.WaitForText text="▾ Completed 4" at={completed} />
       <Terminal.WaitForText text="☑ Review checkout" />
-      <Terminal.WaitForText text="TODO" row={1} />
-      <Terminal.WaitForText text="TODO 0" row={1} present={false} />
-      <Terminal.WaitForText text="TODO 3" row={1} present={false} />
+      <Terminal.WaitForText text="TODO" row={2} />
+      <Terminal.WaitForText text="TODO 0" row={2} present={false} />
+      <Terminal.WaitForText text="TODO 3" row={2} present={false} />
     </XMD.Repl>
   </Terminal>
 </Test>
@@ -82,7 +84,7 @@
 
         <Terminal.Focus target="sidekick-composer" />
         <Terminal.WaitForText text="∞" as="controls" />
-        <Terminal.WaitForText text="Stop" row={controls.row} />
+        <Terminal.WaitForText text="Stop Sidekick" row={controls.row} />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
         <Each in={["Wait for tax check.", "Send results later."]} let="message">
           <Terminal.Type text={message} />
@@ -93,7 +95,8 @@
         <Terminal.WaitForText text="[U] Send results later." as="secondWaiting" />
         <Terminal.WaitForText text="X" row={firstWaiting.row} />
         <AssertEquals actual={secondWaiting.row} expected={firstWaiting.row + 1} />
-        <AssertEquals actual={secondWaiting.row + 1} expected={controls.row} />
+        <Terminal.WaitForText text="Enqueue" row={secondWaiting.row + 2} />
+        <Terminal.WaitForText text="┌" at={{row: controls.row + 1, column: firstWaiting.column - 2}} />
         <Terminal.WaitForText text="QUEUE 2/" present={false} />
         <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} />
         <Terminal.WaitForText text="[R] Round 1 · ● running" as="running" />
@@ -103,7 +106,8 @@
         <Repl.Focus.Message />
         <Terminal.WaitForText text="[U] Wait for tax check." as="narrowFirst" />
         <Terminal.WaitForText text="Queue" at={{row: narrowFirst.row - 1, column: narrowFirst.column}} />
-        <Terminal.WaitForText text="[U] Send results later." at={{row: narrowFirst.row + 1, column: narrowFirst.column}} />
+        <Terminal.WaitForText text="↓ 1 more" at={{row: narrowFirst.row + 1, column: narrowFirst.column}} />
+        <Terminal.WaitForText text="[U] Send results later." present={false} />
         <Terminal.Screenshot name="queue-two-narrow" />
         <Terminal.Resize columns={160} rows={36} />
 
@@ -133,7 +137,10 @@
           <Terminal.Screenshot name={"wrapped-queue-" + size[0]} />
         </Each>
         <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
-        <Terminal.Key key="Alt+ArrowUp" />
+        <Each in={["Stop Sidekick","Enqueue","∞","xmd-test-","X"]} let="control">
+          <Terminal.Key key="Alt+ArrowUp" />
+          <Terminal.WaitForText text={control} focused={true} />
+        </Each>
         <Terminal.WaitForText text="X" focused={true} row={last.row} />
         <Terminal.Screenshot name="keyboard-queue-removal" />
         <Terminal.Key key="Enter" />

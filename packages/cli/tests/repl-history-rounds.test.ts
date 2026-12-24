@@ -1,12 +1,12 @@
 /**
- * Choosing an older Round, and its recorded steps, through inline History.
+ * Choosing an older Round through the timeline, and opening saved addresses
+ * inside one.
  *
- * History has one chooser: the footer's row of earlier Round numbers, one page
- * of them at a time. A number reads that Round's Source; the heading, which then
- * names it, opens its recorded steps on the line above; `N Live` is the way back
- * to the newest from any older reading. Every frame here is checked for the same
+ * The timeline has one chooser: the last row's Round numbers, one page of them
+ * at a time. A number reads that Round's Source, and asks for nothing once it is
+ * read; the newest number is the way back to the live reading from any older one. Every frame here is checked for the same
  * agreement: what is drawn, what the pointer hits and what keyboard focus can
- * reach are the same set of controls, the numbers all inside the map.
+ * reach are the same set of controls.
  */
 
 import { collect, inlineSource, useTempFileCompiler } from "@executablemd/core";
@@ -161,8 +161,13 @@ function focusedKey(presenter: Presenter): string | undefined {
   return node === undefined ? undefined : presenter.tree.keyOf(node);
 }
 
-function footerKey(key: string | undefined): key is string {
-  return key !== undefined && (key.startsWith("rail:") || key.startsWith("footer:"));
+function timelineKey(key: string | undefined): key is string {
+  return key !== undefined && key.startsWith("rail:");
+}
+
+/** The number that stands for one entry. */
+function numberOf(entry: { readonly order: number }): string {
+  return `rail:round:${entry.order}`;
 }
 
 /** One arrow press, taking the reveal a control asks for the way the program does. */
@@ -187,13 +192,11 @@ function* focusOn(scene: Scene, state: ReplState, key: string): Operation<ReplSt
 }
 
 /**
- * Every footer and History control keyboard focus reaches along its row.
+ * Every timeline control keyboard focus reaches along its row.
  *
  * The History region is horizontal, so the arrows walk it end to end; a stop
  * the walk reaches that is not a drawn target would be a dead stop, and a
- * target it never reaches would be unreachable by keyboard. Right from the
- * heading goes straight to the Round it names, so the walk that counts runs
- * from the right-hand end back to the left.
+ * target it never reaches would be unreachable by keyboard.
  */
 function* focusWalk(scene: Scene, state: ReplState, start: string): Operation<readonly string[]> {
   let at = yield* focusOn(scene, state, start);
@@ -216,28 +219,19 @@ function* focusWalk(scene: Scene, state: ReplState, start: string): Operation<re
       break;
     }
   }
-  return walked.filter(footerKey);
+  return walked.filter(timelineKey);
 }
 
 function assertRailBounds(observed: Observed, size: ReplTerminalSize): void {
-  const map = observed.regionOf("box:history:map");
-  if (map === undefined) {
-    throw new Error("box:history:map was not measured");
-  }
   for (const key of observed.keys.filter((one) => one.startsWith("rail:"))) {
     const bounds = observed.boundsOf(key);
     expect([key, bounds !== undefined]).toEqual([key, true]);
     if (bounds !== undefined) {
       expect([key, bounds.y, bounds.height]).toEqual([key, size.rows - 1, 1]);
-      expect(bounds.x).toBeGreaterThanOrEqual(map.x);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(map.x + map.width);
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(size.columns);
     }
   }
-}
-
-interface Expected {
-  readonly history: boolean;
-  readonly live: boolean;
 }
 
 /**
@@ -246,7 +240,7 @@ interface Expected {
  * Returns the frame as committed again after the focus walk, so a pointer that
  * follows aims at the frame the tree is actually holding.
  */
-function* frame(scene: Scene, state: ReplState, expected: Expected): Operation<Observed> {
+function* frame(scene: Scene, state: ReplState): Operation<Observed> {
   const { presenter, size } = scene;
   const observed = yield* presenter.commit(viewOf(scene, state));
   const rows = presenter.grid.rows();
@@ -255,18 +249,16 @@ function* frame(scene: Scene, state: ReplState, expected: Expected): Operation<O
   expect(
     observed.keys.filter((key) => key.startsWith("drawer:") || key.startsWith("footer:top:")),
   ).toEqual([]);
-  expect({
-    history: observed.keys.includes("footer:history"),
-    live: observed.keys.includes("footer:live"),
-  }).toEqual(expected);
+  expect(observed.keys.filter((key) => /^footer:(?:history|live)$/.test(key))).toEqual([]);
   expect(observed.keys).toContain("identity:repl");
-  if (observed.keys.some((key) => key.startsWith("rail:"))) {
-    assertRailBounds(observed, size);
-  }
+  // The newest number ends the row on every page and every reading.
+  const newest = numbered(scene.navigation).at(-1)?.entry ?? 0;
+  expect(observed.keys.findLast(timelineKey)).toBe(`rail:round:${newest}`);
+  assertRailBounds(observed, size);
 
   const targeted = new Set(observed.targets.map((one) => one.node));
   const controls: string[] = [];
-  for (const key of observed.keys.filter(footerKey)) {
+  for (const key of observed.keys.filter(timelineKey)) {
     const node = observed.nodeOf(key);
     if (node === undefined || !targeted.has(node)) {
       continue;
@@ -291,16 +283,9 @@ function* frame(scene: Scene, state: ReplState, expected: Expected): Operation<O
   const walked = yield* focusWalk(scene, state, start);
   expect(walked.toSorted()).toEqual(controls.toSorted());
 
-  // The steps line is its own row above, drawn where it is targeted.
-  for (const key of observed.keys.filter((one) => one.startsWith("history:step:"))) {
-    const node = observed.nodeOf(key);
-    const bounds = observed.boundsOf(key);
-    expect([key, bounds?.y, node !== undefined && targeted.has(node)]).toEqual([
-      key,
-      size.rows - 2,
-      true,
-    ]);
-  }
+  // Only the timeline's divider stands between it and the panes.
+  expect(observed.keys.filter((key) => key.startsWith("history:"))).toEqual([]);
+  expect(observed.regionOf("box:footer")?.height).toBe(2);
 
   const again = yield* presenter.commit(viewOf(scene, state));
   expect(again.keys).toEqual(observed.keys);
@@ -353,6 +338,45 @@ function* activate(
   return reduceRepl(from, action, scene.model, scene.live).state;
 }
 
+/** Activate one control and require that it asks for nothing and moves no focus. */
+function* asksNothing(
+  scene: Scene,
+  observed: Observed,
+  state: ReplState,
+  key: string,
+  method: Method,
+): Operation<void> {
+  const { tree } = scene.presenter;
+  const bounds = observed.boundsOf(key);
+  if (bounds === undefined) {
+    throw new Error(`expected mounted control ${key}`);
+  }
+  if (method === "keyboard") {
+    yield* focusOn(scene, state, key);
+  }
+  const before = focusedKey(scene.presenter);
+  const result = yield* tree.dispatch(
+    method === "keyboard"
+      ? { kind: "key", key: "Enter" }
+      : {
+          kind: "pointer",
+          target: observed.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
+          frame: observed.committed.rendered.tree,
+        },
+  );
+  expect([key, result.ok && result.value.outcome === "action"]).toEqual([key, false]);
+  expect(focusedKey(scene.presenter)).toBe(before);
+}
+
+/** The state one saved address opens. */
+function opened(route: ReplState["route"]): ReplState {
+  const state = stateFor(encodeLocation(route));
+  if (!state.ok) {
+    throw state.error;
+  }
+  return state.value;
+}
+
 /** The text drawn where one control landed. */
 function drawnLabel(presenter: Presenter, observed: Observed, key: string): string {
   const bounds = observed.boundsOf(key);
@@ -397,7 +421,7 @@ function pendingQuestion(): ReplQuestion {
 describe("History round controls", () => {
   for (const size of [WIDE, NARROW]) {
     for (const method of ["pointer", "keyboard"] as const) {
-      it(`reads an older Round's Source and its recorded step and returns through Live by ${method} at ${size.columns}x${size.rows}`, function* () {
+      it(`reads an older Round's Source, asks nothing when it is already read, and returns through the newest number by ${method} at ${size.columns}x${size.rows}`, function* () {
         const ran = yield* journal(rounds(4));
         const model = withFileRead(ran.model, 2);
         const presenter = yield* usePresenter(size);
@@ -406,50 +430,46 @@ describe("History round controls", () => {
         const older = model.entries[1];
 
         let state = initialState("history-rounds-older");
-        let observed = yield* frame(scene, state, { history: true, live: true });
-        // Nothing is chosen at the head: the heading says History and Live is the newest.
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("History");
-        expect(drawnLabel(presenter, observed, "footer:live")).toBe("4 Live ✓");
+        let observed = yield* frame(scene, state);
+        expect(drawnLabel(presenter, observed, "rail:round:4")).toBe("4 ✓");
         expect(observed.keys.filter((key) => key.startsWith("rail:round:"))).toEqual([
           "rail:round:1",
           "rail:round:2",
           "rail:round:3",
+          "rail:round:4",
         ]);
 
         state = yield* activate(scene, observed, state, "rail:round:2", method);
         expect(state.route.scopes).toEqual([older.key]);
         expect(state.route.tab).toBe("source");
         expect(state.route.at).toBeUndefined();
-        expect(state.historySteps).toBeUndefined();
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 2");
-        expect(observed.keys.some((key) => key.startsWith("history:"))).toBe(false);
+        observed = yield* frame(scene, state);
+        yield* asksNothing(scene, observed, state, "rail:round:2", method);
+        // The Round's title keeps focus and opens nothing either.
+        observed = yield* frame(scene, state);
+        const title = yield* activate(scene, observed, state, "work:crumbs", method);
+        expect(title.route).toEqual(state.route);
+        yield* frame(scene, title);
 
-        state = yield* activate(scene, observed, state, "footer:history", method);
-        expect(state.historySteps).toEqual({ entry: older.key });
-        expect(state.route.tab).toBe("source");
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(observed.keys).toContain(`history:step:${fileStep(2)}`);
+        // A saved address that names the recorded read still opens on it.
+        state = opened({ ...state.route, tab: undefined, step: fileStep(2) });
+        observed = yield* frame(scene, state);
+        expect(presenter.grid.rows().join("\n")).toContain("read round-2.md · 2 lines");
+        yield* asksNothing(scene, observed, state, "rail:round:2", method);
+        observed = yield* frame(scene, state);
 
-        state = yield* activate(scene, observed, state, `history:step:${fileStep(2)}`, method);
-        expect(state.route.step).toBe(fileStep(2));
-        expect(state.route.scopes).toEqual([older.key]);
-        expect(state.route.at).toBeUndefined();
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 2");
-
-        state = yield* activate(scene, observed, state, "footer:live", method);
+        state = yield* activate(scene, observed, state, "rail:round:4", method);
         expect(state.route.at).toBeUndefined();
         expect(state.route.scopes).toEqual([newest]);
         expect(state.route.tab).toBe("output");
-        expect(state.restore).toEqual({ kind: "focus", key: "footer:live" });
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 4");
+        expect(state.restore).toEqual({ kind: "focus", key: "rail:round:4" });
+        observed = yield* frame(scene, state);
+        expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("Round 4");
       });
     }
   }
 
-  it("keeps the inert map and offers numbered Live on a frozen position, by pointer and keyboard", function* () {
+  it("offers only the newest number on a frozen position, by pointer and keyboard", function* () {
     const ran = yield* journal(rounds(4));
     const model = ran.model;
     const outcome = model.entries[1].checkpoints.findLast((point) => point.kind === "terminal");
@@ -484,17 +504,15 @@ describe("History round controls", () => {
           LIVE_SETTLED,
           navigationOf(model.checkpoints, "settled"),
         );
-        const observed = yield* frame(scene, frozen, { history: false, live: true });
-        const map = observed.regionOf("box:history:map");
-        if (map === undefined) {
-          throw new Error("a frozen reading drew no History map");
-        }
-        expect(presenter.grid.textIn(map).join(" ")).toContain("reading earlier");
-        expect(observed.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
-        // The prefix ends before Round 4, so Live names it and says nothing of its outcome.
-        expect(drawnLabel(presenter, observed, "footer:live")).toBe("4 Live");
-        const { action: live } = yield* requested(scene, observed, frozen, "footer:live", method);
-        expect(live).toEqual({ kind: "go-live", round: { entry: "entry-4", settled: true } });
+        const observed = yield* frame(scene, frozen);
+        expect(presenter.grid.rows().join("\n")).toContain("Reading history");
+        // The prefix ends before Rounds 3 and 4, so nothing is said of their outcomes.
+        expect(railLabels(presenter, observed)).toEqual(["1 ✓", "2 ✓", "3", "4"]);
+        const { action: live } = yield* requested(scene, observed, frozen, "rail:round:4", method);
+        expect(live).toEqual({
+          kind: "go-live",
+          round: { entry: "entry-4", order: 4, settled: true },
+        });
         const returned = reduceRepl(frozen, live, prefix.value, LIVE_SETTLED).state;
         expect(returned.route.at).toBeUndefined();
         expect(returned.route.scopes).toEqual(["entry-4"]);
@@ -502,7 +520,7 @@ describe("History round controls", () => {
     }
   });
 
-  it("offers a focus-only History launcher on an empty execution and none under an open modal", function* () {
+  it("draws no number on an empty execution and inert ones under an open modal", function* () {
     const empty = yield* emptyModel();
     const settled = (yield* journal(rounds(3))).model;
     for (const size of [WIDE, NARROW]) {
@@ -510,23 +528,14 @@ describe("History round controls", () => {
       const nothing = sceneOf(presenter, empty, size);
       const fresh = initialState("history-rounds-empty");
       const blank = yield* presenter.commit(viewOf(nothing, fresh));
-      // A place for focus with nothing to open: no map beside it, and Enter only
-      // keeps focus where it is.
-      expect(blank.keys).toContain("footer:history");
       expect(blank.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
-      yield* focusOn(nothing, fresh, "footer:history");
-      const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
-      expect(entered.ok && entered.value.outcome === "action" && entered.value.action).toEqual({
-        kind: "reveal",
-        key: "footer:history",
-      });
       expect(blank.keys).toContain("identity:repl");
       expect(presenter.grid.rows().filter((row) => row.includes("Positions"))).toEqual([]);
 
       const scene = sceneOf(presenter, settled, size);
       const head = initialState("history-rounds-modal");
       const before = yield* presenter.commit(viewOf(scene, head));
-      expect(before.keys).toContain("footer:history");
+      expect(before.keys).toContain("rail:round:3");
       // A live question's drawer covers the screen.
       const asking = sceneOf(presenter, settled, size, {
         ...LIVE_SETTLED,
@@ -534,7 +543,6 @@ describe("History round controls", () => {
         question: pendingQuestion(),
       });
       const waiting = yield* presenter.commit(viewOf(asking, head));
-      expect(waiting.keys).toContain("footer:history");
       expect(waiting.keys).toContain("footer:asked");
       const question = reduceRepl(
         head,
@@ -543,8 +551,14 @@ describe("History round controls", () => {
         asking.live,
       ).state;
       const answering = yield* presenter.commit(viewOf(asking, question));
-      expect(answering.keys).not.toContain("footer:history");
-      expect(answering.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
+      // The numbers stay where they were and answer nothing.
+      const rail = answering.keys.filter((key) => key.startsWith("rail:"));
+      expect(rail).toEqual(["rail:round:1", "rail:round:2", "rail:round:3"]);
+      for (const key of rail) {
+        expect(answering.boundsOf(key)).toEqual(before.boundsOf(key));
+        const node = answering.nodeOf(key);
+        expect(answering.targets.some((one) => one.node === node)).toBe(false);
+      }
       expect(answering.keys).toContain("identity:repl");
       const exit = answering.nodeOf("identity:repl");
       expect(answering.targets.some((one) => one.node === exit)).toBe(true);
@@ -552,7 +566,7 @@ describe("History round controls", () => {
     }
   });
 
-  it("selects a Round's own admission and outcome markers as its source and return steps", function* () {
+  it("opens a saved address that names a Round's own admission, read or outcome marker", function* () {
     const ran = yield* journal(rounds(3));
     const model = withFileRead(ran.model, 2);
     const original = model.checkpoints.map((one) => one.marker);
@@ -566,30 +580,19 @@ describe("History round controls", () => {
     for (const method of ["pointer", "keyboard"] as const) {
       const presenter = yield* usePresenter(WIDE);
       const scene = sceneOf(presenter, model, WIDE, LIVE_SETTLED, navigation);
-      const read = reduceRepl(
-        initialState("history-rounds-identity"),
-        { kind: "history-round", entry: model.entries[1].key, order: 2 },
-        model,
-        LIVE_SETTLED,
-      ).state;
-      const opened = reduceRepl(
-        read,
-        { kind: "history-steps", entry: model.entries[1].key, open: true },
-        model,
-        LIVE_SETTLED,
-      ).state;
-      const observed = yield* frame(scene, opened, { history: true, live: true });
-      const steps = observed.keys.filter((key) => key.startsWith("history:step:"));
-      expect(steps).toEqual([
-        `history:step:${admission}`,
-        `history:step:${fileStep(2)}`,
-        `history:step:${outcome}`,
-      ]);
-      for (const marker of [admission, outcome]) {
-        const current = yield* presenter.commit(viewOf(scene, opened));
-        const chosen = yield* activate(scene, current, opened, `history:step:${marker}`, method);
-        expect(chosen.route.step).toBe(marker);
-        expect(chosen.route.at).toBeUndefined();
+      const base = initialState("history-rounds-identity").route;
+      for (const [step, heading] of [
+        [admission, "Step 1 · source"],
+        [fileStep(2), "Step 2 · File"],
+        [outcome, "Step 3 · return"],
+      ] as const) {
+        const state = opened({ ...base, scopes: [model.entries[1].key], step });
+        expect(state.route.at).toBeUndefined();
+        const observed = yield* frame(scene, state);
+        expect(presenter.grid.rows().join("\n")).toContain(heading);
+        // Its tabs are the way back to the Round's own readings.
+        const source = yield* activate(scene, observed, state, "round-tab:source", method);
+        expect([source.route.step, source.route.tab]).toEqual([undefined, "source"]);
       }
     }
     expect(model.checkpoints.map((one) => one.marker)).toEqual(original);
@@ -609,17 +612,18 @@ describe("History round controls", () => {
     const presenter = yield* usePresenter(NARROW);
     const scene = sceneOf(presenter, model, NARROW);
     const ranges = initialState("history-rounds-failure");
-    const observed = yield* frame(scene, ranges, { history: true, live: true });
+    const observed = yield* frame(scene, ranges);
     expect(drawnLabel(presenter, observed, "rail:round:2")).toBe("2 ×");
     expect(drawnLabel(presenter, observed, "rail:round:2")).not.toMatch(/failed/i);
     expect(glyphIn(presenter, observed, "rail:round:2", "×")).toBe(REPL_PALETTE.failure);
-    expect(glyphIn(presenter, observed, "rail:round:1", "✓")).toBe(REPL_PALETTE.success);
-    // Focus on the number does not change what its glyph says.
+    // Focus fills the number, and its glyph takes the ink that reads on that fill.
     yield* focusOn(scene, ranges, "rail:round:2");
-    expect(glyphIn(presenter, observed, "rail:round:2", "×")).toBe(REPL_PALETTE.failure);
+    expect(drawnLabel(presenter, observed, "rail:round:2")).toBe("2 ×");
+    expect(glyphIn(presenter, observed, "rail:round:2", "×")).toBe(REPL_PALETTE.filledInk);
+    expect(glyphIn(presenter, observed, "rail:round:1", "✓")).toBe(REPL_PALETTE.success);
   });
 
-  it("shows no outcome for an unfinished latest Round awaiting an answer", function* () {
+  it("marks the latest Round with ? while it awaits an answer", function* () {
     const ran = yield* journal(rounds(3));
     // The file ends inside Round 3: everything up to its last event, short of its close.
     const complete = ran.model.entries.length;
@@ -643,52 +647,12 @@ describe("History round controls", () => {
       const presenter = yield* usePresenter(size);
       const scene = sceneOf(presenter, model, size, live, navigationOf(model.checkpoints, "live"));
       const chips = initialState("history-rounds-unfinished");
-      const observed = yield* frame(scene, chips, { history: true, live: true });
+      const observed = yield* frame(scene, chips);
       expect(observed.keys).toContain("footer:asked");
-      // The waiting Round is the newest, so Live carries its glyph and no number does.
-      expect(observed.keys).not.toContain("rail:round:3");
-      expect(drawnLabel(presenter, observed, "footer:live")).toBe("3 Live ●");
-      expect(drawnLabel(presenter, observed, "footer:live")).not.toMatch(/running|active/i);
-      expect(glyphIn(presenter, observed, "footer:live", "●")).toBe(REPL_PALETTE.lifecycleActive);
+      expect(drawnLabel(presenter, observed, "rail:round:3")).toBe("3 ?");
+      expect(presenter.grid.rows().join("\n")).toContain("? Round 3  Waiting for your answer");
+      expect(glyphIn(presenter, observed, "rail:round:3", "?")).toBe(REPL_PALETTE.waiting);
       expect(glyphIn(presenter, observed, "rail:round:2", "✓")).toBe(REPL_PALETTE.success);
-
-      // The settled Round's steps end in its outcome; the waiting Round's have none.
-      const terminal = (order: number) =>
-        model.entries[order - 1].checkpoints.findLast((point) => point.kind === "terminal");
-      expect(terminal(3)).toBeUndefined();
-      const opening = (state: ReplState, entry: string) =>
-        reduceRepl(state, { kind: "history-steps", entry, open: true }, model, live).state;
-      const settled = opening(
-        reduceRepl(
-          chips,
-          { kind: "history-round", entry: model.entries[1].key, order: 2 },
-          model,
-          live,
-        ).state,
-        model.entries[1].key,
-      );
-      const settledSteps = (yield* frame(scene, settled, {
-        history: true,
-        live: true,
-      })).keys.filter((key) => key.startsWith("history:step:"));
-      expect(settledSteps.at(-1)).toBe(`history:step:${terminal(2)?.marker}`);
-      // The newest Round's steps open from the heading once Live has chosen it.
-      const latest = reduceRepl(
-        chips,
-        { kind: "go-live", round: { entry: model.entries[2].key, settled: false } },
-        model,
-        live,
-      ).state;
-      expect(opening(chips, model.entries[2].key).historySteps).toEqual({
-        entry: model.entries[2].key,
-      });
-      const waiting = opening(latest, model.entries[2].key);
-      const waitingFrame = yield* frame(scene, waiting, { history: true, live: true });
-      expect(waitingFrame.keys.filter((key) => key.startsWith("history:step:"))).toEqual([
-        `history:step:${model.entries[2].scope.marker}`,
-        `history:step:${fileStep(3)}`,
-      ]);
-      expect(waitingFrame.keys).toContain("footer:asked");
     }
   });
 });
@@ -709,33 +673,10 @@ function answerOf(view: ReplView): unknown {
   return view.selection.scope?.elicitations.map((one) => one.answer);
 }
 
-/**
- * Activate one recorded step, paging the History row toward it first.
- *
- * A narrow row pages its steps, so a step on a later page is reached through
- * the row's own `›` control by the same method.
- */
-function* activateStep(
-  scene: Scene,
-  state: ReplState,
-  key: string,
-  method: Method,
-  expected: Expected = { history: true, live: true },
-): Operation<ReplState> {
-  let current = state;
-  let observed = yield* frame(scene, current, expected);
-  for (let turn = 0; turn < 10 && !observed.keys.includes(key); turn += 1) {
-    expect(observed.keys).toContain("history:steps:newer");
-    current = yield* activate(scene, observed, current, "history:steps:newer", method);
-    observed = yield* frame(scene, current, expected);
-  }
-  return yield* activate(scene, observed, current, key, method);
-}
-
-describe("Nested Round components through recorded steps (#1781)", () => {
+describe("Nested Round components by their saved addresses (#1781)", () => {
   for (const size of [WIDE, NARROW]) {
     for (const method of ["pointer", "keyboard"] as const) {
-      it(`opens each saved nested occurrence from the Round heading by ${method} at ${size.columns}x${size.rows}`, function* () {
+      it(`opens each saved nested occurrence and returns through its ancestors by ${method} at ${size.columns}x${size.rows}`, function* () {
         yield* useTempFileCompiler();
         const run = yield* ownerRun();
         const model = projected(run.events);
@@ -747,77 +688,30 @@ describe("Nested Round components through recorded steps (#1781)", () => {
           "OwnerWrapper",
           "OwnerLeaf",
         ]);
-        const leaves = nested.filter((one) => one.scope.name === "OwnerLeaf");
         const presenter = yield* usePresenter(size);
         const scene = sceneOf(presenter, model, size);
-
-        let state = initialState("round-steps");
-        let observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("Round 1");
-
-        // The Round heading is the innermost breadcrumb here, and it opens the
-        // Round's recorded steps on the History row: no catalog, no drawer.
-        const heading = state.route;
-        state = yield* activate(scene, observed, state, "work:crumbs", method);
-        expect(state.historySteps?.entry).toBe(round.key);
-        // Opening the steps is presentation: the reading and location stand.
-        expect(state.route).toEqual(heading);
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
-        expect(presenter.grid.rows().filter((row) => /\[close\]|1\. \[ok\]/.test(row))).toEqual([]);
-        expect(
-          observed.keys.filter((key) => key.startsWith("entry:") || key.startsWith("scope:")),
-        ).toEqual([]);
+        const base = initialState("saved-occurrences").route;
 
         const readings: unknown[] = [];
         for (const one of nested) {
-          state = yield* activateStep(scene, state, `history:step:${one.scope.marker}`, method);
+          const state = opened({ ...base, scopes: one.path });
           expect(state.route.scopes).toEqual(one.path);
-          expect(state.route.at).toBeUndefined();
-          expect(state.historySteps?.entry).toBe(round.key);
-          expect(state.restore).toEqual({
-            kind: "reveal",
-            key: `history:step:${one.scope.marker}`,
-          });
-          observed = yield* frame(scene, state, { history: true, live: true });
-          expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
+          let observed = yield* frame(scene, state);
           expect(drawnLabel(presenter, observed, "work:crumbs")).toContain(one.scope.name);
           if (one.scope.name === "OwnerLeaf") {
             readings.push(answerOf(viewOf(scene, state)));
           }
+          // Neither its own name nor the number of the Round it is in leaves it.
+          yield* asksNothing(scene, observed, state, numberOf(round), method);
+          observed = yield* frame(scene, state);
+          const named = yield* activate(scene, observed, state, "work:crumbs", method);
+          expect(named.route).toEqual(state.route);
+          observed = yield* frame(scene, state);
+          const back = yield* activate(scene, observed, state, "work:crumb:0", method);
+          expect(back.route.scopes).toEqual([round.key]);
         }
         // Two calls to one component open their own saved readings.
         expect(readings).toEqual([["first"], ["second"]]);
-
-        // The innermost breadcrumb of a nested reading opens the same steps.
-        const reopened = yield* activate(scene, observed, state, "work:crumbs", method);
-        expect(reopened.historySteps?.entry).toBe(round.key);
-        expect(reopened.route.scopes).toEqual(leaves[1].path);
-
-        // History stays usable while the component is read.
-        state = yield* activate(scene, observed, state, "footer:history", method);
-        expect(state.historySteps).toBeUndefined();
-        expect(state.route.scopes).toEqual(leaves[1].path);
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(observed.keys).toContain("footer:live");
-        state = yield* activate(scene, observed, state, "footer:live", method);
-        expect(state.route.scopes).toEqual(leaves[1].path);
-        expect(state.historySteps).toBeUndefined();
-
-        // The saved component address reopens read-only on its own reading.
-        const location = encodeLocation({
-          ...state.route,
-          scopes: Object.freeze([...leaves[0].path]),
-          tab: undefined,
-        });
-        const restored = stateFor(location);
-        if (!restored.ok) {
-          throw restored.error;
-        }
-        expect(restored.value.route.scopes).toEqual(leaves[0].path);
-        expect(answerOf(viewOf(scene, restored.value))).toEqual(["first"]);
-        observed = yield* frame(scene, restored.value, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("OwnerLeaf");
       });
     }
   }
@@ -840,18 +734,24 @@ function prefixAt(events: readonly DurableEvent[], marker: string): ReplModel {
   return prefix.value;
 }
 
-/** The labels the History row draws, in order. */
+/** The timeline's controls, without the numbers that answer nothing here. */
+function railTargets(observed: Observed): readonly string[] {
+  const targeted = new Set(observed.targets.map((one) => one.node));
+  return observed.keys.filter((key) => {
+    const node = observed.nodeOf(key);
+    return key.startsWith("rail:") && node !== undefined && targeted.has(node);
+  });
+}
+
+/** The labels the timeline draws, in order. */
 function railLabels(presenter: Presenter, observed: Observed): readonly string[] {
   return observed.keys
-    .filter((key) => key.startsWith("history:step:") || key.startsWith("rail:round:"))
+    .filter((key) => key.startsWith("rail:round:"))
     .map((key) => drawnLabel(presenter, observed, key));
 }
 
-/** What every frozen frame with History open offers: History and the way to the head. */
-const FROZEN: Expected = { history: true, live: true };
-
-describe("Recorded steps at a frozen position (#1781)", () => {
-  it("refuses a component marker and future scope, switching admitted steps at the same position", function* () {
+describe("Saved addresses at a frozen position (#1781)", () => {
+  it("refuses a component marker as a step and an occurrence the prefix has not admitted", function* () {
     const run = yield* frozenJournal();
     const between = run.model.checkpoints.findLast(
       (point) => leavesOf(prefixAt(run.events, point.marker)).length === 1,
@@ -862,7 +762,7 @@ describe("Recorded steps at a frozen position (#1781)", () => {
     const model = prefixAt(run.events, between.marker);
     const [first, future] = leavesOf(run.model);
     const round = model.entries[1];
-    const base = initialState("frozen-steps");
+    const base = initialState("frozen-addresses");
     const route = { ...base.route, scopes: [round.key], at: between.marker, inspect: true };
     for (const [candidate, message] of [
       [{ ...route, step: first.scope.marker }, "no recorded step"],
@@ -871,184 +771,72 @@ describe("Recorded steps at a frozen position (#1781)", () => {
       const result = resolveLocation(model, candidate);
       expect(result.ok ? "accepted" : result.error.message).toContain(message);
     }
-    const opened = reduceRepl(
-      { ...base, route },
-      { kind: "open-round-steps", entry: round.key },
-      model,
-      LIVE_SETTLED,
-    ).state;
-    const source: ReplAction = { kind: "history-step", marker: round.scope.marker };
-    const marked = reduceRepl(opened, source, model, LIVE_SETTLED).state;
-    expect(marked.route).toMatchObject({ ...route, step: round.scope.marker });
-    const nested = reduceRepl(
-      marked,
-      { kind: "history-scope", marker: first.scope.marker, scopes: first.path },
-      model,
-      LIVE_SETTLED,
-    ).state;
-    expect(nested.route).toMatchObject({ ...route, scopes: first.path });
-    expect(nested.route.step).toBeUndefined();
-    const back = reduceRepl(nested, source, model, LIVE_SETTLED).state;
-    expect(back.route).toEqual(marked.route);
-    for (const state of [marked, nested, back]) {
-      expect(state.refusal).toBeUndefined();
-      expect(state.historySteps?.entry).toBe(round.key);
+    for (const candidate of [
+      { ...route, step: round.scope.marker },
+      { ...route, scopes: first.path },
+    ]) {
+      expect(resolveLocation(model, candidate).ok).toBe(true);
     }
   });
 
   for (const size of [WIDE, NARROW]) {
     for (const method of ["pointer", "keyboard"] as const) {
-      it(`reads the prefix's own occurrences and Rounds by ${method} at ${size.columns}x${size.rows}`, function* () {
+      it(`keeps the position and its older numbers inert by ${method} at ${size.columns}x${size.rows}`, function* () {
         const run = yield* frozenJournal();
         const whole = run.model;
         expect(whole.entries.map((one) => one.order)).toEqual([1, 2, 3]);
         const navigation = navigationOf(whole.checkpoints, "settled");
         const second = whole.entries[1];
         const outcome = second.checkpoints.findLast((point) => point.kind === "terminal");
-        if (outcome === undefined) {
-          throw new Error("Round 2 retained no outcome");
-        }
         // The last checkpoint at which Round 2 has admitted one OwnerLeaf: the
         // first call has entered and the second has not.
         const between = whole.checkpoints.findLast(
           (point) => leavesOf(prefixAt(run.events, point.marker)).length === 1,
         );
-        if (between === undefined) {
-          throw new Error("no checkpoint falls between the two calls");
+        if (outcome === undefined || between === undefined) {
+          throw new Error("Round 2 has no outcome, or no checkpoint falls between its calls");
         }
-
         const presenter = yield* usePresenter(size);
-        const prefix = prefixAt(run.events, outcome.marker);
-        expect(prefix.entries.map((one) => one.order)).toEqual([1, 2]);
-        const scene = sceneOf(presenter, prefix, size, LIVE_SETTLED, navigation);
-        const base = initialState("frozen-steps");
-        const frozen: ReplState = {
-          ...base,
-          route: Object.freeze({
-            ...base.route,
-            scopes: Object.freeze([second.key]),
-            at: outcome.marker,
-            inspect: true,
-          }),
-        };
-
-        // The whole-file map is inert until the heading asks for the steps.
-        let observed = yield* frame(scene, frozen, { history: false, live: true });
-        expect(observed.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
-        let state = yield* activate(scene, observed, frozen, "work:crumbs", method);
-        expect(state.refusal).toBeUndefined();
-        expect(state.route).toEqual(frozen.route);
-        expect(state.historySteps?.entry).toBe(second.key);
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 2");
-
-        // Both calls entered before this checkpoint, so each opens its own reading.
-        const leaves = leavesOf(prefix);
-        const readings: unknown[] = [];
-        for (const [index, leaf] of leaves.entries()) {
-          state = yield* activateStep(
-            scene,
-            state,
-            `history:step:${leaf.scope.marker}`,
-            method,
-            FROZEN,
-          );
-          expect(state.route).toMatchObject({ at: outcome.marker, inspect: true });
-          expect(state.route.scopes).toEqual(leaf.path);
-          expect(state.historySteps?.entry).toBe(second.key);
-          observed = yield* frame(scene, state, { history: true, live: true });
-          expect(drawnLabel(presenter, observed, `history:step:${leaf.scope.marker}`)).toBe(
-            `OwnerLeaf #${index + 1}`,
-          );
-          readings.push(answerOf(viewOf(scene, state)));
-        }
-        expect(readings).toEqual([["first"], ["second"]]);
-
-        // The Round button returns to the Rounds this prefix admitted: Round 1,
-        // which held no session, and Round 2, but not the later Round 3.
-        state = yield* activate(scene, observed, state, "footer:history", method);
-        expect(state.historySteps).toBeUndefined();
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(observed.keys.filter((key) => key.startsWith("rail:round:"))).toEqual([
-          "rail:round:1",
-          "rail:round:2",
-        ]);
-        // A new draft is not one of the prefix's Rounds.
-        const drafting = yield* presenter.commit(viewOf(scene, { ...state, draftOpen: true }));
-        expect(drafting.keys.filter((key) => key.startsWith("rail:"))).toEqual(
-          size === WIDE ? ["rail:round:1", "rail:round:2"] : [],
-        );
-        observed = yield* frame(scene, state, FROZEN);
-        state = yield* activate(scene, observed, state, "rail:round:1", method);
-        expect(state.route).toMatchObject({
-          scopes: [whole.entries[0].key],
-          at: outcome.marker,
-          inspect: true,
-        });
-        expect(state.route.tab).toBe("source");
-        observed = yield* frame(scene, state, FROZEN);
-        state = yield* activate(scene, observed, state, "footer:history", method);
-        expect(state.historySteps?.entry).toBe(whole.entries[0].key);
-        observed = yield* frame(scene, state, { history: true, live: true });
-        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
-        expect(railLabels(presenter, observed)).not.toContain("OwnerLeaf #1");
-
-        // Entering another position starts with its map inert again.
-        const entered = reduceRepl(
-          { ...state, route: Object.freeze({ ...state.route, at: undefined }) },
-          { kind: "select-marker", marker: outcome.marker },
-          prefix,
-          LIVE_SETTLED,
-        ).state;
-        expect(entered.historySteps).toBeUndefined();
-
-        // `[live]` is still the way to the head.
-        const { action: live } = yield* requested(scene, observed, state, "footer:live", method);
-        expect(reduceRepl(state, live, prefix, LIVE_SETTLED).state.route.at).toBeUndefined();
-
-        // Frozen between the calls, only the admitted occurrence is a step, and
-        // its name is numbered by that prefix alone.
-        const early = prefixAt(run.events, between.marker);
-        const earlyScene = sceneOf(presenter, early, size, LIVE_SETTLED, navigation);
-        const pinned: ReplState = {
-          ...frozen,
-          route: Object.freeze({ ...frozen.route, at: between.marker }),
-        };
-        observed = yield* frame(earlyScene, pinned, { history: false, live: true });
-        state = yield* activate(earlyScene, observed, pinned, "work:crumbs", method);
-        observed = yield* frame(earlyScene, state, { history: true, live: true });
-        const [only] = leavesOf(early);
-        const labels: string[] = [];
-        for (let turn = 0; turn < 10; turn += 1) {
-          labels.push(...railLabels(presenter, observed));
-          if (!observed.keys.includes("history:steps:newer")) {
-            break;
+        const base = initialState("frozen-addresses").route;
+        for (const [marker, answers] of [
+          [outcome.marker, ["first", "second"]],
+          [between.marker, ["first"]],
+        ] as const) {
+          const prefix = prefixAt(run.events, marker);
+          const scene = sceneOf(presenter, prefix, size, LIVE_SETTLED, navigation);
+          const route = { ...base, scopes: [second.key], at: marker, inspect: true };
+          const leaves = leavesOf(prefix);
+          expect(leaves).toHaveLength(answers.length);
+          for (const [index, leaf] of leaves.entries()) {
+            expect(answerOf(viewOf(scene, opened({ ...route, scopes: leaf.path })))).toEqual([
+              answers[index],
+            ]);
           }
-          state = yield* activate(earlyScene, observed, state, "history:steps:newer", method);
-          observed = yield* frame(earlyScene, state, { history: true, live: true });
+          for (const address of [
+            route,
+            { ...route, step: second.scope.marker },
+            { ...route, scopes: leaves[0].path },
+          ]) {
+            const state = opened(address);
+            expect(state.route).toMatchObject({ at: marker, inspect: true });
+            let observed = yield* frame(scene, state);
+            expect(railTargets(observed)).toEqual(["rail:round:3"]);
+            // The innermost name opens nothing, so nothing wakes the numbers.
+            const named = yield* activate(scene, observed, state, "work:crumbs", method);
+            expect(named.route).toEqual(state.route);
+            observed = yield* frame(scene, named);
+            expect(railTargets(observed)).toEqual(["rail:round:3"]);
+            // The newest number is still the way to the head.
+            const { action: live } = yield* requested(
+              scene,
+              observed,
+              named,
+              "rail:round:3",
+              method,
+            );
+            expect(reduceRepl(named, live, prefix, LIVE_SETTLED).state.route.at).toBeUndefined();
+          }
         }
-        expect(labels.filter((label) => label.startsWith("OwnerLeaf"))).toEqual(["OwnerLeaf"]);
-        while (observed.keys.includes("history:steps:older")) {
-          state = yield* activate(earlyScene, observed, state, "history:steps:older", method);
-          observed = yield* frame(earlyScene, state, FROZEN);
-        }
-        state = yield* activateStep(
-          earlyScene,
-          state,
-          `history:step:${only.scope.marker}`,
-          method,
-          FROZEN,
-        );
-        expect(state.route).toMatchObject({ at: between.marker, inspect: true, scopes: only.path });
-        expect(answerOf(viewOf(earlyScene, state))).toEqual(["first"]);
-
-        // The saved frozen component address reopens on the same reading.
-        const restored = stateFor(encodeLocation({ ...state.route, tab: undefined }));
-        if (!restored.ok) {
-          throw restored.error;
-        }
-        expect(restored.value.route).toMatchObject({ at: between.marker, scopes: only.path });
-        expect(answerOf(viewOf(earlyScene, restored.value))).toEqual(["first"]);
       });
     }
   }

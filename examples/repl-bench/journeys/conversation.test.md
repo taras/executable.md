@@ -31,7 +31,7 @@
       <Terminal.Screenshot name="exchange-with-output" />
       <Terminal.Click at={wholeLink} />
       <Terminal.WaitForText text="SAVED TURNS" present={false} />
-      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
+      <Terminal.WaitForText text="Round 1 · ✓ completed" row={2} />
       <Terminal.Click at={reply} />
       <Terminal.WaitForText text="Turn 2" as="savedTurn" />
       <Terminal.Click at={savedTurn} />
@@ -49,7 +49,7 @@
       <Terminal.WaitForText text="visible-draft-witness" />
 
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="Discard" row={29} />
+      <Terminal.WaitForText text="Discard" row={27} />
       <Terminal.WaitForText text="visible-draft-witness" />
       <Terminal.WaitForText text="[S] Checkout review complete." as="mediumReply" />
       <Terminal.Click at={mediumReply} />
@@ -62,10 +62,10 @@
       <Terminal.WaitForText text="linked entry Round 1" as="savedLink" />
       <Terminal.Click at={savedLink} />
       <Terminal.WaitForText text="saved turn 2 of 3" present={false} />
-      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
+      <Terminal.WaitForText text="Round 1 ✓" row={2} />
 
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Round 1" row={19} />
+      <Terminal.WaitForText text="1 ✓" row={19} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="↳ [X] Round 1 result sent" as="narrowFeedback" />
       <Terminal.Click at={narrowFeedback} />
@@ -73,7 +73,7 @@
       <Terminal.Screenshot name="narrow-feedback" />
       <Terminal.WaitForText text="Round 1 ›" as="linked" />
       <Terminal.Click at={linked} />
-      <Terminal.WaitForText text="* Rounds" row={1} />
+      <Terminal.WaitForText text="Rounds" bold={true} row={0} />
       <Terminal.WaitForText text="Checkout output witness." />
       <Terminal.Resize columns={160} rows={36} />
       <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
@@ -84,7 +84,7 @@
     <AssertEquals actual={closed.exitCode} expected={0} />
     <XMD.Repl resume={closed.resume}>
       <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
-      <Terminal.WaitForText text="1 Live ✓" />
+      <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="2 ✓" present={false} />
       <Terminal.Region name="transcript">
         <Terminal.WaitForText text="[X] Round 1 result sent" as="reopenedFeedback" />

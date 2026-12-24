@@ -20,25 +20,37 @@ export function frameOpened(rows: readonly string[]): boolean {
 /** How the rail marks an entry whose outcome is recorded. */
 const SETTLED = "[\u2713\u00d7-]";
 
-/** Whether the identity row states nothing beside its button. */
+/** A narrow frame's view switcher, whose marker stands at the view on the screen. */
+const VIEWS = "(?:\\* )?Sessions\\s+(?:\\* )?Rounds\\s+(?:\\* )?Sidekick";
+
+/** Whether the identity row states nothing beside its button and the view switcher. */
 export function identityQuiet(rows: readonly string[]): boolean {
-  return rows[0]?.trim() === DETAILS_BUTTON;
+  return new RegExp(`^${DETAILS_BUTTON}(?:\\s+${VIEWS})?$`).test(rows[0]?.trim() ?? "");
+}
+
+/**
+ * Whether the row above the Round's actions names a Round at work, or a reason none can start.
+ *
+ * A frame that does not draw the Round pane draws no such row.
+ */
+export function roundStatusRow(row: string): boolean {
+  return /(?:^|│)\s*(?:[●?‖] Round \d+|Round \d+  unfinished|Reading history)\b/.test(row);
 }
 
 /**
  * Whether this screen admits a submission as Round `next`.
  *
- * Two facts, because neither is enough. The rail marks the newest entry as soon
- * as its outcome is recorded, while its work may still be unwinding; and the
- * identity row states every reason a submission would be refused, that one
- * included, but not which Round it is about.
+ * Two facts, because neither is enough. The timeline marks the newest entry as
+ * soon as its outcome is recorded, while its work may still be unwinding; and
+ * the status row stands until that work is over.
  */
 export function readyForRound(rows: readonly string[], next: number): boolean {
-  const rail = rows.findLast((row) => row.trim() !== "") ?? "";
+  const timeline = rows.at(-1) ?? "";
   return (
     identityQuiet(rows) &&
+    !rows.some(roundStatusRow) &&
     (next === 1
-      ? /\bEMPTY\b/.test(rail)
-      : new RegExp(`(?:^|\\s)${next - 1} Live\\s*${SETTLED}`).test(rail))
+      ? timeline.trim() === ""
+      : new RegExp(`(?:^|\\s)${next - 1} ${SETTLED}\\s*$`).test(timeline))
   );
 }

@@ -13,7 +13,7 @@ import type { Operation, Result, Subscription, Task } from "effection";
 import { API } from "@executablemd/runtime";
 import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
-import { SidekickOwnerError, WaitingAttachmentCancelled } from "./owner.ts";
+import { SidekickOwnerError, SidekickStopped, WaitingAttachmentCancelled } from "./owner.ts";
 import type { SidekickMessageOptions, SidekickOwner, SidekickTurn } from "./owner.ts";
 import { SIDEKICK_QUEUE_CAPACITY, SIDEKICK_MESSAGE_BYTES } from "./repository.ts";
 import type { SavedSidekickQueue } from "./repository.ts";
@@ -727,7 +727,7 @@ export function* useSidekickDispatch(options: {
         }
         family.task = root.run(function* (): Operation<void> {
           let result: Result<SidekickTurn> = Err(
-            new SidekickOwnerError("The Sidekick exchange was cancelled."),
+            new SidekickStopped("The Sidekick exchange was cancelled."),
           );
           let returned = false;
           try {

@@ -1,4 +1,11 @@
-import { headingFocused, submitTranscriptTurns } from "./support/screen-journeys.ts";
+import {
+  drawerOpen,
+  formHeading,
+  FORM_SUBMIT,
+  formOpen,
+  numberFocused,
+  submitTranscriptTurns,
+} from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -14,6 +21,7 @@ import {
   intoDraft,
   SIDEKICK_PANE,
   sidekickStopShown,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-wheel-scroll.test.ts";
@@ -75,16 +83,18 @@ function* nextTurn(page: ReplPage, turn: number): Operation<void> {
 // Message -> History -> Transcript; its fixed entry is the Sessions tab.
 function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.key("Tab");
-  yield* page.until("History focused", headingFocused);
+  yield* page.until("the timeline focused", (one) => numberFocused(one));
   yield* page.key("Tab");
   yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
   yield* page.key("Tab");
   yield* page.until("Sessions tab focused", (one) => one.focuses("Sessions"));
-  for (let tick = 0; tick < 30 && !page.screen().shows("── Round 1"); tick += 1) {
+  for (let tick = 0; tick < 30 && !groupHeaded(page.screen(), 1); tick += 1) {
     yield* wheel(page, "up", { row: 6, column: 4 });
   }
   yield* page.key("ArrowDown");
-  yield* page.until("Round 1 divider focused", (one) => one.focuses("── Round 1"));
+  yield* page.until("Round 1 divider focused", (one) =>
+    one.focused.some((label) => label.row < one.rows.length - 1 && label.text.trim() === "1"),
+  );
   yield* page.key("ArrowDown");
   yield* page.until("first real turn focused", (one) => one.focuses(`[A] ${turnLabel(0)}`));
   for (let turn = 1; turn <= last; turn += 1) {
@@ -115,7 +125,7 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("Work row 3")).toBe(true);
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
-    expect(page.screen().focuses("› Round 1")).toBe(true);
+    expect(page.screen().focuses("Round 1")).toBe(true);
     for (const label of ["Source", "Output"]) {
       yield* key(page, "Alt+ArrowDown");
       yield* page.until("Round pane control " + label, (one) => one.focuses(label));
@@ -152,21 +162,21 @@ describe("wheel real consumers", () => {
     yield* inspecting.reached;
     yield* page.until(
       "Configure waiting for its choices",
-      (one) => one.shows("Agent  scribe") && one.shows("Reading what this agent"),
+      (one) => one.shows("Agent   scribe") && one.shows("Reading what this agent"),
     );
     expect(page.screen().shows("Model choice 0")).toBe(false);
     inspecting.release();
     yield* page.until(
       "Configure choices mounted",
-      (one) => one.shows("Agent  scribe") && one.shows("Model choice 0"),
+      (one) => one.shows("Agent   scribe") && one.shows("Model choice 0"),
     );
     yield* key(page, "ArrowLeft");
     yield* key(page, "Tab");
-    const cell = page.screen().locate("Agent  scribe");
+    const cell = page.screen().locate("Agent   scribe");
     yield* wheel(page, "down", cell);
-    expect(page.screen().shows("Agent  scribe")).toBe(false);
+    expect(page.screen().shows("Agent   scribe")).toBe(false);
     yield* wheel(page, "up", cell);
-    expect(page.screen().shows("Agent  scribe")).toBe(true);
+    expect(page.screen().shows("Agent   scribe")).toBe(true);
     for (let tick = 0; tick < 24; tick += 1) {
       yield* wheel(page, "down", cell);
     }
@@ -176,11 +186,13 @@ describe("wheel real consumers", () => {
     }
     yield* key(page, "Backtab");
     yield* page.type("X");
-    yield* page.until("Agent retained caret", (one) => one.shows("Agent  scribXe"));
+    yield* page.until("Agent retained caret", (one) => one.shows("Agent   scribXe"));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("Y");
-    yield* page.until("Agent caret after leaving the field", (one) => one.shows("Agent  scribXYe"));
+    yield* page.until("Agent caret after leaving the field", (one) =>
+      one.shows("Agent   scribXYe"),
+    );
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 
@@ -193,12 +205,12 @@ describe("wheel real consumers", () => {
     yield* intoComposer(page);
     yield* typed(page, "question please");
     yield* page.key("Enter");
-    yield* page.until("Sidekick waiting", (one) => one.shows("[answer sidekick]"));
-    yield* page.press("[answer sidekick]");
-    yield* page.until("Sidekick form", (one) => one.shows("[submit]"));
+    yield* page.until("Sidekick waiting", (one) => one.shows("Answer Sidekick"));
+    yield* page.press("Answer Sidekick");
+    yield* page.until("Sidekick form", (one) => formOpen(one));
     yield* typed(page, "held-value");
     yield* key(page, "Tab");
-    const cell = page.screen().locate("= held-value");
+    const cell = page.screen().locate("▎ held-value");
     yield* wheel(page, "up", cell);
     expect(page.screen().shows("held-value")).toBe(false);
     yield* wheel(page, "down", cell);
@@ -220,11 +232,11 @@ describe("wheel real consumers", () => {
     yield* page.key("Escape");
     yield* page.until(
       "closed held question",
-      (one) => one.focuses("[answer sidekick]") && !one.shows("[submit]"),
+      (one) => one.focuses("Answer Sidekick") && !formOpen(one),
     );
-    yield* page.press("[answer sidekick]");
+    yield* page.press("Answer Sidekick");
     yield* page.until("reopened held value", (one) => one.shows("held-value"));
-    expect(page.screen().shows("[submit]")).toBe(true);
+    expect(formOpen(page.screen())).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(1);
   });
 
@@ -289,7 +301,7 @@ describe("wheel real consumers", () => {
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
-    yield* page.until("binding views", (one) => one.shows("entry-1 Input"));
+    yield* page.until("binding views", (one) => one.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);
     yield* page.until("binding opener", (one) => one.shows("retained ="));
     yield* page.press("retained =");
@@ -332,7 +344,7 @@ describe("wheel real consumers", () => {
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
-    yield* page.until("string views", (one) => one.shows("entry-1 Input"));
+    yield* page.until("string views", (one) => one.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);
     yield* page.until("string opener", (one) => one.shows("retained ="));
     yield* page.press("retained =");
@@ -435,7 +447,7 @@ describe("wheel real consumers", () => {
     { columns: 120, rows: 30 },
     { columns: 72, rows: 20 },
   ]) {
-    it(`entry question pages from a control-only enum window and wheel keeps its focused value at ${size.columns}x${size.rows}`, function* () {
+    it(`entry question pages through a long choice field and wheel keeps its focused option at ${size.columns}x${size.rows}`, function* () {
       const page = yield* useReplPage({ size });
       const choices = Array.from({ length: 35 }, (_, at) => `pick-${at}`);
       const preview = Array.from({ length: 40 }, (_, at) => `Preview row ${at}`).join("\n");
@@ -454,73 +466,61 @@ describe("wheel real consumers", () => {
       );
       yield* page.until("source prepared", (one) => one.shows("</Elicit>"));
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("entry waiting", (one) => one.shows("[answer]"));
-      yield* page.press("[answer]");
-      yield* page.until(
-        "question opened",
-        (one) => one.shows("[submit]") && one.shows("( ) pick-34"),
-      );
-      const title = page.screen().locate("Answer");
+      yield* page.until("entry waiting", (one) => one.shows("Answer"));
+      yield* page.press("Answer");
+      yield* page.until("question opened", (one) => formOpen(one) && one.focuses("○ pick-0"));
+      const title = formHeading(page.screen());
       const form = {
         within: {
-          top: title.row,
-          bottom: page.screen().locate("[submit]").row + 1,
-          left: title.column,
+          top: title.top,
+          bottom: page.screen().locate(FORM_SUBMIT).row + 1,
+          left: title.left,
           right: size.columns,
         },
       };
       const formShows = (text: string) => page.screen().found(text, form) > 0;
       expect(formShows("Preview row 0")).toBe(false);
-      yield* page.type("pick-34");
-      yield* page.until("enum value typed", (one) => one.shows("= pick-34"));
-      const option = page.screen().locate("(x) pick-34");
-      const firstChoice = () => {
-        for (const row of page.screen().rows) {
-          const match = /\([ x]\) pick-(\d+)/.exec(row);
-          if (match !== null) {
-            return Number(match[1]);
-          }
-        }
-        throw new Error(`no enum choice: ${page.describe()}`);
-      };
-      const first = firstChoice();
+      yield* page.key("Enter");
+      yield* page.until("option chosen", (one) => one.shows("◉ pick-0"));
+      const option = page.screen().locate("◉ pick-0");
+      const choicesShown = () => page.screen().rows.filter((row) => /[◉○] pick-/.test(row));
+      const lastChoice = () => Number(/pick-(\d+)/.exec(choicesShown().at(-1) ?? "")?.[1]);
+      const last = lastChoice();
       yield* key(page, "Tab");
-      yield* wheel(page, "up", option);
-      expect(firstChoice()).toBe(first - 3);
       yield* wheel(page, "down", option);
-      expect(firstChoice()).toBe(first);
-      yield* key(page, "Backtab");
-      yield* key(page, "Home");
-      yield* key(page, "ArrowRight");
+      expect(lastChoice()).toBe(last + 3);
       yield* wheel(page, "up", option);
-      const visible = page.screen().rows.filter((row) => row.includes("( ) pick-"));
-      for (let tick = 0; tick < 2; tick += 1) {
-        yield* wheel(page, "up", option);
+      expect(lastChoice()).toBe(last);
+      yield* key(page, "Backtab");
+      expect(page.screen().focuses("◉ pick-0")).toBe(true);
+      for (let tick = 0; tick < 14; tick += 1) {
+        yield* wheel(page, "down", option);
       }
-      expect(page.screen().rows.filter((row) => row.includes("( ) pick-"))).toEqual(visible);
-      yield* page.type("!");
-      yield* page.until("wheel kept the field and caret", (one) => one.shows("p!ick-34"));
+      const visible = choicesShown();
+      expect(visible.length).toBeGreaterThan(1);
+      yield* wheel(page, "down", option);
+      expect(choicesShown()).toEqual(visible);
+      expect(page.screen().focuses("◉ pick-0")).toBe(true);
       for (let pageNo = 0; pageNo < 90 && !formShows("Preview row 0"); pageNo += 1) {
         yield* key(page, "PageUp");
       }
       expect(formShows("Preview row 0")).toBe(true);
-      expect(page.screen().shows("[submit]")).toBe(true);
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(formOpen(page.screen())).toBe(true);
       for (let pageNo = 0; pageNo < 90 && !formShows("Final field witness"); pageNo += 1) {
         yield* key(page, "PageDown");
       }
       expect(formShows("Final field witness")).toBe(true);
-      for (let pageNo = 0; pageNo < 90 && !page.screen().shows("p!ick-34"); pageNo += 1) {
+      for (let pageNo = 0; pageNo < 90 && !page.screen().shows("◉ pick-0"); pageNo += 1) {
         yield* key(page, "PageUp");
       }
-      expect(page.screen().shows("p!ick-34")).toBe(true);
+      expect(page.screen().shows("◉ pick-0")).toBe(true);
       yield* key(page, "PageUp");
       yield* wheel(page, "down", { column: option.column + 15, row: option.row });
-      expect(page.screen().shows("[submit]")).toBe(true);
+      expect(formOpen(page.screen())).toBe(true);
       yield* page.key("Escape");
       yield* page.until(
         "question closed without answering",
-        (one) => one.shows("[answer]") && !one.shows("[close]"),
+        (one) => one.shows("Answer") && !drawerOpen(one),
       );
       expect(page.repl.fake.prompts).toHaveLength(0);
     });

@@ -106,7 +106,7 @@ export function useDriver(options: Launch) {
     let step = "launch REPL";
     const chunks: Uint8Array[] = [];
     const eof = withResolvers<void>();
-    const lastFrame = () => viewport(backend, size);
+    const lastFrame = () => viewport(backend, size, options.noColor === true);
     let changed = withResolvers<void>();
     function update(): void {
       const previous = changed;
@@ -191,6 +191,8 @@ export function useDriver(options: Launch) {
           XDG_STATE_HOME: join(home, ".local", "state"),
           XDG_CACHE_HOME: join(home, ".cache"),
           TERM: "xterm-256color",
+          // Stated, so a run draws the same whatever the caller's own says.
+          NO_COLOR: options.noColor === true ? "1" : "",
         },
         terminal: {
           cols: size.columns,
@@ -296,6 +298,7 @@ export function useDriver(options: Launch) {
         region,
         at,
         row,
+        column,
         count,
         present = true,
         unique = false,
@@ -311,9 +314,8 @@ export function useDriver(options: Launch) {
       const label =
         `${quantity}${JSON.stringify(text)} in ${region ?? "viewport"}` +
         (at === undefined
-          ? row === undefined
-            ? ""
-            : ` at row ${row}`
+          ? (row === undefined ? "" : ` at row ${row}`) +
+            (column === undefined ? "" : ` at column ${column}`)
           : ` at row ${at.row}, column ${at.column}`);
       return wait(
         label,
@@ -325,6 +327,7 @@ export function useDriver(options: Launch) {
           const hits = [...frame.matches(text, box)].filter(
             (hit) =>
               (row === undefined || row === hit.row) &&
+              (column === undefined || column === hit.column) &&
               (at === undefined || (at.row === hit.row && at.column === hit.column)) &&
               (bold === undefined || frame.bold(hit) === bold) &&
               (holdsFocus === undefined || frame.holdsFocus(hit) === holdsFocus) &&
@@ -507,7 +510,7 @@ export function useDriver(options: Launch) {
             }
             case "open-sidekick-answer": {
               const { timeout = ACTION_TIMEOUT } = command;
-              const answer = yield* waitFor({ text: "[answer sidekick]", unique: true, timeout });
+              const answer = yield* waitFor({ text: "Answer Sidekick", unique: true, timeout });
               if (answer === null || lastFrame().sidekickAnswerFocused) {
                 throw new Error("Expected a pending Sidekick question with its editor closed");
               }

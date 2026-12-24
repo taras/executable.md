@@ -15,13 +15,13 @@
       />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
-      <Terminal.WaitForText text="1 Live ✓" row={29} />
+      <Terminal.WaitForText text="1 ✓" row={29} />
 
       <Repl.Focus.Message />
       <Terminal.Type text="message-kept" />
       <Terminal.WaitForText text="message-kept" as="message" />
 
-      <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+      <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
       <Terminal.Click at={transcriptTab} />
       <Terminal.Region name="transcript">
         <Terminal.WaitForText text="[A] [north] turn-12" as="tail" />
@@ -48,10 +48,10 @@
         <Terminal.WaitForText text="[A] [north] turn-00" at={first} />
       </Terminal.Region>
 
-      {/* End-of-journey keyboard handoff from composer -> Round 1 heading -> XMD REPL -> Transcript */}
+      {/* End-of-journey keyboard handoff from composer -> Round 1's number -> XMD REPL -> Transcript */}
       <Repl.Focus.Message />
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="Round 1" focused={true} />
+      <Terminal.WaitForText text="1 ✓" focused={true} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="XMD REPL" focused={true} />
       <Terminal.Key key="Tab" />
@@ -59,7 +59,7 @@
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="Transcript" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="── Round 1" focused={true} />
+      <Terminal.WaitForText text="1 " column={3} focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="[A] [north] turn-00" focused={true} />
 

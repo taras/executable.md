@@ -31,6 +31,11 @@ interface ReplRegionFacts {
   readonly history: boolean;
   /** Whether the frame routes one narrow outlet. */
   readonly narrow: boolean;
+  /**
+   * Whether a Round's Source and Output are beside each other, and whether the
+   * heading above them has a control of its own.
+   */
+  readonly sides?: { readonly heading: boolean } | undefined;
 }
 
 const TRANSCRIPT_REGION: ReplFocusRegion = Object.freeze({
@@ -41,6 +46,18 @@ const TRANSCRIPT_REGION: ReplFocusRegion = Object.freeze({
 export const SELECTED_REGION: ReplFocusRegion = Object.freeze({
   key: "selected",
   rank: 2,
+  axis: "vertical",
+});
+/** A Round's Source while it is drawn beside its Output. */
+const SOURCE_REGION: ReplFocusRegion = Object.freeze({
+  key: "source",
+  rank: 2.25,
+  axis: "vertical",
+});
+/** A Round's Output while it is drawn beside its Source. */
+const OUTPUT_REGION: ReplFocusRegion = Object.freeze({
+  key: "output",
+  rank: 2.5,
   axis: "vertical",
 });
 export const DRAFT_REGION: ReplFocusRegion = Object.freeze({
@@ -78,6 +95,12 @@ const HISTORY_REGION: ReplFocusRegion = Object.freeze({
   rank: 7,
   axis: "horizontal",
 });
+/** The control at the timeline's right end that opens the waiting Round's question. */
+const ANSWER_REGION: ReplFocusRegion = Object.freeze({
+  key: "answer",
+  rank: 7.5,
+  axis: "horizontal",
+});
 /**
  * The XMD REPL button. Last in the cycle, so Tab reaches it after History and
  * before the Transcript, and focus never starts or recovers there.
@@ -88,12 +111,6 @@ const IDENTITY_REGION: ReplFocusRegion = Object.freeze({
   axis: "horizontal",
 });
 /** Narrow's way between outlets, ahead of the outlet it routes. */
-/** The selected Round's steps, on their own line just above History. */
-const HISTORY_STEPS_REGION: ReplFocusRegion = Object.freeze({
-  key: "history-steps",
-  rank: 6.5,
-  axis: "horizontal",
-});
 const SURFACE_REGION: ReplFocusRegion = Object.freeze({
   key: "surface",
   rank: 0,
@@ -224,6 +241,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
       region: DRAWER_CONTENT_REGION,
       groups: [vertical(`field:${field}`)],
       ...(key.startsWith("drawer:field:") ? { anchor: true } : {}),
+      ...(fields(input)?.["enters"] === true ? { entry: 0 } : {}),
     };
   }
   if (key === "details:exit") {
@@ -241,7 +259,11 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:configure:refresh") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
-  if (key === "drawer:sidekick:stop" || key === "drawer:permission:requested") {
+  if (
+    key === "sidekick:stop" ||
+    key === "drawer:sidekick:stop" ||
+    key === "drawer:permission:requested"
+  ) {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key.startsWith("entry:")) {
@@ -285,7 +307,8 @@ function screenPlacement(
     key === "transcript:sessions" ||
     key === "transcript:transcript" ||
     key === "conversation:tab:sessions" ||
-    key === "conversation:tab:transcript"
+    key === "conversation:tab:transcript" ||
+    key === "conversation:fold"
   ) {
     return {
       region: transcript,
@@ -338,8 +361,14 @@ function screenPlacement(
   if (key.startsWith("round-tab:")) {
     return { region: selected, groups: [horizontal("round-reading")] };
   }
+  if (key === "source:anchor") {
+    // The way to the Round goes to Source when nothing above it takes focus.
+    return { region: facts.sides?.heading === false ? selected : SOURCE_REGION, entry: 0 };
+  }
   if (key === "reading:anchor") {
-    return { region: selected, entry: 1 };
+    return facts.sides === undefined
+      ? { region: selected, entry: 1 }
+      : { region: OUTPUT_REGION, entry: 0 };
   }
   if (key === "footer:input") {
     return { region: outlet(DRAFT_REGION, facts), entry: 0 };
@@ -350,7 +379,7 @@ function screenPlacement(
   if (key === "draft:format" || key === "draft:close") {
     return { region: DRAFT_DISCARD_REGION, ...(key === "draft:close" ? { entry: 0 } : {}) };
   }
-  if (key === "draft:send" || key === "draft:stop") {
+  if (key === "draft:send" || key === "draft:pause" || key === "draft:stop") {
     return { region: ROUND_ACTIONS_REGION, ...(key === "draft:send" ? { entry: 0 } : {}) };
   }
   if (key.startsWith("tab:")) {
@@ -405,6 +434,7 @@ function screenPlacement(
     key === "sidekick:configure" ||
     key.startsWith("sidekick:recovery:") ||
     key === "sidekick:answer" ||
+    key === "sidekick:latest" ||
     key === "sidekick:send" ||
     key === "sidekick:stop" ||
     key === "sidekick:resume"
@@ -412,22 +442,19 @@ function screenPlacement(
     return { region: MESSAGE_REGION };
   }
   if (key.startsWith("rail:")) {
-    return { region: HISTORY_REGION };
-  }
-  if (key.startsWith("history:")) {
-    return { region: HISTORY_STEPS_REGION };
-  }
-  if (key === "footer:history") {
-    return { region: HISTORY_REGION, entry: 0 };
+    return {
+      region: HISTORY_REGION,
+      ...(fields(input)?.["home"] === true ? { entry: 0 } : {}),
+    };
   }
   if (key === "identity:repl") {
     return { region: IDENTITY_REGION, entry: 0 };
   }
-  if (!facts.history && key.startsWith("footer:")) {
-    return { region: { key: "footer", rank: HISTORY_REGION.rank, axis: "horizontal" } };
+  if (facts.history && key === "footer:asked") {
+    return { region: ANSWER_REGION, entry: 0 };
   }
   if (key.startsWith("footer:")) {
-    return { region: HISTORY_REGION, entry: 1 };
+    return { region: { key: "footer", rank: HISTORY_REGION.rank, axis: "horizontal" } };
   }
   return undefined;
 }

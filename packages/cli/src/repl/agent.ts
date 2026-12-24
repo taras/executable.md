@@ -139,6 +139,8 @@ export interface ReplLiveTurn {
 export interface ReplLivePermission {
   /** This process's own opaque handle for the request. */
   readonly key: string;
+  /** When the request arrived, in seconds of this process's clock. */
+  readonly started?: number;
   /** The live turn that owns it. */
   readonly turn: string;
   readonly toolCallId: string;
@@ -176,7 +178,13 @@ export interface ReplLivePermission {
 export interface ReplPermissionDecision {
   readonly request: string;
   readonly entry: string;
+  /** The turn that asked, under the key its slot keeps. */
+  readonly turn: string;
+  readonly toolCallId: string;
   readonly title: string | undefined;
+  readonly command: string | undefined;
+  /** Whether what was chosen, or the dismissal, kept the tool call from running. */
+  readonly denied: boolean;
   /** The offered choice's name, or none for a dismissal. */
   readonly choice: string | undefined;
   readonly by: "person" | "sidekick";
@@ -207,8 +215,16 @@ export interface ReplPromptActivity {
   readonly finished?: number;
 }
 
+/** One tool call a turn made, by the latest title its provider gave it. */
+export interface ReplToolCall {
+  readonly toolCallId: string;
+  readonly label: string;
+}
+
 export interface ReplAgentSlot {
   readonly activity?: ReplPromptActivity;
+  /** The tool calls this Prompt made, in the order they were first reported. */
+  readonly calls?: readonly ReplToolCall[];
   /** The live key this Prompt was observed under, and stays mounted as. */
   readonly key: string;
   /** The admission-order key of the entry whose execution began this Prompt. */
@@ -358,6 +374,7 @@ interface LiveTurn {
 /** Mutable bookkeeping for one observed Prompt's place in the reading. */
 interface Slot {
   activity: ReplPromptActivity;
+  calls: readonly ReplToolCall[];
   readonly key: string;
   readonly entry: string;
   readonly order: number;
@@ -367,6 +384,7 @@ interface Slot {
 
 interface LiveRequest {
   readonly key: string;
+  readonly started: number;
   readonly turn: string;
   readonly toolCallId: string;
   readonly description?: string | undefined;
@@ -406,6 +424,29 @@ function frozenTurn(turn: LiveTurn): ReplLiveTurn {
   });
 }
 
+/**
+ * The calls once this one has been reported.
+ *
+ * A report that carries no usable title reads `Working`, which never replaces
+ * the title an earlier report of the same call gave.
+ */
+function calledWith(
+  calls: readonly ReplToolCall[],
+  toolCallId: string,
+  label: string,
+): readonly ReplToolCall[] {
+  const at = calls.findIndex((call) => call.toolCallId === toolCallId);
+  if (at < 0) {
+    return Object.freeze([...calls, Object.freeze({ toolCallId, label })]);
+  }
+  if (calls[at].label === label || label === "Working") {
+    return calls;
+  }
+  return Object.freeze(
+    calls.map((call, index) => (index === at ? Object.freeze({ toolCallId, label }) : call)),
+  );
+}
+
 function frozenSlot(slot: Slot): ReplAgentSlot {
   return Object.freeze({
     key: slot.key,
@@ -414,12 +455,14 @@ function frozenSlot(slot: Slot): ReplAgentSlot {
     durable: slot.durable,
     last: slot.last,
     activity: slot.activity,
+    calls: slot.calls,
   });
 }
 
 function frozenRequest(request: LiveRequest): ReplLivePermission {
   return Object.freeze({
     key: request.key,
+    started: request.started,
     turn: request.turn,
     toolCallId: request.toolCallId,
     title: request.title,
@@ -699,6 +742,7 @@ export function useReplAgent(
         durable: undefined,
         last: undefined,
         activity: { agent, label: "Waiting for agent update", started: at },
+        calls: Object.freeze([]),
       };
       const turn: LiveTurn = {
         slot,
@@ -745,6 +789,7 @@ export function useReplAgent(
         turn.sessionName = event.sessionName;
         turn.agentSessionId = event.session.agentSessionId;
       } else if (event.type === "tool_activity") {
+        slot.calls = calledWith(slot.calls, event.toolCallId, event.label);
         const at = yield* ReplClock.operations.now();
         const activity = slot.activity;
         if (activity.finished === undefined) {
@@ -861,10 +906,12 @@ export function useReplAgent(
       if (release !== undefined) {
         yield* ensure(release);
       }
+      const started = yield* ReplClock.operations.now();
       return yield* action<PermissionOutcome>(function (resolve) {
         let settled = false;
         const live: LiveRequest = {
           key: allocate("request"),
+          started,
           turn: held.key,
           toolCallId: request.toolCall.toolCallId,
           title: request.toolCall.title,
@@ -948,7 +995,11 @@ export function useReplAgent(
         ) {
           return false;
         }
-        decided(live, live.choices.find((choice) => choice.optionId === option)?.name, by.kind);
+        decided(
+          live,
+          live.choices.find((choice) => choice.optionId === option),
+          by.kind,
+        );
         live.settle({ outcome: "selected", optionId: option });
         return true;
       },
@@ -986,15 +1037,22 @@ export function useReplAgent(
 
     function decided(
       live: LiveRequest,
-      choice: string | undefined,
+      choice: ReplLiveChoice | undefined,
       by: ReplPermissionDecision["by"],
     ): void {
       decisions.push(
         Object.freeze({
           request: live.key,
           entry: attached?.entry ?? "",
+          turn: live.turn,
+          toolCallId: live.toolCallId,
           title: live.title,
-          choice,
+          command: live.command,
+          denied:
+            choice === undefined ||
+            choice.kind === "reject_once" ||
+            choice.kind === "reject_always",
+          choice: choice?.name,
           by,
         }),
       );
