@@ -24,6 +24,13 @@ import { projectElicitationAnswer } from "@executablemd/core/host";
  * rendered a keyword it does not understand would collect an answer to a
  * question nobody was shown.
  *
+ * ## Authored fields are presented as they were written
+ *
+ * A question asked with `<Form.Input>` carries Core's own form beside the schema
+ * derived from it. The provider shows those fields and offers a draft to the
+ * form's `accept`, so the schema language above has no say in it. Only an owner
+ * that asks for such questions is given them; every other one refuses.
+ *
  * ## Validation is Core's, twice
  *
  * The provider compiles the request's schema through Core's own preparation and
@@ -46,9 +53,19 @@ import { action, createSignal } from "effection";
 import { ReplClock } from "./frame.ts";
 import type { ReplWaits } from "./lifecycle.ts";
 import type { Operation, Stream } from "effection";
-import { Elicitation, ElicitationProviderError, prepareElicitation } from "@executablemd/core";
+import {
+  Elicitation,
+  ElicitationProviderError,
+  FormDraftError,
+  prepareElicitation,
+} from "@executablemd/core";
 import { validateParsed } from "@executablemd/core";
-import type { ElicitationRequest, NormalizedIssue } from "@executablemd/core";
+import type {
+  ElicitationForm,
+  ElicitationRequest,
+  FieldError,
+  NormalizedIssue,
+} from "@executablemd/core";
 import type { Json } from "@executablemd/durable-streams";
 
 /** What one field's value must also satisfy, when the schema says so. */
@@ -84,6 +101,13 @@ export interface ReplQuestionForm {
   readonly description: string | undefined;
   readonly fields: readonly ReplFormField[];
   readonly condition: ReplFormCondition | undefined;
+  /**
+   * Whether the author wrote these fields, rather than a schema.
+   *
+   * Such a form is checked as a whole on Submit and keeps its draft while it is
+   * closed. A schema's form keeps the rules it already has.
+   */
+  readonly authored?: true;
 }
 
 /** What a submission did: it answered, or it is still the same question. */
@@ -94,7 +118,12 @@ export type ReplFormOutcome =
    * did not cause.
    */
   | { readonly kind: "answered"; readonly answer: Json }
-  | { readonly kind: "invalid"; readonly issues: readonly NormalizedIssue[] };
+  | {
+      readonly kind: "invalid";
+      readonly issues: readonly NormalizedIssue[];
+      /** What an authored form said to correct, which it says by field. */
+      readonly fields?: readonly FieldError[];
+    };
 
 /** One question waiting for an answer in this process. */
 export interface ReplQuestion {
@@ -107,7 +136,8 @@ export interface ReplQuestion {
   /**
    * Offer one assembled object as the answer.
    *
-   * Judged by the same compiled schema the request carries. A valid object
+   * Judged by the same compiled schema the request carries, or by the authored
+   * form's own rules where the request carries one. A valid object
    * resolves the wait exactly once; an invalid one changes nothing at all and
    * comes back with the issues to show, so the question a person is looking at
    * is still the question they are answering.
@@ -437,6 +467,107 @@ export function readQuestionForm(schema: Json): ReplQuestionForm {
 }
 
 /**
+ * An authored form as this REPL presents it.
+ *
+ * Read from the fields and not from the schema derived from them. A kind the
+ * form has no control for is refused before anybody is asked.
+ */
+function authoredForm(form: ElicitationForm): ReplQuestionForm {
+  return Object.freeze({
+    title: undefined,
+    description: undefined,
+    fields: Object.freeze(
+      form.fields.map((field): ReplFormField => {
+        if (field.kind === "checkbox" || field.kind === "choice") {
+          throw new ElicitationProviderError(
+            `This REPL cannot show the ${field.kind} field ${JSON.stringify(field.name)}, ` +
+              "so nobody was asked.",
+          );
+        }
+        return Object.freeze({
+          name: field.name,
+          title: field.label,
+          description: field.help,
+          choices: undefined,
+          minLength: undefined,
+          required: field.required === true,
+          ...(field.kind === "password" ? { secret: true } : {}),
+        });
+      }),
+    ),
+    condition: undefined,
+    authored: true,
+  });
+}
+
+/** What one submission's values come to: the answer, or why they are not one. */
+type Judgement =
+  | { readonly kind: "valid"; readonly value: Json }
+  | Extract<ReplFormOutcome, { readonly kind: "invalid" }>;
+
+/** One question as this REPL asks it: what it shows, and what judges a draft. */
+interface Presented {
+  readonly message: string;
+  readonly form: ReplQuestionForm;
+  judge(values: Readonly<Record<string, string>>): Judgement;
+}
+
+function authoredQuestion(message: string, form: ElicitationForm): Presented {
+  return {
+    // The lines between the author's last words and the fields are not words.
+    message: message.trimEnd(),
+    form: authoredForm(form),
+    judge(values) {
+      const accepted = form.accept(values);
+      if (accepted.ok) {
+        return { kind: "valid", value: accepted.value };
+      }
+      const { error } = accepted;
+      return {
+        kind: "invalid",
+        issues: [],
+        fields: error instanceof FormDraftError ? error.fields : [{ message: error.message }],
+      };
+    },
+  };
+}
+
+function* schemaQuestion({ message, schema }: ElicitationRequest): Operation<Presented> {
+  // The whole schema, before anything else happens. A refusal here has
+  // asked nobody, moved no counter and published no drawer.
+  const form = readQuestionForm(schema);
+  // Core's own compiler, so what the person is judged against is the
+  // thing that will judge the answer on its way out.
+  const prepared = yield* prepareElicitation(schema, "Elicit");
+  return {
+    message,
+    form,
+    judge(values) {
+      // Every property the form actually holds, copied into a plain
+      // object — the empty string included. An optional field someone
+      // deliberately cleared is present and empty, which a schema may
+      // well accept; dropping it would answer a different question from
+      // the one on the screen. A field nobody has touched is absent.
+      const assembled: Record<string, Json> = { ...values };
+      const issues = validateParsed(prepared.validate, assembled);
+      return issues.length === 0
+        ? { kind: "valid", value: assembled }
+        : {
+            kind: "invalid",
+            issues: Object.freeze(
+              issues.map((issue) => ({
+                ...issue,
+                params: {},
+                message:
+                  prepared.secretFields.length > 0 ? "does not satisfy this field" : issue.message,
+              })),
+            ),
+          };
+    },
+  };
+}
+
+/**
  * Install this REPL's provider on the calling scope.
  *
  * At `{ at: "min" }`: middleware installed at the default position runs
@@ -451,6 +582,14 @@ export function* useReplElicitation(
    * something a reading wants, not something answering a question needs.
    */
   waits?: ReplWaits,
+  /**
+   * Whether this owner's screen shows authored fields.
+   *
+   * Off unless an owner says otherwise. The Sidekick's own form and a child
+   * REPL answered over ACP show neither, so a question asked with fields is
+   * refused there.
+   */
+  authoredFields = false,
 ): Operation<ReplElicitations> {
   const changes = createSignal<ReplQuestion | undefined, never>();
   let pending: ReplQuestion | undefined;
@@ -466,18 +605,16 @@ export function* useReplElicitation(
       *elicit([request]: [ElicitationRequest]) {
         // Before the schema is read: it judges the fields' answer and does not
         // describe them, so a form drawn from it would not be the author's.
-        if (request.form !== undefined) {
+        if (request.form !== undefined && !authoredFields) {
           throw new ElicitationProviderError(
-            "This REPL cannot show <Form.Input> fields, so nobody was asked. " +
-              "Ask with <Elicit schema={…}> here.",
+            "This REPL cannot show <Form.Input> fields here, so nobody was asked. " +
+              "Ask with <Elicit schema={…}>.",
           );
         }
-        // The whole schema, before anything else happens. A refusal here has
-        // asked nobody, moved no counter and published no drawer.
-        const form = readQuestionForm(request.schema);
-        // Core's own compiler, so what the person is judged against is the
-        // thing that will judge the answer on its way out.
-        const prepared = yield* prepareElicitation(request.schema, "Elicit");
+        const presented =
+          request.form === undefined
+            ? yield* schemaQuestion(request)
+            : authoredQuestion(request.message, request.form);
         asked++;
         // This element is waiting on an answer, from here until the question
         // stops existing — however it stops: answered, halted or failed above.
@@ -494,8 +631,8 @@ export function* useReplElicitation(
                 return !settled;
               },
               started,
-              message: request.message,
-              form,
+              message: presented.message,
+              form: presented.form,
               refuse(error) {
                 if (!settled) {
                   settled = true;
@@ -506,39 +643,18 @@ export function* useReplElicitation(
                 if (settled) {
                   return { kind: "invalid", issues: [] };
                 }
-                // Every property the form actually holds, copied into a plain
-                // object — the empty string included. An optional field someone
-                // deliberately cleared is present and empty, which a schema may
-                // well accept; dropping it would answer a different question from
-                // the one on the screen. A field nobody has touched is absent.
-                const assembled: Record<string, Json> = {};
-                for (const [name, value] of Object.entries(values)) {
-                  assembled[name] = value;
+                const judged = presented.judge(values);
+                if (judged.kind === "invalid") {
+                  return judged;
                 }
-                const issues = validateParsed(prepared.validate, assembled);
-                if (issues.length > 0) {
-                  return {
-                    kind: "invalid",
-                    issues: Object.freeze(
-                      issues.map((issue) => ({
-                        ...issue,
-                        params: {},
-                        message:
-                          prepared.secretFields.length > 0
-                            ? "does not satisfy this field"
-                            : issue.message,
-                      })),
-                    ),
-                  };
-                }
-                const projected = projectElicitationAnswer(prepared.schema, assembled);
+                const projected = projectElicitationAnswer(request.schema, judged.value);
                 if (!projected.ok) {
                   settled = true;
                   reject(projected.error);
                   return { kind: "invalid", issues: [] };
                 }
                 settled = true;
-                resolve(assembled);
+                resolve(judged.value);
                 return { kind: "answered", answer: projected.value };
               },
             };

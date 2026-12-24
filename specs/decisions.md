@@ -1521,7 +1521,11 @@ children, as `<Scenario>` reads its steps.
 
 ### Consequences
 
-A provider has to be able to show fields. The browser form, the REPL's form and
-workflow runs refuse them before anyone is asked, so a document that asks with
-fields runs today only where such a provider or an `<Answers>` region answers.
+A provider has to be able to show fields. The REPL shows them for a Round's own
+question. The browser form, a Sidekick's question, a child REPL and workflow runs
+refuse them before anyone is asked, so in those places a document that asks with
+fields needs an `<Answers>` region.
+The REPL checks an authored form only on Submit, moves on with Enter, and keeps
+its values when it is closed. A form drawn from a schema keeps its earlier rules,
+where Enter submits and Close discards, so nothing that already asks changes.
 A label is part of the question: changing one refuses a recorded answer.
