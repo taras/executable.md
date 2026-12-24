@@ -91,6 +91,21 @@ describe("draft window", () => {
     expect(carets).toBe(1);
     expect(page.screen().shows("DRAFT-END-119")).toBe(true);
   });
+  it("scrolls from the new caret when arrows and wheel arrive in one burst", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+    yield* intoDraft(page);
+    const draft = Array.from({ length: 40 }, (_, i) => "parcel " + (i + 1)).join("\n");
+    page.repl.terminal.feed("\x1b[200~" + draft + "\x1b[201~");
+    const end = yield* page.until("the last parcel", (one) => one.shows("│ parcel 40"));
+    const { column } = end.locate("│ parcel 40");
+    const wheel = "\x1b[<64;" + (column + 5) + ";6M";
+    page.repl.terminal.feed("\x1b[A\x1b[A" + wheel.repeat(60));
+    yield* page.after(end.index);
+    expect(page.screen().shows("│ parcel 1 ")).toBe(true);
+    expect(page.screen().shows("│ parcel 40")).toBe(false);
+    yield* page.type("?");
+    yield* page.until("the retained caret", (one) => one.shows("│ parcel 38?"));
+  });
   it("applies every draft wheel notch in a burst with one paint and clamps", function* () {
     const page = yield* useReplPage({ size: { columns: 200, rows: 52 } });
     yield* generateTypingDraft(page, 120);

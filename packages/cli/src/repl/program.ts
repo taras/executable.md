@@ -301,7 +301,7 @@ import {
   type ReplReadableHit,
   type ReplSelectionPoint,
 } from "./selection.ts";
-import { caretFor } from "./caret.ts";
+import { caretFor, moveCaret } from "./caret.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
 import { projectRepl } from "./model.ts";
@@ -2996,7 +2996,34 @@ function* drive(
         dispatched.ok && dispatched.value.outcome === "action"
           ? dispatched.value.action
           : undefined;
+      // Consecutive arrows share the painted rows, but each starts at the
+      // caret left by the previous key.
+      let moved: ReplAction | undefined;
+      if (action?.kind === "move-caret" && action.purpose === "draft") {
+        const editor = committedFrame?.context.editors?.get("footer:input");
+        const caret = state.draftCaret;
+        if (
+          editor !== undefined &&
+          caret?.value === state.draft &&
+          editor.caret.value === state.draft &&
+          caret.offset !== editor.caret.offset
+        ) {
+          moved = { ...action, caret: moveCaret(caret, action.key, editor.rows) };
+        }
+      }
       if (action?.kind === "viewport-wheel" && action.window === DRAFT_WINDOW) {
+        // Follow any edit earlier in this burst before holding the wheel
+        // position. Otherwise the next paint follows the caret over it.
+        if (
+          draftWindow.draft !== state.draft ||
+          draftWindow.caret !== (state.draftCaret?.offset ?? state.draft.length)
+        ) {
+          const view = yield* inputView(state, yield* screen.size(), true);
+          const ready = yield* prepareInput(view, yield* rendering());
+          if (!ready.ok) {
+            throw ready.error;
+          }
+        }
         if (draftWindow.count !== undefined && draftWindow.length !== undefined) {
           draftWindow.manual = true;
           draftWindow.from = Math.max(
@@ -3118,7 +3145,7 @@ function* drive(
       const before = state;
       const transition = reduceRepl(
         state,
-        dispatched.value.action,
+        moved ?? dispatched.value.action,
         reading.model,
         liveOf(current, preparingOf(admitting), sidekickReading(state)),
         geometry,
