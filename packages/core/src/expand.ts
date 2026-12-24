@@ -131,7 +131,7 @@ import type { ExecutionEnvironment } from "./execution-environment.ts";
 import { DeclaredMarkdownError } from "./components/declared-markdown.ts";
 import type { PrivateImport } from "./components/declared-markdown.ts";
 import Scenario, { scenarioContent } from "./components/Scenario.ts";
-import Elicit, { elicitFields } from "./components/Elicit.ts";
+import { elicitFields } from "./components/Elicit.ts";
 import {
   FORM_ELEMENTS,
   formElementViolation,
@@ -143,6 +143,7 @@ import {
   replacedMessage,
   requiredCheckboxMessage,
 } from "./components/FormFields.ts";
+import { isFormImplementation } from "./components/form-implementation.ts";
 import type { FormField } from "./elicit-form.ts";
 import CoreTest from "./components/Test.ts";
 import { carriesTestActivationDecision } from "./test-activation.ts";
@@ -4295,7 +4296,7 @@ function* readFormFields(
           : yield* importThroughTerminal(name, position, (asked, at) =>
               imports(asked, at, undefined),
             );
-      if (answered.kind !== "function" || answered.fn !== FORM_ELEMENTS.get(name)?.fn) {
+      if (answered.kind !== "function" || !isFormImplementation(answered.fn, name)) {
         return Err(new Error(replacedMessage(name)));
       }
     }
@@ -4500,7 +4501,7 @@ function* expandFunctionComponent(
   // Core's own `<Elicit>` alone, recognized by the definition being expanded: a
   // repository or host component of that name receives its children as content.
   const fields =
-    definition.fn === Elicit && validatedProps.schema === undefined
+    isFormImplementation(definition.fn, "Elicit") && validatedProps.schema === undefined
       ? yield* readFormFields(children, imports)
       : undefined;
   if (fields !== undefined && !fields.ok) {
