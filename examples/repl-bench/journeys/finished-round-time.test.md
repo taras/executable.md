@@ -12,6 +12,8 @@
         <Terminal.WaitForText text="3s" row={first.row} endOfLine={true} />
         <File path="shipped">yes</File>
         <Terminal.WaitForText text="[S] The parcel left." />
+        {/* The chat moves down when the Sidekick's status row leaves with Stop */}
+        <Terminal.WaitForText text="Stop" present={false} />
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed ›" as="first" />
         <Terminal.WaitForText text="3s" row={first.row} endOfLine={true} />
 
@@ -26,6 +28,7 @@
         <Terminal.Screenshot name={"finished-while-running-" + size.join("x")} />
         <File path="checked">yes</File>
         <Terminal.WaitForText text="[S] The label is missing." />
+        <Terminal.WaitForText text="Stop" present={false} />
         <Terminal.WaitForText text="[R] Round 2 · × failed ›" as="second" />
         <Terminal.WaitForText text="2s" row={second.row} endOfLine={true} />
         <Terminal.Screenshot name={"finished-" + size.join("x")} />
