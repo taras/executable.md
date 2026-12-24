@@ -3887,15 +3887,9 @@ describe("975 — the shipped session component journey", () => {
       expect(yield* sibling).toBe(project);
       yield* draftText(page, '<File path="manual.md">project manual</File>');
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("the manual successor", (one) =>
-        one.rows.some((line) => {
-          // The same fact the catalog used to spell as `entry-4 [ok]`: the fourth
-          // entry is the one being read, and it completed. The staged screen says
-          // it in the Round pane's own heading — both on that one row, because
-          // a chat row naming an entry and a breadcrumb naming an outcome are two
-          // different rows saying two different things.
-          return line.includes("Round 4") && line.includes("completed");
-        }),
+      yield* page.until(
+        "the manual successor",
+        (one) => one.rows[2]?.includes("Round 4") === true && railMark(one, 4) === RAIL.ok,
       );
       expect(yield* until(readFile(join(project, "manual.md"), "utf8"))).toBe("project manual");
       beforeEntries = yield* until(readFile(location.entries, "utf8"));

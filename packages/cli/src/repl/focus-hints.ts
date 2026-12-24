@@ -104,6 +104,10 @@ function areaPosition(
     const tab = rows.find((row) => row.key === "surface:sidekick");
     return tab && [tab.x + BADGE_WIDTH, tab.y + 1];
   }
+  if (digit === "1") {
+    const controls = position(["box:tray:controls"]);
+    return controls && [controls.x, controls.y - 1];
+  }
   if (digit === "4") {
     const tab = rows.find((row) => row.key === "conversation:tab:sessions");
     return tab && [tab.x, tab.y + 1];

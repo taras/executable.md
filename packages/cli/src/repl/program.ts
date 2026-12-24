@@ -2777,6 +2777,7 @@ function* drive(
           : shortcutRoute(from.route, region, narrow);
       const selected = region === SELECTED_REGION.key;
       const revealWork = selected && inlineInspectionOpen(view);
+      const revealReading = selected && from.draftOpen && view.focused?.startsWith("rail:round:");
       let sidekickTab = from.sidekickTab;
       let target = region;
       let restore: string | undefined;
@@ -2793,7 +2794,7 @@ function* drive(
         target = DRAFT_REGION.key;
         restore = "draft:new";
         hint = { label: "Round actions", anchor: restore };
-      } else if (selected && from.draftOpen) {
+      } else if (selected && from.draftOpen && !revealReading) {
         target = DRAFT_REGION.key;
         restore = "footer:input";
         hint = { label: "Round", anchor: restore };
@@ -2817,13 +2818,17 @@ function* drive(
 
       return {
         region: target,
-        changed: route !== from.route || revealWork || sidekickTab !== from.sidekickTab,
+        changed:
+          route !== from.route ||
+          revealWork ||
+          revealReading === true ||
+          sidekickTab !== from.sidekickTab,
         candidate: {
           ...from,
           route,
           sidekickTab,
           inspection: revealWork ? undefined : from.inspection,
-          draftOpen: from.draftOpen,
+          draftOpen: from.draftOpen && !revealReading,
           restore: restore === undefined ? undefined : { kind: "reveal" as const, key: restore },
         },
         revealWork,

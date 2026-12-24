@@ -25,8 +25,6 @@ import { pairedLocation } from "../src/repl/sidekick/history.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { TODO_WAKE } from "../src/repl/todo/wake.ts";
 
-const TODO_TABS = { top: 2, bottom: 3, left: 0, right: Infinity };
-
 const OWNER = "packages/cli/tests/repl-todo-journey.test.ts";
 
 /** The row of the task checkbox drawn with focus, or -1 while no task holds it. */
@@ -210,7 +208,7 @@ for (const size of [
         yield* intoComposer(page);
       }
       yield* page.until("TODO tab", (one) => one.shows("Todo"));
-      yield* page.press("Todo", { within: TODO_TABS });
+      yield* page.press("Todo", SIDEKICK_TABS);
       capture(page, "empty");
       page.repl.fake.script({ reply: "<Output>Reviewed task.</Output>" });
       yield* page.until("Add task is visible", (one) => one.found("+", SIDEKICK_PANE) === 1);
@@ -238,7 +236,7 @@ for (const size of [
       );
       capture(page, "sidekick-selected");
       expect(page.screen().shows("Remove task")).toBe(false);
-      yield* page.press("Todo", { within: TODO_TABS });
+      yield* page.press("Todo", SIDEKICK_TABS);
       yield* page.until("Add task is visible", (one) => one.found("+", SIDEKICK_PANE) === 1);
       yield* page.press("+", SIDEKICK_PANE);
       yield* page.until("checklist editor", (one) => one.shows("Task:"));
@@ -264,7 +262,7 @@ for (const size of [
         yield* intoComposer(page);
       }
       yield* page.until("TODO tab", (one) => one.shows("Todo"));
-      yield* page.press("Todo", { within: TODO_TABS });
+      yield* page.press("Todo", SIDEKICK_TABS);
       const read = yield* settledReading(page.repl);
       const file = pairedLocation(page.repl.root, read.execution).directory + "/todo.md";
       const source =
@@ -284,12 +282,12 @@ for (const size of [
       yield* page.until("editor cancelled", (one) => !one.shows("Task:"));
       yield* page.press("Sidekick", SIDEKICK_TABS);
       yield* page.until("Sidekick hides the checklist", (one) => !one.shows("task-1 "));
-      yield* replaceOutside(file, source.replace("task-1 ", "background-1 "));
       const before = page.screen().index;
+      yield* replaceOutside(file, source.replace("task-1 ", "background-1 "));
       yield* page.until("collapsed refresh", (one) => one.index > before);
       expect(page.screen().shows("background-1")).toBe(false);
       capture(page, "collapsed-background-change");
-      yield* page.press("Todo", { within: TODO_TABS });
+      yield* page.press("Todo", SIDEKICK_TABS);
       yield* page.until("expanded current tasks", (one) => one.shows("background-1"));
       yield* page.until("expanded header owns focus", (one) => one.focuses("Todo"));
       const timings: number[] = [];
@@ -318,7 +316,7 @@ for (const size of [
       const taskText = page
         .screen()
         .rows.slice(
-          page.screen().locate("Todo", { within: TODO_TABS }).row + 1,
+          page.screen().locate("Todo", SIDEKICK_TABS).row + 1,
           composerAt(page.screen()).row,
         )
         .map((row) => row.slice(composerAt(page.screen()).column).trim())
@@ -438,10 +436,7 @@ for (const size of [
       );
       const visibleRows = (one: ScreenReading) =>
         one.rows
-          .slice(
-            one.locate("Todo", { within: TODO_TABS }).row + 1,
-            one.locate(LOOP, TRAY_CONTROLS).row,
-          )
+          .slice(one.locate("Todo", SIDEKICK_TABS).row + 1, one.locate(LOOP, TRAY_CONTROLS).row)
           .map((row) =>
             row
               .replace(/▎ (?=[☐☑])/, "  ")
@@ -451,7 +446,7 @@ for (const size of [
       const beforeSwitch = visibleRows(page.screen());
       yield* page.press("Sidekick", SIDEKICK_TABS);
       yield* page.until("queue hides checklist", (one) => !one.shows("<Sidekick.Tod"));
-      yield* page.press("Todo", { within: TODO_TABS });
+      yield* page.press("Todo", SIDEKICK_TABS);
       yield* page.until(
         "checklist reading restored",
         (one) => one.shows("<Sidekick.Tod") && one.focuses("Todo"),
@@ -480,7 +475,7 @@ describe("TODO human semantic actions", () => {
     const page = yield* useReplPage();
     let inputCount = 0;
     yield* intoComposer(page);
-    yield* page.press("Todo", { within: TODO_TABS });
+    yield* page.press("Todo", SIDEKICK_TABS);
     page.repl.fake.script({ reply: "<Output>review complete</Output>", held: true });
     inputCount++;
     yield* page.until("Add task is visible", (one) => one.found("+", SIDEKICK_PANE) === 1);
@@ -569,7 +564,7 @@ describe("TODO human semantic actions", () => {
       (one) => !one.shows("☐ renamed rich code label"),
     );
     inputCount++;
-    yield* page.press("Todo", { within: TODO_TABS });
+    yield* page.press("Todo", SIDEKICK_TABS);
     yield* page.until("expanded for keyboard", (one) => one.shows("☐ renamed rich code label"));
     for (
       let attempt = 0;
@@ -631,7 +626,7 @@ describe("TODO human semantic actions", () => {
     yield* page.press("Sidekick", SIDEKICK_TABS);
     yield* page.until("Sidekick hides list after remove", (one) => !one.shows("☐ duplicate"));
     inputCount++;
-    yield* page.press("Todo", { within: TODO_TABS });
+    yield* page.press("Todo", SIDEKICK_TABS);
     yield* page.until("expand after remove", (one) => one.shows("☐ duplicate"));
     for (let at = 0; at < 10 && !page.screen().shows("Task:"); at++) {
       const before = page.screen().index;
@@ -676,7 +671,7 @@ describe("TODO background task focus", () => {
   it("keeps the surviving target and its local actions after an external prepend", function* () {
     const page = yield* useReplPage();
     yield* intoComposer(page);
-    yield* page.press("Todo", { within: TODO_TABS });
+    yield* page.press("Todo", SIDEKICK_TABS);
     const read = yield* settledReading(page.repl);
     const file = pairedLocation(page.repl.root, read.execution).directory + "/todo.md";
     const source = "- [ ] first\n- [ ] target\n- [ ] last\n";
@@ -714,7 +709,7 @@ describe("TODO background task focus", () => {
     yield* awaitedFact("local action removes target", function* () {
       return (yield* readTextFile(file)) === "- [ ] inserted-before\n- [ ] first\n- [ ] last\n";
     });
-    yield* page.press("Sidekick", { within: TODO_TABS });
+    yield* page.press("Sidekick", SIDEKICK_TABS);
     yield* page.until("human removal wake joined", (one) => one.shows("reviewed removal"));
     page.repl.terminal.end();
     yield* awaitedFact("background focus command joined", function* () {
@@ -741,7 +736,7 @@ describe("TODO fills the mounted Sidekick reading slot", () => {
       ).join("\n") + "\n";
     yield* replaceOutside(file, tasks);
     yield* page.until("sixteen TODOs", (one) => one.shows("Todo 16"));
-    yield* page.press("Todo", { within: TODO_TABS });
+    yield* page.press("Todo", SIDEKICK_TABS);
     const tall = yield* page.until("the head of the tall checklist", (one) => one.shows("TASK-0"));
     expect(tall.shows("END-15")).toBe(true);
 
@@ -795,7 +790,7 @@ describe("TODO viewport after a long mounted session", () => {
       ).join("\n") + "\n";
     yield* replaceOutside(file, tasks);
     yield* page.until("the updated TODO tab", (reading) => reading.shows("Todo 40"));
-    yield* page.press("Todo", { within: TODO_TABS });
+    yield* page.press("Todo", SIDEKICK_TABS);
     const before = yield* page.until("wrapped TODO tasks", (reading) => reading.shows("TASK-0"));
     expect(before.shows("END-39")).toBe(false);
 
@@ -816,7 +811,7 @@ describe("TODO default launch refresh", () => {
       const page = yield* useReplPage({ host });
       const initial = yield* settledReading(page.repl);
       const file = pairedLocation(page.repl.root, initial.execution).directory + "/todo.md";
-      yield* page.press("Todo", { within: TODO_TABS });
+      yield* page.press("Todo", SIDEKICK_TABS);
       yield* writeTextFile(file, "- [ ] externally refreshed\n");
       yield* page.until("outside task without a wake", (one) =>
         one.shows("☐ externally refreshed"),
@@ -865,7 +860,7 @@ describe("TODO default launch refresh", () => {
       location: `xmd://repl/${execution}/entries?view=sidekick`,
     });
     yield* reopened.until("retained Todo origin", (one) => one.shows("[T] TODO change"));
-    expect(reopened.screen().found("Todo", { within: TODO_TABS })).toBe(0);
+    expect(reopened.screen().found("Todo", SIDEKICK_TABS)).toBe(0);
     yield* reopened.key("Ctrl+G");
     const hints = yield* reopened.until("focus hints without a Todo tab", (one) =>
       one.shows("move focus"),
@@ -894,7 +889,7 @@ function* observeExternalTodo(size: { columns: number; rows: number }): Operatio
   if (size.columns < 120) {
     yield* page.press("Sidekick", { onRow: "Sessions" });
   }
-  yield* page.press("Todo", { within: TODO_TABS });
+  yield* page.press("Todo", SIDEKICK_TABS);
 
   yield* writeTextFile(file, "- [ ] first\n");
   yield* page.until("first outside task", (one) => one.shows("☐ first"));

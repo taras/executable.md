@@ -665,7 +665,8 @@ for (const size of SIZES) {
 
       // Delegated by keyboard, focus stays with the request's other button.
       fake.script({ held: true, reply: '{"optionId":"allow"}' });
-      yield* page.type("\x074");
+      yield* page.type("\x076");
+      yield* page.key("ArrowDown");
       for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
         const before = page.screen().index;
         yield* page.key("Alt+ArrowDown");
@@ -708,7 +709,8 @@ for (const size of SIZES) {
       expect(shown.rows[last.row + (compact ? 1 : 2)]).toContain("Answer permission");
 
       // The keyboard reaches both buttons from the conversation, and Enter opens the form.
-      yield* page.type("\x074");
+      yield* page.type("\x076");
+      yield* page.key("ArrowDown");
       for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
         const before = page.screen().index;
         yield* page.key("Alt+ArrowDown");
@@ -796,7 +798,8 @@ for (const size of SIZES) {
       const blank = top + gap - 1;
       yield* page.click({ column: column + 1, row: blank });
       yield* page.click({ column: column + ANSWER.length + 5, row: blank });
-      yield* page.type("\x074");
+      yield* page.type("\x076");
+      yield* page.key("ArrowDown");
       yield* page.key("Alt+ArrowDown");
       yield* page.until("the later request's button", (one) =>
         (one.focusedAt(later) ?? "").startsWith(ANSWER),
@@ -843,7 +846,8 @@ for (const size of SIZES) {
       // its command gives focus to the command.
       yield* page.resize({ columns: size.columns, rows: size.rows + 1 });
       yield* page.key("End");
-      yield* page.type("\x074");
+      yield* page.type("\x076");
+      yield* page.key("ArrowDown");
       yield* page.key("Alt+ArrowDown");
       yield* page.key("ArrowRight");
       yield* page.until("the later request's button", (one) => one.focuses(DELEGATE));
