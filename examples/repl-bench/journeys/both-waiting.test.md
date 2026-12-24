@@ -23,7 +23,7 @@
 
       {/* Jump to latest is in the divider, and no row moves */}
       <Terminal.Scroll at={log} delta={-60} />
-      <Terminal.WaitForText text="── Jump to latest ↓ ──" row={sidekick.row - 1} endOfLine={true} />
+      <Terminal.WaitForText text="── Jump to latest ↓ ──" row={sidekick.row} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Gate log 01." as="top" />
       <Terminal.Screenshot name={"both-waiting-scrolled-" + size.slice(0,2).join("x")} />
@@ -110,7 +110,7 @@
       <Terminal.WaitForText text="Submit" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Submit to " present={false} />
-      <Terminal.WaitForText text="Jump to latest" row={sidekick.row - 1} as="jump" />
+      <Terminal.WaitForText text="Jump to latest" row={sidekick.row} as="jump" />
       <Terminal.Click at={jump} />
       <Terminal.WaitForText text="Gate noted." />
       <Terminal.WaitForText text="Submit to " present={false} />
@@ -256,7 +256,7 @@
 </Each>
 
 <Each in={[[160,36,93,27],[120,30,67,21],[72,20,28,14]]} let="size">
-  <Test name={"Queued messages stay above Answer Sidekick at " + size.slice(0,2).join("x")} timeout="90s">
+  <Test name={"Answer Sidekick stays reachable with a queue at " + size.slice(0,2).join("x")} timeout="90s">
     <Let as="sidekick" value={{row:size[3],column:size[2]}} />
     <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
       <Repl.Focus.Message />
@@ -268,9 +268,12 @@
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Send sidekick a message" />
       </Each>
-      <Terminal.WaitForText text={"↓ " + (size[0] === 160 ? 7 : size[0] === 120 ? 10 : 11) + " more"} row={sidekick.row - 2} as="count" />
+      <Let as="shown" value={size[0] === 160 ? 5 : size[0] === 120 ? 2 : 1} />
+      <Let as="controls" value={sidekick.row + (size[0] === 72 ? 0 : 1)} />
+      <Let as="queuedAnswer" value={size[0] === 72 ? sidekick : {row:controls - 4 - shown,column:sidekick.column}} />
+      <Terminal.WaitForText text={"↓ " + (12 - shown) + " more"} row={controls - 2} as="count" />
       <Terminal.WaitForText text="Queued parcel" row={count.row - 1} />
-      <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
+      <Terminal.WaitForText text="Answer Sidekick" at={queuedAnswer} />
       <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"queued-" + size.slice(0,2).join("x")} />
       <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","∞","xmd-test-"]} let="control">
@@ -278,12 +281,12 @@
         <Terminal.WaitForText text={control} focused={true} />
       </Each>
       <Terminal.Key key="Alt+ArrowUp" />
-      <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
+      <Terminal.WaitForText text="Answer Sidekick" at={queuedAnswer} focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
+      <Terminal.WaitForText text="Answer Sidekick" at={queuedAnswer} focused={true} />
       <Terminal.WaitForText text="Queued parcel" row={count.row - 1} />
     </XMD.Repl>
   </Test>

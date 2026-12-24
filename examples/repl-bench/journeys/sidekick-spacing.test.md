@@ -1,7 +1,7 @@
 <Cwd as="checkout" />
 
-<Each in={[{columns:160,rows:36,shown:5,step:1,text:3,own:1},{columns:120,rows:30,shown:2,step:2,text:3,own:1},{columns:72,rows:20,shown:1,step:1,text:1,own:0}]} let="size">
-  <Test name={"The queue stands under the divider, and a blank row parts it from Answer Sidekick and the controls, at " + size.columns + "x" + size.rows} timeout="90s">
+<Each in={[{columns:160,rows:36,shown:5,step:1,text:3,divider:true},{columns:120,rows:30,shown:2,step:2,text:3,divider:true},{columns:72,rows:20,shown:1,step:1,text:1,divider:false}]} let="size">
+  <Test name={"The queue stands under the divider, and one blank row separates it from the controls, at " + size.columns + "x" + size.rows} timeout="90s">
     <Let as="name" value={size.columns + "x" + size.rows} />
     <Let as="parcels" value={[1,2,3,4,5,6]} />
     <XMD.Repl columns={size.columns} rows={size.rows} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
@@ -24,9 +24,9 @@
       <Repl.Sidekick.ReadComposer as="box" />
       <AssertEquals actual={[box.bottom,box.rows.length]} expected={[size.rows - 3,size.text]} />
       <Let as="controls" value={box.top - 2} />
-      <Let as="answer" value={controls - size.own} />
-      <AssertEquals actual={cue.row} expected={answer - 2} />
+      <AssertEquals actual={cue.row} expected={controls - 2} />
       <Let as="top" value={cue.row - size.shown} />
+      <Let as="answer" value={size.divider ? top - 2 : controls} />
       <Terminal.WaitForText text="────────────────" row={top - 2} endOfLine={true} />
       <Terminal.WaitForText text="Queue" row={top - 1} bold={true} />
       <Each in={parcels.slice(0,size.shown)} let="parcel">
@@ -35,7 +35,7 @@
       </Each>
       <Terminal.WaitForText text={"Queued parcel " + (size.shown + 1)} present={false} />
       <Terminal.WaitForText text={" ".repeat(50)} at={{row:cue.row + 1,column:cue.column}} />
-      <Terminal.WaitForText text={size.own === 1 ? "Answer Sidekick" : "  ∞  Answer Sidekick "} row={answer} />
+      <Terminal.WaitForText text={size.divider ? "Answer Sidekick" : "  ∞  Answer Sidekick "} row={answer} />
       <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
       <Terminal.WaitForText text="Gate log 45." />
       <Terminal.Screenshot name={"queue-" + name} />
@@ -49,7 +49,7 @@
 
       {/* The keyboard walks up from the box, through the controls, to the first message */}
       <Terminal.Type text="kept" />
-      <Each in={size.own === 1 ? ["Stop Sidekick","Enqueue","∞","xmd-test-","Answer Sidekick"] : ["Stop Sidekick","Enqueue","Answer Sidekick","∞","xmd-test-"]} let="control">
+      <Each in={size.divider ? ["Stop Sidekick","Enqueue","∞","xmd-test-","Answer Sidekick"] : ["Stop Sidekick","Enqueue","Answer Sidekick","∞","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={control} row={control === "Answer Sidekick" ? answer : controls} focused={true} />
       </Each>
@@ -68,7 +68,8 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="kept" />
       </Terminal.Region>
-      <Terminal.WaitForText text="Answer Sidekick" row={answer} as="open" />
+      {/* Removing the sixth message also removes the overflow count at 160 columns. */}
+      <Terminal.WaitForText text="Answer Sidekick" row={size.shown === 5 ? answer + 1 : answer} as="open" />
 
       {/* The question can still be answered with the queue there, and the draft stays */}
       <Terminal.Click at={open} />
@@ -114,7 +115,7 @@
           <Terminal.WaitForText text=" Balanced reas" row={box.top - 2} />
           <Terminal.WaitForText text="…" row={box.top - 2} />
           <Terminal.WaitForText text="  Send" row={box.top - 2} endOfLine={true} />
-          <Terminal.WaitForText text="─────" row={box.top - (size[0] === 72 ? 3 : 4)} />
+          <Terminal.WaitForText text="─────" row={box.top - 3} />
           <Terminal.Screenshot name={"model-idle-" + size.join("x")} />
         </Each>
 
@@ -131,7 +132,7 @@
           {/* Opening the settings during a turn reads no names, and the button then has the model's ID */}
           <Terminal.WaitForText text="alanced" row={box.top - 2} as="settings" />
           <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={box.top - 2} endOfLine={true} />
-          <Terminal.WaitForText text="[U] Weigh the next parcel." row={box.top - (size[0] === 72 ? 4 : 5)} />
+          <Terminal.WaitForText text="[U] Weigh the next parcel." row={box.top - 4} />
           <Terminal.Screenshot name={"model-working-" + size.join("x")} />
           {/* The shortened name still opens the settings, which say all of it */}
           <Terminal.WaitForText text="…" row={box.top - 2} />

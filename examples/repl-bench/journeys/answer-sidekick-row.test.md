@@ -27,7 +27,15 @@
       <AssertEquals actual={box.bottom} expected={size[1] - 3} />
       <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" row={controls - size[3]} as="open" />
-      <Terminal.WaitForText text="Gate log 45." />
+      <Terminal.WaitForText text="─────" row={controls - 1} />
+      <Terminal.WaitForText text="∞" row={controls} as="loop" />
+      <If condition={size[3] === 1}>
+        <Terminal.WaitForText text="xmd-test-" at={{row:controls,column:open.column}} />
+        <Else>
+          <Terminal.WaitForText text="∞  Answer Sidekick" at={loop} />
+        </Else>
+      </If>
+      <Terminal.WaitForText text="Gate log 45." as="last" />
       <Terminal.WaitForText text="kept-message" />
       <Terminal.Screenshot name={"question-" + name} />
       <Terminal.Click at={open} />
@@ -38,6 +46,9 @@
       <Terminal.Screenshot name={"answering-" + name} />
       <Terminal.Click at={close} />
       <Terminal.WaitForText text="Answer Sidekick" at={open} focused={true} />
+      <Terminal.WaitForText text="Gate log 45." at={last} />
+      <Terminal.WaitForText text="∞" at={loop} />
+      <Terminal.Screenshot name={"focused-" + name} />
       <Repl.Focus.Message />
     </Each>
   </XMD.Repl>
@@ -51,7 +62,7 @@
     <Each in={[[240,45],[320,50]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[0] - 99}} />
-      <Terminal.WaitForText text={"[S] " + "0123456789".repeat(9)} as="line" />
+      <Terminal.WaitForText text={"[S] " + "0123456789".repeat(9)} at={{row:11,column:size[0]-95}} as="line" />
       <Terminal.WaitForText text={"0123456789".repeat(9)} at={{row:line.row + 1,column:line.column + 4}} endOfLine={true} />
       <Terminal.WaitForText text={"0123456789".repeat(2)} at={{row:line.row + 2,column:line.column + 4}} endOfLine={true} />
       <Terminal.Screenshot name={"longest-line-" + size.join("x")} />

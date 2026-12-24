@@ -19211,7 +19211,6 @@ function trayAllocation(
   const heading = context.headers?.has("header:conversation") === true ? 2 : 1;
   const composer =
     TRAY_DIVIDER_ROWS +
-    rowsAboveControls(view.size, context.widths, true) +
     COMPOSER_EDGES +
     messageValueRows(context).length +
     (context.queueStatus?.length ?? 0) +
@@ -19243,22 +19242,6 @@ const ANSWER_SIDEKICK = "Answer Sidekick";
  */
 function answerAmongControls(widths: ReplMeasuredWidths | undefined): boolean {
   return widths !== undefined && headerRoomOf("tray", widths) >= ANSWER_SIDEKICK_ROW_CELLS;
-}
-
-/**
- * The rows between the divider or the queue's blank row and the controls.
- *
- * Where the controls have no room for **Answer Sidekick**, this row is its own
- * and is kept while nothing is asked, so a question moves nothing. Elsewhere it
- * is the blank row three columns have under the divider, which the queue's own
- * stands in for.
- */
-function rowsAboveControls(
-  size: ReplTerminalSize,
-  widths: ReplMeasuredWidths | undefined,
-  queue: boolean,
-): number {
-  return answerAmongControls(widths) && (queue || profileFor(size) === "narrow") ? 0 : 1;
 }
 
 /**
@@ -20415,24 +20398,22 @@ function workspacePresentation(input: {
             }),
           ];
     const trayHeader = headerRows("tray", region, REPL_PALETTE.conversationSurface);
+    const answer = answerAmongControls(context.widths) ? [] : byKey("sidekick:answer");
     const latest = byKey("sidekick:latest");
-    const divider =
-      latest.length === 0
-        ? box({ id: trayDivider(region), region, props: dividerRowProps() })
-        : box({
-            id: trayDivider(region),
-            region,
-            props: partsRowProps(TRAY_DIVIDER_ROWS, 0, inside),
-            children: [
-              box({ id: `${trayDivider(region)}:line`, region, props: dividerRowProps() }),
-              ...latest.map((one) => part(one, region)),
-              box({
-                id: `${trayDivider(region)}:tail`,
-                region,
-                props: dividerRowProps(DIVIDER_TAIL_CELLS),
-              }),
-            ],
-          });
+    const rule = (name: string, width?: number) =>
+      box({ id: `${trayDivider(region)}:${name}`, region, props: dividerRowProps(width) });
+    const divider = box({
+      id: trayDivider(region),
+      region,
+      props: partsRowProps(TRAY_DIVIDER_ROWS, 0, inside),
+      children: [
+        ...(answer.length === 0 ? [] : [rule("start", WORKSPACE_LIST_GUTTER)]),
+        ...answer.map((one) => part(one, region)),
+        rule("line"),
+        ...latest.map((one) => part(one, region)),
+        ...(latest.length === 0 ? [] : [rule("tail", DIVIDER_TAIL_CELLS)]),
+      ],
+    });
     // The cue follows admission. The allocated viewport must still be present
     // in the earlier measurement, when neither a cue nor its rows are drawn.
     const showQueue = allocation !== undefined || queueRows.length > 0;
@@ -20440,20 +20421,6 @@ function workspacePresentation(input: {
     const queueOverflow = byKey("queue-overflow").map((one) => rowBox(one, region, room));
     const queueShown = showQueue || queueStatus.length > 0;
     const queueGap = queueShown ? WORKSPACE_QUEUE_GAP : 0;
-    const aboveControls = rowsAboveControls(size, context.widths, queueShown);
-    const above =
-      aboveControls === 0
-        ? []
-        : [
-            box({
-              id: `box:${region}:sidekick:answer:row`,
-              region,
-              props: partsRowProps(aboveControls, 0, room),
-              children: answerAmongControls(context.widths)
-                ? []
-                : byKey("sidekick:answer").map((one) => part(one, region)),
-            }),
-          ];
     // Recovery adds reading controls while the chat body grows. Keep its tray
     // on whole rows using the same admitted parts this manifest places.
     const trayRows =
@@ -20461,7 +20428,6 @@ function workspacePresentation(input: {
       (recovery.length > 0
         ? TRAY_DIVIDER_ROWS +
           trayHeader.length +
-          aboveControls +
           queueStatus.length +
           queueRows.length +
           queueOverflow.length +
@@ -20610,7 +20576,7 @@ function workspacePresentation(input: {
                   id: "box:tray:input",
                   region,
                   props: trayPartProps(WORKSPACE_LIST_GUTTER),
-                  children: [...above, ...trayHeader, ...composer],
+                  children: [...trayHeader, ...composer],
                 }),
               ],
             }),

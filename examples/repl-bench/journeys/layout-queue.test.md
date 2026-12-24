@@ -95,7 +95,7 @@
         <Terminal.WaitForText text="[U] Send results later." as="secondWaiting" />
         <Terminal.WaitForText text="X" row={firstWaiting.row} />
         <AssertEquals actual={secondWaiting.row} expected={firstWaiting.row + 1} />
-        <Terminal.WaitForText text="Enqueue" row={secondWaiting.row + 3} />
+        <Terminal.WaitForText text="Enqueue" row={secondWaiting.row + 2} />
         <Terminal.WaitForText text="┌" at={{row: controls.row + 1, column: firstWaiting.column - 2}} />
         <Terminal.WaitForText text="QUEUE 2/" present={false} />
         <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} />

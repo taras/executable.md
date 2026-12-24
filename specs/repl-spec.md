@@ -1966,17 +1966,16 @@ are on the pane's own unshaded surface (`#0a0c0e`). This is the pane at 120×30 
 Sidekick works and asks, with six messages waiting and the chat scrolled up:
 
 ```text
-──────────────────────────────────────────── Jump to latest ↓ ──
+─ Answer Sidekick ───────────────── Jump to latest ↓ ──
    Queue
-   [U] Weigh parcel 1.                                       X
-   [U] Weigh parcel 2.                                       X
+   [U] Weigh parcel 1.                              X
+   [U] Weigh parcel 2.                              X
    ↓ 4 more
 
- Answer Sidekick
- gpt-6.2-sol medium  ∞                  Enqueue   Stop Sidekick
-┌─────────────────────────────────────────────────────────────┐
-│ Send sidekick a message                                     │
-└─────────────────────────────────────────────────────────────┘
+  gpt-6.2-sol medium  ∞       Enqueue   Stop Sidekick
+ ┌───────────────────────────────────────────────────┐
+ │ Send sidekick a message                           │
+ └───────────────────────────────────────────────────┘
 ```
 
 This is it at 72×20:
@@ -1999,15 +1998,14 @@ is idle. The full label tells **Stop Sidekick** from the Round's own **Stop**.
 [Waiting messages](#waiting-messages) are directly under the line, and one blank row
 follows them at every size.
 
-**Answer Sidekick** goes in the row of controls, directly after `∞`, where that
-row is at least 68 cells wide. That is so at 72×20, from 161 columns with
-[Sessions and Transcript](#folding-sessions-and-transcript) open, and from 125 with
-them folded. Where the row is narrower, as at 120×30 and 160×36 with them open, the
-button has a row of its own above the controls. That row
-is kept while nothing is asked. Only the width of the row of controls decides, so
-neither the size of the window nor the length of a model's name does. Where the
-button is in the row of controls and no messages wait, a pane beside others has
-one blank row under the line, and the pane at 72×20 has none.
+Without a queue, the controls sit directly below the divider at every size.
+**Answer Sidekick** follows `∞` when the control row itself is at least 68 cells
+wide. This includes 72×20, and starts at 161 columns with
+[Sessions and Transcript](#folding-sessions-and-transcript) open or 125 folded.
+On shorter rows the button sits in the left end of the divider, aligned with
+the settings button. Its amber fill turns cyan on focus. `Jump to latest ↓`
+keeps the right end of the divider. Showing, hiding or focusing either button
+leaves the chat, queue, controls and message box in place.
 
 The controls take one row at every size and never
 wrap. When they do not all fit, the name on the settings button is shortened and ends
@@ -2015,7 +2013,7 @@ in `…`. The panel it opens gives the settings in full, and every other label
 stays whole. A row that can hold **Answer Sidekick** keeps the cells for it while
 nothing is asked, so a question that arrives moves no control and changes no name.
 Alt+Up walks from Message through the controls from right to left, then **Answer
-Sidekick** where it has its own row, the waiting messages and `Jump to latest ↓`.
+Sidekick** when it sits in the divider, the waiting messages and `Jump to latest ↓`.
 Alt+Down walks back to Message.
 The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
@@ -5033,8 +5031,8 @@ their live owner. An unexpected process loss saves no queue.
 <a id="the-sidekicks-question"></a>
 
 A reply may ask a question, and it is answered in the Sidekick's own pane. While
-one waits, **Answer Sidekick** is [among the Sidekick's controls or on a row of its
-own above them](#message-and-the-sidekick-tray), and opens the form. While the conversation is
+one waits, **Answer Sidekick** is [among the Sidekick's controls or in the
+divider above them](#message-and-the-sidekick-tray), and opens the form. While the conversation is
 hidden, the control that shows it has an amber `?` after its name: the top bar's **Sidekick**
 in the other views at the narrow size, and the pane's own **SIDEKICK** tab with
 Todo or Bindings in front. The mark is part of that control and takes cells kept
@@ -5077,8 +5075,8 @@ outcome — while the entry's stays waiting and answerable.
 When the Round and the Sidekick both wait, **Answer** is in the timeline and **Answer Sidekick** with the
 Sidekick's controls, each with the same name and place it has alone. One question
 is open at a time and neither button is drawn while one is, so the other is reached by
-closing or answering the one in front. The place of **Answer Sidekick** stays
-blank meanwhile, and the chat keeps its place. Afterwards the button of whatever
+closing or answering the one in front. The chat keeps its place while the
+button is hidden. Afterwards the button of whatever
 still waits is back; a question never opens because another one ended. Answering,
 closing or stopping either leaves the other waiting with everything typed into
 it. The Round's question also keeps its values through its own close while the
