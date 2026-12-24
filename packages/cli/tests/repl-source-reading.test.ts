@@ -27,6 +27,8 @@ import { expect } from "@executablemd/test-support/expect";
 import { Ok, scoped } from "effection";
 import type { Operation, Result } from "effection";
 
+import { healSegment } from "@executablemd/core";
+
 import { inertCommandText } from "../src/repl/command-output.ts";
 import { createMarkdownStore, markdownLines, parseMarkdown } from "../src/repl/markdown.ts";
 import {
@@ -2777,6 +2779,196 @@ describe("1342 written Markdown as display lines", () => {
     expect(lines[0]).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
   });
 
+  const outputRoles = (output: string) =>
+    entryReading({
+      entry: entryOf(output, { terminal: settled("ok", output), settled: true }),
+      lifecycle: NO_LIFECYCLE,
+      live: "",
+      inspected: false,
+    }).output.lines.map((line) => line.runs.map((run) => `${run.token}:${run.text}`));
+
+  it("draws the terminal styles Output holds, and ends each at its reset", function* () {
+    const log = [
+      "\x1b[1m\x1b[31mFAILED\x1b[0m | 1 failed \x1b[38;5;245m(3s)\x1b[0m",
+      "  \x1b[32mok\x1b[39m plain \x1b[1mbold\x1b[22m plain",
+      "\x1b[31mred",
+      "still\x1b[m **\x1b[90mgray\x1b[0m**",
+      "\x1b[4;36;48;5;1mother\x1b[38;2;1;31;1m styles\x1b[0m",
+    ].join("\n");
+    const drawn = [
+      ["failed-strong:FAILED", "output: | 1 failed ", "metadata:(3s)"],
+      [
+        "output:  ",
+        "successful-outcome:ok",
+        "output: plain ",
+        "markdown-strong:bold",
+        "output: plain",
+      ],
+      ["failed-outcome:red"],
+      ["failed-outcome:still", "output: ", "metadata-strong:gray"],
+      ["output:other styles"],
+    ];
+    expect(outputRoles(log)).toEqual(drawn);
+    expect(outputRoles(log.replaceAll("\x1b", "\\x1b"))).toEqual(drawn);
+  });
+
+  it("keeps a spelled-out style in code, and styles the bytes there", function* () {
+    const example = "\\x1b[31mFAILED\\x1b[0m";
+    expect(outputRoles(`\`${example}\` ${example} \\${example}`)[0]).toEqual([
+      `markdown-code:${example}`,
+      "output: ",
+      "failed-outcome:FAILED",
+      "output: \\x1b[31mFAILED",
+    ]);
+    expect(outputRoles("```\n" + example + "\n\x1b[31mFAILED\x1b[0m 1\n```")).toEqual([
+      ["punctuation:```"],
+      [`markdown-code:${example}`],
+      ["failed-outcome:FAILED", "markdown-code: 1"],
+      ["punctuation:```"],
+    ]);
+  });
+
+  it("keeps every other control inert beside a style", function* () {
+    expect(outputRoles("\x1b[31ma\x1b[2Jb\x1b]0;t\x07\x1b[0m\x1b[?25l\x9b31mc")).toEqual([
+      ["failed-outcome:a\\x1b[2Jb\\x1b]0;t\\x07", "output:\\x1b[?25l\\x9b31mc"],
+    ]);
+  });
+
+  it("leaves terminal styles as text where the reader asks for none, as a person's message does", function* () {
+    expect(markdownShown("\x1b[31mFAILED\x1b[0m")).toEqual(["\\x1b[31mFAILED\\x1b[0m"]);
+  });
+
+  it("styles a test report's indented diff whether its escapes are bytes or spelled out", function* () {
+    const report = [
+      "\x1b[31mERRORS\x1b[0m",
+      "",
+      "    \x1b[31m[Diff]\x1b[0m Actual / \x1b[32mExpected\x1b[0m",
+      "    \x1b[31m-   3\x1b[0m",
+      "    \x1b[32m+   4\x1b[0m",
+    ].join("\n");
+    const drawn = [
+      ["failed-outcome:ERRORS"],
+      [],
+      [
+        "markdown-code:    ",
+        "failed-outcome:[Diff]",
+        "markdown-code: Actual / ",
+        "successful-outcome:Expected",
+      ],
+      ["markdown-code:    ", "failed-outcome:-   3"],
+      ["markdown-code:    ", "successful-outcome:+   4"],
+    ];
+    expect(outputRoles(report)).toEqual(drawn);
+    expect(outputRoles(report.replaceAll("\x1b", "\\x1b"))).toEqual(drawn);
+    // A fence is an example somebody wrote, and keeps its spelling.
+    const fenced = "```\n    \\x1b[31m-   3\\x1b[0m\n```";
+    expect(outputRoles(fenced)[1]).toEqual(["markdown-code:    \\x1b[31m-   3\\x1b[0m"]);
+  });
+
+  it("reads the bytes and the spelling as one run of styles", function* () {
+    expect(outputRoles("\x1b[31mred\\x1b[0m plain \\x1b[32mgreen\x1b[39m plain")).toEqual([
+      ["failed-outcome:red", "output: plain ", "successful-outcome:green", "output: plain"],
+    ]);
+  });
+
+  it("styles a running Round's prose and what its settled calls returned", function* () {
+    const lines = documentLines([
+      { key: "prose", text: "Ran: \x1b[31mFAILED\x1b[0m | `\\x1b[32m` kept", indent: "" },
+    ]);
+    expect(lines.map((line) => line.runs.map((run) => `${run.token}:${run.text}`))).toEqual([
+      [
+        "output:Ran: ",
+        "failed-outcome:FAILED",
+        "output: | ",
+        "markdown-code:\\x1b[32m",
+        "output: kept",
+      ],
+    ]);
+  });
+
+  it("reads a command's styles beside its tabs, once for as long as its text is held", function* () {
+    const chunk = Object.freeze({
+      channel: "stdout" as const,
+      text: "\x1b[31ma\tb\x1b[0m\tc\r\n\x1b[1mbold\x1b[22m",
+    });
+    const sourceInspections = createSourceInspectionStore();
+    const read = () =>
+      entryReading({
+        entry: entryOf("x", {}),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+        inspected: false,
+        commandOutput: [chunk],
+        sourceInspections,
+      }).commands?.[0]?.lines ?? [];
+    const first = read();
+    expect(first.map((line) => line.runs.map((run) => `${run.token}:${run.text}`))).toEqual([
+      ["failed-outcome:a\\x09b", "output:\\x09c\\x0d"],
+      ["markdown-strong:bold"],
+    ]);
+    sourceInspections.settle();
+    expect(read()).toBe(first);
+  });
+
+  it("draws no link end that healing wrote for a terminal escape", function* () {
+    const end = "](streamdown:incomplete-link)";
+    const shown = (written: string) => {
+      const recorded = healSegment(written);
+      expect(recorded).toContain(end);
+      return outputRoles(recorded);
+    };
+    const report =
+      "Quoted run: \\x1b[31mFAILED\\x1b[0m | 1 failed \\x1b[90m(3s)\\x1b[0m, example `\\x1b[31m` stays";
+    const drawn = [
+      [
+        "output:Quoted run: ",
+        "failed-outcome:FAILED",
+        "output: | 1 failed ",
+        "metadata:(3s)",
+        "output:, example ",
+        "markdown-code:\\x1b[31m",
+        "output: stays",
+      ],
+    ];
+    expect(shown(report)).toEqual(drawn);
+    expect(shown(`${report}\n`)).toEqual(drawn);
+    expect(shown("\x1b[31mFAILED\x1b[0m now")).toEqual([["failed-outcome:FAILED", "output: now"]]);
+    expect(shown("Log\n\n    \\x1b[31m- 3\\x1b[0m\n")).toEqual([
+      ["output:Log"],
+      [],
+      ["markdown-code:    ", "failed-outcome:- 3"],
+    ]);
+    // An escape that stays as text keeps its bracket.
+    expect(shown("clear \\x1b[2J now")).toEqual([["output:clear \\x1b[2J now"]]);
+    expect(shown("clear \x1b[2J now")).toEqual([["output:clear \\x1b[2J now"]]);
+    expect(shown("write \\\\x1b[31mred")).toEqual([["output:write \\x1b[31mred"]]);
+  });
+
+  it("keeps links and link ends that no terminal escape caused", function* () {
+    const red = "\\x1b[31mred\\x1b[0m";
+    // Healing finishes a real link, whether its bracket or an escape's came last.
+    expect(outputRoles(healSegment(`${red} see [docs`))).toEqual([
+      ["failed-outcome:red", "output: see ", "markdown-link:docs"],
+    ]);
+    expect(outputRoles(healSegment("see [docs \\x1b[2J"))).toEqual([
+      ["output:see ", "markdown-link:docs \\x1b[2J"],
+    ]);
+    expect(outputRoles(healSegment(`${red} [docs](https://x.test/a) end`))).toEqual([
+      ["failed-outcome:red", "output: ", "markdown-link:docs", "output: (https://x.test/a) end"],
+    ]);
+    const example = "`](streamdown:incomplete-link)`";
+    expect(outputRoles(`${red} ${example}`)).toEqual([
+      ["failed-outcome:red", "output: ", "markdown-code:](streamdown:incomplete-link)"],
+    ]);
+    expect(outputRoles(`${red}\n\n\`\`\`\n](streamdown:incomplete-link)\n\`\`\``)[3]).toEqual([
+      "markdown-code:](streamdown:incomplete-link)",
+    ]);
+    // Nothing here is an escape's, so the text is somebody's.
+    expect(outputRoles("a](streamdown:incomplete-link)")).toEqual([
+      ["output:a](streamdown:incomplete-link)"],
+    ]);
+  });
+
   it("keeps a code span's line break as a line break", function* () {
     expect(markdownRoles("`one\ntwo`")).toEqual([["markdown-code:one"], ["markdown-code:two"]]);
   });
@@ -2966,6 +3158,44 @@ describe("incremental Markdown for a live preview", () => {
     expect(after?.tree).toBe(before?.tree);
     expect(after?.nextSibling?.name).toBe("SetextHeading2");
     expect(heading.runs).toEqual([{ text: "Title", token: "source-heading" }]);
+  });
+
+  it("streams terminal styles as the settled body draws them, reusing completed lines", function* () {
+    const parsed: Parameters<typeof parseMarkdown>[1][] = [];
+    const store = createMarkdownStore((text, fragments) => {
+      parsed.push(fragments);
+      return parseMarkdown(text, fragments);
+    });
+    const report = "\\x1b[32mok\\x1b[0m step\n".repeat(200) + "\n";
+    const frames = [
+      report + "\\x1b[31mFAI",
+      report + "\\x1b[31mFAILED\\x1b[0m | `\\x1b[31m",
+      report + "\\x1b[31mFAILED\\x1b[0m | `\\x1b[31m` is red\n",
+      report + "\\x1b[31mFAILED\\x1b[0m | `\\x1b[31m` is red\n\x1b[90m(3s)\x1b[0m",
+    ];
+    for (const text of frames) {
+      expect(store.lines(text, "waiting", false, "reply", false, true)).toEqual(
+        markdownLines(text, "waiting", false, false, true),
+      );
+      store.settle();
+    }
+    const last = store.lines(frames[3], "waiting", false, "reply", false, true);
+    expect(last[0].runs).toEqual([
+      { text: "ok", token: "successful-outcome" },
+      { text: " step", token: "waiting" },
+    ]);
+    expect(last.at(-2)?.runs.map((run) => run.token)).toEqual([
+      "failed-outcome",
+      "waiting",
+      "markdown-code",
+      "waiting",
+    ]);
+    expect(last.at(-1)?.runs).toEqual([{ text: "(3s)", token: "metadata" }]);
+    // Each frame parses to find the examples, then the text it draws. Every
+    // frame after the first reused the report's completed lines for both.
+    expect(parsed).toHaveLength(8);
+    expect(parsed.slice(0, 2)).toEqual([undefined, undefined]);
+    expect(parsed.slice(2).every((one) => one !== undefined)).toBe(true);
   });
 
   it("starts fresh for a replacement, presentation change, different reply or closed preview", function* () {

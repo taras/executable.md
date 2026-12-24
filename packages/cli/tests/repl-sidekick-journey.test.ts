@@ -6202,6 +6202,182 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
   });
 });
 
+/**
+ * #1861 — a test report the Sidekick quotes, and the Round it submits.
+ *
+ * The scripted reply quotes a failed run with its escapes spelled out, streams
+ * it in held pieces, and submits an entry whose command prints the same kind
+ * of summary in escape bytes. The preview, the settled reply, the Round's
+ * Output line in the chat and their cold reopen draw the colours; the
+ * person's message, a code span and every retained string keep the spelling.
+ */
+describe("1861 — a test report in the Sidekick chat", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  const WIDE_SIZE = { columns: 160, rows: 44 };
+  const NARROW_SIZE = { columns: 72, rows: 20 };
+  const SUMMARY = "\\x1b[31mFAILED\\x1b[0m | 52 passed | 1 failed \\x1b[90m(3s)\\x1b[0m";
+  const CHAT = [`Testmark ${SUMMARY}`, "", "Spelled `\\x1b[31m` stays."].join("\n");
+  const ENTRY = [
+    '```sh exec as="log"',
+    "printf '\\033[31mFAILED\\033[0m | 1 failed (1 step)\\n'",
+    "```",
+    "{log.stdout}",
+  ].join("\n");
+  const indent = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => (line === "" ? line : `  ${line}`))
+      .join("\n");
+  const REPLY = [
+    `<Output>\n${indent(CHAT)}\n</Output>`,
+    '<Let as="code" select="code">',
+    indent(["````xmd", ENTRY, "````"].join("\n")),
+    "</Let>",
+    "<REPL.EntryInput>{code}</REPL.EntryInput>",
+    "<REPL.Submit />",
+    "",
+  ].join("\n");
+  const HELD = REPLY.indexOf(" | 1 failed");
+  const SUBMITS = REPLY.indexOf("<Let");
+  const PIECES = [REPLY.slice(0, HELD), REPLY.slice(HELD, SUBMITS), REPLY.slice(SUBMITS)];
+  const ASKED = "Why is \\x1b[31mred\\x1b[0m drawn?";
+  const RED = { foreground: REPL_PALETTE.failure, bold: false };
+
+  /** The colour and weight of the first cell of every place this text is drawn. */
+  function inks(page: ReplPage, reading: ScreenReading, text: string) {
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("the mounted terminal has no screen");
+    }
+    const cells = screen.cells();
+    const found: { foreground: number | undefined; bold: boolean }[] = [];
+    for (const [row, line] of reading.rows.entries()) {
+      for (let at = line.indexOf(text); at !== -1; at = line.indexOf(text, at + 1)) {
+        let column = 0;
+        for (let units = 0; column < cells[row].length && units < at; column += 1) {
+          units += cells[row][column].length;
+        }
+        const { foreground, attrs } = screen.styleAt(column, row);
+        found.push({ foreground, bold: attrs.includes(1) });
+      }
+    }
+    return found;
+  }
+
+  it("1861 S1: draws the quoted run's colours live, settled, in the Round line and reopened", function* () {
+    const host = yield* useMountedHost();
+    let location = "";
+    yield* scoped(function* (): Operation<void> {
+      const page = yield* useReplPage({ host, size: WIDE_SIZE });
+      const repl = page.repl;
+      repl.fake.script({ deltas: PIECES, holdsEachPiece: true });
+      repl.fake.script({ reply: "<Output>Receipt read.</Output>\n" });
+      yield* sendMessage(page, ASKED);
+
+      yield* repl.fake.streamingTurns(1);
+      const preview = yield* page.until("the styled preview", (one) =>
+        one.shows(`${MOUNTED_AGENT} (preview): Testmark FAILED | 52 passed`),
+      );
+      expect(inks(page, preview, "FAILED | 52 passed")).toEqual([RED]);
+      expect(preview.shows("x1b[31mFAILED")).toBe(false);
+      repl.fake.releaseDeltas();
+      yield* repl.fake.streamingTurns(1);
+      const grown = yield* page.until("the grown preview", (one) =>
+        one.shows("Testmark FAILED | 52 passed | 1 failed (3s)"),
+      );
+      expect(inks(page, grown, "FAILED | 52 passed")).toEqual([RED]);
+      expect(inks(page, grown, "(3s)")).toEqual([{ foreground: REPL_PALETTE.muted, bold: false }]);
+      repl.fake.releaseDeltas();
+      yield* page.until("the receipt", (one) => saidBySidekick(one, "Receipt read."));
+      const settled = yield* page.until("the pane at rest", sidekickIdle);
+
+      expect(inks(page, settled, "FAILED | 52 passed")).toEqual([RED]);
+      expect(inks(page, settled, " | 52 passed")[0]?.foreground).toBe(REPL_PALETTE.output);
+      expect(inks(page, settled, "(3s)")).toEqual([
+        { foreground: REPL_PALETTE.muted, bold: false },
+      ]);
+      // A code span is an example and the person's message is what they typed.
+      expect(inks(page, settled, "\\x1b[31m stays")[0]?.foreground).toBe(REPL_PALETTE.quoted);
+      expect(settled.shows(ASKED)).toBe(true);
+      // The Round's Output, in the centre and as its line in the chat.
+      const round = inks(page, settled, "FAILED | 1 failed (1 step)");
+      expect(round.length).toBeGreaterThanOrEqual(1);
+      expect(round.every((one) => one.foreground === RED.foreground)).toBe(true);
+      expect(settled.shows("x1b[0m | 1 failed")).toBe(false);
+      expect(settled.shows("incomplete-link")).toBe(false);
+
+      // Narrow: the chat alone, so the Round's line is the only one.
+      yield* page.resize(NARROW_SIZE);
+      const narrow = yield* page.until("the narrow Round line", (one) =>
+        one.shows("FAILED | 1 failed (1 step)"),
+      );
+      expect(inks(page, narrow, "FAILED | 1 failed (1 step)")).toEqual([RED]);
+
+      const read = yield* settledReading(repl);
+      expect(read.model.entries.map((entry) => entry.terminal?.output)).toEqual([
+        "\x1b[31mFAILED\x1b[0m | 1 failed (1 step)\n",
+      ]);
+      const responses = read.chat.flatMap((record) =>
+        record.kind === "response" && record.output !== undefined ? [record.output] : [],
+      );
+      // Healing took an escape's bracket for an unfinished link: that is recorded, not drawn.
+      expect(responses[0]).toContain(SUMMARY);
+      expect(responses[0]).toContain("](streamdown:incomplete-link)");
+      page.repl.terminal.end();
+      yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
+      const result = page.repl.outcome();
+      if (result === undefined || !result.ok) {
+        throw new Error("the first command failed");
+      }
+      location = result.value.location;
+    });
+
+    const cold = yield* useReplPage({ host, size: NARROW_SIZE, location });
+    const reopened = yield* cold.until("the reopened chat", (one) =>
+      one.shows("FAILED | 1 failed (1 step)"),
+    );
+    expect(inks(cold, reopened, "FAILED | 1 failed (1 step)")).toEqual([RED]);
+    // The person's message keeps its spelling; the Round's line does not.
+    expect(reopened.shows("x1b[31mFAILED")).toBe(false);
+    expect(reopened.shows("x1b[0m | 1 failed")).toBe(false);
+    yield* cold.resize(WIDE_SIZE);
+    const saved = yield* cold.until("the reopened reply", (one) =>
+      one.shows("Testmark FAILED | 52 passed | 1 failed (3s)"),
+    );
+    expect(inks(cold, saved, "FAILED | 52 passed")).toEqual([RED]);
+    expect(saved.shows("incomplete-link")).toBe(false);
+  });
+
+  it("1861 S2: a Round line ends where its written Output does, not at a healed link end", function* () {
+    const page = yield* useReplPage({ size: WIDE_SIZE });
+    page.repl.fake.script({
+      reply: [
+        '<Let as="code" select="code">',
+        "````xmd",
+        "Exit \\x1b[31m1\\x1b[0m at step 4",
+        "````",
+        "</Let>",
+        "<REPL.EntryInput>{code}</REPL.EntryInput>",
+        "<REPL.Submit />",
+        "",
+      ].join("\n"),
+    });
+    page.repl.fake.script({ reply: "<Output>Receipt read.</Output>\n" });
+    yield* sendMessage(page, "Run it");
+    yield* page.until("the receipt", (one) => saidBySidekick(one, "Receipt read."));
+    const settled = yield* page.until("the pane at rest", sidekickIdle);
+
+    expect(inks(page, settled, "1 at step 4").length).toBeGreaterThanOrEqual(1);
+    expect(
+      inks(page, settled, "1 at step 4").every((one) => one.foreground === RED.foreground),
+    ).toBe(true);
+    expect(settled.shows("at step 4…")).toBe(false);
+    expect(settled.shows("incomplete-link")).toBe(false);
+    const read = yield* settledReading(page.repl);
+    expect(read.model.entries[0]?.terminal?.output).toContain("](streamdown:incomplete-link)");
+  });
+});
+
 describe("1535 — a Markdown table in a Sidekick reply", () => {
   beforeEach(journalBeforeEach(OWNER));
   const WIDE_SIZE = { columns: 160, rows: 36 };

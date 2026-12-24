@@ -25,13 +25,19 @@
  * one written line is one logical line, and wrapping stays with the measured
  * fitting every reading already uses.
  *
+ * An entry's Output and the agent's side of a chat can hold what a command
+ * printed, so their readers ask for terminal styles: the colour and weight
+ * written there are read off before the grammar sees the text and laid over the
+ * roles the Markdown gave it.
+ *
  * A reading that prepares the same body every frame holds its formatted lines
  * in a {@link ReplMarkdownStore}.
  */
 
 import { Autolink, parser, Table, TaskList } from "@lezer/markdown";
 import type { InlineContext } from "@lezer/markdown";
-import { inertCommandText } from "./command-output.ts";
+import { inertCommandText, styledCommandText, styledParts, styledRole } from "./command-output.ts";
+import type { ReplStyledText } from "./command-output.ts";
 import { tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
 import type { ReplPresentationRole } from "./presentation-style.ts";
@@ -73,7 +79,7 @@ type ReplMarkdownAlignment = "left" | "center" | "right";
  * A frame formats the same bodies as the frame before it unless one of them
  * changed: a Draft keystroke changes none, and a streamed delta changes one.
  * This answers a body asked for before with the lines it was formatted into,
- * compared by exact text, role and destination display, and keeps only what the owner's latest
+ * compared by exact text, role, destination display and terminal styles, and keeps only what the owner's latest
  * preparation asked for — so a body that changed, closed or went out of view is
  * dropped at the next {@link settle}, and nothing outlives the owner. A live
  * preview can offer its previous tree to the next append. Its lines are still
@@ -87,6 +93,7 @@ export interface ReplMarkdownStore {
     showDestinations?: boolean,
     streamKey?: string,
     settledDocument?: boolean,
+    terminalStyles?: boolean,
   ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
@@ -98,41 +105,52 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
   let previous: PreviewParse | undefined;
   let current: PreviewParse | undefined;
   return {
-    lines(source, role, showDestinations = false, streamKey, settledDocument = false) {
-      const key = `${role}\u0000${showDestinations}\u0000${settledDocument}\u0000${source}`;
+    lines(
+      source,
+      role,
+      showDestinations = false,
+      streamKey,
+      settledDocument = false,
+      terminalStyles = false,
+    ) {
+      const key = `${role}\u0000${showDestinations}\u0000${settledDocument}\u0000${terminalStyles}\u0000${source}`;
       let found = asked.get(key) ?? held.get(key);
       if (streamKey !== undefined) {
         const prior = current ?? previous;
         if (prior?.streamKey === streamKey && prior.key === key) {
           current = prior;
         } else if (found === undefined) {
-          const text = inertCommandText(source);
-          const end = prior?.fragmentEnd ?? 0;
-          const fragments =
+          const grown =
             prior !== undefined &&
             prior.streamKey === streamKey &&
             prior.role === role &&
             prior.showDestinations === showDestinations &&
-            end >= 1024 &&
+            prior.terminalStyles === terminalStyles &&
             source.length > prior.source.length &&
             source.startsWith(prior.source)
-              ? [{ from: 0, to: end, offset: 0, tree: prior.tree, openStart: false, openEnd: true }]
+              ? prior
               : undefined;
-          const tree = parsePreview(text, fragments);
-          found = renderMarkdown(text, tree, role, showDestinations, settledDocument);
+          const { read, scanned } = terminalStyles
+            ? styledOutput(source, (text) => parsePreview(text, reusable(grown?.scanned, text)))
+            : { read: { text: inertCommandText(source) }, scanned: undefined };
+          const tree =
+            scanned?.text === read.text
+              ? scanned.tree
+              : parsePreview(read.text, reusable(grown?.drawn, read.text));
+          found = renderMarkdown(read, tree, role, showDestinations, settledDocument);
           current = {
             streamKey,
             key,
             role,
             showDestinations,
+            terminalStyles,
             source,
-            tree,
-            // Lezer checks this boundary for a newline before looking for reusable blocks.
-            fragmentEnd: text.lastIndexOf("\n") + 1,
+            drawn: { text: read.text, tree },
+            scanned,
           };
         }
       }
-      found ??= markdownLines(source, role, showDestinations, settledDocument);
+      found ??= markdownLines(source, role, showDestinations, settledDocument, terminalStyles);
       asked.set(key, found);
       return found;
     },
@@ -155,9 +173,105 @@ export function markdownLines(
   role: ReplPresentationRole,
   showDestinations = false,
   settledDocument = false,
+  terminalStyles = false,
 ): readonly ReplMarkdownLine[] {
-  const text = inertCommandText(source);
-  return renderMarkdown(text, parseMarkdown(text), role, showDestinations, settledDocument);
+  if (!terminalStyles) {
+    const text = inertCommandText(source);
+    return renderMarkdown({ text }, parseMarkdown(text), role, showDestinations, settledDocument);
+  }
+  const { read, scanned } = styledOutput(source);
+  const tree = scanned?.text === read.text ? scanned.tree : parseMarkdown(read.text);
+  return renderMarkdown(read, tree, role, showDestinations, settledDocument);
+}
+
+/** Text with its terminal styles read off, as the Markdown formatting reads them. */
+export function styledOutputText(source: string): ReplStyledText {
+  return styledOutput(source).read;
+}
+
+/**
+ * Text with its terminal styles read off, and the parse of its text where
+ * finding the examples in it took one.
+ *
+ * A sequence spelled out in a code span or a fence is an example somebody
+ * wrote and stays the text it is. Indented code is not an example: a test
+ * report indents its diffs and nested steps, and that is all it means by it.
+ */
+function styledOutput(
+  source: string,
+  parse?: (text: string) => Tree,
+): { readonly read: ReplStyledText; readonly scanned: Parsed | undefined } {
+  return readStyles(withoutStrayLinkEnds(source), parse);
+}
+
+/** What healing writes after a segment whose last `[` nothing closed. */
+const HEALED_LINK_END = "](streamdown:incomplete-link)";
+
+/**
+ * Rendered text without the link ends healing wrote for a terminal escape.
+ *
+ * Healing takes the `[` of an escape for a link nobody finished, and what it
+ * appends is in the recorded text. An end that completes a link once the
+ * escapes are read is that link's, and one in a code span or a fence is an
+ * example; both stay. Where a stray end closed the text, so did the blank
+ * lines in front of it.
+ */
+export function withoutStrayLinkEnds(source: string): string {
+  if (!source.includes(HEALED_LINK_END) || !/(?:\x1b|\\x1b)\[/.test(source)) {
+    return source;
+  }
+  const { text } = readStyles(source).read;
+  const tree = parseMarkdown(text);
+  const stray: boolean[] = [];
+  for (const { index } of text.matchAll(/\]\(streamdown:incomplete-link\)/g)) {
+    const at = tree.resolveInner(index, 1);
+    const written =
+      at.name === "LinkMark" ||
+      [at.name, at.parent?.name].some((name) => name === "InlineCode" || name === "FencedCode");
+    stray.push(!written);
+  }
+  let next = 0;
+  const kept = source.replaceAll(HEALED_LINK_END, (end) => (stray[next++] ? "" : end));
+  return stray.at(-1) && source.endsWith(HEALED_LINK_END) ? kept.trimEnd() : kept;
+}
+
+function readStyles(
+  source: string,
+  parse: (text: string) => Tree = (text) => parseMarkdown(text),
+): { readonly read: ReplStyledText; readonly scanned: Parsed | undefined } {
+  const scans: Parsed[] = [];
+  const read = styledCommandText(source, (text) => {
+    const tree = parse(text);
+    scans.push({ text, tree });
+    const code = new Uint8Array(text.length);
+    tree.cursor().iterate(({ name, from, to }) => {
+      if (name === "InlineCode" || name === "FencedCode") {
+        code.fill(1, from, to);
+      }
+    });
+    return (at) => code[at] === 1;
+  });
+  return { read, scanned: scans[0] };
+}
+
+type Tree = ReturnType<typeof MARKDOWN.parse>;
+
+/** One text and the tree it parsed to. */
+interface Parsed {
+  readonly text: string;
+  readonly tree: Tree;
+}
+
+/**
+ * The part of an earlier parse a longer text can reuse: its completed lines,
+ * where the new text still starts with them.
+ */
+function reusable(parsed: Parsed | undefined, text: string) {
+  // Lezer checks this boundary for a newline before looking for reusable blocks.
+  const end = (parsed?.text.lastIndexOf("\n") ?? -1) + 1;
+  return parsed !== undefined && end >= 1024 && text.startsWith(parsed.text.slice(0, end))
+    ? [{ from: 0, to: end, offset: 0, tree: parsed.tree, openStart: false, openEnd: true }]
+    : undefined;
 }
 
 interface PreviewParse {
@@ -165,14 +279,17 @@ interface PreviewParse {
   readonly key: string;
   readonly role: ReplPresentationRole;
   readonly showDestinations: boolean;
+  readonly terminalStyles: boolean;
   readonly source: string;
-  readonly tree: ReturnType<typeof MARKDOWN.parse>;
-  readonly fragmentEnd: number;
+  /** The text drawn and its tree. */
+  readonly drawn: Parsed;
+  /** The text the examples were found in, before any spelled sequence was read. */
+  readonly scanned: Parsed | undefined;
 }
 
 function renderMarkdown(
-  text: string,
-  tree: ReturnType<typeof MARKDOWN.parse>,
+  { text, styles }: ReplStyledText,
+  tree: Tree,
   role: ReplPresentationRole,
   showDestinations: boolean,
   settledDocument: boolean,
@@ -180,6 +297,7 @@ function renderMarkdown(
   const top = tree.topNode;
   const reading: Reading = {
     text,
+    styles,
     role,
     showDestinations,
     settledDocument,
@@ -221,6 +339,13 @@ export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDO
   let excessive = false;
   return MARKDOWN.configure({
     parseInline: [
+      {
+        // The bracket of a terminal escape left as text opens no link.
+        name: "TerminalEscape",
+        before: "Link",
+        parse: (context, next, from) =>
+          next === "[".charCodeAt(0) && context.slice(from - 4, from) === "\\x1b" ? from + 1 : -1,
+      },
       {
         name: "BoundEmphasis",
         before: "Emphasis",
@@ -264,9 +389,8 @@ export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDO
 
 type SyntaxNode = ReturnType<typeof MARKDOWN.parse>["topNode"];
 
-interface Reading {
+interface Reading extends ReplStyledText {
   readonly settledDocument: boolean;
-  readonly text: string;
   readonly role: ReplPresentationRole;
   readonly showDestinations: boolean;
   readonly defined: ReadonlyMap<string, SyntaxNode | null>;
@@ -610,10 +734,13 @@ function blockLines(
     for (const [index, one] of written.entries()) {
       if (index >= first && index < last) {
         if (outermost) {
-          lines.push(one.length === 0 ? [] : [{ text: one, token: role }]);
+          lines.push(one.length === 0 ? [] : styledParts(reading, at, at + one.length, role));
         } else {
-          const rest = text.slice(contentStart(text, at, containers), at + one.length);
-          lines.push(rest.trim() === "" ? [] : [{ text: rest, token: role }]);
+          const rest = contentStart(text, at, containers);
+          const end = at + one.length;
+          lines.push(
+            text.slice(rest, end).trim() === "" ? [] : styledParts(reading, rest, end, role),
+          );
         }
       }
       at += one.length + 1;
@@ -643,7 +770,7 @@ function blockLines(
       // A body with no block at all: its last written line too.
       const written = text.slice(from, to).split("\n");
       const last = written[written.length - 1];
-      lines.push(last.length === 0 ? [] : [{ text: last, token: role }]);
+      lines.push(last.length === 0 ? [] : styledParts(reading, to - last.length, to, role));
     }
   }
   return lines;
@@ -654,11 +781,11 @@ function blockOf(reading: Reading, block: Block, containers: readonly Container[
     case "inline":
       return inlineLines(reading, block, containers);
     case "code":
-      return codeLines(reading.text, block, containers);
+      return codeLines(reading, block, containers);
     case "literal":
-      return writtenLines(reading.text, block, containers).map((one) => [
-        { text: one, token: block.token },
-      ]);
+      return writtenLines(reading.text, block, containers).map((one) =>
+        styledParts(reading, one.from, one.to, block.token),
+      );
     case "quote":
       return blockLines(
         reading,
@@ -673,8 +800,8 @@ function blockOf(reading: Reading, block: Block, containers: readonly Container[
     case "table": {
       const table = tableOf(reading, block.node);
       return writtenLines(reading.text, block, containers).map((one) => {
-        const line: Line = [{ text: one, token: reading.role }];
-        reading.tables.set(line, { table, own: one.length });
+        const line: Line = styledParts(reading, one.from, one.to, reading.role);
+        reading.tables.set(line, { table, own: one.to - one.from });
         return line;
       });
     }
@@ -774,7 +901,7 @@ function cellOf(reading: Reading, cell: SyntaxNode | undefined, header: boolean)
   }
   const { text } = reading;
   const block = inline(reading, cell, header ? "markdown-strong" : reading.role);
-  const { hidden, roles } = inlineRoles(block, cell.from, cell.to);
+  const { hidden, roles } = inlineRoles(reading, block, cell.from, cell.to);
   const line: Line = [];
   for (let at = cell.from; at < cell.to; at += 1) {
     const destination = block.destinations.get(at);
@@ -790,14 +917,14 @@ function cellOf(reading: Reading, cell: SyntaxNode | undefined, header: boolean)
   return Object.freeze({ text: runs.map((run) => run.text).join(""), runs });
 }
 
-/** The text of each source line a block spans, inside its containers. */
-function writtenLines(text: string, span: Span, containers: readonly Container[]): string[] {
+/** Where the text of each source line a block spans is, inside its containers. */
+function writtenLines(text: string, span: Span, containers: readonly Container[]): Span[] {
   const end = withoutTrailingBreaks(text, span.to);
-  const lines: string[] = [];
+  const lines: Span[] = [];
   for (let at = lineStart(text, span.from); ; ) {
     const next = text.indexOf("\n", at);
     const lineEnd = next < 0 || next > end ? end : next;
-    lines.push(text.slice(contentStart(text, at, containers), lineEnd));
+    lines.push({ from: Math.min(contentStart(text, at, containers), lineEnd), to: lineEnd });
     if (next < 0 || next >= end) {
       return lines;
     }
@@ -814,21 +941,23 @@ function writtenLines(text: string, span: Span, containers: readonly Container[]
  * its opening line.
  */
 function codeLines(
-  text: string,
+  reading: Reading,
   block: { readonly from: number; readonly to: number; readonly fenced: boolean },
   containers: readonly Container[],
 ): Line[] {
-  const written = writtenLines(text, block, containers);
-  if (!block.fenced) {
-    return written.map((one) => [{ text: one, token: "markdown-code" }]);
-  }
-  const closed = written.length > 1 && closes(written[0], written[written.length - 1]);
-  return written.map((one, at) => [
-    {
-      text: one,
-      token: at === 0 || (closed && at === written.length - 1) ? "punctuation" : "markdown-code",
-    },
-  ]);
+  const written = writtenLines(reading.text, block, containers);
+  const line = (one: Span) => reading.text.slice(one.from, one.to);
+  const closed = written.length > 1 && closes(line(written[0]), line(written[written.length - 1]));
+  return written.map((one, at) =>
+    styledParts(
+      reading,
+      one.from,
+      one.to,
+      block.fenced && (at === 0 || (closed && at === written.length - 1))
+        ? "punctuation"
+        : "markdown-code",
+    ),
+  );
 }
 
 function closes(opening: string, line: string): boolean {
@@ -933,7 +1062,7 @@ function inlineLines(
   const { text } = reading;
   const begin = lineStart(text, block.from);
   const end = withoutTrailingBreaks(text, block.until);
-  const { hidden, roles } = inlineRoles(block, begin, end);
+  const { hidden, roles } = inlineRoles(reading, block, begin, end);
   const lines: Line[] = [];
   for (let start = begin; start < end || lines.length === 0; ) {
     const next = text.indexOf("\n", start);
@@ -987,6 +1116,7 @@ function appendLinkDestination(
 
 /** Over `begin` to `end`, which characters are hidden and what role each of the rest takes. */
 function inlineRoles(
+  reading: Reading,
   block: Extract<Block, { kind: "inline" }>,
   begin: number,
   end: number,
@@ -1003,6 +1133,11 @@ function inlineRoles(
         depth[at - begin] = one.depth;
         roles[at - begin] = one.role;
       }
+    }
+  }
+  if (reading.styles !== undefined) {
+    for (let at = begin; at < end; at += 1) {
+      roles[at - begin] = styledRole(roles[at - begin], reading.styles[at]);
     }
   }
   return { hidden, roles };

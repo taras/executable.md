@@ -82,6 +82,10 @@ export type ReplPresentationRole =
   | "successful-outcome"
   /** A root that closed `err`, and a refusal of something asked for. */
   | "failed-outcome"
+  /** Output its command wrote in bold and one of the three colours it can keep. */
+  | "successful-strong"
+  | "failed-strong"
+  | "metadata-strong"
   /**
    * A root that was stopped rather than one that failed.
    *
@@ -631,6 +635,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "divider":
       return REPL_PALETTE.chromeEdge;
     case "metadata":
+    case "metadata-strong":
     case "field-hint":
     case "form-edge":
       return REPL_PALETTE.muted;
@@ -646,8 +651,10 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "inactive":
       return REPL_PALETTE.inactiveAction;
     case "successful-outcome":
+    case "successful-strong":
       return REPL_PALETTE.success;
     case "failed-outcome":
+    case "failed-strong":
     case "form-edge-invalid":
       return REPL_PALETTE.failure;
     case "interrupted-outcome":
@@ -745,6 +752,9 @@ function attrsOf(role: ReplPresentationRole): number {
     case "form-label":
     case "source-heading":
     case "markdown-strong":
+    case "successful-strong":
+    case "failed-strong":
+    case "metadata-strong":
       return BOLD;
     default:
       return 0;
