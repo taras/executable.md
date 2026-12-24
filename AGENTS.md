@@ -27,9 +27,14 @@ For Effection-based code, consult the
 
 ## Setup
 
-- `deno task setup` prepares a worktree; nothing else installs. Run it again
-  after any dependency change, and after changing pinned producer recipe
+- `deno task setup` prepares a worktree; nothing else installs into one. Run it
+  again after any dependency change, and after changing pinned producer recipe
   inputs — changed recipe inputs require preparation again.
+- `bun --no-install scripts/setup-bun-deps.ts` is only the dependency phase of
+  setup, for a separate fresh checkout that received its generated modules: a
+  native `standalone-bun` CI row, or a disposable tree reproducing one. Never run
+  it in a worktree, or from a build, a task or a check of a shared tree. Its
+  contract is [release process §10](specs/release-process-spec.md#the-native-dependency-phase).
 - Builds install nothing, and refuse to run on an unprepared worktree.
 - The lockfile is frozen repository-wide. Adding or changing a dependency is an
   explicit act: `deno install --frozen=false`, commit the lock, then

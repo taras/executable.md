@@ -1095,7 +1095,9 @@ excluded from the Bun shards; the Deno shards keep the second. Each suite runs
 even when an earlier one fails, so each row reports all of its own. The last suite
 drives POSIX terminals and signals, and the Windows row does not run it. The job
 needs the required `standalone-bun-inputs` job, which prepares
-the generated modules every row embeds. The [release process
+the generated modules every row embeds. After downloading them, each row installs
+its packages through [the native dependency
+phase](release-process-spec.md#the-native-dependency-phase). The [release process
 spec](release-process-spec.md#the-standalone-bun-build) states what a row proves.
 
 Concurrency inside a shard is not enabled.
