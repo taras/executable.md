@@ -31,7 +31,8 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Project reads under a host's own policy | [DEC-030](#dec-030-a-retaining-host-can-install-project-reads-under-its-own-policy); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Pull-request reads, search and check logs retained by a run | [DEC-031](#dec-031-one-installer-gives-a-retaining-host-its-github-reads); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Bun installs in the native rows | [DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install); [the release process specification](release-process-spec.md#the-native-dependency-phase) owns current behavior. |
-| Terminal runtime preparation with Bun | [DEC-033](#dec-033-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
+| Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
+| Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 
 ---
 
@@ -1384,7 +1385,52 @@ refused until support is added. Edits that change neither the lock nor the
 install, such as to `exports`, pass. A failed checkout is discarded and never
 repaired.
 
-## DEC-033: Bun prepares the terminal runtime with the encoder Deno uses
+## DEC-033: Bun prepares the Claude snapshot from a lock it derives
+
+**Status:** Decided
+
+**Date:** 2026-12-24
+
+### Context
+
+Preparing the Claude snapshot runs `npm ci` and Node, whichever runtime the
+contributor uses. A checkout prepared with Bun alone needs the same bytes from
+Bun. Upstream pins its dependencies in `package-lock.json`, and Bun installs a
+frozen tree only from a `bun.lock`, which upstream does not have.
+
+### Decision
+
+One builder verifies, patches, compiles and packs. It takes the programs that
+install and compile as a choice: npm and Node by default, Bun from
+`scripts/prepare-claude-bun.ts`. The Bun choice derives `bun.lock` offline from
+the verified `package-lock.json`, refuses any result but the one digest recorded
+beside it, and installs that lock frozen. The digest is a constant of the Bun
+script. It is not a field of the recipe, whose input hash covers only the fields
+its schema names and would not have covered it.
+
+The five native rows each rebuild the module once in scratch and compare it with
+the one Deno prepared. The module Deno prepared stays the input of every suite and
+of every release.
+
+### Alternatives
+
+- Committing the derived lock would add a second tracked copy of what
+  `package-lock.json` already decides. It remains the answer if a host ever
+  derives other bytes.
+- A digest for each host would accept a difference nobody had explained.
+- Comparing the package sets of the two locks would miss a difference in where a
+  duplicate is placed, which the sets do not show.
+- A second builder for Bun would let the two verify different things.
+
+### Consequences
+
+Bun 1.5.0 is part of the derivation, so changing the Bun pin or the recipe's
+`package-lock.json` means reviewing the derived lock and recording its digest
+again. Each native row downloads the producer's packages into an empty cache of
+its own. `deno task setup` prepares a contributor's checkout as before and needs
+Node and npm.
+
+## DEC-034: Bun prepares the terminal runtime with the encoder Deno uses
 
 **Status:** Decided
 

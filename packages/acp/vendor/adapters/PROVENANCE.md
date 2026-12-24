@@ -156,6 +156,9 @@ hashes. `claude/adapter.patch` and `claude/sdk-transform.mjs` are readable input
 Complete producer packages and pristine SDK source are fetched into private
 preparation scratch and are never tracked or shipped.
 
+[Bun can run the same preparation](../../../../specs/release-process-spec.md#preparing-it-with-bun)
+without Node or npm, and yields the same bytes.
+
 Preparation verifies every input and patch site, compiles with the pinned
 compiler, and compares all 29 executable hashes with the reviewed runtime. It
 packages only those executables, truthful runtime metadata, README and separate

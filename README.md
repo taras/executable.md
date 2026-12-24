@@ -147,7 +147,9 @@ the preamble block above and the only command that installs a contributor
 checkout's dependencies. CI's native Bun rows install into fresh checkouts of
 their own, through [the native dependency
 phase](specs/release-process-spec.md#the-native-dependency-phase), and check there
-that Bun [prepares the same terminal
+that Bun [prepares the same Claude
+adapter](specs/release-process-spec.md#preparing-it-with-bun) and
+[prepares the same terminal
 runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun).
 Setup owns both dependency layouts — `node_modules/` and Deno's global cache —
 and prepares them in the order their union resolves in: the pinned Markdown

@@ -15,10 +15,13 @@
  * leaves the staged file on disk forever. Waiting on the write means holding
  * it, and no `@effectionx/fs` operation hands its promise back, so this module
  * calls `node:fs/promises` directly. `FileWrites` is the seam through which a
- * test drives a write that has started and not yet settled.
+ * test drives a write that has started and not yet settled, and `FileRenames`
+ * the one for a rename.
  *
  * The rename is what makes the replacement atomic: a reader opening the target
- * sees every old byte or every new one, never a truncated file.
+ * sees every old byte or every new one, never a truncated file. Cleanup waits for
+ * a rename that has started as it does for the write, because the target may
+ * still change until that rename settles.
  */
 import { createContext, ensure, scoped, until } from "effection";
 import type { Context, Operation } from "effection";
@@ -59,17 +62,19 @@ function stagedPath(path: URL): URL {
  */
 export function* replaceThroughStaging(path: URL, contents: string): Operation<void> {
   const write = yield* FileWrites.expect();
+  const replace = yield* FileRenames.expect();
   const staged = stagedPath(path);
 
-  let staging: Promise<unknown> = Promise.resolve();
+  let pending: Promise<unknown> = Promise.resolve();
   yield* ensure(function* () {
-    yield* settled(staging);
+    yield* settled(pending);
     yield* until(rm(staged, { force: true }));
   });
 
-  staging = write(staged, contents);
-  yield* until(staging);
-  yield* until(rename(staged, path));
+  pending = write(staged, contents);
+  yield* until(pending);
+  pending = replace(staged, path);
+  yield* until(pending);
 }
 
 function why(error: unknown): string {

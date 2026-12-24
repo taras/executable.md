@@ -798,6 +798,11 @@ jobs:
         id: host
         run: bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0
 
+      # Rebuilds in scratch of its own. The downloaded module stays what every
+      # suite below embeds.
+      - name: Claude adapter rebuilt with Bun, against the module Deno prepared
+        timeout-minutes: 5
+        run: bun --no-install scripts/prepare-claude-bun.ts --compare
       # Every POSIX row rebuilds the downloaded runtime in scratch, from downloads of
       # its own, and compares. Windows verifies its bytes. It stays what every suite
       # below embeds.

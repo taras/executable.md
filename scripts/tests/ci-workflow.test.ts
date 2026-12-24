@@ -143,6 +143,9 @@ function job(value: unknown, label: string): Job {
 /** The one command that installs dependencies in a `standalone-bun` row. */
 const STANDALONE_BUN_INSTALL = "bun --no-install scripts/setup-bun-deps.ts";
 
+/** Each native row compares its own Claude rebuild with the supplied module. */
+const STANDALONE_BUN_CLAUDE = "bun --no-install scripts/prepare-claude-bun.ts --compare";
+
 /** Each `standalone-bun` row rebuilds the terminal runtime, but Windows verifies the one it was given. */
 const STANDALONE_BUN_TTY =
   "bun --no-install scripts/prepare-tty-bun.ts ${{ " +
@@ -810,6 +813,7 @@ describe("the standalone Bun job", () => {
       "git config --global core.autocrlf false",
       STANDALONE_BUN_INSTALL,
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
+      STANDALONE_BUN_CLAUDE,
       STANDALONE_BUN_TTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
@@ -817,7 +821,7 @@ describe("the standalone Bun job", () => {
     // it, and only the suite that needs a POSIX terminal is left out anywhere.
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
-      ...Array.from({ length: 3 }, () => undefined),
+      ...Array.from({ length: 4 }, () => undefined),
       ...Array.from({ length: 4 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
     ]);
@@ -869,6 +873,32 @@ describe("the standalone Bun job", () => {
     }
   });
 
+  /**
+   * The rows install the workspace, and separately rebuild the Claude module in
+   * scratch. The rebuild is held to the module the Deno job handed over, which
+   * stays the input of every suite after it.
+   */
+  it("rebuilds the Claude module once on every target and compares it", function* () {
+    const parsed = yield* workflow();
+    const { steps } = matrixJob(parsed, JOB);
+    const at = steps.findIndex((step) => step.run === STANDALONE_BUN_CLAUDE);
+    const host = steps.findIndex((step) => step.id === "host");
+    expect(host).toBeGreaterThan(-1);
+    expect(at).toBe(host + 1);
+    expect(steps[at + 1]?.run).toBe(STANDALONE_BUN_TTY);
+    // No condition leaves a target out, and a failure is the row's failure.
+    expect(steps[at]).toEqual({
+      name: "Claude adapter rebuilt with Bun, against the module Deno prepared",
+      run: STANDALONE_BUN_CLAUDE,
+      timeoutMinutes: 5,
+    });
+    expect(
+      Object.entries(parsed).flatMap(([id, { steps }]) =>
+        steps.flatMap((step) => (step.run?.includes("prepare-claude-bun") ? [id] : [])),
+      ),
+    ).toEqual([JOB]);
+  });
+
   /** The mode the one terminal step gives each target, once it is exactly the step it must be. */
   function terminalModes(parsed: Record<string, Job>): Record<string, string> {
     const found = Object.entries(parsed).flatMap(([id, { steps }]) =>
@@ -887,7 +917,7 @@ describe("the standalone Bun job", () => {
       timeoutMinutes: 10,
     });
     const { steps } = matrixJob(parsed, JOB);
-    expect(steps[only.at - 1]?.id).toBe("host");
+    expect(steps[only.at - 1]?.run).toBe(STANDALONE_BUN_CLAUDE);
     expect(steps[only.at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
 
     const [, target, chosen, otherwise] =

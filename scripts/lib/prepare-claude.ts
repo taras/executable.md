@@ -17,6 +17,8 @@ import { replaceThroughStaging } from "./staged-write.ts";
 export const CLAUDE_RECIPE = "packages/acp/vendor/adapters/claude/recipe.json";
 export const CLAUDE_OUTPUT = "packages/acp/generated/claude-snapshot.ts";
 const VENDOR = "packages/acp/vendor/adapters/claude/";
+const CLAUDE_SDK = "@anthropic-ai/claude-agent-sdk";
+const COMPILER = "node_modules/typescript/bin/tsc";
 
 export function verifyHash(name: string, bytes: Uint8Array | string, expected: string): void {
   const actual = sha256(bytes);
@@ -99,11 +101,19 @@ export function* downloadClaudeInput(pin: {
     throw new Error(`${pin.url}: HTTP ${response.status}`);
   }
   const bytes = new Uint8Array(yield* until(response.arrayBuffer()));
-  verifyHash(pin.url, bytes, pin.sha256);
-  if (bytes.length !== pin.bytes) {
-    throw new Error(`${pin.url}: expected ${pin.bytes} bytes, actual ${bytes.length}`);
-  }
+  verifyInput(pin.url, bytes, pin);
   return bytes;
+}
+
+function verifyInput(
+  name: string,
+  bytes: Uint8Array,
+  pin: { sha256: string; bytes: number },
+): void {
+  verifyHash(name, bytes, pin.sha256);
+  if (bytes.length !== pin.bytes) {
+    throw new Error(`${name}: expected ${pin.bytes} bytes, actual ${bytes.length}`);
+  }
 }
 
 export function writeScratch(path: string, bytes: string | Uint8Array): Operation<void> {
@@ -132,6 +142,63 @@ export function ensureDirectory(path: string): Operation<void> {
 function* command(cwd: string, executable: string, args: string[]): Operation<void> {
   console.log(`Claude preparation: ${executable} ${args.join(" ")}`);
   yield* scoped(() => exec(executable, { arguments: args, cwd }).expect());
+}
+
+/** A package as upstream's verified `package-lock.json` pins it. */
+const LockedPackage = z.object({
+  version: z.string(),
+  resolved: z.string(),
+  integrity: z.string(),
+});
+
+function verifyPinned(
+  name: string,
+  locked: z.infer<typeof LockedPackage>,
+  pin: z.infer<typeof LockedPackage>,
+): void {
+  for (const field of ["version", "resolved", "integrity"] as const) {
+    if (locked[field] !== pin[field]) {
+      throw new Error(
+        `package-lock.json ${name} ${field}: expected ${pin[field]}, actual ${locked[field]}`,
+      );
+    }
+  }
+}
+
+/** The packages the recipe pins as well, by name, once the two agree. */
+export type PinnedPackages = Readonly<Record<string, z.infer<typeof LockedPackage>>>;
+
+/** The programs one preparation runs. What it verifies does not depend on them. */
+export interface ClaudeTools {
+  /** Run `git` or `tar`. */
+  command(cwd: string, tool: string, args: string[]): Operation<void>;
+  /** Install upstream's locked development and runtime packages, and no optional ones. */
+  install(source: string, pinned: PinnedPackages): Operation<void>;
+  /** Run the compiler that was installed: its path inside `source`, then its arguments. */
+  compile(source: string, args: string[]): Operation<void>;
+}
+
+/** Refuse a missing program, then hand over the tools that work inside `scratch`. */
+export type UseClaudeTools = (scratch: string, recipe: ClaudeRecipe) => Operation<ClaudeTools>;
+
+function* npmClaudeTools(scratch: string): Operation<ClaudeTools> {
+  for (const tool of ["node", "npm", "git"]) {
+    yield* command(scratch, tool, ["--version"]);
+  }
+  return {
+    command,
+    install: (source) =>
+      command(source, "npm", [
+        "ci",
+        "--ignore-scripts",
+        "--omit=optional",
+        "--no-audit",
+        "--no-fund",
+        "--cache",
+        join(scratch, "npm-cache"),
+      ]),
+    compile: (source, args) => command(source, "node", args),
+  };
 }
 
 function* images(root: string, expected: Record<string, string | null>): Operation<void> {
@@ -202,7 +269,7 @@ function runtimePackage(source: unknown): string {
     engines,
     dependencies,
   } = parsed;
-  const { ["@anthropic-ai/claude-agent-sdk"]: _sdk, ...remaining } = dependencies;
+  const { [CLAUDE_SDK]: _sdk, ...remaining } = dependencies;
   return (
     JSON.stringify(
       {
@@ -233,6 +300,7 @@ export function* buildClaudePayload(
   repoRoot: URL,
   recipe: ClaudeRecipe,
   inputs?: { source: Uint8Array; sdk: Uint8Array },
+  useTools: UseClaudeTools = npmClaudeTools,
 ): Operation<Uint8Array> {
   if (recipeInputsSha256(recipe) !== recipe.inputsSha256) {
     throw new Error("Claude recipe input hash mismatch");
@@ -240,9 +308,7 @@ export function* buildClaudePayload(
   const scratch = yield* useTempDirectory("xmd-claude-prepare-");
   const source = join(scratch, "source");
   const sdk = join(scratch, "sdk");
-  for (const tool of ["node", "npm", "git"]) {
-    yield* command(scratch, tool, ["--version"]);
-  }
+  const tools = yield* useTools(scratch, recipe);
   const patch = yield* readTextFile(new URL(`${VENDOR}adapter.patch`, repoRoot));
   const transform = yield* readTextFile(new URL(`${VENDOR}sdk-transform.mjs`, repoRoot));
   const notice = yield* readTextFile(new URL(`${VENDOR}SDK-NOTICE.md`, repoRoot));
@@ -251,8 +317,8 @@ export function* buildClaudePayload(
   verifyHash("SDK-NOTICE.md", notice, recipe.noticeSha256);
   const sourceBytes = inputs?.source ?? (yield* downloadClaudeInput(recipe.source));
   const sdkBytes = inputs?.sdk ?? (yield* downloadClaudeInput(recipe.sdk));
-  verifyHash("source archive", sourceBytes, recipe.source.sha256);
-  verifyHash("SDK archive", sdkBytes, recipe.sdk.sha256);
+  verifyInput("source archive", sourceBytes, recipe.source);
+  verifyInput("SDK archive", sdkBytes, recipe.sdk);
   if (`sha512-${createHash("sha512").update(sdkBytes).digest("base64")}` !== recipe.sdk.integrity) {
     throw new Error("SDK archive SHA-512 integrity mismatch");
   }
@@ -260,8 +326,14 @@ export function* buildClaudePayload(
   yield* ensureDirectory(sdk);
   yield* writeScratch(join(scratch, "source.tgz"), sourceBytes);
   yield* writeScratch(join(scratch, "sdk.tgz"), sdkBytes);
-  yield* command(scratch, "tar", ["-xzf", "source.tgz", "--strip-components=1", "-C", source]);
-  yield* command(scratch, "tar", ["-xzf", "sdk.tgz", "--strip-components=1", "-C", sdk]);
+  yield* tools.command(scratch, "tar", [
+    "-xzf",
+    "source.tgz",
+    "--strip-components=1",
+    "-C",
+    source,
+  ]);
+  yield* tools.command(scratch, "tar", ["-xzf", "sdk.tgz", "--strip-components=1", "-C", sdk]);
   verifyHash(
     "package-lock.json",
     yield* readTextFile(join(source, "package-lock.json")),
@@ -270,20 +342,12 @@ export function* buildClaudePayload(
   const lock = z
     .object({ packages: z.record(z.string(), z.unknown()) })
     .parse(JSON.parse(yield* readTextFile(join(source, "package-lock.json"))));
-  const compiler = z
-    .object({ version: z.string(), resolved: z.string(), integrity: z.string() })
-    .parse(lock.packages["node_modules/typescript"]);
-  if (
-    compiler.version !== recipe.compiler.version ||
-    compiler.resolved !== recipe.compiler.resolved ||
-    compiler.integrity !== recipe.compiler.integrity
-  ) {
-    throw new Error("Pinned TypeScript lock input mismatch");
-  }
+  const compiler = LockedPackage.parse(lock.packages["node_modules/typescript"]);
+  verifyPinned("typescript", compiler, recipe.compiler);
   yield* images(source, recipe.preimages);
   yield* writeScratch(join(scratch, "adapter.patch"), patch);
-  yield* command(source, "git", ["apply", "--check", join(scratch, "adapter.patch")]);
-  yield* command(source, "git", ["apply", join(scratch, "adapter.patch")]);
+  yield* tools.command(source, "git", ["apply", "--check", join(scratch, "adapter.patch")]);
+  yield* tools.command(source, "git", ["apply", join(scratch, "adapter.patch")]);
   yield* images(source, recipe.postimages);
   verifyHash("SDK module", yield* readTextFile(join(sdk, "sdk.mjs")), recipe.sdkModuleSha256);
   verifyHash(
@@ -295,21 +359,29 @@ export function* buildClaudePayload(
   if (!notice.includes(sdkReadme.trim())) {
     throw new Error("SDK-NOTICE.md omits the verified upstream terms");
   }
-  yield* command(source, "npm", [
-    "ci",
-    "--ignore-scripts",
-    "--omit=optional",
-    "--no-audit",
-    "--no-fund",
-    "--cache",
-    join(scratch, "npm-cache"),
-  ]);
+  const lockedSdk = LockedPackage.parse(lock.packages[`node_modules/${CLAUDE_SDK}`]);
+  verifyPinned(CLAUDE_SDK, lockedSdk, {
+    version: lockedSdk.version,
+    resolved: recipe.sdk.url,
+    integrity: recipe.sdk.integrity,
+  });
+  yield* tools.install(source, { typescript: compiler, [CLAUDE_SDK]: lockedSdk });
   const installedCompiler = z
     .object({ version: z.string() })
     .parse(JSON.parse(yield* readTextFile(join(source, "node_modules/typescript/package.json"))));
   if (installedCompiler.version !== recipe.compiler.version) {
-    throw new Error("Installed TypeScript version mismatch");
+    throw new Error(
+      `Installed TypeScript: expected ${recipe.compiler.version}, actual ${installedCompiler.version}`,
+    );
   }
+  if (!(yield* exists(join(source, COMPILER)))) {
+    throw new Error(`Installed TypeScript: ${COMPILER} is missing`);
+  }
+  verifyHash(
+    "Installed SDK declarations",
+    yield* readTextFile(join(source, "node_modules", CLAUDE_SDK, "sdk.d.ts")),
+    recipe.sdkDeclarationsSha256,
+  );
   yield* ensureDirectory(join(source, "dist/sdk"));
   yield* writeScratch(join(scratch, "sdk-transform.mjs"), transform);
   const module = yield* until(import(pathToFileURL(join(scratch, "sdk-transform.mjs")).href));
@@ -330,11 +402,7 @@ export function* buildClaudePayload(
       exclude: ["src/tests", "node_modules", "dist"],
     }),
   );
-  yield* command(source, "node", [
-    "node_modules/typescript/bin/tsc",
-    "--project",
-    "tsconfig.runtime.json",
-  ]);
+  yield* tools.compile(source, [COMPILER, "--project", "tsconfig.runtime.json"]);
   yield* verifyClaudeRuntime(source, recipe.runtime);
   const members: ClaudeMember[] = [];
   for (const path of recipe.files) {
@@ -357,12 +425,13 @@ export function* buildClaudePayload(
 export function prepareClaude(
   repoRoot: URL,
   output = new URL(CLAUDE_OUTPUT, repoRoot),
+  useTools?: UseClaudeTools,
 ): Operation<void> {
   return scoped(function* () {
     const recipe = ClaudeRecipe.parse(
       JSON.parse(yield* readTextFile(new URL(CLAUDE_RECIPE, repoRoot))),
     );
-    const bytes = yield* buildClaudePayload(repoRoot, recipe);
+    const bytes = yield* buildClaudePayload(repoRoot, recipe, undefined, useTools);
     yield* publishClaude(output, bytes, recipe);
   });
 }
