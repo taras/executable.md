@@ -100,10 +100,11 @@ export function installRunForms(
       *elicit([request], next) {
         const { form } = request;
         if (form === undefined) {
-          // The browser form prints its address, which has no place in a question
-          // that is on the screen now.
-          yield* scoped(() => display.turn());
-          return yield* next(request);
+          // The browser prints its URL and can warn about a failed launch later.
+          return yield* scoped(function* () {
+            yield* display.turn();
+            return yield* next(request);
+          });
         }
         const answer = yield* scoped(function* () {
           // Taken here and not when the run starts, so a run that asks nothing
