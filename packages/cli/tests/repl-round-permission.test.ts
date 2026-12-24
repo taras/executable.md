@@ -397,6 +397,11 @@ for (const size of SIZES) {
       expect(answerShown(open)).toBe(false);
       expect(open.focuses("Allow")).toBe(false);
       yield* page.key("Escape");
+      yield* page.until("the request still waiting", answerShown);
+      expect(page.repl.fake.responses).toEqual([]);
+      yield* pressAnswer(page);
+      yield* page.until("the same request", permissionOpen);
+      yield* page.press("Reject", { onRow: "Allow" });
       yield* page.until("the refusal", (one) => timeline(one).includes("1 ✓"));
       expect(answerShown(page.screen())).toBe(false);
     });
@@ -434,8 +439,7 @@ for (const size of SIZES) {
       ]);
       expect(body[6]).toBe("");
       expect(body[7]).toMatch(/^publish · xmd:v1:/);
-      expect(body.slice(8, 13)).toEqual(["", "Your decision", "", " Allow   Reject", ""]);
-      expect(body[13]).toBe("Escape denies this request. The session keeps running.");
+      expect(body.slice(8, 12)).toEqual(["", "Your decision", "", " Allow   Reject"]);
       if (size.columns === 72) {
         expect(top).toBe(2);
         expect(left).toBe(1);
@@ -493,7 +497,7 @@ for (const size of SIZES) {
       expect(permissionOpen(page.screen())).toBe(false);
       yield* pressAnswer(page);
       yield* page.until("the later request", (one) => permissionOpen(one) && one.shows(LATER));
-      yield* page.key("Escape");
+      yield* page.press("Reject", { onRow: "Allow" });
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       expect(fake.responses).toEqual([
         { prompt: "publish", optionId: "allow" },
@@ -727,7 +731,7 @@ for (const size of SIZES) {
       expect(page.screen().shows("│ Publish the branch?")).toBe(true);
       yield* page.press("Answer permission");
       yield* page.until("the permission request", permissionOpen);
-      yield* page.key("Escape");
+      yield* page.press("Reject", { onRow: "Allow" });
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       expect(page.repl.fake.responses).toEqual([{ prompt: "publish", optionId: "reject" }]);
     });
@@ -875,7 +879,7 @@ for (const size of SIZES) {
       expect(page.screen().shows("a draft")).toBe(true);
       yield* pressAnswer(page);
       yield* page.until("the later request", permissionOpen);
-      yield* page.key("Escape");
+      yield* page.press("Reject", { onRow: "Allow   Reject" });
       yield* page.until("both answered", () => fake.responses.length === 2);
       expect(fake.responses).toEqual([
         { prompt: "publish", optionId: "allow" },

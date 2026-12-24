@@ -239,6 +239,7 @@ export interface ReplReadingRequest {
   readonly entry: ReplEntry;
   /** This session's observations, or an empty reading for a retained prefix. */
   readonly lifecycle: ReplLifecycleReading;
+  readonly liveInstructions?: boolean;
   /** Text a run still going has emitted, or empty. */
   readonly live: string;
   /** Whether this reading is a retained position rather than the live head. */
@@ -745,11 +746,21 @@ const UNOBSERVED: Observation = Object.freeze({
 class Build {
   readonly #request: ReplReadingRequest;
   readonly #lines: ReplReadingLine[];
+  readonly #runningLeaves: ReadonlySet<string>;
   #next = 0;
 
   constructor(request: ReplReadingRequest, lines: ReplReadingLine[]) {
     this.#request = request;
     this.#lines = lines;
+    const running = request.liveInstructions
+      ? request.lifecycle.occurrences.filter(
+          (call) => call.phase === "active" || call.phase === "exit",
+        )
+      : [];
+    const parents = new Set(running.map((call) => call.parent));
+    this.#runningLeaves = new Set(
+      running.filter((call) => !parents.has(call.key)).map((call) => call.key),
+    );
   }
 
   /**
@@ -893,6 +904,7 @@ class Build {
       opening,
       call,
       recorded,
+      call !== undefined && this.#runningLeaves.has(call.key),
     );
     // What this element's enclosure holds: the fragment it generated, if it
     // admitted one, and otherwise the source its author wrote there.
@@ -966,8 +978,12 @@ class Build {
     badge: readonly ReplTokenRun[] | undefined,
     call: ReplOccurrence | undefined,
     recorded?: ReplPresentationRole,
+    instruction = false,
   ): void {
-    const shown = badge !== undefined && badge.length > 0 ? badge : undefined;
+    const visible = this.#request.liveInstructions
+      ? badge?.filter((run) => run.token === BADGES.waiting.role || run.token === BADGES.exit.role)
+      : badge;
+    const shown = visible !== undefined && visible.length > 0 ? visible : undefined;
     const pieces = text.split("\n");
     const runs = sourceDocumentRuns(pieces);
     for (const [index, one] of pieces.entries()) {
@@ -978,6 +994,7 @@ class Build {
         rail,
         depth,
         badge: index === 0 ? shown : undefined,
+        instruction: index === 0 && instruction,
         style: styleOf("source", { inspected: this.#request.inspected }),
       });
     }
