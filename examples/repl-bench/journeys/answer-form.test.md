@@ -99,7 +99,7 @@
 </Each>
 
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
-  <Test name={"A protected field stays hidden, and closing a Round's question alone discards its input, at " + size.join("x")} timeout="90s">
+  <Test name={"Closing a Round question clears its password and keeps its choice at " + size.join("x")} timeout="90s">
     <Let as="place" value={{row:size[1]-1,column:size[0]-8}} />
     <XMD.Repl columns={size[0]} rows={size[1]}>
       <Repl.Focus.Draft />
@@ -124,14 +124,14 @@
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
 
       <Terminal.Click at={place} />
-      <Terminal.WaitForText text="○ west" at={west} />
-      <Terminal.WaitForText text="◉" present={false} />
+      <Terminal.WaitForText text="◉ west" />
       <Terminal.WaitForText text="********" present={false} />
+      <Terminal.WaitForText text="▎" focused={true} />
       <Terminal.Type text="42" />
       <Terminal.WaitForText text="▎ ********" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="1 ✓" row={place.row} />
-      <Terminal.WaitForText text="Given: code." />
+      <Terminal.WaitForText text="Given: code and gate." />
     </XMD.Repl>
   </Test>
 </Each>

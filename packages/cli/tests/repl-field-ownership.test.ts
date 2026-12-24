@@ -27,7 +27,7 @@ describe("owned field destination after question withdrawal", () => {
         message: "Answer this question",
         form: readQuestionForm({
           type: "object",
-          properties: { [field]: { type: "string" } },
+          properties: { [field]: { type: "string" }, token: { type: "string", writeOnly: true } },
           required: [field],
           additionalProperties: false,
         }),
@@ -81,7 +81,10 @@ describe("owned field destination after question withdrawal", () => {
           ...state.asking,
           form: {
             ...state.asking.form,
-            values: { [field]: field === "message" ? state.message : state.draft },
+            values: {
+              [field]: field === "message" ? state.message : state.draft,
+              token: "fixture secret",
+            },
           },
         },
       };
@@ -94,6 +97,30 @@ describe("owned field destination after question withdrawal", () => {
       yield* presenter.commit(view);
       const id = presenter.tree.focused();
       expect(id === undefined ? undefined : presenter.tree.keyOf(id)).toBe(`drawer:value:${field}`);
+      const escaped = yield* presenter.tree.dispatch({ kind: "key", key: "Escape" });
+      if (!escaped.ok || escaped.value.outcome !== "action") {
+        throw new Error("Escape did not reach the question form");
+      }
+      const closed = reduceRepl(
+        state,
+        escaped.value.action,
+        model,
+        live,
+        undefined,
+        presentedDrawer(view),
+      );
+      expect(closed.intent.kind).toBe("none");
+      expect(closed.state.asking?.open).toBe(false);
+      const reopened = reduceRepl(
+        closed.state,
+        { kind: "open-sidekick-question", question: question.key },
+        model,
+        live,
+      );
+      expect(reopened.state.asking?.form.values).toEqual({
+        [field]: field === "message" ? state.message : state.draft,
+      });
+
       const events = [
         { kind: "text", text: "!" },
         { kind: "key", key: "Backspace" },

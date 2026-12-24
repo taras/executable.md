@@ -4,7 +4,7 @@ A Round whose native tool asks for a person's decision presents that request on
 a free screen. The drawer opens without activation, shows the provider's own
 choices and decides nothing until a person chooses one. Focus starts beside
 the choices rather than on one, so a key already in flight decides nothing.
-**Close** hides the drawer and leaves the request waiting, and Escape denies it.
+**Close** and Escape hide the drawer and leave the request waiting.
 
 <Test name="A pending Round permission exposes its offered choices without activation" timeout="60s">
   <ReplBench columns={160} rows={36} entryPermissionFixture={true}>
@@ -46,9 +46,8 @@ the choices rather than on one, so a key already in flight decides nothing.
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
-    <ReplBench.WaitForText text="Escape denies this request" as="dismissal" />
     <ReplBench.WaitForText text="Choice" focused={true} />
-    <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 2} as="last" />
+    <ReplBench.WaitForText text="Choice 99" as="last" />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} />
@@ -149,7 +148,6 @@ the choices rather than on one, so a key already in flight decides nothing.
       <File path="sidekick-prompts.jsonl" as="before" />
       <AssertEquals actual={before.includes("Permission decision request")} expected={false} />
       <ReplBench.Click at={deny} />
-      <ReplBench.WaitForText text="Escape denies this request" present={false} />
       <ReplBench.WaitForText text="  × Denied" as="actor" />
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <AssertEquals actual={actor.column < pane.column} expected={true} />
@@ -201,9 +199,16 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="times out" present={false} />
       <File path="permission-peer.log" as="pending" />
       <AssertEquals actual={pending} expected={delivered} />
-      <ReplBench.WaitForText text="Escape denies this request" />
       <ReplBench.Key key="Escape" />
-      <ReplBench.WaitForText text="Escape denies this request" present={false} />
+      <ReplBench.WaitForText text="Deny log once" present={false} />
+      <ReplBench.WaitForText text="half typed" />
+      <File path="permission-peer.log" as="hidden" />
+      <AssertEquals actual={hidden} expected={delivered} />
+      <ReplBench.WaitForText text="[Permission requested]" as="reopen" />
+      <ReplBench.Click at={reopen} />
+      <ReplBench.WaitForText text="Deny log once" as="deny" />
+      <ReplBench.Click at={deny} />
+      <ReplBench.WaitForText text="Deny log once" present={false} />
       <ReplBench.WaitForText text="half typed" />
       <ReplBench.Type text=" release" />
       <ReplBench.WaitForText text="half typed release" />
