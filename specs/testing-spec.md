@@ -1081,10 +1081,17 @@ The first Bun shard also runs the source CLI worker-relaunch smoke on pull
 requests and pushes to `main`. If the smoke fails, the shard fails and
 `green` rejects its matrix result.
 
-The Bun shards run on Bun 1.5.0, the first version that lets the entrypoint
-answer an eval block's imports, and each confirms that version after its
-installs and before its tests. `measure-test-weights.yml` pins the same one,
-because it runs the same corpus.
+Every CI job that sets up Bun pins 1.5.0, the first version that lets the
+entrypoint answer an eval block's imports: `test-deno`, `test-bun`,
+`repl-bench`, `filesystem-contract`, `composability` and `standalone-bun`. Each
+also confirms the version it runs, and any other fails the job. `test-deno`,
+`test-bun`, `filesystem-contract` and `composability` confirm it after their
+last preparation command and before the first test or proof that uses it.
+`repl-bench` confirms it inside its preparation step, because its acceptance and
+journey steps run whenever that step succeeded. `standalone-bun` confirms it
+together with the row's machine, as the [release process
+spec](release-process-spec.md#the-standalone-bun-build) states. The pin selects
+what CI runs and does not limit the versions a feature supports.
 
 The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It alone runs
@@ -1140,8 +1147,10 @@ succeeded.
 Remeasure after any change to the corpus, the exclusions, or a runner command.
 A hosted `workflow_dispatch` produces the measurement on the runner CI uses.
 Each runtime is measured in its own job, serially within it, and uploads its
-record as `test-weights-<runtime>-attempt-<attempt>` however the job ended. An
-`assemble` job, which runs only when all three succeeded, assembles that
+record as `test-weights-<runtime>-attempt-<attempt>` however the job ended.
+Every measuring job, whichever runtime it measures, pins Bun 1.5.0 and refuses
+any other before it measures. The Bun version it records is the one it checked.
+An `assemble` job, which runs only when all three succeeded, assembles that
 attempt's records and uploads `test-weights.json` as the `test-weights`
 artifact. Each measuring job has 165 minutes, its measuring step 150 of them,
 and assembly 10, so the run's execution fits in 175 minutes; time queued for a

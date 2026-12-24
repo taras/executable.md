@@ -29,6 +29,8 @@ const RELEASE_WORKFLOW = new URL("../../.github/workflows/release.yml", import.m
 const SMOKE_DOCUMENTATION = "deno run --allow-all --frozen scripts/smoke-documentation.ts";
 
 interface Step {
+  continueOnError?: unknown;
+  id?: string;
   if?: string;
   env?: Record<string, string>;
   name?: string;
@@ -36,6 +38,7 @@ interface Step {
   shell?: string;
   uses?: string;
   with?: Record<string, string>;
+  workingDirectory?: string;
 }
 
 interface Strategy {
@@ -92,6 +95,8 @@ function steps(value: unknown, label: string): Step[] {
   return value.map((entry, index) => {
     const step = object(entry, `${label}[${index}]`);
     return {
+      continueOnError: step["continue-on-error"],
+      id: "id" in step ? string(step.id, `${label}[${index}].id`) : undefined,
       if: "if" in step ? string(step.if, `${label}[${index}].if`) : undefined,
       env: "env" in step ? stringRecord(step.env, `${label}[${index}].env`) : undefined,
       name: "name" in step ? string(step.name, `${label}[${index}].name`) : undefined,
@@ -99,6 +104,10 @@ function steps(value: unknown, label: string): Step[] {
       shell: "shell" in step ? string(step.shell, `${label}[${index}].shell`) : undefined,
       uses: "uses" in step ? string(step.uses, `${label}[${index}].uses`) : undefined,
       with: "with" in step ? stringRecord(step.with, `${label}[${index}].with`) : undefined,
+      workingDirectory:
+        "working-directory" in step
+          ? string(step["working-directory"], `${label}[${index}].working-directory`)
+          : undefined,
     };
   });
 }
@@ -594,32 +603,6 @@ describe("the sharded runtime jobs", () => {
     expect(bun.steps[deno]?.with).toEqual(nodeDeno?.with);
   });
 
-  /**
-   * Bun 1.5.0 is the first version that lets the entrypoint answer an eval
-   * block's imports. The weights are measured by running the same corpus, so a
-   * measurement on an older one stops at the first suite that needs it.
-   */
-  it("runs and measures the Bun corpus on the one supported version", function* () {
-    const bun = matrixJob(yield* workflow(), "test-bun");
-    const pins = (steps: typeof bun.steps) =>
-      steps
-        .filter((step) => step.uses?.startsWith("oven-sh/setup-bun@"))
-        .map((step) => step.with?.["bun-version"]);
-    expect(pins(bun.steps)).toEqual(["1.5.0"]);
-
-    const confirmed = bun.steps.findIndex(
-      (step) => step.run === 'test "$(bun --version)" = "1.5.0"',
-    );
-    expect(confirmed).toBeGreaterThan(bun.steps.findIndex((step) => step.run === "bun install"));
-    expect(confirmed).toBeLessThan(bun.steps.findIndex((step) => step.name === "Test"));
-    expect(bun.steps[confirmed]?.if).toBeUndefined();
-
-    const measurement = yield* readTextFile(
-      new URL("../../.github/workflows/measure-test-weights.yml", import.meta.url),
-    );
-    expect(measurement.match(/bun-version: \S+/g)).toEqual(["bun-version: 1.5.0"]);
-  });
-
   it("runs the Bun worker smoke on exactly one required shard on both events", function* () {
     const parsed = yield* workflow();
     const bun = matrixJob(parsed, "test-bun");
@@ -698,6 +681,78 @@ describe("the sharded runtime jobs", () => {
 
     const missing = members.filter((name) => !globs.includes(`packages/${name}/**/*.ts`));
     expect(missing).toEqual([]);
+  });
+});
+
+/** The step that refuses a Bun other than the pinned one. */
+const CONFIRM_BUN = 'test "$(bun --version)" = "1.5.0"';
+
+/**
+ * Bun 1.5.0 is the first version that lets the entrypoint answer an eval
+ * block's imports. A pin says what a job asked for, so each job also confirms
+ * what it runs. `standalone-bun` confirms its host in the same command, which
+ * its own suite below holds it to.
+ */
+describe("the Bun each CI job provisions", () => {
+  it("is the pinned version, set up once and unconditionally, in exactly six jobs", function* () {
+    const provisioned = Object.entries(yield* workflow()).flatMap(([id, { steps }]) =>
+      steps.filter((step) => step.uses?.includes("setup-bun")).map((step) => ({ id, setup: step })),
+    );
+
+    expect(provisioned.map(({ id }) => id).sort()).toEqual([
+      "composability",
+      "filesystem-contract",
+      "repl-bench",
+      "standalone-bun",
+      "test-bun",
+      "test-deno",
+    ]);
+    for (const { id, setup } of provisioned) {
+      expect({ id, setup }).toEqual({
+        id,
+        setup: {
+          uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+          with: { "bun-version": "1.5.0" },
+        },
+      });
+    }
+  });
+
+  it("is confirmed between a job's last preparation and its first Bun consumer", function* () {
+    const parsed = yield* workflow();
+    const around: Record<string, { prepares: string; consumes: string }> = {
+      "test-deno": {
+        prepares: "deno task gen:publish-workflow",
+        consumes: "scripts/runtime-tests.ts deno",
+      },
+      "filesystem-contract": { prepares: "bun install", consumes: "bun test " },
+      composability: { prepares: "deno task deps", consumes: "deno task verify:clean" },
+      "test-bun": { prepares: "bun install", consumes: "bun run test:bun" },
+    };
+
+    for (const [id, { prepares, consumes }] of Object.entries(around)) {
+      const { steps } = matrixJob(parsed, id);
+      const at = (text: string) => steps.findIndex((step) => step.run?.includes(text));
+      const confirmed = steps.findIndex((step) => step.run === CONFIRM_BUN);
+
+      expect({ id, prepared: at(prepares), confirmed, consumed: at(consumes) }).toEqual({
+        id,
+        prepared: confirmed - 1,
+        confirmed,
+        consumed: confirmed + 1,
+      });
+      expect(steps.findIndex((step) => step.uses?.includes("setup-bun"))).toBeLessThan(
+        at(prepares),
+      );
+      expect({ id, confirm: steps[confirmed] }).toEqual({
+        id,
+        confirm: { name: "Confirm the pinned Bun", run: CONFIRM_BUN },
+      });
+      // A status function would run a command after the confirmation failed.
+      for (const step of steps.slice(confirmed + 1).filter(({ run }) => run !== undefined)) {
+        expect(step.if ?? "").not.toMatch(/\b(always|cancelled|failure)\(/);
+      }
+    }
   });
 });
 
@@ -944,12 +999,22 @@ function combinations(bench: Job, event: "push" | "pull_request") {
 }
 
 /**
- * Whether a step runs in a lane when every earlier step succeeded. Each term
- * the bench job's conditions use is decided here; any other term is refused,
- * so a condition this cannot read fails the test instead of passing it.
+ * Whether a step runs in a lane, when every earlier step succeeded or when
+ * preparation failed. Each term the bench job's conditions use is decided
+ * here; any other term is refused, so a condition this cannot read fails the
+ * test instead of passing it.
  */
-function appliesTo(step: Step, event: "push" | "pull_request", lane: string): boolean {
+function appliesTo(
+  step: Step,
+  event: "push" | "pull_request",
+  lane: string,
+  prepared: "success" | "failure" = "success",
+): boolean {
   const condition = (step.if ?? "").replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
+  // GitHub skips a step after a failure unless its condition reads the status.
+  if (prepared === "failure" && !/\b(always|cancelled)\(\)/.test(condition)) {
+    return false;
+  }
   return condition === ""
     ? true
     : condition.split(" && ").every((term) => {
@@ -958,7 +1023,10 @@ function appliesTo(step: Step, event: "push" | "pull_request", lane: string): bo
           const actual = compared[1] === "matrix.lane" ? lane : event;
           return compared[2] === "==" ? actual === compared[3] : actual !== compared[3];
         }
-        if (["!cancelled()", "always()", "steps.prepare.outcome == 'success'"].includes(term)) {
+        if (term === "steps.prepare.outcome == 'success'") {
+          return prepared === "success";
+        }
+        if (["!cancelled()", "always()"].includes(term)) {
           return true;
         }
         throw new Error(`unrecognized condition term: ${term}`);
@@ -1144,9 +1212,57 @@ describe("the dedicated ReplBench job", () => {
     expect(terminal?.run).toContain(
       "packages/cli/src/deno.ts test examples/repl-bench/journeys --reporter=failures",
     );
-    const bun = bench.steps.find((candidate) => candidate.uses?.startsWith("oven-sh/setup-bun@"));
-    expect(bun?.with?.["bun-version"]).toBeDefined();
-    expect(bun?.if).toBeUndefined();
+  });
+
+  /**
+   * The acceptance and journey steps run whenever preparation succeeded, so
+   * that one lane failure does not hide another. The wrong Bun must therefore
+   * fail preparation itself: a separate step after it would not stop them.
+   */
+  it("fails preparation on the wrong Bun, and then runs nothing but the upload", function* () {
+    const bench = matrixJob(yield* workflow(), "repl-bench");
+    const at = bench.steps.findIndex((step) => step.id === "prepare");
+    const prepare = bench.steps[at];
+    if (prepare?.run === undefined) {
+      throw new Error("the bench job has no preparation step");
+    }
+    expect(bench.steps.findIndex((step) => step.uses?.includes("setup-bun"))).toBeLessThan(at);
+    expect(bench.steps.findIndex((step) => step.run !== undefined)).toBe(at);
+    expect(prepare).toEqual({
+      id: "prepare",
+      name: "Prepare the worktree",
+      run: `deno task setup\n${CONFIRM_BUN}\n`,
+      shell: "bash",
+      workingDirectory: "repl bench checkout",
+    });
+
+    const setup = `printf '%s\\0' "$@" >> "$DENO_ARGS"`;
+    const outcomes: [string, Record<string, string>, boolean][] = [
+      ["pinned", { bun: "echo 1.5.0" }, true],
+      ["older", { bun: "echo 1.4.0" }, false],
+      ["unavailable", { bun: "exit 127" }, false],
+      ["setup failed", { bun: "echo 1.5.0", deno: `${setup}\nexit 1` }, false],
+    ];
+    for (const [label, stubs, succeeds] of outcomes) {
+      const directory = yield* useTempDirectory("repl-bench-prepare-");
+      const { result, args } = yield* runStep(prepare.run, directory, {}, stubs);
+      expect({ label, succeeds: result.code === 0, args }).toEqual({
+        label,
+        succeeds,
+        args: ["task", "setup"],
+      });
+    }
+
+    for (const event of ["push", "pull_request"] as const) {
+      for (const { lane } of combinations(bench, event)) {
+        const reached = bench.steps
+          .slice(at + 1)
+          .filter((step) => appliesTo(step, event, lane, "failure"));
+        expect(reached.map((step) => step.uses?.split("@")[0])).toEqual([
+          "actions/upload-artifact",
+        ]);
+      }
+    }
   });
 
   it("runs every acceptance document the checkout discovers once across its two lanes", function* () {
