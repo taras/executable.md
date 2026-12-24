@@ -798,10 +798,20 @@ jobs:
         id: host
         run: bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0
 
+      # Every POSIX row rebuilds the downloaded runtime in scratch, from downloads of
+      # its own, and compares. Windows verifies its bytes. It stays what every suite
+      # below embeds.
+      - name: Check the prepared terminal runtime with Bun
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bun --no-install scripts/prepare-tty-bun.ts ${{ matrix.target == 'x86_64-pc-windows-msvc' && '--verify' || '--compare' }}
+
+      # Whatever the step before it came to, here and below, so one failure does
+      # not hide another.
       - name: Standalone xmd away from the checkout
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         run: bun test --timeout=300000 ./scripts/tests/bun-standalone.test.ts
 
-      # Whatever the step above came to, so one failure does not hide another.
       - name: Advisory locks between processes, and a standalone lock probe
         if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         run: bun test --timeout=300000 ./scripts/tests/advisory-lock.test.ts

@@ -1,13 +1,18 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { all, scoped, spawn, suspend, until } from "effection";
+import { all, scoped, sleep, spawn, suspend, until } from "effection";
 import type { Operation } from "effection";
-import { readdir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { writeFile } from "node:fs/promises";
+import { ensureDir, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { chmod, rename, writeFile } from "node:fs/promises";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { pathToFileURL } from "node:url";
 
-import { FileWrites, replaceThroughStaging } from "../lib/staged-write.ts";
+import {
+  FileRenames,
+  FileWrites,
+  replaceDirectoryThroughStaging,
+  replaceThroughStaging,
+} from "../lib/staged-write.ts";
 import type { WriteFile } from "../lib/staged-write.ts";
 
 function* target(contents: string): Operation<URL> {
@@ -138,5 +143,168 @@ describe("replaceThroughStaging", () => {
 
     expect(yield* readTextFile(file)).toEqual("survivor");
     expect(yield* directoryOf(file)).toEqual(["package.json"]);
+  });
+});
+
+describe("replaceDirectoryThroughStaging", () => {
+  const PREVIOUS = { "a.js": "old a", "b.js": "old b" };
+  const COMPLETE = { "a.js": "new a", "c.js": "new c" };
+  /** What another preparation, or one that was killed, may have beside the directory. */
+  const PEERS = ["runtime.peer.previous", "runtime.peer.staged"];
+
+  function* prior(files: Record<string, string> | undefined): Operation<URL> {
+    const base = pathToFileURL(`${yield* useTempDirectory("staged-directory-")}/`);
+    for (const [name, contents] of [
+      ...PEERS.map((peer) => [peer, { "peer.js": peer }] as const),
+      ...(files ? [["runtime", files] as const] : []),
+    ]) {
+      yield* ensureDir(new URL(`${name}/`, base));
+      for (const [file, text] of Object.entries(contents)) {
+        yield* writeTextFile(new URL(`${name}/${file}`, base), text);
+      }
+    }
+    return new URL("runtime", base);
+  }
+
+  /** The directory's files, once everything beside it is shown to be untouched. */
+  function* contents(path: URL): Operation<Record<string, string> | undefined> {
+    const read = function* (name: string): Operation<Record<string, string>> {
+      const files: Record<string, string> = {};
+      for (const file of (yield* readdir(new URL(`${name}/`, path))).sort()) {
+        files[file] = yield* readTextFile(new URL(`${name}/${file}`, path));
+      }
+      return files;
+    };
+    const names = yield* directoryOf(path);
+    expect(names.filter((name) => name !== "runtime")).toEqual(PEERS);
+    for (const peer of PEERS) {
+      expect(yield* read(peer)).toEqual({ "peer.js": peer });
+    }
+    return names.includes("runtime") ? yield* read("runtime") : undefined;
+  }
+
+  it("replaces the complete directory, or puts one where there was none", function* () {
+    for (const files of [PREVIOUS, undefined]) {
+      const path = yield* prior(files);
+      yield* replaceDirectoryThroughStaging(path, COMPLETE);
+      expect(yield* contents(path)).toEqual(COMPLETE);
+    }
+  });
+
+  /** Each host call in the order it is made, with whether a previous directory exists. */
+  const CALLS = [
+    ["the first write", 0, PREVIOUS],
+    ["the last write", 1, PREVIOUS],
+    ["moving the previous directory aside", 2, PREVIOUS],
+    ["moving the new directory in", 3, PREVIOUS],
+    ["the first write", 0, undefined],
+    ["moving the new directory in", 2, undefined],
+  ] as const;
+
+  /** Do `body` with one host call held until `release`, which then fails or is made. */
+  function* holding(
+    at: number,
+    refuse: boolean,
+    body: (gates: { started: Gate; release: Gate; order: string[] }) => Operation<void>,
+  ): Operation<void> {
+    const started = gate();
+    const release = gate();
+    const order: string[] = [];
+    let made = 0;
+    const held = (call: () => Promise<void>): Promise<void> => {
+      if (made++ !== at) {
+        return call();
+      }
+      order.push("start");
+      started.open();
+      return release.promise
+        .then(() => (refuse ? Promise.reject(new Error("refused")) : call()))
+        .finally(() => {
+          order.push("settle");
+        });
+    };
+    yield* FileWrites.with(
+      (path, text) => held(() => writeFile(path, text)),
+      () =>
+        FileRenames.with(
+          (from, to) => held(() => rename(from, to)),
+          function* () {
+            try {
+              yield* body({ started, release, order });
+            } finally {
+              release.open();
+            }
+          },
+        ),
+    );
+  }
+
+  for (const [call, at, files] of CALLS) {
+    const before = files ? "the previous directory" : "none";
+
+    it(`keeps ${before} when ${call} fails`, function* () {
+      const path = yield* prior(files);
+      yield* holding(at, true, function* ({ release }) {
+        release.open();
+        let failure: unknown;
+        try {
+          yield* replaceDirectoryThroughStaging(path, COMPLETE);
+        } catch (error) {
+          failure = error;
+        }
+        expect(String(failure)).toBe("Error: refused");
+      });
+      expect(yield* contents(path)).toEqual(files);
+    });
+
+    for (const refuse of [false, true]) {
+      const outcome = refuse ? "fails" : "succeeds";
+      it(`waits for ${call} over ${before} when halted, and then it ${outcome}`, function* () {
+        const path = yield* prior(files);
+        yield* holding(at, refuse, function* ({ started, release, order }) {
+          const task = yield* spawn(() => replaceDirectoryThroughStaging(path, COMPLETE));
+          yield* until(started.promise);
+          const halting = yield* spawn(function* () {
+            yield* task.halt();
+            order.push("return");
+          });
+          yield* sleep(50);
+          expect(order).toEqual(["start"]);
+          release.open();
+          yield* halting;
+          expect(order).toEqual(["start", "settle", "return"]);
+        });
+        // Only the last rename commits, and one that lands late has still landed.
+        const committed = call === "moving the new directory in" && !refuse;
+        expect(yield* contents(path)).toEqual(committed ? COMPLETE : files);
+      });
+    }
+  }
+
+  it("says where the previous files are when they cannot be put back", function* () {
+    const path = yield* prior(PREVIOUS);
+    const parent = new URL(".", path);
+    let failure: unknown;
+    let renames = 0;
+    try {
+      yield* FileRenames.with(
+        (from, to) =>
+          renames++ === 0
+            ? rename(from, to)
+            : // Nothing beside the directory can be renamed from here on.
+              chmod(parent, 0o555).then(() => Promise.reject(new Error("refused"))),
+        () => replaceDirectoryThroughStaging(path, COMPLETE),
+      );
+    } catch (error) {
+      failure = error;
+    }
+    yield* until(chmod(parent, 0o755));
+    const [first, second] = (failure instanceof Error ? failure.message : "").split("\n");
+    expect(first).toBe("refused");
+    const kept = /its previous files are still in (.+?\.previous): /.exec(second ?? "")?.[1];
+    if (kept === undefined) {
+      throw new Error(`No recoverable path in: ${second}`);
+    }
+    expect((yield* readdir(kept)).sort()).toEqual(Object.keys(PREVIOUS));
   });
 });

@@ -1,0 +1,15 @@
+[package]
+name = "xmd-tty-brotli-encoder"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The encoder behind Deno v2.9.7 node:zlib (Cargo.toml: brotli = { version = "6.0.0", features = ["ffi-api"] }).
+brotli = { version = "=6.0.0" }
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+strip = true

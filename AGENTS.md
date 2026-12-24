@@ -35,6 +35,8 @@ For Effection-based code, consult the
   native `standalone-bun` CI row, or a disposable tree reproducing one. Never run
   it in a worktree, or from a build, a task or a check of a shared tree. Its
   contract is [release process §10](specs/release-process-spec.md#the-native-dependency-phase).
+  `scripts/prepare-tty-bun.ts` belongs to those same trees
+  ([§12](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun)).
 - Builds install nothing, and refuse to run on an unprepared worktree.
 - The lockfile is frozen repository-wide. Adding or changing a dependency is an
   explicit act: `deno install --frozen=false`, commit the lock, then
