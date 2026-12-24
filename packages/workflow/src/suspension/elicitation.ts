@@ -87,7 +87,7 @@ export const ELICITATION_REQUEST_KIND = "elicitation";
  */
 const FIELDS_REFUSED =
   "<Elicit> in a workflow run needs schema={…}: a waiting question is retained with its " +
-  "schema and cannot hold <Form.Input> fields.";
+  "schema and cannot hold fields written in its content.";
 
 /**
  * Core's `<Elicit>`, without the journal wrapper.

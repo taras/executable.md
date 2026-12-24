@@ -617,20 +617,36 @@ answer, because none was given.
 <a id="a-question-asked-with-fields"></a>
 
 **A question asked with fields.** A Round may ask with
-[`<Form.Input>`](executable-mdx-spec.md#asking-with-fields-forminput) in place of
-a schema. Its question opens from **Answer** in the same drawer, which shows the
-author's text and number fields in their order: the label as the field's name,
-**Required**, and a line. It shows the fields themselves and reads nothing from the
-schema derived from them. What differs from a schema's form is this:
+[fields](executable-mdx-spec.md#asking-with-fields) in place of a schema. Its
+question opens from **Answer** in the same drawer, which shows the author's
+fields in their order: the label as the field's name, **Required**, the help, and
+the control. It shows the fields themselves and reads nothing from the schema
+derived from them.
+
+| Field | Control |
+| --- | --- |
+| Text, number | A line |
+| Password | A line showing one `•` for each character |
+| Choice | One row for each item, showing its label. `◉` marks the chosen one |
+| Checkbox | One row, `☐` or `☑` and the label. It never says **Required** |
+
+What differs from a schema's form is this:
 
 | Act | What happens |
 | --- | --- |
-| Enter on a line | Goes to the next field's line, or from the last one to the button that submits. It submits nothing |
+| Enter on a line or a checkbox | Goes to the next field, or from the last one to the button that submits. It changes and submits nothing |
+| Enter on an item | Chooses it, then goes on in the same way |
+| Space on an item or a checkbox | Chooses the item, or checks or unchecks the box, and stays there |
+| Clicking a line, an item or a checkbox | Moves focus there. An item is chosen and a checkbox changes |
 | Leaving a field | Checks nothing |
 | Activating **Submit to Round 12** | Checks every field and, when all of them hold, sends the answer |
+| Leaving the drawer in any other way | Clears each password with its caret and its error, as Escape and **Close** do. It is typed again when the form is opened again |
 
-Alt+Up and Alt+Down go from line to line, and Tab goes to the buttons, as
-[everywhere in the REPL](#move-between-regions-and-edit-within-them).
+Keys typed straight after Enter go to the field Enter went to, even when they
+arrive together, so a password is never typed into the field before it.
+
+Alt+Up and Alt+Down go to the next line, item or checkbox, and Tab goes to the
+buttons, as [everywhere in the REPL](#move-between-regions-and-edit-within-them).
 
 A number is kept as the text it was typed as, and is a number only in the answer
 Core accepted. A refused Submit leaves the same question waiting with every value,
@@ -639,7 +655,9 @@ scrolled into view with its name and its error where they fit. The form has no
 cancel: the Round's **Stop** ends the question with the Round.
 
 An answer that was accepted is recorded once. Reopening the location of a Round that
-has not settled uses the recorded answer and does not ask that question again.
+has not settled uses the recorded answer and does not ask that question again. A
+password was never recorded, so a question that held one is asked again for the
+passwords alone, with the recorded answers shown above them.
 
 Fields are shown only for a Round's question on this screen. One a Sidekick reply
 asks, and one asked in a [child REPL](#submit-one-complete-program-to-a-live-child), is refused before

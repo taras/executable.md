@@ -1,7 +1,12 @@
 import { durablePosition } from "@executablemd/durable-streams";
 import { inputValues } from "./secrets/inputs.ts";
 import { parseInputRecord } from "./secrets/input-record.ts";
-import { prepareElicitation, runPreparedElicitation, ElicitValidationError } from "./elicit.ts";
+import {
+  ElicitValidationError,
+  prepareElicitation,
+  prepareForm,
+  runPreparedElicitation,
+} from "./elicit.ts";
 import type { PreparedElicitation } from "./elicit.ts";
 import { validateParsed } from "./components/parse-schema.ts";
 /**
@@ -171,6 +176,26 @@ export function* persistElicitation(
   return parseJson(stored);
 }
 
+/** The same question, asking only for the fields whose values were never recorded. */
+function askingAgain(
+  prepared: PreparedElicitation,
+  missing: readonly string[],
+): Operation<PreparedElicitation> {
+  if (prepared.form !== undefined) {
+    return prepareForm(prepared.form.fields.filter(({ name }) => missing.includes(name)));
+  }
+  const { properties, required } = prepared.schema;
+  if (!isJsonObject(properties)) {
+    throw new Error("Invalid protected elicitation schema.");
+  }
+  return prepareElicitation({
+    type: "object",
+    properties: Object.fromEntries(missing.map((name) => [name, properties[name]])),
+    required: missing.filter((field) => Array.isArray(required) && required.includes(field)),
+    additionalProperties: false,
+  });
+}
+
 export function* persistProtectedElicitation(
   identity: ElicitationIdentity,
   prepared: PreparedElicitation,
@@ -251,25 +276,13 @@ export function* persistProtectedElicitation(
   if (missing.length === 0) {
     return publicAnswer;
   }
-  const properties = prepared.schema.properties;
-  if (!isJsonObject(properties)) {
-    throw new Error("Invalid protected elicitation schema.");
-  }
-  const fresh = yield* ephemeral(
-    prepareElicitation({
-      type: "object",
-      properties: Object.fromEntries(missing.map((name) => [name, properties[name]])),
-      required: missing.filter(
-        (field) =>
-          Array.isArray(prepared.schema.required) && prepared.schema.required.includes(field),
-      ),
-      additionalProperties: false,
-    }),
-  );
+  const fresh = yield* ephemeral(askingAgain(prepared, missing));
+  // Fields leave the lines between them behind in the message.
+  const asked = prepared.form === undefined ? message : message.trimEnd();
   const answer = yield* ephemeral(
     runPreparedElicitation(
       fresh,
-      `${message}\n\nRecorded public fields: ${JSON.stringify(publicAnswer)}`,
+      `${asked}\n\nRecorded public fields: ${JSON.stringify(publicAnswer)}`,
     ),
   );
   if (!isJsonObject(answer)) {

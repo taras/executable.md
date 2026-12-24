@@ -1546,6 +1546,28 @@ describe("REPL Round editor within one input burst", () => {
   });
 });
 
+describe("REPL question fields within one input burst", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("gives a password typed right behind Enter to the password's field", function* () {
+    const page = yield* useReplPage({ host: yield* useMountedHost(), size: WIDE });
+    yield* pasteDraft(
+      page,
+      '<Elicit as="release">\nWhich release ships?\n\n<Form.Input name="version" label="Version" />\n' +
+        '<Form.Secret name="token" label="Release token" />\n</Elicit>',
+    );
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("the question waiting", (one) => one.shows("Answer"));
+    yield* page.press("Answer");
+    yield* page.until("the first field", (one) => one.shows("Round 1 asks"));
+
+    yield* page.type("2.4.0\rdummy-7319");
+    const typed = yield* page.until("the burst drawn", (one) => one.shows("2.4.0"));
+    expect(typed.shows("▎ •••••••••• ")).toBe(true);
+    expect(typed.shows("dummy")).toBe(false);
+  });
+});
+
 describe("REPL original live output and entry lifecycle", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("J1: text the Journal has not settled is drawn while the run is held", function* () {

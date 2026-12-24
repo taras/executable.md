@@ -112,24 +112,33 @@ const stepSchema = { type: "object", properties: { step: { type: "string" } }, r
 </Test>
 
 A document can write the fields instead of a schema. Each field's name is a
-property of the answer, and a number is a number. A supplied answer is typed JSON
+property of the answer, a number is a number, a checkbox is `true` or `false`, and
+a choice is the `value` of its item. A supplied answer is typed JSON
 and is held to the same fields.
 
 <Test name="Fields bind a typed answer">
 
 <Answers>
-<Answer value={{ version: "1.2.0", rollout: 25 }} />
+<Answer value={{ version: "1.2.0", rollout: 25, notify: false, channel: "stable" }} />
 
 <Elicit as="release">
-Which version ships, and to how many people?
+Which version ships, and to whom?
 
 <Form.Input name="version" label="Version" required />
 <Form.Input name="rollout" label="Rollout" type="number" required />
+<Form.Input name="notify" label="Notify the team" type="boolean" />
+
+<Form.Select1 name="channel" label="Channel" required>
+  <Form.Item label="Early access" value="beta" />
+  <Form.Item label="Everyone" value="stable" />
+</Form.Select1>
 </Elicit>
 </Answers>
 
 <AssertEquals actual={release.version} expected="1.2.0" />
 <AssertEquals actual={release.rollout} expected={25} />
+<AssertEquals actual={release.notify} expected={false} />
+<AssertEquals actual={release.channel} expected="stable" />
 </Test>
 
 An elicitation no matcher answers fails the whole test rather than producing a

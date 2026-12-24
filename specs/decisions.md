@@ -1497,20 +1497,22 @@ so each surface guessed.
 ### Decision
 
 Fields are elements written directly inside `<Elicit>`. `name` identifies the
-answer property and `as` on the `<Elicit>` captures the whole answer. The first
-fields are `<Form.Input>` for single-line text and for numbers.
+answer property and `as` on the `<Elicit>` captures the whole answer. The
+vocabulary is that of XForms: `<Form.Input>` for single-line text, a number or a
+checkbox, `<Form.Select1>` holding `<Form.Item>` choices for one of several, and
+`<Form.Secret>` for a password.
 
 The fields travel on the existing Elicitation request beside the schema derived
 from them. A provider presents the fields and submits a draft; Core decodes it,
 validates it and records the answer. `schema=` keeps its meaning.
 
-`Form.Input` is an ordinary component name that core's `<Elicit>` reads from its
+Each is an ordinary component name that core's `<Elicit>` reads from its
 children, as `<Scenario>` reads its steps.
 
 ### Alternatives
 
-- Reserving `Form.Input` as structural syntax would take the name from every
-  repository and offer it to generated XMD, which receives structural names
+- Reserving these names as structural syntax would take them from every
+  repository and offer them to generated XMD, which receives structural names
   without selecting them.
 - A component that registers its field while the content expands would let the
   content's effects run before the question is known to be valid.
@@ -1528,4 +1530,7 @@ fields needs an `<Answers>` region.
 The REPL checks an authored form only on Submit, moves on with Enter, and keeps
 its values when it is closed. A form drawn from a schema keeps its earlier rules,
 where Enter submits and Close discards, so nothing that already asks changes.
+A password's value is cleared whenever its form leaves the screen, and only it is
+asked for again when an unfinished document is resumed.
+A checkbox cannot be required, because an unchecked one is an answer.
 A label is part of the question: changing one refuses a recorded answer.

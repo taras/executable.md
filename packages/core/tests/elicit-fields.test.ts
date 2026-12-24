@@ -1,5 +1,5 @@
 /**
- * `<Elicit>` asked with `<Form.Input>` fields (spec §6.16).
+ * `<Elicit>` asked with fields (spec §6.16).
  *
  * Every row runs a whole document against a provider installed where a host
  * installs one. The provider is a controlled double for a surface that can show
@@ -29,6 +29,15 @@ import type { JsonObject } from "../src/types.ts";
 
 const VERSION = '<Form.Input name="version" label="Version" required />';
 const ROLLOUT = '<Form.Input name="rollout" label="Rollout" type="number" required />';
+const NOTIFY =
+  '<Form.Input name="notify" label="Notify the team" help="Sends a message." type="boolean" />';
+const CHANNEL = [
+  '<Form.Select1 name="channel" label="Channel" help="Who can install it.">',
+  '  <Form.Item label="Early access" value="beta" />',
+  '  <Form.Item label="Everyone" value="stable" />',
+  "</Form.Select1>",
+].join("\n");
+const TOKEN = '<Form.Secret name="token" label="Release token" required />';
 
 const READ = [
   "",
@@ -222,6 +231,98 @@ describe("Elicit fields: asking", () => {
   });
 });
 
+describe("Elicit fields: checkbox, choice and password", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  it("reads each control and answers untouched ones as their kind says", function* () {
+    const provider = yield* installFormProvider();
+    const finished = yield* spawn(() =>
+      runDocument(
+        `${asking(NOTIFY, CHANNEL, TOKEN.replace(" required", ""))}\n\n<Json value={answer} />\n`,
+      ),
+    );
+    const { value: open } = yield* provider.opened.next();
+
+    expect(open.form.fields).toEqual([
+      { kind: "checkbox", name: "notify", label: "Notify the team", help: "Sends a message." },
+      {
+        kind: "choice",
+        name: "channel",
+        label: "Channel",
+        help: "Who can install it.",
+        required: false,
+        options: [
+          { label: "Early access", value: "beta" },
+          { label: "Everyone", value: "stable" },
+        ],
+      },
+      { kind: "password", name: "token", label: "Release token", required: false },
+    ]);
+    expect(open.request.message.trim()).toBe("Which release ships?");
+    expect(open.submit({ channel: "Everyone" }).ok).toBe(false);
+    expect(open.submit({})).toEqual({ ok: true, value: { notify: false } });
+    const run = yield* finished;
+    expect(run.failure).toBe("");
+    expect(run.output).toContain('"notify": false');
+    expect(run.output).not.toContain("channel");
+  });
+
+  it("evaluates a choice's items where the <Elicit> is written", function* () {
+    const provider = yield* installFormProvider();
+    const finished = yield* spawn(() =>
+      runDocument(
+        '<Let as="track">canary</Let>\n\n' +
+          asking(CHANNEL.replace('value="beta"', "value={track}")) +
+          "\n\nTo {answer.channel}.\n",
+      ),
+    );
+    const { value: open } = yield* provider.opened.next();
+    open.submit({ channel: "canary" });
+    expect((yield* finished).output).toContain("To canary.");
+  });
+
+  it("keeps a password out of refusals and records, and asks only for it again", function* () {
+    const provider = yield* installFormProvider();
+    const stream = new InMemoryStream();
+    const source = `${asking(VERSION, NOTIFY, TOKEN)}\n\n<Json value={answer} />\n`;
+    const token = `tk-${Math.floor(100000 + Math.random() * 900000)}`;
+    const asked = yield* spawn(() => runDocument(source, stream));
+    const { value: open } = yield* provider.opened.next();
+
+    for (const broken of [`${token}\n`, `${token}\r`]) {
+      const refused = open.submit({ version: "2.4.0", token: broken });
+      if (refused.ok || !(refused.error instanceof FormDraftError)) {
+        throw new Error("expected the draft to be refused with field errors");
+      }
+      expect(refused.error.fields).toEqual([{ name: "token", message: "Must be a single line." }]);
+      expect(String(refused.error)).not.toContain(token);
+    }
+    expect(open.submit({ version: "2.4.0", notify: true, token }).ok).toBe(true);
+    const first = yield* asked;
+    expect(first.failure).toBe("");
+    expect(first.output).toContain('"notify": true');
+    expect(JSON.stringify([first, stream.snapshot()])).not.toContain(token);
+
+    // An unfinished document has the public answers and never had the password.
+    const again = yield* spawn(() => runDocument(source, unfinished(stream)));
+    const { value: reopened } = yield* provider.opened.next();
+    expect(reopened.form.fields).toEqual([
+      { kind: "password", name: "token", label: "Release token", required: true },
+    ]);
+    expect(reopened.request.message).toContain(
+      'Recorded public fields: {"version":"2.4.0","notify":true}',
+    );
+    const missing = reopened.submit({});
+    expect(missing.ok).toBe(false);
+    expect(reopened.submit({ token }).ok).toBe(true);
+    expect(yield* again).toEqual(first);
+
+    // A finished one asks for nothing.
+    expect(yield* runDocument(source, stream)).toEqual(first);
+    expect(provider.requests).toHaveLength(2);
+  });
+});
+
 describe("Elicit fields: refusals", () => {
   beforeAll(() => useTempFileCompiler());
 
@@ -236,6 +337,32 @@ describe("Elicit fields: refusals", () => {
       [['<Form.Input name="a" label="A" type="date" />'], "/type"],
       [['<Form.Input name="a" label="A" as="b" />'], "<Form.Input> binds nothing"],
       [['<Form.Input name="a" label="A">x</Form.Input>'], "<Form.Input> has no content"],
+      [
+        ['<Form.Input name="a" label="A" type="boolean" required />'],
+        '<Form.Input type="boolean"> is always answered',
+      ],
+      [
+        ['<Form.Input name="a" label="A" type={"boolean"} required={true} />'],
+        '<Form.Input type="boolean"> is always answered',
+      ],
+      [['<Form.Select1 name="a" label="A"></Form.Select1>'], "<Form.Select1> needs choices"],
+      [['<Form.Select1 name="a" label="A" />'], "<Form.Select1> needs choices"],
+      [
+        [CHANNEL.replace("  <Form.Item", "<Effect />\n  <Form.Item")],
+        "<Form.Select1> holds only <Form.Item> choices",
+      ],
+      [
+        [CHANNEL.replace('value="beta"', 'value="stable"')],
+        'repeats the option value in "channel"',
+      ],
+      [
+        [CHANNEL.replace("Early access", "Everyone")],
+        'repeats the option label in "channel" "Everyone"',
+      ],
+      [[CHANNEL.replace(' value="beta"', "")], "must have required property 'value'"],
+      [[CHANNEL.replace(' value="beta"', ' value="beta" as="b"')], "<Form.Item> binds nothing"],
+      [['<Form.Secret name="a" label="A">x</Form.Secret>'], "<Form.Secret> has no content"],
+      [['<Form.Item label="A" value="a" />'], "<Elicit> needs fields to ask for"],
     ];
     for (const [fields, message] of cases) {
       const run = yield* runDocument(asking("<Effect />", ...fields));
@@ -250,6 +377,15 @@ describe("Elicit fields: refusals", () => {
     const stray = "<Form.Input> declares a field only directly inside an <Elicit>";
 
     expect((yield* runDocument(VERSION)).failure).toContain(stray);
+    expect((yield* runDocument(CHANNEL)).failure).toContain(
+      "<Form.Select1> declares a field only directly inside an <Elicit>",
+    );
+    expect((yield* runDocument(TOKEN)).failure).toContain(
+      "<Form.Secret> declares a field only directly inside an <Elicit>",
+    );
+    expect(
+      (yield* runDocument(asking(VERSION, '<Form.Item label="A" value="a" />'))).failure,
+    ).toContain("<Form.Item> declares a choice only directly inside a <Form.Select1>");
     expect(
       (yield* runDocument(
         `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>\n`,
@@ -289,6 +425,15 @@ describe("Elicit fields: refusals", () => {
     expect(Object.keys(requests[0]).sort()).toEqual(["message", "schema"]);
   });
 
+  it("asks nobody when a choice's item is a repository's own component", function* () {
+    const provider = yield* installFormProvider();
+    const run = yield* runDocument(asking(CHANNEL), new InMemoryStream(), {
+      "Form/Item.md": REPOSITORY_INPUT,
+    });
+    expect(run.failure).toContain("Form.Item is another component in this document");
+    expect(provider.requests).toHaveLength(0);
+  });
+
   it("hands a repository's own <Elicit> its children as content", function* () {
     const run = yield* runDocument(`<Elicit>\n<Effect />\n</Elicit>\n`, new InMemoryStream(), {
       "Elicit.md": "REPOSITORY <Content />\n",
@@ -311,7 +456,7 @@ describe("Elicit fields: validation without running", () => {
   }
 
   it("accepts a question asked with fields", function* () {
-    expect(yield* diagnose(asking(VERSION, ROLLOUT))).toEqual([]);
+    expect(yield* diagnose(asking(VERSION, ROLLOUT, NOTIFY, CHANNEL, TOKEN))).toEqual([]);
   });
 
   it("reads fields only for core's own <Elicit>, as expansion does", function* () {
@@ -364,6 +509,29 @@ describe("Elicit fields: validation without running", () => {
       [
         asking('<Form.Input name="a" label="A">x</Form.Input>'),
         "invocation-form-invalid: <Form.Input />",
+      ],
+      [
+        asking('<Form.Input name="a" label="A" type="boolean" required />'),
+        'structural-usage-invalid: <Form.Input type="boolean"> is always answered',
+      ],
+      [CHANNEL, "structural-usage-invalid: <Form.Select1> declares a field only directly inside"],
+      [
+        asking(VERSION, '<Form.Item label="A" value="a" />'),
+        "structural-usage-invalid: <Form.Item> declares a choice only directly inside",
+      ],
+      [
+        asking('<Form.Select1 name="a" label="A">text</Form.Select1>'),
+        "structural-usage-invalid: <Form.Select1> needs choices",
+      ],
+      [
+        asking(CHANNEL),
+        "structural-usage-invalid: <Elicit> cannot read its fields: Form.Item is another",
+        {
+          "Form/Item.md": REPOSITORY_INPUT.replace(
+            "  required: { type: boolean }",
+            "  value: { type: string }",
+          ),
+        },
       ],
       [
         asking('<Form.Input name="a" label="A" />'),

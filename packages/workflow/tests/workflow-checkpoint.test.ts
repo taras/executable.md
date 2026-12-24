@@ -262,7 +262,7 @@ describe("Tier CK — the durable checkpoint", () => {
       expect(yield* requests(database)).toHaveLength(0);
       expect(refused).toHaveLength(1);
       expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
-      expect(String(refused[0])).toContain("cannot hold <Form.Input> fields");
+      expect(String(refused[0])).toContain("cannot hold fields written in its content");
     });
   });
 

@@ -631,7 +631,7 @@ export interface ReplSessionOptions {
    */
   readonly permissionMode?: PermissionMode;
   /**
-   * Whether an entry may ask with `<Form.Input>` fields.
+   * Whether an entry may ask with fields written inside `<Elicit>`.
    *
    * For a session whose own screen answers its questions. A child REPL is
    * answered over ACP, which carries a schema and text, so it leaves this out

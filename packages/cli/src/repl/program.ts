@@ -492,6 +492,15 @@ function* delegatePermission(
   return {};
 }
 
+/** Whether an action asked for another control of the question's drawer. */
+function movesWithinQuestion(before: ReplState, state: ReplState): boolean {
+  return (
+    state.restore !== before.restore &&
+    state.restore?.kind === "reveal" &&
+    state.route.drawers.at(-1)?.kind === "live-elicit"
+  );
+}
+
 /** Why a Sidekick decision attempt ended without a choice, as one line. */
 function delegationFailure(error: Error): string {
   const line = error.message.split("\n")[0] ?? "";
@@ -3632,16 +3641,19 @@ function* drive(
         performed.remounted === true ||
         (tabs.length > 0 &&
           (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
-        (state.draftOpen === true) !== (before.draftOpen === true)
+        (state.draftOpen === true) !== (before.draftOpen === true) ||
+        movesWithinQuestion(before, state)
       ) {
         // Before this call returns, so the next event of the burst is dispatched
         // against the controls that are now offered rather than the ones that
         // were. Waiting for the end-of-batch paint is too late: the key that
         // reaches for the new control has already been taken out of the queue.
         // Opening or closing the Round editor changes the offer in the
-        // reduction alone, with nothing performed to report it.
+        // reduction alone, with nothing performed to report it. Enter in a
+        // question's form moves focus the same way, and a password typed right
+        // behind it must not land in the field it left.
         yield* remount();
-        if (tabs.length > 0) {
+        if (tabs.length > 0 || movesWithinQuestion(before, state)) {
           focused = keyOfFocus(tree);
         }
       } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {

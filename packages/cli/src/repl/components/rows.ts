@@ -208,6 +208,13 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
           ? tabAction(node.input, "activate")
           : undefined;
       }
+      const next = optional(node.input, "next");
+      if (next !== undefined) {
+        const claimed = authoredOption(node, event, next);
+        if (claimed !== undefined) {
+          return claimed;
+        }
+      }
       if (event.kind === "text") {
         const input = fields(node.input);
         if (event.text === " " && input?.["select"] === "toggle-usage") {
@@ -234,6 +241,29 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
     });
   },
 });
+
+/**
+ * What a click, Space and Enter do on an option or a checkbox of an authored form.
+ *
+ * A click and Space choose or check, and leave focus there. Enter goes on to the
+ * next control, and takes the option with it, but never changes a checkbox.
+ */
+function authoredOption(
+  { input, key }: ReplNode<ReplAction>,
+  event: ReplInputEvent,
+  next: string,
+): ReplAction | undefined {
+  const chosen = activation(input);
+  if (event.kind === "pointer" || (event.kind === "text" && event.text === " ")) {
+    return chosen?.kind === "choose" ? { ...chosen, next: key } : chosen;
+  }
+  if (event.kind !== "key" || event.key !== "Enter") {
+    return undefined;
+  }
+  return fields(input)?.["checkbox"] === true || chosen?.kind !== "choose"
+    ? { kind: "reveal", key: next }
+    : { ...chosen, next };
+}
 
 /**
  * The row this key reaches that its window is not showing, if there is one.
@@ -703,7 +733,10 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const named = optional(node.input, "field");
       const purpose = optional(node.input, "purpose");
       const question = optional(node.input, "question");
-      if (event.kind === "pointer" && purpose === "configure-agent") {
+      if (
+        event.kind === "pointer" &&
+        (purpose === "configure-agent" || optional(node.input, "next") !== undefined)
+      ) {
         return { kind: "reveal", key: node.key };
       }
       if (

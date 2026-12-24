@@ -31,11 +31,7 @@ import Elicit, {
 } from "./Elicit.ts";
 import Cwd, { props as cwdProps, generated as cwdGenerated } from "./Cwd.ts";
 import TempDir, { props as tempDirProps } from "./TempDir.ts";
-import FormInput, {
-  FORM_INPUT,
-  forms as formInputForms,
-  props as formInputProps,
-} from "./FormInput.ts";
+import { FORM_ELEMENTS, FORM_INPUT, FORM_ITEM, FORM_SECRET, FORM_SELECT1 } from "./FormFields.ts";
 import { form as failForm, props as failProps } from "./Fail.ts";
 import Fetch, { generated as fetchGenerated, props as fetchProps } from "./Fetch.ts";
 import { form as fileCopyForm, props as fileCopyProps } from "./FileCopy.ts";
@@ -154,6 +150,21 @@ function core(
   ];
 }
 
+/** One element of a form, which binds nothing and shows no content of its own. */
+function formElement(name: string, description: string): [string, RegistryEntry] {
+  const element = FORM_ELEMENTS.get(name);
+  if (element === undefined) {
+    throw new Error(`canonical core's <${name}> is not a form element.`);
+  }
+  return core(
+    name,
+    element.fn,
+    parseJsonObject(element.props),
+    { description, as: null, context: null },
+    { forms: [element.form] },
+  );
+}
+
 /**
  * The one name canonical core registers `<Elicit>` under.
  *
@@ -196,20 +207,30 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
       generated: elicitGenerated,
     },
   ),
-  core(
+  formElement(
     FORM_INPUT,
-    FormInput,
-    parseJsonObject(formInputProps),
-    {
-      description:
-        "Add a field to the form an `<Elicit>` asks with. " +
-        '`<Form.Input name="rollout" label="Rollout" type="number" required />` is written ' +
-        "directly in the content of an `<Elicit>` that has no `schema`. `name` is the " +
-        "answer's property. A field left empty that is not `required` is absent from it.",
-      as: null,
-      context: null,
-    },
-    { forms: formInputForms },
+    "Add a field to the form an `<Elicit>` asks with. " +
+      '`<Form.Input name="rollout" label="Rollout" type="number" required />` is written ' +
+      "directly in the content of an `<Elicit>` that has no `schema`. `name` is the " +
+      "answer's property. A field left empty that is not `required` is absent from it. " +
+      '`type="boolean"` is a checkbox, which answers `false` until it is checked.',
+  ),
+  formElement(
+    FORM_SELECT1,
+    "Ask for one of several choices in the form an `<Elicit>` asks with. " +
+      '`<Form.Select1 name="channel" label="Channel"><Form.Item label="Stable" value="stable" />' +
+      "</Form.Select1>` answers with the chosen item's `value`.",
+  ),
+  formElement(
+    FORM_ITEM,
+    "One choice of a `<Form.Select1>`, written directly inside it. " +
+      '`<Form.Item label="Stable" value="stable" />` shows `label` and answers `value`.',
+  ),
+  formElement(
+    FORM_SECRET,
+    "Ask for a password in the form an `<Elicit>` asks with. " +
+      '`<Form.Secret name="token" label="Release token" required />` hides what is typed, and ' +
+      "the value is never recorded.",
   ),
   core(
     "Cwd",

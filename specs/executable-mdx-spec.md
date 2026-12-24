@@ -3717,8 +3717,9 @@ nothing. A non-string is not an error — it is a value with no destination.
 
 Some components are core's own: `<Fail>` (§6.8.2), `<TempDir>` (§6.11),
 `<Json>`, `<Parse>` and `<SafeParse>` (§6.12), `<File>` (§6.13), `<File.Delete>`
-(§6.13.1), `<Dir>` (§6.13.2), `<Glob>` (§6.14), `<Elicit>` and `<Form.Input>`
-(§6.16), `<Fetch>` (§6.18), and `<CodeBlock>` (§6.19). Each is already in the module graph, so it ships in the
+(§6.13.1), `<Dir>` (§6.13.2), `<Glob>` (§6.14), `<Elicit>`, `<Form.Input>`,
+`<Form.Select1>`, `<Form.Item>` and `<Form.Secret>` (§6.16), `<Fetch>` (§6.18),
+and `<CodeBlock>` (§6.19). Each is already in the module graph, so it ships in the
 compiled binary and every published package without a search path or a bundling
 step, and a document invokes it with no `--include`.
 
@@ -10341,7 +10342,7 @@ Review the implementation plan and provide your decision.
 ```
 
 `as` is required, and so is either `schema` or at least one
-[field](#asking-with-fields-forminput). `schema` is a draft-07 JSON Schema, as a
+[field](#asking-with-fields). `schema` is a draft-07 JSON Schema, as a
 structured value or as captured JSON text. The component declares a broad JSON
 return, so it renders nothing and `as` binds the validated answer. There is no
 `mode`, `provider`, or `uiSchema` prop, and no built-in approve, decline, or
@@ -10398,10 +10399,10 @@ An `<Answers>` region answers before the host's provider — it installs at
 `{ at: "min" }` in a nested scope — so a document that says what the answer is
 never reaches a person.
 
-<a id="asking-with-fields-forminput"></a>
+<a id="asking-with-fields"></a>
 
-**Asking with fields: `<Form.Input>`.** A document may write the fields of a
-single-page form instead of a schema:
+**Asking with fields.** A document may write the fields of a single-page form
+instead of a schema:
 
 ```md
 <Elicit as="answer">
@@ -10409,46 +10410,75 @@ Which version ships, and to how many people?
 
 <Form.Input name="version" label="Version" required />
 <Form.Input name="rollout" label="Rollout" type="number" required />
+<Form.Input name="notify" label="Notify the team" type="boolean" />
+
+<Form.Select1 name="channel" label="Channel" help="Who can install it." required>
+  <Form.Item label="Early access" value="beta" />
+  <Form.Item label="Everyone" value="stable" />
+</Form.Select1>
+
+<Form.Secret name="token" label="Release token" required />
 </Elicit>
 ```
+
+`<Form.Input>` is one value, `<Form.Select1>` one of several choices and
+`<Form.Secret>` a password. All three take these props:
 
 | Prop | Required | Value |
 |---|---|---|
 | `name` | yes | The answer property this field fills |
 | `label` | yes | What the person reads beside it |
-| `type` | no | `text` (the default), a single line, or `number` |
+| `help` | no | A sentence shown with the field |
 | `required` | no | Whether the answer must hold it. Default `false` |
 
+`<Form.Input>` also takes `type`: `text` (the default), a single line; `number`;
+or `boolean`, a checkbox. A checkbox starts unchecked and is always answered, so
+one written `required` is refused.
+
+The content of a `<Form.Select1>` is at least one `<Form.Item>` and nothing else.
+An item takes only `label`, which the person reads, and `value`, the string the
+answer holds. Both are required and not empty, and no two items of one field
+share either.
+
 The answer is an object with one property per field, and `as` on the `<Elicit>`
-captures the whole of it. A field is self-closing and takes neither `as` nor
-`slot`. The rest of the content, with the fields removed, is the request message.
+captures the whole of it. `<Form.Select1>` is paired and the others are
+self-closing; none takes `as` or `slot`. The rest of the content, with the fields
+removed, is the request message.
 
 - A `text` answer is a string with no LF or CR. A required one is not empty.
 - A `number` answer is a finite JSON number.
-- An untouched field that is not required is absent. A text field that was
-  filled in and then cleared is the empty string; a number field cleared to blank
-  is absent.
+- A `boolean` answer is `true` or `false`, and `false` when it was not touched.
+- A `<Form.Select1>` answer is the chosen item's `value`.
+- A `<Form.Secret>` answer follows the rules of a `text` one. It is a protected
+  answer: it is never recorded, and no error or record repeats it. A run resumed
+  before the document finished asks only for the passwords, beside the other
+  answers it recorded.
+- An untouched field that is not required is absent, except a checkbox. A text or
+  password field that was filled in and then cleared is the empty string; a
+  number field cleared to blank is absent.
 - No other property is accepted.
 
-Fields are read before step 1, in authored order. Their expression props resolve
-where the `<Elicit>` is written, so a field cannot read a binding the content
+Fields are read before step 1, in authored order. Their expression props, and
+their items', resolve where the `<Elicit>` is written, so a field cannot read a binding the content
 makes. Core derives a draft-07 schema from them, carrying each label as a
 `title`, and that schema takes the place of an authored one from there on: it
 judges every answer, is retained beside the recorded answer, and is
 fingerprinted. Changing a label therefore changes the question.
 
 These refuse before the content expands and before a provider is contacted:
-neither a schema nor a direct field, a repeated name, and a field whose form or
-props are not accepted. A `<Form.Input>` anywhere else — outside an `<Elicit>`,
-inside another element, or in an `<Elicit>` that has a schema — is an error where
-it expands. `validateDocument()` reports the same mistakes, except a repeated
-name.
+neither a schema nor a direct field, a repeated name, a choice whose items repeat
+a label or value, and a field or item whose form or props are not accepted. A
+field anywhere else — outside an `<Elicit>`, inside another element, or in an
+`<Elicit>` that has a schema — is an error where it expands, and so is a
+`<Form.Item>` outside a `<Form.Select1>`. `validateDocument()` reports the same
+mistakes, except a repeated name, label or value.
 
-Both names are ordinary defaults. Only core's own `<Elicit>` reads fields; a
-repository or host component of that name receives its children as content. A
-`Form.Input` that resolves to another component is not a field: under a schema it
-expands as that component, and without one the `<Elicit>` refuses. Generated XMD
-is not offered `Form.Input`, so a fragment asks with a schema (§5.3.3).
+All of these names are ordinary defaults. Only core's own `<Elicit>` reads
+fields; a repository or host component of that name receives its children as
+content. A field or item name that resolves to another component is not core's:
+under a schema it expands as that component, and without one the `<Elicit>`
+refuses. Generated XMD is offered none of the `Form.*` names, so a fragment asks
+with a schema (§5.3.3).
 
 **A host may answer another way.** A trusted host may resolve `Elicit` to an
 ordinary registration of its own. It asks the same question in the same three
