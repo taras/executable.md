@@ -837,7 +837,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." count={1} />
         <Terminal.WaitForText text="[U] Check the tax." count={1} />
         <AssertEquals actual={tax.row} expected={receipt.row + 1} />
-        <AssertEquals actual={tax.row + 1} expected={controls.row - 2} msg="A blank row and the one kept for Answer Sidekick part the last waiting row from the controls" />
+        <AssertEquals actual={tax.row + 2} expected={controls.row} msg="One blank row separates the last waiting message from the controls" />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
@@ -847,7 +847,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." present={false} />
         <Terminal.WaitForText text="[U] Check the tax." as="tax" />
         <Terminal.Screenshot name="queue-after-remove-first" />
-        <AssertEquals actual={tax.row + 1} expected={controls.row - 2} msg="A blank row and the one kept for Answer Sidekick part the last waiting row from the controls" />
+        <AssertEquals actual={tax.row + 2} expected={controls.row} msg="One blank row separates the last waiting message from the controls" />
 
         <Terminal.WaitForText text="X" row={tax.row} as="removeTax" />
         <Terminal.Click at={removeTax} />
@@ -2109,7 +2109,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="── Jump to latest ↓ ──" row={jump.row} endOfLine={true} />
         <Terminal.WaitForText text="∞" as="controls" />
         <Repl.Sidekick.ReadComposer as="box" />
-        <AssertEquals actual={jump.row + 2} expected={controls.row} msg="Jump to latest is in the divider, over the row kept for Answer Sidekick" />
+        <AssertEquals actual={jump.row + 1} expected={controls.row} msg="Jump to latest sits in the divider directly above the controls" />
         <AssertEquals actual={controls.row + 2} expected={box.top} />
         <Terminal.Screenshot name="jump-older" />
         <File path="live-next">release</File>
@@ -2579,21 +2579,23 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Each in={[[160,36,39,49],[72,20,2,68]]} let="size">
             <Terminal.Resize columns={size[0]} rows={size[1]} />
             <Repl.Focus.Message />
-            <Terminal.WaitForText text="↳ [X] REPL.File.Read result sent" as="link" />
+            <Terminal.WaitForText text="[S] Explored" as="explored" />
+            <Terminal.WaitForText text="↳ Read barcode.txt" row={explored.row+1} as="link" />
             <If condition={size[0] === 72}>
               <Repl.Focus.RightReading />
               <Loop max={24}>
                 <Terminal.Key key="Alt+ArrowDown" />
                 <Try>
-                  <Terminal.WaitForText text="↳ [X]" focused={true} row={link.row} timeout="200ms" />
+                  <Terminal.WaitForText text="↳ Read barcode.txt" focused={true} row={link.row} timeout="200ms" />
                   <Break />
                   <Catch></Catch>
                 </Try>
               </Loop>
-              <Terminal.WaitForText text="↳ [X]" focused={true} row={link.row} />
+              <Terminal.WaitForText text="↳ Read barcode.txt" focused={true} row={link.row} />
               <Terminal.Key key="Enter" />
               <Else><Terminal.Click at={link} /></Else>
             </If>
+            <Terminal.WaitForText text="Receipt · turn" />
             <Terminal.WaitForText text="Source" as="tabs" />
             <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
             <Terminal.WaitForText text="barcode.txt" at={{row:tabs.row+2,column:size[2]}} />
