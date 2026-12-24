@@ -128,10 +128,10 @@ function* focusRegion(page: ReplPage, digit: string): Operation<void> {
 }
 
 function* selectedWork(page: ReplPage): Operation<void> {
-  yield* focusRegion(page, "3");
   if (page.screen().shows("New round draft")) {
-    yield* focusRegion(page, "5");
+    yield* focusRegion(page, "3");
   }
+  yield* focusRegion(page, "5");
   yield* page.until("the reading in the Round pane", (one) => !one.shows("New round draft"));
 }
 
@@ -1045,7 +1045,7 @@ describe("REPL original interaction costs and visible exit routes", () => {
     yield* intoDraft(page);
     const path = yield* executionJournal(page);
     const before = yield* readTextFile(path);
-    yield* focusRegion(page, "2");
+    yield* focusRegion(page, "4");
     yield* intoDraft(page, ["Backtab"]);
     yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
     yield* page.key("Enter");

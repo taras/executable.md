@@ -678,7 +678,7 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       yield* showing(pty, BURST, LEAVE_MS);
 
       // The Transcript, then the XMD REPL button before it, whose details hold the exit.
-      for (const bytes of ["\x072", "\x1b[Z", "\r"]) {
+      for (const bytes of ["\x074", "\x1b[Z", "\r"]) {
         yield* pty.type(bytes);
         yield* sleep(100);
       }
