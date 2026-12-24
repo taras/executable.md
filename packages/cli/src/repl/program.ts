@@ -110,7 +110,6 @@ import {
   retainedDetailsOf,
   MESSAGE_VALUE_ROWS,
   drawerGuidance,
-  executionRefusal,
   guidanceSentence,
   readinessOf,
   readingColumns,
@@ -224,6 +223,7 @@ import type {
 import {
   SidekickContinuationUnavailable,
   SidekickOwnerError,
+  SidekickStopped,
   useSidekickOwner,
 } from "./sidekick/owner.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "./sidekick/dispatch.ts";
@@ -265,7 +265,7 @@ import { prepareRail } from "./history-rail.ts";
 import { inertCommandText } from "./command-output.ts";
 import { sourceDocumentRuns, sourceRuns } from "./presentation-text.ts";
 import type { ReplBounds, ReplBox, ReplLayoutManifest, ReplRegion } from "./layout.ts";
-import { admitRows, capacityOf, NOTHING_ADMITTED } from "./layout-admission.ts";
+import { capacityOf, NOTHING_ADMITTED } from "./layout-admission.ts";
 import type { ReplAdmission } from "./layout-admission.ts";
 import { resolveWheel, resolvePointer, useReplRenderer } from "./renderer.ts";
 import type { ReplDrawnBox, ReplMeasured, ReplRendered, ReplRenderer } from "./renderer.ts";
@@ -309,8 +309,11 @@ import { ReplTerminal } from "./terminal.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplLiveScreen } from "./live-screen.ts";
 
-function hasRetainedFailure(error: Error): boolean {
-  return error instanceof SidekickOwnerError && error.failedTurn?.turn != null;
+function skipCompletionNotice(error: Error): boolean {
+  return (
+    error instanceof SidekickStopped ||
+    (error instanceof SidekickOwnerError && error.failedTurn?.turn != null)
+  );
 }
 
 export interface ChildReferenceChange {
@@ -1998,7 +2001,7 @@ function* drive(
           readonly recovery: boolean;
           settle(): void;
         }
-      | { readonly kind: "refused"; readonly refusal: string }
+      | { readonly kind: "refused"; readonly refusal: string; readonly owner?: "round" }
       | {
           readonly kind: "inspected";
           readonly conversation: string | undefined;
@@ -2087,7 +2090,12 @@ function* drive(
           state = replacedAgent(state, report.conversation, report.revision, report.answer);
           continue;
         }
-        state = Object.freeze({ ...state, refusal: report.refusal });
+        state = Object.freeze({
+          ...state,
+          refusal: report.refusal,
+          refusalOwner: report.owner ?? "sidekick",
+        });
+        refusedByReadiness = false;
       }
     }
 
@@ -2303,7 +2311,7 @@ function* drive(
       if (sent.ok) {
         renderingOwner.run(function* () {
           const result = yield* sent.value.completion;
-          if (!result.ok && !hasRetainedFailure(result.error)) {
+          if (!result.ok && !skipCompletionNotice(result.error)) {
             sidekickReports.push({ kind: "refused", refusal: result.error.message });
           }
           wakes.send({ kind: "session" });
@@ -2653,7 +2661,7 @@ function* drive(
         // is true of the document, and readiness moving on does not make it
         // admissible — dropping that one would take away the only explanation
         // of why the draft is still sitting there.
-        state = Object.freeze({ ...state, refusal: report.refusal, refusalPosition: undefined });
+        state = Object.freeze({ ...state, refusal: report.refusal, refusalOwner: "round" });
         refusedByReadiness = report.byReadiness;
       }
     }
@@ -3025,7 +3033,7 @@ function* drive(
           const id = tab.id;
           function* apply(update: TabTransition) {
             if (update.refusal !== undefined || update.clearRefusal === true) {
-              state = { ...state, refusal: update.refusal, refusalPosition: undefined };
+              state = { ...state, refusal: update.refusal, refusalOwner: "sidekick" };
               refusedByReadiness = false;
             }
             if (
@@ -3116,6 +3124,16 @@ function* drive(
         yield* discardSavedMessage();
       }
       state = transition.state;
+      // Switching outlets can uncover a refusal that arrived behind the current view.
+      if (
+        before.refusal !== undefined &&
+        state.refusal === undefined &&
+        (action?.kind === "select-surface" ||
+          action?.kind === "select-pane" ||
+          action?.kind === "select-sidekick-tab")
+      ) {
+        state = { ...state, refusal: before.refusal };
+      }
       if (action?.kind === "format-draft" || action?.kind === "undo-format") {
         state = reindentedWindow(before, state, draftWindow);
       }
@@ -3412,7 +3430,7 @@ function* drive(
                     canStartNewChat: true,
                     restoreMessage: { text, held },
                   });
-                } else if (!hasRetainedFailure(completed.error)) {
+                } else if (!skipCompletionNotice(completed.error)) {
                   sidekickReports.push({ kind: "refused", refusal: completed.error.message });
                 }
                 wakes.send({ kind: "session" });
@@ -3500,7 +3518,7 @@ function* drive(
           },
         },
         (refusal: string): void => {
-          sidekickReports.push({ kind: "refused", refusal });
+          sidekickReports.push({ kind: "refused", refusal, owner: "round" });
         },
         requestClipboardCopy,
       );
@@ -3549,9 +3567,16 @@ function* drive(
         });
       }
       if (performed.refusal !== undefined) {
-        state = Object.freeze({ ...state, refusal: performed.refusal, refusalPosition: undefined });
+        const kind = transition.intent.kind;
+        const sidekick =
+          kind === "send-message" || kind === "retry-message" || kind === "delegate-permission";
+        state = Object.freeze({
+          ...state,
+          refusal: performed.refusal,
+          refusalOwner: sidekick ? "sidekick" : "round",
+        });
         refusedByReadiness = performed.refusedByReadiness === true;
-      } else if (transition.state.refusal === undefined) {
+      } else if (state.refusal === undefined) {
         // The action was taken, or refused for its own reasons and then cleared.
         // Either way whatever the readiness last refused is not what is showing.
         refusedByReadiness = false;
@@ -4546,7 +4571,7 @@ function* drive(
         }
       }
       if (broken !== undefined) {
-        state = Object.freeze({ ...standing, refusal: broken });
+        state = Object.freeze({ ...standing, refusalOwner: "round", refusal: broken });
       } else if (built !== undefined && built.ok) {
         state = adopting;
         reading = candidate;
@@ -4567,7 +4592,7 @@ function* drive(
         // The route did not resolve at that position. The standing reading is
         // kept and the reason is said beside it: unlike the refusal above,
         // there *is* a reading to stand beside.
-        state = Object.freeze({ ...standing, refusal: built.error.message });
+        state = Object.freeze({ ...standing, refusalOwner: "round", refusal: built.error.message });
         const back = yield* reproject(state, reading, current);
         if (back.broken === undefined) {
           reading = back.reading;
@@ -5980,7 +6005,7 @@ function* perform(
       chat.accepted(intent.held);
       yield* spawn(function* (): Operation<void> {
         const sent = yield* admitted.value.completion;
-        if (!sent.ok && !hasRetainedFailure(sent.error)) {
+        if (!sent.ok && !skipCompletionNotice(sent.error)) {
           chat.refuse(sent.error.message);
         }
         wakes.send({ kind: "session" });
@@ -6175,7 +6200,7 @@ function* perform(
       }
       yield* spawn(function* (): Operation<void> {
         const sent = yield* admitted.value.completion;
-        if (!sent.ok && !hasRetainedFailure(sent.error)) {
+        if (!sent.ok && !skipCompletionNotice(sent.error)) {
           chat.refuse(sent.error.message);
         }
         wakes.send({ kind: "session" });
@@ -6956,41 +6981,21 @@ export function* prepareFrame(
   const widths = widthsOf(probe.manifest, first.value);
   const staged = stagedWorkspace(view);
   const workspace = staged !== undefined;
-  const reasonInHeader = workspace ? executionRefusal(view) : undefined;
-  const header =
-    reasonInHeader === undefined || widths.surfaceBody < 1
-      ? Ok([])
-      : yield* fitPlain(
-          renderer,
-          view.size,
-          [{ key: "header-refusal", text: reasonInHeader }],
-          view.size.columns,
-          guidanceStore,
-        );
-  if (!header.ok) {
-    return header;
-  }
-  const headerLimit = Math.max(1, Math.floor(view.size.rows / 4));
-  const refusalPosition = view.state.refusalPosition;
-  const headerRefusalWindow =
-    header.value.length > headerLimit
-      ? admitRows({
-          offset: refusalPosition?.reason === view.state.refusal ? (refusalPosition?.from ?? 0) : 0,
-          total: header.value.length,
-          capacity: headerLimit - 1,
-        })
-      : undefined;
-  const headerRefusal = (
-    headerRefusalWindow === undefined
-      ? header.value
-      : header.value.slice(
-          headerRefusalWindow.from,
-          headerRefusalWindow.from + headerRefusalWindow.count,
-        )
-  ).map((row) => row.text);
-  if (headerRefusalWindow !== undefined) {
-    const { from, count, total } = headerRefusalWindow;
-    headerRefusal.push(`Wheel here to read the refusal · ${from + 1}–${from + count} of ${total}`);
+  let actionRefusal: string | undefined;
+  if (workspace && view.state.refusal !== undefined) {
+    // The Round buttons span both readings. Leave a cell at either edge.
+    const room = view.state.refusalOwner === "sidekick" ? widths.body : widths.surface - 2;
+    const fitted = yield* fitCells(
+      renderer,
+      view.size,
+      `× ${view.state.refusal.replace(/\s+/g, " ").trim()}`,
+      "",
+      room,
+    );
+    if (!fitted.ok) {
+      return fitted;
+    }
+    actionRefusal = fitted.value.text;
   }
   const drawerRoom = widths.drawer ?? 0;
   const help =
@@ -7147,8 +7152,7 @@ export function* prepareFrame(
   const queuing = (context: ReplPresentationContext): ReplPresentationContext => ({
     ...context,
     timeline,
-    headerRefusal,
-    headerRefusalWindow,
+    actionRefusal,
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
@@ -7681,7 +7685,6 @@ export function* prepareFrame(
       ...(tabList === undefined ? {} : { tabList }),
       notices: notices.value,
       details: details.value,
-      headerRefusalWindow,
       boundsOf: (id: string) => measured.boundsOf(id),
     });
   const admission = admitFrom(placed.manifest, geometry);
@@ -7703,8 +7706,7 @@ export function* prepareFrame(
     sessionMaterialize: sessions.materialize,
     message: shown,
     guidance: guidanceRows,
-    headerRefusal,
-    headerRefusalWindow,
+    actionRefusal,
     drawerHelp,
     refusal: refusalRows,
     rail: rail.value,

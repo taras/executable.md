@@ -773,7 +773,7 @@ describe("REPL.Test retained and fatal outcomes", () => {
       yield* reopenedPage.until(
         "the active recovery refusal preserves Message",
         (one) =>
-          one.shows("! The Sidekick is already working on a message.") && composerHolds(one, "B"),
+          one.shows("× The Sidekick is already working on a message.") && composerHolds(one, "B"),
       );
       expect(host.fake.prompts).toHaveLength(prompts + 1);
       expect(yield* reports(reopened)).toHaveLength(1);

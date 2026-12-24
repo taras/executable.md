@@ -1521,7 +1521,7 @@ export interface ReplState {
   readonly recovering?: ReplRecovering;
   /** Why the last action changed nothing, or none. */
   readonly refusal: string | undefined;
-  readonly refusalPosition?: { readonly reason: string; readonly from: number } | undefined;
+  readonly refusalOwner?: "round" | "sidekick";
   /**
    * The pending permission request this screen has selected, or none.
    *
@@ -2883,7 +2883,7 @@ export function reduceRepl(
         return settled(state);
       }
       if (state.message !== "" && state.message !== saved.text) {
-        return refuse(state, "Clear Message before using the saved instruction.");
+        return refuse(state, "Clear Message before using the saved instruction.", "sidekick");
       }
       return settled({
         ...messaging(state, saved.text).state,
@@ -2917,12 +2917,6 @@ export function reduceRepl(
       const next = wheelDestination(window, action.direction, action.window);
       if (next === window.from) {
         return settled(given);
-      }
-      if (action.window === HEADER_REFUSAL_WINDOW && given.refusal !== undefined) {
-        return settled({
-          ...given,
-          refusalPosition: { reason: given.refusal, from: next },
-        });
       }
       if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
         return settled(withTabOffset(state, state.sidekickTab, next));
@@ -4337,7 +4331,7 @@ export function reduceRepl(
         // The question this control was drawn for is not the one pending now.
         // Opening "whatever is pending" would put somebody in front of a
         // question they never asked to see.
-        return refuse(state, "that Sidekick question is no longer waiting.");
+        return refuse(state, "that Sidekick question is no longer waiting.", "sidekick");
       }
       return settled({
         ...state,
@@ -4351,7 +4345,7 @@ export function reduceRepl(
     }
     case "close-sidekick-question": {
       if (state.asking === undefined || !state.asking.open) {
-        return refuse(state, "the Sidekick's question form is not open.");
+        return refuse(state, "the Sidekick's question form is not open.", "sidekick");
       }
       // Hidden, not discarded. The question is still waiting and the values are
       // still theirs — the entry's close-clears-the-form rule is the entry's,
@@ -4366,10 +4360,10 @@ export function reduceRepl(
     }
     case "select-sidekick-field": {
       if (asking === undefined || asking.key !== action.question) {
-        return refuse(state, "that Sidekick question is not open.");
+        return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
       if (!asking.question.form.fields.some((one) => one.name === action.field)) {
-        return refuse(state, "this question has no such field.");
+        return refuse(state, "this question has no such field.", "sidekick");
       }
       return settled({
         ...state,
@@ -4382,14 +4376,14 @@ export function reduceRepl(
     }
     case "choose-sidekick": {
       if (asking === undefined || asking.key !== action.question) {
-        return refuse(state, "that Sidekick question is not open.");
+        return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
       const field = asking.question.form.fields.find((one) => one.name === action.field);
       if (field === undefined) {
-        return refuse(state, "this question has no such field.");
+        return refuse(state, "this question has no such field.", "sidekick");
       }
       if (field.choices === undefined || !field.choices.includes(action.option)) {
-        return refuse(state, "this field does not offer that value.");
+        return refuse(state, "this field does not offer that value.", "sidekick");
       }
       return settled({
         ...state,
@@ -4402,7 +4396,7 @@ export function reduceRepl(
     }
     case "answer-sidekick": {
       if (asking === undefined || asking.key !== action.question) {
-        return refuse(state, "that Sidekick question is not open.");
+        return refuse(state, "that Sidekick question is not open.", "sidekick");
       }
       // The whole object, however it was assembled, and the key it belongs to.
       // Whether it is an answer is the schema's to say and the root asks it; a
@@ -4475,7 +4469,7 @@ export function reduceRepl(
     }
     case "refresh-configure": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       return {
         state: Object.freeze({
@@ -4494,19 +4488,19 @@ export function reduceRepl(
     }
     case "close-configure": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       return closedConfigure(state);
     }
     case "choose-model": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       const offered = state.configuring.offered;
       if (offered === undefined || !offered.models.some((one) => one.id === action.model)) {
         // Never a value this agent did not offer: a stray id puts nothing in
         // the drawer rather than something the next turn will be refused for.
-        return refuse(state, "this agent did not offer that model.");
+        return refuse(state, "this agent did not offer that model.", "sidekick");
       }
       return settled({
         ...state,
@@ -4525,7 +4519,7 @@ export function reduceRepl(
     }
     case "choose-effort": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       const levels = state.configuring.offered?.effort;
       if (
@@ -4535,7 +4529,7 @@ export function reduceRepl(
       ) {
         // Only the levels of the model selected now. A list read for another
         // model is not this model's, and an unread one is not a list.
-        return refuse(state, "that effort does not belong to the model chosen here.");
+        return refuse(state, "that effort does not belong to the model chosen here.", "sidekick");
       }
       return settled({
         ...state,
@@ -4550,7 +4544,7 @@ export function reduceRepl(
     }
     case "name-agent": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       return settled({
         ...state,
@@ -4560,7 +4554,7 @@ export function reduceRepl(
     }
     case "apply-configure": {
       if (!state.configuring.open) {
-        return refuse(state, "Configure is not open.");
+        return refuse(state, "Configure is not open.", "sidekick");
       }
       const held = state.configuring;
       const current = live.sidekick?.agent;
@@ -4611,11 +4605,11 @@ export function reduceRepl(
     }
     case "scroll-sidekick-question": {
       if (asking === undefined) {
-        return refuse(state, "the Sidekick's question form is not open.");
+        return refuse(state, "the Sidekick's question form is not open.", "sidekick");
       }
       const window = admission.windows.get(DRAWER_WINDOW);
       if (window === undefined) {
-        return refuse(state, "this frame has not measured that form yet.");
+        return refuse(state, "this frame has not measured that form yet.", "sidekick");
       }
       return settled({
         ...state,
@@ -4634,11 +4628,11 @@ export function reduceRepl(
       // one a narrower frame drew nothing of, is not what these controls
       // belong to — and the controls are drawn by the same answer.
       if (presented?.kind !== "configure") {
-        return refuse(state, "Configure is not the drawer on screen.");
+        return refuse(state, "Configure is not the drawer on screen.", "sidekick");
       }
       const window = admission.windows.get(DRAWER_WINDOW);
       if (window === undefined) {
-        return refuse(state, "this frame has not measured that drawer yet.");
+        return refuse(state, "this frame has not measured that drawer yet.", "sidekick");
       }
       return settled({
         ...state,
@@ -5430,8 +5424,12 @@ function settled(state: ReplState): ReplTransition {
   return { state: Object.freeze(state), intent: { kind: "none" } };
 }
 
-function refuse(state: ReplState, reason: string): ReplTransition {
-  return settled({ ...state, refusal: reason, refusalPosition: undefined });
+function refuse(
+  state: ReplState,
+  reason: string,
+  refusalOwner: "round" | "sidekick" = "round",
+): ReplTransition {
+  return settled({ ...state, refusal: reason, refusalOwner });
 }
 
 function formatDraft(state: ReplState): ReplTransition {
@@ -8149,11 +8147,6 @@ function requiredLength(parts: readonly GuidancePart[]): number {
     .filter((part) => part.required === true)
     .map((part) => part.text)
     .join(GUIDANCE_SEPARATOR).length;
-}
-
-export function executionRefusal(view: ReplView): string | undefined {
-  const refusal = view.state.refusal;
-  return refusal === undefined ? undefined : `! ${refusal.replaceAll("\n", " ")}`;
 }
 
 export function drawerGuidance(view: ReplView): string {
@@ -11247,7 +11240,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   if (rect === undefined || !workspace) {
     return rect;
   }
-  const top = Math.max(rect.y, workspaceTopRows(view.size) + (context.headerRefusal?.length ?? 0));
+  const top = Math.max(rect.y, workspaceTopRows(view.size));
   return { ...rect, y: top, height: Math.max(0, rect.y + rect.height - top) };
 }
 
@@ -11454,9 +11447,6 @@ function drawerFor(
   const viewportChildren = [
     viewport,
     ...fixedRows.map((one) => one.description),
-    // The header stays visible outside the drawer's rectangle. Its wheel
-    // target belongs to the active modal while that modal owns input.
-    ...(context.headerRefusalWindow !== undefined && !inline ? [refusalViewport()] : []),
     // The innermost modal, so it takes focus from the drawer it is opened over
     // and gives it back.
     ...(details === undefined ? [] : [details.panel.description]),
@@ -13660,15 +13650,6 @@ export const SOURCE_ANCHOR = "source:anchor";
 /** The Bindings pane's window, over the selected scope's values and answers. */
 const BINDINGS_WINDOW = "bindings";
 
-const HEADER_REFUSAL_WINDOW = "header-refusal";
-
-function refusalViewport(): ReplDescription<ReplAction> {
-  return describeNode({
-    key: `viewport:${HEADER_REFUSAL_WINDOW}`,
-    component: VIEWPORT,
-    input: { window: HEADER_REFUSAL_WINDOW },
-  });
-}
 /** The action row's own structural id, which admission measures against. */
 export const ACTION_ROW = "box:footer:actions";
 /** The right pane's tab row, which is also that column's header. */
@@ -13874,8 +13855,7 @@ export interface ReplPresentationContext {
    * row, which is the geometry question it is asking.
    */
   readonly guidance: readonly string[] | undefined;
-  readonly headerRefusal?: readonly string[];
-  readonly headerRefusalWindow?: ReplWindow | undefined;
+  readonly actionRefusal?: string | undefined;
   readonly drawerHelp?: readonly string[];
   /**
    * The rows this frame is drawing a refusal's own explanation in, or none.
@@ -14956,9 +14936,6 @@ export function presentationFor(
       }),
     );
   }
-  if (context.headerRefusalWindow !== undefined && !modalOpen(view)) {
-    composed.push(refusalViewport());
-  }
   // Placed only where the tree will hold them: a measuring pass mounts nothing.
   const placedDescriptions = context.measuring
     ? composed
@@ -15825,7 +15802,6 @@ export function admissionFor(input: {
   /** The drawer's notices, fitted, which its own window admits rows of. */
   readonly notices?: ReplPreparedNotices | undefined;
   readonly details?: readonly ReplFittedLine[] | undefined;
-  readonly headerRefusalWindow?: ReplWindow | undefined;
   readonly boundsOf: (id: string) => ReplBounds | undefined;
 }): ReplAdmission {
   const { view, manifest, widths, reading, preview, queue, notices, details, boundsOf, sessions } =
@@ -15839,12 +15815,6 @@ export function admissionFor(input: {
   for (const slot of manifest.viewports) {
     const bounds = boundsOf(slot.id);
     const capacity = capacityOf(bounds);
-    if (slot.window === HEADER_REFUSAL_WINDOW) {
-      if (input.headerRefusalWindow !== undefined && capacity > 0) {
-        windows.set(slot.window, input.headerRefusalWindow);
-      }
-      continue;
-    }
     if (slot.window === SIDEKICK_TAB_WINDOW) {
       const id = view.tabBody?.id;
       const list = input.tabList;
@@ -18516,9 +18486,7 @@ function workspaceControls(
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
-  // Described in the order drawn, which is the order the keyboard walks: the
-  // divider holding this one is above the queue, and the controls come before
-  // the box they sit on.
+  // Jump to latest precedes the queue in keyboard order.
   if (context.admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
     items.push(
       row(
@@ -20087,6 +20055,19 @@ function workspacePresentation(input: {
     ];
   };
 
+  const actionNotice = (region: ReplRegion, owner: "round" | "sidekick"): ReplBox[] =>
+    context.actionRefusal === undefined || (view.state.refusalOwner ?? "round") !== owner
+      ? []
+      : [
+          box({
+            id: `box:${owner}:refusal`,
+            region,
+            props: partsRowProps(1, 0),
+            text: " " + context.actionRefusal,
+            style: styleOf("failed-outcome"),
+          }),
+        ];
+
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
     const editing = draft.length > 0;
@@ -20112,6 +20093,7 @@ function workspacePresentation(input: {
       opening.length + controls.length === 0
         ? []
         : [...opening, spacer("box:round-bar:space", region), ...controls];
+    const notice = actionNotice(region, "round");
     const spaced = workspaceActivitySpacing(size) > 0;
     const sides = !editing && inside !== undefined && sidesShown(view);
     const bodyOf = (side: "reading" | "source", width: number | undefined): ReplBox => {
@@ -20232,6 +20214,7 @@ function workspacePresentation(input: {
                 }),
               ],
             }),
+            ...(bar.length === 0 ? notice : []),
             box({
               id: "box:round-editor:actions",
               region,
@@ -20255,13 +20238,14 @@ function workspacePresentation(input: {
               props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
               children: parts(["draft:running"], region),
             }),
-            ...(spaced
+            ...(spaced && notice.length === 0
               ? [box({ id: "box:round-activity:gap", region, props: partsRowProps(1, 0) })]
               : []),
           ]),
       ...(bar.length === 0
         ? []
         : [
+            ...notice,
             box({
               id: "box:round-bar",
               region,
@@ -20526,6 +20510,7 @@ function workspacePresentation(input: {
           }),
         ],
       }),
+      ...(showing && plugin === undefined ? actionNotice(region, "sidekick") : []),
       ...(tray.length === 0 && composer.length === 0
         ? []
         : [
@@ -20683,7 +20668,7 @@ function workspacePresentation(input: {
     const retry = parts(["notice:retry"], "inspection");
     const width = sidekickNoticeWidth(size) - 4;
     const headRows = headerRows("conversation", "inspection", header).length;
-    const top = workspaceTopRows(size) + (context.headerRefusal?.length ?? 0) + headRows;
+    const top = workspaceTopRows(size) + headRows;
     columns.push(
       box({
         id: "box:sidekick:notice",
@@ -20822,17 +20807,6 @@ function workspacePresentation(input: {
       ...answer.map((one) => part(one, "footer")),
     );
   }
-  const refusalRows = context.headerRefusal ?? [];
-  const refusalWindow = context.headerRefusalWindow;
-  const refusalId = "box:identity:refusal";
-  if (refusalWindow !== undefined) {
-    viewports.push({
-      id: refusalId,
-      region: "refusal",
-      window: HEADER_REFUSAL_WINDOW,
-      owner: `viewport:${HEADER_REFUSAL_WINDOW}`,
-    });
-  }
   regions.push({ region: "footer", id: "box:footer" });
   const views = ["sessions:heading", "entries:heading", "surface:sidekick"].flatMap(byKey);
   const viewCells =
@@ -20860,7 +20834,7 @@ function workspacePresentation(input: {
         children: [
           box({
             id: "box:identity",
-            props: stackProps(workspaceBarRows(size) + refusalRows.length),
+            props: stackProps(workspaceBarRows(size)),
             children: [
               box({
                 id: "box:identity:line",
@@ -20912,24 +20886,6 @@ function workspacePresentation(input: {
                 ],
               }),
               ...(outlet ? [viewLine] : []),
-              ...(refusalRows.length === 0
-                ? []
-                : [
-                    box({
-                      id: refusalId,
-                      props: stackProps(refusalRows.length),
-                      children: refusalRows.map((text, at) =>
-                        box({
-                          id: `${refusalId}:${at}`,
-                          props: bandRowProps(REPL_PALETTE.chromeSurface),
-                          text,
-                          style: styleOf(
-                            at === refusalWindow?.count ? "metadata" : "failed-outcome",
-                          ),
-                        }),
-                      ),
-                    }),
-                  ]),
             ],
           }),
           box({ id: "box:body", props: bodyProps(false), children: columns }),

@@ -133,7 +133,7 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
   for (let at = 0; at < `<${name} />`.length; at += 1) {
     yield* pty.type("\x7f");
   }
-  // Clearing the source removes the document refusal from the identity header.
+  // Editing the source clears the refusal above Submit.
   const deadline = Date.now() + ACT_MS;
   while (true) {
     const screen = yield* pty.shows();

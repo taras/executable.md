@@ -430,6 +430,7 @@ describe("Sidekick presentation: visible work owns its controls", () => {
     yield* stopSidekick(page);
     yield* page.until("the Sidekick returning to Send", sidekickIdle);
     expect(page.screen().shows("never reached")).toBe(false);
+    expect(page.screen().shows("the Sidekick was stopped")).toBe(false);
   });
 });
 

@@ -198,19 +198,17 @@ describe("wheel bursts in one input chunk", () => {
     yield* page.until("retained Message caret", (one) => one.shows("message-kept!"));
   });
 
-  it("a tick that clears a staged refusal moves the next one within the freed capacity", function* () {
+  it("a tick clears a Round refusal without changing chat capacity", function* () {
     // Each dotted segment is one probed path segment, so each stays within a file name.
     const name = ["Unknown", "Missing", "Absent"].map((at) => at + "Component".repeat(27));
     const request = `<${name.join(".")} />`;
-    const refusal = "! this entry cannot run here: Cannot resolve component:";
+    const refusal = "× this entry cannot run here:";
     const cell = { column: 140, row: 13 };
 
     function* endpoints(move: typeof burst) {
       return yield* scoped(function* () {
         const page = yield* useReplPage({ size: SIZE });
         yield* generateTypingHistory(page, 2, 1, false, 80);
-        // The name alone wraps the staged refusal past the searched paths, which
-        // vary by platform, so clearing it frees more rows than one tick moves.
         yield* intoDraft(page);
         yield* page.type(request);
         const drafted = yield* page.until("the unknown component in Draft", (one) =>
@@ -220,12 +218,11 @@ describe("wheel bursts in one input chunk", () => {
         yield* page.press("Submit", { onRow: "Discard" });
         const refused = yield* page.until("the staged refusal", (one) => one.shows(refusal));
         const start = tailLines(refused);
-        expect(start.length + 2).toBeLessThan(before.length);
+        expect(start).toEqual(before);
 
         yield* move(page, "up", cell, 2);
         expect(page.screen().shows(refusal)).toBe(false);
         const end = tailLines(page.screen());
-        expect(end.length).toBeGreaterThan(start.length);
         expect(end[0]).not.toBe(start[0]);
         return { start, end };
       });

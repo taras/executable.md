@@ -2557,7 +2557,10 @@ Bindings is available at the two three-column sizes.
 
 Follow starts pressed and keeps its live setting across rounds, navigation and
 resizing. A held queue offers **Resume queue** beside the other fixed actions.
-Stop shows `Held · Sidekick stopped` in gold. A reply failure shows
+When Stop holds the queue, it shows `Held · Sidekick stopped` in gold.
+Stop adds no separate notice, with or without a queue. It still cancels the
+turn, resolves its waits and preserves recorded outcomes and execution work.
+A reply failure shows
 `Held · Sidekick reply failed` in gold.
 
 A new Sidekick reply failure in the active conversation opens a notification
@@ -2717,8 +2720,8 @@ decides which rows and which controls exist. So what you can see, focus and clic
 are the same set, at every size, and a row the frame has no room for is never
 described as though it had somewhere to be.
 
-Execution action refusals use the top bar. Field refusals stay with their
-fields and Sidekick notices stay in the Sidekick pane. The timeline is the last
+Action refusals stay beside the controls they concern. Field errors stay
+with their fields. The timeline is the last
 row, and only its divider stands between it and the round bar.
 
 ## What the screen says the execution is doing
@@ -2812,12 +2815,18 @@ Round's row holds its whole time beside `Waiting for you`.
 
 A running Round's row is in the running colour, and one that waits or is paused is
 in the waiting colour. At 72×20 the row belongs to the Rounds outlet. The timeline
-marks the Round and holds **Answer** in all three outlets. An execution
-action refusal appears within the top bar, below the title and the view
-switcher, wrapping at the measured width as needed. The refusal
-gives the reason and any available recovery. When the refusal exceeds the
-top bar's available rows, it shows which rows are visible and wheel
-scrolling over the refusal reveals the remaining rows without moving focus.
+marks the Round and holds **Answer** in all three outlets.
+
+A refused action shows its reason and any recovery on one red line beginning
+with `×`. Fit the text to the pane, ending with an ellipsis when it runs long.
+A refused Sidekick action or message takes the last conversation row directly
+above the divider. The divider, queue and controls stay put. A refused Round
+action uses the blank row directly above the Round buttons. Where there is
+no gap, including at 72×20, it takes the preceding content row instead.
+
+The notice belongs to the view that owns the action. Switching views hides
+it and returning shows it again if it is still current. A subsequent action
+can clear or replace it, and a readiness refusal expires when readiness changes.
 
 **Readiness is read from the file and from this process together.** The durable
 side cannot answer it alone: a root close is recorded the moment a document

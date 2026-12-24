@@ -613,7 +613,7 @@ describe("REPL layout: what the application admits at each size", () => {
       lifecycle: NO_LIFECYCLE,
     };
     for (const { name, model } of histories) {
-      for (const size of [MEDIUM, NARROW]) {
+      for (const size of [WIDE, MEDIUM, NARROW]) {
         const where = `${name} ${size.columns}x${size.rows}`;
         yield* scoped(function* (): Operation<void> {
           const view = viewFor(
@@ -680,6 +680,14 @@ describe("REPL layout: what the application admits at each size", () => {
             where,
             true,
           ]);
+
+          const refused = reduceRepl(staged.state, { kind: "pause" }, model, IDLE);
+          const after = yield* presenter.commit({ ...staged, state: refused.state });
+          expect(after.regionOf("box:round-bar")).toEqual(row);
+          expect(after.regionOf("box:round-activity")?.y).toBe(
+            (status?.y ?? 0) - (size.columns === 72 ? 1 : 0),
+          );
+          expect(presenter.grid.rows()[row.y - 1]).toContain("× this process holds no live");
         });
       }
     }
@@ -1296,8 +1304,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
 
 describe("Owned footer, History and single-field inventory", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("keeps the full execution refusal readable from the narrow identity header", function* () {
-    // The long search path ends row five with a supplementary letter.
+  it("fits a refused draft above Submit without moving focus or the identity", function* () {
     const cutoff = "\u{10400}";
     const source = "<Nowhere />";
     const recovery = "/try-this-component-directory";
@@ -1305,7 +1312,6 @@ describe("Owned footer, History and single-field inventory", () => {
       size: NARROW,
       includes: [`/${"a".repeat(215)}/${"b".repeat(70)}${cutoff}continued`, recovery],
     });
-    const scroll = "Wheel here to read the refusal";
     yield* pasteDraft(page, source);
     yield* page.key("Tab");
     yield* page.key("Tab");
@@ -1316,21 +1322,13 @@ describe("Owned footer, History and single-field inventory", () => {
     );
     expect(refusal.rows[0]).toMatch(/^\s+XMD REPL\s+Sessions\s+Rounds\s+Sidekick\s*$/);
     expect(refusal.shows(recovery)).toBe(false);
-    expect(refusal.rows[6]).toContain(`${scroll} · 1–4 of `);
+    expect(refusal.rows[refusal.locate("Submit").row - 1].trim()).toMatch(/^× .*Nowhere.*…$/);
     expect(refusal.focuses("Submit")).toBe(true);
-
-    yield* page.wheel("down", refusal.locate("Cannot resolve component:"));
-    const tail = yield* page.until("the tail of the diagnostic", (one) => one.shows(recovery));
-    const from = Number(/· (\d+)–/.exec(tail.rows[6])?.[1]);
-    expect(tail.rows[7 - from]?.trimEnd()).toBe(`/${"b".repeat(70)}${cutoff}`);
-    expect(tail.focuses("Submit")).toBe(true);
-    yield* page.wheel("up", tail.locate(scroll));
-    yield* page.until("the start of the refusal again", (one) =>
-      one.shows("Cannot resolve component:"),
-    );
-
     const resized = yield* page.resize(MEDIUM);
-    expect(resized.shows(recovery)).toBe(true);
+    expect(resized.rows[resized.locate("Submit").row - 1]).toContain(
+      "× this entry cannot run here",
+    );
+    expect(resized.shows(recovery)).toBe(false);
     expect(resized.focuses("Submit")).toBe(true);
     yield* page.press("Show token usage");
     yield* page.until("the usage toggle responding", (one) => one.shows("☑ Show token usage"));
