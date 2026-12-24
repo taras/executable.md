@@ -1,3 +1,4 @@
+import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import { sleep } from "effection";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
@@ -110,7 +111,9 @@ for (const size of [
         size.columns < 120 ? REPL_PALETTE.applicationSurface : REPL_PALETTE.conversationSurface;
       expect(page.screen().rows[first.row]).not.toContain("↑");
       expect(page.screen().rows[first.row]).not.toContain("↓");
-      expect(page.screen().locate("Todo 2").row).toBe(page.screen().locate("Sidekick").row);
+      expect(page.screen().locate("Todo 2").row).toBe(
+        page.screen().locate("Sidekick", SIDEKICK_TABS).row,
+      );
       expect(page.screen().rows.some((row) => /\sX\s*$/.test(row))).toBe(false);
       expect(page.repl.terminal.screen?.styleAt(first.column, first.row).attrs).toContain(9);
       expect(page.repl.terminal.screen?.styleAt(first.column, first.row).background).toBe(
@@ -231,7 +234,7 @@ for (const size of [
       expect(page.screen().shows("☐ wrapped")).toBe(true);
       capture(page, "todo-queue-arrival");
 
-      yield* page.press("Sidekick");
+      yield* page.press("Sidekick", SIDEKICK_TABS);
       yield* page.until(
         "queue selected",
         (one) => one.shows("waiting-one") && !one.shows("done code"),
@@ -277,7 +280,7 @@ for (const size of [
         (one) => one.shows("inserted") && one.shows("waiting-one") && one.focuses("Todo 3"),
       );
       capture(page, "todo-after-switch");
-      yield* page.press("Sidekick");
+      yield* page.press("Sidekick", SIDEKICK_TABS);
       yield* page.until(
         "Sidekick restores Message and keeps the queue",
         (one) => one.shows("waiting-one") && !one.shows("inserted") && composerFocused(one),
@@ -305,7 +308,7 @@ for (const size of [
       expect(page.repl.fake.prompts[1]).toContain("waiting-two");
       expect(page.repl.fake.prompts[1]).not.toContain("waiting-one");
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
-      yield* page.press("Sidekick");
+      yield* page.press("Sidekick", SIDEKICK_TABS);
       yield* page.until("Message fixed entry after queue", (one) => composerFocused(one));
       yield* page.type("X");
       yield* page.until("Message caret retained", (one) => composerHolds(one, "kXept message"));

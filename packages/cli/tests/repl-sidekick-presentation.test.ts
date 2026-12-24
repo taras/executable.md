@@ -1,3 +1,4 @@
+import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import { makeRegistry } from "./support/fake-acp.ts";
 /** Read Sidekick work from the pane and controls the terminal actually shows. */
 
@@ -449,7 +450,7 @@ function chatLines(reading: ScreenReading, anchor: string): string[] {
   const column = anchors[0].indexOf(anchor);
   const end = composerShown(reading) ? composerAt(reading).row - 2 : reading.rows.length - 1;
 
-  const start = reading.locate(SIDEKICK).row;
+  const start = reading.locate(SIDEKICK, SIDEKICK_TABS).row;
   return pane.slice(start + 1, end).map((row) => {
     const text = row.slice(column).trim();
     return text.startsWith("Sidekick total") || /^\d+ turns? unavailable$/.test(text) ? "" : text;
@@ -1511,13 +1512,13 @@ describe("Model settings geometry and colours", () => {
       const page = yield* useReplPage({ size });
       page.repl.fake.configuration(ADVERTISED);
       if (size === NARROW) {
-        yield* page.press("Sidekick");
+        yield* page.press("Sidekick", SIDEKICK_TABS);
         yield* page.until("the compact composer", (one) => one.shows("scribe"));
       }
       yield* configureOpened(page);
       const frame = page.screen();
       const grid = page.repl.terminal.screen!;
-      const tab = frame.locate("Sidekick");
+      const tab = frame.locate("Sidekick", SIDEKICK_TABS);
       for (let x = tab.column; x < tab.column + 8; x++) {
         expect(grid.styleAt(x, tab.row + 1).foreground).toBe(0x7fd3e8);
       }

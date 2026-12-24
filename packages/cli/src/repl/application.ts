@@ -4276,6 +4276,7 @@ function reduced(
           ? {}
           : { restore: { kind: "focus" as const, key: roundNumberKey(round.order) } }),
         historyPage: undefined,
+        draftOpen: round === undefined ? state.draftOpen : false,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -18431,12 +18432,12 @@ export function timelineOf(view: ReplView): ReplTimeline {
   const number = (order: number, reveal: Readonly<Record<string, string>>): HistoryItem => {
     const entry = entries.get(order);
     const selected = order === reading;
-    const live = order === newest?.order && (frozen || !selected);
+    const live = order === newest?.order && (frozen || !selected || view.state.draftOpen);
     const target = live
       ? { select: "live", entry: newest.entry, order, settled: newest.settled }
       : entry === undefined || !inline
         ? undefined
-        : selected
+        : selected && !view.state.draftOpen
           ? // Its Round is already read, so it takes focus and asks for nothing.
             { select: "selected-round" }
           : { select: "history-round", entry: entry.key, order };
@@ -19070,7 +19071,8 @@ function workspacePresentation(input: {
             one.key === "transcript:transcript" ||
             one.key === "transcript:filter:clear" ||
             one.key === "transcript:jump" ||
-            one.key === "work:back") &&
+            one.key === "work:back" ||
+            one.key.startsWith("work:receipt:")) &&
           typeof one.text === "string"
         ? one.text.length
         : one.key === "transcript:selector" && context.selector !== undefined

@@ -444,7 +444,7 @@ describe("1113: project placement before live recovery", () => {
       yield* awaited("the next entry becoming ready", () =>
         readyForRound(screen.terminal.screen?.rows() ?? [], 2),
       );
-      screen.terminal.feed("\x074");
+      screen.terminal.feed("\x072");
       yield* awaited("New Round focused", () => focusedOn(screen.terminal.screen, "+ New Round"));
       screen.terminal.feed("\r");
       yield* awaited("Round editor focused", () =>

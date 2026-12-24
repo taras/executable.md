@@ -1,3 +1,4 @@
+import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -264,6 +265,7 @@ describe("REPL foreground command presentation E1", () => {
     yield* pasteDraft(page, "unsent entry draft");
     yield* page.until("the unsent draft", (one) => one.shows("unsent entry draft"));
     yield* page.type("\x073");
+    yield* page.key("Enter");
     const during = yield* page.until(
       "both command channels inside the owning reading",
       (one) =>
@@ -281,6 +283,7 @@ describe("REPL foreground command presentation E1", () => {
       one.shows("unsent entry draft still focused"),
     );
     yield* page.type("\x073");
+    yield* page.key("Enter");
     yield* writeTextFile(release, "release");
     yield* page.until("entry 1 settling", (one) => railMark(one, 1) === RAIL.ok);
     expect(page.screen().shows("live-stdout")).toBe(true);
@@ -383,7 +386,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.until("the preserved message", (one) => one.shows("message stays"));
     yield* page.type("\x073");
     yield* intoComposer(page);
-    const paneColumn = page.screen().locate("Sidekick").column;
+    const paneColumn = page.screen().locate("Sidekick", SIDEKICK_TABS).column;
     const neighbor = page.screen().rows.map((row) => row.slice(paneColumn));
     start.resolve();
     yield* page.until("the controlled process emitting its chunks", () => emitted);

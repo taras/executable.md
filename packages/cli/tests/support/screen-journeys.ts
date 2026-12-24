@@ -65,14 +65,17 @@ export function composerAt(reading: ScreenReading): ScreenCell {
 }
 
 /** The Sidekick's own Send and Stop, by the one bounded layout statement available. */
+export const SIDEKICK_TABS: ScreenScope = {
+  within: { top: 2, bottom: 3, left: 0, right: Infinity },
+};
 export const SIDEKICK_PANE: ScreenScope = {
-  after: SIDEKICK,
-  rightOf: SIDEKICK,
   within: {
     name: "the Sidekick pane above History",
     of: (reading) => ({
-      top: 0,
-      left: 0,
+      top: 3,
+      left: reading.found(SIDEKICK, SIDEKICK_TABS)
+        ? reading.locate(SIDEKICK, SIDEKICK_TABS).column
+        : reading.size.columns,
       right: reading.size.columns,
       bottom: reading.size.rows - 1,
     }),
@@ -303,7 +306,7 @@ function* pressTab(
 ): Operation<void> {
   for (let press = 0; press < 3 && !chosen(page.screen()); press += 1) {
     const before = page.screen().index;
-    yield* page.press(tabLabel);
+    yield* page.press(tabLabel, SIDEKICK_TABS);
     yield* page.until(`the screen after pressing ${tabLabel}`, (one) => one.index > before);
   }
   if (!chosen(page.screen())) {
@@ -415,10 +418,10 @@ export function sidekickIdle(reading: ScreenReading): boolean {
 export function paneLines(reading: ScreenReading): string[] {
   // A drawer over this pane covers its tab row, and then the pane draws none
   // of its own rows.
-  if (!reading.shows(SIDEKICK)) {
+  if (!reading.found(SIDEKICK, SIDEKICK_TABS)) {
     return [];
   }
-  const { row: tabs, column } = reading.locate(SIDEKICK);
+  const { row: tabs, column } = reading.locate(SIDEKICK, SIDEKICK_TABS);
   const floor = reading.rows[tabs].lastIndexOf("│", column) + 1;
   return reading.rows.map((row, index) =>
     index > tabs ? row.slice(Math.min(floor, row.length)) : "",

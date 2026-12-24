@@ -757,7 +757,7 @@
           <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
           <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
           <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+1,column:round.column+4}} />
-          <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+3,column:round.column-1}} />
+          <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+3,column:round.column}} />
           <Terminal.Screenshot name={"late-receipt-"+size[0]} />
         </Each>
         <Terminal.Key key="Ctrl+C" />
@@ -767,7 +767,7 @@
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
         <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
         <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+1,column:round.column+4}} />
-        <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+3,column:round.column-1}} />
+        <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+3,column:round.column}} />
         <Terminal.Screenshot name="late-receipt-reopened" />
       </XMD.Repl>
     </XMD.Build>
@@ -2041,7 +2041,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
       <File path="agent.cjs">{peer}</File>
       <XMD.Build checkout={checkout}>
         <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs">
-          <Terminal.WaitForText text="Sidekick" as="pane" />
+          <Terminal.WaitForText text="Sidekick" row={2} as="pane" />
           <Terminal.WaitForText text="∞" as="controls" />
           <Terminal.Type text="Hold the active reply." />
           <If condition={method === "Enter"}>
@@ -2099,7 +2099,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Type text="Read the live log." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Log row 39" as="tail" />
-        <Terminal.WaitForText text="Sidekick" as="pane" />
+        <Terminal.WaitForText text="Sidekick" row={2} as="pane" />
         <AssertEquals actual={tail.column >= pane.column} expected={true} />
         <Terminal.WaitForText text="Jump to latest" present={false} />
         <Terminal.Scroll at={tail} pattern="uuuu" />
@@ -2184,7 +2184,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="1 ✓" />
           <Terminal.WaitForText text="Source" as="tab" />
-          <Terminal.WaitForText text="Output" at={{row:tab.row,column:tab.column+9}} />
+          <Terminal.WaitForText text="Output" at={{row:tab.row,column:tab.column+10}} />
           <Terminal.WaitForText text="━━━━━━" row={tab.row+1} />
           <Terminal.WaitForText text="Parcel manifest" at={{row:tab.row+2,column:size.left}} bold={true} />
           <Terminal.WaitForText text="A17 ready for pickup." at={{row:tab.row+4,column:size.left}} />
@@ -2476,7 +2476,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Dispatch checklist" as="checklist" />
           <Terminal.WaitForText text="<REPL.Entry.Output" present={false} />
-          <Terminal.Scroll at={checklist} delta={7} />
+          <Terminal.Scroll at={checklist} delta={6} />
           <Terminal.WaitForText text="<REPL.Entry.Output" />
           <Terminal.WaitForText text="Seal both cartons." as="anchor" />
           <Terminal.WaitForText text="Round 12 ›" as="link" />
@@ -2631,7 +2631,7 @@ waiting in Submit.
   <TempDir>
     <File path="permission-sidekick.cjs">{sidekickPeer}</File>
     <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
-      <ReplBench.WaitForText text="Sidekick" as="pane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Earlier exchange complete." />
@@ -2684,7 +2684,7 @@ waiting in Submit.
   <TempDir>
     <File path="permission-sidekick.cjs">{sidekickPeer}</File>
     <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
-      <ReplBench.WaitForText text="Sidekick" as="pane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Earlier exchange complete." />
@@ -2837,7 +2837,7 @@ waiting in Submit.
       <File path="three-choices">enabled</File>
       <File path="permission-sidekick.cjs">{sidekickPeer}</File>
       <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
-        <ReplBench.WaitForText text="Sidekick" as="pane" />
+        <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
         <ReplBench.Type text="Say hello first." />
         <ReplBench.Key key="Enter" />
         <ReplBench.WaitForText text="Earlier exchange complete." />
@@ -3046,7 +3046,7 @@ waiting in Submit.
       <AssertEquals actual={decisionData.task.turn} expected="audit-B" />
       <Let as="choice" value={JSON.stringify({optionId: "deny-B"})} />
       <File path="release-1">{choice}</File>
-      <ReplBench.WaitForText text="Sidekick" as="pane" />
+      <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.WaitForText text="Deny log once chosen · decided by Sidekick" as="byB" />
       <AssertEquals actual={byB.column >= pane.column} expected={true} />
 

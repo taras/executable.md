@@ -1,3 +1,4 @@
+import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import {
   checklistLines,
   checklistSource,
@@ -1633,7 +1634,7 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.until("question closed", (one) => !formOpen(one));
       yield* sleep(30);
       if (size.columns === NARROW.columns) {
-        yield* page.press("Sidekick");
+        yield* page.press("Sidekick", SIDEKICK_TABS);
         yield* page.until("Sidekick outlet", (one) => one.shows("scribe"));
       }
       yield* page.press("scribe");

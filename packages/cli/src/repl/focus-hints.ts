@@ -109,8 +109,17 @@ function areaPosition(
     return tab && [tab.x, tab.y + 1];
   }
   if (digit === "2") {
-    const actions = position(["box:round-editor:actions"]);
-    return actions && [actions.x, actions.y - 1];
+    const actions = position(["box:round-editor:actions", "box:round-bar"]);
+    const opener = rows.find((row) => row.key === "draft:new");
+    return actions ? [actions.x, actions.y - 1] : opener && [opener.x, opener.y - 1];
+  }
+  if (digit === "5" || digit === "6") {
+    const heading = rows.find((row) =>
+      digit === "5"
+        ? row.key === "work:crumbs" || row.key === "draft:heading"
+        : row.key === "tab:sidekick",
+    );
+    return heading && [heading.x, heading.y + 1];
   }
   return undefined;
 }

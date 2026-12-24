@@ -294,9 +294,7 @@ describe("Paged REPL history", () => {
       (screen) => screen.rows.at(-1)?.includes("3 ⠋") === true && !screen.shows("New round draft"),
     );
     yield* page.press("1 ✓", HISTORY_ROW);
-    yield* page.until("the first entry selected", (screen) =>
-      screen.shows("Round 1 · ✓ completed"),
-    );
+    yield* page.until("the first entry selected", (screen) => screen.rows[2]?.includes("Round 1"));
     yield* page.press("Bindings");
     yield* page.until("the first entry Input", (screen) => screen.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);

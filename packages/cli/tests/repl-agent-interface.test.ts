@@ -4310,7 +4310,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         }
         expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
         if (size.columns === NARROW.columns) {
-          yield* page.type("\x074");
+          yield* page.type("\x075");
           yield* page.until("the preserved editor", (one) => one.focuses("New round draft"));
         }
         yield* page.press("Submit", { onRow: "Discard" });

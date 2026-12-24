@@ -1129,7 +1129,7 @@ describe("headless live UI", () => {
       yield* held.view.connect(yield* useReplScreen());
     });
     yield* visible(parent.terminal, "XMD REPL");
-    parent.terminal.feed("\x074\r");
+    parent.terminal.feed("\x072\r");
     yield* visible(parent.terminal, "New round draft");
     parent.terminal.feed("parent draft remains");
     yield* visible(parent.terminal, "parent draft remains");
