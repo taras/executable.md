@@ -178,7 +178,6 @@ const drawerContentKeys = [
   // The call line, which is also where an arriving request puts focus.
   "drawer:permission:anchor",
   "drawer:permission:turn",
-  "drawer:permission:dismissal",
 ];
 
 /** Every option kind a provider can offer, for the permission rows. */
@@ -1722,15 +1721,22 @@ describe("U2 — one action path, and one owner for a pending request", () => {
       },
     ));
 
-  it("U2: closing the drawer denies exactly once, through the authority", () =>
+  it("U2: explicit Deny cancels once when the provider only offers Allow", () =>
     captureReplEntry(
-      { owner: OWNER, name: "U2: closing the drawer denies exactly once, through the authority" },
+      { owner: OWNER, name: "U2: explicit Deny cancels once when the provider only offers Allow" },
       "agent-interface",
       INLINE_SOURCE_PATH,
       function* (entry) {
         const { session, stub } = yield* asking(
           {
-            review: { streaming: true, permission: { toolCallId: "call-1", kind: "edit" } },
+            review: {
+              streaming: true,
+              permission: {
+                toolCallId: "call-1",
+                kind: "edit",
+                options: [{ optionId: "once", name: "Allow once", kind: "allow_once" }],
+              },
+            },
             build: { streaming: true },
             check: { queued: true },
           },
@@ -1750,17 +1756,12 @@ describe("U2 — one action path, and one owner for a pending request", () => {
           liveReading(session),
         ).state;
         const tree = yield* useReplTree<ReplAction>();
-        yield* applied(tree, reading(opened, session));
-
-        // Escape on the drawer, which is the ordinary dismissal — and it does not
-        // close anything by itself, because denying is the authority's to do.
-        const dismissed = yield* tree.dispatch({ kind: "key", key: "Escape" });
-        if (!dismissed.ok || dismissed.value.outcome !== "action") {
-          throw new Error("Escape reached no drawer");
-        }
+        const frame = yield* drawn(tree, reading(opened, session));
+        const denial = yield* pointed(tree, frame, "drawer:permission:deny");
+        expect(denial).toEqual({ kind: "deny-permission", request: request.key });
         const transition = reduceRepl(
           opened,
-          dismissed.value.action,
+          denial,
           session.model,
           liveReading(session),
           yield* admissionOf(opened, session, WIDE),
@@ -1776,7 +1777,7 @@ describe("U2 — one action path, and one owner for a pending request", () => {
         yield* until(session, "the request being denied", () => stub.outcomes.size === 1);
         // Denied once, by the provider's own denial rather than a rule spelled here.
         expect(stub.answers.get("call-1")).toBe(1);
-        expect(stub.outcomes.get("call-1")).toBeDefined();
+        expect(stub.outcomes.get("call-1")).toEqual({ outcome: "cancelled" });
         // A second dismissal of the same key settles nothing more.
         expect(session.permissions.dismiss(request.key)).toBe(false);
         expect(stub.answers.get("call-1")).toBe(1);
@@ -2262,7 +2263,6 @@ describe("U4 — the loop wakes for Agent work", () => {
       yield* page.until("the permission drawer", (one) => drawerOpen(one));
       expect(terminal.presented.length).toBeGreaterThan(beforeAsking);
       expect(terminal.fed).toBe(keystrokes);
-      expect(page.screen().shows("Escape denies this request")).toBe(true);
       expect(terminal.fed).toBe(keystrokes);
       expect(stub.outcomes.size).toBe(0);
 
@@ -3019,11 +3019,11 @@ describe("U7 — the permission drawer is windowed", () => {
       },
     ));
 
-  it("U7: closing a scrolled drawer answers nothing, and Escape denies exactly once", () =>
+  it("U7: Close and Escape hide a scrolled drawer, and the same request can be reopened", () =>
     captureReplEntry(
       {
         owner: OWNER,
-        name: "U7: closing a scrolled drawer answers nothing, and Escape denies exactly once",
+        name: "U7: Close and Escape hide a scrolled drawer, and the same request can be reopened",
       },
       "agent-interface",
       INLINE_SOURCE_PATH,
@@ -3089,11 +3089,16 @@ describe("U7 — the permission drawer is windowed", () => {
           liveReading(session),
           yield* admissionOf(at, session, NARROW),
         );
-        expect(answer(session, dismissed.intent)).toBe(true);
-        yield* until(session, "the request being denied", () => stub.outcomes.size === 1);
-        expect(stub.answers.get("call-1")).toBe(1);
-        expect(session.permissions.dismiss(request.key)).toBe(false);
-        expect(stub.answers.get("call-1")).toBe(1);
+        expect(dismissed.intent.kind).toBe("none");
+        expect(dismissed.state.permission).toBeUndefined();
+        expect(dismissed.state.route.drawers).toEqual([]);
+        expect(stub.outcomes.size).toBe(0);
+        const reopened = yield* acted(
+          dismissed.state,
+          { kind: "select-permission", request: request.key },
+          session,
+        );
+        expect(reopened.permission).toBe(request.key);
         expect(session.live).toBe(true);
       },
     ));

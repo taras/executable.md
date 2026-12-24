@@ -554,11 +554,17 @@ describe("F2 — invalid stays open; valid is exact", () => {
     expect(first.state.form.carets?.["project"]?.offset).toBe(2);
     const rejected = {
       ...first.state,
-      form: { ...first.state.form, messages: [{ field: "project", message: "try again" }] },
+      form: {
+        ...first.state.form,
+        messages: [
+          { field: "project", message: "try again" },
+          { field: "description", message: "too short" },
+        ],
+      },
     };
     const continued = yield* drive(rejected, live, [{ kind: "type", field: "project", text: "!" }]);
     expect(continued.state.form.values).toEqual({ project: "a\u0301!界", description: "other" });
-    expect(continued.state.form.messages).toEqual([]);
+    expect(continued.state.form.messages).toEqual([{ field: "description", message: "too short" }]);
   });
 
   it("F2: choosing Request changes with no feedback keeps the question and says why", function* () {
@@ -712,24 +718,31 @@ describe("F2 — invalid stays open; valid is exact", () => {
     expect(asked.answer()).toEqual({ decision: "Approve", feedback: "" });
   });
 
-  it("F2: closing discards the draft, answers nothing, and reopens empty", function* () {
-    const asked = yield* askingFor(PLAN_SCHEMA);
+  it("F2: closing keeps ordinary values, clears passwords, and leaves the question pending", function* () {
+    const asked = yield* askingFor({
+      type: "object",
+      properties: {
+        feedback: { type: "string" },
+        token: { type: "string", writeOnly: true },
+      },
+      additionalProperties: false,
+    });
     const live = asking(asked.question);
     const { state, transitions } = yield* drive(opened(live), live, [
       { kind: "type", text: "half written", field: "feedback" },
+      { kind: "type", text: "test secret", field: "token" },
       { kind: "close-drawer" },
     ]);
-    expect(state.form).toEqual(EMPTY_FORM);
+    expect(state.form.values).toEqual({ feedback: "half written" });
     // Closing owes nobody anything: a dismissal that came back as an answer
     // would send the half-written draft to the schema on its way out.
-    expect(transitions[1]?.intent.kind).toBe("none");
+    expect(transitions[2]?.intent.kind).toBe("none");
     yield* sleep(0);
     expect(asked.answer()).toBe(undefined);
-    // Still pending, and reopening starts with nothing in it.
     const reopened = yield* drive(state, live, [
       { kind: "open-drawer", drawer: { kind: "live-elicit" } },
     ]);
-    expect(reopened.state.form.values).toEqual({});
+    expect(reopened.state.form.values).toEqual({ feedback: "half written" });
   });
 
   it("F2: an astral scalar survives typing, and one erase removes one scalar", function* () {

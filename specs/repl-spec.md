@@ -604,11 +604,9 @@ of the recorded answer rather than because of anything this process remembered.
 An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
 it belongs to; a required field that was left out has its message under it too.
-Escape closes the drawer without answering and discards what was
-typed into it — an *entry's* drawer, whose own close works this way unless the
-[Sidekick is waiting too](#the-sidekicks-question) and whose
-rule the Sidekick's form does not share; the question stays open, so **Answer**
-is back in the timeline and activating it opens the drawer again. An answer the schema accepts ends
+Escape and **Close** hide the drawer and keep the question pending. Ordinary
+draft values are kept and passwords are cleared. **Answer** in the timeline
+reopens the same question. An answer the schema accepts ends
 the question, and the drawer goes with it: it leaves the screen and it leaves the
 location, because a URL naming a drawer nothing mounts describes a view nobody can
 be shown. A question that disappears some other way — teardown, or a settlement
@@ -1516,15 +1514,14 @@ decides nothing and a person moves to a choice before Enter can select it.
 The drawer has the layout of an [answer form](#one-live-journey): a white
 **Permission requested** heading, a filled **Close** at the right end of that row,
 and the ordinary divider below. Under it come the question, the command, the tool
-kind, the waiting turn, **Your decision**, the choices and `Escape denies this
-request. The session keeps running.` One blank row separates each part, and each
+kind, the waiting turn, **Your decision**, and the choices. One blank row
+separates each part and each
 wrapped row of buttons from the next. The tool kind has no blank row between it
 and the waiting turn. Everything starts at the same left edge, and the command has
 a grey line at its left on every row it takes. At 72×20 the drawer fills the space
 between the top bar and the timeline.
 
-Escape denies the request, as the provider's own deny choice does. **Close** hides
-the drawer and answers nothing. The request keeps waiting, the draft or modal it
+Escape and **Close** hide the drawer and leave the request unanswered. The request keeps waiting, the draft or modal it
 interrupted comes back, and **Answer** or **Answer permission** opens it again. A
 request opens by itself at most once, so one that was closed stays closed until a
 person asks for it. A different request can still open by itself. While another modal holds
@@ -1600,12 +1597,13 @@ behind it, so however many options a provider offers, each one can be reached an
 decision** and the first row of choices in view, and brings each button into view as
 focus reaches it.
 
-Choosing one answers that request, and Escape denies it, which is the
-same decision the session's own policy would make and is recorded as such. Either
-way the drawer goes only when the request is settled — a screen that closed
-first would be claiming an answer nobody gave — and focus returns to the turn
-that was waiting. **Close** claims no answer, so it takes effect at once, and focus
-goes to **Answer** where no draft or modal was interrupted.
+Choosing a provider option answers the request. When no provider option denies
+it, **Deny** follows the provider's options and precedes **Let Sidekick decide**
+when that control is available. **Deny** uses the session's denial rule and
+records the person's decision. The session keeps running. After an answer,
+the drawer closes when the request settles and focus returns to the waiting
+turn. Escape and **Close** hide the drawer immediately and return focus to
+**Answer** when there was no interrupted draft or modal.
 
 A retained audit is inert. What the history holds is what was granted, read and
 never answered again — a recorded request offers no control, and a cold process
@@ -1792,11 +1790,9 @@ otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
 field, and opening a permission request starts on **Your decision**. Escape closes the top drawer.
 
-Escape on a permission request settles its denial before restoring its waiting
-turn, or the modal it interrupted, and **Close** restores the same modal and leaves the
-request waiting; entry
-question close discards its values unless the Sidekick is waiting too, Sidekick
-question close keeps them, and Configure close discards unapplied choices. Successful answers retain their own
+Escape and **Close** restore the pane or modal a permission request
+interrupted and leave that request waiting. Closing either question form keeps ordinary draft
+values and clears passwords. Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
 restoration. The rows around the body stay where they are — **XMD REPL** stays
 reachable from inside an open drawer, where it belongs to that drawer. The
@@ -2431,8 +2427,10 @@ A visible entered delimiter shows its call's state in its angle brackets:
 cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
 Once the Round settles, its delimiters show the outcomes [its root result
 recorded](#what-a-settled-entry-recorded-about-its-instructions).
-Only the deepest current instruction carries the instruction marker. A running
-timer is active and carries no badge.
+Each innermost running instruction carries its own instruction marker. Running
+instructions carry no active badge. During parallel work, the live reading
+shows the current instructions in their authored source and uses the same
+rail and full text width.
 
 The document's text wraps at the pane's padded right edge. The execution rail
 and authored indentation sit at its left, and no column is reserved for status

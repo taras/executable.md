@@ -17,9 +17,6 @@ import { exitCode, MARKDOWN_DEADLINES, oneFileCommand } from "../lib/runtime-tes
 
 const ROOT = new URL("../../", import.meta.url);
 
-/** The runtimes that record exclusions; Deno records none by design. */
-const EXCLUDING: Runtime[] = ["node", "bun"];
-
 describe("test discovery", () => {
   it("returns sorted repository-relative paths", function* () {
     const files = yield* listTestFiles(ROOT);
@@ -117,8 +114,7 @@ describe("runtime exclusions", () => {
   });
 
   it("gives every exclusion a reason and an issue", function* () {
-    for (const runtime of EXCLUDING) {
-      expect(exclusions[runtime].length).toBeGreaterThan(0);
+    for (const runtime of RUNTIMES) {
       for (const entry of exclusions[runtime]) {
         expect(entry.reason.trim().length).toBeGreaterThan(0);
         expect(entry.issue).toMatch(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/);
@@ -136,6 +132,14 @@ describe("runtime exclusions", () => {
 });
 
 describe("the applicable corpus", () => {
+  for (const runtime of RUNTIMES) {
+    it(`includes the sealed XMD artifact suite exactly once under ${runtime}`, function* () {
+      const artifact = "packages/workflow/tests/xmd-artifact.test.ts";
+      const files = yield* applicableTestFiles(runtime, ROOT);
+      expect(files.filter((file) => file === artifact)).toEqual([artifact]);
+    });
+  }
+
   it("is discovery minus exactly that runtime's manifest, still sorted", function* () {
     const discovered = yield* listTestFiles(ROOT);
 

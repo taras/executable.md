@@ -659,6 +659,10 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "delegate-permission", request, entry, message }
       : undefined;
   }
+  if (select === "permission-deny") {
+    const request = named["request"];
+    return typeof request === "string" ? { kind: "deny-permission", request } : undefined;
+  }
   if (select === "permission-dismiss") {
     const request = named["request"];
     return typeof request === "string" ? { kind: "dismiss-permission", request } : undefined;
