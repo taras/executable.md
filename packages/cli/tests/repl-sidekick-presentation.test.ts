@@ -3647,7 +3647,18 @@ describe("Sidekick original acknowledged history submission identity", () => {
     yield* page.type(HI_THIRD);
     yield* page.until("the frozen Draft holding its source", (one) => draftShows(one, HI_THIRD));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the frozen Run refusal", (one) => one.shows("live head"));
+    const frozen = yield* page.until("the frozen Run refusal", (one) =>
+      one.shows("× this view is frozen at an earlier history"),
+    );
+    expect(readsHistoryPosition(frozen)).toBe(true);
+    expect(frozen.locate("× this view").row).toBe(frozen.locate("Discard").row - 1);
+    // At 160 columns the Round notice ends before the recovery advice.
+    yield* page.resize({ columns: 240, rows: 36 });
+    yield* page.until("the full frozen Run refusal", (one) =>
+      one.shows(
+        "× this view is frozen at an earlier history position. Return to the live head to submit.",
+      ),
+    );
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(2);
     expect(draftShows(page.screen(), HI_THIRD)).toBe(true);
     yield* pressLive(page);
