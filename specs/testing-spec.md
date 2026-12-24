@@ -1098,8 +1098,11 @@ targets, each on its own native runner. It alone runs
 `scripts/tests/bun-standalone.test.ts`, `scripts/tests/advisory-lock.test.ts`,
 `scripts/tests/bun-session-ownership.test.ts` and
 `scripts/tests/bun-sidekick-sessions.test.ts` under Bun, so all four are
-excluded from the Bun shards; the Deno shards keep the second. Each suite runs
-even when an earlier one fails, so each row reports all of its own. The last suite
+excluded from the Bun shards; the Deno shards keep the second. Before them, each
+row rebuilds the Claude module once and [compares it with the one Deno
+prepared](release-process-spec.md#preparing-it-with-bun), within five minutes. Each
+suite runs even when that comparison or an earlier suite fails, so each row reports
+all of its own. The last suite
 drives POSIX terminals and signals, and the Windows row does not run it. The job
 needs the required `standalone-bun-inputs` job, which prepares
 the generated modules every row embeds. After downloading them, each row installs

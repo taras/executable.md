@@ -36,6 +36,7 @@ interface Step {
   name?: string;
   run?: string;
   shell?: string;
+  timeoutMinutes?: unknown;
   uses?: string;
   with?: Record<string, string>;
   workingDirectory?: string;
@@ -102,6 +103,7 @@ function steps(value: unknown, label: string): Step[] {
       name: "name" in step ? string(step.name, `${label}[${index}].name`) : undefined,
       run: "run" in step ? string(step.run, `${label}[${index}].run`) : undefined,
       shell: "shell" in step ? string(step.shell, `${label}[${index}].shell`) : undefined,
+      timeoutMinutes: step["timeout-minutes"],
       uses: "uses" in step ? string(step.uses, `${label}[${index}].uses`) : undefined,
       with: "with" in step ? stringRecord(step.with, `${label}[${index}].with`) : undefined,
       workingDirectory:
@@ -140,6 +142,9 @@ function job(value: unknown, label: string): Job {
 
 /** The one command that installs dependencies in a `standalone-bun` row. */
 const STANDALONE_BUN_INSTALL = "bun --no-install scripts/setup-bun-deps.ts";
+
+/** The one preparation a `standalone-bun` row performs, in scratch of its own. */
+const STANDALONE_BUN_CLAUDE = "bun --no-install scripts/prepare-claude-bun.ts --compare";
 
 /** What the `standalone-bun` job runs on each target, and no other Bun job runs. */
 const STANDALONE_BUN_SUITES = [
@@ -803,14 +808,15 @@ describe("the standalone Bun job", () => {
       "git config --global core.autocrlf false",
       STANDALONE_BUN_INSTALL,
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
+      STANDALONE_BUN_CLAUDE,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
-    // One suite's failure still leaves the others' results to be read, and only
-    // the suite that needs a POSIX terminal is left out anywhere.
+    // Neither the comparison's failure nor one suite's hides the results after it,
+    // and only the suite that needs a POSIX terminal is left out anywhere.
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 2 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 3 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
@@ -859,6 +865,32 @@ describe("the standalone Bun job", () => {
       expect(pin).toBeLessThan(install);
       expect(standalone.steps[pin]?.with).toEqual(version);
     }
+  });
+
+  /**
+   * The rows install the workspace, and separately rebuild the Claude module in
+   * scratch. The rebuild is held to the module the Deno job handed over, which
+   * stays the input of every suite after it.
+   */
+  it("rebuilds the Claude module once on every target and compares it", function* () {
+    const parsed = yield* workflow();
+    const { steps } = matrixJob(parsed, JOB);
+    const at = steps.findIndex((step) => step.run === STANDALONE_BUN_CLAUDE);
+    const host = steps.findIndex((step) => step.id === "host");
+    expect(host).toBeGreaterThan(-1);
+    expect(at).toBe(host + 1);
+    expect(steps[at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
+    // No condition leaves a target out, and a failure is the row's failure.
+    expect(steps[at]).toEqual({
+      name: "Claude adapter rebuilt with Bun, against the module Deno prepared",
+      run: STANDALONE_BUN_CLAUDE,
+      timeoutMinutes: 5,
+    });
+    expect(
+      Object.entries(parsed).flatMap(([id, { steps }]) =>
+        steps.flatMap((step) => (step.run?.includes("prepare-claude-bun") ? [id] : [])),
+      ),
+    ).toEqual([JOB]);
   });
 
   it("is the only Bun job that runs these suites", function* () {

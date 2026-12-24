@@ -875,8 +875,10 @@ recipe (§13) refuses.
 
 Each row checks out the repository, sets up Bun 1.5.0 and the Deno peer, and
 downloads those generated modules. It then runs
-`bun --no-install scripts/setup-bun-deps.ts`, records its host, and runs its
-suites, in that order. The command is the dependency phase of setup alone. It
+`bun --no-install scripts/setup-bun-deps.ts`, records its host, rebuilds the
+Claude module in scratch to compare it (§11), and runs its suites, in that order.
+A failed comparison fails the row and leaves its suites to run. The dependency
+command is the dependency phase of setup alone. It
 installs into a separate fresh checkout, prepares no generated module and records
 no prepared state, so `scripts/compile-bun.ts` still refuses the tree it leaves.
 
@@ -975,6 +977,55 @@ The payload contains the adapter runtime, one patched SDK runtime, truthful exec
 ACP explicitly includes the generated module in JSR publication. The npm builder copies it with the member and emits its imported graph. Canonical compilation embeds it through that same graph for every release target, without including producer trees or input archives. `deps:target` retains its existing target-cache-only role. Each source, package or release caller prepares before its first graph consumer; no published distribution needs the producer checkout or a runtime build.
 
 Exact public source and SDK hashes, patch and compiler pins, deterministic file/container metadata, expected archive/module hashes and runtime correspondence are verified independently. Fresh preparation reproduces identical output. Distribution checks inspect JSR contents, execute the emitted npm package and exercise the host binary's prepared Claude path with a fake backend. `verify:clean` prepares a clone and proves the subsequent builds stay offline and leave dependency state and locks unchanged.
+
+### Preparing it with Bun
+
+`bun --no-install scripts/prepare-claude-bun.ts` produces the same module with Bun
+1.5.0, Git and the system's tar, and starts no other program. It runs in a separate
+checkout that [the native dependency phase](#the-native-dependency-phase)
+installed: a `standalone-bun` row or a disposable reproduction of one. It installs
+no workspace dependency, records no readiness and is not a setup command; `deno
+task setup` prepares every other checkout.
+
+- Without an argument it writes the gitignored module, replacing an earlier one
+  only when the new one is complete.
+- With `--compare` it first requires the module already there to be the recipe's,
+  rebuilds into scratch and requires equal bytes. It never writes to the module it
+  was given or uses it in the rebuild.
+
+Any other argument or Bun is refused before anything is read or downloaded.
+
+Verification, patching, packing, expected hashes and publication are the ones
+`deno task deps` uses. These steps differ:
+
+1. The environment of every program is private to the run: home, configuration,
+   package cache and temporary directories are new and empty. `PATH`, the variables
+   Windows needs to start a program, and proxy and certificate settings are kept.
+   Package-manager settings, `NODE_PATH`, preload options and Git's system
+   configuration are not.
+2. `bun install --offline --lockfile-only --ignore-scripts` derives `bun.lock` from
+   the verified `package-lock.json`. Source that already carries a Bun lock or a
+   `node_modules` is refused. The derived bytes must have the one SHA-256 the
+   script records, on every host, and must name the compiler and SDK versions and
+   integrities that `package-lock.json` and the recipe agree on. Nothing is
+   installed before that.
+3. `bun install --frozen-lockfile --ignore-scripts --omit optional` installs from
+   that lock, and is the only command that downloads packages. The installed
+   compiler's version and entry and the installed SDK declarations are then checked.
+4. The same Bun runs that compiler, by its path inside the source.
+
+Each of those three commands must leave every lock it started with as it was,
+whether it succeeds or fails. Damage is reported after the command's own failure, and a
+damaged input is never restored. A failed download is retried by running the
+preparation again. On Windows the extraction leaves out upstream's one symbolic
+link, which nothing compiles or packs.
+
+Cancellation stops the running program and waits for it to close before scratch is
+removed. A write or rename that has started is waited for too: before the rename
+the previous module is untouched, and a rename that completes leaves the new one.
+
+Each `standalone-bun` row runs `--compare` once, against the module Deno prepared on
+Linux. That module stays the input of the row's suites and of every release.
 
 ### Maintained Codex adapter
 

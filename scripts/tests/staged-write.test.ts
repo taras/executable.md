@@ -1,13 +1,13 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { all, scoped, spawn, suspend, until } from "effection";
+import { all, race, scoped, sleep, spawn, suspend, until } from "effection";
 import type { Operation } from "effection";
 import { readdir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { pathToFileURL } from "node:url";
 
-import { FileWrites, replaceThroughStaging } from "../lib/staged-write.ts";
+import { FileRenames, FileWrites, replaceThroughStaging } from "../lib/staged-write.ts";
 import type { WriteFile } from "../lib/staged-write.ts";
 
 function* target(contents: string): Operation<URL> {
@@ -100,6 +100,49 @@ describe("replaceThroughStaging", () => {
     expect(order).toEqual(["write:start", "write:settle"]);
     expect(yield* directoryOf(file)).toEqual(["package.json"]);
     expect(yield* readTextFile(file)).toEqual("before");
+  });
+
+  /**
+   * A rename that has started can still replace the target, so a halt that
+   * returned first would hand back a file about to change.
+   */
+  it("waits for a rename that has started when halted, and leaves it complete", function* () {
+    const file = yield* target("before");
+    const order: string[] = [];
+    const started = gate();
+    const held = gate();
+
+    yield* FileRenames.with(
+      (from, to) => {
+        order.push("rename:start");
+        started.open();
+        return held.promise
+          .then(() => rename(from, to))
+          .then(() => {
+            order.push("rename:settle");
+          });
+      },
+      function* () {
+        try {
+          const task = yield* spawn(() => scoped(() => replaceThroughStaging(file, "after")));
+          yield* until(started.promise);
+          const halting = yield* spawn(function* () {
+            yield* task.halt();
+            order.push("halt:return");
+          });
+          yield* race([halting, sleep(250)]);
+          expect(order).toEqual(["rename:start"]);
+          held.open();
+          yield* halting;
+        } finally {
+          held.open();
+        }
+      },
+    );
+
+    expect(order).toEqual(["rename:start", "rename:settle", "halt:return"]);
+    expect(yield* readTextFile(file)).toEqual("after");
+    expect(yield* directoryOf(file)).toEqual(["package.json"]);
   });
 
   /**
