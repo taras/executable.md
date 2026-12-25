@@ -16,7 +16,7 @@
  *   "File.Delete": ["self-closing"],
  *   Glob: ["self-closing"],
  *   Syntax: ["self-closing"],
- *   Elicit: ["paired"],
+ *   Elicit: ["paired", "fields"],
  * }
  * ```
  *
@@ -30,6 +30,9 @@
  * ask the person first, which is what makes "preview this, then confirm it" a
  * program an Agent can write. Its owner offers the paired form as a write, so a
  * `read` selection admits no question and promises nobody will be interrupted.
+ * It is selected with its fields, and only by a host whose provider shows them: a
+ * question is written with fields, so a host that cannot show one offers no
+ * `<Elicit>` rather than one nobody could answer.
  *
  * `Dir` and `Fetch` are absent rather than present-and-bounded. An ordinary run
  * creates no directory and reads no network on a document's behalf, and
@@ -66,7 +69,7 @@ import { Component } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
 import type { Operation } from "effection";
 
-/** The names and forms every ordinary host offers. */
+/** The names and forms every ordinary host offers, whether or not it can ask. */
 export function ordinaryGeneratedSelection(): GeneratedSelection {
   return {
     File: ["self-closing", "paired"],
@@ -74,7 +77,6 @@ export function ordinaryGeneratedSelection(): GeneratedSelection {
     Glob: ["self-closing"],
     Cwd: ["self-closing"],
     Syntax: ["self-closing"],
-    Elicit: ["paired"],
   };
 }
 
@@ -109,16 +111,16 @@ export function useOrdinaryGeneratedSelection(): Operation<void> {
 }
 
 /**
- * The ordinary selection, and fields inside its `<Elicit>`.
+ * The ordinary selection, and `<Elicit>` with its fields.
  *
- * For a host whose provider shows them: a run's terminal or browser, and a REPL
- * entry's drawer or the client of a child.
+ * For a host whose provider shows them: a run's terminal or browser, the Plan
+ * writer's browser, and a REPL entry's drawer or the client of a child.
  */
 export function fieldsGeneratedSelection(): GeneratedSelection {
   return { ...ordinaryGeneratedSelection(), Elicit: ["paired", "fields"] };
 }
 
-/** Offer what `xmd run` and its run children offer. */
+/** Offer what `xmd run`, its run children and the Plan writer offer. */
 export function useRunGeneratedSelection(): Operation<void> {
   return useGeneratedFallback(fieldsGeneratedSelection());
 }

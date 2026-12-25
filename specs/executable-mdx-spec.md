@@ -4770,14 +4770,16 @@ renders nothing, and the bound value is validated — decided by the ordinary
 value-component rule, before the operation runs. One name runs one
 implementation, however many spellings are selected for it.
 
-**The ordinary selection is File, File.Delete, Glob, Syntax and Elicit.**
-`xmd run` and every `host="run"` child offer the same map: `File` in both
-spellings, self-closing `File.Delete`, self-closing `Glob`, self-closing
-`Syntax` and paired `Elicit` with [fields](#generated-fields), which both of
-their providers show. A REPL entry offers the same. `xmd test` and the Plan writer
-offer that map without fields. Which class each of those reaches is the owner's
-answer, so a `read` selection reaches the reading spellings alone. `Dir` and
-`Fetch` are absent rather than offered with nothing they could do.
+**The ordinary selection is Cwd, File, File.Delete, Glob, Syntax and Elicit.**
+`xmd run` and every `host="run"` child offer the same map: self-closing `Cwd`,
+`File` in both spellings, self-closing `File.Delete`, self-closing `Glob`,
+self-closing `Syntax` and paired `Elicit` with [fields](#generated-fields), which
+both of their providers show. A REPL entry offers the same, and so does the Plan
+writer, whose browser provider shows them. `xmd test` installs no provider, so it
+offers that map without `Elicit`; an authored `<Elicit>` in a test document, and
+the `<Answers>` that answer it, are unaffected. Which class each of those reaches
+is the owner's answer, so a `read` selection reaches the reading spellings alone.
+`Dir` and `Fetch` are absent rather than offered with nothing they could do.
 
 `<Elicit>` reaches the `write` class because asking is not reading: core's own
 declaration offers its paired form as a write, and the selection names the

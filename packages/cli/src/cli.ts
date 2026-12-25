@@ -1776,7 +1776,7 @@ function* runDocument(
   // execution runs in. It delegates first, so a host that attached its own
   // selection keeps it, and this
   // command's selection answers only where nothing else did. A test document has
-  // no provider to show a question's fields, so it is offered none.
+  // no provider to ask a person with, so a fragment there is offered no question.
   yield* mode.testing ? useOrdinaryGeneratedSelection() : useRunGeneratedSelection();
 
   // One authoritative execution, and only one. What a host attaches travels as

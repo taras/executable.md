@@ -125,14 +125,13 @@ describe("Tier FE — the ordinary selection is middleware, and it delegates", (
    * value: a selection assembled by calling the thing under test would prove
    * only that it equals itself.
    */
-  it("FE24: the ordinary selection is exactly Cwd, File, File.Delete, Glob, Syntax and Elicit", function* () {
+  it("FE24: the ordinary selection is exactly Cwd, File, File.Delete, Glob and Syntax", function* () {
     expect(ordinaryGeneratedSelection()).toEqual({
       Cwd: ["self-closing"],
       File: ["self-closing", "paired"],
       "File.Delete": ["self-closing"],
       Glob: ["self-closing"],
       Syntax: ["self-closing"],
-      Elicit: ["paired"],
     });
     // `Dir` and `Fetch` are absent rather than offered with nothing a fragment
     // could usefully do with them.
@@ -141,7 +140,7 @@ describe("Tier FE — the ordinary selection is middleware, and it delegates", (
     yield* useScope();
   });
 
-  it("FE24: a run offers the ordinary selection, and fields inside its question", function* () {
+  it("FE24: a run offers the ordinary selection, and a question with its fields", function* () {
     const offered = yield* scoped(function* () {
       yield* useRunGeneratedSelection();
       return yield* Component.operations.generated;
