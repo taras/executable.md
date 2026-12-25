@@ -354,11 +354,25 @@ describe("prepared tty preflight", () => {
     yield* rm(join(output, "extra.js"));
     expect(unprepared(root)).toBeUndefined();
 
-    const rust = new URL(MARKDOWN_BOUNDARY_SOURCE + "src/lib.rs", root);
-    const originalRust = yield* readTextFile(rust);
-    yield* writeTextFile(rust, originalRust + "\n");
-    expect(unprepared(root)).toContain("src/lib.rs changed since dependencies were installed");
-    yield* writeTextFile(rust, originalRust);
+    const sources = (yield* readdir(new URL(`${MARKDOWN_BOUNDARY_SOURCE}src/`, REPO))).sort();
+    expect(sources).toEqual(["indent.rs", "lib.rs"]);
+    for (const name of ["Cargo.lock", ...sources.map((source) => `src/${source}`)]) {
+      const path = MARKDOWN_BOUNDARY_SOURCE + name;
+      yield* copyFile(new URL(path, REPO), new URL(path, root));
+      const input = new URL(path, root);
+      const original = yield* readTextFile(input);
+      yield* writeTextFile(input, original + "\n");
+      expect(unprepared(root)).toBe(`${path} changed since dependencies were installed`);
+      yield* writeTextFile(input, original);
+      expect(unprepared(root)).toBeUndefined();
+    }
+
+    const indent = MARKDOWN_BOUNDARY_SOURCE + "src/indent.rs";
+    yield* rm(new URL(recordedCopy(indent), root));
+    expect(unprepared(root)).toBe(`${PREPARED_MARKER} has no record of ${indent}`);
+    expect(() => assertPrepared(root)).toThrow("deno task setup");
+    yield* copyFile(new URL(indent, REPO), new URL(recordedCopy(indent), root));
+    expect(unprepared(root)).toBeUndefined();
 
     const patch = new URL("packages/cli/vendor/tty/clay-text-cache.patch", root);
     yield* writeTextFile(patch, (yield* readTextFile(patch)) + "\n");

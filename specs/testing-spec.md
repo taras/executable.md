@@ -1111,10 +1111,12 @@ terminals and signals and runs only on macOS and Linux. The matrix also runs
 suite, while the Node and Bun shards exclude it.
 Before the suites, each row rebuilds the Claude module once and
 [compares it with the one Deno prepared](release-process-spec.md#preparing-it-with-bun)
-within five minutes. It then checks the terminal runtime Deno prepared, within ten minutes: the four POSIX rows
-[rebuild and compare it](release-process-spec.md#preparing-the-terminal-runtime-with-bun),
+within five minutes. It then checks the Markdown module within five minutes.
+Linux x64 and Apple silicon [rebuild and compare it](release-process-spec.md#preparing-the-markdown-module-with-bun).
+The other three targets verify its bytes. The terminal runtime check follows
+with a ten-minute limit. The four POSIX rows [rebuild and compare it](release-process-spec.md#preparing-the-terminal-runtime-with-bun),
 and Windows verifies its bytes.
-Each row runs its remaining suites even when either check or an earlier
+Each row runs its remaining suites even when a check or an earlier
 suite fails. The job
 needs the required `standalone-bun-inputs` job, which prepares
 the generated modules every row embeds. After downloading them, each row installs

@@ -803,6 +803,17 @@ jobs:
       - name: Claude adapter rebuilt with Bun, against the module Deno prepared
         timeout-minutes: 5
         run: bun --no-install scripts/prepare-claude-bun.ts --compare
+      # Two rows rebuild the downloaded module in scratch and compare; the others
+      # verify its bytes. It stays what every suite below embeds. The Rust homes are
+      # this step's own, so a rebuild acquires everything it uses.
+      - name: Check the prepared Markdown module with Bun
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          CARGO_HOME: ${{ runner.temp }}/markdown-cargo
+          RUSTUP_HOME: ${{ runner.temp }}/markdown-rustup
+        run: bun --no-install scripts/prepare-markdown-bun.ts ${{ (matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin') && '--compare' || '--verify' }}
+
       # Every POSIX row rebuilds the downloaded runtime in scratch, from downloads of
       # its own, and compares. Windows verifies its bytes. It stays what every suite
       # below embeds.

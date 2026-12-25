@@ -32,9 +32,14 @@ export const PREPARED_INPUTS = [
   "deno.lock",
   "package.json",
   "scripts/lib/prepare-markdown-boundary.ts",
-  ...["recipe.json", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src/lib.rs"].map(
-    (path) => MARKDOWN_BOUNDARY_SOURCE + path,
-  ),
+  ...[
+    "recipe.json",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "src/lib.rs",
+    "src/indent.rs",
+  ].map((path) => MARKDOWN_BOUNDARY_SOURCE + path),
   "packages/acp/vendor/adapters/claude/recipe.json",
   "packages/acp/vendor/adapters/claude/adapter.patch",
   "packages/acp/vendor/adapters/claude/sdk-transform.mjs",
