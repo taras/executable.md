@@ -39,7 +39,7 @@ Ask the human.
 
 <Let as="question" select="code">
 ```xmd
-<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["approve","reject"]}},required:["decision"],additionalProperties:false}} as="answer">Approve the fixture?</Elicit>
+<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="approve" value="approve" /><Form.Item label="reject" value="reject" /></Form.Select1>Approve the fixture?</Elicit>
 <Output><Json value={answer} /></Output>
 ```
 </Let>

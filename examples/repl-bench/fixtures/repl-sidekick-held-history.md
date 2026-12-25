@@ -15,7 +15,7 @@ question
 
 <Let as="question" select="code">
 ```xmd
-<Elicit as="answer" schema={{type:"object",properties:{value:{type:"string"}},required:["value"],additionalProperties:false}}>Held question 00
+<Elicit as="answer"><Form.Input name="value" label="value" required />Held question 00
 Held question 01
 Held question 02
 Held question 03
