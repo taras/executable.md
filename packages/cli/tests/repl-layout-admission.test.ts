@@ -863,7 +863,7 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     expect(view.value.state.route.view).toBeUndefined();
   });
 
-  it("MQ4/CFG6: each Sidekick drawer and its targets stay inside the independent pane envelope and above the footer", function* () {
+  it("MQ4/CFG6: the Sidekick's form, Configure and their targets stay inside the independent pane envelope and above the footer", function* () {
     const model = yield* entriesModel(0);
     const question = {
       key: "pending",
@@ -962,10 +962,10 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
           }
           const presenter = yield* usePresenter(size);
           const observed = yield* presenter.commit(withWorkspace(view.value, workspaceOf(model)));
-          const layer = observed.regionOf("box:drawer:layer");
           const pane = observed.regionOf(
             size.columns === NARROW.columns ? "box:content" : "box:inspection",
           );
+          const layer = kind === "question" ? pane : observed.regionOf("box:drawer:layer");
           const history = observed.regionOf("box:history");
           if (layer === undefined || pane === undefined || history === undefined) {
             throw new Error(`${kind} at ${size.columns}x${size.rows} has no layer, pane or footer`);
@@ -976,7 +976,7 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
           expect(layer.y + layer.height).toBeLessThanOrEqual(history.y);
           const keys =
             kind === "question"
-              ? ["drawer:close", "drawer:value:one"]
+              ? ["asking:form:close", "asking:form:submit", "asking:value:one"]
               : ["drawer:configure:close", "drawer:configure:refresh"];
           for (const key of keys) {
             expect([kind, key, within(layer, observed.boundsOf(key))]).toEqual([kind, key, true]);
@@ -984,7 +984,8 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
           }
           expect(
             observed.keys.filter(
-              (key) => key === (kind === "question" ? "drawer:close" : "drawer:configure:close"),
+              (key) =>
+                key === (kind === "question" ? "asking:form:close" : "drawer:configure:close"),
             ),
           ).toHaveLength(1);
           if (kind === "configure") {
@@ -996,9 +997,11 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
             expect(apply.y - (viewport.y + viewport.height)).toBe(1);
           }
           if (kind === "question") {
-            expect(observed.keys).not.toContain("drawer:value:last");
-            expect(observed.keys).toContain("drawer:form:submit");
-            expect(within(layer, observed.boundsOf("drawer:form:submit"))).toBe(true);
+            // In the chat and nothing over it: the message box and Stop are still there.
+            expect(observed.regionOf("box:drawer:layer")).toBeUndefined();
+            expect(observed.keys).toContain("sidekick:message");
+            expect(observed.keys).not.toContain("asking:value:last");
+            expect(focusedKey(presenter)).toBe("asking:value:one");
           }
         });
       }
@@ -1465,14 +1468,12 @@ describe("Owned footer, History and single-field inventory", () => {
     }
     const presenter = yield* usePresenter(NARROW);
     const observed = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
-    expect(observed.keys.filter((key) => key.startsWith("drawer:value:"))).toEqual([
-      "drawer:value:rule",
-    ]);
+    expect(observed.keys.filter((key) => key.includes(":value:"))).toEqual(["asking:value:rule"]);
 
-    expect(focusedKey(presenter)).toBe("drawer:value:rule");
+    expect(focusedKey(presenter)).toBe("asking:value:rule");
   });
 
-  it("a waiting permission and the Sidekick question's own buttons all fit at every size", function* () {
+  it("the Sidekick question's own buttons and the tray's Stop fit at every size while a permission waits", function* () {
     const model = yield* entriesModel(0);
     const question = {
       key: "gate",
@@ -1517,9 +1518,11 @@ describe("Owned footer, History and single-field inventory", () => {
       const presenter = yield* usePresenter(size);
       yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
       const rows = presenter.grid.rows();
-      const buttons = rows.findIndex((row) => row.includes("Stop Sidekick   Submit to Sidekick"));
+      const buttons = rows.findIndex((row) => row.includes("Close   Submit to Sidekick"));
       expect(buttons).toBeGreaterThan(0);
-      expect(rows[buttons - 1]).toContain("[Permission requested]");
+      expect(rows.findIndex((row) => row.includes("Enqueue   Stop Sidekick"))).toBeGreaterThan(
+        buttons,
+      );
     }
   });
 });

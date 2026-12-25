@@ -191,8 +191,11 @@ export function trayFound(reading: ScreenReading, title: string): number {
 /** What the button that sends an open question's form starts with, before who asked. */
 export const FORM_SUBMIT = "Submit to ";
 
-/** The heading of an open question's or permission request's form, whose row also ends with its Close. */
-const FORM_HEADING = /(?:(?:Round \d+|Sidekick) asks|Permission requested) +Close/;
+/** The button that sends the answer to the Sidekick's own question. */
+const SIDEKICK_SUBMIT = `${FORM_SUBMIT}Sidekick`;
+
+/** The heading of a Round question's or permission request's drawer, whose row also ends with its Close. */
+const FORM_HEADING = /(?:Round \d+ asks|Permission requested) +Close/;
 
 /** The cells of the open form's heading row, from its first letter through its Close. */
 export function formHeading(reading: ScreenReading): ScreenBounds {
@@ -212,16 +215,9 @@ export function formHeading(reading: ScreenReading): ScreenBounds {
 /** A form's text field, by the edge it starts with. */
 export const FIELD_EDGE = "▎";
 
-/** The Sidekick's Stop as its own question's form offers it. */
-const FORM_STOP = "Stop Sidekick";
-
-/** Whether any Stop for the Sidekick is offered: the tray's button, a form's or Configure's. */
+/** Whether any Stop for the Sidekick is offered: the tray's button or Configure's. */
 export function sidekickStopShown(reading: ScreenReading): boolean {
-  return (
-    trayFound(reading, STOP) > 0 ||
-    reading.shows("[stop]") ||
-    (formOpen(reading) && reading.found(FORM_STOP, { onRow: FORM_SUBMIT }) > 0)
-  );
+  return trayFound(reading, STOP) > 0 || reading.shows("[stop]");
 }
 
 /** How the History rail marks an entry that reached each outcome. */
@@ -399,9 +395,6 @@ export function stopSidekick(page: ReplPage): Operation<void> {
   if (trayFound(reading, STOP) === 1) {
     return page.press(STOP, TRAY_CONTROLS);
   }
-  if (formOpen(reading)) {
-    return page.press(FORM_STOP, { onRow: FORM_SUBMIT });
-  }
   if (reading.occurrences("[stop]") === 1) {
     return page.press("[stop]");
   }
@@ -525,7 +518,7 @@ function* pressOnTimeline(page: ReplPage, pattern: RegExp, what: string): Operat
 
 /** Whether a drawer is open: its own way out is drawn, as a form's button or as a drawer's. */
 export function drawerOpen(reading: ScreenReading): boolean {
-  return reading.shows("[close]") || formOpen(reading) || permissionOpen(reading);
+  return reading.shows("[close]") || reading.rows.some((row) => FORM_HEADING.test(row));
 }
 
 /** Whether a permission request's form is open: its heading row says so. */
@@ -634,15 +627,24 @@ export function* chooseInlineRound(page: ReplPage, order: number): Operation<voi
   yield* page.until(`Round ${order} read from the timeline`, (one) => numberFocused(one, order));
 }
 
-/** Press the open drawer's own way out, a form's button or a drawer's. Waits for nothing. */
+/** Press the way out of the open drawer, or of the Sidekick's form where no drawer is open. Waits for nothing. */
 export function pressClose(page: ReplPage): Operation<void> {
-  return formOpen(page.screen()) || permissionOpen(page.screen())
-    ? page.press("Close", { within: formHeading(page.screen()) })
-    : page.press("[close]");
+  const reading = page.screen();
+  if (reading.shows("[close]")) {
+    return page.press("[close]");
+  }
+  return drawerOpen(reading)
+    ? page.press("Close", { within: formHeading(reading) })
+    : page.press("Close", { onRow: SIDEKICK_SUBMIT });
 }
 
-/** Put the open drawer away with its own Close. */
+/** Put the open drawer away with its own Close, or the Sidekick's form where no drawer is open. */
 export function* closeDrawer(page: ReplPage): Operation<void> {
+  if (!drawerOpen(page.screen())) {
+    yield* pressClose(page);
+    yield* page.until("the Sidekick's form closing", (one) => !one.shows(SIDEKICK_SUBMIT));
+    return;
+  }
   yield* pressClose(page);
   yield* page.until(
     "the drawer closing and restoring its input destination",
@@ -756,13 +758,15 @@ export function formOpen(reading: ScreenReading): boolean {
   return reading.shows(FORM_SUBMIT);
 }
 
-/** Open the Sidekick's own question and wait for the form it draws. */
+/** Whether the Sidekick's own question has the keys: its form is drawn, and what goes to it is not. */
+export function answeringSidekick(reading: ScreenReading): boolean {
+  return reading.shows(SIDEKICK_SUBMIT) && !reading.shows("Answer Sidekick");
+}
+
+/** Go to the Sidekick's own question and wait for its form to have the keys. */
 export function* openQuestion(page: ReplPage): Operation<void> {
   yield* page.press("Answer Sidekick");
-  yield* page.until(
-    "the question's first field owning input",
-    (one) => formOpen(one) && (one.shows("Enter answers") || one.shows("Enter chooses")),
-  );
+  yield* page.until("the question's first field owning input", answeringSidekick);
 }
 
 /**
@@ -981,7 +985,7 @@ function drawerEdge(reading: ScreenReading): number {
   if (reading.shows("Refresh")) {
     return reading.locate("Refresh").column - 2;
   }
-  if (formOpen(reading) || permissionOpen(reading)) {
+  if (!reading.shows("[close]")) {
     return formHeading(reading).left;
   }
   const wayOut = "[close]";

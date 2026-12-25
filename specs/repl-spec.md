@@ -630,14 +630,14 @@ derived from them.
 | Choice | One row for each item, showing its label. `◉` marks the chosen one |
 | Checkbox | One row, `☐` or `☑` and the label. It never says **Required** |
 
-What differs from a schema's form is this:
+What differs from a schema's form in the same drawer is this:
 
 | Act | What happens |
 | --- | --- |
 | Enter on a line or a checkbox | Goes to the next field, or from the last one to the button that submits. It changes and submits nothing |
 | Enter on an item | Chooses it, then goes on in the same way |
 | Space on an item or a checkbox | Chooses the item, or checks or unchecks the box, and stays there |
-| Clicking a line, an item or a checkbox | Moves focus there. An item is chosen and a checkbox changes |
+| Clicking an item or a checkbox | Moves focus there. The item is chosen and the checkbox changes |
 | Leaving a field | Checks nothing |
 | Activating **Submit to Round 12** | Checks every field and, when all of them hold, sends the answer |
 | Leaving the drawer in any other way | Clears each password with its caret and its error, as Escape and **Close** do. It is typed again when the form is opened again |
@@ -659,7 +659,7 @@ has not settled uses the recorded answer and does not ask that question again. A
 password was never recorded, so a question that held one is asked again for the
 passwords alone, with the recorded answers shown above them.
 
-Fields are shown only for a Round's question on this screen. One a Sidekick reply
+Authored fields are shown only for a Round's question on this screen. One a Sidekick reply
 asks, and one asked in a [child REPL](#submit-one-complete-program-to-a-live-child), is refused before
 anybody is asked.
 
@@ -669,7 +669,8 @@ Round at work, so that row, Pause, Stop and the other panes stay in view. At
 is being written it stands in the editor's place, and the draft waits behind it:
 an accepted answer, Close and Escape each bring the editor back with focus, and
 with its text, caret and scroll as they were. None of them submits or discards
-the draft. **Answer** is not on the screen while a question is open.
+the draft. **Answer** is not on the screen while the Round's question is open. While the
+Sidekick asks too, this drawer can stand [beside its form](#the-sidekicks-question).
 
 A question belongs to the entry that is asking it, which is read on the Rounds
 surface. Activating **Answer** therefore goes to that surface, selects the
@@ -1516,7 +1517,7 @@ Send, no Retry, no Configure, no pending question, no Follow, TODO or
 QUEUE and no Stop addressing it, absent from the screen, its focus order and its target map
 rather than drawn and refused. When a mid-session path to an older chat exists
 ([#1758](https://github.com/taras/executable.md/issues/1758)), a current-chat
-question or Configure drawer is hidden while an older chat is read and keeps
+question's form or Configure drawer is hidden while an older chat is read and keeps
 every value already typed into it.
 Root actions still check the actual current conversation, so the selector can
 never redirect an operation into old work.
@@ -1585,7 +1586,7 @@ buttons and **Answer** remain available after typing ends. The drawer
 opens when the person asks to answer. A request without delegation can open
 automatically once the screen is free. Activating either opens the live request without answering it;
 settling or withdrawing that request returns to the interrupted modal — a route
-drawer, Configure, the Sidekick's question or an inspection — with
+drawer, Configure, a Round's question or an inspection — with
 its input and the control that held focus. A request opened from **Answer** while a
 new Round is being written returns to that draft the same way, at 72×20 included. A request that arrived under a modal opens by itself once the
 screen is free again. A frozen position presents no live request.
@@ -1791,14 +1792,16 @@ the window and its keyboard reading or paging keys reach the rest. Questions,
 permission requests, History positions, retained binding values, recorded
 answers and Configure use this same bounded reading
 behavior. Only the rows admitted to the window appear, receive focus or become
-control targets.
+control targets. The Sidekick's own question is not in a drawer: its form is
+[in the chat](#the-sidekicks-question).
 
 A wheel target covers the complete measured viewport, including text, trailing
 spaces, blank rows and empty body cells. Headings, borders, gutters, composers
 and fixed actions are outside that target. A fitting or empty viewport consumes
 wheel input without movement. Only the top modal's interactive subtree receives
 scrolling; input outside it cannot reach background content, including a visibly
-uncovered pane. At an edge, the event stops at that viewport.
+uncovered pane. A Round's question that stands beside the Sidekick's is not modal and
+leaves the rest of the screen its wheel. At an edge, the event stops at that viewport.
 
 Only what is in the window is on the screen. A row above or below it is in no
 cell, reaches no pointer and is no stop for Tab, so the last position in a long
@@ -1819,8 +1822,7 @@ instead. An answer form's heading names who asks.
 
 The title and Close stay outside the moving content.
 A question's Close is fixed at the end of its heading and its Submit on the last
-row, after any available **Stop Sidekick**, even when its fields are below the
-content window. The two stay one group for the keyboard. A waiting permission
+row, even when its fields are below the content window. The two stay one group for the keyboard. A waiting permission
 request is offered on the row above Submit.
 Tab cycles Content -> Actions -> Exit; Shift+Tab reverses it. Content enters the
 first admitted field of a question (its text line, its chosen value, or its first
@@ -3571,7 +3573,7 @@ the first narrow frame uses `view=sidekick`. Every other location member
 retains its value. Resizing from any other focus destination keeps the
 selected route. The location never carries focus, pause state, how far a
 window is scrolled, form internals, rendered cells, this process's
-overlay, or the Sidekick's own question and Configure drawers, which belong to
+overlay, or the Sidekick's own question form and Configure drawer, which belong to
 the process that is asking. A copied location restores the chat somebody
 selected and promises no row of it.
 
@@ -5145,57 +5147,96 @@ their live owner. An unexpected process loss saves no queue.
 
 <a id="the-sidekicks-question"></a>
 
-A reply may ask a question, and it is answered in the Sidekick's own pane. While
-one waits, **Answer Sidekick** is [among the Sidekick's controls or in the
-divider above them](#message-and-the-sidekick-tray), and opens the form. While the conversation is
-hidden, the control that shows it has an amber `?` after its name: the top bar's **Sidekick**
-in the other views at the narrow size, and the pane's own **SIDEKICK** tab with
-Todo or Bindings in front. The mark is part of that control and takes cells kept
-free for it, so no tab moves when a question arrives or ends. Activating the
-control shows the conversation and its button and opens no question. A saved
-earlier chat has neither the button nor the row. Arrival announces
-and nothing more: it changes no selected tab, no route, no History position, no
-focus and neither composer, and it opens nothing. Opening is a deliberate act,
-and only that act opens it.
+A reply may ask a question, and it is answered in the chat, right under the
+message that asks it. The form is there as soon as the question is. Arrival
+changes no selected tab, no route, no History position, no focus and neither
+composer, and a chat somebody has scrolled stays on the rows it was showing. The
+form appears there as part of the conversation and covers nothing.
 
-The form is the same bounded form an entry's question is asked through — the
+While one waits, **Answer Sidekick** is [among the Sidekick's controls or in the
+divider above them](#message-and-the-sidekick-tray). It brings the chat to the form,
+opens it again where it was closed, and puts focus in its first field. It is
+not drawn while the form has focus. While the
+conversation is hidden, the control that shows it has an amber `?` after its name:
+the top bar's **Sidekick** in the other views at the narrow size, and the pane's own
+**SIDEKICK** tab with Todo or Bindings in front. The mark is part of that control and
+takes cells kept free for it, so no tab moves when a question arrives or ends.
+Activating the control shows the conversation with its form and gives the form no
+focus. A saved earlier chat has neither the button nor the form.
+
+The form is the same bounded form an entry's question is asked through: the
 complete message, the fields in their declared order, the values they offer,
-the conditional **Required**, what the last attempt was told was wrong, and
-the control that submits — headed **Sidekick asks**, ending in **Submit to
-Sidekick**, and shown through one window inside the pane that owns it,
-above the unchanged rows below the body. It covers that pane while it is open, so
-**Stop Sidekick** comes with it, before the button that submits: a question a reply is
-waiting on can be stopped from in front of it. The way out of the form is its own
-close, exactly as an entry's drawer is left before anything behind it can be
-reached.
+the conditional **Required** and what the last attempt was told was wrong. It
+looks like this at 120×30:
 
-An answer the schema rejects leaves the question waiting with its draft and
-shows what needs fixing. Going to another pane keeps the draft and its errors.
-Closing the form keeps ordinary values and their errors, and clears passwords
-and their errors. The form reappears when opened again. A field named `message`
-or `draft` edits the form and neither composer.
-A different question starts with an empty form, because values typed for one
-question are not an answer to another, and a question that ends takes its form
-with it. None of this is in the location or in any record: it is a fact about
-this process holding a suspended request, so a cold reopen shows what the
-stopped process wrote and no live form at all.
+```text
+  [S] ? Sidekick asks
+    ▎ Which gate opens first?
+    ▎
+    ▎ gate  Required
+    ▎ ○ east
+    ▎ ◉ west
+    ▎
+    ▎                     Close   Submit to Sidekick
+```
+
+The heading is amber and bold, and an amber edge joins every row of the form to it.
+**Close** and **Submit to Sidekick** are at the right of the last row, which starts
+with how many errors there are to fix. The message box, the queue and every
+control of the tray stay where they are. **Stop Sidekick** is among them and is
+not repeated in the form.
+
+A form taller than the chat keeps its heading and its last row, and scrolls what is
+between them with the wheel, the paging keys and focus. The last row then also says how many fields
+are above or below, as in `↓ 2 more fields`. Moving to a field or a value brings it into
+view with the error under it, so every field and both buttons are in reach at 72×20.
+
+Only the control with focus takes keys. A click on a field or a value moves
+focus to it. Tab goes from the fields to the buttons, and the arrows go between the two.
+Escape inside the form, and **Close**, fold it to its heading and message and move
+focus to **Answer Sidekick**. That keeps ordinary values and their errors, and clears
+passwords and their errors. Going to another pane keeps the form as it is. A field
+named `message` or `draft` edits the form and neither composer.
+
+An answer the schema rejects leaves the question waiting with every value, puts each
+error under its field and moves focus to the first field in error. A different
+question starts with an empty form, because values typed for one question are not
+an answer to another, and a question that ends takes its form with it. Focus that
+was in the form then goes to the message box. None of this is in the location or in
+any record: it is a fact about this process holding a suspended request, so a cold
+reopen shows what the stopped process wrote and no live form at all.
 
 An answer the schema accepts ends the question, is recorded once by the same
 canonical operation that records an entry's, and reaches the reply that asked as
-its own designated feedback. The two owners stay independent throughout: an
-entry may be asking at the same moment, neither answer can be taken for the
-other, and Stop withdraws the Sidekick's question — with no answer and no
-outcome — while the entry's stays waiting and answerable.
+its own designated feedback. The chat then shows a summary where the question
+was, read from that record, with nothing to focus or edit:
 
-When the Round and the Sidekick both wait, **Answer** is in the timeline and **Answer Sidekick** with the
-Sidekick's controls, each with the same name and place it has alone. One question
-is open at a time and neither button is drawn while one is, so the other is reached by
-closing or answering the one in front. The chat keeps its place while the
-button is hidden. Afterwards the button of whatever
-still waits is back; a question never opens because another one ended. Answering,
-closing or stopping either leaves the other waiting with everything typed into
-it. The Round's question also keeps its values through its own close while the
-Sidekick is waiting too, because closing is the way from one to the other.
+```text
+  [S] ✓ You answered Sidekick
+      Who opens the depot?
+      driver Ada 7 · code: provided, hidden · gate west
+```
+
+Each value follows the name of its property in the answer. A password that was given
+is `provided, hidden`, with nothing about its length. The typed value is in neither
+the summary nor the record. A question that was stopped has no summary.
+
+The two owners stay independent throughout: an entry may be asking at the same
+moment, neither answer can be taken for the other, and Stop withdraws the Sidekick's
+question — with no answer and no outcome — while the entry's stays waiting and
+answerable.
+
+When the Round and the Sidekick both wait, **Answer** is in the timeline and
+**Answer Sidekick** with the Sidekick's controls, each with the same name and place
+it has alone. Where the screen shows both panes, both forms can be open. The Round's
+is in the Round pane and the Sidekick's stays in the chat, and each keeps
+everything typed into it. **Answer**, **Answer Sidekick** or a click on a field or a
+value moves the keys from one form to the other, and Escape closes only the one that
+has them. The Round's drawer is not modal then, so the rest of the screen stays usable. At the
+narrow size one view is on the screen at a time, with its own form. The Round's
+question is a modal drawer there, as it is wherever the Sidekick asks nothing. Neither
+question opens or takes focus because the other one ended. Answering, closing or
+stopping either leaves the other waiting with everything typed into it.
 
 The current Sidekick composer has one filled Configure button at the left of the
 controls row immediately above the input. The button shows only the saved model

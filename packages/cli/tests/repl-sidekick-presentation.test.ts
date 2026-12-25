@@ -60,6 +60,7 @@ import { expect } from "@executablemd/test-support/expect";
 
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
+  answeringSidekick,
   answerField,
   applyConfigure,
   chooseInlineRound,
@@ -1319,7 +1320,7 @@ function* pendingQuestion(
 
 function* openedQuestion(page: ReplPage): Operation<void> {
   yield* page.press("Answer Sidekick");
-  yield* page.until("the question form", (one) => formOpen(one));
+  yield* page.until("the question form", answeringSidekick);
 }
 
 /** Whether the timeline draws any Round at all. */
@@ -1351,7 +1352,7 @@ function* filledQuestion(): Operation<ReplPage> {
 
 describe("Sidekick question announcement and modal ownership", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("MQ1: the notice arrives with nothing pressed, and only opening shows the form", function* () {
+  it("MQ1: the form arrives with nothing pressed, and only opening it takes the keys", function* () {
     const gate = appendGate();
     const page = yield* useReplPage({ gate });
     page.repl.fake.script({ reply: askingReply("Approve the plan?") });
@@ -1394,9 +1395,9 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* selectPane(page, "sidekick");
       yield* page.until(
         "the notice and wait in its pane",
-        (one) => one.shows("Answer Sidekick") && chatHas(one, "Sidekick · waiting for your answer"),
+        (one) => one.shows("Answer Sidekick") && chatHas(one, "? Sidekick asks"),
       );
-      expect(formOpen(page.screen())).toBe(false);
+      expect(formOpen(page.screen())).toBe(true);
       expect(composerHolds(page.screen(), "review it")).toBe(false);
       yield* openedQuestion(page);
       expect(page.screen().shows("Approve the plan?")).toBe(true);
@@ -2279,7 +2280,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* draftText(page, "my entry");
     yield* backToCurrent(page);
     yield* page.until("the question notice coming home", (one) => one.shows("Answer Sidekick"));
-    expect(formOpen(page.screen())).toBe(false);
+    expect(formOpen(page.screen())).toBe(true);
     yield* openedQuestion(page);
     yield* page.key("Enter");
     yield* page.until("the partial decision", (one) => one.shows("◉ approve"));
@@ -2351,10 +2352,12 @@ describe("Transcript ownership and immutable older chat readings", () => {
       model,
       live,
     ).state;
-    const typed = reduceRepl(opened, { kind: "type", text: "appr" }, model, live, undefined, {
-      kind: "question",
-      question: "q1",
-    }).state;
+    const typed = reduceRepl(
+      opened,
+      { kind: "type", text: "appr", purpose: "sidekick-answer", question: "q1", field: "decision" },
+      model,
+      live,
+    ).state;
     expect(typed.asking?.open).toBe(true);
     expect(typed.asking?.form.values["decision"]).toBe("appr");
     const readingOlder = reduceRepl(
@@ -2364,7 +2367,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
       live,
     ).state;
     expect(readingOlder.route.sidekick).toBe(older);
-    expect(readingOlder.asking?.open).toBe(false);
+    expect(readingOlder.asking?.open).toBe(true);
     expect(readingOlder.asking?.form.values["decision"]).toBe("appr");
     const returned = reduceRepl(readingOlder, { kind: "read-current-chat" }, model, live).state;
     expect(returned.route.sidekick).toBeUndefined();
@@ -4122,7 +4125,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(yield* finishDraft(page)).toBe("kept entry");
   });
 
-  it("R3: the drawer opens through its own action and its field takes text", function* () {
+  it("R3: the form takes the keys through its own action and its field takes text", function* () {
     const page = yield* useReplPage();
     yield* intoComposer(page);
     yield* page.resize(NARROW);
@@ -4145,7 +4148,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* page.until("the named field receiving text", (one) => one.shows("half up, to the cent"));
     expect(page.screen().shows("Which rounding rule?")).toBe(true);
     expect(page.screen().shows("Rounding rule")).toBe(true);
-    expect(drawerOpen(page.screen())).toBe(true);
+    expect(drawerOpen(page.screen())).toBe(false);
   });
 });
 

@@ -982,7 +982,6 @@ describe("headless live UI", () => {
     yield* click("Answer Sidekick");
     yield* visible(terminal.terminal, FORM_SUBMIT);
     yield* visible(terminal.terminal, "Shared conditional question.");
-    yield* visible(terminal.terminal, "Enter chooses");
     yield* click("○ approve");
     yield* visible(terminal.terminal, "◉ approve");
     yield* click(" Submit");

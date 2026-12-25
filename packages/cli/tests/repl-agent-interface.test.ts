@@ -4060,6 +4060,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
           }),
         }),
         focus: "drawer:configure:agent",
+        modal: true,
       },
       {
         state: Object.freeze({
@@ -4070,10 +4071,11 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
             form: Object.freeze({ ...base.form, values: Object.freeze({ answer: "half typed" }) }),
           }),
         }),
-        focus: "drawer:value:answer",
+        focus: "asking:value:answer",
+        modal: false,
       },
     ];
-    for (const { state, focus } of interrupted) {
+    for (const { state, focus, modal } of interrupted) {
       const opened = reduceRepl(
         state,
         { kind: "select-permission", request: key },
@@ -4082,11 +4084,12 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       );
       expect(opened.state.refusal).toBeUndefined();
       expect(opened.state.route.drawers).toEqual([{ kind: "live-permission" }]);
-      expect(opened.state.permissionReturn?.route).toBe(state.route);
-      // The program records the interrupted control's focus as it opens.
+      expect(opened.state.permissionReturn?.route).toBe(modal ? state.route : undefined);
+      // The program records the interrupted control's focus as it opens, and the
+      // route too where that control is in the Sidekick's form, which is not modal.
       const held = Object.freeze({
         ...opened.state,
-        permissionReturn: Object.freeze({ ...opened.state.permissionReturn!, focus }),
+        permissionReturn: Object.freeze({ route: state.route, focus }),
       });
       const back = permissionSettled(held, "turn");
       expect(back.route).toBe(state.route);

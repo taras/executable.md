@@ -5,7 +5,11 @@
     <Repl.Focus.Message />
     <Terminal.Type text="Plan the gates." />
     <Terminal.Key key="Enter" />
-    <Terminal.WaitForText text="Answer Sidekick" />
+    <Terminal.WaitForText text="Answer Sidekick" as="arrived" />
+    <Terminal.Click at={arrived} />
+    <Terminal.WaitForText text="○ east" focused={true} />
+    <Terminal.Key key="Escape" />
+    <Terminal.WaitForText text="Submit to Sidekick" present={false} />
     <Repl.Focus.Message />
     <Terminal.Type text="kept-message" />
 
@@ -40,8 +44,11 @@
       <Terminal.Screenshot name={"question-" + name} />
       <Terminal.Click at={open} />
       <Terminal.WaitForText text="○ east" focused={true} />
-      <Terminal.WaitForText text="Sidekick asks" row={2} as="heading" />
-      <Terminal.WaitForText text="Close" row={heading.row} as="close" />
+      <Terminal.WaitForText text="? Sidekick asks" />
+      <Terminal.WaitForText text="Answer Sidekick" present={false} />
+      <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
+      <Terminal.WaitForText text="Submit to Sidekick" as="send" />
+      <Terminal.WaitForText text="Close" at={{row:send.row,column:send.column - 8}} as="close" />
       <Terminal.WaitForText text="Transcript" row={size[2] ? 0 : 2} />
       <Terminal.Screenshot name={"answering-" + name} />
       <Terminal.Click at={close} />

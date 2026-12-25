@@ -54,9 +54,9 @@
     <ReplBench.Key key="ArrowLeft" />
     <ReplBench.WaitForText text="Bg row 0" as="background" />
     <ReplBench.Scroll delta={1} at={background} />
+    <ReplBench.WaitForText text="Bg row 3" at={background} />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text="Submit" focused={true} />
-    <ReplBench.WaitForText text="Bg row 0" at={background} />
+    <ReplBench.WaitForText text="Submit to Sidekick" focused={true} />
     <ReplBench.WaitForText text="held-value" />
 
     <ReplBench.Key key="Escape" />
