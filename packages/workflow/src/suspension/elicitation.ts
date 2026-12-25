@@ -66,13 +66,19 @@ import type { Operation } from "effection";
 import {
   content,
   Elicitation,
-  ElicitationProviderError,
   prepareElicitation,
   registerComponents,
   runPreparedElicitation,
 } from "@executablemd/core";
-import type { ElicitationRequest, Json } from "@executablemd/core";
-import { elicitProps, elicitReturns, elicitComponent } from "@executablemd/core/host";
+import type { ElicitationRequest, Json, PreparedElicitation } from "@executablemd/core";
+import {
+  elicitComponent,
+  elicitFields,
+  elicitProps,
+  elicitReturns,
+  markFieldsImplementation,
+  prepareForm,
+} from "@executablemd/core/host";
 import { suspendFor } from "./suspend.ts";
 
 /** How this registration names itself, in a refusal and in the registry. */
@@ -80,14 +86,6 @@ export const SUSPENSION_ORIGIN = "@executablemd/workflow/suspension";
 
 /** What a retained elicitation request calls itself. */
 export const ELICITATION_REQUEST_KIND = "elicitation";
-
-/**
- * The retained request carries a message and a schema and is presented from
- * those, so fields have nowhere to wait.
- */
-const FIELDS_REFUSED =
-  "<Elicit> in a workflow run needs schema={…}: a waiting question is retained with its " +
-  "schema and cannot hold fields written in its content.";
 
 /**
  * Core's `<Elicit>`, without the journal wrapper.
@@ -102,15 +100,23 @@ const FIELDS_REFUSED =
  * `elicit` record. There is no such record here, so there is nothing to guard:
  * the answer is consumed at the durable position that published the request,
  * and two questions in one procedure sit at two positions.
+ *
+ * A question with a protected answer is core's whole component instead: the
+ * answer may not be retained, so nothing waits durably for it.
  */
 export function* Elicit(props: Record<string, Json>): Operation<unknown> {
-  if (props.schema === undefined) {
-    throw new Error(FIELDS_REFUSED);
-  }
   const prepared = yield* prepareElicitation(props.schema);
-  if (prepared.secretFields.length > 0) {
-    return yield* elicitComponent(props);
-  }
+  return yield* prepared.secretFields.length > 0 ? elicitComponent(props) : ask(prepared);
+}
+
+// Fields derive the schema, and from there the question is the same one: what
+// the request retains is that schema, with each label in it as a title.
+markFieldsImplementation(Elicit, function* (fields) {
+  const prepared = yield* prepareForm(fields);
+  return yield* prepared.secretFields.length > 0 ? elicitFields(fields) : ask(prepared);
+});
+
+function* ask(prepared: PreparedElicitation): Operation<Json> {
   const message = yield* content();
   return yield* runPreparedElicitation(prepared, message);
 }
@@ -140,9 +146,6 @@ export function* useWorkflowElicitation(): Operation<void> {
   yield* Elicitation.around(
     {
       *elicit([request]: [ElicitationRequest], next): Operation<unknown> {
-        if (request.form !== undefined) {
-          throw new ElicitationProviderError(FIELDS_REFUSED);
-        }
         const prepared = yield* prepareElicitation(request.schema);
         if (prepared.secretFields.length > 0) {
           return yield* next(request);

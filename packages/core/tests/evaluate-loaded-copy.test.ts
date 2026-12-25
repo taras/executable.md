@@ -24,12 +24,21 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import type { InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableEvent, Json } from "@executablemd/durable-streams";
-import { Ok, scoped } from "effection";
+import { Ok, scoped, until } from "effection";
 import type { Operation, Result } from "effection";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { exec } from "@effectionx/process";
+import { useTempDirectory } from "@executablemd/test-support/temp";
 import { API, fileWriteSuccess } from "@executablemd/runtime";
 
 import { collect } from "../src/collect.ts";
 import { Component } from "../src/component-api.ts";
+import { coreComponentDefinition } from "../src/components/registry.ts";
+import { Elicitation } from "../src/elicitation-api.ts";
+import type { ElicitationRequest } from "../src/elicitation-api.ts";
+import type { FunctionComponent } from "../src/types.ts";
+import { answerProvider } from "./support/answer-provider.ts";
 import { executeInstalled } from "../host.ts";
 import type { ExecutionInstallation } from "../host.ts";
 import { useSelection } from "./support/generated-selection.ts";
@@ -388,5 +397,70 @@ describe("Tier FE — ownership is not permission", () => {
     });
     expect(String(output)).toContain("the retained note");
     expect(files.performed).toEqual(["read notes.md"]);
+  });
+});
+
+function isImplementation(value: unknown): value is FunctionComponent {
+  return typeof value === "function";
+}
+
+describe("Tier FE — an Elicit loaded from another copy of core", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("FE27c: asks a generated question with the fields this copy read", function* () {
+    const directory = yield* useTempDirectory("loaded-elicit-");
+    const bundle = join(directory, "Elicit.mjs");
+    const built = yield* exec("deno", {
+      arguments: [
+        "bundle",
+        "--external=*.node",
+        "--frozen",
+        "--node-modules-dir=none",
+        fileURLToPath(new URL("../src/components/Elicit.ts", import.meta.url)),
+        "--output",
+        bundle,
+      ],
+      cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+    }).join();
+    expect(built.code).toBe(0);
+    const loaded: unknown = yield* until(import(`file://${bundle}`));
+    const fn: unknown = Reflect.get(Object(loaded), "default");
+    const core = coreComponentDefinition("Elicit");
+    if (!isImplementation(fn) || core === undefined) {
+      throw new Error("the bundled copy exposes no Elicit");
+    }
+    expect(fn).not.toBe(core.fn);
+
+    const files = recordedFiles();
+    const requests: ElicitationRequest[] = [];
+    yield* Elicitation.around(
+      {
+        // deno-lint-ignore require-yield
+        *elicit([request]) {
+          requests.push(request);
+          return { version: "1.2.0" };
+        },
+      },
+      { at: "min" },
+    );
+    const fragment =
+      '<Elicit as="release">Which?\n\n<Form.Input name="version" label="Version" required />\n</Elicit>\n\n' +
+      '<File path="out.md"><Json value={release} />\n</File>\n';
+    yield* run(
+      `<Evaluate text={${JSON.stringify(fragment)}} allow={["write"]} />\n`,
+      [
+        {
+          *install(): Operation<void> {
+            yield* useSelection({ File: ["paired"], Elicit: ["paired"] });
+            yield* useRecordedFiles(files);
+          },
+          componentAnswers: [answerProvider("Elicit", { ...core, fn })],
+        },
+      ],
+      yield* useJournalStream(ROOT_PATH),
+    );
+    expect(requests.map((request) => request.form?.fields.map(({ name }) => name))).toEqual([
+      ["version"],
+    ]);
+    expect(files.entries.get("out.md")).toContain('"version": "1.2.0"');
   });
 });

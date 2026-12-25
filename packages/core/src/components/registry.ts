@@ -188,6 +188,16 @@ export function coreComponentDefinition(name: string): FunctionComponentDefiniti
   return entry === undefined ? undefined : entry.definition;
 }
 
+/**
+ * The definition a nested field declaration resolves to in generated XMD.
+ *
+ * No table admits these names and no identity is retained for them: they are
+ * data the admitted `<Elicit>` around them reads.
+ */
+export function formElementDefinition(name: string): FunctionComponentDefinition | undefined {
+  return FORM_ELEMENTS.has(name) ? coreComponentDefinition(name) : undefined;
+}
+
 export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
   core(
     ELICIT_COMPONENT,

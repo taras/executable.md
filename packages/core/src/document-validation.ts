@@ -93,7 +93,7 @@ import {
   replacedMessage,
   strayMessage,
 } from "./components/FormFields.ts";
-import { isFormImplementation } from "./components/form-implementation.ts";
+import { fieldsImplementation, isFormImplementation } from "./components/form-implementation.ts";
 import type {
   ComponentDefinition,
   ComponentElement,
@@ -1448,20 +1448,20 @@ function hasDynamicOperand(segment: ComponentElement): boolean {
   return "value" in segment.expressions;
 }
 
-/** Whether a name selected this implementation, whatever the name is. */
-function selectsFormImplementation(selected: ComponentSelection, name: string): boolean {
-  return selected.kind === "registered" && isFormImplementation(selected.definition.fn, name);
-}
-
 /** Whether a name selected core's own form element of that name. */
 function isFormElement(selected: ComponentSelection, name: string): boolean {
-  return FORM_ELEMENTS.has(name) && selectsFormImplementation(selected, name);
+  return (
+    FORM_ELEMENTS.has(name) &&
+    selected.kind === "registered" &&
+    isFormImplementation(selected.definition.fn, name)
+  );
 }
 
-/** Whether this is core's own `<Elicit>`, written without a schema. */
+/** Whether this is an `<Elicit>` that reads fields, written without a schema. */
 function asksWithFields(segment: ComponentElement, selected: ComponentSelection): boolean {
   return (
-    selectsFormImplementation(selected, "Elicit") &&
+    selected.kind === "registered" &&
+    fieldsImplementation(selected.definition.fn) !== undefined &&
     !("schema" in segment.props) &&
     !("schema" in segment.expressions)
   );

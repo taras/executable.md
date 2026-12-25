@@ -124,7 +124,22 @@ import {
 import { CanonicalImports, retain } from "./components/component-resolution.ts";
 import type { ComponentResolution, ImportedDefinition } from "./components/component-resolution.ts";
 import { isComponentName } from "./components/registration.ts";
-import { CORE_ORIGIN, CORE_REGISTRY } from "./components/registry.ts";
+import { CORE_ORIGIN, CORE_REGISTRY, formElementDefinition } from "./components/registry.ts";
+import {
+  FORM_ELEMENTS,
+  formElementViolation,
+  formField,
+  isFormField,
+  isFormItem,
+} from "./components/FormFields.ts";
+import {
+  fieldsImplementation,
+  markFieldsImplementation,
+} from "./components/form-implementation.ts";
+import { ParseSchemaError } from "./components/parse-schema.ts";
+import { formSchema } from "./elicit-form.ts";
+import type { FormField } from "./elicit-form.ts";
+import { PropValidationError, validateProps } from "./validate.ts";
 import { fixedFilesystemDefinition } from "./components/fixed-filesystem.ts";
 import { admitGeneratedForms, isGeneratedIdentity } from "./components/generated-metadata.ts";
 import type { GeneratedForms } from "./components/generated-metadata.ts";
@@ -734,6 +749,11 @@ function unknownSyntax(source: string, table: ReadonlyMap<string, Entry[]>): rea
     }
   };
   visit(scanSegments(source));
+  if (admitsFields(table)) {
+    for (const name of FORM_ELEMENTS.keys()) {
+      names.delete(name);
+    }
+  }
   return Object.freeze([...names]);
 }
 
@@ -977,6 +997,8 @@ class GeneratedComponentResolution implements ComponentResolution {
    */
   readonly #planned: Map<string, Map<AuthoredForm, Planned>>;
   readonly #imports = new CanonicalImports();
+  /** Whether an admitted element here may read field declarations. */
+  readonly #fields: boolean;
   /**
    * This fragment's own selection frames.
    *
@@ -1008,6 +1030,7 @@ class GeneratedComponentResolution implements ComponentResolution {
       planned.set(invocation.name, byForm);
     }
     this.#planned = planned;
+    this.#fields = named.some(({ entry, form }) => form === "paired" && readsFields(entry));
     this.#componentRouting = componentRouting;
   }
 
@@ -1015,6 +1038,13 @@ class GeneratedComponentResolution implements ComponentResolution {
   issue(name: string): ImportedDefinition {
     const byForm = this.#planned.get(name);
     if (byForm === undefined) {
+      // A declaration the admitted `<Elicit>` around it reads. Preflight refused
+      // every other place one could be written, so nothing expands this answer.
+      const declaration = this.#fields ? formElementDefinition(name) : undefined;
+      const field = declaration === undefined ? undefined : retain(declaration);
+      if (field !== undefined) {
+        return this.#imports.issue(name, field);
+      }
       throw new GeneratedXmdError(CONSTRUCT.component);
     }
     // Every entry under one name shares one definition — the table refuses two
@@ -1048,6 +1078,13 @@ class GeneratedComponentResolution implements ComponentResolution {
         return yield* implementation(props, invocation);
       },
     };
+    const ask = fieldsImplementation(implementation);
+    if (ask !== undefined && typeof admitted.fn === "function") {
+      markFieldsImplementation(admitted.fn, function* (fields, invocation) {
+        holdForm(plannedForm(byForm, invocation).form, invocation);
+        return yield* ask(fields, invocation);
+      });
+    }
     this.#invocations.set(admitted.fn, byForm);
     // The wrapper above is the answer to the import; the dispatcher underneath
     // it is the form dispatcher. Remembered by name so `verify` can record it
@@ -1650,7 +1687,6 @@ interface Preflight {
  * destination the fragment's data expressions produce is an ordinary input
  * here rather than something preflight has to resolve.
  */
-// deno-lint-ignore require-yield
 function* preflight(
   id: string,
   source: string,
@@ -1736,7 +1772,11 @@ function* walk(
         }
         const entries = table.get(segment.name);
         if (entries === undefined) {
-          throw new Refusal("component");
+          // A field written where no `<Elicit>` reads it is misplaced language
+          // where fields may be written at all, and an unadmitted name elsewhere.
+          throw new Refusal(
+            FORM_ELEMENTS.has(segment.name) && admitsFields(table) ? "structure" : "component",
+          );
         }
         // Data over the bindings that exist here, and refused as a class: the
         // grammar's own diagnostic names the offending form, and a refusal of
@@ -1778,12 +1818,17 @@ function* walk(
           throw new Refusal("form");
         }
         named.push({ name: entry.name, identity, form, entry });
+        let children = segment.children;
+        if (form === "paired" && readsFields(entry) && !statesProp(segment, "schema")) {
+          yield* fieldDeclarations(children.filter(isFormField), table, scope);
+          children = children.filter((child) => !isFormField(child));
+        }
         // The children see this element's bindings but not its own `as`, and
         // nothing they bind escapes back to its siblings. They are a component
         // body rather than a transparent region, so the lexical facts reset:
         // a `<Break>` written in a component's own body cannot break a loop
         // that encloses the invocation.
-        yield* walk(segment.children, table, named, new Set(scope), rootLexical(lexical.language));
+        yield* walk(children, table, named, new Set(scope), rootLexical(lexical.language));
         // After the element, because a component's result does not exist until
         // it has run: `<File as="x" />` beside `<Json value={x} />` is ordered,
         // and `<Json value={x} as="x" />` names nothing.
@@ -1800,6 +1845,97 @@ function* walk(
         throw new Refusal("construct");
       }
     }
+  }
+}
+
+/** Whether this entry's implementation asks with fields written in its content. */
+function readsFields(entry: Entry): boolean {
+  return fieldsImplementation(entry.definition.fn) !== undefined;
+}
+
+/** Whether a fragment under this table may write field declarations anywhere. */
+function admitsFields(table: ReadonlyMap<string, Entry[]>): boolean {
+  return [...table.values()].some((entries) =>
+    entries.some((entry) => entry.forms.includes("paired") && readsFields(entry)),
+  );
+}
+
+function statesProp(segment: ComponentElement, name: string): boolean {
+  return name in segment.props || name in segment.expressions;
+}
+
+/**
+ * The fields one admitted `<Elicit>` declares, held to everything their own
+ * source decides.
+ *
+ * Data rather than invocations: nothing here joins the named components, so a
+ * retained admission says what it always did and the exact source is what
+ * carries the fields. A name the host admitted as some other component is not a
+ * declaration, and an `<Elicit>` cannot read it as one.
+ *
+ * An expression's value is judged when the element runs, as any prop's is.
+ */
+function* fieldDeclarations(
+  elements: readonly ComponentElement[],
+  table: ReadonlyMap<string, Entry[]>,
+  scope: ReadonlySet<string>,
+): Operation<void> {
+  if (elements.length === 0) {
+    throw new Refusal("structure");
+  }
+  const fields: FormField[] = [];
+  for (const element of elements) {
+    const accepted = yield* declaredProps(element, table, scope);
+    const items: Record<string, Json>[] = [];
+    for (const item of element.children.filter(isFormItem)) {
+      const choice = yield* declaredProps(item, table, scope);
+      if ("label" in choice && "value" in choice) {
+        items.push(choice);
+      }
+    }
+    if ("name" in accepted) {
+      fields.push(formField(element.name, { label: accepted.name, ...accepted }, items));
+    }
+  }
+  try {
+    formSchema(fields);
+  } catch (error) {
+    throw error instanceof ParseSchemaError ? new Refusal("structure") : error;
+  }
+}
+
+/** The props one declaration states as literals, once its source is accepted. */
+function* declaredProps(
+  element: ComponentElement,
+  table: ReadonlyMap<string, Entry[]>,
+  scope: ReadonlySet<string>,
+): Operation<Record<string, Json>> {
+  const { name, props, expressions } = element;
+  const declared = FORM_ELEMENTS.get(name);
+  if (
+    declared === undefined ||
+    table.has(name) ||
+    formElementViolation(element) !== undefined ||
+    declared.form !== (element.selfClosing ? "self-closing" : "paired")
+  ) {
+    throw new Refusal("structure");
+  }
+  stated(element, scope);
+  const { properties, required } = declared.props;
+  const known = isJsonObject(properties) ? properties : {};
+  if (Object.keys(expressions).some((prop) => !Object.hasOwn(known, prop))) {
+    throw new Refusal("structure");
+  }
+  const literal = Array.isArray(required)
+    ? required.filter((prop) => !(String(prop) in expressions))
+    : [];
+  try {
+    return yield* validateProps(name, props, {
+      ...declared.props,
+      required: literal,
+    });
+  } catch (error) {
+    throw error instanceof PropValidationError ? new Refusal("structure") : error;
   }
 }
 

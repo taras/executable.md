@@ -126,12 +126,11 @@ import { emissions, exactly, renderSegment } from "./render.ts";
 import { printsErrors, usePrintErrors } from "./component-failures.ts";
 import { containedLedger, recoveringLedger, refuseCheckedFailure } from "./component-failures.ts";
 import type { CheckedFailures } from "./component-failures.ts";
-import type { ImportedDefinition } from "./components/component-resolution.ts";
+import type { ComponentResolution, ImportedDefinition } from "./components/component-resolution.ts";
 import type { ExecutionEnvironment } from "./execution-environment.ts";
 import { DeclaredMarkdownError } from "./components/declared-markdown.ts";
 import type { PrivateImport } from "./components/declared-markdown.ts";
 import Scenario, { scenarioContent } from "./components/Scenario.ts";
-import { elicitFields } from "./components/Elicit.ts";
 import {
   FORM_ELEMENTS,
   formElementViolation,
@@ -143,7 +142,7 @@ import {
   replacedMessage,
   requiredCheckboxMessage,
 } from "./components/FormFields.ts";
-import { isFormImplementation } from "./components/form-implementation.ts";
+import { fieldsImplementation, isFormImplementation } from "./components/form-implementation.ts";
 import type { FormField } from "./elicit-form.ts";
 import CoreTest from "./components/Test.ts";
 import { carriesTestActivationDecision } from "./test-activation.ts";
@@ -4282,6 +4281,7 @@ function* raiseFrom(segment: ErrorSegment, from: unknown): Operation<ErrorSegmen
 function* readFormFields(
   children: readonly Segment[],
   imports: ComponentImportTerminal | undefined,
+  resolution: ComponentResolution | undefined,
 ): Operation<Result<readonly FormField[]>> {
   const elements = children.filter(isFormField);
   if (elements.length === 0) {
@@ -4296,7 +4296,10 @@ function* readFormFields(
           : yield* importThroughTerminal(name, position, (asked, at) =>
               imports(asked, at, undefined),
             );
-      if (answered.kind !== "function" || !isFormImplementation(answered.fn, name)) {
+      // Held to the witness every other import is: where canonical execution
+      // closed this name, a handler may refuse the answer and may not supply it.
+      const imported = resolution?.resolves(name) ? resolution.verify(name, answered) : answered;
+      if (imported.kind !== "function" || !isFormImplementation(imported.fn, name)) {
         return Err(new Error(replacedMessage(name)));
       }
     }
@@ -4498,12 +4501,16 @@ function* expandFunctionComponent(
     return [yield* raise({ type: "error", message: missingCapture.message, source: name })];
   }
 
-  // Core's own `<Elicit>` alone, recognized by the definition being expanded: a
-  // repository or host component of that name receives its children as content.
+  // Recognized by the definition being expanded: a repository or host component
+  // of that name which states no fields operation receives its children as
+  // content. The operation is the selected implementation's own, so a guard
+  // around that implementation holds for fields as it does for a schema.
+  const askFields =
+    validatedProps.schema === undefined ? fieldsImplementation(definition.fn) : undefined;
   const fields =
-    isFormImplementation(definition.fn, "Elicit") && validatedProps.schema === undefined
-      ? yield* readFormFields(children, imports)
-      : undefined;
+    askFields === undefined
+      ? undefined
+      : yield* readFormFields(children, imports, environment?.componentResolution);
   if (fields !== undefined && !fields.ok) {
     const fatal = fatalCause(fields.error);
     if (fatal !== undefined) {
@@ -4817,9 +4824,9 @@ function* expandFunctionComponent(
                     });
               return yield* dispatchBody(
                 direct ??
-                  (fields === undefined
+                  (askFields === undefined || fields === undefined
                     ? definition.fn(validatedProps, issued.invocation)
-                    : elicitFields(fields.value)),
+                    : askFields(fields.value, issued.invocation)),
               );
             } finally {
               issued.close();

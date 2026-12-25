@@ -421,6 +421,13 @@ export type {
 } from "./src/component-invocation-hooks.ts";
 export { projectElicitationAnswer } from "./src/secrets/input-schema.ts";
 export { default as elicitComponent } from "./src/components/Elicit.ts";
+/**
+ * What a host's own `Elicit` needs to ask with fields: core's operation for
+ * them, their preparation, and the mark by which expansion finds the host's.
+ */
+export { elicitFields } from "./src/components/Elicit.ts";
+export { prepareForm } from "./src/elicit.ts";
+export { markFieldsImplementation } from "./src/components/form-implementation.ts";
 export { projectInputValue } from "./src/secrets/inputs.ts";
 export type { SecretInputOwner } from "./src/secrets/inputs.ts";
 

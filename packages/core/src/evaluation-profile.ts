@@ -59,6 +59,10 @@ import type {
   GeneratedObservation,
 } from "./generated-xmd.ts";
 import { ComponentInvocationError } from "./invocation-identity.ts";
+import {
+  fieldsImplementation,
+  markFieldsImplementation,
+} from "./components/form-implementation.ts";
 import { definitionGeneratedRefusal, offeredForm } from "./components/generated-metadata.ts";
 import type { GeneratedEffect } from "./components/generated-metadata.ts";
 import type { AdmittedSelection } from "./generated-selection.ts";
@@ -414,15 +418,16 @@ function bounded(
     );
   }
   const implementation = inner;
-  return function* held(
+  const hold = function* (
     props: Record<string, Json>,
     invocation: ComponentInvocation,
+    body: () => Operation<unknown>,
   ): Operation<unknown> {
     if (!lifetime.live()) {
       throw new EvaluationProfileError(REVOKED);
     }
     try {
-      return yield* implementation(props, invocation);
+      return yield* body();
     } catch (error) {
       if (!(error instanceof Error)) {
         throw error;
@@ -434,6 +439,16 @@ function bounded(
       throw markGeneratedRequestRefusal(error, reason);
     }
   };
+  const held: FunctionComponent = (props, invocation) =>
+    hold(props, invocation, () => implementation(props, invocation));
+  // The same guard over the implementation's other entrance.
+  const ask = fieldsImplementation(implementation);
+  if (ask !== undefined) {
+    markFieldsImplementation(held, (fields, invocation) =>
+      hold({}, invocation, () => ask(fields, invocation)),
+    );
+  }
+  return held;
 }
 
 /** The verb a refusal of each filesystem effect is reported with. */

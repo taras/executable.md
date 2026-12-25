@@ -16,7 +16,10 @@
  * index and replaces only what may run.
  */
 
+import { FORM_ELEMENTS } from "./components/FormFields.ts";
+import { fieldsImplementation } from "./components/form-implementation.ts";
 import { protectedComponent } from "./components/protected.ts";
+import { CORE_ORIGIN, formElementDefinition } from "./components/registry.ts";
 import type { CapturedEntry } from "./evaluation-profile.ts";
 import type { CompleteComponentSyntaxEntry, SyntaxSymbols } from "./inspect.ts";
 import type { ReturnsSchema } from "./types.ts";
@@ -38,7 +41,7 @@ const UNDECLARED: ReturnsSchema = { type: "string" };
  * for it — so reporting it as an ordinary registration would answer "could I
  * supply this name myself?" with yes about a name no host can take.
  */
-function ownedOrigin(entry: CapturedEntry): string | undefined {
+function ownedOrigin(entry: DescribedEntry): string | undefined {
   if (entry.protectedOrigin !== undefined) {
     return entry.protectedOrigin;
   }
@@ -61,12 +64,49 @@ export function admittedSymbols(entries: readonly CapturedEntry[]): SyntaxSymbol
     categories: [
       { kind: "structural", entries: [] },
       { kind: "built-in", entries: [] },
-      { kind: "user-provided", entries: entries.map(describe) },
+      { kind: "user-provided", entries: [...entries, ...fieldEntries(entries)].map(describe) },
     ],
   };
 }
 
-function describe(entry: CapturedEntry): CompleteComponentSyntaxEntry {
+/**
+ * The field declarations an admitted `<Elicit>` reads, where one is admitted.
+ *
+ * Described because a fragment may write them, and admitted by nothing of their
+ * own: a table without that `<Elicit>`, or one giving a field's name to another
+ * component, offers no such declaration.
+ */
+function fieldEntries(entries: readonly CapturedEntry[]): readonly DescribedEntry[] {
+  const asks = entries.some(
+    ({ forms, definition }) =>
+      forms.includes("paired") && fieldsImplementation(definition.fn) !== undefined,
+  );
+  if (!asks) {
+    return [];
+  }
+  const taken = new Set(entries.map(({ name }) => name));
+  return [...FORM_ELEMENTS].flatMap(([name, { form }]) => {
+    const definition = taken.has(name) ? undefined : formElementDefinition(name);
+    return definition === undefined
+      ? []
+      : [
+          {
+            name,
+            origin: CORE_ORIGIN,
+            forms: [form],
+            props: definition.props,
+            definition,
+            ...(typeof definition.description === "string"
+              ? { description: definition.description }
+              : {}),
+          },
+        ];
+  });
+}
+
+type DescribedEntry = Omit<CapturedEntry, "kind">;
+
+function describe(entry: DescribedEntry): CompleteComponentSyntaxEntry {
   const definition = entry.definition;
   const owned = ownedOrigin(entry);
   return {

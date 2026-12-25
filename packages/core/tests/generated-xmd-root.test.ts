@@ -1731,6 +1731,30 @@ describe("Tier GR — a root asks the canonical question", () => {
     expect(failure.partial?.output).toContain("asking");
   });
 
+  it("GR30c: a root asks with fields, and a misplaced one is not unknown syntax", function* () {
+    const field = '<Form.Input name="version" label="Version" required />';
+    // deno-lint-ignore require-yield
+    const answer = function* () {
+      return { version: "1.2.0" };
+    };
+    const outcome = yield* ask(
+      `<Elicit as="answer">Which?\n\n${field}\n</Elicit>\n\n<Output>\n<Json value={answer} />\n</Output>\n`,
+      answer,
+    );
+    expect(outcome.asked[0]?.form?.fields.map(({ name }) => name)).toEqual(["version"]);
+    expect(JSON.parse(rendered(outcome.attempt).output)).toEqual({ version: "1.2.0" });
+
+    const stray = yield* ask(`<Probe />\n\n${field}\n\n<Unknown />\n`, answer);
+    expect(failed(stray.attempt).message).toContain("does not allow where it was written");
+    const unknown = yield* ask(
+      `<Probe />\n\n<Unknown />\n\n<Elicit as="answer">${field}</Elicit>\n`,
+      answer,
+    );
+    expect(failed(unknown.attempt).unknownSyntax).toEqual(["Unknown"]);
+    expect([...stray.performed, ...unknown.performed]).toEqual([]);
+    expect([...stray.asked, ...unknown.asked]).toEqual([]);
+  });
+
   it("GR31: a self-closing question is refused before anything runs or anyone is asked", function* () {
     const outcome = yield* ask(
       `<Probe />\n\n<Elicit schema={${JSON.stringify(DECISION)}} />\n`,

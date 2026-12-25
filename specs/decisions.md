@@ -1526,10 +1526,13 @@ children, as `<Scenario>` reads its steps.
 ### Consequences
 
 A provider has to be able to show fields. The REPL shows them for a Round's own
-question, and `xmd run` shows them in the terminal it runs in. The browser form, a
-Sidekick's question, a child REPL and workflow runs refuse them before anyone is
-asked, so in those places a document that asks with fields needs an `<Answers>`
-region. So does `xmd run` without a terminal.
+question, and `xmd run` shows them in the terminal it runs in. A workflow run
+suspends with the schema they derive. The browser form, a Sidekick's question and
+a child REPL refuse them before anyone is asked, so in those places a document
+that asks with fields needs an `<Answers>` region. So does `xmd run` without a
+terminal.
+Generated XMD may write fields inside an admitted `<Elicit>`. They are data that
+element reads, so no host selects them and no record names them.
 `xmd run` asks with a schema in the browser as before, so one document may ask in
 both places.
 An authored form is checked only on Submit and moves on with Enter, in the REPL

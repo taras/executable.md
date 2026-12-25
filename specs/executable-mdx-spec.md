@@ -5065,6 +5065,32 @@ value body to answer. `<Else>`, `<Case>` and `<Answer>` are consumed by the
 construct that gives them meaning, so reaching one directly is a stray element,
 and `<Break>` requires a lexically enclosing `<Loop>`.
 
+<a id="generated-fields"></a>
+
+**Fields of an admitted question.** Where the admitted paired `<Elicit>`
+[reads fields](#asking-with-fields), a fragment or a root may write them directly
+inside it. `Form.Input`, `Form.Select1`, `Form.Item` and `Form.Secret` are data
+that `<Elicit>` reads. No selection names them, they grant nothing, and each
+resolves to core's own declaration: import middleware may observe or refuse that
+import and cannot answer it. A repository component of the same name is not
+consulted. If the selection admits another component under one of these names, an
+`<Elicit>` cannot read it as a field.
+
+Preflight refuses the whole source, as a structural mistake, for a field anywhere
+else, a `<Form.Item>` outside a `<Form.Select1>`, an `<Elicit>` with neither a
+schema nor a field, and every mistake [a field's own source](#asking-with-fields)
+decides: its form, a missing, unknown or unacceptable literal prop, `as` or
+`slot`, a `<Form.Select1>` without choices, and a repeated literal name, label or
+value. A field's expressions are data expressions over the bindings in effect
+where the `<Elicit>` is written, and what they evaluate to is judged when it runs,
+before its content expands. Where no such `<Elicit>` is admitted, these names are
+components the host did not admit.
+
+The fields are in the retained source alone. They do not join the named
+components, and the `<Elicit>` keeps its identity and form.
+[Named Syntax availability](#531-syntax--the-protected-symbols-component) and the
+bare listing report the four names exactly where that `<Elicit>` is admitted.
+
 Admission records are unchanged. Constructs keep their exact spelling and
 nesting in the retained source, never join the retained list of named component
 identities, and the record version is unchanged. A historical refusal remains a
@@ -10473,20 +10499,28 @@ field anywhere else — outside an `<Elicit>`, inside another element, or in an
 `<Form.Item>` outside a `<Form.Select1>`. `validateDocument()` reports the same
 mistakes, except a repeated name, label or value.
 
-All of these names are ordinary defaults. Only core's own `<Elicit>` reads
-fields; a repository or host component of that name receives its children as
-content. A field or item name that resolves to another component is not core's:
+All of these names are ordinary defaults. An `<Elicit>` reads fields only where
+the selected implementation states how it asks with them, as core's own does; any
+other repository or host component of that name receives its children as content.
+The fields go to the selected implementation's own operation, so whatever guards
+that implementation guards this use of it too. A field or item name that resolves to another component is not core's:
 under a schema it expands as that component, and without one the `<Elicit>`
-refuses. Generated XMD is offered none of the `Form.*` names, so a fragment asks
-with a schema (§5.3.3).
+refuses. Generated XMD writes fields only inside an admitted `<Elicit>`
+([§5.3.3](#generated-fields)).
 
 **A host may answer another way.** A trusted host may resolve `Elicit` to an
 ordinary registration of its own. It asks the same question in the same three
 steps and reaches the same Elicitation Api, and it may retain the answer by its
 own durable protocol instead of an `elicit` record. A repository component of the
-same name still shadows it in its own scope. The workflow host's registration
-takes a schema and refuses an `<Elicit>` asked with fields, because a waiting
-question is retained with its schema and presented from it.
+same name still shadows it in its own scope.
+
+The workflow host's registration takes a schema or fields. Either way the waiting
+request retains the rendered message and the response schema, which for fields is
+the derived one, and there is no `elicit` record beside it. A delivered answer is
+judged by that schema before it is retained, and the resumed run binds it once.
+A question with a protected answer does not wait durably: it is asked in the
+foreground and recorded by core's own rules, so its answer is in no suspension
+request, delivery or rendered output.
 
 **A host installs behavior; a component stays ordinary.** Such an
 `Elicit` is one shape of that — an ordinary registration whose body reaches
@@ -10545,7 +10579,8 @@ returned answer again, as it does any provider's.
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for [a Round's own question](repl-spec.md#a-question-asked-with-fields), and
 `xmd run` shows them [in its terminal](#fields-in-the-terminal-of-a-run). The
-WebForm provider, the REPL's Sidekick and a child REPL refuse them.
+WebForm provider, the REPL's Sidekick and a child REPL refuse them. A workflow
+run retains the derived schema instead of showing a form.
 
 It returns an unknown structured value through an Effection operation. It does
 not receive `as`, run identifiers, journal details, or component

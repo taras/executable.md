@@ -63,7 +63,7 @@ import {
 } from "../elicit-journal.ts";
 import { prepareElicitation, prepareForm, runPreparedElicitation } from "../elicit.ts";
 import type { PreparedElicitation } from "../elicit.ts";
-import { markFormImplementation } from "./form-implementation.ts";
+import { markFieldsImplementation } from "./form-implementation.ts";
 import type { FormField } from "../elicit-form.ts";
 import type { Json, PropsSchema, ReturnsSchema } from "../types.ts";
 import type { Expansion } from "../expansion.ts";
@@ -109,13 +109,14 @@ export default function* Elicit(props: Record<string, Json>): Operation<unknown>
   return yield* ask(yield* prepareElicitation(props.schema));
 }
 
-markFormImplementation(Elicit, "Elicit");
+markFieldsImplementation(Elicit, elicitFields);
 
 /**
  * The same question asked with fields.
  *
- * Expansion calls this instead of the component when the invocation wrote no
- * schema: fields are elements, and a component is handed only rendered content.
+ * The component's mark carries this, and expansion calls it when the invocation
+ * wrote no schema: fields are elements, and a component is handed only rendered
+ * content.
  */
 export function* elicitFields(fields: readonly FormField[]): Operation<unknown> {
   return yield* ask(yield* prepareForm(fields));
