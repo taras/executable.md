@@ -7,24 +7,31 @@ export const EXIT = "Exit REPL";
 /** The same control where leaving ends this terminal's attachment and not the run. */
 export const DETACH = "Detach REPL";
 
+/** A narrow frame's view switcher, whose marker stands at the view on the screen. */
+const VIEWS = "(?:\\* )?Sessions\\s+(?:\\* )?Rounds\\s+(?:\\* )?Sidekick";
+
+/**
+ * An ASCII workspace header present in every open layout — the right pane's
+ * tabs in wide and medium frames, or the top-bar view switcher in narrow ones —
+ * and absent from every cold restore screen.
+ */
+const WORKSPACE_HEADER = new RegExp(`\\bSidekick\\b.*\\bBindings\\b|${VIEWS}`);
+
 /**
  * Whether the workspace is on the screen, with its button.
  *
  * A cold restore shares the same top-bar name while opening or refusing a
- * session, without the workspace's timeline rule below the panes.
+ * session, without the workspace's pane headers or narrow view switcher.
  */
 export function frameOpened(rows: readonly string[]): boolean {
   return (
     rows.some((row) => row.includes(DETAILS_BUTTON)) &&
-    rows.some((row) => /^\u2500+$/.test(row.trimEnd()))
+    rows.some((row) => WORKSPACE_HEADER.test(row))
   );
 }
 
 /** How the rail marks an entry whose outcome is recorded. */
 const SETTLED = "[\u2713\u00d7-]";
-
-/** A narrow frame's view switcher, whose marker stands at the view on the screen. */
-const VIEWS = "(?:\\* )?Sessions\\s+(?:\\* )?Rounds\\s+(?:\\* )?Sidekick";
 
 /** Whether the identity row states nothing beside its button and the view switcher. */
 export function identityQuiet(rows: readonly string[]): boolean {
