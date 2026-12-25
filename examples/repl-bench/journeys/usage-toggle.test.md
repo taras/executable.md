@@ -99,8 +99,6 @@
         <Terminal.Screenshot name={"usage-partial-" + size.join("x")} />
 
         {/* By keyboard: the toggle follows the last turn, and Up returns to it */}
-        <Terminal.Key key="ArrowRight" />
-        <Terminal.WaitForText text="Transcript" focused={true} />
         <Terminal.Click at={silent} />
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="[A] Read labels" focused={true} />

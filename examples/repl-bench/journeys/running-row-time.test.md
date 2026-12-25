@@ -1,7 +1,7 @@
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
   <Test name={"The running row times the Round, and what it is doing from ten seconds on, at " + size.join("x")} timeout="90s">
     <TempDir>
-      <Let as="status" value={size[1] - (size[0] === 72 ? 4 : 5)} />
+      <Let as="status" value={size[1] - 5} />
       <Let as="asking" value={size[0] === 120 ? "Waiting for you" : "Waiting for your answer"} />
       <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="20s">
         <Repl.Focus.Draft />

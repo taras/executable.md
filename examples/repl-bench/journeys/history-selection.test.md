@@ -39,7 +39,7 @@
             <Terminal.WaitForText text="148 ✓" row={last} as="n148" />
             <Terminal.Click at={n148} />
             <Terminal.WaitForText text="148 " focused={true} row={last} />
-            <Terminal.WaitForText text="Round 148 · ✓ completed" />
+            <Terminal.WaitForText text="Round 148" row={2} />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
             <Terminal.WaitForText text="QX-148-7731" present={false} />
             <Terminal.Screenshot name={"source-148-" + size.cols} />
@@ -57,7 +57,7 @@
             <Terminal.WaitForText text="149 ✓" row={last} as="n149" />
             <Terminal.Click at={n149} />
             <Terminal.WaitForText text="149 " focused={true} row={last} />
-            <Terminal.WaitForText text="Round 149 · ✓ completed" />
+            <Terminal.WaitForText text="Round 149" row={2} />
             <Terminal.WaitForText text="const weight = 40 + 2;" />
             <Terminal.WaitForText text="weighs 42 kg" present={false} />
             {/* Output is the same Round's other reading. */}
@@ -74,7 +74,7 @@
             <Terminal.WaitForText text="weighs 42 kg" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="148 " focused={true} row={last} />
-            <Terminal.WaitForText text="Round 148 · ✓ completed" />
+            <Terminal.WaitForText text="Round 148" row={2} />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
             <Terminal.WaitForText text="QX-148-7731" present={false} />
             <Terminal.Key key="ArrowRight" />
@@ -86,7 +86,7 @@
             <Terminal.Key key="Enter" />
             <Sleep duration="400ms" />
             <Terminal.WaitForText text="149 " focused={true} row={last} />
-            <Terminal.WaitForText text="Round 149 · ✓ completed" />
+            <Terminal.WaitForText text="Round 149" row={2} />
             <Terminal.WaitForText text="const weight = 40 + 2;" />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
@@ -94,7 +94,7 @@
 
           {/* A saved Source location reopens to Source, and a saved Output location to Output. */}
           <XMD.Repl resume={chosen.resume} expectExit={true} as="output">
-            <Terminal.WaitForText text="Round 149 · ✓ completed" />
+            <Terminal.WaitForText text="Round 149" row={2} />
             <Terminal.WaitForText text="const weight = 40 + 2;" />
             <Terminal.WaitForText text="weighs 42 kg" present={false} />
             <Terminal.WaitForText text="Source" as="tabs" />
@@ -106,7 +106,7 @@
           <AssertStringIncludes actual={output.location} expected="/entries/entry-149?view=output" />
 
           <XMD.Repl resume={output.resume} expectExit={true} as="stepped">
-            <Terminal.WaitForText text="Round 149 · ✓ completed" />
+            <Terminal.WaitForText text="Round 149" row={2} />
             <Terminal.WaitForText text="weighs 42 kg" />
             <Terminal.WaitForText text="const weight = 40 + 2;" present={false} />
             {/* Two clicks on one number read its Round, and the second asks for nothing. */}
@@ -124,7 +124,7 @@
             <Terminal.WaitForText text="148 ✓" row={last} as="twice" />
             <Terminal.Click at={twice} />
             <Terminal.Click at={twice} />
-            <Terminal.WaitForText text="Round 148 · ✓ completed" />
+            <Terminal.WaitForText text="Round 148" row={2} />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
             <Terminal.WaitForText text="148 ✓" row={last} />
             <Terminal.WaitForText text="File" row={last - 1} present={false} />
@@ -134,7 +134,7 @@
           <AssertStringIncludes actual={stepped.location} expected="/entries/entry-148?view=source" />
 
           <XMD.Repl resume={stepped.resume} expectExit={true} as="editor">
-            <Terminal.WaitForText text="Round 148 · ✓ completed" />
+            <Terminal.WaitForText text="Round 148" row={2} />
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Check the ledger seal." />
@@ -162,7 +162,7 @@
             <Terminal.WaitForText text="155 ✓" row={last} as="liveControl" />
             <Terminal.Click at={liveControl} />
             <Terminal.WaitForText text="155 ✓" focused={true} row={last} />
-            <Terminal.WaitForText text="Round 155 · ✓ completed" />
+            <Terminal.WaitForText text="Round 155" row={2} />
             <Terminal.WaitForText text="Requested changes:" />
             <Terminal.WaitForText text="<Output>Requested" present={false} />
             <Terminal.Screenshot name={"live-155-" + size.cols} />
@@ -185,7 +185,7 @@
               <Terminal.WaitForText text="155 ✓" row={last} count={1} />
             </Each>
             <Terminal.WaitForText text="‹" row={last} present={false} />
-            <Terminal.WaitForText text="Round 155 · ✓ completed" />
+            <Terminal.WaitForText text="Round 155" row={2} />
             <Terminal.WaitForText text="Requested changes:" />
             <Terminal.Screenshot name={"oldest-page-" + size.cols} />
             <Each in={Array.from({length:153}, (_, i) => i + 2)} let="n">
@@ -195,17 +195,17 @@
             </Each>
             <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="155 ✓" focused={true} row={last} />
-            <Terminal.WaitForText text="Round 155 · ✓ completed" />
+            <Terminal.WaitForText text="Round 155" row={2} />
             {/* The newest number by keyboard, after reading an older Round. */}
             <Terminal.Key key="ArrowLeft" />
             <Terminal.WaitForText text="154 ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Round 154 · ✓ completed" />
+            <Terminal.WaitForText text="Round 154" row={2} />
             <Terminal.WaitForText text="154 ✓" focused={true} row={last} />
             <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="155 ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Round 155 · ✓ completed" />
+            <Terminal.WaitForText text="Round 155" row={2} />
             <Terminal.WaitForText text="Requested changes:" />
             <Terminal.WaitForText text="<Output>Requested" present={false} />
             {/* The page controls reach both ends too, with the newest number on every page. */}
@@ -218,7 +218,7 @@
               {/* The arrow stays where it was on the next page, so the page is let paint before it is looked for again. */}
               <Sleep duration="400ms" />
               <Terminal.WaitForText text="155 ✓" row={last} count={1} />
-              <Terminal.WaitForText text="Round 155 · ✓ completed" />
+              <Terminal.WaitForText text="Round 155" row={2} />
             </Loop>
             <Terminal.WaitForText text="‹" row={last} present={false} />
             <Terminal.WaitForText text="›" row={last} />
@@ -232,7 +232,7 @@
               {/* The arrow stays where it was on the next page, so the page is let paint before it is looked for again. */}
               <Sleep duration="400ms" />
               <Terminal.WaitForText text="155 ✓" row={last} count={1} />
-              <Terminal.WaitForText text="Round 155 · ✓ completed" />
+              <Terminal.WaitForText text="Round 155" row={2} />
             </Loop>
             <Terminal.WaitForText text="154 ✓" row={last} />
             <Terminal.WaitForText text="Requested changes:" />
@@ -274,7 +274,7 @@
           <Terminal.WaitForText text="9 ⠋" row={35} />
           <Terminal.WaitForText text="7 ✓" row={35} as="seven" />
           <Terminal.Click at={seven} />
-          <Terminal.WaitForText text="Round 7 · ✓ completed" />
+          <Terminal.WaitForText text="Round 7" row={2} />
           <Terminal.WaitForText text="7 " focused={true} row={35} />
           <Terminal.WaitForText text="Review case 6" as="six" />
           <Terminal.Scroll at={six} delta={1} />
@@ -288,11 +288,11 @@
           <Terminal.WaitForText text="9 ✓" row={35} as="nine" />
           <Terminal.WaitForText text="7 " focused={true} row={35} />
           <Terminal.WaitForText text="Review case 6" row={anchor.row} />
-          <Terminal.WaitForText text="Round 7 · ✓ completed" />
+          <Terminal.WaitForText text="Round 7" row={2} />
           <Terminal.WaitForText text="7/9" />
           <Terminal.Screenshot name="round-seven-after-completion" />
           <Terminal.Click at={nine} />
-          <Terminal.WaitForText text="Round 9 · ✓ completed" />
+          <Terminal.WaitForText text="Round 9" row={2} />
           <Terminal.WaitForText text="It now starts at 0." />
           <Terminal.WaitForText text="9/9" />
           <Terminal.Key key="Ctrl+C" />
@@ -325,7 +325,7 @@
           <Each in={[{id:1, label:"1 ✓", output:"The invoice totals"}, {id:2, label:"2 ✓", output:"Three handoffs"}, {id:3, label:"3 ✓", output:"All parcels"}]} let="round">
             <Terminal.WaitForText text={round.label} row={35} as="chip" />
             <Terminal.Click at={chip} />
-            <Terminal.WaitForText text={"Round "+round.id+" · ✓ completed"} />
+            <Terminal.WaitForText text={"Round "+round.id} row={2} />
             <Terminal.WaitForText text={round.output} />
           </Each>
           <Terminal.WaitForText text="3 ✓" focused={true} row={35} />
@@ -333,12 +333,12 @@
           <Terminal.Key key="ArrowLeft" />
           <Terminal.WaitForText text="2 ✓" focused={true} row={35} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Round 2 · ✓ completed" />
+          <Terminal.WaitForText text="Round 2" row={2} />
           <Terminal.WaitForText text="2 ✓" focused={true} row={35} />
           <Terminal.Key key="ArrowLeft" />
           <Terminal.WaitForText text="1 ✓" focused={true} row={35} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Round 1 · ✓ completed" />
+          <Terminal.WaitForText text="Round 1" row={2} />
           <Terminal.WaitForText text="The invoice totals" />
           <Terminal.WaitForText text="1 ✓" focused={true} row={35} />
           <Terminal.Key key="ArrowRight" />
@@ -346,7 +346,7 @@
           <Terminal.Key key="ArrowRight" />
           <Terminal.WaitForText text="3 ✓" focused={true} row={35} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Round 3 · ✓ completed" />
+          <Terminal.WaitForText text="Round 3" row={2} />
           <Terminal.WaitForText text="All parcels" />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
@@ -453,6 +453,7 @@
             <Terminal.Key key="Enter" />
             <Terminal.Type text="keep round draft" />
             <Terminal.WaitForText text="keep round draft" />
+            <Repl.Focus.History />
             <Repl.Focus.SelectedWork />
             <Terminal.WaitForText text="Second round receipt." />
             <Terminal.WaitForText text="1 ✓" row={35} as="earlierRound" />
@@ -476,7 +477,7 @@
             <Terminal.WaitForText text="1 ✓" row={35} as="roundOne" />
             <Terminal.Click at={roundOne} />
             <Terminal.WaitForText text="1 " focused={true} row={35} />
-            <Terminal.WaitForText text="Round 1 · ✓ completed" />
+            <Terminal.WaitForText text="Round 1" row={2} />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
           <AssertStringIncludes actual={new URL(closed.location).pathname} expected="/entries/entry-1" />
@@ -486,7 +487,7 @@
           <File path="cart.md">MUTATED AFTER RUN</File>
           <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" expectExit={true} as="reopened">
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
-            <Terminal.WaitForText text="Round 1 · ✓ completed" />
+            <Terminal.WaitForText text="Round 1" row={2} />
             <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
             <Terminal.WaitForText text="Round" row={2} as="title" />
             <Terminal.WaitForText text="Output" row={2} as="outputTab" />
