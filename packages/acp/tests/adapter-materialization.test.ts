@@ -222,6 +222,23 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(overriddenCommand.resolve("codex")).toBe("custom-codex");
     expect(resolveAgentCommand(overriddenCommand, "codex")).toBe("custom-codex");
 
+    // A delegating registry decorator (like the REPL headless-children wrapper)
+    // preserves the carried vector, legacy coordinate, selector matching and
+    // store translation without copying registry-level properties.
+    const delegating = {
+      resolve(name: string) {
+        if (name === "xmd") {
+          throw new Error("The XMD backend command has not been prepared.");
+        }
+        return registry.resolve(name);
+      },
+      list: () => [...new Set([...registry.list(), "xmd"])],
+    };
+    for (const provider of ["codex", "claude"]) {
+      expect(delegating.resolve(provider)).toEqual(["node", adapters.executablePath(provider)]);
+      expect(resolveAgentCommand(delegating, provider)).toBe(adapters.command(provider));
+    }
+
     // A replaced registry never receives legacy coordinate conversion, and
     // baseline string/array overrides delegate unchanged.
     const replaced = createAgentRegistry({
