@@ -5,7 +5,7 @@
     <TempDir>
       <Let as="numbers" value={size[1] - 1} />
       <Let as="actions" value={size[1] - 3} />
-      <Let as="status" value={size[1] - 5} />
+      <Let as="status" value={size[1] - (size[0] === 72 ? 4 : 5)} />
       {/* The editor's own buttons, above the running row and the divider three columns put there */}
       <Let as="editing" value={status - (size[0] === 72 ? 1 : 2)} />
       <XMD.Repl columns={size[0]} rows={size[1]}>

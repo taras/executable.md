@@ -19487,6 +19487,7 @@ function workspacePresentation(input: {
         : [...opening, spacer("box:round-bar:space", region), ...controls];
     const notice = actionNotice(region, "round");
     const spaced = workspaceActivitySpacing(size) > 0;
+    const running = byKey("draft:running").length > 0;
     const sides = !editing && inside !== undefined && sidesShown(view);
     const bodyOf = (side: "reading" | "source", width: number | undefined): ReplBox => {
       const id = side === "source" ? SOURCE_BODY : body;
@@ -19618,7 +19619,7 @@ function workspacePresentation(input: {
             }),
           ]
         : reading),
-      ...(byKey("draft:running").length === 0
+      ...(!running
         ? []
         : [
             ...(spaced
@@ -19638,7 +19639,7 @@ function workspacePresentation(input: {
         ? []
         : [
             ...notice,
-            ...(byKey("draft:running").length === 0 || !spaced
+            ...(!running
               ? [box({ id: "box:round-bar:divider", region, props: dividerRowProps() })]
               : []),
             box({

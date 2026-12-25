@@ -2,7 +2,7 @@
   <Test name={"Answer opens the older of a waiting permission and question, and then the other, at " + size.join("x")} timeout="120s">
     <Cwd as="checkout" />
     <TempDir>
-      <Let as="status" value={size[1] - 5} />
+      <Let as="status" value={size[1] - (size[0] === 72 ? 4 : 5)} />
       <Let as="numbers" value={size[1] - 1} />
       <Let as="place" value={{row:size[1]-1,column:size[0]-8}} />
       <Let as="round" select="code">
@@ -155,7 +155,7 @@
           <ReplBench.Screenshot name="permission-sessions-72x20" />
           <ReplBench.WaitForText text="Rounds" row={0} as="rounds" />
           <ReplBench.Click at={rounds} />
-          <ReplBench.WaitForText text="? Round 1  Waiting for permission" row={15} />
+          <ReplBench.WaitForText text="? Round 1  Waiting for permission" row={16} />
           <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
           <ReplBench.WaitForText text="Permission requested" present={false} />
           <ReplBench.Screenshot name="permission-rounds-72x20" />
