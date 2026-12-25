@@ -5,9 +5,9 @@ import type { Operation } from "effection";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { Buffer } from "node:buffer";
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   GHOSTTY_VT_OUTPUT,
@@ -60,7 +60,8 @@ function* repoRecipe(): Operation<GhosttyRecipe> {
 
 /** A checkout holding a recipe for `wasm`, and nothing else. */
 function* checkout(wasm: Uint8Array, edit = (recipe: GhosttyRecipe) => recipe): Operation<URL> {
-  const base = yield* useTempDirectory("xmd-ghostty-prep-");
+  // A space, so a URL path read as a file path names a different directory.
+  const base = yield* useTempDirectory("xmd ghostty prep-");
   const root = pathToFileURL(`${base}/`);
   const recipe = edit({
     ...(yield* repoRecipe()),
@@ -74,9 +75,9 @@ function* checkout(wasm: Uint8Array, edit = (recipe: GhosttyRecipe) => recipe): 
 }
 
 function* serving(bytes: Uint8Array, urls: string[] = []): Operation<void> {
-  yield* GhosttyDownloads.set((url) => {
+  yield* GhosttyDownloads.set(function* (url) {
     urls.push(url);
-    return Promise.resolve(bytes);
+    return bytes;
   });
 }
 
@@ -145,7 +146,7 @@ describe("preparing the Ghostty module", () => {
     ]) {
       const root = yield* checkout(SYNTHETIC);
       const output = new URL(GHOSTTY_VT_OUTPUT, root);
-      yield* until(mkdir(dirname(output.pathname), { recursive: true }));
+      yield* until(mkdir(dirname(fileURLToPath(output)), { recursive: true }));
       yield* until(writeFile(output, prior));
       yield* serving(served);
       let failure: unknown;
@@ -156,11 +157,15 @@ describe("preparing the Ghostty module", () => {
       }
       expect(String(failure)).toMatch(/expected (SHA-256|8 bytes)/);
       expect(yield* until(readFile(output, "utf8"))).toBe(prior);
+      expect(yield* until(readdir(new URL("./", output)))).toEqual(["ghostty-vt.ts"]);
     }
   });
 
   it("refuses a recipe whose module digest is not the declaration's", function* () {
-    const root = yield* checkout(SYNTHETIC, (recipe) => ({ ...recipe, moduleSha256: "0".repeat(64) }));
+    const root = yield* checkout(SYNTHETIC, (recipe) => ({
+      ...recipe,
+      moduleSha256: "0".repeat(64),
+    }));
     yield* serving(SYNTHETIC);
     let failure: unknown;
     try {
@@ -179,7 +184,9 @@ describe("preparing the Ghostty module", () => {
     yield* prepareGhosttyVt(root);
     expect(unpreparedGhosttyVt(root)).toBeUndefined();
     yield* until(writeFile(new URL(GHOSTTY_VT_OUTPUT, root), ghosttyModule(new Uint8Array([1]))));
-    expect(unpreparedGhosttyVt(root)).toBe(`${GHOSTTY_VT_OUTPUT} does not match the prepared recipe`);
+    expect(unpreparedGhosttyVt(root)).toBe(
+      `${GHOSTTY_VT_OUTPUT} does not match the prepared recipe`,
+    );
   });
 
   it("is the module this checkout prepared", function* () {
@@ -192,6 +199,20 @@ describe("preparing the Ghostty module", () => {
 });
 
 describe("verifying the Ghostty module with Bun", () => {
+  it("refuses pinned bytes that are not the generated declaration", function* () {
+    const altered = `${ghosttyModule(SYNTHETIC)}export {};\n`;
+    const root = yield* checkout(SYNTHETIC, (recipe) => ({
+      ...recipe,
+      moduleSha256: sha256(altered),
+    }));
+    const output = new URL(GHOSTTY_VT_OUTPUT, root);
+    yield* until(mkdir(dirname(fileURLToPath(output)), { recursive: true }));
+    yield* until(writeFile(output, altered));
+    expect(() => verifyGhosttyWithBun(root, [], "1.5.0")).toThrow(
+      "is not the generated declaration",
+    );
+  });
+
   it("holds the delivered module to the recipe and refuses anything else", function* () {
     const root = yield* checkout(SYNTHETIC);
     expect(() => verifyGhosttyWithBun(root, [], "1.5.0")).toThrow("is absent");
@@ -205,5 +226,7 @@ describe("verifying the Ghostty module with Bun", () => {
     expect(() => verifyGhosttyWithBun(root, [], undefined)).toThrow("another runtime");
     yield* until(writeFile(new URL(GHOSTTY_VT_OUTPUT, root), "altered"));
     expect(() => verifyGhosttyWithBun(root, [], "1.5.0")).toThrow("expected SHA-256");
+    yield* until(writeFile(new URL(GHOSTTY_VT_RECIPE, root), "{}"));
+    expect(() => verifyGhosttyWithBun(root, [], "1.5.0")).toThrow(GHOSTTY_VT_RECIPE);
   });
 });

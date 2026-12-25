@@ -43,6 +43,7 @@ import type { TtyInputs } from "../lib/prepare-tty.ts";
 import type { TtyRecipe } from "../lib/tty-recipe.ts";
 import { FileWrites } from "../lib/staged-write.ts";
 import { PREPARED_INPUTS, PREPARED_MARKER, recordedCopy } from "../lib/prepared.ts";
+import { GHOSTTY_VT_OUTPUT, GHOSTTY_VT_RECIPE } from "../lib/ghostty-vt-recipe.ts";
 import {
   bunHost,
   buildTtyWithBun,
@@ -338,7 +339,29 @@ describe("prepared tty preflight", () => {
     for (const name of yield* readdir(new URL(`${TTY_OUTPUT}/`, REPO))) {
       yield* copyFile(new URL(`${TTY_OUTPUT}/${name}`, REPO), join(output, name));
     }
+    const ghostty = new URL(GHOSTTY_VT_OUTPUT, root);
+    expect(unprepared(root)).toBe(`${GHOSTTY_VT_OUTPUT} is missing`);
+    expect(() => assertPrepared(root)).toThrow("deno task setup");
+    yield* ensureDir(new URL("./", ghostty));
+    yield* writeTextFile(ghostty, "altered");
+    expect(unprepared(root)).toBe(`${GHOSTTY_VT_OUTPUT} does not match the prepared recipe`);
+    expect(() => assertPrepared(root)).toThrow("deno task setup");
+    yield* copyFile(new URL(GHOSTTY_VT_OUTPUT, REPO), ghostty);
     expect(unprepared(root)).toBeUndefined();
+
+    for (const path of [
+      GHOSTTY_VT_RECIPE,
+      "scripts/lib/ghostty-vt-recipe.ts",
+      "scripts/lib/prepare-ghostty-vt.ts",
+    ]) {
+      const input = new URL(path, root);
+      const original = yield* readTextFile(input);
+      yield* writeTextFile(input, original + "\n");
+      expect(unprepared(root)).toBe(`${path} changed since dependencies were installed`);
+      expect(() => assertPrepared(root)).toThrow("deno task setup");
+      yield* writeTextFile(input, original);
+      expect(unprepared(root)).toBeUndefined();
+    }
 
     yield* writeTextFile(join(output, "wasm.js"), "altered");
     expect(unprepared(root)).toBe(`${TTY_OUTPUT}/wasm.js does not match the prepared recipe`);

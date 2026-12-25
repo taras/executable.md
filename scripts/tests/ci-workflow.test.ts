@@ -1099,10 +1099,12 @@ describe("the standalone Bun job", () => {
   it("verifies the delivered Ghostty module on every row, after the terminal runtime", function* () {
     const parsed = yield* workflow();
     const found = Object.entries(parsed).flatMap(([id, { steps }]) =>
-      steps.flatMap((step, at) => (step.run?.includes("verify-ghostty-bun") ? [{ id, step, at }] : [])),
+      steps.flatMap((step, at) =>
+        step.run?.includes("verify-ghostty-bun") ? [{ id, step, at }] : [],
+      ),
     );
     expect(found.map(({ id }) => id)).toEqual([JOB]);
-    const [{ step, at }] = found as [(typeof found)[number]];
+    const { step, at } = found[0]!;
     expect(step).toEqual({
       name: "Check the prepared Ghostty module with Bun",
       if: "${{ !cancelled() && steps.host.outcome == 'success' }}",

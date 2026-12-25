@@ -39,7 +39,7 @@ export function parseGhosttyRecipe(text: string): GhosttyRecipe {
     throw new Error(`${GHOSTTY_VT_RECIPE} is not an object`);
   }
   const fields = Object.fromEntries(Object.entries(value));
-  const keys = Object.keys(fields).sort().join(",");
+  const keys = Object.keys(fields).toSorted().join(",");
   if (keys !== "bytes,moduleSha256,url,version,wasmSha256") {
     throw new Error(`${GHOSTTY_VT_RECIPE} has the fields ${keys}`);
   }

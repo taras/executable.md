@@ -19,36 +19,33 @@ import {
   verifyGhosttyModule,
   verifyGhosttyWasm,
 } from "./ghostty-vt-recipe.ts";
-import type { GhosttyRecipe } from "./ghostty-vt-recipe.ts";
 import { ensureDirectory } from "./prepare-claude.ts";
 import { replaceThroughStaging } from "./staged-write.ts";
 
-/** How preparation obtains the pinned bytes. Tests supply their own. */
-export type DownloadGhostty = (url: string, signal: AbortSignal) => Promise<Uint8Array>;
+type DownloadGhostty = (url: string) => Operation<Uint8Array>;
 
+function* download(url: string): Operation<Uint8Array> {
+  const signal = yield* useAbortSignal();
+  const response = yield* until(fetch(url, { signal }));
+  if (!response.ok) {
+    throw new Error(`${url}: HTTP ${response.status}`);
+  }
+  return new Uint8Array(yield* until(response.arrayBuffer()));
+}
+
+/** How preparation obtains the pinned bytes. Tests supply their own. */
 export const GhosttyDownloads: Context<DownloadGhostty> = createContext<DownloadGhostty>(
   "prepare-ghostty-vt.downloads",
-  async (url, signal) => {
-    const response = await fetch(url, { signal });
-    if (!response.ok) {
-      throw new Error(`${url}: HTTP ${response.status}`);
-    }
-    return new Uint8Array(await response.arrayBuffer());
-  },
+  download,
 );
-
-export function* readGhosttyRecipe(root: URL): Operation<GhosttyRecipe> {
-  return parseGhosttyRecipe(yield* readTextFile(new URL(GHOSTTY_VT_RECIPE, root)));
-}
 
 export function* prepareGhosttyVt(
   root: URL,
   output: URL = new URL(GHOSTTY_VT_OUTPUT, root),
 ): Operation<void> {
-  const recipe = yield* readGhosttyRecipe(root);
-  const download = yield* GhosttyDownloads.expect();
-  const signal = yield* useAbortSignal();
-  const wasm = yield* until(download(recipe.url, signal));
+  const recipe = parseGhosttyRecipe(yield* readTextFile(new URL(GHOSTTY_VT_RECIPE, root)));
+  const obtain = yield* GhosttyDownloads.expect();
+  const wasm = yield* obtain(recipe.url);
   verifyGhosttyWasm(recipe.url, wasm, recipe);
   const module = ghosttyModule(wasm);
   verifyGhosttyModule("Ghostty module", new TextEncoder().encode(module), recipe);
