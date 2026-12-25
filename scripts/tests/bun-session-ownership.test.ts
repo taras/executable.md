@@ -56,32 +56,78 @@ const KEY_DIGEST = agentSessionKeyDigest(SESSION);
 
 interface Machine {
   readonly root: string;
-  run(command: Command): Operation<ProcessResult>;
+  run(command: Command, extraEnv?: Record<string, string>): Operation<ProcessResult>;
 }
 
-function* useMachine(): Operation<Machine> {
-  const home = yield* useTempDirectory("xmd-bun-ownership-");
+function inheritedEnv(omit: readonly string[] = []): Record<string, string> {
+  const excluded = new Set(omit.map((name) => name.toUpperCase()));
+  return Object.fromEntries(
+    Object.entries(process.env).flatMap(([name, value]) =>
+      value === undefined || excluded.has(name.toUpperCase()) ? [] : [[name, value] as const],
+    ),
+  );
+}
+
+function* useMachine(
+  options: {
+    readonly home?: string;
+    readonly cwd?: string;
+    readonly env?: Record<string, string>;
+    readonly omitEnv?: readonly string[];
+  } = {},
+): Operation<Machine> {
+  const home = options.home ?? (yield* useTempDirectory("xmd-bun-ownership-"));
   const { denoDir } = JSON.parse(
     (yield* exec("deno", { arguments: ["info", "--json"], cwd: home }).expect()).stdout,
   );
-  const inherited = Object.entries(process.env).flatMap(([name, value]) =>
-    value === undefined ? [] : [[name, value] as const],
-  );
+  const env: Record<string, string> = {
+    ...inheritedEnv(options.omitEnv),
+    HOME: home,
+    USERPROFILE: home,
+    DENO_DIR: String(denoDir),
+    ...options.env,
+  };
   return {
     root: join(home, ".acpx", "xmd-native-sessions", "v1"),
-    *run([program, ...args]) {
+    *run([program, ...args], extraEnv) {
       return yield* exec(shellQuote(program!), {
         arguments: args,
-        cwd: home,
-        env: {
-          ...Object.fromEntries(inherited),
-          HOME: home,
-          USERPROFILE: home,
-          DENO_DIR: String(denoDir),
-        },
+        cwd: options.cwd ?? home,
+        env: extraEnv === undefined ? env : { ...env, ...extraEnv },
       }).join();
     },
   };
+}
+
+function recoverArgs(digest: string, revision: string): Command {
+  return ["session", "recover", "--key-digest", digest, "--expect", revision, "--force", "--json"];
+}
+
+function* expectContendedOwnership(
+  machine: Machine,
+  builds: Record<Build, Command>,
+  digest: string,
+): Operation<string> {
+  const seen: string[] = [];
+  for (const build of [builds.deno, builds.bun]) {
+    const inspected = yield* machine.run([
+      ...build,
+      "session",
+      "ownership",
+      "--key-digest",
+      digest,
+      "--json",
+    ]);
+    expect([inspected.code, inspected.stderr]).toEqual([0, ""]);
+    seen.push(JSON.parse(inspected.stdout).recordRevision);
+  }
+  expect(seen[0]).toBe(seen[1]);
+  for (const build of [builds.deno, builds.bun]) {
+    const refused = yield* machine.run([...build, ...recoverArgs(digest, seen[0]!)]);
+    expect(refused.code).toBe(1);
+    expect(JSON.parse(refused.stderr).code).toBe("busy");
+  }
+  return seen[0]!;
 }
 
 /** Take the session, state its route and leave it, in a process of this runtime. */
@@ -152,33 +198,17 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
 
     it(`a ${first} owner excludes both builds, and the ${second} build recovers it once it is killed`, function* () {
       const machine = yield* useMachine();
-      const recovery = (revision: string) => [
-        ...["session", "recover", "--key-digest", KEY_DIGEST],
-        ...["--expect", revision, "--force", "--json"],
-      ];
-      const revision = yield* whileHeld(machine, first, function* () {
-        const seen: string[] = [];
-        for (const build of [builds.deno, builds.bun]) {
-          const inspected = yield* machine.run([
-            ...build,
-            ...["session", "ownership", "--key-digest", KEY_DIGEST, "--json"],
-          ]);
-          expect([inspected.code, inspected.stderr]).toEqual([0, ""]);
-          seen.push(JSON.parse(inspected.stdout).recordRevision);
-        }
-        expect(seen[0]).toBe(seen[1]);
-        for (const build of [builds.deno, builds.bun]) {
-          const refused = yield* machine.run([...build, ...recovery(seen[0]!)]);
-          expect(refused.code).toBe(1);
-          expect(JSON.parse(refused.stderr).code).toBe("busy");
-        }
-        return seen[0]!;
-      });
+      const revision = yield* whileHeld(machine, first, () =>
+        expectContendedOwnership(machine, builds, KEY_DIGEST),
+      );
 
       // The lock died with its owner; what the owner left unfinished did not.
       expect(yield* settle(machine, first)).toBe("AgentSessionRecoveryRequired");
       expect(yield* settle(machine, second)).toBe("AgentSessionRecoveryRequired");
-      const recovered = yield* machine.run([...builds[second], ...recovery(revision)]);
+      const recovered = yield* machine.run([
+        ...builds[second],
+        ...recoverArgs(KEY_DIGEST, revision),
+      ]);
       expect([recovered.code, recovered.stderr]).toEqual([0, ""]);
       expect(JSON.parse(recovered.stdout)).toMatchObject({ release: "forced" });
       expect(yield* settle(machine, first)).toBe(constructed);
@@ -189,22 +219,10 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
     describe("Windows embedded Claude and Codex launch through standalone Bun", () => {
       type AgentName = "claude" | "codex";
 
-      interface WindowsProviderEvent {
+      interface ProviderEvent {
         readonly event: "started" | "prompt";
         readonly session: string;
         readonly resumed?: boolean;
-      }
-
-      interface LaunchRecord {
-        readonly execPath: string;
-        readonly version: boolean;
-        readonly appServer?: boolean;
-        readonly hasSessionId?: boolean;
-        readonly hasResume?: boolean;
-      }
-
-      function normalizeWindowsPath(path: string): string {
-        return path.toLowerCase();
       }
 
       function* readJsonLines(path: string): Operation<Record<string, unknown>[]> {
@@ -222,11 +240,7 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
           arguments: ["--no-install", "build", "--compile", source, "--outfile", outfile],
           cwd: ROOT,
           env: {
-            ...Object.fromEntries(
-              Object.entries(process.env).flatMap(([name, value]) =>
-                value === undefined ? [] : [[name, value] as const],
-              ),
-            ),
+            ...inheritedEnv(),
             BUN_INSTALL_CACHE_DIR: bunCache,
             BUN_CONFIG_REGISTRY: "http://127.0.0.1:1",
           },
@@ -234,46 +248,47 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
         expect([built.code, built.stderr]).toEqual([0, ""]);
       }
 
-      function* readProviderEvents(
-        agent: AgentName,
-        path: string,
-      ): Operation<WindowsProviderEvent[]> {
-        const lines = yield* readJsonLines(path);
-        const events: WindowsProviderEvent[] = [];
-        for (const line of lines) {
+      function* readProviderEvents(agent: AgentName, path: string): Operation<ProviderEvent[]> {
+        return (yield* readJsonLines(path)).flatMap((line): ProviderEvent[] => {
+          const kind = line.event;
           if (agent === "claude") {
-            const kind = line.event;
-            if (kind === "started" || kind === "prompt") {
-              events.push({
-                event: kind,
-                session: String(line.session),
-                resumed: line.resumed === true,
-              });
-            }
-          } else {
-            const kind = line.event;
-            const thread = String(line.thread);
-            if (kind === "thread/start") {
-              events.push({ event: "started", session: thread, resumed: false });
-            } else if (kind === "thread/resume") {
-              events.push({ event: "started", session: thread, resumed: true });
-            } else if (kind === "turn/accepted") {
-              events.push({ event: "prompt", session: thread });
-            }
+            return kind === "started" || kind === "prompt"
+              ? [{ event: kind, session: String(line.session), resumed: line.resumed === true }]
+              : [];
           }
-        }
-        return events;
+          const session = String(line.thread);
+          if (kind === "thread/start") {
+            return [{ event: "started", session, resumed: false }];
+          }
+          if (kind === "thread/resume") {
+            return [{ event: "started", session, resumed: true }];
+          }
+          return kind === "turn/accepted" ? [{ event: "prompt", session }] : [];
+        });
       }
 
-      function* readLaunches(path: string): Operation<LaunchRecord[]> {
-        const lines = yield* readJsonLines(path);
-        return lines.map((line) => ({
-          execPath: String(line.execPath),
-          version: line.version === true,
-          ...(typeof line.appServer === "boolean" ? { appServer: line.appServer } : {}),
-          ...(typeof line.hasSessionId === "boolean" ? { hasSessionId: line.hasSessionId } : {}),
-          ...(typeof line.hasResume === "boolean" ? { hasResume: line.hasResume } : {}),
-        }));
+      function expectProviderState(
+        events: readonly ProviderEvent[],
+        expected: { prompts: number; resumed: boolean },
+      ): void {
+        expect(new Set(events.map((entry) => entry.session)).size).toBe(1);
+        const starts = events.filter((entry) => entry.event === "started");
+        expect(starts.filter((entry) => entry.resumed === false)).toHaveLength(1);
+        if (expected.resumed) {
+          expect(starts.filter((entry) => entry.resumed === true).length).toBeGreaterThan(0);
+        }
+        expect(events.filter((entry) => entry.event === "prompt")).toHaveLength(expected.prompts);
+      }
+
+      function hasLaunch(
+        launches: readonly Record<string, unknown>[],
+        expectedExe: string,
+        flag: "version" | "appServer" | "hasSessionId",
+      ): boolean {
+        const target = expectedExe.toLowerCase();
+        return launches.some(
+          (entry) => entry[flag] === true && String(entry.execPath).toLowerCase() === target,
+        );
       }
 
       it("launches real packaged Claude and Codex adapters with spaces, continues legacy string records, and enforces Deno/Bun ownership and recovery", function* () {
@@ -287,84 +302,48 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
         const codexState = join(scratch, "State Codex");
         for (const dir of [
           home,
-          workspace,
           join(workspace, ".git"),
           binDir,
           explicitDir,
           bunCache,
           claudeState,
-          codexState,
           join(codexState, "holders"),
           join(codexState, "replies"),
         ]) {
           yield* ensureDir(dir);
         }
-        for (const [turn, answer] of [
-          [1, "win-codex-answer-1"],
-          [2, "win-codex-answer-2"],
-          [3, "win-codex-answer-3"],
-        ] as const) {
-          yield* writeTextFile(join(codexState, "replies", `${turn}.txt`), answer);
+        for (const turn of [1, 2, 3]) {
+          yield* writeTextFile(
+            join(codexState, "replies", `${turn}.txt`),
+            `win-codex-answer-${turn}`,
+          );
         }
 
         const claudeExe = join(binDir, "claude.exe");
         const codexExe = join(explicitDir, "codex host.exe");
-        yield* compileDouble(
-          join(ROOT, "packages/acp/tests/fixtures/fake-claude-cli.cjs"),
-          claudeExe,
-          bunCache,
-        );
-        yield* compileDouble(
-          join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
-          codexExe,
-          bunCache,
-        );
-
-        const { denoDir } = JSON.parse(
-          (yield* exec("deno", { arguments: ["info", "--json"], cwd: home }).expect()).stdout,
-        );
-        const baseEnv: Record<string, string> = {};
-        let currentPath = "";
-        for (const [name, value] of Object.entries(process.env)) {
-          if (value === undefined) {
-            continue;
-          }
-          const upper = name.toUpperCase();
-          if (upper === "PATH") {
-            currentPath = value;
-            continue;
-          }
-          if (
-            upper === "HOME" ||
-            upper === "USERPROFILE" ||
-            upper === "CLAUDE_CODE_EXECUTABLE" ||
-            upper === "CODEX_PATH" ||
-            upper === "DENO_DIR" ||
-            upper === "NPM_CONFIG_UPDATE_NOTIFIER"
-          ) {
-            continue;
-          }
-          baseEnv[name] = value;
+        for (const [source, outfile] of [
+          ["packages/acp/tests/fixtures/fake-claude-cli.cjs", claudeExe],
+          ["packages/acp/tests/fixtures/fake-codex-app-server.cjs", codexExe],
+        ] as const) {
+          yield* compileDouble(join(ROOT, source), outfile, bunCache);
         }
-        const sharedEnv: Record<string, string> = {
-          ...baseEnv,
-          HOME: home,
-          USERPROFILE: home,
-          DENO_DIR: String(denoDir),
-          NPM_CONFIG_UPDATE_NOTIFIER: "false",
-          PATH: `${binDir}${delimiter}${currentPath}`,
-        };
 
-        const machine: Machine = {
-          root: join(home, ".acpx", "xmd-native-sessions", "v1"),
-          *run([program, ...args]) {
-            return yield* exec(shellQuote(program!), {
-              arguments: args,
-              cwd: workspace,
-              env: sharedEnv,
-            }).join();
-          },
-        };
+        const currentPath =
+          Object.entries(process.env).find(([name]) => name.toUpperCase() === "PATH")?.[1] ?? "";
+        const machine = yield* useMachine({
+          home,
+          cwd: workspace,
+          omitEnv: [
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "CLAUDE_CODE_EXECUTABLE",
+            "CODEX_PATH",
+            "DENO_DIR",
+            "NPM_CONFIG_UPDATE_NOTIFIER",
+          ],
+          env: { NPM_CONFIG_UPDATE_NOTIFIER: "false", PATH: `${binDir}${delimiter}${currentPath}` },
+        });
 
         const adapters = createEmbeddedAdapters(join(home, ".xmd", "adapters"));
         const store = createAcpxSessionStore(join(home, ".acpx"));
@@ -381,31 +360,24 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
             docPath,
             `<Session name="${sessionName}">\n  <Prompt text="${promptText}" />\n</Session>\n`,
           );
-          const [program, ...prefix] = builds.bun;
-          return yield* exec(shellQuote(program!), {
-            arguments: [...prefix, "run", docPath, "--default-agent", agent, "--deny-all", "--raw"],
-            cwd: workspace,
-            env: { ...sharedEnv, ...extraEnv },
-          }).join();
+          return yield* machine.run(
+            [...builds.bun, "run", docPath, "--default-agent", agent, "--deny-all", "--raw"],
+            extraEnv,
+          );
         }
-
-        const claudeLog = join(claudeState, "events.jsonl");
-        const claudeLaunchLog = join(claudeState, "launch.jsonl");
-        const codexLog = join(codexState, "events.jsonl");
-        const codexLaunchLog = join(codexState, "launch.jsonl");
 
         const agentCases = [
           {
             agent: "claude" as const,
             expectedExe: yield* until(realpath(claudeExe)),
-            firstAnswer: "win-claude-answer",
-            secondAnswer: "win-claude-answer",
-            eventLog: claudeLog,
-            launchLog: claudeLaunchLog,
+            childFlag: "hasSessionId" as const,
+            answers: ["win-claude-answer", "win-claude-answer"] as const,
+            eventLog: join(claudeState, "events.jsonl"),
+            launchLog: join(claudeState, "launch.jsonl"),
             // PATH discovery for claude.exe in the spaced Program Files directory.
             env: {
-              FAKE_CLAUDE_LOG: claudeLog,
-              FAKE_CLAUDE_LAUNCH_LOG: claudeLaunchLog,
+              FAKE_CLAUDE_LOG: join(claudeState, "events.jsonl"),
+              FAKE_CLAUDE_LAUNCH_LOG: join(claudeState, "launch.jsonl"),
               FAKE_CLAUDE_STATE_DIR: claudeState,
               FAKE_CLAUDE_REPLY: "win-claude-answer",
             },
@@ -413,209 +385,142 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
           {
             agent: "codex" as const,
             expectedExe: yield* until(realpath(codexExe)),
-            firstAnswer: "win-codex-answer-1",
-            secondAnswer: "win-codex-answer-2",
-            eventLog: codexLog,
-            launchLog: codexLaunchLog,
+            childFlag: "appServer" as const,
+            answers: ["win-codex-answer-1", "win-codex-answer-2"] as const,
+            eventLog: join(codexState, "events.jsonl"),
+            launchLog: join(codexState, "launch.jsonl"),
             // Explicit spaced CODEX_PATH override for codex host.exe.
             env: {
               CODEX_PATH: codexExe,
               FAKE_CODEX_WRITERS: codexState,
-              FAKE_CODEX_LAUNCH_LOG: codexLaunchLog,
+              FAKE_CODEX_LAUNCH_LOG: join(codexState, "launch.jsonl"),
             },
           },
         ] as const;
 
-        let claudeTuple: AgentSessionKey | undefined;
-        let claudeRouteBytes = "";
-        let claudeDigest = "";
+        let claudeHold:
+          | { readonly tuple: AgentSessionKey; readonly digest: string; readonly route: string }
+          | undefined;
 
         for (const row of agentCases) {
           const legacyCommand = adapters.command(row.agent);
           const expectedArgv = ["node", adapters.executablePath(row.agent)];
           const sessionKey = deriveSessionKey(legacyCommand, workspace, sessionName);
-          const tuple: AgentSessionKey = {
-            provider: "acpx",
-            agent: legacyCommand,
-            sessionKey,
-          };
+          const tuple: AgentSessionKey = { provider: "acpx", agent: legacyCommand, sessionKey };
           const digest = agentSessionKeyDigest(tuple);
           const routePath = join(machine.root, "routes", `${digest}.json`);
 
           // Turn 1: fresh creation via real packaged adapter and compiled xmd.exe.
           const first = yield* runTurn(row.agent, `${row.agent}-1.md`, "turn one", row.env);
           expect([first.code, first.stderr]).toEqual([0, ""]);
-          expect(first.stdout).toContain(row.firstAnswer);
+          expect(first.stdout).toContain(row.answers[0]);
 
-          const launchesAfterFirst = yield* readLaunches(row.launchLog);
-          expect(
-            launchesAfterFirst.some(
-              (entry) =>
-                entry.version &&
-                normalizeWindowsPath(entry.execPath) === normalizeWindowsPath(row.expectedExe),
-            ),
-          ).toBe(true);
-          if (row.agent === "codex") {
-            expect(
-              launchesAfterFirst.some(
-                (entry) =>
-                  entry.appServer === true &&
-                  normalizeWindowsPath(entry.execPath) === normalizeWindowsPath(row.expectedExe),
-              ),
-            ).toBe(true);
-          } else {
-            expect(
-              launchesAfterFirst.some(
-                (entry) =>
-                  entry.hasSessionId === true &&
-                  normalizeWindowsPath(entry.execPath) === normalizeWindowsPath(row.expectedExe),
-              ),
-            ).toBe(true);
-          }
-
-          const eventsAfterFirst = yield* readProviderEvents(row.agent, row.eventLog);
-          const startsAfterFirst = eventsAfterFirst.filter((entry) => entry.event === "started");
-          const promptsAfterFirst = eventsAfterFirst.filter((entry) => entry.event === "prompt");
-          expect(startsAfterFirst).toHaveLength(1);
-          expect(startsAfterFirst[0]?.resumed).toBe(false);
-          expect(promptsAfterFirst).toHaveLength(1);
-          expect(promptsAfterFirst[0]?.session).toBe(startsAfterFirst[0]?.session);
+          const launches = yield* readJsonLines(row.launchLog);
+          expect(hasLaunch(launches, row.expectedExe, "version")).toBe(true);
+          expect(hasLaunch(launches, row.expectedExe, row.childFlag)).toBe(true);
+          expectProviderState(yield* readProviderEvents(row.agent, row.eventLog), {
+            prompts: 1,
+            resumed: false,
+          });
 
           const record = yield* until(store.load(sessionKey));
           if (record === undefined) {
             throw new Error(`missing ${row.agent} session record after first turn`);
           }
-          expect(record.agentCommand).toBe(legacyCommand);
-          expect(record.agentArgv).toEqual(expectedArgv);
+          expect(record).toMatchObject({ agentCommand: legacyCommand, agentArgv: expectedArgv });
           expect(record.acpSessionId).toBeDefined();
           expect(record.agentSessionId).toBeDefined();
 
           const originalRoute = yield* readTextFile(routePath);
-          expect(JSON.parse(originalRoute)).toMatchObject({
-            route: "acp-first",
-            provider: "acpx",
-            agent: legacyCommand,
-            sessionKey,
-          });
+          expect(JSON.parse(originalRoute)).toMatchObject({ route: "acp-first", ...tuple });
 
-          // Round-trip through the real store removing only agentArgv, then verify
-          // the legacy string-only seed before launching the fresh xmd.exe process.
+          // Round-trip removing only agentArgv, then verify the legacy string-only seed.
           const { agentArgv: _removed, ...legacySeed } = record;
           yield* until(store.save(legacySeed));
           const verifiedSeed = yield* until(store.load(sessionKey));
-          expect(verifiedSeed?.agentCommand).toBe(legacyCommand);
           expect(verifiedSeed?.agentArgv).toBe(undefined);
-          expect(verifiedSeed?.acpSessionId).toBe(record.acpSessionId);
-          expect(verifiedSeed?.agentSessionId).toBe(record.agentSessionId);
-          expect(verifiedSeed?.messages).toEqual(record.messages);
+          expect(verifiedSeed).toMatchObject({
+            agentCommand: legacyCommand,
+            acpSessionId: record.acpSessionId,
+            agentSessionId: record.agentSessionId,
+            messages: record.messages,
+          });
 
           // Turn 2: fresh xmd.exe process continues the legacy string-only seed.
           const second = yield* runTurn(row.agent, `${row.agent}-2.md`, "turn two", row.env);
           expect([second.code, second.stderr]).toEqual([0, ""]);
-          expect(second.stdout).toContain(row.secondAnswer);
+          expect(second.stdout).toContain(row.answers[1]);
 
-          const eventsAfterSecond = yield* readProviderEvents(row.agent, row.eventLog);
-          expect(new Set(eventsAfterSecond.map((entry) => entry.session)).size).toBe(1);
-          const startsAfterSecond = eventsAfterSecond.filter((entry) => entry.event === "started");
-          const promptsAfterSecond = eventsAfterSecond.filter((entry) => entry.event === "prompt");
-          expect(startsAfterSecond.filter((entry) => entry.resumed === false)).toHaveLength(1);
-          expect(
-            startsAfterSecond.filter((entry) => entry.resumed === true).length,
-          ).toBeGreaterThan(0);
-          expect(promptsAfterSecond).toHaveLength(2);
-
-          const continued = yield* until(store.load(sessionKey));
-          expect(continued?.agentCommand).toBe(legacyCommand);
-          expect(continued?.agentArgv).toEqual(expectedArgv);
-          expect(continued?.acpSessionId).toBe(record.acpSessionId);
-          expect(continued?.agentSessionId).toBe(record.agentSessionId);
+          expectProviderState(yield* readProviderEvents(row.agent, row.eventLog), {
+            prompts: 2,
+            resumed: true,
+          });
+          expect(yield* until(store.load(sessionKey))).toMatchObject({
+            agentCommand: legacyCommand,
+            agentArgv: expectedArgv,
+            acpSessionId: record.acpSessionId,
+            agentSessionId: record.agentSessionId,
+          });
           expect(yield* readTextFile(routePath)).toBe(originalRoute);
 
           if (row.agent === "claude") {
-            claudeTuple = tuple;
-            claudeRouteBytes = originalRoute;
-            claudeDigest = digest;
+            claudeHold = { tuple, digest, route: originalRoute };
           }
         }
 
-        // Step W.3: hold the original Claude tuple in the Deno owner fixture,
-        // verify compiled contention refusal and live force refusal, kill and join,
-        // require recovery, reject stale revision, force with current revision,
-        // and verify explicit retry continues the original conversation.
+        // Step W.3: Deno owner holds the original Claude tuple, blocking compiled
+        // execution and live force; killing it requires current-revision recovery.
         const claudeRow = agentCases[0];
-        const inspect = ["session", "ownership", "--key-digest", claudeDigest, "--json"];
-        const recover = (revision: string) => [
-          "session",
-          "recover",
-          "--key-digest",
-          claudeDigest,
-          "--expect",
-          revision,
-          "--force",
-          "--json",
-        ];
-        const eventsBeforeHold = (yield* readProviderEvents("claude", claudeLog)).length;
+        const { tuple: claudeTuple, digest: claudeDigest, route: claudeRoute } = claudeHold!;
+        const eventsBeforeHold = (yield* readProviderEvents("claude", claudeRow.eventLog)).length;
+
+        function* expectRefusedTurn(docName: string, expectedError: string): Operation<void> {
+          const refused = yield* runTurn("claude", docName, "unsent", claudeRow.env);
+          expect(refused.code).not.toBe(0);
+          expect(refused.stderr).toContain(expectedError);
+          expect((yield* readProviderEvents("claude", claudeRow.eventLog)).length).toBe(
+            eventsBeforeHold,
+          );
+        }
 
         const revision = yield* whileHeld(
           machine,
           "deno",
           function* () {
-            const seen: string[] = [];
-            for (const build of [builds.deno, builds.bun]) {
-              const inspected = yield* machine.run([...build, ...inspect]);
-              expect([inspected.code, inspected.stderr]).toEqual([0, ""]);
-              seen.push(JSON.parse(inspected.stdout).recordRevision);
-            }
-            expect(seen[0]).toBe(seen[1]);
-
-            const contended = yield* runTurn("claude", "claude-busy.md", "unsent", claudeRow.env);
-            expect(contended.code).not.toBe(0);
-            expect(contended.stderr).toContain("another live owner holds this session");
-            expect((yield* readProviderEvents("claude", claudeLog)).length).toBe(eventsBeforeHold);
-
-            for (const build of [builds.deno, builds.bun]) {
-              const liveForce = yield* machine.run([...build, ...recover(seen[0]!)]);
-              expect(liveForce.code).toBe(1);
-              expect(JSON.parse(liveForce.stderr).code).toBe("busy");
-            }
-            return seen[0]!;
+            const heldRevision = yield* expectContendedOwnership(machine, builds, claudeDigest);
+            yield* expectRefusedTurn("claude-busy.md", "another live owner holds this session");
+            return heldRevision;
           },
           claudeTuple,
         );
 
-        // Owner died: compiled retry refuses until recovery, stale revision fails,
-        // current revision succeeds, and explicit retry continues the original session.
-        const beforeRecovery = yield* runTurn(
-          "claude",
-          "claude-blocked.md",
-          "unsent",
-          claudeRow.env,
-        );
-        expect(beforeRecovery.code).not.toBe(0);
-        expect(beforeRecovery.stderr).toContain("session ownership requires recovery");
-        expect((yield* readProviderEvents("claude", claudeLog)).length).toBe(eventsBeforeHold);
+        yield* expectRefusedTurn("claude-blocked.md", "session ownership requires recovery");
 
         const staleRevision = revision === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
-        const staleForce = yield* machine.run([...builds.bun, ...recover(staleRevision)]);
+        const staleForce = yield* machine.run([
+          ...builds.bun,
+          ...recoverArgs(claudeDigest, staleRevision),
+        ]);
         expect(staleForce.code).toBe(1);
         expect(JSON.parse(staleForce.stderr).code).toBe("stale-expectation");
 
-        const recovered = yield* machine.run([...builds.bun, ...recover(revision)]);
+        const recovered = yield* machine.run([
+          ...builds.bun,
+          ...recoverArgs(claudeDigest, revision),
+        ]);
         expect([recovered.code, recovered.stderr]).toEqual([0, ""]);
         expect(JSON.parse(recovered.stdout)).toMatchObject({ release: "forced" });
 
         const third = yield* runTurn("claude", "claude-3.md", "turn three", claudeRow.env);
         expect([third.code, third.stderr]).toEqual([0, ""]);
-        expect(third.stdout).toContain(claudeRow.secondAnswer);
+        expect(third.stdout).toContain(claudeRow.answers[1]);
 
-        const eventsAfterThird = yield* readProviderEvents("claude", claudeLog);
-        expect(new Set(eventsAfterThird.map((entry) => entry.session)).size).toBe(1);
-        expect(
-          eventsAfterThird.filter((entry) => entry.event === "started" && entry.resumed === false),
-        ).toHaveLength(1);
-        expect(eventsAfterThird.filter((entry) => entry.event === "prompt")).toHaveLength(3);
+        expectProviderState(yield* readProviderEvents("claude", claudeRow.eventLog), {
+          prompts: 3,
+          resumed: true,
+        });
         expect(yield* readTextFile(join(machine.root, "routes", `${claudeDigest}.json`))).toBe(
-          claudeRouteBytes,
+          claudeRoute,
         );
       });
     });

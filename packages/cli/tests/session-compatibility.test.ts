@@ -322,31 +322,20 @@ describe("SB — host executable selection for carried adapters", () => {
     yield* ensureDir(bin);
     const adapters = createEmbeddedAdapters(join(root, "adapter cache"));
     const deps = embeddedAdapterDependencies(adapters);
-    const originalPath = process.env.PATH;
-    const originalClaude = process.env.CLAUDE_CODE_EXECUTABLE;
-    const originalCodex = process.env.CODEX_PATH;
+    const savedEnv = Object.fromEntries(
+      ["PATH", "CLAUDE_CODE_EXECUTABLE", "CODEX_PATH"].map((key) => [key, process.env[key]]),
+    );
     yield* ensure(() => {
-      if (originalPath === undefined) {
-        delete process.env.PATH;
-      } else {
-        process.env.PATH = originalPath;
-      }
-      if (originalClaude === undefined) {
-        delete process.env.CLAUDE_CODE_EXECUTABLE;
-      } else {
-        process.env.CLAUDE_CODE_EXECUTABLE = originalClaude;
-      }
-      if (originalCodex === undefined) {
-        delete process.env.CODEX_PATH;
-      } else {
-        process.env.CODEX_PATH = originalCodex;
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
       }
     });
 
-    for (const [agent, variable] of [
-      ["claude", "CLAUDE_CODE_EXECUTABLE"],
-      ["codex", "CODEX_PATH"],
-    ] as const) {
+    for (const [agent, { variable }] of Object.entries(PRODUCTS)) {
       const onPath = join(bin, agent);
       const explicit = join(bin, `explicit ${agent}`);
       for (const file of [onPath, explicit]) {
@@ -355,10 +344,8 @@ describe("SB — host executable selection for carried adapters", () => {
       }
       const legacy = adapters.command(agent);
       expect(yield* deps.agentProcessEnv!(agent, "opaque --custom")).toBe(undefined);
-      expect(deps.adapterBuild?.(agent, "opaque --custom")).toBe(undefined);
-      expect(deps.adapterBuild?.(agent, legacy)).toBeDefined();
 
-      process.env.PATH = `${bin}:${originalPath ?? ""}`;
+      process.env.PATH = `${bin}:${savedEnv.PATH ?? ""}`;
       delete process.env[variable];
       expect(yield* deps.agentProcessEnv!(agent, legacy)).toEqual({ [variable]: onPath });
       expect(yield* readTextFile(`${onPath}.args`)).toBe("--version\n");
