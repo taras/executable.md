@@ -38,6 +38,7 @@ import type { DurableEvent, DurableStream, Json, Yield } from "@executablemd/dur
 import type { TerminalPassage } from "@executablemd/core/host";
 
 import type { RetainedStream } from "./journal.ts";
+import { passageRows } from "./passage-rows.ts";
 import { sealEvent } from "./retained-event.ts";
 
 /** The durable name of the root document import, on the root coroutine. */
@@ -414,8 +415,12 @@ export class EntrySegmentStream implements DurableStream {
     if (!isRecord(value) || typeof value["output"] !== "string") {
       return event;
     }
+    // A reader takes the ranges whole or not at all, so one that is ordinary
+    // Output anyway is not recorded beside those that are not.
     const passages =
-      REPL_TERMINAL_PASSAGES in value ? [] : (this.passages?.(value["output"]) ?? []);
+      REPL_TERMINAL_PASSAGES in value
+        ? []
+        : passageRows(value["output"], this.passages?.(value["output"]) ?? []);
     const observed: Record<string, Json> = {
       ...(yield* this.outcomes(value)),
       ...(passages.length > 0 && {

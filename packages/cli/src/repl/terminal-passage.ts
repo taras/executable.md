@@ -1,9 +1,10 @@
 /**
  * One Round Output terminal passage, read the way a terminal shows it.
  *
- * The passage goes into a fresh `libghostty-vt` terminal of its own. The module
- * imports nothing and no callback is registered, so nothing a capture holds can
- * reach the host terminal, the clipboard or another passage. Ghostty's formatter
+ * The passage goes into a fresh `libghostty-vt` terminal of its own, freed once
+ * it is read. The module imports nothing and no callback is registered, so
+ * nothing a capture holds can reach the host terminal, the clipboard or another
+ * passage. Ghostty's formatter
  * writes the terminal back as VT text without soft wraps, and that text is
  * decoded here as data into logical lines of styled runs; it is never forwarded.
  *
@@ -60,6 +61,8 @@ const RETAINED_ROWS = 70_000;
  */
 const ENGINE_ROWS = 100_000;
 const OUTPUT_BYTES = 16 * 1024 * 1024;
+/** The most memory an engine kept for the next passage may have grown to. */
+const KEPT_BYTES = 16 * 1024 * 1024;
 
 // Values from libghostty-vt 1.1.0's terminal.h and formatter.h.
 const SCROLLBACK_MAX_BYTES = 28;
@@ -107,15 +110,19 @@ function columnsFor(text: string, breaks: number): number {
     .reduce((most, line) => (line.length > most ? line.length : most), 0);
   // A wide character takes two cells.
   const wanted = Math.min(WIDEST, longest * 2);
-  return longest > COLUMNS && (breaks + ROWS) * wanted <= CELLS ? wanted : COLUMNS;
+  return wanted > COLUMNS && (breaks + ROWS) * wanted <= CELLS ? wanted : COLUMNS;
+}
+
+interface Engine {
+  readonly memory: WebAssembly.Memory;
+  readonly call: (name: string, ...args: number[]) => number;
 }
 
 let compiled: WebAssembly.Module | undefined;
+/** An engine that freed everything the passage before allocated in it. */
+let idle: Engine | undefined;
 
-function ghostty(): {
-  memory: WebAssembly.Memory;
-  call: (name: string, ...args: number[]) => number;
-} {
+function ghostty(): Engine {
   compiled ??= new WebAssembly.Module(Buffer.from(ghosttyVtBase64, "base64"));
   const { exports } = new WebAssembly.Instance(compiled);
   const { memory } = exports;
@@ -136,12 +143,38 @@ function ghostty(): {
 }
 
 function formattedByGhostty(bytes: Uint8Array, columns: number): string {
-  const { memory, call } = ghostty();
+  const engine = idle ?? ghostty();
+  // Taken until it has freed everything: one that stopped part way is in no
+  // known state, and is left to the collector whole.
+  idle = undefined;
+  const frees: (() => void)[] = [];
+  const formatted = formattedIn(engine, bytes, columns, frees);
+  for (const free of frees.reverse()) {
+    free();
+  }
+  // Memory never shrinks, so one large passage would hold its size for good.
+  if (engine.memory.buffer.byteLength <= KEPT_BYTES) {
+    idle = engine;
+  }
+  if (formatted === undefined) {
+    throw new TerminalPassageError("it is too long");
+  }
+  return formatted;
+}
+
+/** The formatter's text, or nothing for a passage over a limit. */
+function formattedIn(
+  { memory, call }: Engine,
+  bytes: Uint8Array,
+  columns: number,
+  frees: (() => void)[],
+): string | undefined {
   const allocated = (length: number): number => {
     const at = call("ghostty_wasm_alloc", length);
     if (at === 0) {
       throw new Error("the Ghostty module has no memory left");
     }
+    frees.push(() => call("ghostty_wasm_free", at, length));
     return at;
   };
   const checked = (name: string, ...args: number[]): void => {
@@ -160,9 +193,9 @@ function formattedByGhostty(bytes: Uint8Array, columns: number): string {
     checked(operation, handle, option, value);
   };
 
-  // The instance is this call's own, so what it allocated goes with it.
   checked("ghostty_terminal_new", 0, slot, columns, ROWS);
   const terminal = read(slot);
+  frees.push(() => call("ghostty_terminal_free", terminal));
   set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_BYTES, UNLIMITED);
   set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_LINES, ENGINE_ROWS);
   // A bare line feed starts a line, as a terminal's own output processing has it.
@@ -174,22 +207,24 @@ function formattedByGhostty(bytes: Uint8Array, columns: number): string {
   }
   checked("ghostty_terminal_get", terminal, SCROLLBACK_ROWS, value);
   if (read(value) > RETAINED_ROWS) {
-    throw new TerminalPassageError("it is too long");
+    return undefined;
   }
 
   checked("ghostty_formatter_terminal_new", 0, slot, terminal);
   const formatter = read(slot);
+  frees.push(() => call("ghostty_formatter_free", formatter));
   set("ghostty_formatter_set", formatter, FORMATTER_UNWRAP, 1);
   set("ghostty_formatter_set", formatter, FORMATTER_EXTRAS, 0);
   set("ghostty_formatter_set", formatter, FORMATTER_EMIT, EMIT_VT);
   checked("ghostty_formatter_format_alloc", formatter, 0, slot, slot + 4);
+  const written = read(slot);
   const length = read(slot + 4);
-  if (length > OUTPUT_BYTES) {
-    throw new TerminalPassageError("it is too long");
-  }
-  return new TextDecoder("utf-8", { fatal: true }).decode(
-    new Uint8Array(memory.buffer, read(slot), length),
-  );
+  frees.push(() => call("ghostty_free", 0, written, length));
+  return length > OUTPUT_BYTES
+    ? undefined
+    : new TextDecoder("utf-8", { fatal: true }).decode(
+        new Uint8Array(memory.buffer, written, length),
+      );
 }
 
 /**
@@ -211,12 +246,12 @@ export function decodeFormatted(
   let line: TerminalRun[] = [];
   let style = PLAIN;
   // Erased cells at the end of a line hold no text, and are left out.
-  let erased: TerminalRun | undefined;
+  let erased: TerminalRun[] = [];
   const append = (run: TerminalRun): void => {
-    if (erased !== undefined) {
-      line.push(erased);
-      erased = undefined;
+    for (const one of erased) {
+      line.push(one);
     }
+    erased = [];
     line.push(run);
   };
   const cells = (count: string): string | undefined =>
@@ -231,7 +266,7 @@ export function decodeFormatted(
     if (text.endsWith("\n")) {
       lines.push(Object.freeze(line));
       line = [];
-      erased = undefined;
+      erased = [];
     } else if (attributes !== undefined) {
       const next = styledBy(style, attributes);
       if (next === undefined) {
@@ -243,10 +278,7 @@ export function decodeFormatted(
       if (blank === undefined) {
         return undefined;
       }
-      if (erased !== undefined) {
-        line.push(erased);
-      }
-      erased = { text: blank, style: style.bg === undefined ? PLAIN : { bg: style.bg } };
+      erased.push({ text: blank, style: style.bg === undefined ? PLAIN : { bg: style.bg } });
     } else if (skipping !== undefined) {
       const blank = cells(skipping);
       if (blank === undefined) {
@@ -322,8 +354,15 @@ function styledBy(current: TerminalStyle, attributes: string): TerminalStyle | u
 
 function colourOf([kind, ...rest]: readonly string[]): TerminalColour | undefined {
   const count = kind === "5" ? 1 : kind === "2" ? 3 : 0;
-  const values = rest.slice(0, count).map(Number);
-  if (count === 0 || values.length !== count || !values.every((one) => one >= 0 && one <= 255)) {
+  const written = rest.slice(0, count);
+  const values = written.map(Number);
+  if (
+    count === 0 ||
+    values.length !== count ||
+    // `Number` reads an empty parameter as zero.
+    !written.every((one) => /^[0-9]+$/.test(one)) ||
+    !values.every((one) => one <= 255)
+  ) {
     return undefined;
   }
   return count === 1

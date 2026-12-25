@@ -52,6 +52,7 @@ import { sourceDocumentRuns, sourceRuns, trimLeadingBlankLines } from "./present
 import { inertCommandText, styledCommandText, styledParts } from "./command-output.ts";
 import { markdownLines, outputLines } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
+import { passageRows } from "./passage-rows.ts";
 import type { ReplCommandChunk } from "./command-output.ts";
 import type { TerminalPassage } from "@executablemd/core/host";
 
@@ -570,14 +571,15 @@ function output(
   formatted: ReplMarkdownStore | undefined,
   settledDocument: boolean,
 ): readonly ReplReadingLine[] {
-  const [first] = passages ?? [];
-  if (passages === undefined || first === undefined) {
+  const standing = passageRows(text, passages ?? []);
+  const [first] = standing;
+  if (first === undefined) {
     return written(trimLeadingBlankLines(text), prefix, style, formatted, settledDocument, true);
   }
   // The blank lines a command wrote are its own.
   const from = Math.min(text.length - trimLeadingBlankLines(text).length, first.start);
   const shown = text.slice(from);
-  const placed = passages.map(({ start, end }) => ({ start: start - from, end: end - from }));
+  const placed = standing.map(({ start, end }) => ({ start: start - from, end: end - from }));
   return unobserved(
     formatted?.output(shown, style.role, settledDocument, placed) ??
       outputLines(shown, style.role, settledDocument, placed),

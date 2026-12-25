@@ -59,6 +59,7 @@ import {
   REPL_TERMINAL_PASSAGES_VERSION,
 } from "./entries.ts";
 import type { EntrySegment } from "./entries.ts";
+import { passageRows } from "./passage-rows.ts";
 import { plainFrozenJson } from "./retained-bindings.ts";
 
 /** The first entry's key, and the root scope key every existing location names. */
@@ -2181,7 +2182,9 @@ function readTerminalPassages(
     passages.push(freeze({ start, end }));
     reached = end;
   }
-  return passages.length === 0 ? undefined : Object.freeze(passages);
+  return passages.length === 0 || passageRows(output, passages).length !== passages.length
+    ? undefined
+    : Object.freeze(passages);
 }
 
 /**

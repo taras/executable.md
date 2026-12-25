@@ -892,9 +892,8 @@ function* start(
 
     /** Text the entry that is running has printed, which no record holds yet. */
     let output = "";
-    /** Where command text lies in `output`, and in what this root is recording. */
+    /** Where command text lies in `output`. */
     let passages: readonly TerminalPassage[] = [];
-    let recording: TerminalPassages | undefined;
     const commandOutput = new Map<string, ReplCommandChunk[]>();
     /** Whether an entry's execution is still running in this process. */
     let live = false;
@@ -1780,7 +1779,6 @@ function* start(
       // not what this one has printed, and the Journal holds that one's anyway.
       output = "";
       passages = [];
-      recording = undefined;
       live = true;
       // Busy, and not yet anywhere: the record that gives this entry a position
       // has not been appended, so whatever the entry before it established about
@@ -1861,7 +1859,6 @@ function* start(
         view.attest(function* (path) {
           return instructionOutcomes(yield* lifecycle.terminal(key), path);
         });
-        view.attestPassages((text) => (recording?.text === text ? recording.passages : []));
         // Registered before the controller is armed, and therefore run before
         // the two above it: an arming that never reached a hold must not outlive
         // the entry that asked for it. A startup that fails after this point —
@@ -2206,6 +2203,9 @@ function* start(
         // Core reports each chunk before it sends it, so the reader below finds
         // the report of the chunk it holds at the front.
         const reported: TerminalPassages[] = [];
+        /** Where command text lies in what this root is recording. */
+        let recording: TerminalPassages | undefined;
+        view.attestPassages((text) => (recording?.text === text ? recording.passages : []));
         const capturing: ExecutionInstallation = {
           terminalPassages: {
             live: (chunk) => {

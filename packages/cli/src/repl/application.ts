@@ -9924,12 +9924,13 @@ export function readingOf(
       selectedStep.step.text,
     );
   }
+  const running = livesHere(view.model, view.selection);
   return entryReading({
     entry,
     lifecycle: view.live.lifecycle,
     liveInstructions: liveInstructionReading(view, entry),
-    live: livesHere(view.model, view.selection) ? view.live.output : "",
-    livePassages: view.live.passages,
+    live: running ? view.live.output : "",
+    livePassages: running ? view.live.passages : undefined,
     commandOutput: view.live.commandOutput?.find((one) => one.entry === entry.key)?.chunks ?? [],
     inspected: view.state.route.at !== undefined,
     formatted,

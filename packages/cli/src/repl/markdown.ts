@@ -41,7 +41,9 @@ import type { ReplStyledText } from "./command-output.ts";
 import { runText, tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
 import type { ReplPresentationRole } from "./presentation-style.ts";
+import { passageRows } from "./passage-rows.ts";
 import { projectTerminalPassage } from "./terminal-passage.ts";
+import type { TerminalLine } from "./terminal-passage.ts";
 import type { TerminalPassage } from "@executablemd/core/host";
 
 /** One logical line of formatted text. The runs concatenate to exactly `text`. */
@@ -205,7 +207,8 @@ export function markdownLines(
  * A Round's Output, with each passage of command text drawn as its own terminal
  * shows it and everything around the passages read as Markdown.
  *
- * A passage that does not stand on rows of its own is ordinary Output.
+ * A passage that does not stand on rows of its own is ordinary Output. One the
+ * terminal cannot show is too, below a line saying why.
  */
 export function outputLines(
   source: string,
@@ -216,8 +219,9 @@ export function outputLines(
   const parts = outputParts(source, passages);
   const defined = new Map<string, string | null>();
   const read = parts.map((part) => {
-    if (part.terminal) {
-      return undefined;
+    const projected = part.terminal ? projectTerminalPassage(part.text) : undefined;
+    if (projected?.ok) {
+      return projected.value;
     }
     const { read, scanned } = styledOutput(part.text);
     const tree = scanned?.text === read.text ? scanned.tree : parseMarkdown(read.text);
@@ -227,14 +231,15 @@ export function outputLines(
         defined.set(label, url);
       }
     }
-    return { read, tree };
+    return { read, tree, refused: projected?.error };
   });
   return Object.freeze(
-    parts.flatMap((part, at) => {
-      const markdown = read[at];
-      return markdown === undefined
-        ? terminalLines(part.text, role)
-        : renderMarkdown(markdown.read, markdown.tree, role, true, settledDocument, defined);
+    read.flatMap((part) => {
+      if (!("tree" in part)) {
+        return terminalLines(part, role);
+      }
+      const lines = renderMarkdown(part.read, part.tree, role, true, settledDocument, defined);
+      return part.refused === undefined ? lines : [refusal(part.refused), ...lines];
     }),
   );
 }
@@ -247,42 +252,35 @@ interface OutputPart {
 /** Output cut at its passages, without the line breaks that set each one apart. */
 function outputParts(source: string, passages: readonly TerminalPassage[]): OutputPart[] {
   const parts: OutputPart[] = [];
-  let at = 0;
-  let opened = true;
-  const markdown = (to: number) => {
-    const before = source.slice(at, to).replace(/[^\S\n]+$/, "");
+  let at: number | undefined = 0;
+  const markdown = (from: number, to: number) => {
+    const before = source.slice(from, to).replace(/[^\S\n]+$/, "");
     if (before !== "") {
       parts.push({ text: before.slice(0, -1), terminal: false });
     }
   };
-  for (const { start, end } of passages) {
-    const before = /(?:^|\n)[^\S\n]*$/.test(source.slice(at, start));
-    const after = /^[^\S\n]*(?:\n|$)/.exec(source.slice(end));
-    if (start < at || !opened || !before || after === null) {
-      continue;
-    }
-    markdown(start);
+  for (const { start, end, next } of passageRows(source, passages)) {
+    markdown(at ?? start, start);
     parts.push({ text: source.slice(start, end), terminal: true });
-    at = end + after[0].length;
-    opened = after[0].endsWith("\n");
+    at = next;
   }
-  if (opened) {
+  if (at !== undefined) {
     parts.push({ text: source.slice(at), terminal: false });
   }
   return parts;
 }
 
-/** One passage's lines, or why it is not drawn that way and its ordinary reading. */
-function terminalLines(text: string, role: ReplPresentationRole): readonly ReplMarkdownLine[] {
-  const projected = projectTerminalPassage(text);
-  if (!projected.ok) {
-    const notice = `Shown without terminal layout: ${projected.error.message}.`;
-    return [
-      Object.freeze({ text: notice, runs: tokenRuns([{ text: notice, token: "metadata" }]) }),
-      ...markdownLines(text, role, true, false, true),
-    ];
-  }
-  return projected.value.map((line) => {
+/** Why a passage is not drawn as a terminal shows it. */
+function refusal(error: Error): ReplMarkdownLine {
+  const text = `Shown without terminal layout: ${error.message}.`;
+  return Object.freeze({ text, runs: tokenRuns([{ text, token: "metadata" }]) });
+}
+
+function terminalLines(
+  lines: readonly TerminalLine[],
+  role: ReplPresentationRole,
+): readonly ReplMarkdownLine[] {
+  return lines.map((line) => {
     const runs = tokenRuns(
       line.map(({ text, style }) =>
         Object.keys(style).length === 0

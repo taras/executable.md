@@ -1231,6 +1231,11 @@ describe("1342 — formatted bodies are kept for the frames that ask again", () 
         answers.push({ source, lines });
         return lines;
       },
+      output(source, role, settledDocument, passages) {
+        const lines = real.output(source, role, settledDocument, passages);
+        answers.push({ source, lines });
+        return lines;
+      },
       settle: () => real.settle(),
     };
     return { answers, previewTrees, store };

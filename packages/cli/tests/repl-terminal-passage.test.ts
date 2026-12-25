@@ -44,11 +44,11 @@ import type { TerminalLine } from "../src/repl/terminal-passage.ts";
 
 const OWNER = "packages/cli/tests/repl-terminal-passage.test.ts";
 const SUITE = "Command text in a Round's Output";
-const DAMAGE: readonly [string, (length: number) => Json][] = [
+const DAMAGE: readonly [string, (output: string) => Json][] = [
   ["not an object", () => "text"],
   ["another version", () => ({ version: 2, passages: [[0, 1]] })],
   ["an extra member", () => ({ version: 1, passages: [[0, 1]], more: true })],
-  ["past the output", (length) => ({ version: 1, passages: [[0, length + 1]] })],
+  ["past the output", ({ length }) => ({ version: 1, passages: [[0, length + 1]] })],
   ["empty", () => ({ version: 1, passages: [[1, 1]] })],
   [
     "overlapping",
@@ -62,6 +62,34 @@ const DAMAGE: readonly [string, (length: number) => Json][] = [
   ],
   ["not whole numbers", () => ({ version: 1, passages: [[0.5, 4]] })],
   ["inside a line", () => ({ version: 1, passages: [[2, 5]] })],
+  ["from the leading blank lines into a line", () => ({ version: 1, passages: [[0, 2]] })],
+  [
+    "one good and one inside a line",
+    (output) => {
+      const start = output.indexOf(BYTES);
+      const inside = output.indexOf("Example") + 2;
+      return {
+        version: 1,
+        passages: [
+          [start, start + BYTES.length],
+          [inside, inside + 3],
+        ],
+      };
+    },
+  ],
+  [
+    "two on one line",
+    (output) => {
+      const start = output.indexOf(BYTES);
+      return {
+        version: 1,
+        passages: [
+          [start, start + 2],
+          [start + 2, start + 7],
+        ],
+      };
+    },
+  ],
 ];
 
 function value<T>(result: Result<T>): T {
@@ -79,6 +107,34 @@ function written(source: string): string[] {
   return projected(source).map((line) => line.map((run) => run.text).join(""));
 }
 
+/** The memory of every engine `body` starts, with `changed` over the engine's exports. */
+function engines(
+  body: (started: readonly WebAssembly.Memory[]) => void,
+  changed: Record<string, () => number> = {},
+): readonly WebAssembly.Memory[] {
+  const real = WebAssembly.Instance;
+  const started: WebAssembly.Memory[] = [];
+  WebAssembly.Instance = new Proxy(real, {
+    construct(target, [module]) {
+      const { exports } = new target(module);
+      if (!(exports["memory"] instanceof WebAssembly.Memory)) {
+        throw new Error("the engine exports no memory");
+      }
+      started.push(exports["memory"]);
+      return { exports: { ...exports, ...changed } };
+    },
+  });
+  try {
+    body(started);
+  } finally {
+    WebAssembly.Instance = real;
+  }
+  return started;
+}
+
+/** Leaves more history than an engine kept for the next passage may hold. */
+const OVERSIZED = "\x1b[24;1H" + "\x1bD".repeat(200_000);
+
 function reason(source: string): string | undefined {
   const result = projectTerminalPassage(source);
   return result.ok ? undefined : result.error.message;
@@ -93,6 +149,10 @@ describe("one terminal passage", () => {
     expect(written("job 10%\rjob 90%\rjob done\x1b[K\r\nnext\n")).toEqual(["job done", "next"]);
     const long = "x".repeat(200);
     expect(written(`${long}\rY\n`)).toEqual([`Y${long.slice(1)}`]);
+    // Fewer characters than the terminal is wide, and more cells.
+    for (const count of [60, 61, 70, 120]) {
+      expect(written(`${"界".repeat(count)}\rY`)).toEqual([`Y ${"界".repeat(count - 1)}`]);
+    }
   });
 
   it("keeps a line longer than the terminal whole", function* () {
@@ -133,12 +193,70 @@ describe("one terminal passage", () => {
     expect(reason("x".repeat(1024 * 1024 + 1))).toBe("it is too long");
     expect(reason("\n".repeat(70_001))).toBe("it is too long");
     // Few input lines, and more rows than the engine keeps.
-    expect(reason("\x1b[24;1H" + "\x1bD".repeat(200_000))).toBe("it is too long");
+    expect(reason(OVERSIZED)).toBe("it is too long");
+  });
+
+  it("reads one passage after another in one engine, and frees each", function* () {
+    // Leaves no engine behind, so the first passage below starts one.
+    expect(reason(OVERSIZED)).toBe("it is too long");
+    const passages = ["\x1b[1;31mred\x1b[?1049h\ttab", "界\rY", `${"wide ".repeat(300)}\rW`, ""];
+    const alone = passages.map((one) => {
+      reason(OVERSIZED);
+      return projected(one);
+    });
+    reason(OVERSIZED);
+    const sizes: number[] = [];
+    const started = engines((running) => {
+      for (let round = 0; round < 100; round += 1) {
+        expect(passages.map(projected)).toEqual(alone);
+        sizes.push(running[0]!.buffer.byteLength);
+      }
+    });
+    expect(started).toHaveLength(1);
+    expect(new Set(sizes.slice(1)).size).toBe(1);
+  });
+
+  it("starts another engine after one that stopped or grew too large", function* () {
+    reason(OVERSIZED);
+    const stopped = engines(
+      () => {
+        expect(reason("a")).toBe("the terminal engine stopped");
+        expect(reason("a")).toBe("the terminal engine stopped");
+      },
+      {
+        ghostty_terminal_vt_write: () => {
+          throw new WebAssembly.RuntimeError("unreachable");
+        },
+      },
+    );
+    expect(stopped).toHaveLength(2);
+    const after = engines(() => {
+      expect(written("a\tb")).toEqual(["a       b"]);
+      expect(reason(OVERSIZED)).toBe("it is too long");
+      expect(written("a\tb")).toEqual(["a       b"]);
+    });
+    expect(after).toHaveLength(2);
+  });
+
+  it("leaves out every erased run at the end of a line", function* () {
+    const erased = "\x1b[48;5;1m\x1b[5X\x1b[5C\x1b[48;5;4m\x1b[5X\x1b[5C\x1b[0m";
+    expect(decodeFormatted(erased, 120)).toEqual([[]]);
+    expect(written("a\x1b[41m\x1b[K\x1b[5C\x1b[44m\x1b[K\nb")).toEqual(["a", "b"]);
+    expect(decodeFormatted(`${erased}\r\n${erased}x`, 120)).toEqual([
+      [],
+      [
+        { text: "     ", style: { bg: { index: 1 } } },
+        { text: "     ", style: { bg: { index: 4 } } },
+        { text: "x", style: {} },
+      ],
+    ]);
   });
 
   it("reads nothing but the formatter's own grammar", function* () {
     expect(decodeFormatted("a\x1b[2Jb", 120)).toBeUndefined();
     expect(decodeFormatted("\x1b[38;5;300mb", 120)).toBeUndefined();
+    expect(decodeFormatted("\x1b[38;5;ma", 120)).toBeUndefined();
+    expect(decodeFormatted("\x1b[38;2;1;;3ma", 120)).toBeUndefined();
     expect(decodeFormatted("a\x1b[121C", 120)).toBeUndefined();
     expect(decodeFormatted("a\x07", 120)).toBeUndefined();
   });
@@ -218,6 +336,21 @@ describe("an Output with command text in it", () => {
       "After",
     ]);
     expect(lines[2]?.runs[0]?.token).toBe("metadata");
+  });
+
+  it("reads a passage it cannot show as part of the same settled Output", function* () {
+    const long = `[here][one] and **more**\n[two]: https://example.test/b\n${"x".repeat(1024 * 1024)}`;
+    const source = `[there][two]\n\n«${long}»\n\n[one]: https://example.test/a\n`;
+    const { source: read, passages } = marked(source);
+    for (const settled of [true, false]) {
+      const [there, , notice, ...rest] = outputLines(read, "output", settled, passages);
+      const [plainThere, , ...plain] = markdownLines(read, "output", true, settled, true);
+      expect(notice?.text).toBe("Shown without terminal layout: it is too long.");
+      expect(there).toEqual(plainThere);
+      expect(rest[0]).toEqual(plain[0]);
+      expect(rest[0]?.text).toContain("https://example.test/a");
+      expect(rest[0]?.flowWords).toBe(settled ? true : undefined);
+    }
   });
 
   it("keeps one reading for one Output and its ranges", function* () {
@@ -432,14 +565,28 @@ describe(SUITE, () => {
       expect(shown(session.model)).toEqual(["a       b", "red"]);
     }));
 
+  it("records only the command text that has rows of its own", () =>
+    captureEntry("beside other Output", function* (holder) {
+      const beside = "<Output>{run.stdout}</Output><Output>{run.stdout}</Output>";
+      const { session, events } = yield* ran(
+        holder,
+        `${round("\n{run.stdout}\n", "a\tb")}${beside}`,
+      );
+      expect(documentResult(events)[REPL_TERMINAL_PASSAGES]).toEqual({
+        version: 1,
+        passages: [[0, 3]],
+      });
+      expect(shown(session.model)).toEqual(["a       b", "a\\x09ba\\x09b"]);
+    }));
+
   it("reads a record without ranges, or with ranges it cannot use, as it always has", () =>
     captureEntry("older and damaged records", function* (holder) {
       const { events } = yield* ran(holder, round(MIXED));
       const older = shown(modelOf(withMember(events, undefined)));
       expect(older.join("\n")).toContain("界\\x09VALUE");
-      const { length } = String(documentResult(events)["output"]);
+      const recorded = String(documentResult(events)["output"]);
       for (const [label, member] of DAMAGE) {
-        const model = modelOf(withMember(events, member(length)));
+        const model = modelOf(withMember(events, member(recorded)));
         expect({ label, shown: shown(model) }).toEqual({ label, shown: older });
         expect(model.entries[0]?.terminal?.status).toBe("ok");
       }
