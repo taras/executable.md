@@ -12,12 +12,20 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
-import { scoped, until } from "effection";
+import { ensure, scoped, until } from "effection";
 import type { Operation } from "effection";
+import { chmod, realpath } from "node:fs/promises";
+import { join } from "node:path";
+import process from "node:process";
 import { Agent } from "@executablemd/agent/api";
 import type { AcpxProvider, AcpxProviderDependencies } from "@executablemd/acp";
-import { embeddedAdapterDependencies } from "@executablemd/acp/embedded-adapters";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import { useAcpxProvider } from "../../acp/src/provider.ts";
 import { createMemorySessionRouteStore } from "../../acp/src/session-route.ts";
 import type { AgentSessionRouteStore } from "../../acp/src/session-route.ts";
@@ -303,5 +311,72 @@ describe("SV — what selection can and cannot decide", () => {
     expect(raised?.message).toContain("CODEX_PATH");
     expect(harness.ensureCalls).toEqual([]);
     expect(harness.turns).toEqual([]);
+  });
+});
+
+describe("SB — host executable selection for carried adapters", () => {
+  it("SB1: selects spaced PATH and explicit overrides, accepts nonzero --version and refuses a bad override", function* () {
+    const base = yield* until(realpath(yield* useTempDirectory("xmd-sb-selection-")));
+    const root = join(base, "User Name & Team");
+    const bin = join(root, "Program Files");
+    yield* ensureDir(bin);
+    const adapters = createEmbeddedAdapters(join(root, "adapter cache"));
+    const deps = embeddedAdapterDependencies(adapters);
+    const originalPath = process.env.PATH;
+    const originalClaude = process.env.CLAUDE_CODE_EXECUTABLE;
+    const originalCodex = process.env.CODEX_PATH;
+    yield* ensure(() => {
+      if (originalPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = originalPath;
+      }
+      if (originalClaude === undefined) {
+        delete process.env.CLAUDE_CODE_EXECUTABLE;
+      } else {
+        process.env.CLAUDE_CODE_EXECUTABLE = originalClaude;
+      }
+      if (originalCodex === undefined) {
+        delete process.env.CODEX_PATH;
+      } else {
+        process.env.CODEX_PATH = originalCodex;
+      }
+    });
+
+    for (const [agent, variable] of [
+      ["claude", "CLAUDE_CODE_EXECUTABLE"],
+      ["codex", "CODEX_PATH"],
+    ] as const) {
+      const onPath = join(bin, agent);
+      const explicit = join(bin, `explicit ${agent}`);
+      for (const file of [onPath, explicit]) {
+        yield* writeTextFile(file, '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\nexit 7\n');
+        yield* until(chmod(file, 0o755));
+      }
+      const legacy = adapters.command(agent);
+      expect(yield* deps.agentProcessEnv!(agent, "opaque --custom")).toBe(undefined);
+      expect(deps.adapterBuild?.(agent, "opaque --custom")).toBe(undefined);
+      expect(deps.adapterBuild?.(agent, legacy)).toBeDefined();
+
+      process.env.PATH = `${bin}:${originalPath ?? ""}`;
+      delete process.env[variable];
+      expect(yield* deps.agentProcessEnv!(agent, legacy)).toEqual({ [variable]: onPath });
+      expect(yield* readTextFile(`${onPath}.args`)).toBe("--version\n");
+
+      process.env[variable] = explicit;
+      expect(yield* deps.agentProcessEnv!(agent, legacy)).toEqual({ [variable]: explicit });
+      expect(yield* readTextFile(`${explicit}.args`)).toBe("--version\n");
+
+      // A bad explicit override refuses rather than falling back to the valid PATH executable.
+      process.env[variable] = `${onPath}-missing`;
+      let caught: Error | undefined;
+      try {
+        yield* deps.agentProcessEnv!(agent, legacy);
+      } catch (error) {
+        caught = error instanceof Error ? error : new Error(String(error));
+      }
+      expect(caught?.message).toContain(variable);
+      delete process.env[variable];
+    }
   });
 });

@@ -1867,6 +1867,16 @@ agent installs nothing, and a second one runs what the first put there. An
 embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
+Each carried adapter keeps two representations of that same invocation. Live
+probing and session execution pass the structured two-member argument vector
+`["node", <entry>]` to ACPX so spaces and platform path separators survive
+without command-line splitting or Windows raw-string refusal; the adapter entry
+is separate from the host-selected `claude` or `codex` CLI executable that the
+adapter launches privately. Session keys, ownership tuples, construction routes,
+usage attribution and host selector matching retain the released quoted command
+spelling `node "<entry>"`, keeping existing placement and ownership intact
+across releases.
+
 Claude's snapshot is generated during `deno task deps` from exact public
 adapter source, pinned SDK input and readable source patches. `deno task setup`
 includes that preparation. A source build consumes the complete prepared module
@@ -2265,8 +2275,16 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   `resumeSessionId` equal to that record's ACP loading target, through today's
   command and in the record's own directory, under the conversation's queue
   and ownership: a record ACPX can reuse in place is reused, and any other is
-  loaded, whether the adapter changed or the same command changed from an argv
-  array to its string. The loading target is not the native identity. The retained native
+  loaded, whether the adapter changed or the same command changed between an
+  argv array and a legacy string. For an unpinned carried embedded adapter, the
+  provider gives ACPX a private load/save view over the session store that
+  persists the released quoted XMD command coordinate alongside the exact
+  two-member `agentArgv` and presents ACPX's vector spelling back only when
+  both match: records written by an older string-only release resume through
+  verified load without synthesizing missing `agentArgv`, and records written by
+  a vector release remain readable under the released XMD coordinate if a POSIX
+  host rolls back to the string spelling. The loading target is not the native
+  identity. The retained native
   assertion is the one the history's Prompt records assert, or — before the
   host acknowledged one — the one the provider's promoted record asserts, and
   the ensure carries it as `expectedAgentSessionId`, whether or not the

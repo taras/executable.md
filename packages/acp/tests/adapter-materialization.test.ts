@@ -22,11 +22,16 @@ import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { createAgentRegistry } from "../src/acpx-runtime.ts";
+import {
+  agentCommandIdentity,
+  createAgentRegistry,
+  resolveAgentCommand,
+} from "../src/acpx-runtime.ts";
 import type { EmbeddedAdapters } from "../src/adapter-snapshots.ts";
 import {
   AdapterSnapshotError,
   createEmbeddedAdapters,
+  embeddedAdapterDependencies,
   embeddedAdapterIdentities,
   overlaidAdapterRegistry,
 } from "../src/adapter-snapshots.ts";
@@ -169,13 +174,69 @@ describe("Tier AM — embedded adapter materialization", () => {
     const adapters = createEmbeddedAdapters(root);
     const baseline = createAgentRegistry();
     const registry = overlaidAdapterRegistry(adapters, baseline);
+    const deps = embeddedAdapterDependencies(adapters);
 
-    // The two this build patches resolve to the snapshot, because only it names
-    // the turn a Prompt completed.
+    // The two this build patches resolve to structured two-member argv for ACPX
+    // while keeping the legacy quoted XMD command coordinate for keys, routes
+    // and selectors.
     for (const provider of ["codex", "claude"]) {
-      expect(registry.resolve(provider)).toBe(adapters.command(provider));
-      expect(registry.resolve(provider)).not.toBe(baseline.resolve(provider));
+      const resolved = registry.resolve(provider);
+      const expectedArgv = ["node", adapters.executablePath(provider)];
+      expect(resolved).toEqual(expectedArgv);
+      expect(registry.resolve(provider)).not.toBe(resolved);
+      expect(resolveAgentCommand(registry, provider)).toBe(adapters.command(provider));
+      // Plain POSIX path: ACPX's vector spelling drops quotes while the legacy
+      // XMD coordinate always quotes the script path.
+      expect(agentCommandIdentity(resolved)).not.toBe(adapters.command(provider));
+      expect(resolved).not.toEqual(baseline.resolve(provider));
+      expect(deps.adapterBuild?.(provider, adapters.command(provider))).toEqual({
+        version: expect.any(String),
+        digest: `sha256:${digestOf(provider)}`,
+      });
+      expect(deps.adapterBuild?.(provider, agentCommandIdentity(expectedArgv))).toBe(undefined);
+      expect(yield* deps.agentProcessEnv!(provider, "opaque --custom")).toBe(undefined);
     }
+
+    // Synthetic Windows separators also distinguish the legacy coordinate
+    // (single backslashes) from ACPX's JSON-escaped vector spelling.
+    const winRoot = "C:\\Users\\Alice Smith\\xmd adapters";
+    const winAdapters = createEmbeddedAdapters(winRoot);
+    const winRegistry = overlaidAdapterRegistry(winAdapters, baseline);
+    for (const provider of ["codex", "claude"]) {
+      const resolved = winRegistry.resolve(provider);
+      expect(resolved).toEqual(["node", winAdapters.executablePath(provider)]);
+      expect(resolveAgentCommand(winRegistry, provider)).toBe(winAdapters.command(provider));
+      expect(agentCommandIdentity(resolved)).not.toBe(winAdapters.command(provider));
+    }
+
+    // Decorators spreading a real factory result keep vector qualification only
+    // while the command and entry path remain unchanged.
+    const spreadDecorated = overlaidAdapterRegistry({ ...adapters, *materialize() {} }, baseline);
+    expect(spreadDecorated.resolve("codex")).toEqual(["node", adapters.executablePath("codex")]);
+    expect(resolveAgentCommand(spreadDecorated, "codex")).toBe(adapters.command("codex"));
+
+    const overriddenCommand = overlaidAdapterRegistry(
+      { ...adapters, command: () => "custom-codex" },
+      baseline,
+    );
+    expect(overriddenCommand.resolve("codex")).toBe("custom-codex");
+    expect(resolveAgentCommand(overriddenCommand, "codex")).toBe("custom-codex");
+
+    // A replaced registry never receives legacy coordinate conversion, and
+    // baseline string/array overrides delegate unchanged.
+    const replaced = createAgentRegistry({
+      overrides: {
+        codex: ["node", adapters.executablePath("codex")],
+        customString: "custom-agent --acp",
+        customArray: ["custom-agent", "--acp"],
+      },
+    });
+    expect(resolveAgentCommand(replaced, "codex")).toBe(
+      agentCommandIdentity(["node", adapters.executablePath("codex")]),
+    );
+    const delegated = overlaidAdapterRegistry(adapters, replaced);
+    expect(delegated.resolve("customString")).toBe("custom-agent --acp");
+    expect(delegated.resolve("customArray")).toEqual(["custom-agent", "--acp"]);
 
     // Everything else is ACPX's, byte for byte. Carrying a Codex adapter is not
     // a reason for a run to stop being able to use Gemini, and a registry that
@@ -190,6 +251,8 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(listed).toContain("codex");
     expect(listed).toContain("claude");
     expect(listed.length).toBe(new Set(listed).size);
+    // Resolving never materializes early.
+    expect(yield* until(readdir(root))).toEqual([]);
   });
 
   it("AM3b: a broken embedded snapshot refuses rather than falling back", function* () {
@@ -825,10 +888,16 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(here.identity("codex")).toContain(digestOf("codex"));
     expect(here.identity("codex")).not.toContain(plain);
 
-    // What each host launches: its own, and quoted so the space survives.
+    // What each host launches: its own, with structured argv preserving spaces
+    // without literal quotes and legacy command() keeping the quoted coordinate.
     expect(there.executablePath("codex")).not.toBe(here.executablePath("codex"));
     expect(there.command("codex")).toContain('"');
     expect(there.command("codex")).toContain(spaced);
+    const spacedRegistry = overlaidAdapterRegistry(there);
+    for (const provider of ["codex", "claude"]) {
+      expect(spacedRegistry.resolve(provider)).toEqual(["node", there.executablePath(provider)]);
+      expect(resolveAgentCommand(spacedRegistry, provider)).toBe(there.command(provider));
+    }
   });
 
   it("AM11: an adapter materializes and launches from a root containing a space", function* () {

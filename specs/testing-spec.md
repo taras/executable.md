@@ -1106,7 +1106,11 @@ The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
 `scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
-terminals and signals and runs only on macOS and Linux. The matrix also runs
+terminals and signals and runs only on macOS and Linux; on the Windows x64 row,
+`bun-session-ownership.test.ts` additionally runs its real embedded Claude and
+Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm as
+explicit host prerequisites, covering spaced paths, legacy string-only resume,
+live contention and explicit recovery. The matrix also runs
 `scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
 suite, while the Node and Bun shards exclude it. Within
 `bun-standalone.test.ts`, a dedicated native Bun Web client group invokes

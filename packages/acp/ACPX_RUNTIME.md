@@ -32,7 +32,13 @@ handles, cancellation, exact identity checks and its host mapping. The closure
 has nine files instead of the old five; that is additional upstream packaging,
 not a reduction in maintenance. `resolveAgentCommand()` adds one small boundary
 adaptation for released argv registries, preserving the runtime's persisted
-spelling and leaving existing string commands unchanged.
+spelling for ordinary registries while keeping the released quoted XMD
+coordinate for carried embedded adapters. For unpinned carried launches whose
+ACPX vector spelling differs from that coordinate, the provider supplies ACPX a
+private load/save view over the session store that translates only records
+matching the exact carried command pair and two-member `agentArgv`, leaving
+legacy string records without `agentArgv` untouched on read and keeping host
+placement and rollback compatibility intact.
 
 **Failure details:** the local in-process result projection preserves the
 normalizer's origin and selected numeric ACP code/message/`data.details` under
