@@ -290,6 +290,7 @@ describe("#1037 cold restore progress", () => {
     yield* shown(terminal, "Saved round 155 witness.");
     const opened = yield* shown(terminal, "Saved Sidekick reply witness.");
     expect(frameOpened(opened)).toBe(true);
+    expect(frameOpened(opened.map((row) => row.replace(/\u2500/gu, "\uFFFD")))).toBe(true);
     expect(opened.join("\n")).not.toContain("Opening session");
     terminal.feed("\x072");
     yield* awaited("New Round focused", () => focusedOn(terminal.screen, "+ New Round"));
@@ -375,6 +376,7 @@ describe("#1037 cold restore progress", () => {
     };
     click("Show details");
     const details = yield* shown(terminal, "Restore error details");
+    expect(frameOpened(details)).toBe(false);
     expect(details.join("").replace(/\s+/gu, " ")).toContain(DIAGNOSTIC);
     expect(details.join("\n")).toContain(`Session ${held.id}`);
     expect(details.join("")).toContain(`xmd repl 'xmd://repl/${held.id}/entries/entry-${EARLIER}'`);
@@ -405,10 +407,13 @@ describe("#1037 cold restore progress", () => {
     terminal.feed("\r");
     yield* bounded(terminal, "fresh attempt gate", fresh.reached);
     const reset = yield* shown(terminal, "Rounds    0 of 155");
+    expect(frameOpened(reset)).toBe(false);
     expect(reset.join("\n")).toContain("Opening session");
     bar(reset, 0, 155);
     fresh.release();
-    yield* shown(terminal, "Saved round 2 witness.");
+    const reopened = yield* shown(terminal, "Saved round 2 witness.");
+    expect(frameOpened(reopened)).toBe(true);
+    expect(frameOpened(reopened.map((row) => row.replace(/\u2500/gu, "\uFFFD")))).toBe(true);
     terminal.end();
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
