@@ -41,7 +41,7 @@ export type ReplAction =
   | { readonly kind: "viewport-wheel"; readonly window: string; readonly direction: "up" | "down" }
   | {
       readonly kind: "reading-key";
-      readonly reading: "selected" | "source" | "chat" | "drawer" | "empty";
+      readonly reading: "selected" | "source" | "chat" | "asking" | "drawer" | "empty";
       readonly key: "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" | "Home" | "End";
     }
   | { readonly kind: "noop" }

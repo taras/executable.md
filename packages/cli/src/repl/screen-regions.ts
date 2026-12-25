@@ -122,6 +122,18 @@ export const SIDEKICK_TAB_REGION: ReplFocusRegion = Object.freeze({
   axis: "vertical",
 });
 
+/** The fields of the Sidekick's form, between the chat it is in and the message box. */
+const ASKING_REGION: ReplFocusRegion = Object.freeze({
+  key: "asking",
+  rank: 5.25,
+  axis: "vertical",
+});
+const ASKING_ACTIONS_REGION: ReplFocusRegion = Object.freeze({
+  key: "asking-actions",
+  rank: 5.3,
+  axis: "horizontal",
+});
+
 export const FOCUS_SHORTCUTS: ReadonlyMap<string, string> = new Map([
   ["1", MESSAGE_REGION.key],
   ["2", ROUND_ACTIONS_REGION.key],
@@ -216,6 +228,28 @@ function catalogGroups(path: readonly string[]): readonly ReplFocusGroup[] {
   );
 }
 
+/**
+ * Where one stop of the Sidekick's form sits, which is as in the Round's.
+ *
+ * Down reaches the buttons from the last field only by Tab, so a value finished
+ * with an arrow is never one press from being sent.
+ */
+function askingPlacement(key: string, input: ReplViewData): ReplPlacement {
+  if (key === "asking:form:submit" || key === "asking:form:close") {
+    return { region: ASKING_ACTIONS_REGION, entry: key === "asking:form:submit" ? 0 : 1 };
+  }
+  const field = fields(input)?.["field"];
+  if (typeof field !== "string") {
+    return { region: ASKING_REGION, entry: 1 };
+  }
+  return {
+    region: ASKING_REGION,
+    groups: [vertical(`field:${field}`)],
+    ...(key.startsWith("asking:field:") ? { anchor: true } : {}),
+    ...(key.startsWith("asking:value:") || fields(input)?.["enters"] === true ? { entry: 0 } : {}),
+  };
+}
+
 function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   const field = fields(input)?.["field"];
   if (key === "drawer:configure:agent" || key.startsWith("drawer:permission:choice:")) {
@@ -256,11 +290,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:configure:refresh") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
-  if (
-    key === "sidekick:stop" ||
-    key === "drawer:sidekick:stop" ||
-    key === "drawer:permission:requested"
-  ) {
+  if (key === "sidekick:stop" || key === "drawer:permission:requested") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key.startsWith("entry:")) {
@@ -381,6 +411,9 @@ function screenPlacement(
   }
   if (key.startsWith("tab:")) {
     return { region: TABS_REGION, ...(key === "tab:bindings" ? { entry: 0 } : {}) };
+  }
+  if (key.startsWith("asking:")) {
+    return askingPlacement(key, input);
   }
   const reading = outlet(READING_REGION, facts);
   const buttonGroup = fields(input)?.["buttonGroup"];

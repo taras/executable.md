@@ -96,6 +96,8 @@ export type ReplPresentationRole =
   | "interrupted-outcome"
   /** Something that has not settled, and the affordance that attends to it. */
   | "waiting"
+  /** The heading over what the Sidekick asks. */
+  | "waiting-strong"
   /** The Sidekick's loop toggle while it is on. */
   | "loop-on"
   /** The Sidekick's loop toggle while it is off, which focus does not brighten. */
@@ -657,6 +659,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "interrupted-outcome":
       return REPL_PALETTE.muted;
     case "waiting":
+    case "waiting-strong":
       return REPL_PALETTE.waiting;
     case "history":
       return REPL_PALETTE.historical;
@@ -748,6 +751,7 @@ function attrsOf(role: ReplPresentationRole): number {
     case "successful-strong":
     case "failed-strong":
     case "metadata-strong":
+    case "waiting-strong":
       return BOLD;
     default:
       return 0;

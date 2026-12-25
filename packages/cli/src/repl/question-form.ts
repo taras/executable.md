@@ -51,7 +51,15 @@ export interface ReplFormState {
   readonly offset: number;
 }
 
-/** The button that submits an open form. */
+/**
+ * Where a form is drawn, which starts the key of every row of it.
+ *
+ * A Round's question and the Sidekick's can be on the screen together, so each
+ * has rows of its own to focus.
+ */
+export type ReplFormPlace = "drawer" | "asking";
+
+/** The button that submits a form in a drawer. */
 export const FORM_SUBMIT = "drawer:form:submit";
 
 /** A form nobody has touched. */
@@ -146,8 +154,8 @@ export function messageRows(
  * a run's actions mean "the question this process is asking", and the
  * Sidekick's carry the key of the exact question they were drawn for.
  *
- * The keys are the REPL drawer's own. It presents one drawer at a time and
- * places rows by the slot their key names, and a run places them the same way.
+ * The keys start with where the form is drawn, because rows are placed by the
+ * slot their key names. A run draws a drawer's rows and places them itself.
  */
 export function formRows(
   question: { readonly message: string; readonly form: ReplQuestionForm },
@@ -161,16 +169,17 @@ export function formRows(
   notices?: ReplPreparedNotices,
 ): readonly DrawerRow[] {
   const form = question.form;
+  const place: ReplFormPlace = asking === undefined ? "drawer" : "asking";
   const content: DrawerRow[] = [];
   if (form.title !== undefined && form.title !== question.message) {
     content.push({
-      described: drawerLine("drawer:form:title", form.title, width, styleOf("form-label")),
+      described: drawerLine(`${place}:form:title`, form.title, width, styleOf("form-label")),
     });
   }
   for (const [offset, part] of messageRows(question, preview).entries()) {
     content.push({
       described: drawerLine(
-        `drawer:message:${offset}`,
+        `${place}:message:${offset}`,
         part.text,
         width,
         styleOf("source"),
@@ -180,7 +189,7 @@ export function formRows(
   }
   if (form.description !== undefined) {
     content.push(
-      ...flushRows("drawer:form:about", form.description, width, styleOf("field-hint"), notices),
+      ...flushRows(aboutKey(place), form.description, width, styleOf("field-hint"), notices),
     );
   }
   const errors = held.messages.map((message, offset) => ({ message, offset }));
@@ -199,23 +208,23 @@ export function formRows(
     const masked = one.choices !== undefined && one.secret === true ? value : "";
     const own = errors.filter(({ message }) => message.field === one.name);
     if (content.length > 0) {
-      content.push(blankRow(`drawer:field:${one.name}:above`, width));
+      content.push(blankRow(`${fieldKey(one.name, place)}:above`, width));
     }
     if (one.checkbox === true) {
       content.push(checkboxRow(one, held, width, next));
       if (one.description !== undefined) {
-        const help = fieldAboutKey(one.name);
+        const help = fieldAboutKey(one.name, place);
         content.push(
           ...flushRows(help, one.description, width, styleOf("field-hint"), notices, NOTICE_INDENT),
         );
       }
       for (const { message, offset } of own) {
-        content.push(...errorRows(offset, message.message, width, notices));
+        content.push(...errorRows(place, offset, message.message, width, notices));
       }
       continue;
     }
     const named = fieldNameRuns(one, required, masked, width);
-    const naming = `drawer:field:${one.name}`;
+    const naming = fieldKey(one.name, place);
     content.push({
       described:
         one.choices === undefined && form.authored !== true
@@ -233,7 +242,7 @@ export function formRows(
     if (one.description !== undefined) {
       content.push(
         ...flushRows(
-          fieldAboutKey(one.name),
+          fieldAboutKey(one.name, place),
           one.description,
           width,
           styleOf("field-hint"),
@@ -248,7 +257,7 @@ export function formRows(
       // land while it has focus.
       content.push({
         described: field(
-          formLineKey(one.name),
+          formLineKey(one.name, place),
           FIELD_EDGE,
           value,
           asking === undefined ? "answer" : "sidekick-answer",
@@ -266,27 +275,36 @@ export function formRows(
       });
     }
     for (const { message, offset } of own) {
-      content.push(...errorRows(offset, message.message, width, notices));
+      content.push(...errorRows(place, offset, message.message, width, notices));
     }
   }
   // What no field of this form holds is about the answer as a whole.
   const rest = errors.filter(({ message }) => !namesField(form, message));
   if (rest.length > 0) {
-    content.push(blankRow("drawer:form:rest", width));
+    content.push(blankRow(`${place}:form:rest`, width));
   }
   for (const { message, offset } of rest) {
-    content.push(...errorRows(offset, invalidText(message), width, notices));
+    content.push(...errorRows(place, offset, invalidText(message), width, notices));
   }
   return content;
 }
 
-/** The key of the line one field's text goes into. */
-function formLineKey(name: string): string {
-  return `drawer:value:${name}`;
+/** The key of the row that names one field, which starts the keys of the rows about it. */
+function fieldKey(name: string, place: ReplFormPlace): string {
+  return `${place}:field:${name}`;
 }
 
-export function formOptionKey(name: string, option: string): string {
-  return `drawer:choice:${name}:${option}`;
+/** The key of the line one field's text goes into. */
+function formLineKey(name: string, place: ReplFormPlace): string {
+  return `${place}:value:${name}`;
+}
+
+export function formOptionKey(
+  name: string,
+  option: string,
+  place: ReplFormPlace = "drawer",
+): string {
+  return `${place}:choice:${name}:${option}`;
 }
 
 /** The option of a field that focus enters on: the chosen one, or the first. */
@@ -295,10 +313,14 @@ function enteringOption(choices: readonly string[], chosen: string | undefined):
 }
 
 /** The control of one field that focus enters on. */
-export function controlKey(field: ReplFormField, values: Readonly<Record<string, string>>): string {
+export function controlKey(
+  field: ReplFormField,
+  values: Readonly<Record<string, string>>,
+  place: ReplFormPlace = "drawer",
+): string {
   return field.choices === undefined
-    ? formLineKey(field.name)
-    : formOptionKey(field.name, enteringOption(field.choices, values[field.name]));
+    ? formLineKey(field.name, place)
+    : formOptionKey(field.name, enteringOption(field.choices, values[field.name]), place);
 }
 
 /** Where Enter goes from one authored field: the next one, and Submit after the last. */
@@ -356,12 +378,13 @@ function fieldNameRuns(
 
 /** One error, marked once, with every later row under the first one's text. */
 function errorRows(
+  place: ReplFormPlace,
   offset: number,
   text: string,
   width: number,
   notices: ReplPreparedNotices | undefined,
 ): readonly DrawerRow[] {
-  const key = `drawer:invalid:${offset}`;
+  const key = `${place}:invalid:${offset}`;
   const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
   return prepared.map((one, at) => ({
     described: drawerLine(
@@ -412,7 +435,7 @@ function choiceRows(
     );
     return {
       described: row(
-        formOptionKey(one.name, option),
+        formOptionKey(one.name, option, asking === undefined ? "drawer" : "asking"),
         runText(runs),
         {
           ...(next === undefined ? {} : { next }),
@@ -477,8 +500,13 @@ export interface ReplDrawerNotice {
 export const NOTICE_INDENT = "  ";
 
 /** The key of a field's own description in the form. */
-function fieldAboutKey(name: string): string {
-  return `drawer:field:${name}:about`;
+function fieldAboutKey(name: string, place: ReplFormPlace): string {
+  return `${fieldKey(name, place)}:about`;
+}
+
+/** The key of what the form says about itself. */
+function aboutKey(place: ReplFormPlace): string {
+  return `${place}:form:about`;
 }
 
 /** What an invalid answer was told, naming the field it is about. */
@@ -490,18 +518,17 @@ function invalidText(message: ReplFormState["messages"][number]): string {
 export function formNotices(
   form: ReplQuestionForm,
   held: ReplFormState,
+  place: ReplFormPlace = "drawer",
 ): readonly ReplDrawerNotice[] {
   return [
-    ...(form.description === undefined
-      ? []
-      : [{ key: "drawer:form:about", text: form.description }]),
+    ...(form.description === undefined ? [] : [{ key: aboutKey(place), text: form.description }]),
     ...form.fields.flatMap((one) =>
       one.description === undefined
         ? []
-        : [{ key: fieldAboutKey(one.name), text: one.description }],
+        : [{ key: fieldAboutKey(one.name, place), text: one.description }],
     ),
     ...held.messages.map((message, offset) => ({
-      key: `drawer:invalid:${offset}`,
+      key: `${place}:invalid:${offset}`,
       text: namesField(form, message) ? message.message : invalidText(message),
     })),
   ];
@@ -704,38 +731,42 @@ export function chosenForm(
 }
 
 /**
- * The form after it was refused, and the control of the first authored field
- * there is to correct. Every value is where it was typed.
+ * The form after it was refused, and the control of the first field there is to
+ * correct, where the form goes to it: an authored one, and the Sidekick's. Every
+ * value is where it was typed.
  */
 export function refusedForm(
   question: ReplQuestionForm | undefined,
   form: ReplFormState,
   messages: readonly ReplFormMessage[],
+  place: ReplFormPlace = "drawer",
 ): { readonly form: ReplFormState; readonly reveal: string | undefined } {
   const first =
-    question?.authored === true
+    question !== undefined && (question.authored === true || place === "asking")
       ? question.fields.find((one) => messages.some((message) => message.field === one.name))
       : undefined;
   return {
     form: Object.freeze({ ...form, messages: Object.freeze([...messages]) }),
-    reveal: first === undefined ? undefined : controlKey(first, form.values),
+    reveal: first === undefined ? undefined : controlKey(first, form.values, place),
   };
 }
 
 /**
- * The rows of the authored field whose control is at `at`, from its name to its
- * last error, given the key of every row of its form.
+ * The rows of the field whose control is at `at`, from its name to its last
+ * error, given the key of every row of its form.
  */
-export function authoredRowsAt(
+export function fieldRowsAt(
   keys: readonly string[],
   at: number,
   name: string | undefined,
+  place: ReplFormPlace = "drawer",
 ): { readonly from: number; readonly to: number } {
-  const from = keys.indexOf(`drawer:field:${name}`);
+  const from = name === undefined ? -1 : keys.indexOf(fieldKey(name, place));
   const after = keys.findIndex(
     (key, index) =>
       index > at &&
-      ((key.startsWith("drawer:field:") && key.endsWith(":above")) || key === "drawer:form:rest"),
+      ((key.startsWith(`${place}:field:`) && key.endsWith(":above")) ||
+        key === `${place}:form:rest`),
   );
   return { from: from < 0 ? at : from, to: after < 0 ? keys.length - 1 : after - 1 };
 }
