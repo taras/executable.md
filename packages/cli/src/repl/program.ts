@@ -1,4 +1,4 @@
-import { fitNotices, NOTICE_INDENT, requiredNow } from "./question-form.ts";
+import { fitNotices, formNotices, NOTICE_INDENT, requiredNow } from "./question-form.ts";
 import type { ReplFormMessage, ReplPreparedNotices } from "./question-form.ts";
 import { roundSources } from "./round-document.ts";
 import {
@@ -90,6 +90,10 @@ import {
   answerRefused,
   applied,
   askingFor,
+  askingRefused,
+  askingShown,
+  askingWidth,
+  chatAsking,
   elicitWithdrawn,
   ENTRIES_WINDOW,
   entriesRowCount,
@@ -183,6 +187,7 @@ import type {
   ReplRestorePhase,
   ReplSidekickChatRow,
   ReplSidekickQuestion,
+  ReplSidekickAnswer,
   ReplSidekickReading,
   ReplSidekickSetup,
   ReplSidekickTurnRow,
@@ -492,12 +497,12 @@ function* delegatePermission(
   return {};
 }
 
-/** Whether an action asked for another control of the question's drawer. */
+/** Whether an action asked for another control of an open question. */
 function movesWithinQuestion(before: ReplState, state: ReplState): boolean {
   return (
     state.restore !== before.restore &&
     state.restore?.kind === "reveal" &&
-    state.route.drawers.at(-1)?.kind === "live-elicit"
+    (state.route.drawers.at(-1)?.kind === "live-elicit" || state.restore.key.startsWith("asking:"))
   );
 }
 
@@ -3019,6 +3024,7 @@ function* drive(
         state.details !== true &&
         state.inspection !== undefined &&
         state.conversationReturn === undefined &&
+        focused?.startsWith("asking:") !== true &&
         inlineInspectionOpen(yield* inputView(state, yield* screen.size()))
       ) {
         state = { ...state, inspection: undefined };
@@ -3624,19 +3630,13 @@ function* drive(
           refusal: undefined,
         });
       }
-      if (performed.askingMessages !== undefined && state.asking !== undefined) {
-        // Still the same question. What the schema said goes under that form,
-        // and every value stays where it was typed.
-        state = Object.freeze({
-          ...state,
-          asking: Object.freeze({
-            ...state.asking,
-            form: Object.freeze({
-              ...state.asking.form,
-              messages: Object.freeze([...performed.askingMessages]),
-            }),
-          }),
-        });
+      if (performed.askingMessages !== undefined) {
+        // Still the same question, and every value stays where it was typed.
+        state = askingRefused(
+          state,
+          { sidekick: sidekickReading(state) },
+          performed.askingMessages,
+        );
       }
       if (performed.refusal !== undefined) {
         const kind = transition.intent.kind;
@@ -4514,7 +4514,7 @@ function* drive(
       // starts empty, and the same one keeps both — through close, tab changes,
       // History selection and resizing alike. Here rather than in a reduction
       // because publication is the owner's, not a keystroke's.
-      state = askingFor(state, askingNow());
+      state = askingFor(state, askingNow(), focused);
 
       if (liveScreen !== undefined && generation !== liveScreen.generation) {
         yield* cancelClipboardCopy();
@@ -5044,10 +5044,12 @@ interface SidekickRows {
   readonly submits: ReplSidekickReading["submits"];
   readonly turns: readonly ReplSidekickTurnRow[];
   readonly usageTotal: ReturnType<typeof usageSummary>;
+  readonly answered: readonly ReplSidekickAnswer[];
 }
 
 /** What one retained reading composes into, whatever is in flight beside it. */
 interface RetainedSidekickRows {
+  readonly answered: readonly ReplSidekickAnswer[];
   readonly known: SidekickReading;
   readonly submits: ReplSidekickReading["submits"];
   readonly usageTotal: ReturnType<typeof usageSummary>;
@@ -5078,6 +5080,7 @@ export function createSidekickRowProjection(): (
       retained = {
         known,
         submits: submitRows(known),
+        answered: answeredQuestions(known),
         usageTotal: usageSummary(known.turns, "Sidekick total"),
       };
     }
@@ -5095,8 +5098,31 @@ export function createSidekickRowProjection(): (
       submits: retained.submits,
       turns: withLiveTurnRow(retained.turns.rows, live),
       usageTotal: retained.usageTotal,
+      answered: retained.answered,
     };
   };
+}
+
+/** What each question of this history was answered with, where its outcome was saved. */
+function answeredQuestions(known: SidekickReading): readonly ReplSidekickAnswer[] {
+  return Object.freeze(
+    known.operations.flatMap(({ answered, arguments: given, conversation, order, response }) => {
+      if (answered === undefined) {
+        return [];
+      }
+      const message =
+        typeof given === "object" && given !== null && "message" in given ? given.message : "";
+      return [
+        Object.freeze({
+          key: `${conversation}:${response}:${order}`,
+          conversation,
+          response,
+          message: typeof message === "string" ? message : "",
+          answer: answered,
+        }),
+      ];
+    }),
+  );
 }
 
 /**
@@ -7519,16 +7545,7 @@ export function* prepareFrame(
   const preview =
     asked === undefined || widths.drawer < 1
       ? Ok(undefined)
-      : yield* fitPlain(
-          renderer,
-          view.size,
-          asked.split("\n").map((text, offset) => ({
-            key: `message:${offset}`,
-            text,
-            runs: sourceRuns(text),
-          })),
-          widths.drawer,
-        );
+      : yield* fitPlain(renderer, view.size, messageLines(asked), widths.drawer);
   if (!preview.ok) {
     return preview;
   }
@@ -7554,6 +7571,28 @@ export function* prepareFrame(
         );
   if (!chat.ok) {
     return chat;
+  }
+  const asking = chat.value === undefined ? undefined : askingShown(view);
+  const askingRoom = askingWidth(chatRoom);
+  const askingPreview =
+    asking === undefined || askingRoom < 1
+      ? Ok(undefined)
+      : yield* fitPlain(renderer, view.size, messageLines(asking.question.message), askingRoom);
+  if (!askingPreview.ok) {
+    return askingPreview;
+  }
+  const askingNotices =
+    asking === undefined || askingRoom <= NOTICE_INDENT.length
+      ? Ok(undefined)
+      : yield* fitNotices(
+          renderer,
+          view.size,
+          formNotices(asking.question.form, asking.held.form, "asking"),
+          NOTICE_INDENT,
+          askingRoom - NOTICE_INDENT.length,
+        );
+  if (!askingNotices.ok) {
+    return askingNotices;
   }
   // The message's own value, cut to the inside of the composer's edge. Its
   // rows are what the composer is as tall as, so this is fitted before the
@@ -7803,6 +7842,16 @@ export function* prepareFrame(
     return fittedSessions;
   }
   const sessionSequence = fittedSessions.value;
+  const chatted = chatAsking(
+    view,
+    chat.value,
+    {
+      width: chatRoom,
+      rows: capacityOf(geometry.boundsOf(readingViewport?.id ?? SIDEKICK_BODY)),
+    },
+    askingPreview.value,
+    askingNotices.value,
+  );
   const admitFrom = (manifest: ReplLayoutManifest, measured: ReplMeasured): ReplAdmission =>
     admissionFor({
       sessions: sessionSequence,
@@ -7812,7 +7861,7 @@ export function* prepareFrame(
       reading: reading.value,
       sourceReading: sourceReading.value,
       preview: preview.value,
-      chatSequence: chat.value,
+      chatSequence: chatted,
       queue: queued.value,
       ...(tabList === undefined ? {} : { tabList }),
       notices: notices.value,
@@ -7832,7 +7881,7 @@ export function* prepareFrame(
     sourceReading: sourceReading.value,
     preview: preview.value,
     chat: chat.value?.fitted,
-    chatSequence: chat.value,
+    chatSequence: chatted,
     chatMaterialize: chatStore?.materialize,
     sessions: sessionSequence,
     sessionMaterialize: sessions.materialize,
@@ -7924,7 +7973,11 @@ export function* prepareFrame(
       if (read.component === FIELD && !editors.has(read.key)) {
         const edited = yield* prepareField(
           read,
-          read.key.startsWith("drawer:") ? widths.drawer : widths.surfaceBody,
+          read.key.startsWith("asking:")
+            ? askingRoom
+            : read.key.startsWith("drawer:")
+              ? widths.drawer
+              : widths.surfaceBody,
         );
         if (!edited.ok) {
           return edited;
@@ -7937,9 +7990,11 @@ export function* prepareFrame(
     }
     return Ok(undefined);
   };
-  // Drawer fields can appear only after admission.
+  // A question's fields can appear only after admission.
   const editorsPrepared =
     workspace &&
+    chatted?.asking === undefined &&
+    view.selection.drawers.length === 0 &&
     !modalOpen(view) &&
     editors.has("sidekick:message") &&
     (!view.state.draftOpen || editors.has("footer:input"));
@@ -7960,6 +8015,15 @@ export function* prepareFrame(
     footerTop,
     followBounds,
   });
+}
+
+/** A question's message as the lines there are to fit. */
+function messageLines(message: string) {
+  return message.split("\n").map((text, offset) => ({
+    key: `message:${offset}`,
+    text,
+    runs: sourceRuns(text),
+  }));
 }
 
 /**

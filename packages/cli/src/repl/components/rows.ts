@@ -901,6 +901,30 @@ export const DRAWER: ReplComponent<ReplAction> = component<ReplAction>({
   },
 });
 
+/**
+ * The Sidekick's form in its chat: a branch the rest of the screen stays open beside.
+ *
+ * It takes what its fields have no use for. Escape closes the form and never
+ * answers it.
+ */
+export const ASKING: ReplComponent<ReplAction> = component<ReplAction>({
+  name: "asking",
+  attach(node: ReplNode<ReplAction>): void {
+    node.claim((event: ReplInputEvent): ReplAction | undefined => {
+      if (event.kind === "wheel") {
+        return { kind: "viewport-wheel", window: "asking", direction: event.direction };
+      }
+      if (event.kind !== "key") {
+        return undefined;
+      }
+      if (event.key === "PageUp" || event.key === "PageDown") {
+        return { kind: "reading-key", reading: "asking", key: event.key };
+      }
+      return event.key === "Escape" ? { kind: "close-sidekick-question" } : undefined;
+    });
+  },
+});
+
 /** The details under the XMD REPL button: a modal branch, closed by Escape. */
 export const DETAILS: ReplComponent<ReplAction> = component<ReplAction>({
   name: "details",
@@ -995,6 +1019,7 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
         reading !== "selected" &&
         reading !== "source" &&
         reading !== "chat" &&
+        reading !== "asking" &&
         reading !== "drawer" &&
         reading !== "empty"
       ) {

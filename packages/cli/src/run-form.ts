@@ -54,7 +54,7 @@ import { REPL_PALETTE, styleOf, terminalColour } from "./repl/presentation-style
 import type { ReplPresentationRole } from "./repl/presentation-style.ts";
 import { sourceRuns } from "./repl/presentation-text.ts";
 import {
-  authoredRowsAt,
+  fieldRowsAt,
   chosenForm,
   controlKey,
   editedForm,
@@ -597,7 +597,7 @@ function scrolledTo(
     return held;
   }
   const name = fields(readDescription(rows[at].description).input)?.["field"];
-  const whole = authoredRowsAt(
+  const whole = fieldRowsAt(
     rows.map((one) => one.key),
     at,
     typeof name === "string" ? name : undefined,

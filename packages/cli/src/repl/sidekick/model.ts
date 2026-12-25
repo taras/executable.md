@@ -1,4 +1,4 @@
-import { submitObservation } from "./controls.ts";
+import { ELICIT_CONTROL, submitObservation } from "./controls.ts";
 import { REFUSAL_LIMIT } from "./feedback.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
 import { recoveryBlocked, recoveryFacts, uncertainRequests } from "./recovery-state.ts";
@@ -371,6 +371,8 @@ export interface SidekickOperation {
    */
   readonly status: "ok" | "failed" | "unfinished";
   readonly failure: string | undefined;
+  /** What a question was answered with, without what a password held. */
+  readonly answered?: unknown;
 }
 
 /** A Submit whose reservation the entry journal still has to be asked about. */
@@ -1457,6 +1459,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           arguments: intent.record.arguments,
           status: record.outcome.status === "ok" ? "ok" : "failed",
           failure: record.outcome.status === "err" ? record.outcome.error.message : undefined,
+          ...(intent.record.component === ELICIT_CONTROL && record.outcome.status === "ok"
+            ? { answered: record.observed }
+            : {}),
         });
         break;
       }

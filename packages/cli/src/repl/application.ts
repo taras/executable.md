@@ -287,6 +287,7 @@ import type {
 import type { ExpansionState } from "./expansion.ts";
 import type { ReplTree } from "./reconcile.ts";
 import {
+  ASKING,
   DETAILS,
   DRAWER,
   READING,
@@ -312,16 +313,17 @@ import {
   type Described,
 } from "./described-row.ts";
 import {
-  authoredRowsAt,
   blankRow,
   chosenForm,
   controlKey,
   editedCaret,
   editedForm,
   EMPTY_FORM,
+  fieldRowsAt,
   fieldWidth,
   FORM_SUBMIT,
   formNotices,
+  formOptionKey,
   formProblems,
   formRowBox,
   formRows,
@@ -715,6 +717,8 @@ export interface ReplSidekickReading {
    * component holding it would be a second way to answer, answerable to nobody.
    */
   readonly question: ReplSidekickQuestion | undefined;
+  /** What each question that was answered asked and was told, in order. */
+  readonly answered?: readonly ReplSidekickAnswer[];
   /** The conversation these facts are about, for a control that names it. */
   readonly conversation: string | undefined;
   /**
@@ -1186,8 +1190,18 @@ export const NOT_CONFIGURING: ReplConfiguring = Object.freeze({
   revision: 0,
 });
 
+/** One answered question of a chat, as its retained outcome projects it. */
+export interface ReplSidekickAnswer {
+  readonly key: string;
+  readonly conversation: string;
+  readonly response: string;
+  readonly message: string;
+  /** The answer without what a password held. */
+  readonly answer: unknown;
+}
+
 /**
- * The Sidekick's own question form, and whether its drawer is showing.
+ * The Sidekick's own question form, and whether its fields are showing.
  *
  * The entry and Sidekick each own a draft for their pending question.
  *
@@ -1198,7 +1212,7 @@ export const NOT_CONFIGURING: ReplConfiguring = Object.freeze({
 export interface ReplAsking {
   /** The question this form belongs to, by the view's own name for it. */
   readonly key: string;
-  /** Whether its drawer is presented right now. */
+  /** Whether the chat shows its fields and buttons, or its heading and message alone. */
   readonly open: boolean;
   readonly form: ReplFormState;
 }
@@ -1216,9 +1230,7 @@ export type ReplFocusRestore =
   /**
    * The control that opens the Sidekick's question, while it still has one.
    *
-   * Where somebody was when they opened the form, which is where closing it
-   * puts them back — rather than at the top of a pane they have to walk down
-   * again to reopen the thing they just closed.
+   * Closing the form takes away what had focus, and this is what opens it again.
    */
   | { readonly kind: "sidekick-answer" }
   /**
@@ -1276,7 +1288,14 @@ export type ReplFocusRestore =
    * Otherwise a following reading stays at its latest Round, and the control is
    * focused when that frame draws it.
    */
-  | { readonly kind: "focus"; readonly key: string; readonly pinned?: true };
+  | { readonly kind: "focus"; readonly key: string; readonly pinned?: true }
+  /**
+   * Whatever the page of the Sidekick's form that a paging key showed holds.
+   *
+   * The page can leave the focused field out, and this is what stops the window
+   * going back to it before focus has moved.
+   */
+  | { readonly kind: "page" };
 
 /**
  * The saved turn a selection asked to be shown, until a frame can show it.
@@ -1516,6 +1535,14 @@ export interface ReplState {
    * carried them would describe a screen nobody else can be shown.
    */
   readonly asking: ReplAsking | undefined;
+  /**
+   * Whether the Sidekick has asked something since the Round's question opened.
+   *
+   * The Round's drawer then leaves the rest of the screen to the keyboard and
+   * the pointer where the screen has room for both. It stays that way until it
+   * closes, because holding the keys again would take focus from wherever it is.
+   */
+  readonly beside?: boolean;
   /**
    * The Configure drawer, while this screen has one.
    *
@@ -2477,7 +2504,7 @@ export function permissionPresentable(state: ReplState, focused?: string): boole
     state.permission === undefined &&
     state.route.drawers.length === 0 &&
     state.confirmingDiscard !== true &&
-    state.asking?.open !== true &&
+    focused?.startsWith("asking:") !== true &&
     !state.configuring.open &&
     state.inspection === undefined
   );
@@ -2912,14 +2939,7 @@ function reduced(
   const state =
     given.restore === undefined ? given : Object.freeze({ ...given, restore: undefined });
   const answering = asksRound(state);
-  // The Sidekick's form, while its drawer is the one presented. One question
-  // drawer is open at a time, so this is also what says the keystrokes below
-  // belong to this form rather than to the entry's or to either composer.
-  const asking = openAsking(
-    state,
-    live,
-    presented?.kind === "question" ? presented.question : undefined,
-  );
+  const asking = openAsking(state, live);
   // Configure, while its drawer is what is drawn. The frame's own answer rather
   // than the held flag, exactly as the question form above: a drawer open in
   // state behind another pane, another tab or a route drawer is state and not
@@ -2970,12 +2990,15 @@ function reduced(
       return settled(state);
     case "viewport-wheel": {
       const window = admission.windows.get(action.window);
-      if (window === undefined || window.capacity < 1) {
-        return settled(given);
-      }
-      const next = wheelDestination(window, action.direction, action.window);
-      if (next === window.from) {
-        return settled(given);
+      const next =
+        window === undefined || window.capacity < 1
+          ? undefined
+          : wheelDestination(window, action.direction, action.window);
+      if (window === undefined || next === undefined || next === window.from) {
+        // A form with no more rows that way moves the chat it stands in.
+        return action.window === ASKING_WINDOW
+          ? reduceRepl(given, { ...action, window: SIDEKICK_WINDOW }, model, live, admission)
+          : settled(given);
       }
       if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
         return settled(withTabOffset(state, state.sidekickTab, next));
@@ -3004,13 +3027,13 @@ function reduced(
                 ? "scroll-reading"
                 : action.window === BINDINGS_WINDOW
                   ? "scroll-bindings"
-                  : action.window === DRAWER_WINDOW
-                    ? presented?.kind === "configure"
-                      ? "scroll-configure"
-                      : asking !== undefined
-                        ? "scroll-sidekick-question"
+                  : action.window === ASKING_WINDOW
+                    ? "scroll-sidekick-question"
+                    : action.window === DRAWER_WINDOW
+                      ? presented?.kind === "configure"
+                        ? "scroll-configure"
                         : "scroll"
-                    : undefined;
+                      : undefined;
       return kind === undefined
         ? settled(given)
         : reduceRepl(state, { kind, delta: next - window.from }, model, live, admission, presented);
@@ -3023,7 +3046,9 @@ function reduced(
             ? SOURCE_WINDOW
             : action.reading === "chat"
               ? SIDEKICK_WINDOW
-              : DRAWER_WINDOW;
+              : action.reading === "asking"
+                ? ASKING_WINDOW
+                : DRAWER_WINDOW;
       const window = admission.windows.get(name);
       if (window === undefined || action.reading === "empty") {
         return settled(state);
@@ -3052,12 +3077,15 @@ function reduced(
           ? "scroll-reading"
           : action.reading === "chat"
             ? "scroll-sidekick"
-            : presented?.kind === "configure"
-              ? "scroll-configure"
-              : asking !== undefined
-                ? "scroll-sidekick-question"
+            : action.reading === "asking"
+              ? "scroll-sidekick-question"
+              : presented?.kind === "configure"
+                ? "scroll-configure"
                 : "scroll";
-      return reduceRepl(state, { kind, delta }, model, live, admission, presented);
+      const read = reduceRepl(state, { kind, delta }, model, live, admission, presented);
+      return action.reading === "asking"
+        ? settled({ ...read.state, restore: { kind: "page" } })
+        : read;
     }
     // Typing is always typing the *next* entry. Which entry is selected, and
     // whether one is running, decide nothing here: an admitted entry is
@@ -3067,12 +3095,15 @@ function reduced(
     case "move-caret":
       return editCaret(state, live, action, configuring, asking, answering, presented);
     case "copy-selection":
-      return copyCaretSelection(state, action, configuring, asking, presented);
+      return copyCaretSelection(state, action, configuring, presented);
     case "reveal":
-      return settled({ ...state, restore: Object.freeze({ kind: "reveal", key: action.key }) });
+      return settled({
+        ...(action.key.startsWith("asking:") ? atNewestChat(state, live) : state),
+        restore: Object.freeze({ kind: "reveal", key: action.key }),
+      });
     case "open-round-draft": {
       const routed = navigate(
-        hidingAsking(state),
+        state,
         model,
         { ...state.route, surface: "entries", drawers: [], view: undefined },
         live,
@@ -3222,7 +3253,7 @@ function reduced(
           ? { ...state, inspection: undefined, conversationReturn: undefined }
           : state;
       return navigate(
-        hidingAsking(cleared),
+        cleared,
         model,
         { ...state.route, surface: action.surface, drawers: [], view: undefined },
         live,
@@ -3249,7 +3280,7 @@ function reduced(
       // Its already selected timeline number deliberately does nothing.
       const latest = model.entries.at(-1);
       const moved = navigate(
-        hidingAsking(cleared),
+        cleared,
         model,
         {
           ...state.route,
@@ -3458,9 +3489,9 @@ function reduced(
       const owning = surfaceForDrawer(action.drawer);
       const crossing = owning !== state.route.surface;
       return navigate(
-        // One question is open at a time, and one left open behind a pane nobody
-        // is reading would come back by itself once this one closed.
-        action.drawer.kind === "live-elicit" ? hidingAsking(state) : state,
+        action.drawer.kind === "live-elicit"
+          ? { ...state, beside: live.sidekick?.question !== undefined }
+          : state,
         model,
         {
           ...state.route,
@@ -3540,7 +3571,7 @@ function reduced(
       const prior = state.inspection;
       const closing = prior?.kind === action.target && prior.key === action.key;
       return settled({
-        ...state,
+        ...leavingRoundQuestion(state),
         inspection: closing ? undefined : { kind: action.target, key: action.key },
         restore: undefined,
       });
@@ -3615,9 +3646,6 @@ function reduced(
         // person reaches by habit was the one that did nothing.
         if (configuring) {
           return closedConfigure(state);
-        }
-        if (asking !== undefined) {
-          return reduceRepl(state, { kind: "close-sidekick-question" }, model, live);
         }
         if (state.conversationReturn !== undefined && state.inspection?.kind === "event") {
           return reduceRepl(
@@ -3809,7 +3837,7 @@ function reduced(
                 }),
               });
       const routed = navigate(
-        hidingAsking({
+        {
           ...state,
           inspection: undefined,
           draftOpen: false,
@@ -3820,7 +3848,7 @@ function reduced(
             ...(action.fromKey === undefined ? {} : { [tab]: action.fromKey }),
           }),
           conversationFocus: nextFocus,
-        }),
+        },
         model,
         {
           ...state.route,
@@ -3864,7 +3892,7 @@ function reduced(
               }),
             });
       const routed = navigate(
-        hidingAsking({
+        {
           ...state,
           draftOpen: false,
           confirmingDiscard: false,
@@ -3874,7 +3902,7 @@ function reduced(
           }),
           conversationFocus: nextFocus,
           restore: Object.freeze({ kind: "reveal" as const, key: "drawer:inspection:back" }),
-        }),
+        },
         model,
         {
           ...state.route,
@@ -3984,7 +4012,7 @@ function reduced(
       // stay exactly as they stand. Selecting a reading starts no provider,
       // writes no record and stops no work.
       const chosen = navigate(
-        hidingAsking(state),
+        state,
         model,
         {
           ...state.route,
@@ -4146,7 +4174,6 @@ function reduced(
       const interrupting =
         state.permissionReturn === undefined &&
         (state.route.drawers.some((drawer) => drawer.kind !== "live-permission") ||
-          state.asking?.open === true ||
           state.configuring.open ||
           state.confirmingDiscard === true ||
           state.inspection !== undefined);
@@ -4380,12 +4407,14 @@ function reduced(
         // question they never asked to see.
         return refuse(state, "that Sidekick question is no longer waiting.", "sidekick");
       }
+      const form = state.asking?.key === pending.key ? state.asking.form : EMPTY_FORM;
+      const first = pending.form.fields[0];
       return settled({
-        ...state,
-        asking: Object.freeze({
-          key: pending.key,
-          open: true,
-          form: state.asking?.key === pending.key ? state.asking.form : EMPTY_FORM,
+        ...atNewestChat(state, live),
+        asking: Object.freeze({ key: pending.key, open: true, form }),
+        restore: Object.freeze({
+          kind: "reveal",
+          key: first === undefined ? ASKING_SUBMIT : controlKey(first, form.values, "asking"),
         }),
         refusal: undefined,
       });
@@ -4464,14 +4493,7 @@ function reduced(
       const held = state.configuring;
       return {
         state: Object.freeze({
-          ...state,
-          // The form and Configure are alternative contents of one pane, so
-          // opening this hides that — and hiding it keeps its question, its
-          // partial values and its messages exactly as they were.
-          asking:
-            state.asking === undefined
-              ? undefined
-              : Object.freeze({ ...state.asking, open: false }),
+          ...leavingRoundQuestion(state),
           configuring: Object.freeze({
             conversation: action.conversation,
             open: true,
@@ -4656,12 +4678,10 @@ function reduced(
       };
     }
     case "scroll-sidekick-question": {
-      if (asking === undefined) {
-        return refuse(state, "the Sidekick's question form is not open.", "sidekick");
-      }
-      const window = admission.windows.get(DRAWER_WINDOW);
-      if (window === undefined) {
-        return refuse(state, "this frame has not measured that form yet.", "sidekick");
+      const window = admission.windows.get(ASKING_WINDOW);
+      if (asking === undefined || window === undefined) {
+        // A form that fits its chat has nothing to scroll.
+        return settled(state);
       }
       return settled({
         ...state,
@@ -4766,27 +4786,15 @@ function reduced(
 }
 
 /**
- * The Sidekick form this screen is presenting, with the question it is for.
+ * The Sidekick's form while its fields are open, with the question it is for.
  *
  * Both halves or neither: a form whose key names no pending question is a form
- * nobody can answer, so there is nothing for a keystroke to edit. This is also
- * the one place that decides the Sidekick's drawer is the open one, which is
- * what lets every form action below belong to exactly one owner.
+ * nobody can answer, so there is nothing for a keystroke to edit. Which form a
+ * keystroke edits is not decided here: every control names its own question.
  */
 function openAsking(
   state: ReplState,
-  live: ReplLive,
-  /**
-   * The question whose form the frame this action was dispatched against was
-   * actually presenting, as that frame answered it.
-   *
-   * Required, and the whole decision. A form may be held open in state while
-   * the screen is showing something else entirely — a narrower frame routing
-   * its one outlet to Entries, another pane selected, a route drawer in front
-   * of it — and keys sent to a visible input would then be swallowed by a form
-   * nobody can see. What owns typing is what is drawn, so the frame says so.
-   */
-  presented: string | undefined,
+  live: Pick<ReplLive, "sidekick">,
 ):
   | {
       readonly key: string;
@@ -4796,16 +4804,50 @@ function openAsking(
   | undefined {
   const held = state.asking;
   const question = live.sidekick?.question;
-  if (
-    held === undefined ||
+  return held === undefined ||
     !held.open ||
-    question === undefined ||
-    question.key !== held.key ||
-    presented !== held.key
-  ) {
-    return undefined;
-  }
-  return { key: held.key, held, question };
+    question?.key !== held.key ||
+    live.sidekick?.current === false
+    ? undefined
+    : { key: held.key, held, question };
+}
+
+/** The chat at its newest rows, where the Sidekick's question is. */
+function atNewestChat(state: ReplState, live: Pick<ReplLive, "sidekick">): ReplState {
+  const chat = live.sidekick?.reading;
+  return chat === undefined
+    ? state
+    : {
+        ...state,
+        revealing: undefined,
+        viewports: Object.freeze({
+          ...state.viewports,
+          sidekickFollowing: Object.freeze({
+            ...state.viewports.sidekickFollowing,
+            [chat]: true,
+          }),
+        }),
+      };
+}
+
+/** The same state with the Round's question closed, for what takes its place. */
+function leavingRoundQuestion(state: ReplState): ReplState {
+  return asksRound(state)
+    ? {
+        ...state,
+        route: Object.freeze({
+          ...state.route,
+          drawers: Object.freeze(
+            state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit"),
+          ),
+        }),
+      }
+    : state;
+}
+
+/** Whether the Round's question leaves the Sidekick's pane to the keyboard. */
+function sharesKeys(state: ReplState): boolean {
+  return state.beside === true && state.route.drawers.at(-1)?.kind === "live-elicit";
 }
 
 function editCaret(
@@ -4821,10 +4863,7 @@ function editCaret(
     const top = state.route.drawers.at(-1);
     const available =
       action.purpose === "sidekick-answer"
-        ? top === undefined &&
-          asking !== undefined &&
-          action.question === asking.key &&
-          live.sidekick?.current !== false
+        ? asking !== undefined && action.question === asking.key
         : action.purpose === "answer"
           ? top?.kind === "live-elicit" &&
             live.question !== undefined &&
@@ -4832,7 +4871,9 @@ function editCaret(
             presented.question === live.question
           : action.purpose === "configure-agent"
             ? top === undefined && configuring
-            : top === undefined && presented === undefined && asking === undefined && !configuring;
+            : !configuring &&
+              ((top === undefined && presented === undefined) ||
+                (action.purpose === "message" && sharesKeys(state)));
     if (
       !available ||
       ((action.purpose === "answer" || action.purpose === "sidekick-answer") &&
@@ -4849,9 +4890,10 @@ function editCaret(
         : renaming(state, caret.value, live.sidekick).state;
     return settled({ ...next, configuring: { ...next.configuring, caret } });
   }
-  if (asking !== undefined || answering) {
-    const form = asking?.held.form ?? state.form;
-    const question = asking?.question.form ?? live.question?.form;
+  const own = action.purpose === "sidekick-answer" ? asking : undefined;
+  if (own !== undefined || (answering && action.purpose !== "message")) {
+    const form = own?.held.form ?? state.form;
+    const question = own?.question.form ?? live.question?.form;
     if (question === undefined) {
       return refuse(state, "this question has no such field.");
     }
@@ -4860,9 +4902,9 @@ function editCaret(
       return refuse(state, next.error.message);
     }
     const edited = next.value;
-    return asking === undefined
+    return own === undefined
       ? settled({ ...state, form: edited })
-      : settled({ ...state, asking: { ...asking.held, form: edited } });
+      : settled({ ...state, asking: { ...own.held, form: edited } });
   }
   if (action.field === MESSAGE_FIELD) {
     const caret = editedCaret(action, state.message, state.messageCaret);
@@ -4878,14 +4920,12 @@ function copyCaretSelection(
   state: ReplState,
   action: Extract<ReplAction, { readonly kind: "copy-selection" }>,
   configuring: boolean,
-  asking: ReturnType<typeof openAsking>,
   presented: ReplPresented | undefined,
 ): ReplTransition {
   if (
-    state.route.drawers.length > 0 ||
-    presented !== undefined ||
-    asking !== undefined ||
-    configuring
+    configuring ||
+    ((state.route.drawers.length > 0 || presented !== undefined) &&
+      !(action.purpose === "message" && sharesKeys(state)))
   ) {
     return settled(state);
   }
@@ -4896,21 +4936,6 @@ function copyCaretSelection(
         ? selectedText(caretFor(state.draft, state.draftCaret))
         : "";
   return text.length === 0 ? settled(state) : { state, intent: { kind: "copy-text", text } };
-}
-
-/**
- * The same state with the Sidekick's form hidden, keeping everything in it.
- *
- * Selecting another pane or surface takes the form off the screen, and coming
- * back must not put it there again: the question is still waiting and the
- * values are still typed, and reopening it is a deliberate act in both
- * directions. No background event reopens a modal somebody navigated away from.
- */
-function hidingAsking(state: ReplState): ReplState {
-  if (state.asking === undefined || !state.asking.open) {
-    return state;
-  }
-  return Object.freeze({ ...state, asking: Object.freeze({ ...state.asking, open: false }) });
 }
 
 /**
@@ -5169,25 +5194,73 @@ function closed(held: ReplConfiguring): ReplConfiguring {
  * What this process names one pending Sidekick question, and the form for it.
  *
  * Called once per pass of the loop, before anything is drawn. A question that
- * ended takes its form and its presentation with it; a *different* question
- * starts empty, because values typed for one question are not an answer to
- * another; and the same question keeps both, through close, tab changes,
- * History selection and resizing.
+ * ended takes its form with it; a *different* question starts empty and open,
+ * because values typed for one question are not an answer to another; and the
+ * same question keeps its form as it is, through tab changes, History selection
+ * and resizing.
  */
-export function askingFor(state: ReplState, question: ReplSidekickQuestion | undefined): ReplState {
-  if (question === undefined) {
-    return state.asking === undefined ? state : Object.freeze({ ...state, asking: undefined });
-  }
-  if (state.asking?.key === question.key) {
+export function askingFor(
+  state: ReplState,
+  question: ReplSidekickQuestion | undefined,
+  focused?: string,
+): ReplState {
+  if (state.asking?.key === question?.key) {
     return state;
   }
+  // A form that goes while somebody is in it leaves them at the message box.
+  const from: Pick<ReplState, "restore"> | undefined = focused?.startsWith("asking:")
+    ? { restore: Object.freeze({ kind: "message" }) }
+    : undefined;
+  if (question === undefined) {
+    return Object.freeze({ ...state, asking: undefined, ...from });
+  }
+  // The Round's drawer lets go of the keys, and focus stays where it is.
+  const letting: Partial<Pick<ReplState, "beside" | "restore">> | undefined =
+    asksRound(state) && state.beside !== true
+      ? {
+          beside: true,
+          ...(focused === undefined
+            ? {}
+            : { restore: Object.freeze({ kind: "focus", key: focused }) }),
+        }
+      : undefined;
   return Object.freeze({
     ...state,
-    asking: Object.freeze({ key: question.key, open: false, form: EMPTY_FORM }),
+    asking: Object.freeze({ key: question.key, open: true, form: EMPTY_FORM }),
+    ...letting,
+    ...from,
   });
 }
 
-/** A form as its drawer leaves it: every value, and no password, its caret or its error. */
+/**
+ * The state after the Sidekick's question was not answered by what was offered.
+ *
+ * The same question with every value where it was typed. Focus goes to the first
+ * field in error, and the form shows what is about no field where none is.
+ */
+export function askingRefused(
+  state: ReplState,
+  live: Pick<ReplLive, "sidekick">,
+  messages: readonly ReplFormMessage[],
+): ReplState {
+  const asking = openAsking(state, live);
+  if (asking === undefined) {
+    return state;
+  }
+  const { form, reveal } = refusedForm(asking.question.form, asking.held.form, messages, "asking");
+  return Object.freeze({
+    ...atNewestChat(state, live),
+    asking: Object.freeze({
+      ...asking.held,
+      form: reveal === undefined ? { ...form, offset: Number.MAX_SAFE_INTEGER } : form,
+    }),
+    ...(reveal === undefined
+      ? {}
+      : { restore: Object.freeze({ kind: "reveal" as const, key: reveal }) }),
+  });
+}
+
+/** A form as closing it leaves it: every value, and no password, its caret or its error. */
 function hiddenForm(question: ReplQuestionForm | undefined, held: ReplFormState): ReplFormState {
   if (question === undefined) {
     return EMPTY_FORM;
@@ -5951,9 +6024,25 @@ interface ReplChatSequence {
   readonly fitted: readonly ReplFittedLine[] | undefined;
   readonly rows: readonly ReplChatPreparedRow[];
   readonly positions: ReadonlyMap<string, number>;
+  /** The Sidekick's form at the end of the rows, where it asks something. */
+  readonly asking?: ReplAskingRows;
+}
+
+/** The Sidekick's form as the rows it is made of, and the ones this frame shows. */
+interface ReplAskingRows {
+  /** Every row that scrolls, whether or not the chat has room for it. */
+  readonly content: readonly DrawerRow[];
+  /** Which of `content` this frame shows, where that is not all of it. */
+  readonly window: ReplWindow | undefined;
 }
 
 type ReplChatPreparedRow =
+  | ReplChatListedRow
+  /** A row of the Sidekick's form, or the row its buttons share. */
+  | { readonly kind: "form"; readonly key: string; readonly parts: readonly Described[] };
+
+/** A row of what the chat has said, without the form it can end with. */
+type ReplChatListedRow =
   | Extract<ReplChatComposed, { kind: "control" }>
   | {
       readonly kind: "text";
@@ -5972,7 +6061,7 @@ interface SettledChatPrefix {
   readonly lineKeys: ReadonlySet<string>;
   readonly texts: readonly string[];
   readonly items: readonly ReplChatComposed[];
-  readonly rows: readonly ReplChatPreparedRow[];
+  readonly rows: readonly ReplChatListedRow[];
   readonly fitted: readonly ReplFittedLine[];
   readonly positions: ReadonlyMap<string, number>;
 }
@@ -6067,7 +6156,7 @@ function chatSequence(
   composed: readonly ReplChatComposed[],
   fitted?: readonly ReplFittedLine[],
   prefix?: SettledChatPrefix,
-): ReplChatSequence {
+): Omit<ReplChatSequence, "rows"> & { readonly rows: readonly ReplChatListedRow[] } {
   const cuts = new Map<string, ReplFittedLine[]>();
   for (const cut of fitted ?? []) {
     const held = cuts.get(cut.line);
@@ -6077,7 +6166,7 @@ function chatSequence(
       held.push(cut);
     }
   }
-  const rows: ReplChatPreparedRow[] = prefix === undefined ? [] : [...prefix.rows];
+  const rows: ReplChatListedRow[] = prefix === undefined ? [] : [...prefix.rows];
   const positions = new Map(prefix?.positions);
   for (const one of composed) {
     positions.set(one.key, rows.length);
@@ -6128,7 +6217,7 @@ function chatSequence(
   };
 }
 
-function materializeChatRow(one: ReplChatPreparedRow): Described {
+function materializeChatRow(one: ReplChatListedRow): Described {
   if (one.kind === "control") {
     return row(one.key, one.label, one.action, one.style, {
       ...(one.button === true ? { button: true } : {}),
@@ -6157,15 +6246,25 @@ function materializeChatRow(one: ReplChatPreparedRow): Described {
   return chatRow(one.key, one.label, one.runs, one.item, one.first);
 }
 
-function chatWindow(view: ReplView, context: ReplPresentationContext): readonly Described[] {
+function chatWindow(
+  view: ReplView,
+  context: ReplPresentationContext,
+): {
+  readonly rows: readonly Described[];
+  /** The Sidekick's form, as the node that holds it and the rows inside. */
+  readonly form?: { readonly node: Described; readonly rows: readonly Described[] };
+} {
   const held = context.admission.windows.get(SIDEKICK_WINDOW);
   const sequence = context.chatSequence;
   if (context.measuring || held === undefined || sequence === undefined) {
-    return [];
+    return { rows: [] };
   }
   const materialize = context.chatMaterialize ?? materializeChatRow;
   const rows = sequence.rows.slice(held.from, held.from + held.count);
   const found = rows.flatMap((one) => {
+    if (one.kind === "form") {
+      return [];
+    }
     if (one.kind !== "control") {
       return [materialize(one)];
     }
@@ -6178,7 +6277,247 @@ function chatWindow(view: ReplView, context: ReplPresentationContext): readonly 
       ? [materialize(one)]
       : [materialize(one), materialize(one.companion)];
   });
-  return commandStop(rows, found, view);
+  const form =
+    sequence.asking === undefined
+      ? undefined
+      : askingNode(
+          sequence.asking,
+          rows.flatMap((one) => (one.kind === "form" ? [one.parts] : [])),
+          view.focused,
+        );
+  return { rows: commandStop(rows, found, view), ...(form === undefined ? {} : { form }) };
+}
+
+/**
+ * The chat with what the Sidekick asks as its last rows.
+ *
+ * A form taller than the chat keeps its heading and its buttons in view and
+ * scrolls the rows between them. A chat of one or two rows has no room for
+ * that, so there everything scrolls.
+ */
+export function chatAsking(
+  view: ReplView,
+  chat: ReplChatSequence | undefined,
+  /** The cells of the chat's body, and the rows its window has. */
+  room: { readonly width: number; readonly rows: number },
+  preview: readonly ReplFittedLine[] | undefined,
+  notices: ReplPreparedNotices | undefined,
+): ReplChatSequence | undefined {
+  const asking = askingShown(view);
+  const width = askingWidth(room.width);
+  if (chat === undefined || asking === undefined || width < 1 || room.rows < 1) {
+    return chat;
+  }
+  const { question, held } = asking;
+  const content = formRows(
+    question,
+    held.form,
+    width,
+    preview,
+    view.focused,
+    question.key,
+    notices,
+  ).filter((one) => held.open || one.described.key.startsWith("asking:message:"));
+  const formed = (one: DrawerRow): ReplChatPreparedRow => ({
+    kind: "form",
+    key: one.described.key,
+    parts: drawerParts(one),
+  });
+  const blank = formed(blankRow("asking:form:gap", width));
+  const heading = chatSequence([
+    ...(chat.rows.length === 0 ? [] : [chatSpace("sidekick:asks:gap")]),
+    {
+      kind: "text",
+      key: "sidekick:asks",
+      text: `${CONTROL_ROOM}${MARKER_ROOM}? Sidekick asks`,
+      style: styleOf("waiting-strong"),
+      mark: SIDEKICK_MARK,
+    },
+  ]).rows;
+  // The heading, a blank row and the buttons are three rows of their own.
+  const whole = !held.open || content.length + 3 <= room.rows;
+  const pinned = room.rows >= 3;
+  const spaced = room.rows > ASKING_SPACED;
+  const buttons = (more: string) => askingButtons(question, held.form, more, width);
+  const scrolling = pinned ? content : [...content, buttons("")];
+  const window = whole
+    ? undefined
+    : askingWindow(view, held.form, scrolling, pinned ? room.rows - (spaced ? 3 : 2) : room.rows);
+  const seen =
+    window === undefined ? content : content.slice(window.from, window.from + window.count);
+  const actions = buttons(window === undefined ? "" : moreFields(question.form, content, window));
+  const rows: readonly ReplChatPreparedRow[] = [
+    ...(pinned || whole ? heading : []),
+    ...(window === undefined || pinned
+      ? seen.map(formed)
+      : scrolling.slice(window.from, window.from + window.count).map(formed)),
+    ...(held.open && (whole || (pinned && spaced)) ? [blank] : []),
+    ...(held.open && (whole || pinned) ? [formed(actions)] : []),
+  ];
+  const positions = new Map(chat.positions);
+  for (const [at, one] of rows.entries()) {
+    for (const key of one.kind === "form" ? one.parts.map((part) => part.key) : [one.key]) {
+      positions.set(key, chat.rows.length + at);
+    }
+  }
+  return {
+    ...chat,
+    rows: [...chat.rows, ...rows],
+    positions,
+    asking: { content: scrolling, window },
+  };
+}
+
+/** The rows a chat needs before its form spends one on the space above its buttons. */
+const ASKING_SPACED = 8;
+
+/** The cells a row of the Sidekick's form has, in a chat body this wide. */
+export function askingWidth(body: number): number {
+  return Math.max(0, body - ASKING_EDGE.length - DRAWER_INSET);
+}
+
+/**
+ * The part of the Sidekick's form its chat has room for.
+ *
+ * It keeps the field that has focus, or is about to, with its name and its
+ * errors, except where a paging key has just shown another part.
+ */
+function askingWindow(
+  view: ReplView,
+  form: ReplFormState,
+  rows: readonly DrawerRow[],
+  capacity: number,
+): ReplWindow {
+  const held = Math.min(form.offset, Math.max(0, rows.length - capacity));
+  const here = (key: string | undefined): number =>
+    key === undefined
+      ? -1
+      : rows.findIndex((one) => drawerParts(one).some((part) => part.key === key));
+  const at = view.state.restore?.kind === "page" ? -1 : here(focusClaim(view) ?? view.focused);
+  const keys = rows.map((one) => one.described.key);
+  const name = at < 0 ? undefined : fields(readDescription(rows[at].described.description).input);
+  const whole = fieldRowsAt(
+    keys,
+    at,
+    typeof name?.["field"] === "string" ? name["field"] : undefined,
+    "asking",
+  );
+  const { from, to } =
+    whole.to - whole.from < capacity
+      ? whole
+      : { from: at, to: Math.min(whole.to, at + capacity - 1) };
+  const focused = here(view.focused);
+  return {
+    ...admitRows({
+      offset: at < 0 ? held : Math.min(Math.max(held, to - capacity + 1), from),
+      total: rows.length,
+      capacity,
+    }),
+    ...(focused < 0 ? {} : { focus: { from: focused, to: focused + 1 } }),
+  };
+}
+
+/** How many fields have no control in the window, on the side that has any. */
+function moreFields(
+  form: ReplQuestionForm,
+  content: readonly DrawerRow[],
+  window: ReplWindow,
+): string {
+  const at = form.fields.map((one) => {
+    const controls = content.flatMap((row, index) =>
+      row.described.key.startsWith(`asking:choice:${one.name}:`) ||
+      row.described.key === controlKey(one, {}, "asking")
+        ? [index]
+        : [],
+    );
+    const seen = controls.some(
+      (index) => index >= window.from && index < window.from + window.count,
+    );
+    return seen || controls.length === 0 ? undefined : controls[0];
+  });
+  const hidden = at.filter((index) => index !== undefined);
+  const below = hidden.filter((index) => index >= window.from).length;
+  const count = below > 0 ? below : hidden.length;
+  return count === 0
+    ? ""
+    : `${below > 0 ? "↓" : "↑"} ${count} more ${count === 1 ? "field" : "fields"}`;
+}
+
+/** The row that ends the Sidekick's form: what is out of view or wrong, then its buttons. */
+function askingButtons(
+  question: ReplSidekickQuestion,
+  held: ReplFormState,
+  /** What the fields out of view are said as, where there are any and there is room. */
+  more: string,
+  width: number,
+): DrawerRow {
+  const problems = formProblems(question.form, held);
+  const count = problems === 0 ? "" : `× ${problems} to fix`;
+  const submit = "Submit to Sidekick";
+  const taken = [more, count, " ", " Close ", ` ${submit} `].filter((one) => one !== "");
+  const fits = taken.join("").length + (taken.length - 1) * BUTTON_GAP <= width;
+  const [described, ...companions] = [
+    ...(more !== "" && fits ? [line(ASKING_MORE, more, styleOf("metadata"))] : []),
+    ...(count === "" ? [] : [line(ASKING_COUNT, count, styleOf("failed-outcome"))]),
+    row(ASKING_CLOSE, "Close", { select: "sidekick-question-close" }, styleOf("button-title"), {
+      button: true,
+    }),
+    row(
+      ASKING_SUBMIT,
+      submit,
+      { select: "sidekick-form-submit", question: question.key },
+      styleOf("submit-title"),
+      { button: true },
+    ),
+  ];
+  return { described, companions };
+}
+
+/** The rows of the Sidekick's form this frame shows, inside the node that takes their keys. */
+function askingNode(
+  asking: ReplAskingRows,
+  shown: readonly (readonly Described[])[],
+  focused: string | undefined,
+): { readonly node: Described; readonly rows: readonly Described[] } | undefined {
+  if (shown.length === 0) {
+    return undefined;
+  }
+  const mounted = new Set(shown.flat().map((part) => part.key));
+  const at = asking.content.flatMap((one, index) =>
+    mounted.has(one.described.key) ? [index] : [],
+  );
+  const from = at[0] ?? asking.content.length;
+  const reveals = flatReveals(
+    asking.content.flatMap((one, index) =>
+      drawerParts(one).map((part) => ({
+        ...part,
+        at: index,
+        until: lastErrorRow(asking.content, index),
+      })),
+    ),
+    from,
+    at.length,
+  );
+  const placed = shown.flat().map((part) => {
+    const reveal = reveals.get(part.key);
+    return reveal === undefined ? part : revealing(part, reveal);
+  });
+  // Where the form scrolls, its first row of text is a stop the arrows scroll from.
+  const rows =
+    asking.window === undefined ? placed : anchored(placed, ASKING_ANCHOR, "asking", focused);
+  return {
+    node: {
+      key: ASKING_FORM,
+      style: ORDINARY,
+      description: describeNode<ReplAction>({
+        key: ASKING_FORM,
+        component: ASKING,
+        input: {},
+        children: rows.map((one) => one.description),
+      }),
+    },
+    rows,
+  };
 }
 
 /**
@@ -6327,6 +6666,8 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     delivery?.response,
     delivery?.entry,
     delivery?.message,
+    reading?.pending?.response,
+    ...(reading?.answered ?? []).map((one) => one.key),
   );
   const entriesByKey = new Map<string, ReplEntry>();
   if (staging !== undefined && staging.work.length > 1) {
@@ -6885,7 +7226,7 @@ export function* prepareInlineRecovery(
   renderer: ReplRenderer,
   view: ReplView,
   width: number,
-): Operation<Result<readonly ReplChatPreparedRow[]>> {
+): Operation<Result<readonly ReplChatListedRow[]>> {
   const reading = view.live.sidekick;
   if (
     !reading?.current ||
@@ -7274,7 +7615,7 @@ export function focusClaim(view: ReplView): string | undefined {
   if (state.restore.kind === "reveal" || state.restore.kind === "focus") {
     return sideFocusKey(view, state.restore.key);
   }
-  if (modalOpen(view)) {
+  if (modalOpen(view) || state.restore.kind === "page") {
     return undefined;
   }
   if (returnsToDraft(view)) {
@@ -7296,24 +7637,12 @@ export function focusClaim(view: ReplView): string | undefined {
     // Silent unless this pane is what the screen is showing, for the same
     // reason the opener beside it is: a claim naming a row this view does not
     // draw is focus asked for on behalf of nothing.
-    return selection.drawers.length > 0 || !showingSidekick(view)
-      ? undefined
-      : "sidekick:configure";
+    return showingSidekick(view) ? "sidekick:configure" : undefined;
   }
   if (state.restore.kind === "sidekick-answer") {
-    // The opener, while there is still a question to open. Silent once the
-    // question has been answered or withdrawn: the control is gone, and a
-    // claim naming it would be focus asked for on behalf of nothing.
-    // And while this pane is what the screen is showing. Silent otherwise: once
-    // the question has been answered or withdrawn the control is gone, and
-    // while a route drawer owns the modal the opener is outside it — a claim on
-    // either is focus asked for on behalf of a row this view does not draw,
-    // which the commit refuses rather than honours.
-    return live.sidekick?.question === undefined ||
-      selection.drawers.length > 0 ||
-      !showingSidekick(view)
-      ? undefined
-      : "sidekick:answer";
+    // The opener, while there is still a question to open and this frame draws
+    // the chat it is in.
+    return askingShown(view) === undefined ? undefined : "sidekick:answer";
   }
   if (state.restore.kind === "turn") {
     const turn = state.restore.turn;
@@ -7437,23 +7766,26 @@ export function focusSettled(
   if (
     from !== undefined &&
     (focused?.startsWith("drawer:value:") === true ||
-      focused?.startsWith("drawer:choice:") === true)
+      focused?.startsWith("drawer:choice:") === true) &&
+    view.selection.drawers.at(-1)?.kind === "live-elicit" &&
+    state.form.offset !== from
   ) {
-    if (view.selection.drawers.at(-1)?.kind === "live-elicit" && state.form.offset !== from) {
-      state = Object.freeze({ ...state, form: Object.freeze({ ...state.form, offset: from }) });
-    } else if (
-      presentedAsking(view) !== undefined &&
-      state.asking !== undefined &&
-      state.asking.form.offset !== from
-    ) {
-      state = Object.freeze({
-        ...state,
-        asking: Object.freeze({
-          ...state.asking,
-          form: Object.freeze({ ...state.asking.form, offset: from }),
-        }),
-      });
-    }
+    state = Object.freeze({ ...state, form: Object.freeze({ ...state.form, offset: from }) });
+  }
+  const asked = admission?.windows.get(ASKING_WINDOW)?.from;
+  if (
+    asked !== undefined &&
+    focused?.startsWith("asking:") === true &&
+    state.asking !== undefined &&
+    state.asking.form.offset !== asked
+  ) {
+    state = Object.freeze({
+      ...state,
+      asking: Object.freeze({
+        ...state.asking,
+        form: Object.freeze({ ...state.asking.form, offset: asked }),
+      }),
+    });
   }
   if (state.roundReveal !== undefined && admission !== undefined) {
     state = roundRevealSettled(view, state, admission);
@@ -7835,8 +8167,8 @@ function roundWait(entry: ReplEntry, view: ReplView): ReplRoundWait | undefined 
 /**
  * What the timeline's Answer opens in this frame, or none.
  *
- * The older request that is not already on the screen. An open question holds
- * its own way out and offers a waiting permission itself.
+ * The older request that is not already on the screen. The Round's open question
+ * holds its own way out and offers a waiting permission itself.
  */
 function answerable(view: ReplView): ReplRoundWait | undefined {
   if (view.state.route.at !== undefined) {
@@ -7981,7 +8313,11 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   if (focused === "drawer:configure:agent" || focused === "drawer:configure:apply") {
     return "Enter applies";
   }
-  if (focused === "drawer:close" || focused === "drawer:configure:close") {
+  if (
+    focused === "drawer:close" ||
+    focused === "drawer:configure:close" ||
+    focused === ASKING_CLOSE
+  ) {
     return "Enter closes";
   }
   if (focused !== undefined && focused.startsWith("drawer:permission:choice:")) {
@@ -7989,10 +8325,10 @@ function primaryAction(view: ReplView, narrow: boolean): string {
     // control that is one of those may say so.
     return "Enter decides";
   }
-  if (focused !== undefined && focused.startsWith("drawer:choice:")) {
+  if (focused?.startsWith("asking:choice:") || focused?.startsWith("drawer:choice:")) {
     // One offered value. Taking it fills the field rather than answering the
     // question, which still needs submitting.
-    const form = presentedForm(view);
+    const form = focused.startsWith("drawer:") ? presentedForm(view) : undefined;
     if (form?.form.authored === true) {
       const box = form.form.fields.find(
         (one) => one.checkbox === true && focused === controlKey(one, form.held.values),
@@ -8010,8 +8346,8 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   }
   if (
     focused === FORM_SUBMIT ||
-    (focused !== undefined &&
-      (focused.startsWith("drawer:field:") || focused.startsWith("drawer:value:")))
+    focused === ASKING_SUBMIT ||
+    (focused !== undefined && /^(?:drawer|asking):(?:field|value):/.test(focused))
   ) {
     // The field the answer is typed into, the row that names it, and the control
     // that sends it: all three are how this question gets answered.
@@ -8025,7 +8361,8 @@ function primaryAction(view: ReplView, narrow: boolean): string {
 
 /** Whether activating this option takes it back out of the field it is in. */
 function letsGo(view: ReplView, focused: string): boolean {
-  const asking = presentedAsking(view);
+  const place = focused.startsWith("asking:") ? "asking" : "drawer";
+  const asking = place === "asking" ? askingShown(view) : undefined;
   const question = asking?.question ?? view.live.question;
   const held = asking?.held.form ?? view.state.form;
   return (
@@ -8034,7 +8371,7 @@ function letsGo(view: ReplView, focused: string): boolean {
         one.choices !== undefined &&
         // Saying so would say which option a protected field holds.
         one.secret !== true &&
-        focused === `drawer:choice:${one.name}:${held.values[one.name]}` &&
+        focused === formOptionKey(one.name, held.values[one.name] ?? "", place) &&
         !requiredNow(question.form, held.values, one),
     ) === true
   );
@@ -8529,22 +8866,13 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     : (state.route.right ?? "sidekick") === "sidekick";
   const folded = sessionsFolded(view);
   const showSessions = narrow ? routed === "sessions" : !folded;
-  /**
-   * Whether the Sidekick's own question form is covering its pane.
-   *
-   * What that pane would have drawn is not described where it would be drawn:
-   * an opaque modal is in front of it, and a control behind one is a Tab stop
-   * and a pointer target with nothing visible on it. The ones a person still
-   * needs are reparented into the form, exactly as `History` and `[exit]`
-   * already are — described once, in the active focus root.
-   */
-  const covered = presentedAsking(view) !== undefined;
+  const nested: Described[] = [];
   // The staged composition draws the Transcript of agent work on the left and
   // chooses a Round from the timeline, so the two surface headings and the
   // Entries rows have no region in it.
   const workspace = staged(view);
 
-  const workCovered = inlineInspectionOpen(view);
+  const workCovered = drawerBeside(view);
   const roundPane = !narrow || (routed === "entries" && !showSidekick);
   const showEntry = !workCovered && roundPane;
 
@@ -8749,12 +9077,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // narrow frame too, because there the Sidekick is an outlet of its own rather
   // than a tab — and in both cases what is drawn is the acknowledged chat, the
   // one box its messages are typed into, and the two controls that act on it.
-  if (showSidekick && !covered) {
-    // Nothing of this pane's own body while its form is in front of it: an
-    // opaque modal covers these rows, and a control behind one is a Tab stop
-    // and a pointer target with no cell of its own. What a person still needs
-    // from here — Stop, and the way out of the form — the form itself holds.
-    //
+  if (showSidekick) {
     // One window over the chat, for the reason the Sessions reading has one: a
     // chat long enough to outgrow its pane has turns only scrolling can reach,
     // and a turn somebody selected from Sessions may be any of them. The
@@ -8766,7 +9089,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       items.push(line("sidekick:absent", "  This screen has no Sidekick.", styleOf("metadata")));
     } else {
       if (view.tabBody === undefined) {
-        items.push(...anchored(chatWindow(view, context), "sidekick:anchor", "chat", view.focused));
+        const chat = chatWindow(view, context);
+        items.push(...anchored(chat.rows, "sidekick:anchor", "chat", view.focused));
+        if (chat.form !== undefined) {
+          items.push(chat.form.node);
+          nested.push(...chat.form.rows);
+        }
       }
       items.push(
         ...(workspace === undefined
@@ -9073,7 +9401,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // One panel, inside whatever contains focus: the modal drawer it is opened
   // over, or the screen itself, which an inline inspection is part of.
   const details = detailsOpen(view) ? detailsFor(view) : undefined;
-  const inline = inlineInspectionOpen(view);
+  const inline = drawerBeside(view);
   const drawer = drawerFor(
     view,
     context,
@@ -9087,10 +9415,13 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (beside !== undefined) {
     items.push(beside.panel);
   }
-  // The rows of a drawer and of the details are inside their descriptions
+  // The rows of a drawer, the details and a form are inside their descriptions
   // rather than beside them, so they are collected here: a box built for one of
   // them has to be able to ask what that row meant.
-  return { items, rows: [...items, ...(drawer?.rows ?? []), ...(beside?.rows ?? [])] };
+  return {
+    items,
+    rows: [...items, ...nested, ...(drawer?.rows ?? []), ...(beside?.rows ?? [])],
+  };
 }
 
 const BINDINGS_VIEWS: readonly ReplBindingsView[] = ["input", "output"];
@@ -9305,7 +9636,7 @@ function entryBindingRows(
 function anchored(
   rows: readonly Described[],
   key: string,
-  reading: "selected" | "source" | "chat" | "drawer" | "empty",
+  reading: "selected" | "source" | "chat" | "asking" | "drawer" | "empty",
   focused: string | undefined,
   /** Whether a press anywhere on the reading moves focus here. */
   pressed = false,
@@ -9345,7 +9676,7 @@ function anchored(
 function readingStop(
   one: Described,
   key: string,
-  reading: "selected" | "source" | "chat" | "drawer" | "empty",
+  reading: "selected" | "source" | "chat" | "asking" | "drawer" | "empty",
   focused: string | undefined,
   /** The buttons it stands beside, and whether it asks for focus as it appears. */
   beside?: { readonly group: string; readonly claims: boolean },
@@ -10752,46 +11083,60 @@ export function previewedMessage(view: ReplView): string | undefined {
   if (open !== undefined) {
     return open.kind === "live-elicit" ? view.live.question?.message : undefined;
   }
-  return presentedAsking(view)?.question.message;
+  return undefined;
 }
 
 /**
- * The Sidekick form this view is presenting, or none.
+ * The Sidekick's question where the chat this view draws ends with it, or none.
  *
- * Only while the Sidekick is the selected reading, and only while its key still
- * names the question the owner holds: a form left open behind a tab change is
- * state rather than presentation, and one whose question ended is neither.
+ * A pending question belongs to the current conversation, so reading an older
+ * chat shows neither it nor its form. Both are as they were when the reader
+ * comes back.
  */
-function presentedAsking(
+export function askingShown(
   view: ReplView,
 ): { readonly held: ReplAsking; readonly question: ReplSidekickQuestion } | undefined {
-  // A route drawer owns the modal while it is open, and owning it means owning
-  // its content, its width, its window, its close and its focus. The Sidekick's
-  // form is still *held* underneath — its question is waiting and its values are
-  // typed — and none of that makes it the thing on the screen. Answering
-  // otherwise gave History's rows the Sidekick's own controls.
-  return view.selection.drawers.length > 0 ? undefined : heldAsking(view);
-}
-
-/** The Sidekick's form this view holds open, whatever is in front of it. */
-function heldAsking(
-  view: ReplView,
-): { readonly held: ReplAsking; readonly question: ReplSidekickQuestion } | undefined {
-  const held = view.state.asking;
-  const question = view.live.sidekick?.question;
-  if (held === undefined || !held.open || question === undefined || question.key !== held.key) {
+  const reading = view.live.sidekick;
+  const question = reading?.question;
+  if (
+    reading === undefined ||
+    question === undefined ||
+    reading.refusal !== undefined ||
+    !reading.current ||
+    !conversationShown(view)
+  ) {
     return undefined;
   }
-  // The pane has to be the one showing. A narrow frame routes one outlet and a
-  // wide one two tabs, and in both cases this form lives in the Sidekick's own
-  // pane — so when that pane is not what is drawn, neither is this.
-  //
-  // And the chat being read has to be the one asking. A pending question
-  // belongs to the current conversation, so reading an older chat hides the
-  // form rather than drawing it over somebody else's transcript. Hidden, not
-  // discarded: the question stays pending and every value already typed into
-  // it is exactly where it was when the reader comes back.
-  return showingSidekick(view) && currentChat(view) ? { held, question } : undefined;
+  const held = view.state.asking;
+  return {
+    question,
+    held: held?.key === question.key ? held : { key: question.key, open: true, form: EMPTY_FORM },
+  };
+}
+
+/** Whether this frame's focus is, or is about to be, in the Sidekick's form. */
+function insideAsking(view: ReplView): boolean {
+  return (focusClaim(view) ?? view.focused)?.startsWith("asking:") === true;
+}
+
+/**
+ * Whether the Round's question stands beside a Sidekick question, not over it.
+ *
+ * Where the screen has columns for both, each form keeps its own fields and
+ * only the one with focus takes keys.
+ */
+function questionBeside(view: ReplView): boolean {
+  return (
+    view.state.beside === true &&
+    entryQuestionOpen(view) &&
+    staged(view) !== undefined &&
+    profileFor(view.size) !== "narrow"
+  );
+}
+
+/** Whether the open drawer leaves the rest of the screen to the keyboard and the pointer. */
+function drawerBeside(view: ReplView): boolean {
+  return inlineInspectionOpen(view) || questionBeside(view);
 }
 
 /**
@@ -10815,16 +11160,11 @@ function currentChat(view: ReplView): boolean {
  */
 export type ReplPresented =
   | { readonly kind: "entry-question"; readonly question: ReplQuestion }
-  | { readonly kind: "question"; readonly question: string }
   | { readonly kind: "configure" };
 
 export function presentedDrawer(view: ReplView): ReplPresented | undefined {
   if (view.selection.drawers.at(-1)?.kind === "live-elicit" && view.live.question !== undefined) {
     return { kind: "entry-question", question: view.live.question };
-  }
-  const asking = presentedAsking(view);
-  if (asking !== undefined) {
-    return { kind: "question", question: asking.question.key };
   }
   return presentedConfiguring(view) === undefined ? undefined : { kind: "configure" };
 }
@@ -10832,11 +11172,8 @@ export function presentedDrawer(view: ReplView): ReplPresented | undefined {
 /**
  * Whether the Configure drawer is the thing presented in the Sidekick's pane.
  *
- * The same three conditions the question form answers: no route drawer on top,
- * the drawer actually open, and this pane the one being drawn. Configure and
- * the question form are alternative contents of one pane, so at most one of
- * them is ever open — opening either hides the other's presentation and keeps
- * everything in it.
+ * No route drawer on top, the drawer actually open, and this pane the one
+ * being drawn. The Sidekick's own question stays in the chat behind it.
  */
 function presentedConfiguring(view: ReplView): ReplConfiguring | undefined {
   if (view.selection.drawers.length > 0) {
@@ -10844,7 +11181,7 @@ function presentedConfiguring(view: ReplView): ReplConfiguring | undefined {
   }
   const held = view.state.configuring;
   // Configure belongs to the current conversation, so reading an older chat
-  // hides it for the same reason it hides the question form: a drawer that
+  // hides it for the same reason it hides the Sidekick's question: a drawer that
   // configured the conversation somebody is *not* reading would apply a
   // decision to work they are not looking at.
   return held.open && showingSidekick(view) && currentChat(view) ? held : undefined;
@@ -10891,29 +11228,23 @@ function presentedInspection(view: ReplView): ReplInspection | undefined {
   return staged(view) === undefined ||
     view.selection.drawers.length > 0 ||
     view.state.confirmingDiscard === true ||
-    presentedAsking(view) !== undefined ||
     presentedConfiguring(view) !== undefined
     ? undefined
     : view.state.inspection;
 }
 
-/** The answer form this view presents and what it holds, whoever asked. */
+/** The Round's answer form where its drawer is open, and what it holds. */
 function presentedForm(
   view: ReplView,
 ): { readonly form: ReplQuestionForm; readonly held: ReplFormState } | undefined {
-  if (entryQuestionOpen(view)) {
-    const question = view.live.question;
-    return question === undefined ? undefined : { form: question.form, held: view.state.form };
-  }
-  const asking = presentedAsking(view);
-  return asking === undefined ? undefined : { form: asking.question.form, held: asking.held.form };
+  const question = view.live.question;
+  return entryQuestionOpen(view) && question !== undefined
+    ? { form: question.form, held: view.state.form }
+    : undefined;
 }
 
-/** Who is asking the question this view presents, as its heading and its button name them. */
+/** Who is asking the Round's question, as its heading and its button name them. */
 function askerOf(view: ReplView): string | undefined {
-  if (!entryQuestionOpen(view)) {
-    return "Sidekick";
-  }
   const round = view.model.entries.at(-1);
   return round === undefined ? undefined : `Round ${round.order}`;
 }
@@ -10923,18 +11254,10 @@ function entryQuestionOpen(view: ReplView): boolean {
   return view.selection.drawers.at(-1)?.kind === "live-elicit";
 }
 
-/**
- * Whether either question is open, including one a permission request covers.
- *
- * The Round's and the Sidekick's are each offered by a button of their own, and
- * while one is open neither button is drawn.
- */
+/** Whether the Round's question is open, including behind a permission request. */
 function questionOpen(view: ReplView): boolean {
   const held = view.state.permissionReturn?.route.drawers ?? [];
-  return (
-    [...view.selection.drawers, ...held].some((drawer) => drawer.kind === "live-elicit") ||
-    heldAsking(view) !== undefined
-  );
+  return [...view.selection.drawers, ...held].some((drawer) => drawer.kind === "live-elicit");
 }
 
 /** Whether the pane is showing the conversation its Sidekick question belongs to. */
@@ -10945,18 +11268,6 @@ function conversationShown(view: ReplView): boolean {
 /** Whether the Sidekick is asking something in a conversation this frame does not show. */
 function askingOutOfSight(view: ReplView): boolean {
   return view.live.sidekick?.question !== undefined && !conversationShown(view);
-}
-
-/** Whether the Sidekick is asking something in the conversation this frame shows. */
-function askingInSight(view: ReplView): boolean {
-  const reading = view.live.sidekick;
-  return (
-    staged(view) !== undefined &&
-    reading?.question !== undefined &&
-    reading.refusal === undefined &&
-    reading.current &&
-    conversationShown(view)
-  );
 }
 
 /**
@@ -11009,19 +11320,18 @@ function inspectionRect(view: ReplView, kind?: ReplInspection["kind"]): ReplBoun
 }
 
 /**
- * Whether a modal is holding focus, by either owner.
+ * Whether a modal is holding focus.
  *
- * One question is presented at a time, and a route drawer takes precedence:
- * its own explicit close is what a person reaches before they can reach the
- * Sidekick's opener, so an open permission request is never answered or
- * dismissed by something underneath it.
+ * A route drawer's own explicit close is what a person reaches before anything
+ * under it, so an open permission request is never answered or dismissed by
+ * something underneath. The Round's question is the one drawer that can leave
+ * the rest of the screen to the keys: see {@link questionBeside}.
  */
 export function modalOpen(view: ReplView): boolean {
   const inspection = presentedInspection(view);
   return (
-    view.selection.drawers.length > 0 ||
+    (view.selection.drawers.length > 0 && !questionBeside(view)) ||
     view.state.confirmingDiscard === true ||
-    presentedAsking(view) !== undefined ||
     presentedConfiguring(view) !== undefined ||
     (profileFor(view.size) === "narrow" && inspection !== undefined && inspection.kind !== "event")
   );
@@ -11100,7 +11410,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
                 workspaceInsideWidth(sidekick.width, profileFor(view.size) !== "narrow") ??
                 sidekick.width,
             })
-          : presentedAsking(view) !== undefined || configuring
+          : configuring
             ? sidekick
             : presentedInspection(view) === undefined
               ? undefined
@@ -11144,14 +11454,10 @@ function drawerFor(
     return undefined;
   }
   const { title, titleStyle, dismissing, entering, content } = held;
-  const inline = inlineInspectionOpen(view);
+  const inline = drawerBeside(view);
   const width = context.widths?.drawer ?? 0;
-  // Which owner's drawer this is, for the scroll controls, the editable line
-  // the window claims focus for, and `[close]`. One drawer is presented at a
-  // time, so this is also what says the Sidekick's own is the one on screen.
-  const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
-  const answering = asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit";
+  const answering = entryQuestionOpen(view);
   // Whether the title shares its row with a filled Close.
   const form = answering || permissionOpen(view);
   const rows: Described[] = [];
@@ -11168,7 +11474,7 @@ function drawerFor(
       from,
       count,
     );
-  const admitted = windowed(content, context, entering, view.focused, asking, reveals);
+  const admitted = windowed(content, context, entering && !inline, reveals);
   const readings =
     configuring &&
     view.focused !== "drawer:reading:anchor" &&
@@ -11212,16 +11518,6 @@ function drawerFor(
       rows.push(sidekickStop());
     }
   }
-  const stop =
-    view.live.sidekick?.busy && asking !== undefined
-      ? row(
-          "drawer:sidekick:stop",
-          "Stop Sidekick",
-          { select: "stop-sidekick" },
-          styleOf("stop-title"),
-          { button: true },
-        )
-      : undefined;
   const requested = permissionRequested(view);
   if (requested !== undefined) {
     // Opening the live request answers nothing, and the modal it covers keeps
@@ -11255,9 +11551,6 @@ function drawerFor(
   if (problems > 0) {
     rows.push(line("drawer:form:count", `× ${problems} to fix`, styleOf("failed-outcome")));
   }
-  if (stop !== undefined) {
-    rows.push(stop);
-  }
   if (
     !configuring &&
     !(view.state.confirmingDiscard && view.selection.drawers.length === 0) &&
@@ -11269,9 +11562,7 @@ function drawerFor(
         form ? "Close" : "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
-          : asking === undefined
-            ? { select: "close" }
-            : { select: "sidekick-question-close" },
+          : { select: "close" },
         styleOf(form ? "button-title" : "action"),
         form ? { button: true } : { inline: true },
       ),
@@ -11283,9 +11574,7 @@ function drawerFor(
       row(
         FORM_SUBMIT,
         asker === undefined ? "Submit" : `Submit to ${asker}`,
-        asking === undefined
-          ? { select: "form-submit" }
-          : { select: "sidekick-form-submit", question: asking },
+        { select: "form-submit" },
         styleOf("submit-title"),
         { button: true },
       ),
@@ -11654,16 +11943,10 @@ function drawerContent(
     };
   }
   if (open === undefined) {
-    // No route drawer, so this is one of the Sidekick's own two drawers if
-    // anything is. Configure first: opening it hides the question form's
-    // presentation, so both are never open at once.
+    // No route drawer, so this is the Sidekick's own Configure or an inspection.
     const settings = presentedConfiguring(view);
     if (settings !== undefined) {
       return configureContent(view, settings, width, notices);
-    }
-    const asking = presentedAsking(view);
-    if (asking !== undefined) {
-      return askingContent(view, asking, width, preview, notices);
     }
     const inspection = presentedInspection(view);
     return inspection === undefined
@@ -11755,7 +12038,6 @@ function drawerContent(
       width,
       preview,
       view.focused,
-      undefined,
       askerOf(view),
       notices,
     );
@@ -11784,7 +12066,7 @@ function authoredFieldRows(
   if (presentedForm(view)?.form.authored !== true || row === undefined || !("field" in row)) {
     return undefined;
   }
-  return authoredRowsAt(
+  return fieldRowsAt(
     rows.map((one) => ("described" in one ? one.described.key : "")),
     at,
     row.field?.name,
@@ -11795,20 +12077,18 @@ function authoredFieldRows(
 function lastErrorRow(rows: readonly (DrawerRow | ReplSessionRow)[], at: number): number {
   const below = rows
     .slice(at + 1)
-    .findIndex((one) => !("described" in one && one.described.key.startsWith("drawer:invalid:")));
+    .findIndex((one) => !("described" in one && /^\w+:invalid:/.test(one.described.key)));
   return below < 0 ? rows.length - 1 : at + below;
 }
 
-/** One question's form in a drawer, for whichever owner asked it. */
+/** The Round's question as the content of its drawer. */
 function formContent(
   question: { readonly message: string; readonly form: ReplQuestionForm },
   held: ReplFormState,
   width: number,
   preview: readonly ReplFittedLine[] | undefined,
   focused: string | undefined,
-  /** The Sidekick's question this form answers, or none for the entry's. */
-  asking: string | undefined,
-  /** Who asks: the Round by its number, or the Sidekick. */
+  /** The Round that asks, by its number. */
   asker: string | undefined,
   /** The form's sentences, fitted, where this frame fitted them. */
   notices?: ReplPreparedNotices,
@@ -11829,7 +12109,7 @@ function formContent(
         focused !== "footer:exit" &&
         focused !== DETAILS_BUTTON &&
         focused !== DETAILS_EXIT),
-    content: formRows(question, held, width, preview, focused, asking, notices),
+    content: formRows(question, held, width, preview, focused, undefined, notices),
   };
 }
 
@@ -12139,33 +12419,6 @@ export function configurePanelHeight(
   return held === undefined ? 0 : configureContent(view, held, width, notices).content.length + 3;
 }
 
-/** The Sidekick's own question, as the drawer that is presenting it. */
-function askingContent(
-  view: ReplView,
-  asking: { readonly held: ReplAsking; readonly question: ReplSidekickQuestion },
-  width: number,
-  preview: readonly ReplFittedLine[] | undefined,
-  notices: ReplPreparedNotices | undefined,
-): DrawerContent {
-  const built = formContent(
-    asking.question,
-    asking.held.form,
-    width,
-    preview,
-    view.focused,
-    asking.question.key,
-    askerOf(view),
-    notices,
-  );
-  return {
-    title: built.title,
-    titleStyle: built.titleStyle,
-    dismissing: undefined,
-    entering: built.entering,
-    content: built.content,
-  };
-}
-
 /**
  * The rows one drawer's measured window shows.
  *
@@ -12186,9 +12439,6 @@ function windowed(
   content: readonly DrawerRow[],
   context: ReplPresentationContext,
   entering: boolean,
-  focused: string | undefined,
-  /** The Sidekick question these rows answer, or none for the entry's. */
-  asking: string | undefined,
   /** Which admitted rows have logical neighbours the window is not showing. */
   reveals?: (from: number, count: number) => ReadonlyMap<string, Readonly<Record<string, string>>>,
 ): readonly Described[] {
@@ -13089,6 +13339,24 @@ export const DRAFT_WINDOW = "draft";
 export const ENTRIES_WINDOW = "entries";
 /** The open drawer's content window, whichever reading it is showing. */
 export const DRAWER_WINDOW = "drawer";
+/** The fields of the Sidekick's form, where its chat is too short for all of it. */
+export const ASKING_WINDOW = "asking";
+/** The node that holds the Sidekick's form, for its wheel, its paging keys and Escape. */
+const ASKING_FORM = "asking:open";
+const ASKING_ANCHOR = "asking:reading:anchor";
+const ASKING_MORE = "asking:form:more";
+const ASKING_COUNT = "asking:form:count";
+const ASKING_CLOSE = "asking:form:close";
+const ASKING_SUBMIT = "asking:form:submit";
+const ASKING_ACTIONS: ReadonlySet<string> = new Set([
+  ASKING_MORE,
+  ASKING_COUNT,
+  ASKING_CLOSE,
+  ASKING_SUBMIT,
+]);
+const ASKING_VIEWPORT = "box:asking:viewport";
+/** What stands in front of every row of the Sidekick's form, its message included. */
+const ASKING_EDGE = "    ▎";
 
 /**
  * The staged tray's own window, over the messages waiting behind the exchange.
@@ -13369,7 +13637,7 @@ export interface ReplPresentationContext {
   readonly tabTextWidth?: number;
   readonly tabControls?: ReadonlyMap<string, number>;
   readonly queue?: readonly ReplFittedLine[] | undefined;
-  readonly recovery?: readonly ReplChatPreparedRow[];
+  readonly recovery?: readonly ReplChatListedRow[];
   readonly queueStatus?: readonly ReplFittedLine[] | undefined;
   /**
    * How wide the Draft's field is, once its row and its control are measured.
@@ -13508,12 +13776,7 @@ export function readingKeyOf(state: ReplState, open: ReplDrawerRef): string | un
  */
 export function drawerOffsetOf(state: ReplState, open: ReplDrawerRef | undefined): number {
   if (open === undefined) {
-    // No route drawer, so one of the Sidekick's own drawers is being read if
-    // any is. Its own offset, because each window is its own.
-    if (state.configuring.open) {
-      return state.viewports.configure;
-    }
-    return state.asking?.open === true ? state.asking.form.offset : 0;
+    return state.configuring.open ? state.viewports.configure : 0;
   }
   if (open.kind === "live-elicit") {
     return state.form.offset;
@@ -13613,7 +13876,6 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "drawer:configure:apply" ||
     key === "drawer:configure:close" ||
     key === "drawer:configure:refresh" ||
-    key === "drawer:sidekick:stop" ||
     key === "drawer:form:submit" ||
     key === "drawer:form:count" ||
     key === "drawer:permission:requested"
@@ -13622,6 +13884,9 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key.startsWith("drawer:")) {
     return "drawer";
+  }
+  if (key.startsWith("asking:")) {
+    return key === ASKING_FORM ? undefined : "inspection";
   }
   if (key === "footer:input") {
     return "draft";
@@ -13866,9 +14131,6 @@ function measurementTextOf(component: ReplComponent<ReplAction>, input: ReplView
   return label;
 }
 
-/** A question's own buttons, in the order they end the drawer's last row. */
-const FORM_ACTIONS: ReadonlySet<string> = new Set(["drawer:sidekick:stop", "drawer:form:submit"]);
-
 /**
  * The heading, the rule under it and everything below, for whichever drawer is open.
  *
@@ -13993,15 +14255,12 @@ function actionRow(id: string, candidates: readonly ReplCandidate[]): ReplBox {
       ],
     });
   }
-  const formActions = candidates.some((one) => one.key === "drawer:form:submit")
-    ? candidates.find((one) => FORM_ACTIONS.has(one.key))?.key
-    : undefined;
   return box({
     id,
     region: "drawer",
     props: inlineActionRowProps(),
     children: candidates.flatMap((candidate) => [
-      ...(candidate.key === formActions
+      ...(candidate.key === FORM_SUBMIT
         ? [box({ id: "box:drawer:actions:space", region: "drawer", props: SPACER_PROPS })]
         : []),
       actionBox(candidate),
@@ -14201,8 +14460,7 @@ export function presentationFor(
     profileFor(view.size) !== "too-small" &&
     view.refusal === undefined &&
     showingSidekick(view) &&
-    view.live.sidekick !== undefined &&
-    presentedAsking(view) === undefined;
+    view.live.sidekick !== undefined;
   const active = profileFor(view.size) !== "too-small" && view.refusal === undefined;
   const narrow = profileFor(view.size) === "narrow";
   const work =
@@ -14330,7 +14588,7 @@ export function presentationFor(
         },
       );
   const requested =
-    view.state.restore?.kind === "reveal"
+    view.state.restore?.kind === "reveal" || view.state.restore?.kind === "focus"
       ? sideFocusKey(view, view.state.restore.key)
       : returnsToDraft(view)
         ? "footer:input"
@@ -14548,8 +14806,7 @@ export function presentationFor(
    *
    * Registered only while the Sidekick is the pane being drawn, because the
    * slot it windows is the pane's body and the other reading in it — Bindings —
-   * has a window and an offset of its own. A form covering the pane describes
-   * no body either, so there is nothing to window then.
+   * has a window and an offset of its own.
    */
   /**
    * How wide the Sidekick's own body is, which is its pane less the gutter.
@@ -14559,8 +14816,93 @@ export function presentationFor(
    * agree about the room, and the engine measured it once.
    */
   const bodyWidth = (): number | undefined => context.widths?.body;
+  /** The Sidekick's form, each row behind the edge that joins it to its heading. */
+  const askingBoxes = (region: ReplRegion): readonly ReplBox[] => {
+    const parts = of("inspection").filter((one) => one.key.startsWith("asking:"));
+    if (parts.length === 0) {
+      return [];
+    }
+    const width = askingWidth(bodyWidth() ?? 0);
+    const edged = (id: string, own: ReplBox): ReplBox =>
+      box({
+        id: `${id}:edged`,
+        region,
+        props: partsRowProps(1, 0, bodyWidth()),
+        children: [
+          box({
+            id: `${id}:edge`,
+            region,
+            props: statedPartProps(ASKING_EDGE.length),
+            text: ASKING_EDGE,
+            style: styleOf("waiting"),
+          }),
+          own,
+        ],
+      });
+    const buttons = parts.filter((one) => ASKING_ACTIONS.has(one.key));
+    const fieldRows = parts
+      .filter((one) => !ASKING_ACTIONS.has(one.key))
+      .map((one) => {
+        const filled = one.style.role === "form-value";
+        const own = rowBox(
+          one,
+          region,
+          filled ? fieldWidth(one.key, width, context.editors) : width,
+        );
+        return { key: one.key, row: edged(own.id, formRowBox(own, width)) };
+      });
+    const scrolls = context.admission.windows.has(ASKING_WINDOW);
+    const gap = fieldRows.filter((one) => one.key === "asking:form:gap").map((one) => one.row);
+    const content = fieldRows.filter((one) => one.key !== "asking:form:gap").map((one) => one.row);
+    if (scrolls && content.length > 0) {
+      viewports.push(
+        Object.freeze({
+          id: ASKING_VIEWPORT,
+          region,
+          window: ASKING_WINDOW,
+          owner: ASKING_FORM,
+        }),
+      );
+    }
+    return [
+      ...(scrolls && content.length > 0
+        ? [
+            box({
+              id: ASKING_VIEWPORT,
+              region,
+              props: stackProps(content.length),
+              children: content,
+            }),
+          ]
+        : content),
+      ...gap,
+      ...(buttons.length === 0
+        ? []
+        : [
+            edged(
+              "box:asking:actions",
+              box({
+                id: "box:asking:actions",
+                region,
+                props: {
+                  layout: { ...formRowProps(width).layout, gap: BUTTON_GAP },
+                },
+                children: [
+                  ...buttons
+                    .filter((one) => one.button !== true)
+                    .map((one) => box({ ...rowBox(one, region, undefined), props: CONTROL_PROPS })),
+                  box({ id: "box:asking:actions:space", region, props: SPACER_PROPS }),
+                  ...buttons
+                    .filter((one) => one.button === true)
+                    .map((one) => rowBox(one, region, undefined)),
+                ],
+              }),
+            ),
+          ]),
+    ];
+  };
   const chatColumn = (region: ReplRegion): readonly ReplBox[] => {
-    const candidates = of("inspection");
+    const candidates = of("inspection").filter((one) => !one.key.startsWith("asking:"));
     const rows: ReplBox[] = [];
     for (let at = 0; at < candidates.length; at++) {
       const candidate = candidates[at];
@@ -14596,10 +14938,7 @@ export function presentationFor(
     }
     const id = "box:inspection:viewport";
     const windowed =
-      showingSidekick(view) &&
-      presentedAsking(view) === undefined &&
-      view.refusal === undefined &&
-      view.live.sidekick !== undefined;
+      showingSidekick(view) && view.refusal === undefined && view.live.sidekick !== undefined;
     if (!windowed && bindingsShown(view)) {
       // Bindings: its view controls and heading above, and its values in the
       // window, so a value the pane has no row for is scrolled to rather than
@@ -14631,7 +14970,9 @@ export function presentationFor(
     viewports.push(
       Object.freeze({ id, region, window: SIDEKICK_WINDOW, owner: "viewport:sidekick" }),
     );
-    return [box({ id, region, props: viewportProps(), children: rows })];
+    return [
+      box({ id, region, props: viewportProps(), children: [...rows, ...askingBoxes(region)] }),
+    ];
   };
 
   const located = of("located").map((candidate) => {
@@ -15181,6 +15522,9 @@ export function admissionFor(input: {
     fitted: undefined,
   };
   const windows = new Map<string, ReplWindow>();
+  if (sequence.asking?.window !== undefined) {
+    windows.set(ASKING_WINDOW, sequence.asking.window);
+  }
   for (const slot of manifest.viewports) {
     const bounds = boundsOf(slot.id);
     const capacity = capacityOf(bounds);
@@ -15418,7 +15762,12 @@ function offsetFor(
     if (view.state.viewports.sidekickFollowing[chatRead(view)] ?? true) {
       return Math.max(0, total - capacity);
     }
-    return held;
+    const inside = view.focused?.startsWith("asking:")
+      ? sequence.positions.get(view.focused)
+      : undefined;
+    return inside === undefined || capacity < 1
+      ? held
+      : Math.min(Math.max(held, inside - capacity + 1), inside);
   }
   // A Round chosen in inline History, or the newest Round on returning Live,
   // placed in whichever tab is visible against the window this frame measured,
@@ -15787,7 +16136,7 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
     }
     const reading = view.live.sidekick;
     const pending = reading?.current ? reading.pending : undefined;
-    if (pending !== undefined && !window.more) {
+    if (pending !== undefined && reading?.question === undefined && !window.more) {
       started.push(pending.started);
     }
     const running = chatRoundStarted(view, workspace);
@@ -15898,7 +16247,8 @@ function pendingSidekickStatus(
   workspace: ReplWorkspace,
 ): SidekickStatus | undefined {
   const reading = view.live.sidekick;
-  if (!reading?.current || !reading.busy) {
+  // A question says that itself, at the end of the chat.
+  if (!reading?.current || !reading.busy || reading.question !== undefined) {
     return undefined;
   }
   const pending = reading.pending;
@@ -15914,19 +16264,17 @@ function pendingSidekickStatus(
       ? undefined
       : view.model.entries.find((one) => one.key === waiting.entry && one.terminal === undefined);
   const phase =
-    reading.question !== undefined
-      ? "waiting for your answer"
-      : entry !== undefined
-        ? `waiting for Round ${entry.order}`
-        : pending?.asked === "automatic"
-          ? pending.phase === "pending"
-            ? `${AUTOMATIC}asking`
-            : pending.phase === "generating"
-              ? `${AUTOMATIC}generating`
-              : `${AUTOMATIC}evaluating reply`
-          : pending?.evaluating === true
-            ? "evaluating reply"
-            : "working";
+    entry !== undefined
+      ? `waiting for Round ${entry.order}`
+      : pending?.asked === "automatic"
+        ? pending.phase === "pending"
+          ? `${AUTOMATIC}asking`
+          : pending.phase === "generating"
+            ? `${AUTOMATIC}generating`
+            : `${AUTOMATIC}evaluating reply`
+        : pending?.evaluating === true
+          ? "evaluating reply"
+          : "working";
   const started = pending?.started;
   const elapsed = started === undefined ? 0 : elapsedSeconds(started, view.frameAt ?? started);
   const lead = `${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]} Sidekick · `;
@@ -16349,6 +16697,33 @@ function chatBlockBody(text: string): string {
   return newline < 0 ? body : body.slice(0, newline);
 }
 
+/** Every line of a text at the column a marked row's text starts from. */
+function insetChatText(text: string): string {
+  return text
+    .split("\n")
+    .map((own) => `${CONTROL_ROOM}${MARKER_ROOM}${own}`)
+    .join("\n");
+}
+
+/** What a retained answer holds in place of a password. */
+const HIDDEN_ANSWER = "[redacted]";
+
+/** One answer on one line, each value after the name of its field. */
+function answerSummary(answer: unknown): string {
+  return Object.entries(typeof answer === "object" && answer !== null ? answer : {})
+    .map(([name, value]) => {
+      if (value === HIDDEN_ANSWER) {
+        return `${name}: provided, hidden`;
+      }
+      if (typeof value === "boolean") {
+        return `${name}: ${value ? "yes" : "no"}`;
+      }
+      return `${name} ${typeof value === "string" ? value : JSON.stringify(value)}`;
+    })
+    .map((one) => inertCommandText(one).replaceAll("\n", " "))
+    .join(" · ");
+}
+
 /**
  * The staged chat: each message marked with who it came from, and the work a
  * message submitted shown after it as work rather than as something said.
@@ -16372,10 +16747,7 @@ function workspaceChatComposed(
     Object.freeze({
       kind: "text" as const,
       key,
-      text: said
-        .split("\n")
-        .map((own) => `${CONTROL_ROOM}${MARKER_ROOM}${own}`)
-        .join("\n"),
+      text: insetChatText(said),
       style,
       mark,
       action,
@@ -16429,6 +16801,36 @@ function workspaceChatComposed(
     reading.uncertainFeedback?.map((response) => `chat:${reading.reading}:${response}`),
   );
   const exploring = exploringTurn(reading, staging.pendingStatus);
+  const answersOf = (key: string): readonly ReplChatComposed[] =>
+    (reading.answered ?? [])
+      .filter((one) => `chat:${one.conversation}:${one.response}` === key)
+      .flatMap((one) => {
+        const said = answerSummary(one.answer);
+        return [
+          text(
+            `sidekick:answered:${one.key}`,
+            "✓ You answered Sidekick",
+            styleOf("successful-strong"),
+            SIDEKICK_MARK,
+          ),
+          {
+            kind: "text" as const,
+            key: `sidekick:answered:${one.key}:message`,
+            text: insetChatText(chatBlockBody(inertCommandText(one.message))),
+            style: styleOf("output"),
+          },
+          ...(said === ""
+            ? []
+            : [
+                {
+                  kind: "text" as const,
+                  key: `sidekick:answered:${one.key}:summary`,
+                  text: insetChatText(said),
+                  style: styleOf("metadata"),
+                },
+              ]),
+        ];
+      });
   // Where the open group's heading is. Only a row a person reads between two
   // results closes a group, so a turn that said nothing leaves it open.
   let group: number | undefined;
@@ -16642,6 +17044,11 @@ function workspaceChatComposed(
       items.push(componentActivityRow(key, activity));
     }
     items.push(...work);
+    const told = answersOf(item.key);
+    if (told.length > 0) {
+      group = undefined;
+      items.push(...told);
+    }
     if (reads && item.hasOutput) {
       explored(item, packets);
     }
@@ -16665,6 +17072,14 @@ function workspaceChatComposed(
         style: styleOf("waiting"),
       });
     }
+  }
+  // The response that asked can have no row of its own until it ends.
+  const speaking = `chat:${reading.conversation}:${reading.pending?.response}`;
+  if (
+    reading.conversation === reading.reading &&
+    !shownChat.some((item) => item.key === speaking)
+  ) {
+    items.push(...answersOf(speaking));
   }
   const heading = group === undefined || exploring === undefined ? undefined : items[group];
   if (group !== undefined && heading !== undefined) {
@@ -18001,7 +18416,7 @@ function workspaceControls(
     items.push(line("queue-overflow", cue, styleOf("metadata")));
   }
   const answer =
-    reading.question !== undefined && askingInSight(view) && !questionOpen(view)
+    reading.question !== undefined && askingShown(view) !== undefined && !insideAsking(view)
       ? [
           row(
             "sidekick:answer",
