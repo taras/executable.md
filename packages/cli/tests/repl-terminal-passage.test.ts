@@ -171,9 +171,33 @@ describe("one terminal passage", () => {
 
   it("refuses a wide line among more rows than fit beside it", function* () {
     const { source, drawn } = columned(125);
-    // 993 cells place the last column, and 8,459 such rows fit.
-    expect(written(source + "\n".repeat(8_435))[0]).toBe(drawn);
-    expect(reason(source + "\n".repeat(8_436))).toBe("it is too long");
+    // 993 cells place the last column, and 8,462 such rows fit.
+    expect(written(source + "\n".repeat(8_438))[0]).toBe(drawn);
+    expect(reason(source + "\n".repeat(8_439))).toBe("it is too long");
+  });
+
+  it("holds a wide passage to the cell budget however it scrolls", function* () {
+    const { source, drawn } = columned(125);
+    const scrolled = (rows: number) => `${source}\x1b[24;1H${"\x1bD".repeat(rows)}end`;
+    reason(OVERSIZED);
+    const [memory] = engines(() => {
+      const shown = written(scrolled(8_000));
+      expect([shown[0], shown.at(-1)]).toEqual([drawn, "end"]);
+      expect(texts(output(`«${scrolled(20_000)}»`))[0]).toBe(
+        "Shown without terminal layout: it is too long.",
+      );
+    });
+    // 8.4 million cells of eight bytes, a page over, and what the engine adds.
+    expect(memory!.buffer.byteLength).toBeLessThan(80_000_000);
+  });
+
+  it("refuses a passage that changes the terminal's own width", function* () {
+    // Rows discarded at 80 columns, and too few left to tell at 132.
+    const lines = `${"x".repeat(100)}\x1bE`.repeat(6_000);
+    expect(reason(`${columned(125).source}\x1b[?40h\x1b[?3l${lines}\x1b[?3h`)).toBe(
+      "it uses an unsupported terminal feature",
+    );
+    expect(written("\x1b[?3l\x1b[?3hplain")).toEqual(["plain"]);
   });
 
   it("overwrites and erases a line from its start", function* () {

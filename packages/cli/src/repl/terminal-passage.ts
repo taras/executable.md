@@ -46,21 +46,23 @@ export class TerminalPassageError extends Error {
   override readonly name = "TerminalPassageError";
 }
 
+const UNSUPPORTED = "it uses an unsupported terminal feature";
+
 const ROWS = 24;
 /** The width a terminal opens at, and the most a longer line widens it to. */
 const COLUMNS = 120;
 const WIDEST = 1000;
 const TAB_CELLS = 8;
-/** Cells the engine may hold. Each takes eight bytes of its memory. */
-const CELLS = 70_000 * COLUMNS;
 const INPUT_BYTES = 1024 * 1024;
-/** The most history a passage may leave. */
+/** The most history a passage may leave at the opening width. */
 const RETAINED_ROWS = 70_000;
+/** Cells a passage may hold, on screen and in history. Each takes eight bytes. */
+const CELLS = (RETAINED_ROWS + ROWS) * COLUMNS;
 /**
- * Where the engine starts to discard history. It drops whole pages, so a passage
- * that lost any still holds far more than {@link RETAINED_ROWS}.
+ * More cells than one engine page holds. The engine discards history by the page
+ * once it is this far over, so a passage that lost any still holds too much.
  */
-const ENGINE_ROWS = 100_000;
+const PAGE_CELLS = 50_000;
 const OUTPUT_BYTES = 16 * 1024 * 1024;
 /** The most memory an engine kept for the next passage may have grown to. */
 const KEPT_BYTES = 16 * 1024 * 1024;
@@ -69,6 +71,7 @@ const KEPT_BYTES = 16 * 1024 * 1024;
 const SCROLLBACK_MAX_BYTES = 28;
 const SCROLLBACK_MAX_LINES = 29;
 const MODE_DEFAULT = 34;
+const WIDTH = 1;
 const SCROLLBACK_ROWS = 15;
 const LINEFEED_MODE = 0x8000 | 20;
 const FORMATTER_EMIT = 1;
@@ -99,9 +102,7 @@ export function projectTerminalPassage(text: string): Result<readonly TerminalLi
     );
   }
   const lines = decodeFormatted(formatted, columns);
-  return lines === undefined
-    ? Err(new TerminalPassageError("it uses an unsupported terminal feature"))
-    : Ok(lines);
+  return lines === undefined ? Err(new TerminalPassageError(UNSUPPORTED)) : Ok(lines);
 }
 
 /**
@@ -113,6 +114,7 @@ export function projectTerminalPassage(text: string): Result<readonly TerminalLi
 function columnsFor(text: string, breaks: number): number | undefined {
   let needed = COLUMNS;
   let wanted = COLUMNS;
+  let cells = 0;
   for (const line of text.split("\n")) {
     const parts = line.split("\r");
     const last = parts.findLastIndex((part) => part !== "");
@@ -121,15 +123,20 @@ function columnsFor(text: string, breaks: number): number | undefined {
       // the cells up to the character it places.
       const held = at < last ? part : part.slice(0, part.lastIndexOf("\t") + 2);
       needed = Math.max(needed, mostCells(held));
-      wanted = Math.max(wanted, part.length * 2, mostCells(part));
+      const whole = mostCells(part);
+      wanted = Math.max(wanted, part.length * 2, whole);
+      cells += whole;
     }
   }
   if (needed > WIDEST) {
     return undefined;
   }
-  return [Math.min(WIDEST, wanted), needed].find(
-    (columns) => columns === COLUMNS || (breaks + ROWS) * columns <= CELLS,
-  );
+  const widest = Math.min(WIDEST, wanted);
+  // Lines longer than the widest terminal take more rows than they have breaks.
+  if ((breaks + ROWS) * widest + cells <= CELLS) {
+    return widest;
+  }
+  return (breaks + ROWS) * needed <= CELLS ? needed : undefined;
 }
 
 /** The most cells a line reaches with each tab at its stop. */
@@ -231,7 +238,9 @@ function formattedIn(
   const terminal = read(slot);
   frees.push(() => call("ghostty_terminal_free", terminal));
   set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_BYTES, UNLIMITED);
-  set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_LINES, ENGINE_ROWS);
+  const retained = Math.floor(CELLS / columns) - ROWS;
+  const page = Math.floor(PAGE_CELLS / columns);
+  set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_LINES, retained + page);
   // A bare line feed starts a line, as a terminal's own output processing has it.
   set("ghostty_terminal_set", terminal, MODE_DEFAULT, LINEFEED_MODE | (1 << 16));
   if (bytes.length > 0) {
@@ -239,8 +248,14 @@ function formattedIn(
     new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
     call("ghostty_terminal_vt_write", terminal, input, bytes.length);
   }
+  // A passage can ask for 80 or 132 columns, where these rows are another budget
+  // and joining wrapped rows again would hide that some were discarded.
+  checked("ghostty_terminal_get", terminal, WIDTH, value);
+  if (new DataView(memory.buffer).getUint16(value, true) !== columns) {
+    throw new TerminalPassageError(UNSUPPORTED);
+  }
   checked("ghostty_terminal_get", terminal, SCROLLBACK_ROWS, value);
-  if (read(value) > RETAINED_ROWS) {
+  if (read(value) > retained) {
     return undefined;
   }
 
