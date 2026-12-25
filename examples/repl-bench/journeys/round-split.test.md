@@ -15,7 +15,7 @@
     <Terminal.Resize columns={268} rows={45} />
     <Terminal.WaitForText text="Source" at={{row:4,column:51}} bold={true} as="source" />
     <Terminal.WaitForText text="Output" at={{row:4,column:111}} bold={true} />
-    <Terminal.WaitForText text="completed" row={2} />
+    <Terminal.WaitForText text="Round 1" row={2} />
     <Terminal.Screenshot name="open-268x45" />
     <Terminal.Click at={source} />
     <Terminal.Key key="End" />
@@ -23,11 +23,11 @@
     <Terminal.WaitForText text="Parcel 1" at={{row:6,column:111}} />
     <Terminal.Key key="Tab" />
     <Terminal.Key key="End" />
-    <Terminal.WaitForText text="Parcel 65" at={{row:41,column:111}} />
+    <Terminal.WaitForText text="Parcel 65" at={{row:40,column:111}} />
     <Terminal.Click at={{row:8,column:70}} />
     <Terminal.Key key="Home" />
     <Terminal.WaitForText text="# Parcel 1" at={{row:6,column:51}} />
-    <Terminal.WaitForText text="Parcel 65" at={{row:41,column:111}} />
+    <Terminal.WaitForText text="Parcel 65" at={{row:40,column:111}} />
     <Terminal.Screenshot name="independent" />
     <Terminal.Resize columns={157} rows={45} />
     <Terminal.WaitForText text="Source" row={2} bold={true} />

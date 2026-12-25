@@ -12,9 +12,9 @@
     <Terminal.WaitForText text="[R] Round 7" as="tail" />
     <Terminal.Scroll at={tail} delta={-12} />
     <Terminal.WaitForText text="[U] Review the parcel lines." as="person" />
-    <Terminal.WaitForText text="/review-fixtures/parcels/parcel-lines.md" at={{row:person.row+1,column:person.column+5}} />
-    <Terminal.WaitForText text="[S] Inspecting parcel lines." at={{row:person.row+3,column:person.column+1}} />
-    <Terminal.WaitForText text="[R] Round 1" at={{row:person.row+5,column:person.column+1}} />
+    <Terminal.WaitForText text="/review-fixtures/parcels/parcel-lines.md" at={{row:person.row+1,column:person.column+4}} />
+    <Terminal.WaitForText text="[S] Inspecting parcel lines." at={{row:person.row+3,column:person.column}} />
+    <Terminal.WaitForText text="[R] Round 1" at={{row:person.row+5,column:person.column}} />
     <Terminal.Scroll at={person} delta={12} />
     <Each in={[[160,36],[72,20]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />

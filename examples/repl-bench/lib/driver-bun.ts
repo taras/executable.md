@@ -472,11 +472,14 @@ export function useDriver(options: Launch) {
                 if (lastFrame().focusHints() === undefined) {
                   send(keyToAnsi(parseKey("Ctrl+G")));
                 }
-                return yield* wait(
+                const hints = yield* wait(
                   `the numbered focus hints for shortcut [${digit}]`,
                   (frame) => frame.focusHints(),
                   timeout,
                 );
+                // The first hint can arrive in an earlier PTY chunk than the rest.
+                yield* sleep(25);
+                return lastFrame().focusHints() ?? hints;
               }
               function* enter(digit: string, hints: readonly string[]) {
                 if (!hints.includes(digit)) {
@@ -492,6 +495,21 @@ export function useDriver(options: Launch) {
                 );
               }
               let hints = yield* offered();
+              if (
+                digit !== "4" &&
+                hints.length === 1 &&
+                hints[0] === "4" &&
+                [...lastFrame().matches("No Round yet")].length > 0
+              ) {
+                // The initial Sessions-only hints can precede workspace admission.
+                send(keyToAnsi(parseKey("Escape")));
+                yield* wait(
+                  "the initial focus hints to close",
+                  (frame) => (frame.focusHints() === undefined ? true : undefined),
+                  timeout,
+                );
+                hints = yield* offered();
+              }
               if (
                 command.tab === "Bindings" &&
                 [...lastFrame().matches("Rounds")].some(({ row }) => row === 0)

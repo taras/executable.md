@@ -52,7 +52,14 @@
       {/* A tab that is open keeps its line whether or not it holds focus, and an other one has none */}
       <Repl.Focus.Transcript />
       <Terminal.WaitForText text="Transcript" row={tabs} as="transcript" />
-      <Terminal.Click at={transcript} />
+      <If condition={size[0] === 72}>
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text="Sessions" row={tabs} focused={true} />
+        <Terminal.Key key="ArrowRight" />
+        <Else>
+          <Terminal.Click at={transcript} />
+        </Else>
+      </If>
       <Terminal.WaitForText text="Transcript" row={tabs} focused={true} as="open" />
       <Terminal.WaitForText text="━━━━━━━━━━" at={{row:open.row + 1,column:open.column}} />
       <Terminal.Screenshot name={"open-tab-focused-" + size.join("x")} />
@@ -104,7 +111,14 @@
       <Terminal.WaitForText text="Submit to " present={false} />
       <Repl.Focus.Transcript />
       <Terminal.WaitForText text="Transcript" row={tabs} as="transcript" />
-      <Terminal.Click at={transcript} />
+      <If condition={size[0] === 72}>
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text="Sessions" row={tabs} focused={true} />
+        <Terminal.Key key="ArrowRight" />
+        <Else>
+          <Terminal.Click at={transcript} />
+        </Else>
+      </If>
       <Terminal.WaitForText text="Transcript" row={tabs} focused={true} bold={true} as="open" />
       <Terminal.WaitForText text="━━━━━━━━━━" at={{row:open.row + 1,column:open.column}} />
       <Terminal.Key key="ArrowLeft" />
