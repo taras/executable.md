@@ -1970,7 +1970,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     // rather than one so that what came back is a result a reader can tell
     // apart from an empty answer.
     repl.fake.script({ reply: "<REPL.Bindings />\n<REPL.Environment />\n" });
-    repl.fake.script({ reply: "Nothing to add.\n" });
+    repl.fake.script({ reply: '<Let as="note">Nothing to add.</Let>\n' });
 
     yield* sendMessage(page, "look");
     // Waited for in the history rather than on the screen, because the chat is
@@ -5091,7 +5091,7 @@ describe("993 mounted nested Output journeys", () => {
       "complete.</Output><Else><Output>Review pending.</Output></Else></If><REPL.EntryInput>prepared</REPL.EntryInput>",
     ];
     repl.fake.script({ deltas: pieces, holdsEachPiece: true, holdAfter: pieces.length });
-    repl.fake.script({ reply: "No further documentation." });
+    repl.fake.script({ reply: '<Let as="note">No further documentation.</Let>' });
     yield* sendMessage(page, "review it");
     for (let index = 0; index < pieces.length; index += 1) {
       yield* repl.fake.streamingTurns(1);
@@ -5136,7 +5136,7 @@ describe("993 mounted nested Output journeys", () => {
 
   for (const { source, hasOutput } of [
     { source: "Documentation.<If condition={false}><Output>hidden</Output></If>", hasOutput: true },
-    { source: "Documentation.", hasOutput: false },
+    { source: 'Documentation.<Let as="note">kept</Let>', hasOutput: false },
   ]) {
     it(`W9: silent generated control retains hasOutput=${hasOutput} without fallback chat`, function* () {
       const page = yield* useReplPage();

@@ -1490,6 +1490,33 @@ before allowing their replies to stream.
   </TempDir>
 </Test>
 
+## Correction of an answer without Output
+
+<Test name="Sidekick resends a prose answer inside Output and runs a control alone" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-missing-output.md"}>
+        <XMD.Repl.SidekickPrompt text="Did the rebase succeed?" as="answered" />
+        <AssertEquals actual={answered.ending.outcome} expected="completed" />
+        <Terminal.WaitForText text="program refused: the response has no" as="diagnostic" />
+        <Terminal.WaitForText text="<Output> block, so its answer was not shown." row={diagnostic.row + 1} />
+        <Terminal.WaitForText text="[S] The rebase succeeded." count={1} />
+        <XMD.Repl.SidekickStatus as="corrected" />
+        <AssertEquals actual={corrected.messages.length} expected={2} msg="The attachment's own setup and one question" />
+        <Terminal.Screenshot name="missing-output-corrected" />
+
+        <XMD.Repl.SidekickPrompt text="Read the bindings." as="read" />
+        <AssertEquals actual={read.ending.outcome} expected="completed" />
+        <Terminal.WaitForText text="[S] There are no bindings." count={1} />
+        <Terminal.WaitForText text="program refused:" count={1} />
+        <Terminal.WaitForText text="[S] The rebase succeeded." count={1} />
+        <Terminal.Screenshot name="missing-output-control-alone" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Configure from the composer
 
 <Test name="Configure anchors to the composer and returns focus after Close and Escape" timeout="90s">

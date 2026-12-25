@@ -1,3 +1,4 @@
+import { inspectSource } from "@executablemd/core";
 import type { Json } from "@executablemd/core";
 import { DESIGNATED } from "./controls.ts";
 import { SCRIPTED_AGENT_PREFIX } from "./scripted.ts";
@@ -3147,7 +3148,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // It also ends with the call. A question is only pending while the root
       // that asked it is suspended, so once this returns — answered, failed or
       // halted and joined — there is nothing left that could be filed.
-      const evaluated = yield* asking.answering(journal, () =>
+      const ran = yield* asking.answering(journal, () =>
         // Named for the length of this one evaluation, and given up only once
         // the evaluation and everything it registered have joined — so the
         // controls that ran file their pairs under this response and a control
@@ -3173,6 +3174,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       if (submissionFailure !== undefined) {
         throw submissionFailure;
       }
+      const evaluated: Result<GeneratedXmdRootResult> =
+        ran.ok && !ran.value.hasOutput && proseAlone(replied.value)
+          ? Err(new GeneratedXmdRootError(MISSING_OUTPUT))
+          : ran;
       // A failed evaluation still rendered whatever it had, and the controls it
       // ran before failing happened. Both are retained: the reply a person
       // reads is what the root actually produced, and the operations are already
@@ -3314,6 +3319,22 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       stop,
     });
   });
+}
+
+/** Why a reply of prose alone is refused, for the person and the agent. */
+const MISSING_OUTPUT =
+  "the response has no <Output> block, so its answer was not shown. " +
+  "Resend the answer inside <Output>...</Output>";
+
+/**
+ * Whether a response is text with no executable element in it.
+ *
+ * Read by Core's scan, so a tag in a fence or code span, and an unfinished one,
+ * is the text it evaluates as.
+ */
+function proseAlone(source: string): boolean {
+  const read = inspectSource(source, "fragment");
+  return source.trim() !== "" && read.ok && read.value.length === 0;
 }
 
 /**
