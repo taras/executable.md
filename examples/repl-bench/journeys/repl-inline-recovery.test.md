@@ -7,7 +7,7 @@
     <ReplBench.Key key="Enter" />
     <Repl.Sidekick.OpenAnswer />
     <ReplBench.WaitForText text="○ keep-answer" focused={true} />
-    <ReplBench.Key key="Enter" />
+    <ReplBench.Type text=" " />
     <ReplBench.WaitForText text="◉ keep-answer" focused={true} />
     <ReplBench.Key key="Tab" />
     <ReplBench.WaitForText text="Submit to Sidekick" focused={true} />
