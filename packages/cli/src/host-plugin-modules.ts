@@ -112,9 +112,10 @@ function directoryEntry(url: URL): URL {
   const directory = fileURLToPath(url);
   const from = createRequire(pathToFileURL(join(directory, "package.json")));
   try {
-    // Resolving `./` from the directory's own anchor stays inside it; resolving
-    // `directory` by path lets a sibling file with the same basename win.
-    return pathToFileURL(from.resolve("./"));
+    // Resolving `./.` from the directory's own anchor stays inside it — unlike
+    // `directory`, which lets a same-named sibling file win — and avoids `tsx`
+    // rewriting `.` or `./` to `./index` ahead of package.json `"main"`.
+    return pathToFileURL(from.resolve("./."));
   } catch (cause) {
     throw new Error(
       `${directory} is a directory with no Plugin entry module. Name the module in the "main" ` +
