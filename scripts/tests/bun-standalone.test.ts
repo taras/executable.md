@@ -269,6 +269,58 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(described.stdout).toContain("Mark the output as the selected Plugin's.");
   });
 
+  it("selects a Plugin directory over its sibling file", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const announcingPlugin = (marker: string): string =>
+      [
+        `console.error(${JSON.stringify(`${marker}: loaded`)});`,
+        "export default {",
+        `  name: ${JSON.stringify(marker)},`,
+        "  *install(request) {",
+        `    console.error(${JSON.stringify(`${marker}: installed for `)} + request.command);`,
+        "    return undefined;",
+        "  },",
+        "};",
+        "",
+      ].join("\n");
+
+    yield* ensureDir(join(xmd.directory, "packages/workflow"));
+    yield* ensureDir(join(xmd.directory, "vacant"));
+    yield* writeTextFile(join(xmd.directory, "doc.md"), "root-result\n");
+    yield* writeTextFile(
+      join(xmd.directory, "packages/workflow/package.json"),
+      '{ "type": "module", "main": "./plugin.js" }\n',
+    );
+    yield* writeTextFile(
+      join(xmd.directory, "packages/workflow/plugin.js"),
+      announcingPlugin("workflow-directory"),
+    );
+    yield* writeTextFile(
+      join(xmd.directory, "packages/workflow.js"),
+      announcingPlugin("workflow-sibling"),
+    );
+    yield* writeTextFile(join(xmd.directory, "vacant/notes.txt"), "no module here\n");
+    yield* writeTextFile(join(xmd.directory, "vacant.js"), announcingPlugin("vacant-sibling"));
+
+    const loaded = yield* xmd.run(["--plugin=./packages/workflow", "run", "doc.md", "--raw"]);
+    expect(loaded.code).toBe(0);
+    expect(loaded.stdout.trim()).toBe("root-result");
+    expect(loaded.stderr).toContain("workflow-directory: loaded");
+    expect(loaded.stderr).toContain("workflow-directory: installed for run");
+    expect(loaded.stderr).not.toContain("workflow-sibling");
+
+    const refused = yield* xmd.run(["--plugin=./vacant", "run", "doc.md", "--raw"]);
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toContain("./vacant");
+    expect(refused.stderr).toContain("is a directory with no Plugin entry module");
+    expect(refused.stderr).toContain('"main" field of its package.json');
+    expect(refused.stderr).toContain("select the module file itself");
+    expect(refused.stderr).not.toContain("vacant-sibling");
+
+    expect(yield* until(readdir(xmd.cache))).toEqual([]);
+  });
+
   it("serves the browser client it embeds", function* () {
     const xmd = yield* useElsewhere(binary);
     yield* writeTextFile(

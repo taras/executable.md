@@ -193,20 +193,38 @@ describe("PM4 — a path to a directory selects its entry module", () => {
       "plugin/package.json": '{ "type": "module", "main": "./entry.js" }',
       "plugin/entry.js": 'export default "entry";',
       "plugin/index.js": 'export default "index";',
+      "plugin.js": 'export default "sibling";',
     });
     expect(yield* selected("./plugin", root)).toBe("entry");
     expect(yield* selected("./plugin/", root)).toBe("entry");
     expect(yield* selected(pathToFileURL(join(root, "plugin")).href, "/elsewhere")).toBe("entry");
   });
 
+  it("loads an index module over a sibling file when package.json names no main", function* () {
+    const root = yield* modules({
+      "indexed/index.js": 'export default "indexed";',
+      "indexed.js": 'export default "indexed-sibling";',
+    });
+    expect(yield* selected("./indexed", root)).toBe("indexed");
+    expect(yield* selected("./indexed/", root)).toBe("indexed");
+    expect(yield* selected(pathToFileURL(join(root, "indexed")).href, "/elsewhere")).toBe(
+      "indexed",
+    );
+  });
+
   it("refuses a directory with no entry module, naming both remedies", function* () {
-    const root = yield* modules({ "plugin/notes.txt": "no module here" });
+    const root = yield* modules({
+      "plugin/notes.txt": "no module here",
+      "plugin.js": 'export default "sibling";',
+    });
+    let outcome: unknown = "unreached";
     let refused = "";
     try {
-      yield* selected("./plugin", root);
+      outcome = yield* selected("./plugin", root);
     } catch (error) {
       refused = error instanceof Error ? error.message : String(error);
     }
+    expect(outcome).toBe("unreached");
     expect(refused).toContain("is a directory with no Plugin entry module");
     expect(refused).toContain('"main" field of its package.json');
     expect(refused).toContain("select the module file itself");
