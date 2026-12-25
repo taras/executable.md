@@ -345,7 +345,7 @@
 
 ## Completed exchange on reopen
 
-<Test name="Reopening a completed Sidekick exchange focuses the empty composer" timeout="80s">
+<Test name="Reopening a completed Sidekick exchange focuses the empty composer" timeout="90s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
   <TempDir>
@@ -792,7 +792,7 @@
   ````
 </Let>
 
-<Test name="Enqueue and remove waiting messages during one held Sidekick turn" timeout="60s">
+<Test name="Enqueue and remove waiting messages during one held Sidekick turn" timeout="90s">
   <TempDir>
     <Cwd as="scratch" />
     <File path="sidekick.md">{heldSidekick}</File>
@@ -1036,7 +1036,7 @@
   </TempDir>
 </Test>
 
-<Test name="A held Sidekick Round renders Follow on and the gold Follow-off suffix" timeout="60s">
+<Test name="A held Sidekick Round renders Follow on and the gold Follow-off suffix" timeout="90s">
   <Cwd as="checkout" />
   <TempDir as="captures">
     <XMD.Build checkout={checkout}>
@@ -1661,7 +1661,7 @@ before allowing their replies to stream.
   </XMD.Build>
 </Test>
 
-<Test name="Configure offers only the editable Agent field for a provider without models" timeout="60s">
+<Test name="Configure offers only the editable Agent field for a provider without models" timeout="90s">
   <Cwd as="checkout" />
   <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <XMD.Build checkout={checkout}>
@@ -2063,7 +2063,7 @@ The ACP peer holds the response before its first chunk. Both send paths clear
 the sent draft and show one pending message, with a spinner and elapsed time.
 
 <Each in={["Enter", "click"]} let="method">
-  <Test name={"Sidekick pending status after " + method} timeout="45s">
+  <Test name={"Sidekick pending status after " + method} timeout="90s">
     <Cwd as="checkout" />
     <File path="examples/repl-bench/fixtures/live-sidekick.cjs" as="peer" />
     <TempDir>
@@ -2118,7 +2118,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 
 ## Return to the latest live reply
 
-<Test name="Jump from an older Sidekick row and follow the next live update" timeout="60s">
+<Test name="Jump from an older Sidekick row and follow the next live update" timeout="90s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/live-sidekick.cjs" as="peer" />
   <TempDir>

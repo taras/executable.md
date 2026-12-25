@@ -1,6 +1,6 @@
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
-import { all, ensure, run, scoped } from "effection";
+import { ensure, run, scoped } from "effection";
 import assert from "node:assert/strict";
 import { join, sep } from "node:path";
 import process from "node:process";
@@ -201,39 +201,22 @@ for (const { held, headline } of HELD) {
     }));
 }
 
-/** Start the attached fixture in its own run, and report what readiness answered. */
-function* attachedReadiness(phase?: number) {
-  return yield* scoped(function* () {
-    const home = yield* useTempDirectory("xmd-bench-driver-home-");
-    const attachment = join(home, "sidekick.json");
-    const { launch } = yield* prepareRun(root, { columns: 60, rows: 40 }, [], {
-      command: [
-        "deno",
-        "run",
-        "--allow-all",
-        "--config",
-        join(root, "deno.json"),
-        join(root, "examples/repl-bench/tests/fixtures/attached-startup.ts"),
-        attachment,
-        ...(phase === undefined ? [] : [String(phase)]),
-      ],
-      home,
-      attachment,
-    });
-    const { dispatch, close } = yield* connectDriver(launch);
-    let failure: string | undefined;
-    try {
-      yield* dispatch({ action: "ready" });
-    } catch (error) {
-      failure = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    }
-    assert.equal((yield* close()).code, 0);
-    return failure;
-  });
-}
+const attachedStartupFixture = fileURLToPath(
+  new URL("./fixtures/attached-startup.ts", import.meta.url),
+);
 
-Deno.test("driver bounds each phase of an attached startup and names the one that stopped", () =>
+Deno.test("driver bounds each phase of an attached startup and names how one stopped", () =>
   run(function* () {
+    const directory = yield* useTempDirectory("xmd-bench-driver-run-");
+    const launch: Launch = {
+      columns: 60,
+      rows: 10,
+      directory,
+      cwd: root,
+      home: join(directory, "home"),
+      command: ["controlled-pty"],
+      args: [],
+    };
     yield* Stdio.around(
       {
         // deno-lint-ignore require-yield
@@ -241,14 +224,43 @@ Deno.test("driver bounds each phase of an attached startup and names the one tha
       },
       { at: "min" },
     );
-    // Two phases that each fit the driver's 15-second deadline and together do not.
-    const [advancing, stopped] = yield* all([attachedReadiness(8_000), attachedReadiness()]);
-    assert.equal(advancing, undefined);
-    assert.equal(
-      stopped,
-      "ready failed: Timed out waiting for the Sidekick attachment: " +
-        "the REPL opened its terminal, and the Sidekick has not finished its initialization message",
-    );
+    const result = yield* exec("bun", {
+      cwd: root,
+      arguments: ["--no-install", attachedStartupFixture, JSON.stringify(launch)],
+    }).expect();
+    const opening = "ready failed: Timed out waiting for the REPL to open its terminal: ";
+    const attaching = "ready failed: Timed out waiting for the Sidekick attachment: ";
+    const refusal = "xmd repl: the Sidekick is unavailable.";
+    assert.deepEqual(JSON.parse(result.stdout), {
+      slow: { answer: "ready", deadlines: [15, 30, 5] },
+      silent: { answer: `${opening}no PTY output received`, deadlines: [15] },
+      noTerminalMode: {
+        answer: `${opening}PTY output received without the alternate screen\nLoading`,
+        deadlines: [15],
+      },
+      pendingInitialization: {
+        answer: `${attaching}the Sidekick has not finished its initialization message`,
+        deadlines: [15, 30],
+      },
+      refusalScreen: {
+        answer: `${attaching}the REPL stopped at a screen of its own\nThis history cannot be read.`,
+        deadlines: [15, 30],
+      },
+      unpainted: {
+        answer:
+          "ready failed: Timed out waiting for the REPL screen: " +
+          "PTY output received (alternate screen active), current screen is blank",
+        deadlines: [15, 30, 5],
+      },
+      eofBeforeStatus: {
+        answer: `ready failed: REPL exited while waiting for the Sidekick attachment\n${refusal}`,
+        deadlines: [15, 30],
+      },
+      statusBeforeEof: {
+        answer: `ready failed: REPL exited (1) while waiting for the Sidekick attachment\n${refusal}`,
+        deadlines: [15, 30],
+      },
+    });
   }));
 
 const partialPaneFixture = fileURLToPath(new URL("./fixtures/partial-pane.ts", import.meta.url));

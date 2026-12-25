@@ -1,7 +1,7 @@
 <Cwd as="checkout" />
 
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
-  <Test name={"The Sidekick's form is in the chat, reads as the Round's does and is answered there at " + size.join("x")} timeout="60s">
+  <Test name={"The Sidekick's form is in the chat, reads as the Round's does and is answered there at " + size.join("x")} timeout="90s">
     <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/depot-question.md"} waitTimeout="15s">
       <Repl.Focus.Message />
       <Terminal.Type text="Open the depot." />

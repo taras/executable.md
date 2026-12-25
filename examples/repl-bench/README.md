@@ -626,8 +626,10 @@ a REPL entry or inside a test:
 A scripted launch starts in a private home and waits for its ACP attachment
 before running the body. The REPL opens its terminal, finishes the Sidekick's
 initialization message and publishes the attachment before it draws its first
-frame. The bench allows 15 seconds for each of those phases and names the one
-that did not finish. The fixture starts with the attachment initialization
+frame. The bench allows 15 seconds for the terminal, 30 for the attachment and 5
+for the frame, 50 in all, and says which of them did not finish. Give a Test
+around an attached launch at least 90 seconds, which leaves room for the body
+and for the child's shutdown. The fixture starts with the attachment initialization
 prompt and progresses through user prompts and entry feedback. The bench joins
 the child and its worker at teardown. Each launch gets its own scenario and
 session. Use a fresh launch for a scripted Sidekick.

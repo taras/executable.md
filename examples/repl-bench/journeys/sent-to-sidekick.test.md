@@ -27,7 +27,7 @@
 </Let>
 
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
-  <Test name={"A result sent to the Sidekick stays in the Transcript with usage off and on at " + size.join("x")} timeout="60s">
+  <Test name={"A result sent to the Sidekick stays in the Transcript with usage off and on at " + size.join("x")} timeout="90s">
     <TempDir>
       <Cwd as="scratch" />
       <File path="parcels.md">{parcelSidekick}</File>
