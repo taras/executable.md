@@ -292,6 +292,59 @@ export function useDriver(options: Launch) {
       }
       return outcome.found;
     }
+    /**
+     * The first frame, with a deadline of its own for each phase before it.
+     *
+     * An attached REPL opens its terminal, joins the Sidekick's initialization
+     * message and publishes the attachment before it draws, so its screen stays
+     * blank for a whole provider turn.
+     */
+    function* ready(): Operation<true> {
+      const missing = (frame: ReturnType<typeof viewport>) =>
+        readyTimeoutMessage(frame, {
+          receivedOutput: chunks.some((chunk) => chunk.byteLength > 0),
+          altScreen: backend.getMode("altScreen"),
+        });
+      if (options.attachment !== undefined) {
+        yield* wait(
+          "the REPL to open its terminal",
+          () => (backend.getMode("altScreen") ? true : undefined),
+          START_TIMEOUT,
+          missing,
+        );
+        yield* attached(options.attachment);
+      }
+      return yield* wait(
+        "the REPL screen",
+        (frame) => (frame.ready ? true : undefined),
+        START_TIMEOUT,
+        missing,
+      );
+    }
+    function* attached(path: string): Operation<void> {
+      const published = yield* race([
+        (function* () {
+          while (!(yield* exists(path))) {
+            yield* sleep(25);
+          }
+          return true;
+        })(),
+        (function* () {
+          yield* until(owned.exited);
+          return false;
+        })(),
+        (function* (): Operation<never> {
+          yield* sleep(START_TIMEOUT);
+          throw new Error(
+            "Timed out waiting for the Sidekick attachment: the REPL opened its terminal, " +
+              "and the Sidekick has not finished its initialization message",
+          );
+        })(),
+      ]);
+      if (!published) {
+        throw yield* exitedDuring("before publishing its Sidekick attachment");
+      }
+    }
     function waitFor(query: WaitOptions) {
       const {
         text,
@@ -361,38 +414,7 @@ export function useDriver(options: Launch) {
         try {
           switch (command.action) {
             case "ready":
-              return yield* wait(
-                "the REPL screen",
-                (frame) => (frame.ready ? true : undefined),
-                START_TIMEOUT,
-                (frame) =>
-                  readyTimeoutMessage(frame, {
-                    receivedOutput: chunks.some((chunk) => chunk.byteLength > 0),
-                    altScreen: backend.getMode("altScreen"),
-                  }),
-              );
-            case "attachment-ready": {
-              const published = yield* race([
-                (function* () {
-                  while (!(yield* exists(command.path))) {
-                    yield* sleep(25);
-                  }
-                  return true;
-                })(),
-                (function* () {
-                  yield* until(owned.exited);
-                  return false;
-                })(),
-                (function* (): Operation<never> {
-                  yield* sleep(START_TIMEOUT);
-                  throw new Error("Timed out waiting for the Sidekick attachment");
-                })(),
-              ]);
-              if (!published) {
-                throw yield* exitedDuring("before publishing its Sidekick attachment");
-              }
-              return null;
-            }
+              return yield* ready();
             case "read-round-pane": {
               const read = (frame: ReturnType<typeof viewport>) => {
                 const reading = frame.readRoundPane();

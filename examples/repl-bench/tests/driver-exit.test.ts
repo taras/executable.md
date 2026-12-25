@@ -1,6 +1,6 @@
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
-import { ensure, run, scoped } from "effection";
+import { all, ensure, run, scoped } from "effection";
 import assert from "node:assert/strict";
 import { join, sep } from "node:path";
 import process from "node:process";
@@ -200,6 +200,56 @@ for (const { held, headline } of HELD) {
       assert.equal((yield* close()).code, 0);
     }));
 }
+
+/** Start the attached fixture in its own run, and report what readiness answered. */
+function* attachedReadiness(phase?: number) {
+  return yield* scoped(function* () {
+    const home = yield* useTempDirectory("xmd-bench-driver-home-");
+    const attachment = join(home, "sidekick.json");
+    const { launch } = yield* prepareRun(root, { columns: 60, rows: 40 }, [], {
+      command: [
+        "deno",
+        "run",
+        "--allow-all",
+        "--config",
+        join(root, "deno.json"),
+        join(root, "examples/repl-bench/tests/fixtures/attached-startup.ts"),
+        attachment,
+        ...(phase === undefined ? [] : [String(phase)]),
+      ],
+      home,
+      attachment,
+    });
+    const { dispatch, close } = yield* connectDriver(launch);
+    let failure: string | undefined;
+    try {
+      yield* dispatch({ action: "ready" });
+    } catch (error) {
+      failure = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    }
+    assert.equal((yield* close()).code, 0);
+    return failure;
+  });
+}
+
+Deno.test("driver bounds each phase of an attached startup and names the one that stopped", () =>
+  run(function* () {
+    yield* Stdio.around(
+      {
+        // deno-lint-ignore require-yield
+        *stdout() {},
+      },
+      { at: "min" },
+    );
+    // Two phases that each fit the driver's 15-second deadline and together do not.
+    const [advancing, stopped] = yield* all([attachedReadiness(8_000), attachedReadiness()]);
+    assert.equal(advancing, undefined);
+    assert.equal(
+      stopped,
+      "ready failed: Timed out waiting for the Sidekick attachment: " +
+        "the REPL opened its terminal, and the Sidekick has not finished its initialization message",
+    );
+  }));
 
 const partialPaneFixture = fileURLToPath(new URL("./fixtures/partial-pane.ts", import.meta.url));
 
