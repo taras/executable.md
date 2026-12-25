@@ -301,7 +301,11 @@ describe("1048 — selected chat preparation", () => {
     if (!updated.ok) {
       throw updated.error;
     }
-    expect(updated.value.rows.some((row) => row.label.includes("decided by Sidekick"))).toBe(true);
+    expect(
+      updated.value.rows.some(
+        (row) => row.kind !== "form" && row.label.includes("decided by Sidekick"),
+      ),
+    ).toBe(true);
   });
 
   it("draws a new streamed and then acknowledged reply after warming the retained rows", function* () {
@@ -387,7 +391,7 @@ describe("1048 — selected chat preparation", () => {
     });
     const updated = yield* prepare(changed);
     expect(updated).not.toBe(first);
-    expect(updated.rows.some((row) => row.label.includes(label))).toBe(true);
+    expect(updated.rows.some((row) => row.kind !== "form" && row.label.includes(label))).toBe(true);
     expect(serializations).toBe(afterWarmup);
     expect(updated).toEqual(
       yield* prepare(changed, createChatPreparationStore(createPlainFitStore())),
@@ -510,7 +514,9 @@ describe("1048 — selected chat preparation", () => {
     expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
     const late = text + " grows.\n\n[late-reference]: https://example.com/reference";
     const reflow = yield* checked(viewOf(late));
-    expect(reflow.rows.some((row) => row.label.includes("An early label here."))).toBe(true);
+    expect(
+      reflow.rows.some((row) => row.kind !== "form" && row.label.includes("An early label here.")),
+    ).toBe(true);
     expect(reflow.rows.find((row) => row.key === firstRow.key)).toBe(firstRow);
     expect(lookups).toBe(0);
 
@@ -537,7 +543,11 @@ describe("1048 — selected chat preparation", () => {
 
     lookups = 0;
     const changed = yield* checked(viewOf(grown, { inspected: true, older: true }));
-    expect(changed.rows.some((row) => row.label.includes("Changed earlier reply"))).toBe(true);
+    expect(
+      changed.rows.some(
+        (row) => row.kind !== "form" && row.label.includes("Changed earlier reply"),
+      ),
+    ).toBe(true);
     const changedWrap = changed.rows.find((row) => row.key === firstRow.key);
     expect(changedWrap).not.toBe(inspected.rows.find((row) => row.key === firstRow.key));
     expect(lookups).toBeGreaterThan(0);
