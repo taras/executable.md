@@ -746,10 +746,11 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
     const validatorBefore = yield* readTextFile(validatorManifestPath);
     const validatorInoBefore = (yield* until(lstat(validatorManifestPath))).ino;
 
+    const elsewhereDir = yield* until(realpath(elsewhere.directory));
     const outOneRel = "nested/client one.ts";
     const outTwoRel = "other/client two.ts";
-    const outOne = join(elsewhere.directory, outOneRel);
-    const outTwo = join(elsewhere.directory, outTwoRel);
+    const outOne = join(elsewhereDir, outOneRel);
+    const outTwo = join(elsewhereDir, outTwoRel);
 
     const firstRun = yield* buildCandidate(elsewhere, outOneRel);
     const secondRun = yield* buildCandidate(elsewhere, outTwoRel);

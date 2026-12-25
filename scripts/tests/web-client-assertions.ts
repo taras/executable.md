@@ -73,6 +73,15 @@ export function assertClassicScript(clientJs: string): void {
   expect(new Script(clientJs)).toBeInstanceOf(Script);
 }
 
+const EXPECTED_FONT_FACES = [
+  "Montserrat 400",
+  "Montserrat 500",
+  "Montserrat 600",
+  "Montserrat 700",
+  "Space Mono 400",
+  "Space Mono 700",
+];
+
 export function assertThemeAndFontRules(themeCss: string): void {
   expect(themeCss).toContain("tailwindcss");
 
@@ -83,14 +92,14 @@ export function assertThemeAndFontRules(themeCss: string): void {
       const weight = face.match(/font-weight: (\d+)/)?.[1];
       return `${family} ${weight}`;
     }),
-  ).toEqual(FONT_FACES.map((face) => `${face.family} ${face.weight}`));
+  ).toEqual(EXPECTED_FONT_FACES);
 
   // Every reference, not just the ones inside a face: an external `url()` or
   // `@import` anywhere would be a request the fixed policy has no directive for.
   const stripped = stripComments(themeCss);
   expect(/@import\b/i.test(stripped)).toBe(false);
   const references = themeCss.match(/url\([^)]*\)/g) ?? [];
-  expect(references).toHaveLength(FONT_FACES.length);
+  expect(references).toHaveLength(6);
   expect(references.every((url) => url.startsWith("url(data:font/woff2;base64,"))).toBe(true);
   expect(/https?:\/\//.test(stripped)).toBe(false);
 }
@@ -101,7 +110,8 @@ export function assertThemeAndFontRules(themeCss: string): void {
  */
 export function* assertDecodedFontsMatch(themeCss: string, nodeModules: URL): Operation<void> {
   const references = [...themeCss.matchAll(/url\(data:font\/woff2;base64,([^)]+)\)/g)];
-  expect(references).toHaveLength(FONT_FACES.length);
+  expect(references).toHaveLength(6);
+  expect(FONT_FACES).toHaveLength(6);
   for (let i = 0; i < FONT_FACES.length; i++) {
     const face = FONT_FACES[i]!;
     const encoded = references[i]?.[1] ?? "";

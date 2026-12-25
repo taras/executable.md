@@ -619,6 +619,13 @@ for module serialization. The serializer touches no host, so
 `scripts/tests/web-client-module.test.ts` loads generated modules and checks
 their round-trip and byte-length contract under Deno, Node, and Bun.
 
+A publishable `@executablemd/web` is an atomic configuration state: public
+`deno.json` identity and `exports`, `private` cleared from `package.json`,
+`build:web` run immediately before both JSR and npm packaging, and explicit
+inclusion of `generated/client-bundle.ts` in both published artifacts. The
+configuration elements change atomically; the package is never published
+without its browser asset and never published while private.
+
 ### Building the browser client with Bun
 
 `bun --no-install scripts/build-web-client-bun.ts [--out <path>]` produces the
@@ -675,13 +682,6 @@ the freshly built candidate through `liveForm` inside
 `scripts/tests/bun-standalone.test.ts`. The Linux-generated modules from
 `standalone-bun-inputs`, including Web, remain the input that every native
 `standalone-bun` executable embeds and that every release packages.
-
-A publishable `@executablemd/web` is an atomic configuration state: public
-`deno.json` identity and `exports`, `private` cleared from `package.json`,
-`build:web` run immediately before both JSR and npm packaging, and explicit
-inclusion of `generated/client-bundle.ts` in both published artifacts. The
-configuration elements change atomically; the package is never published
-without its browser asset and never published while private.
 
 ### What a release must publish for `xmd upgrade`
 
