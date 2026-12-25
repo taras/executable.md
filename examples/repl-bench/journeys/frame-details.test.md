@@ -138,7 +138,7 @@
       <XMD.Repl columns={leaving[1]} rows={leaving[2]} expectExit={true} as="closed">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["continue"]}},required:["decision"],additionalProperties:false}} as="answer">Count the parcels again?</Elicit>'} />
+        <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>Count the parcels again?</Elicit>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="Answer" endOfLine={true} as="answer" />

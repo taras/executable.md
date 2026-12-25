@@ -23,7 +23,7 @@
               while [ ! -f ask-question ]; do sleep 0.05; done
               ```
 
-              <Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},required:["decision"],additionalProperties:false}} as="answer">Send the van?</Elicit>
+              <Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Send the van?</Elicit>
             </Spawn>
           </All>
         </AgentProvider>
