@@ -297,6 +297,45 @@ describe("#1759 — a refused program is named, limited and never called partial
     expect(produced).toContain("## Noted");
     expect(produced).not.toContain("REPL.EntryInput");
   });
+
+  it("PF8: a reply of prose alone is refused for its missing Output, whatever tags its text shows", function* () {
+    const held = yield* useHarness();
+    held.fake.script({ reply: "The rebase succeeded.\n" });
+    held.fake.script({ reply: "```xmd\n<Output>It succeeded as a List<String>.</Output>\n```\n" });
+    held.fake.script({ reply: "<Output>The rebase succeeded.</Output>\n" });
+
+    yield* send(held, "Did it work?");
+
+    expect(held.fake.prompts).toHaveLength(3);
+    for (const told of held.fake.prompts.slice(1)) {
+      expect(told).toContain(REFUSED);
+      expect(told).toContain("no <Output> block");
+      expect(told).toContain("Resend the answer inside <Output>...</Output>");
+    }
+    const all = yield* replies(held);
+    expect(all.map((one) => one.refused)).toEqual([1, 2, undefined]);
+    expect(all.map((one) => one.text)).toEqual(["", "", "The rebase succeeded."]);
+    expect((yield* reading(held)).chat.filter((item) => item.kind === "person")).toHaveLength(1);
+    const rows = yield* chatRows(held);
+    expect(rows.filter((one) => one.includes("no <Output> block"))).toHaveLength(2);
+    expect(rows.filter((one) => one.endsWith("The rebase succeeded."))).toHaveLength(1);
+  });
+
+  it("PF9: a control inside Markdown and an Output no branch reaches both complete", function* () {
+    const held = yield* useHarness();
+    held.fake.script({ reply: "Reading first.\n\n<REPL.Bindings />\n\nThen the answer.\n" });
+    held.fake.script({
+      reply: "Nothing to say.\n<If condition={false}><Output>Unreached.</Output></If>\n",
+    });
+
+    yield* send(held, "go");
+
+    expect(held.fake.prompts).toHaveLength(2);
+    expect(held.fake.prompts[1]).toBe("{}");
+    const all = yield* replies(held);
+    expect(all.map((one) => one.failure)).toEqual([undefined, undefined]);
+    expect(all.map((one) => one.hasOutput)).toEqual([false, true]);
+  });
 });
 
 /**

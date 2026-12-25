@@ -2148,6 +2148,15 @@ can therefore be valid and have no preview text.
 
 When a finished response leaves an `Output` element open, validation refuses the response before its controls run. Sidekick receives feedback asking it to resend the answer with an explicit `</Output>`. Earlier completed actions stand.
 
+A finished response can also hold an answer and no `Output` at all. When it has
+text and no executable element, it is [refused](#submit-receipts) for the missing
+`<Output>` block. The chat shows that reason, and Sidekick receives feedback
+asking it to resend the answer inside `<Output>...</Output>`, on the same
+message. A tag in a fence or a code span is text here, and so is any tag but
+`<Output>` left unfinished. A response that runs a control needs no `Output`,
+with or without Markdown around the control, and a declared `Output` that no
+executed branch reaches completes with nothing shown.
+
 A preview stays a preview while the response runs its controls, and only the
 evaluated reply replaces it: actual Output, including the partial Output an
 ordinary runtime failure leaves, with the effects it performed before failing

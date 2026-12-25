@@ -1997,7 +1997,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
   it("SS1: a turn that renders nothing keeps its silent projection and live-slot identity deduplication", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "<Output>First answer.</Output>\n<REPL.Bindings />\n" });
-    page.repl.fake.script({ held: true, reply: "Silent internal working.\n" });
+    page.repl.fake.script({ held: true, reply: '<Let as="note">Silent internal working.</Let>\n' });
     yield* sendMessage(page, "read it");
     yield* page.until("the first reply", (one) => sidekickShows(one, "First answer."));
     yield* page.repl.fake.holdingTurns(1);
@@ -2061,7 +2061,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
   it("SS1: a turn that renders nothing is announced at begin and keeps its row", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "<Output>First answer.</Output>\n<REPL.Bindings />\n" });
-    page.repl.fake.script({ held: true, reply: "Silent internal working.\n" });
+    page.repl.fake.script({ held: true, reply: '<Let as="note">Silent internal working.</Let>\n' });
     yield* sendMessage(page, "read it");
     yield* page.until("the first reply", (one) => sidekickShows(one, "First answer."));
     yield* page.repl.fake.holdingTurns(1);
@@ -4152,7 +4152,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
 function* silentTurns(page: ReplPage, withFailure: boolean): Operation<number> {
   page.repl.fake.configuration(ADVERTISED);
   page.repl.fake.script({ reply: "<REPL.Bindings />\n" });
-  page.repl.fake.script({ reply: "Nothing to add.\n" });
+  page.repl.fake.script({ reply: '<Let as="note">Nothing to add.</Let>\n' });
   yield* compose(page, "run it");
   yield* sendComposed(page);
   yield* savedResponses(page, 2);
