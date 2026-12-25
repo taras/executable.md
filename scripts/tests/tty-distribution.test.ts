@@ -159,6 +159,7 @@ describe("the prepared terminal runtime in the canonical host binary", () => {
     expect(PREPARED_NOTICES).toEqual([
       `${RUNTIME}/NOTICE.txt`,
       "packages/core/markdown-boundary-NOTICE.txt",
+      "packages/cli/ghostty-vt-NOTICE.txt",
     ]);
     const bytes = new Uint8Array(yield* until(readFile(binary)));
     const notice = yield* readTextFile(new URL(`${RUNTIME}/NOTICE.txt`, REPO));
