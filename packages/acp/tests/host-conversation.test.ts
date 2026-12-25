@@ -32,30 +32,43 @@ import {
   serializeDurableEvent,
 } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
-import { Ok, scoped, spawn, suspend, until, withResolvers } from "effection";
+import { ensure, Ok, scoped, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
-import { Component } from "@executablemd/core";
+import { collect, Component, retainedSource } from "@executablemd/core";
 import { Agent } from "@executablemd/agent/api";
-import { installAgentComponents, useAgentPromptPublisher } from "@executablemd/agent/host";
+import {
+  agentIdentityComponents,
+  installAgentComponents,
+  useAgentPromptPublisher,
+} from "@executablemd/agent/host";
 import type { FunctionComponentDefinition, Json } from "@executablemd/core";
 import type { Session } from "@executablemd/agent/api";
 import { useAgentConversation } from "@executablemd/agent/host";
+import { executeInstalled } from "@executablemd/core/host";
 import type { ExecutionInstallation } from "@executablemd/core/host";
 import type { AgentConversation } from "@executablemd/agent/host";
 
 import { createAcpxSessionStore } from "../src/session-store.ts";
 import { withCertificationFixture } from "./certification-fixture.ts";
 import type { CertificationFixture } from "./certification-fixture.ts";
-import { readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
-import { join } from "node:path";
-import { createAcpxProvider } from "../src/provider.ts";
+import { ensureDir, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createAcpxProvider, useAcpxProvider } from "../src/provider.ts";
 import type {
   AcpxSessionIdentity,
   AcpxSessionPolicy,
   ProbeCapableRuntime,
 } from "../src/provider.ts";
-import { createAcpRuntime } from "../src/acpx-runtime.ts";
+import { agentCommandIdentity, createAcpRuntime } from "../src/acpx-runtime.ts";
 import type { AcpRuntimeEnsureInput, AcpRuntimeOptions } from "../src/acpx-runtime.ts";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+  overlaidAdapterRegistry,
+} from "../src/adapter-snapshots.ts";
+import { AGENT_SOURCE, STANDARD_AGENT_SOURCE } from "./released-peer.ts";
 import type { NativeAdapter } from "../src/native-launch.ts";
 import { createMemorySessionRouteStore } from "../src/session-route.ts";
 import type { AgentSessionRouteStore } from "../src/session-route.ts";
@@ -68,6 +81,7 @@ import {
   makeRegistry,
   makeStore,
   useFlatWorld,
+  useGitWorld,
 } from "./helpers.ts";
 import type { CoordinatorHarness, FakeRuntimeHarness } from "./helpers.ts";
 
@@ -2080,5 +2094,422 @@ describe(
         });
       });
     }
+  },
+);
+
+describe(
+  "embedded argv: carried adapter ordinary-session continuity and refusal",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    function* writePeer(scriptPath: string, controlDir: string, source: string): Operation<void> {
+      yield* ensureDir(controlDir);
+      yield* ensureDir(dirname(scriptPath));
+      yield* writeTextFile(
+        scriptPath,
+        source.replace(
+          "const controlDirectory = process.argv[2];",
+          `const controlDirectory = ${JSON.stringify(controlDir)};`,
+        ),
+      );
+    }
+
+    function* readMethods(logPath: string): Operation<[string, string | undefined][]> {
+      const raw = yield* readTextFile(logPath);
+      return raw
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line): [string, string | undefined] => {
+          const parsed = JSON.parse(line);
+          return [
+            String(parsed.method),
+            typeof parsed.sessionId === "string" ? parsed.sessionId : undefined,
+          ];
+        });
+    }
+
+    for (const agentName of ["claude", "codex"] as const) {
+      it(`reopens a legacy string-only ${agentName} record through the production overlay, survives rollback, and refuses mismatched or missing assertions`, function* () {
+        const root = yield* until(mkdtemp(join(tmpdir(), `xmd-emb-argv-${agentName}-`)));
+        yield* ensure(() => rm(root, { recursive: true, force: true }));
+        const repo = join(root, "repo");
+        const childDir = join(repo, "nested", "leaf");
+        const storeDir = join(root, "store");
+        const adaptersRoot = join(root, "plain");
+        yield* ensureDir(repo);
+        yield* ensureDir(childDir);
+        yield* ensureDir(storeDir);
+
+        const realAdapters = createEmbeddedAdapters(adaptersRoot);
+        const doubledAdapters = { ...realAdapters, *materialize() {} };
+        const deps = embeddedAdapterDependencies(doubledAdapters);
+        const legacyCommand = realAdapters.command(agentName);
+        const script = realAdapters.executablePath(agentName);
+        const argv = ["node", script];
+        const rendered = agentCommandIdentity(argv);
+        // Plain root forces ACPX's vector text to differ from the legacy XMD spelling.
+        expect(legacyCommand).not.toBe(rendered);
+
+        yield* writePeer(script, root, AGENT_SOURCE);
+        const logPath = join(root, "methods.jsonl");
+        const markPath = join(root, "different-native-identity");
+        const store = createAcpxSessionStore(storeDir);
+        const routes = createMemorySessionRouteStore();
+        const owner = makeCoordinator();
+        const key = deriveSessionKey(legacyCommand, repo, "demo");
+        const target = { provider: "acpx", agent: legacyCommand, sessionKey: key };
+        const cwdRef = { value: repo };
+        const variable = agentName === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
+        const selectedCommands: string[] = [];
+
+        function providerDeps(mode: "baseline" | "overlay") {
+          return {
+            ...deps,
+            agentRegistry:
+              mode === "baseline"
+                ? { resolve: () => legacyCommand, list: () => [agentName] }
+                : deps.agentRegistry,
+            // deno-lint-ignore require-yield
+            *agentProcessEnv(name: string, command: string) {
+              selectedCommands.push(command);
+              return name === agentName && command === legacyCommand
+                ? { [variable]: `/selected/${agentName}` }
+                : undefined;
+            },
+            sessionStore: store,
+            routeStore: routes,
+            coordinator: owner.coordinator,
+            advertiseNativeLaunch: [agentName],
+            advertiseClientNativeAttachment: ["claude"],
+          };
+        }
+
+        // Seed with the released quoted-string registry and a saved preference.
+        yield* scoped(function* () {
+          yield* useGitWorld(cwdRef, repo);
+          yield* installAgentComponents({
+            defaultAgent: agentName,
+            rootProvider: {
+              options: { defaultAgent: agentName, permissionMode: "deny-all" },
+              factory: createAcpxProvider(providerDeps("baseline")),
+            },
+          });
+          const stream = new InMemoryStream();
+          const execution = yield* executeInstalled(
+            {
+              ...retainedSource(
+                join(repo, "seed.md"),
+                '<Session name="demo" model="selected" effort="xhigh"><Prompt text="marker" /></Session>',
+              ),
+              stream,
+            },
+            [{ components: agentIdentityComponents() }],
+          );
+          const output = yield* collect(execution);
+          expect(output).toContain("answer:marker");
+        });
+
+        const seed = yield* until(store.load(key));
+        if (seed === undefined) {
+          throw new Error("missing seeded legacy record");
+        }
+        expect(seed.agentCommand).toBe(legacyCommand);
+        expect(seed.agentArgv).toBe(undefined);
+        expect(seed.acpSessionId).toBe("fixed-session");
+        expect(seed.agentSessionId).toBe("native-fixed-session");
+        expect(seed.messages.length).toBeGreaterThan(0);
+        expect(seed.acpx?.current_model_id).toBe("selected");
+        const route = yield* routes.read(target);
+        expect(route).toMatchObject({ route: "acp-first", ...target });
+        expect(yield* readdir(join(storeDir, "sessions"))).toHaveLength(1);
+        expect((yield* readMethods(logPath)).map(([method]) => method)).toContain("session/new");
+
+        function* visit(
+          mode: "baseline" | "overlay",
+          promptText?: string,
+        ): Operation<{ sessionKey: string; cwd: string; reply?: string }> {
+          return yield* scoped(function* () {
+            yield* useGitWorld(cwdRef, repo);
+            yield* Agent.around(
+              {
+                // deno-lint-ignore require-yield
+                *agent([input]) {
+                  return input ?? agentName;
+                },
+              },
+              { at: "min" },
+            );
+            const provider = yield* useAcpxProvider(
+              { defaultAgent: agentName, permissionMode: "deny-all" },
+              providerDeps(mode),
+            );
+            const session = yield* provider.session("demo");
+            if (promptText === undefined) {
+              return { sessionKey: session.sessionKey, cwd: session.cwd };
+            }
+            const subscription = yield* provider.promptStream(promptText, { session });
+            let next = yield* subscription.next();
+            while (!next.done) {
+              next = yield* subscription.next();
+            }
+            return { sessionKey: session.sessionKey, cwd: session.cwd, reply: next.value };
+          });
+        }
+
+        // Row D: from the legacy string-only seed, wrong and missing live assertions
+        // each issue only exact session/load and leave the stored record and route intact.
+        cwdRef.value = childDir;
+        for (const scenario of ["wrong", "absent"] as const) {
+          yield* writeTextFile(logPath, "");
+          if (scenario === "wrong") {
+            yield* writeTextFile(markPath, "");
+          } else {
+            yield* rm(markPath, { force: true });
+            yield* writePeer(script, root, STANDARD_AGENT_SOURCE);
+          }
+          let caught: unknown;
+          try {
+            yield* visit("overlay", "unsent");
+          } catch (error) {
+            caught = error;
+          }
+          expect(caught).toBeInstanceOf(Error);
+          expect(Reflect.get(Object(caught), "failure")?.class).toBe("identity-unavailable");
+          expect(yield* readMethods(logPath)).toEqual([["session/load", seed.acpSessionId]]);
+          expect(yield* until(store.load(key))).toEqual(seed);
+          expect(yield* routes.read(target)).toEqual(route);
+        }
+
+        // Row D: a missing retained assertion stops before loading.
+        yield* writePeer(script, root, AGENT_SOURCE);
+        yield* writeTextFile(logPath, "");
+        const { agentSessionId: _omitted, ...withoutAssertion } = seed;
+        yield* until(store.save(withoutAssertion));
+        let missingRetainedError: unknown;
+        try {
+          yield* visit("overlay", "unsent");
+        } catch (error) {
+          missingRetainedError = error;
+        }
+        expect(missingRetainedError).toBeInstanceOf(Error);
+        expect(Reflect.get(Object(missingRetainedError), "failure")?.class).toBe(
+          "identity-unavailable",
+        );
+        expect(yield* readMethods(logPath)).toEqual([]);
+        // Restore the exact legacy seed for explicit successful retry.
+        yield* until(store.save(seed));
+
+        // Row C: explicit retry from the child directory continues via production overlay.
+        yield* writeTextFile(logPath, "");
+        const continued = yield* visit("overlay", "recall");
+        expect(continued.sessionKey).toBe(key);
+        expect(continued.cwd).toBe(repo);
+        expect(continued.reply).toBe("answer:recall:marker");
+        const firstCalls = yield* readMethods(logPath);
+        expect(firstCalls.map(([method]) => method)).not.toContain("session/new");
+        expect(firstCalls).toContainEqual(["session/load", seed.acpSessionId]);
+        expect(firstCalls).toContainEqual(["session/prompt", seed.acpSessionId]);
+
+        const afterVector = yield* until(store.load(key));
+        if (afterVector === undefined) {
+          throw new Error("missing record after vector turn");
+        }
+        expect(afterVector.agentCommand).toBe(legacyCommand);
+        expect(afterVector.agentArgv).toEqual(argv);
+        expect(afterVector.acpSessionId).toBe(seed.acpSessionId);
+        expect(afterVector.agentSessionId).toBe(seed.agentSessionId);
+        expect(afterVector.messages.slice(0, seed.messages.length)).toEqual(seed.messages);
+        expect(afterVector.acpx?.current_model_id).toBe(seed.acpx?.current_model_id);
+        expect(afterVector.acpx?.desired_config_options).toEqual(seed.acpx?.desired_config_options);
+        expect(yield* routes.read(target)).toEqual(route);
+        expect(yield* readdir(join(storeDir, "sessions"))).toHaveLength(1);
+
+        // Another cold open, POSIX string rollback, and return to vector.
+        for (const mode of ["overlay", "baseline", "overlay"] as const) {
+          yield* writeTextFile(logPath, "");
+          const reopened = yield* visit(mode);
+          expect(reopened.sessionKey).toBe(key);
+          expect(reopened.cwd).toBe(repo);
+          // Reconnect loads the exact ACP target and replays the two saved preferences
+          // (`model="selected"`, `effort="xhigh"`), with zero session/new or session/prompt.
+          expect(yield* readMethods(logPath)).toEqual([
+            ["session/load", seed.acpSessionId],
+            ["session/set_config_option", seed.acpSessionId],
+            ["session/set_config_option", seed.acpSessionId],
+          ]);
+          const record = yield* until(store.load(key));
+          expect(record?.agentCommand).toBe(legacyCommand);
+          expect(record?.agentArgv).toEqual(mode === "baseline" ? undefined : argv);
+          expect(record?.acpSessionId).toBe(seed.acpSessionId);
+          expect(record?.agentSessionId).toBe(seed.agentSessionId);
+          expect(record?.messages.slice(0, seed.messages.length)).toEqual(seed.messages);
+          expect(record?.acpx?.current_model_id).toBe(seed.acpx?.current_model_id);
+          expect(record?.acpx?.desired_config_options).toEqual(seed.acpx?.desired_config_options);
+          expect(yield* routes.read(target)).toEqual(route);
+          expect(yield* readdir(join(storeDir, "sessions"))).toHaveLength(1);
+        }
+
+        // Every acquisition and selector call used the original legacy coordinate.
+        expect(owner.acquisitions.length).toBeGreaterThan(0);
+        expect(
+          owner.acquisitions.every(
+            (entry) => entry.key.agent === legacyCommand && entry.key.sessionKey === key,
+          ),
+        ).toBe(true);
+        expect(selectedCommands.length).toBeGreaterThan(0);
+        expect(selectedCommands.every((command) => command === legacyCommand)).toBe(true);
+
+        // Same-key tombstone refuses before contacting the peer.
+        owner.tombstone(target);
+        yield* writeTextFile(logPath, "");
+        let tombstoned = false;
+        try {
+          yield* visit("overlay", "unsent");
+        } catch {
+          tombstoned = true;
+        }
+        expect(tombstoned).toBe(true);
+        expect(owner.acquisitions.at(-1)?.outcome).toBe("recovery-required");
+        expect(yield* readMethods(logPath)).toEqual([]);
+      });
+    }
+
+    it("handles equal-text spaced roots with absent legacy argv and shared unbound runtimes", function* () {
+      const root = yield* until(mkdtemp(join(tmpdir(), "xmd-emb-argv-spaced-")));
+      yield* ensure(() => rm(root, { recursive: true, force: true }));
+      const spacedRoot = join(root, "Application Support", "xmd runs");
+      const storeDir = join(root, "store");
+      yield* ensureDir(spacedRoot);
+      yield* ensureDir(storeDir);
+
+      const realAdapters = createEmbeddedAdapters(spacedRoot);
+      const doubledAdapters = { ...realAdapters, *materialize() {} };
+      const registry = overlaidAdapterRegistry(doubledAdapters);
+      const legacyCodex = realAdapters.command("codex");
+      const scriptCodex = realAdapters.executablePath("codex");
+      const argvCodex = ["node", scriptCodex];
+      // Spaced POSIX root: legacy coordinate and ACPX's rendered text coincide.
+      expect(agentCommandIdentity(argvCodex)).toBe(legacyCodex);
+
+      yield* writePeer(scriptCodex, root, AGENT_SOURCE);
+      const logPath = join(root, "methods.jsonl");
+      const store = createAcpxSessionStore(storeDir);
+      const key = deriveSessionKey(legacyCodex, root, "spaced");
+
+      // Seed without argv on the spaced root.
+      yield* scoped(function* () {
+        yield* useFlatWorld(root);
+        yield* Agent.around(
+          {
+            // deno-lint-ignore require-yield
+            *agent([input]) {
+              return input ?? "codex";
+            },
+          },
+          { at: "min" },
+        );
+        const provider = yield* useAcpxProvider(
+          { defaultAgent: "codex", permissionMode: "deny-all" },
+          {
+            agentRegistry: { resolve: () => legacyCodex, list: () => ["codex"] },
+            sessionStore: store,
+            advertiseNativeLaunch: [],
+            advertiseClientNativeAttachment: [],
+          },
+        );
+        const sub = yield* provider.promptStream("marker", { session: "spaced" });
+        let next = yield* sub.next();
+        while (!next.done) {
+          next = yield* sub.next();
+        }
+        expect(next.value).toBe("answer:marker");
+      });
+      const seeded = yield* until(store.load(key));
+      expect(seeded?.agentCommand).toBe(legacyCodex);
+      expect(seeded?.agentArgv).toBe(undefined);
+
+      // Reopen on the spaced root through the overlaid registry, and also verify
+      // a plain-root shared unbound runtime translates both claude and codex.
+      yield* writeTextFile(logPath, "");
+      yield* scoped(function* () {
+        yield* useFlatWorld(root);
+        yield* Agent.around(
+          {
+            // deno-lint-ignore require-yield
+            *agent([input]) {
+              return input ?? "codex";
+            },
+          },
+          { at: "min" },
+        );
+        const provider = yield* useAcpxProvider(
+          { defaultAgent: "codex", permissionMode: "deny-all" },
+          {
+            agentRegistry: registry,
+            sessionStore: store,
+            advertiseNativeLaunch: [],
+            advertiseClientNativeAttachment: [],
+          },
+        );
+        const sub = yield* provider.promptStream("recall", { session: "spaced" });
+        let next = yield* sub.next();
+        while (!next.done) {
+          next = yield* sub.next();
+        }
+        expect(next.value).toBe("answer:recall:marker");
+      });
+      const calls = yield* readMethods(logPath);
+      expect(calls.map(([method]) => method)).not.toContain("session/new");
+      const updated = yield* until(store.load(key));
+      expect(updated?.agentCommand).toBe(legacyCodex);
+      expect(updated?.agentArgv).toEqual(argvCodex);
+      expect(updated?.acpSessionId).toBe(seeded?.acpSessionId);
+      expect(updated?.agentSessionId).toBe(seeded?.agentSessionId);
+
+      // Shared unbound runtime (no agentProcessEnv) with plain root serving both agents.
+      const plainAdapters = createEmbeddedAdapters(join(root, "plain"));
+      const plainRegistry = overlaidAdapterRegistry({ ...plainAdapters, *materialize() {} });
+      const sharedStore = createAcpxSessionStore(join(root, "shared-store"));
+      for (const name of ["claude", "codex"] as const) {
+        yield* writePeer(
+          plainAdapters.executablePath(name),
+          join(root, `shared-${name}`),
+          AGENT_SOURCE,
+        );
+      }
+      yield* scoped(function* () {
+        yield* useFlatWorld(root);
+        yield* Agent.around(
+          {
+            // deno-lint-ignore require-yield
+            *agent([input]) {
+              return input ?? "claude";
+            },
+          },
+          { at: "min" },
+        );
+        const provider = yield* useAcpxProvider(
+          { defaultAgent: "claude", permissionMode: "deny-all" },
+          {
+            agentRegistry: plainRegistry,
+            sessionStore: sharedStore,
+            advertiseNativeLaunch: [],
+            advertiseClientNativeAttachment: [],
+          },
+        );
+        for (const name of ["claude", "codex"] as const) {
+          const sub = yield* provider.promptStream("hello", { agent: name, session: `s-${name}` });
+          let next = yield* sub.next();
+          while (!next.done) {
+            next = yield* sub.next();
+          }
+          expect(next.value).toBe("answer:hello");
+          const recKey = deriveSessionKey(plainAdapters.command(name), root, `s-${name}`);
+          const rec = yield* until(sharedStore.load(recKey));
+          expect(rec?.agentCommand).toBe(plainAdapters.command(name));
+          expect(rec?.agentArgv).toEqual(["node", plainAdapters.executablePath(name)]);
+        }
+      });
+    });
   },
 );

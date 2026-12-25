@@ -41,8 +41,24 @@ import {
   reserveTerminal,
 } from "@executablemd/runtime";
 import type { AgentSessionCoordinator, NativeLaunchRequest } from "@executablemd/runtime";
-import { createAcpxProvider } from "../src/provider.ts";
+import { createAcpxProvider, useAcpxProvider } from "../src/provider.ts";
 import type { AcpxProviderDependencies } from "../src/provider.ts";
+import {
+  agentCommandIdentity,
+  createAcpRuntime,
+  createAgentRegistry,
+} from "../src/acpx-runtime.ts";
+import { createEmbeddedAdapters, overlaidAdapterRegistry } from "../src/adapter-snapshots.ts";
+import { createAcpxSessionStore } from "../src/session-store.ts";
+import {
+  D as resolveAgentCommandParts,
+  f as resolveBuiltInAgentLaunch,
+  g as resolvePreferredInstalledAgentCommand,
+  w as normalizeAgentCommandInput,
+} from "../vendor/acpx/generated/agent-registry-a37d3da6.js";
+import { AGENT_SOURCE } from "./released-peer.ts";
+import { ensureDir, readTextFile, rm as removePath, writeTextFile } from "@effectionx/fs";
+import { mkdtemp } from "node:fs/promises";
 import {
   ADVERTISED_NATIVE_LAUNCH,
   allocatesIdentity,
@@ -5919,5 +5935,165 @@ describe("Tier NR — configured incomplete replay", () => {
       expect(harness.closeCalls.length).toBe(1);
       expect(trace.launches).toEqual([]);
     });
+  });
+});
+
+describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundaries", () => {
+  it("NL-ARGV1: shipped bindings omit adapterCommand and one injected string pin changes only its child", function* () {
+    for (const name of ["claude", "codex"] as const) {
+      yield* scoped(function* () {
+        const dir = yield* until(mkdtemp(join(tmpdir(), `xmd-nl-pin-${name} `)));
+        yield* ensure(() => removePath(dir, { recursive: true, force: true }));
+        yield* useFlatWorld(dir);
+        yield* Agent.around(
+          {
+            // deno-lint-ignore require-yield
+            *agent([input]) {
+              return input ?? name;
+            },
+          },
+          { at: "min" },
+        );
+        const carried = createEmbeddedAdapters(dir);
+        const registry = overlaidAdapterRegistry(carried);
+        const adapter = nativeAdapterFor(name);
+        if (!adapter || !bindsBuild(adapter)) {
+          throw new Error(`expected bound native adapter for ${name}`);
+        }
+        expect(adapter.binding.adapterCommand).toBe(undefined);
+        const peer = join(dir, "agent.cjs");
+        yield* ensureDir(dir);
+        yield* writeTextFile(peer, AGENT_SOURCE);
+        const pin = `node "${peer}"`;
+        const owner = makeCoordinator();
+        const other = name === "claude" ? "codex" : "claude";
+        const store = createAcpxSessionStore(dir);
+        const provider = yield* useAcpxProvider(
+          { defaultAgent: name, permissionMode: "deny-all" },
+          {
+            agentRegistry: registry,
+            sessionStore: store,
+            routeStore: createMemorySessionRouteStore(),
+            coordinator: owner.coordinator,
+            nativeAdapters: {
+              [name]: { ...adapter, binding: { ...adapter.binding, adapterCommand: pin } },
+            },
+            advertiseNativeLaunch: [name],
+            advertiseClientNativeAttachment: ["claude"],
+            createRuntime(options) {
+              expect(options.agentRegistry.resolve(name)).toBe(pin);
+              expect(options.agentRegistry.resolve(other)).toEqual(registry.resolve(other));
+              expect(options.agentRegistry.resolve("gemini")).toEqual(registry.resolve("gemini"));
+              return createAcpRuntime(options);
+            },
+          },
+        );
+        const subscription = yield* provider.promptStream("hello", { session: "pinned" });
+        let next = yield* subscription.next();
+        while (!next.done) {
+          next = yield* subscription.next();
+        }
+        const key = owner.acquisitions[0]!.key;
+        expect(key.agent).toBe(carried.command(name));
+        expect((yield* until(store.load(key.sessionKey)))?.agentCommand).toBe(pin);
+      });
+    }
+  });
+
+  it("NL-ARGV2: real ACPX child observes exact explicit argv boundaries and command-parts rules", function* () {
+    const root = yield* until(mkdtemp(join(tmpdir(), "xmd-nl-argv ")));
+    yield* ensure(() => removePath(root, { recursive: true, force: true }));
+    yield* ensureDir(root);
+    const adapters = createEmbeddedAdapters(join(root, "adapter cache"));
+    const base = createAgentRegistry();
+
+    // Built-in installed package lookup applies only to stock defaults, never to
+    // carried adapter vectors; OpenCode prefers installed only on exact default argv.
+    for (const agent of ["claude", "codex"] as const) {
+      const stock = agentCommandIdentity(base.resolve(agent));
+      const opts = {
+        resolvePackageRoot: () => root,
+        existsSync: () => true,
+        readFileSync: () =>
+          JSON.stringify({
+            name: `@agentclientprotocol/${agent === "codex" ? "codex-acp" : "claude-agent-acp"}`,
+            bin: "installed.js",
+            version: "1.0.0",
+          }),
+      };
+      expect(resolveBuiltInAgentLaunch(stock, opts)?.source).toBe("installed");
+      expect(
+        resolveBuiltInAgentLaunch(
+          agentCommandIdentity(["node", adapters.executablePath(agent)]),
+          opts,
+        ),
+      ).toBe(undefined);
+    }
+    const opencode = base.resolve("opencode");
+    if (!Array.isArray(opencode)) {
+      throw new Error("expected default opencode argv array");
+    }
+    const ocParts = { command: opencode[0]!, args: opencode.slice(1) };
+    expect(resolvePreferredInstalledAgentCommand(ocParts, () => root)?.command).toBe(root);
+    expect(
+      resolvePreferredInstalledAgentCommand(
+        { ...ocParts, args: [...ocParts.args, "extra"] },
+        () => root,
+      ),
+    ).toBe(undefined);
+
+    // Raw command strings stay supported on POSIX and are refused on Windows;
+    // explicit argv survives Windows verbatim while direct .sh stays refused.
+    const raw = normalizeAgentCommandInput('node "/plain/dist/index.js"');
+    expect(resolveAgentCommandParts(raw.agentCommand, raw.agentArgv, "darwin")).toEqual({
+      command: "node",
+      args: ["/plain/dist/index.js"],
+    });
+    expect(() => resolveAgentCommandParts(raw.agentCommand, raw.agentArgv, "win32")).toThrow(
+      /Raw agent command strings/,
+    );
+    const winArgv = [
+      "C:\\Program Files\\node.exe",
+      "D:\\one two\\file.js",
+      "",
+      "a b",
+      'a"b',
+      "a\\",
+      "x&y",
+      "--flag",
+    ];
+    const normalizedWin = normalizeAgentCommandInput(winArgv);
+    expect(
+      resolveAgentCommandParts(normalizedWin.agentCommand, normalizedWin.agentArgv, "win32"),
+    ).toEqual({ command: winArgv[0], args: winArgv.slice(1) });
+    expect(() => resolveAgentCommandParts("x", ["x.sh"], "win32")).toThrow(/shell script/);
+
+    // Real ACPX child receives exact explicit argv boundaries.
+    const peer = join(root, "peer with spaces.cjs");
+    const recorded = join(root, "argv.json");
+    yield* writeTextFile(
+      peer,
+      AGENT_SOURCE.replace(
+        "const controlDirectory = process.argv[2];",
+        `fs.writeFileSync(${JSON.stringify(recorded)}, JSON.stringify(process.argv.slice(1))); const controlDirectory = undefined;`,
+      ),
+    );
+    const args = [peer, "", "alpha beta", 'a"b', "C:\\trailing\\", "a&b", "--acp"];
+    const store = createAcpxSessionStore(root);
+    yield* scoped(function* () {
+      const runtime = createAcpRuntime({
+        cwd: root,
+        sessionStore: store,
+        permissionMode: "deny-all",
+        nonInteractivePermissions: "deny",
+        agentRegistry: createAgentRegistry({ overrides: { scribe: ["node", ...args] } }),
+      });
+      yield* ensure(() => until(runtime.shutdown!()));
+      const handle = yield* until(
+        runtime.ensureSession({ sessionKey: "explicit", agent: "scribe", mode: "persistent" }),
+      );
+      yield* until(runtime.close({ handle, reason: "done" }));
+    });
+    expect(JSON.parse(yield* readTextFile(recorded))).toEqual(args);
   });
 });

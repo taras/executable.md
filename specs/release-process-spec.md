@@ -922,7 +922,15 @@ ownership on every row, with no terminal and no agent. A Deno process and a Bun
 process each own one session in turn. While either does, both the Deno `xmd` and
 the executable inspect the session and neither can recover it. Once the owner is
 killed, the build of the other runtime recovers it. A session's construction route
-is the first one published, whichever runtime reads it.
+is the first one published, whichever runtime reads it. On the Windows x64 row
+the same suite adds a real embedded-adapter group for both `claude` and `codex`
+through `xmd.exe run` with Node and npm on `PATH` and spaced home, adapter,
+workspace and executable directories: it materializes the digest-verified
+adapters, drives Bun-compiled native doubles for the host CLIs (one via `PATH`
+and one via explicit override), verifies first-turn creation, persisted
+two-member `agentArgv`, continuation of a legacy string-only record without
+`agentArgv`, live Deno-owner contention refusal, and explicit current-revision
+recovery after the owner dies.
 
 `scripts/tests/bun-sidekick-sessions.test.ts` moves a real chat on every macOS and
 Linux row. It moves a retained Claude and a retained Codex Sidekick

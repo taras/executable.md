@@ -28,6 +28,7 @@ import { join } from "node:path";
 import { API, exec, useQuietProcessOutput } from "@executablemd/runtime";
 import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
 import type { EmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import { resolveAgentCommand } from "../../acp/src/acpx-runtime.ts";
 import { useScope, scoped, ensure, lift, until } from "effection";
 import type { Operation } from "effection";
 
@@ -104,20 +105,30 @@ function dependenciesFrom(stack: AgentStack): PlanWriterProviderInputs {
 describe("Tier AE — embedded adapters on the run and plan paths", () => {
   it("AE1: the run path resolves an embedded agent to this build's own adapter", function* () {
     const root = adapterRoot();
-    const adapters = createEmbeddedAdapters(root);
-    const registry = hostAcpDependencies(stackWith(adapters)).agentRegistry;
-    if (registry === undefined) {
-      throw new Error("the run path handed its provider no agent registry");
-    }
+    const spacedRoot = join(root, "Application Support", "xmd runs");
+    for (const candidate of [root, spacedRoot]) {
+      const adapters = createEmbeddedAdapters(candidate);
+      const deps = hostAcpDependencies(stackWith(adapters));
+      const registry = deps.agentRegistry;
+      if (registry === undefined) {
+        throw new Error("the run path handed its provider no agent registry");
+      }
 
-    for (const agent of EMBEDDED) {
-      const command = registry.resolve(agent);
-      expect(command).toBe(adapters.command(agent));
-      // The failure this replaces: ACPX's own table resolves both of these to
-      // an `npx` of a published adapter, pinned by the version range that build
-      // recorded rather than by the snapshot this one carries.
-      expect(command).not.toContain("npx");
-      expect(command).toContain(root);
+      for (const agent of EMBEDDED) {
+        const command = registry.resolve(agent);
+        expect(command).toEqual(["node", adapters.executablePath(agent)]);
+        expect(resolveAgentCommand(registry, agent)).toBe(adapters.command(agent));
+        // The failure this replaces: ACPX's own table resolves both of these to
+        // an `npx` of a published adapter, pinned by the version range that build
+        // recorded rather than by the snapshot this one carries.
+        expect(command).not.toContain("npx");
+        expect(Array.isArray(command) ? command[1] : command).toContain(candidate);
+        expect(deps.adapterBuild?.(agent, adapters.command(agent))).toEqual({
+          version: expect.any(String),
+          digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+        });
+      }
+      expect(yield* exists(candidate)).toBe(false);
     }
   });
 
@@ -153,7 +164,8 @@ describe("Tier AE — embedded adapters on the run and plan paths", () => {
     }
 
     for (const agent of EMBEDDED) {
-      expect(registry.resolve(agent)).toBe(adapters.command(agent));
+      expect(registry.resolve(agent)).toEqual(["node", adapters.executablePath(agent)]);
+      expect(resolveAgentCommand(registry, agent)).toBe(adapters.command(agent));
       expect(registry.resolve(agent)).not.toContain("npx");
     }
     // Beside the clauses that make it a ceiling, not instead of them.
@@ -330,7 +342,7 @@ function* assemblyInputs(
             expect(input.environment).toBeUndefined();
           } else {
             expect(input.environment).toEqual({ [variable]: host });
-            expect(input.command).toBe(`node "${entry}"`);
+            expect(input.command).toEqual(["node", entry]);
           }
         }
       }

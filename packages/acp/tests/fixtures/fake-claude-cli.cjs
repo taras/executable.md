@@ -147,6 +147,18 @@ if (process.env.FAKE_CLAUDE_EXIT_STDERR) {
   return;
 }
 log({ executable: process.argv[1], argv: process.argv.slice(2) });
+if (process.env.FAKE_CLAUDE_LAUNCH_LOG) {
+  fs.appendFileSync(
+    process.env.FAKE_CLAUDE_LAUNCH_LOG,
+    JSON.stringify({
+      execPath: process.execPath,
+      version: process.argv.includes("--version"),
+      resumed: RESUMED,
+      hasSessionId: process.argv.some((argument) => argument.startsWith("--session-id=")),
+      hasResume: process.argv.some((argument) => argument.startsWith("--resume=")),
+    }) + "\n",
+  );
+}
 if (STATE_DIR && !process.argv.includes("--version")) {
   persist();
   log({ event: "started", session: SESSION, resumed: RESUMED, model: state.model });
