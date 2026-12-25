@@ -36,7 +36,7 @@ import {
 import {
   agentCommandIdentity,
   createAgentRegistry,
-  withCarriedAgentLaunches,
+  tagCarriedAgentArgv,
 } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
@@ -233,6 +233,17 @@ function tarballOf(snapshot: EmbeddedAdapterSnapshot): Uint8Array {
 /** Where one snapshot's entry point lands once npm has installed it. */
 function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
   return join(installedPackage(root, snapshot), "dist", "index.js");
+}
+
+/**
+ * The legacy quoted XMD command coordinate for one materialized adapter entry.
+ *
+ * Kept byte-for-byte for XMD session keys, ownership tuples, routes, selector
+ * matching and legacy records. Live execution passes the structured
+ * `["node", entry]` vector instead.
+ */
+function legacyCommandFor(entry: string): string {
+  return `node "${entry.replaceAll('"', '\\"')}"`;
 }
 
 /** The adapter package itself, as npm unpacked it from the snapshot. */
@@ -610,7 +621,7 @@ export function createEmbeddedAdapters(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => {
       const entry = entryPoint(root, snapshot);
       const argv = Object.freeze(["node", entry] as const);
-      const legacyCommand = `node "${entry.replaceAll('"', '\\"')}"`;
+      const legacyCommand = legacyCommandFor(entry);
       const renderedCommand = agentCommandIdentity(argv);
       return [snapshot.provider, Object.freeze({ legacyCommand, renderedCommand, argv })];
     }),
@@ -629,11 +640,7 @@ export function createEmbeddedAdapters(
     },
 
     command(provider: string): string {
-      // Legacy quoted coordinate kept byte-for-byte for XMD session keys,
-      // ownership tuples, routes, selector matching and legacy records. Live
-      // execution passes the structured ["node", entryPoint] vector instead.
-      const path = entryPoint(root, snapshotFor(provider)).replaceAll('"', '\\"');
-      return `node "${path}"`;
+      return legacyCommandFor(entryPoint(root, snapshotFor(provider)));
     },
 
     *materialize(provider: string): Operation<void> {
@@ -718,10 +725,12 @@ export function createEmbeddedAdapters(
  *
  * `resolve` answers without touching the disk on both paths. For factory-built
  * embedded adapters whose command and entry path remain unchanged, it returns a
- * fresh `["node", executablePath]` argument vector for ACPX while privately
- * pairing that vector with the released quoted `command()` spelling for XMD
- * session keys, routes, ownership and backwards-compatible store persistence.
- * Injected command-only adapters keep their string command unchanged.
+ * fresh `["node", executablePath]` argument vector carrying its released quoted
+ * `command()` coordinate privately on that vector, so delegating registry
+ * decorators (such as the REPL's headless-children wrapper) preserve XMD
+ * session keys, routes, ownership, host selection and store compatibility while
+ * replaced registries receive no conversion. Injected command-only adapters
+ * keep their string command unchanged.
  */
 export function overlaidAdapterRegistry(
   adapters: EmbeddedAdapters,
@@ -747,35 +756,18 @@ export function overlaidAdapterRegistry(
     return pair;
   }
 
-  const registered: (readonly [string, CarriedAgentLaunch])[] = [];
-  if (carried !== undefined) {
-    for (const agentName of embedded) {
-      try {
-        const pair = carriedFor(agentName);
-        if (pair !== undefined) {
-          registered.push([agentName, pair]);
-        }
-      } catch {
-        // A throwing override is not qualified here; live resolve() surfaces it.
+  return {
+    resolve: (agentName: string) => {
+      if (!embedded.has(agentName)) {
+        return baseline.resolve(agentName);
       }
-    }
-  }
-
-  return withCarriedAgentLaunches(
-    {
-      resolve: (agentName: string) => {
-        if (!embedded.has(agentName)) {
-          return baseline.resolve(agentName);
-        }
-        const pair = carriedFor(agentName);
-        return pair === undefined ? adapters.command(agentName) : [...pair.argv];
-      },
-      // Both, deduplicated: the embedded providers are ACPX names this build
-      // resolves differently, not names it adds.
-      list: () => [...new Set([...baseline.list(), ...adapters.providers])],
+      const pair = carriedFor(agentName);
+      return pair === undefined ? adapters.command(agentName) : tagCarriedAgentArgv(pair);
     },
-    registered,
-  );
+    // Both, deduplicated: the embedded providers are ACPX names this build
+    // resolves differently, not names it adds.
+    list: () => [...new Set([...baseline.list(), ...adapters.providers])],
+  };
 }
 
 /** Whether this build carries an embedded adapter for `agentName`. */

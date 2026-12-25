@@ -20,7 +20,7 @@ export interface CarriedAgentLaunch {
   readonly argv: readonly [string, string];
 }
 
-const CARRIED_AGENT_LAUNCHES = Symbol.for("executablemd.acp.carried-agent-launches/v1");
+const CARRIED_AGENT_LAUNCH = Symbol.for("executablemd.acp.carried-agent-launch/v1");
 
 function matchesCarriedArgv(
   actual: string | readonly string[] | undefined,
@@ -34,108 +34,66 @@ function matchesCarriedArgv(
   );
 }
 
-function isCarriedAgentLaunch(value: unknown): value is CarriedAgentLaunch {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const legacyCommand: unknown = Reflect.get(value, "legacyCommand");
-  const renderedCommand: unknown = Reflect.get(value, "renderedCommand");
-  const argv: unknown = Reflect.get(value, "argv");
-  return (
-    typeof legacyCommand === "string" &&
-    typeof renderedCommand === "string" &&
-    Array.isArray(argv) &&
-    argv.length === 2 &&
-    typeof argv[0] === "string" &&
-    typeof argv[1] === "string"
-  );
-}
-
-function readCarriedLaunches(
-  registry: AcpAgentRegistry,
-): readonly (readonly [string, CarriedAgentLaunch])[] {
-  const raw: unknown = Reflect.get(registry, CARRIED_AGENT_LAUNCHES);
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  const entries: (readonly [string, CarriedAgentLaunch])[] = [];
-  for (const item of raw) {
-    if (
-      Array.isArray(item) &&
-      item.length === 2 &&
-      typeof item[0] === "string" &&
-      isCarriedAgentLaunch(item[1])
-    ) {
-      entries.push([item[0], item[1]]);
-    }
-  }
-  return entries;
-}
-
 /**
- * Attach carried-launch pairings to an overlaid registry without exposing them
- * on the public package surface.
+ * Return a fresh two-member argv array carrying its package-private legacy
+ * coordinate pairing as a non-enumerable symbol, so delegating registry
+ * decorators preserve the pairing while replaced registries receive none.
  */
-export function withCarriedAgentLaunches(
-  registry: AcpAgentRegistry,
-  launches: readonly (readonly [string, CarriedAgentLaunch])[],
-): AcpAgentRegistry {
-  if (launches.length === 0) {
-    return registry;
-  }
-  const frozen = Object.freeze(
-    launches.map(([agent, launch]) =>
-      Object.freeze([
-        agent,
-        Object.freeze({
-          legacyCommand: launch.legacyCommand,
-          renderedCommand: launch.renderedCommand,
-          argv: Object.freeze([launch.argv[0], launch.argv[1]] as const),
-        }),
-      ] as const),
-    ),
-  );
-  return Object.defineProperty(registry, CARRIED_AGENT_LAUNCHES, {
-    value: frozen,
+export function tagCarriedAgentArgv(launch: CarriedAgentLaunch): string[] {
+  const argv = [launch.argv[0], launch.argv[1]];
+  return Object.defineProperty(argv, CARRIED_AGENT_LAUNCH, {
+    value: launch,
     enumerable: false,
     configurable: false,
     writable: false,
   });
 }
 
-function carriedLaunchFor(
-  registry: AcpAgentRegistry,
-  agent: string,
+function carriedLaunchOf(
   resolved: string | readonly string[],
 ): CarriedAgentLaunch | undefined {
-  for (const [name, launch] of readCarriedLaunches(registry)) {
-    if (name === agent && matchesCarriedArgv(resolved, launch.argv)) {
-      return launch;
-    }
+  if (!Array.isArray(resolved)) {
+    return undefined;
   }
-  return undefined;
+  const value: unknown = Reflect.get(resolved, CARRIED_AGENT_LAUNCH);
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const legacyCommand: unknown = Reflect.get(value, "legacyCommand");
+  const renderedCommand: unknown = Reflect.get(value, "renderedCommand");
+  const argv: unknown = Reflect.get(value, "argv");
+  if (
+    typeof legacyCommand !== "string" ||
+    typeof renderedCommand !== "string" ||
+    !Array.isArray(argv) ||
+    argv.length !== 2 ||
+    typeof argv[0] !== "string" ||
+    typeof argv[1] !== "string"
+  ) {
+    return undefined;
+  }
+  const expected: readonly [string, string] = [argv[0], argv[1]];
+  if (!matchesCarriedArgv(resolved, expected)) {
+    return undefined;
+  }
+  return { legacyCommand, renderedCommand, argv: expected };
 }
 
 function activeCarriedLaunches(
   registry: AcpAgentRegistry,
   agent?: string,
 ): readonly CarriedAgentLaunch[] {
-  const entries = readCarriedLaunches(registry);
-  if (entries.length === 0) {
-    return [];
-  }
+  const names = agent !== undefined ? [agent] : registry.list();
   const active: CarriedAgentLaunch[] = [];
-  for (const [name, launch] of entries) {
-    if (agent !== undefined && name !== agent) {
-      continue;
-    }
+  for (const name of names) {
     try {
-      const resolved = registry.resolve(name);
-      if (matchesCarriedArgv(resolved, launch.argv)) {
-        active.push(launch);
+      const carried = carriedLaunchOf(registry.resolve(name));
+      if (carried !== undefined) {
+        active.push(carried);
       }
     } catch {
-      // A failing resolution is not an active carried launch; live resolve surfaces it.
+      // A failing or unprepared entry (such as "xmd") is not an active carried
+      // launch; live resolve surfaces its error when that agent is selected.
     }
   }
   return active;
@@ -189,7 +147,7 @@ export function carriedSessionStore(
 
 export function resolveAgentCommand(registry: AcpAgentRegistry, agent: string): string {
   const resolved = registry.resolve(agent);
-  const carried = carriedLaunchFor(registry, agent, resolved);
+  const carried = carriedLaunchOf(resolved);
   if (carried !== undefined) {
     return carried.legacyCommand;
   }

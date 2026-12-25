@@ -570,6 +570,7 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
 
             const contended = yield* runTurn("claude", "claude-busy.md", "unsent", claudeRow.env);
             expect(contended.code).not.toBe(0);
+            expect(contended.stderr).toContain("another live owner holds this session");
             expect((yield* readProviderEvents("claude", claudeLog)).length).toBe(eventsBeforeHold);
 
             for (const build of [builds.deno, builds.bun]) {
@@ -591,10 +592,13 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
           claudeRow.env,
         );
         expect(beforeRecovery.code).not.toBe(0);
+        expect(beforeRecovery.stderr).toContain("session ownership requires recovery");
         expect((yield* readProviderEvents("claude", claudeLog)).length).toBe(eventsBeforeHold);
 
-        const staleForce = yield* machine.run([...builds.bun, ...recover(`${revision}-stale`)]);
+        const staleRevision = revision === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
+        const staleForce = yield* machine.run([...builds.bun, ...recover(staleRevision)]);
         expect(staleForce.code).toBe(1);
+        expect(JSON.parse(staleForce.stderr).code).toBe("stale-expectation");
 
         const recovered = yield* machine.run([...builds.bun, ...recover(revision)]);
         expect([recovered.code, recovered.stderr]).toEqual([0, ""]);
