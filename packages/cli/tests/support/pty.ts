@@ -537,21 +537,13 @@ function* readyFor(pty: Pty, round: number, within: number): Operation<void> {
 
 /** Move to Draft and wait for its focus cue before sending entry text. */
 export function* focusPtyDraft(pty: Pty, within: number): Operation<void> {
-  yield* pty.type("\x072");
-  const deadline = Date.now() + within;
-  while (Date.now() <= deadline) {
-    const focused = yield* pty.focused();
-    if (focused.some((one) => one.text.includes("New round draft"))) {
-      return;
-    }
-    if (focused.some((one) => one.text.includes("+ New Round"))) {
-      yield* pty.type("\r");
-      yield* focusing(pty, "New round draft", within);
-      return;
-    }
-    yield* sleep(150);
+  const opener = "+ New Round";
+  if ((yield* pty.shows()).some((line) => line.includes(opener))) {
+    yield* click(pty, opener);
+  } else {
+    yield* pty.type("\x075");
   }
-  throw new Error("The Draft shortcut did not reach New Round or the editor.");
+  yield* focusing(pty, "New round draft", within);
 }
 
 /**
