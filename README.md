@@ -148,11 +148,13 @@ checkout's dependencies. CI's native Bun rows install into fresh checkouts of
 their own, through [the native dependency
 phase](specs/release-process-spec.md#the-native-dependency-phase), and check there
 that Bun [prepares the same Claude
-adapter](specs/release-process-spec.md#preparing-it-with-bun) and
+adapter](specs/release-process-spec.md#preparing-it-with-bun),
 [prepares the same Markdown
-module](specs/release-process-spec.md#preparing-the-markdown-module-with-bun), and
+module](specs/release-process-spec.md#preparing-the-markdown-module-with-bun),
 [prepares the same terminal
-runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun).
+runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun),
+and [builds the browser
+client](specs/release-process-spec.md#building-the-browser-client-with-bun).
 Setup owns both dependency layouts — `node_modules/` and Deno's global cache —
 and prepares them in the order their union resolves in: the pinned Markdown
 boundary module, Deno's frozen install

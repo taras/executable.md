@@ -117,7 +117,11 @@ page stays inert.
 
 The two bundled assets are produced by `deno task build:web` at packaging time
 and are deterministic: two clean runs under the pinned Deno produce
-byte-identical output. Which release jobs build them, and why, is owned by
+byte-identical output. In separate native Bun checkouts,
+`scripts/build-web-client-bun.ts` provides an additional offline producer that
+is independently deterministic for JavaScript under pinned Bun and produces
+byte-identical CSS from the same sources; packaging and release jobs remain on
+the Deno route. Which release jobs build them, and why, is owned by
 [the release process spec](release-process-spec.md). The generator and the
 reader agree on the asset export names by test, not by convention.
 

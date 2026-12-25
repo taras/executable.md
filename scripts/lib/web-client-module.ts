@@ -4,11 +4,12 @@
  *
  * The generated module is plain ECMAScript — `export const` string and number
  * literals and nothing else — so the same text parses and evaluates as
- * TypeScript under Deno and as a module under Node and Bun. Producing the
- * assets needs `deno bundle` and is therefore Deno-only
- * (`scripts/build-web-client.ts`); turning assets into module text touches
- * neither the filesystem nor the host, which is what lets every runtime's suite
- * exercise the generated module's contract.
+ * TypeScript under Deno and as a module under Node and Bun. Two producers call
+ * this serializer: the Deno builder (`scripts/build-web-client.ts`, the
+ * contributor and release path) and the native Bun builder
+ * (`scripts/build-web-client-bun.ts`, for isolated Bun checkouts). Turning
+ * assets into module text touches neither the filesystem nor the host, which is
+ * what lets every runtime's suite exercise the generated module's contract.
  */
 
 export function byteLength(text: string): number {

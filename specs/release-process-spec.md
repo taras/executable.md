@@ -591,14 +591,15 @@ refuses the package: it sits in the module graph and would not exist at runtime.
 the published package carries the bundle it needs while the repository still does
 not track it.
 
-Tree-shaking the dead runtime-validator path out of the bundle needs
-`@rjsf/validator-ajv8` declared side-effect-free, which the package ships
-without. `deno task deps` records that fact, and a build asserts it and fails
-pointing at `deno task setup` when it is absent.
+On the Deno contributor and release route, tree-shaking the dead
+runtime-validator path out of the bundle needs `@rjsf/validator-ajv8` declared
+side-effect-free, which the package ships without. `deno task deps` records that
+fact, and `scripts/build-web-client.ts` asserts it and fails pointing at
+`deno task setup` when it is absent.
 
-It is recorded on *every* installed copy, because the tree is a union of two
-stores and which copy the bundler reads depends on how it resolves: Deno's
-automatic mode reaches the root store, while `--node-modules-dir=manual`
+It is recorded on *every* installed copy, because the Deno/pnpm tree is a union
+of two stores and which copy the bundler reads depends on how it resolves:
+Deno's automatic mode reaches the root store, while `--node-modules-dir=manual`
 resolves the way Node does and reaches pnpm's copy under
 `packages/web/node_modules` — the difference between a 606 KB tree-shaken
 bundle and a 734 KB one carrying `new Function`. `pnpm install` restores its own
@@ -610,10 +611,70 @@ invocation and renames it into place, so a concurrent preparation cannot delete
 another's staging, a cancelled one waits for its own in-flight write before
 removing it, and a reader sees either every old byte or every new one.
 
-Bundling is Deno-only; the shape of the generated module is not. Its serializer
-(`scripts/lib/web-client-module.ts`) touches no host, so
+`deno task build:web` (`scripts/build-web-client.ts`) is the contributor and
+release producer; `scripts/build-web-client-bun.ts` is the separate native Bun
+producer described below. Both share `scripts/lib/web-client-assets.ts` for
+stylesheet assembly and staged publication, and `scripts/lib/web-client-module.ts`
+for module serialization. The serializer touches no host, so
 `scripts/tests/web-client-module.test.ts` loads generated modules and checks
 their round-trip and byte-length contract under Deno, Node, and Bun.
+
+### Building the browser client with Bun
+
+`bun --no-install scripts/build-web-client-bun.ts [--out <path>]` produces the
+same `packages/web/generated/client-bundle.ts` shape offline with Bun 1.5.0 as
+the only JavaScript runtime. It runs only in a separate fresh checkout that
+[the native dependency phase](#the-native-dependency-phase) installed: a
+`standalone-bun` row or a disposable reproduction of one. It installs no
+workspace dependency, rewrites no manifest, records no readiness and is not a
+setup command; `deno task setup` and `deno task build:web` remain the
+contributor and release route.
+
+- Without an argument it writes `packages/web/generated/client-bundle.ts`.
+- With one `--out <path>` (a nonempty non-flag path, absolute or relative to the
+  caller's working directory) it writes to that private destination and leaves
+  the default path untouched.
+
+Any other argument, missing or duplicate flag, Bun version other than 1.5.0,
+Deno preparation marker (`node_modules/.xmd-prepared`), or missing native layout
+path is refused before bundling starts.
+
+Bundling runs in memory through `Bun.build` on `packages/web/client/main.tsx`
+(`target: "browser"`, `format: "iife"`, `packages: "bundle"`, `minify: true`,
+`splitting: false`, `sourcemap: "none"`, `env: "disable"`, and
+`process.env.NODE_ENV` defined as `"production"`). Rather than mutating any
+installed manifest, the builder verifies `@rjsf/validator-ajv8@6.7.1` in
+`packages/web/node_modules`, refuses any conflicting `sideEffects` value (absent
+or `false` is accepted), confirms that `Bun.resolveSync` resolves the bare
+specifier to that member's `lib/index.js`, and supplies `sideEffects: false`
+through a build-local `onResolve` plugin anchored solely to bare
+`@rjsf/validator-ajv8`. Deep imports such as `createPrecompiledValidator.js`
+continue through ordinary resolution. The build requires one nonempty JavaScript
+entry-point artifact with no chunks, sourcemaps, external URLs or runtime
+imports.
+
+Stylesheet assembly reads `@rjsf/shadcn@6.7.1` (`dist/default.css`) and the six
+pinned `@fontsource/montserrat@5.3.0` and `@fontsource/space-mono@5.3.0` WOFF2
+files directly from `packages/web/node_modules`, joined verbatim with
+`packages/web/client/theme/mx-brutalist.css` through
+`scripts/lib/web-client-assets.ts`. Because both producers share this exact
+assembly over the same pinned inputs, `themeCss` matches the Deno reference byte
+for byte. JavaScript determinism is independent per bundler: repeated clean Bun
+builds reproduce byte-identical `clientJs`, `themeCss` and module output, with
+no requirement that Bun and Deno emit identical JavaScript bytes and no recipe
+hash for `clientJs` or `client-bundle.ts`
+([DEC-037](decisions.md#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation)).
+
+In-memory build promises and directory creation settle before cancellation
+exits, and publication uses `replaceThroughStaging()` only after assembly and
+validation succeed. A failed or halted invocation leaves any existing file
+intact and leaves no staging residue.
+
+Every `standalone-bun` row exercises this command in private scratch and serves
+the freshly built candidate through `liveForm` inside
+`scripts/tests/bun-standalone.test.ts`. The Linux-generated modules from
+`standalone-bun-inputs`, including Web, remain the input that every native
+`standalone-bun` executable embeds and that every release packages.
 
 A publishable `@executablemd/web` is an atomic configuration state: public
 `deno.json` identity and `exports`, `private` cleared from `package.json`,
@@ -816,7 +877,11 @@ the browser client, a worker relaunch and a reopened REPL session. No runtime is
 on the executable's `PATH`, its package cache is empty and its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a
-fallback.
+fallback. A separate group in the same suite exercises
+`scripts/build-web-client-bun.ts` offline against private scratch paths,
+verifying determinism, policy, CSS/font parity, atomic replacement and
+live-form serving of the freshly built candidate while leaving the supplied
+Linux-generated modules intact for the compiled executable (§8).
 
 On macOS and Linux the executable needs no native addon. On Windows it carries
 one: `@effectionx/process` stops a child through `ctrlc-windows`, an addon that

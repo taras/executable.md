@@ -34,6 +34,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
 | Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 | Markdown preparation with Bun, and where it is proved | [DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it); [the release process specification](release-process-spec.md#preparing-the-markdown-module-with-bun) owns current behavior. |
+| Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation); [the release process specification](release-process-spec.md#building-the-browser-client-with-bun) owns current behavior. |
 
 ---
 
@@ -1578,3 +1579,76 @@ The module has one identity on every platform. A contributor on a host outside t
 two rebuilding ones needs a module from a trusted host at the same commit, which the
 specification describes how to carry. Verification proves content and not origin.
 Making another host a producer means measuring it first.
+
+## DEC-037: Bun builds the browser client with a build-local tree-shaking annotation
+
+**Status:** Decided
+
+**Date:** 2026-12-25
+
+### Context
+
+`packages/web`'s browser bundle must omit RJSF's runtime Ajv validator so the
+served script carries no runtime schema compiler or executable `Function` path
+under the fixed CSP policy. `@rjsf/shadcn` reaches `@rjsf/core`'s test-only
+`getTestRegistry`, which imports `@rjsf/validator-ajv8`, and that package ships
+without `"sideEffects": false`. On the Deno contributor and release path,
+`deno task setup` normalizes installed `@rjsf/validator-ajv8` manifests once
+before any build runs (`scripts/lib/side-effect-free.ts`).
+
+A separate native Bun checkout installed by `scripts/setup-bun-deps.ts` has no
+manifest-patching step and builds must remain read-only against installed
+dependencies. In addition, `Bun.build` and `deno bundle` emit different minified
+JavaScript bytes for the same entry point, while stylesheet assembly and font
+embedding read the same pinned files.
+
+### Decision
+
+`scripts/build-web-client-bun.ts` bundles `packages/web/client/main.tsx` in
+memory with Bun 1.5.0's `Bun.build` inside a separate native checkout. Before
+bundling, it verifies `@rjsf/validator-ajv8@6.7.1` in
+`packages/web/node_modules`, checks that `sideEffects` is absent or `false`, and
+confirms that `Bun.resolveSync("@rjsf/validator-ajv8", "packages/web")` resolves
+to that installed member's `lib/index.js`. A build-local `onResolve` plugin
+anchored solely to the bare `@rjsf/validator-ajv8` specifier returns that
+verified path with `sideEffects: false`. Deep imports such as
+`@rjsf/validator-ajv8/lib/createPrecompiledValidator.js` continue through ordinary
+resolution.
+
+Both builders share `scripts/lib/web-client-assets.ts` for theme and font
+package verification, verbatim stylesheet concatenation, WOFF2 base64 embedding
+and staged atomic publication, and `scripts/lib/web-client-module.ts` for module
+serialization. Each builder supplies its own installed `node_modules` directory
+explicitly.
+
+JavaScript output is independently deterministic under each pinned bundler: two
+clean Bun builds produce byte-identical JavaScript, CSS and module bytes, with
+no requirement that Bun and Deno emit identical JavaScript and no recipe digest
+for `clientJs` or `client-bundle.ts`. Stylesheet output matches byte-for-byte
+between both builders from the same inputs.
+
+All five `standalone-bun` rows build to private scratch paths and serve the
+freshly built candidate through `liveForm`. The Linux-prepared generated modules
+from `standalone-bun-inputs`, including Web, remain the input to every native
+compiled executable and every release.
+
+### Alternatives
+
+- Patching `packages/web/node_modules/@rjsf/validator-ajv8/package.json` in Bun
+  checkouts would mutate installed dependency state and risk concurrent reader
+  breakage.
+- Requiring cross-bundler JavaScript byte equality or recording a JavaScript
+  digest would tie the contract to one minifier's output.
+- Replacing `@rjsf/validator-ajv8` with an empty virtual module would risk
+  masking real resolution changes and would not isolate the single bare import
+  edge.
+- Moving contributor setup or release packaging onto Bun in the same change
+  would violate the staged rollout before unified Bun setup exists.
+
+### Consequences
+
+Contributor setup (`deno task setup`), `deno task build:web`, manifest
+normalization and every release packaging job remain unchanged. The native Bun
+builder requires Bun 1.5.0 and refuses a Deno-prepared worktree. Any upgrade to
+`@rjsf/validator-ajv8` or a new upstream `sideEffects` declaration fails the
+build closed before annotation until reviewed.

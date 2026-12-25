@@ -20,8 +20,21 @@ import {
 import { assertSideEffectFree, normalizeSideEffects } from "../lib/side-effect-free.ts";
 import { byteLength, generatedModule, incomplete } from "../lib/web-client-module.ts";
 import { loadGeneratedModule } from "./generated-module.ts";
+import {
+  assertBrutalistPalette,
+  assertClassicScript,
+  assertCssExactOrder,
+  assertDecodedFontsMatch,
+  assertExactModuleContract,
+  assertFixedValidatorPath,
+  assertNoEvalPath,
+  assertNoNonSelfAssets,
+  assertPageLayoutAndWidgets,
+  assertThemeAndFontRules,
+} from "./web-client-assertions.ts";
 
 const REPO_ROOT = new URL("../../", import.meta.url);
+const DENO_NODE_MODULES = new URL("node_modules/", REPO_ROOT);
 const GENERATED_MODULE = OUTPUT_MODULE;
 
 /** A directory of the calling operation's own, gone when that operation shuts down. */
@@ -161,15 +174,6 @@ function* deno(args: string[]): Operation<void> {
   }
 
   throw new Error(formatDenoFailure(args, result));
-}
-
-/**
- * Both the vendored stylesheet's banner and the override's provenance header
- * name a URL in a comment. A comment is not a reference, so the external-URL
- * assertion reads the CSS without them.
- */
-function stripComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
 describe("build-web-client", () => {
@@ -521,59 +525,25 @@ describe("client assets", () => {
   });
 
   it("carries no eval path (CSP: no unsafe-eval)", function* () {
-    expect(result.clientJs.includes("new Function")).toBe(false);
-    expect(/\beval\(/.test(result.clientJs)).toBe(false);
-    expect(result.clientJs.includes(".eval(")).toBe(false);
+    assertNoEvalPath(result.clientJs);
   });
 
   it("loads no non-self asset", function* () {
-    expect(result.clientJs.includes("importScripts")).toBe(false);
-    expect(/src\s*=\s*["']https?:/.test(result.clientJs)).toBe(false);
-    expect(/import\(["']https?:/.test(result.clientJs)).toBe(false);
-    expect(/fetch\(["']https?:/.test(result.clientJs)).toBe(false);
-    expect(result.clientJs.includes("document.write")).toBe(false);
+    assertNoNonSelfAssets(result.clientJs);
   });
 
   it("loads the fixed same-origin validator.js", function* () {
-    expect(result.clientJs).toContain('"validator.js"');
+    assertFixedValidatorPath(result.clientJs);
   });
 
   it("themes the shadcn stylesheet and embeds every font it names", function* () {
-    expect(result.themeCss).toContain("tailwindcss");
-
-    const faces = result.themeCss.match(/@font-face \{[^}]*\}/g) ?? [];
-    expect(
-      faces.map((face) => {
-        const family = face.match(/font-family: "([^"]+)"/)?.[1];
-        const weight = face.match(/font-weight: (\d+)/)?.[1];
-        return `${family} ${weight}`;
-      }),
-    ).toEqual([
-      "Montserrat 400",
-      "Montserrat 500",
-      "Montserrat 600",
-      "Montserrat 700",
-      "Space Mono 400",
-      "Space Mono 700",
-    ]);
-
-    // Every reference, not just the ones inside a face: an external `url()`
-    // anywhere would be a request the fixed policy has no directive for.
-    const references = result.themeCss.match(/url\([^)]*\)/g) ?? [];
-    expect(references).toHaveLength(6);
-    expect(references.every((url) => url.startsWith("url(data:font/woff2;base64,"))).toBe(true);
-    expect(/https?:\/\//.test(stripComments(result.themeCss))).toBe(false);
+    assertThemeAndFontRules(result.themeCss);
+    yield* assertDecodedFontsMatch(result.themeCss, DENO_NODE_MODULES);
+    yield* assertCssExactOrder(result.themeCss, REPO_ROOT, DENO_NODE_MODULES);
   });
 
   it("carries the MX-Brutalist palette, light and dark by OS preference", function* () {
-    expect(result.themeCss).toContain("--background: oklch(0.9923 0.0104 91.4994)");
-    expect(result.themeCss).toContain("color-scheme: light");
-    expect(result.themeCss).toContain("--radius: 0px");
-    expect(result.themeCss).toContain("--radius-xs: 0px");
-
-    const dark = result.themeCss.match(/@media \(prefers-color-scheme: dark\) \{[\s\S]*$/)?.[0];
-    expect(dark).toContain("color-scheme: dark");
-    expect(dark).toContain("--background: oklch(0.1649 0.0308 162.2739)");
+    assertBrutalistPalette(result.themeCss);
   });
 
   /**
@@ -582,11 +552,7 @@ describe("client assets", () => {
    * before. These literals exist only in the layout half of the override.
    */
   it("carries the page layout and the widget treatment, not only the palette", function* () {
-    expect(result.themeCss).toContain("max-width: 720px");
-    expect(result.themeCss).toContain('#status[data-outcome="accepted"]');
-    expect(result.themeCss).toContain('#status[data-outcome="failed"]');
-    expect(result.themeCss).toContain(".rjsf-field-required");
-    expect(result.themeCss).toContain("box-shadow: 8px 8px 0 0 var(--foreground)");
+    assertPageLayoutAndWidgets(result.themeCss);
   });
 
   /**
@@ -595,14 +561,15 @@ describe("client assets", () => {
    * because every other assertion reads the text rather than running it.
    */
   it("is a classic script the page can load", function* () {
-    expect(/\bexport\b/.test(result.clientJs)).toBe(false);
+    assertClassicScript(result.clientJs);
   });
 
   it("generates a TypeScript module that returns the real assets unchanged", function* () {
     const module = yield* loadGeneratedModule(result.module, ".ts");
+    const assets = assertExactModuleContract(result.module, module, "generated client-bundle.ts");
 
-    expect(module.clientJs).toBe(result.clientJs);
-    expect(module.themeCss).toBe(result.themeCss);
+    expect(assets.clientJs).toBe(result.clientJs);
+    expect(assets.themeCss).toBe(result.themeCss);
     expect(module.clientJsBytes).toBe(byteLength(result.clientJs));
     expect(module.themeCssBytes).toBe(byteLength(result.themeCss));
   });
