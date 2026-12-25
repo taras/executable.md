@@ -376,12 +376,18 @@ describe(ASSEMBLY_SUITE, () => {
     "H3 (plain root): run, Plan and REPL deliver the host Codex selection when vector and legacy spellings differ";
   it(claude, () => assemblyInputs("claude", claude));
   it(codex, () => assemblyInputs("codex", codex));
-  it(claudePlain, () => assemblyInputs("claude", claudePlain, checkEnvironment, undefined, { plain: true }));
-  it(codexPlain, () => assemblyInputs("codex", codexPlain, checkEnvironment, undefined, { plain: true }));
+  it(claudePlain, () =>
+    assemblyInputs("claude", claudePlain, checkEnvironment, undefined, { plain: true }),
+  );
+  it(codexPlain, () =>
+    assemblyInputs("codex", codexPlain, checkEnvironment, undefined, { plain: true }),
+  );
 
   for (const agent of EMBEDDED) {
     it(`REPL root provider preserves legacy key, host selection and record command on a plain root (${agent})`, function* () {
-      const root = yield* until(realpath(yield* until(mkdtemp(join(tmpdir(), `xmd-repl-plain-${agent}-`)))));
+      const root = yield* until(
+        realpath(yield* until(mkdtemp(join(tmpdir(), `xmd-repl-plain-${agent}-`)))),
+      );
       yield* ensure(() => rm(root, { recursive: true, force: true }));
       const workdir = join(root, "workspace");
       const storeDir = join(root, "store");
@@ -464,7 +470,9 @@ describe(ASSEMBLY_SUITE, () => {
             [{ components: agentIdentityComponents() }],
           );
           const renderedOutput = yield* collect(execution);
-          return typeof renderedOutput === "string" ? renderedOutput : JSON.stringify(renderedOutput);
+          return typeof renderedOutput === "string"
+            ? renderedOutput
+            : JSON.stringify(renderedOutput);
         });
       }
 

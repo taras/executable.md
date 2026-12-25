@@ -49,9 +49,7 @@ export function tagCarriedAgentArgv(launch: CarriedAgentLaunch): string[] {
   });
 }
 
-function carriedLaunchOf(
-  resolved: string | readonly string[],
-): CarriedAgentLaunch | undefined {
+function carriedLaunchOf(resolved: string | readonly string[]): CarriedAgentLaunch | undefined {
   if (!Array.isArray(resolved)) {
     return undefined;
   }
