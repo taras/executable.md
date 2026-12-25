@@ -23,7 +23,7 @@ import { ensureDir, exists, readdir, readTextFile, writeTextFile } from "@effect
 import { createHash } from "node:crypto";
 import type { Operation } from "effection";
 import { exec, Stdio } from "@effectionx/process";
-import { symlink } from "node:fs/promises";
+import { readdir as readTree, symlink } from "node:fs/promises";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
 import { useNpmWorkspace } from "./npm-output.ts";
@@ -539,6 +539,16 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
     expect(Object.keys(emitted.dependencies ?? {}).filter((name) => name.includes("tty"))).toEqual(
       [],
     );
+    // What only the producer reads: the recipe, the patch, and Bun's encoder and host.
+    const packed = yield* until(readTree(npm, { recursive: true }));
+    expect(packed).toContain(path.join("esm", "generated", "tty", "wasm.js"));
+    const producer = ["clay-text-cache.patch", "Cargo.toml", "Cargo.lock", "lib.rs", "host.mjs"];
+    expect(
+      packed.filter(
+        (name) =>
+          name.includes(path.join("vendor", "tty")) || producer.includes(path.basename(name)),
+      ),
+    ).toEqual([]);
     const names = (yield* readdir(prepared)).sort();
     expect(names.length).toBe(21);
     for (const name of names) {

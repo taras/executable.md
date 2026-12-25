@@ -876,9 +876,10 @@ recipe (§13) refuses.
 Each row checks out the repository, sets up Bun 1.5.0 and the Deno peer, and
 downloads those generated modules. It then runs
 `bun --no-install scripts/setup-bun-deps.ts`, records its host, rebuilds the
-Claude module in scratch to compare it (§11), and runs its suites, in that order.
-A failed comparison fails the row and leaves its suites to run. The dependency
-command is the dependency phase of setup alone. It
+Claude module in scratch to compare it (§11), checks the terminal runtime (§12),
+and runs its suites in that order. A failed check fails the row. The remaining
+check and suites still run after a successful host step unless cancelled.
+The dependency command is the dependency phase of setup alone. It
 installs into a separate fresh checkout, prepares no generated module and records
 no prepared state, so `scripts/compile-bun.ts` still refuses the tree it leaves.
 
@@ -1044,6 +1045,149 @@ Repository source carries the recipe (`packages/cli/vendor/tty/recipe.json`), th
 CLI modules import the prepared module by relative path, so no distribution declares an external tty dependency. JSR selects `generated/tty/**` and excludes `vendor/tty/**`. The npm builder emits the modules through the CLI's graph, restores the supplied declarations and copies the notice. Canonical compilation embeds the modules through the graph and the notice as an include, without producer trees or archives.
 
 Two fresh preparations reproduce the recipe's runtime. Distribution checks inspect the JSR selection and run its selected runtime, execute and typecheck the emitted npm runtime, and reopen a settled REPL entry through the host binary. `verify:clean` prepares a clone and proves the subsequent builds stay offline and leave dependency state and locks unchanged.
+
+### Preparing the terminal runtime with Bun
+
+`scripts/prepare-tty-bun.ts` produces the same 21 files with Bun 1.5.0 as the only
+JavaScript runtime. It runs in a separate checkout that [the native dependency
+phase](#the-native-dependency-phase) installed: a `standalone-bun` row or a
+disposable reproduction of one. It installs no workspace dependency, records no
+readiness and is not a setup command; `deno task setup` prepares every other
+checkout, and one it prepared is refused.
+
+| Command | Result |
+| --- | --- |
+| `bun --no-install scripts/prepare-tty-bun.ts` | Rebuilds the runtime, even beside an existing one, and publishes the directory once all of it matches the recipe. |
+| `bun --no-install scripts/prepare-tty-bun.ts --verify` | Holds the runtime already there to the recipe and starts no program. |
+| `bun --no-install scripts/prepare-tty-bun.ts --compare` | Verifies that runtime, rebuilds in scratch without reading it, and requires equal bytes. |
+
+Any other argument or Bun is refused before anything is read. The two flags never
+write to the runtime they are given. Verification reads bytes and evaluates nothing:
+the directory must hold exactly the recipe's names, each a regular file with the
+recipe's hash. Each mode reports its host, its Bun, the recipe and every hash; a
+build also reports its compilers, the encoder and the engine.
+
+A build needs Git, tar, `ps` and a `rustup` launcher on `PATH`. Archives, patches,
+compiler arguments, assembly and publication are the ones `deno task deps` uses, with
+the SDK archive the recipe names for the running Bun's own processor. These steps
+differ:
+
+1. The recipe file, the encoder crate's three files and `host.mjs` are held to
+   digests the script records, before anything is downloaded and again where they
+   are copied.
+2. Every program gets a new, private home, configuration, cache and temporary
+   directory. Of the caller's environment only `PATH` is kept, with proxy and
+   certificate settings for the commands that download. Rust flags, wrappers,
+   toolchain overrides, `NODE_PATH`, preloads and Git's system configuration do not
+   reach them. A Cargo configuration in a directory above the crate is refused before
+   Rustup or Cargo starts.
+3. Rustup installs Rust 1.99.1 and `wasm32-unknown-unknown` into a private home.
+   The release, host and commit of both `rustc` and `cargo` are checked before the
+   locked crates are fetched, and that fetch is the last download.
+4. The crate is built offline, in a second Cargo home that holds only the registry
+   index and the four archives whose checksums the lock records. `Cargo.lock` must
+   be unchanged after the fetch and after the build, however each ended. The encoder
+   must import nothing and export what `host.mjs` calls.
+5. Upstream's generator, its hash checked before and after, is copied with its first
+   line pointed at `host.mjs`. The copy has a recorded digest too. The same Bun runs
+   it in a directory holding only that copy, `host.mjs`, the engine and the encoder.
+
+The encoder's own hash is reported and not checked: its source, compiler and output
+are. [The producer's provenance](../packages/cli/vendor/tty/PROVENANCE.md) records
+where the encoder comes from, why its `log2f` is exported and what to measure after a
+change.
+
+**Stopping.** A preparation has nine minutes. Reaching that limit, a failure or
+cancellation stops the running program's whole process group, the compilers it
+started included: with SIGTERM, and with SIGKILL after two seconds. If a signal finds
+the group gone, the escalation ends, because the machine may reuse its number. Scratch is
+removed when the program has closed and nothing in its group can still run. A member
+that has exited but was never reaped cannot run, so it is not waited for. A program
+that succeeds and leaves a process running has failed. When none of this can be shown
+within those seven seconds, the command exits at once, publishes nothing, and names the
+group and the scratch directory it left. Stop what is left, or discard the machine,
+before removing the directory. The first failure is reported first when cleaning up
+fails too. A failed build is not retried.
+
+A write or rename that has started is waited for. The previous directory is put back
+unless the complete new one has taken its place, so either is always whole. There is a
+moment between the two renames when neither is there, and one preparation at a time
+may publish to a checkout. If putting it back fails, the error names where it is kept.
+
+These native rows check the runtime Deno prepared on Linux x64, which stays the input
+of every suite and of every release:
+
+| Target | Check |
+| --- | --- |
+| `aarch64-apple-darwin` | `--compare` |
+| `x86_64-apple-darwin` | `--compare` |
+| `x86_64-unknown-linux-gnu` | `--compare` |
+| `aarch64-unknown-linux-gnu` | `--compare` |
+| `x86_64-pc-windows-msvc` | `--verify` |
+
+Bun refuses to build on Windows, where nothing owns the processes Cargo and clang
+start. `deno task setup` builds there as before. The Windows row proves the bytes it was
+given and no terminal behavior.
+
+#### Carrying the runtime to another machine
+
+A trusted macOS or Linux machine can supply the runtime for one agreed commit. Both
+sides start from a fresh `git archive` export of that commit with line endings
+unmodified, and neither needs a running workflow.
+
+1. On the sender, copy the other generated directories into the export from a
+   checkout that `deno task setup` prepared at the same commit, and leave
+   `packages/cli/generated/tty` out. Run
+   `bun --no-install scripts/setup-bun-deps.ts` once, then
+   `bun --no-install scripts/prepare-tty-bun.ts`.
+2. From the Git repository, bind `T` to that export, `REV` to the full commit and `D`
+   to a new empty directory. Every file the commit tracks must be as it was.
+
+   ```bash
+   set -euo pipefail
+   export LC_ALL=C
+   M=packages/cli/generated/tty
+   test "$(git rev-parse "$REV^{commit}")" = "$REV"
+   check="$(mktemp -d)"
+   trap 'rm -rf "$check"' EXIT
+   git archive "$REV" | tar -xf - -C "$check"
+   (cd "$check" && find . -type f -print0) | while IFS= read -r -d '' f; do
+     cmp "$check/$f" "$T/$f"
+   done
+   git rev-parse "$REV^{commit}" "$REV^{tree}" > "$D/receipt"
+   (cd "$T/$M" && shasum -a 256 -- *) >> "$D/receipt"
+   cp -R "$T/$M" "$D/tty"
+   ```
+
+3. Carry `D` over a channel that is already trusted, with the sender's report beside
+   it.
+4. On the receiving machine, in Bash, bind `REV` to the independently agreed commit,
+   `D` to the received directory and `T` to a new export of that commit. Copy the other
+   generated directories in first when reproducing a whole row.
+
+   ```bash
+   set -euo pipefail
+   export LC_ALL=C
+   M=packages/cli/generated/tty
+   test ! -e "$T/$M"
+   check="$(mktemp -d)"
+   trap 'rm -rf "$check"' EXIT
+   git archive "$REV" | tar -xf - -C "$check"
+   (cd "$check" && find . -type f -print0) | while IFS= read -r -d '' f; do
+     cmp "$check/$f" "$T/$f"
+   done
+   { git rev-parse "$REV^{commit}" "$REV^{tree}"
+     (cd "$D/tty" && shasum -a 256 -- *); } | cmp - "$D/receipt"
+   mkdir -p "$T/packages/cli/generated"
+   cp -R "$D/tty" "$T/$M"
+   (cd "$T" && bun --no-install scripts/setup-bun-deps.ts &&
+     bun --no-install scripts/prepare-tty-bun.ts --verify)
+   ```
+
+Only those files are carried: no `node_modules`, encoder, toolchain, cache or
+readiness record. A failed candidate is discarded, and the runtime is never placed in
+a prepared checkout. The hashes prove its content. That it belongs to `REV` rests on
+these comparisons and on the channel.
 
 ## 13. Prepared Markdown boundary module
 

@@ -143,8 +143,13 @@ function job(value: unknown, label: string): Job {
 /** The one command that installs dependencies in a `standalone-bun` row. */
 const STANDALONE_BUN_INSTALL = "bun --no-install scripts/setup-bun-deps.ts";
 
-/** The one preparation a `standalone-bun` row performs, in scratch of its own. */
+/** Each native row compares its own Claude rebuild with the supplied module. */
 const STANDALONE_BUN_CLAUDE = "bun --no-install scripts/prepare-claude-bun.ts --compare";
+
+/** Each `standalone-bun` row rebuilds the terminal runtime, but Windows verifies the one it was given. */
+const STANDALONE_BUN_TTY =
+  "bun --no-install scripts/prepare-tty-bun.ts ${{ " +
+  "matrix.target == 'x86_64-pc-windows-msvc' && '--verify' || '--compare' }}";
 
 /** What the `standalone-bun` job runs on each target, and no other Bun job runs. */
 const STANDALONE_BUN_SUITES = [
@@ -809,14 +814,15 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_INSTALL,
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
       STANDALONE_BUN_CLAUDE,
+      STANDALONE_BUN_TTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
-    // Neither the comparison's failure nor one suite's hides the results after it,
-    // and only the suite that needs a POSIX terminal is left out anywhere.
+    // Neither a preparation check's failure nor one suite's hides the results after
+    // it, and only the suite that needs a POSIX terminal is left out anywhere.
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 3 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 4 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
@@ -879,7 +885,7 @@ describe("the standalone Bun job", () => {
     const host = steps.findIndex((step) => step.id === "host");
     expect(host).toBeGreaterThan(-1);
     expect(at).toBe(host + 1);
-    expect(steps[at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
+    expect(steps[at + 1]?.run).toBe(STANDALONE_BUN_TTY);
     // No condition leaves a target out, and a failure is the row's failure.
     expect(steps[at]).toEqual({
       name: "Claude adapter rebuilt with Bun, against the module Deno prepared",
@@ -891,6 +897,94 @@ describe("the standalone Bun job", () => {
         steps.flatMap((step) => (step.run?.includes("prepare-claude-bun") ? [id] : [])),
       ),
     ).toEqual([JOB]);
+  });
+
+  /** The mode the one terminal step gives each target, once it is exactly the step it must be. */
+  function terminalModes(parsed: Record<string, Job>): Record<string, string> {
+    const found = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps.flatMap((step, at) =>
+        step.run?.includes("prepare-tty-bun") ? [{ id, step, at }] : [],
+      ),
+    );
+    const [only, ...others] = found;
+    if (only?.id !== JOB || others.length > 0) {
+      throw new Error(`${found.length} terminal steps, expected one in ${JOB}`);
+    }
+    const { run, ...rest } = only.step;
+    expect(rest).toEqual({
+      name: "Check the prepared terminal runtime with Bun",
+      if: "${{ !cancelled() && steps.host.outcome == 'success' }}",
+      timeoutMinutes: 10,
+    });
+    const { steps } = matrixJob(parsed, JOB);
+    expect(steps[only.at - 1]?.run).toBe(STANDALONE_BUN_CLAUDE);
+    expect(steps[only.at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
+
+    const [, target, chosen, otherwise] =
+      /^bun --no-install scripts\/prepare-tty-bun\.ts \$\{\{ matrix\.target == '(\S+)' && '(--\w+)' \|\| '(--\w+)' \}\}$/.exec(
+        run ?? "",
+      ) ?? [];
+    if (!target || !chosen || !otherwise) {
+      throw new Error(`Unrecognized terminal command: ${run}`);
+    }
+    return Object.fromEntries(
+      rows(matrixJob(parsed, JOB), JOB).map((row) => [
+        row.target,
+        row.target === target ? chosen : otherwise,
+      ]),
+    );
+  }
+
+  const TERMINAL_MODES = {
+    "aarch64-apple-darwin": "--compare",
+    "x86_64-apple-darwin": "--compare",
+    "x86_64-unknown-linux-gnu": "--compare",
+    "aarch64-unknown-linux-gnu": "--compare",
+    "x86_64-pc-windows-msvc": "--verify",
+  };
+
+  it("rebuilds the terminal runtime on every POSIX target and verifies it on Windows", function* () {
+    const parsed = yield* workflow();
+    expect(terminalModes(parsed)).toEqual(TERMINAL_MODES);
+    expect(matrixJob(parsed, "green").needs).toContain(JOB);
+  });
+
+  it("notices a terminal check that is missing, repeated, moved, optional, unbounded or reassigned", function* () {
+    const parsed = yield* workflow();
+    const standalone = matrixJob(parsed, JOB);
+    const at = standalone.steps.findIndex(({ run }) => run === STANDALONE_BUN_TTY);
+    const check = standalone.steps[at]!;
+    const withSteps = (...steps: Step[]): Record<string, Job> => ({
+      ...parsed,
+      [JOB]: { ...standalone, steps },
+    });
+    const withCheck = (...checks: Step[]): Record<string, Job> =>
+      withSteps(...standalone.steps.toSpliced(at, 1, ...checks));
+
+    expect(terminalModes(withCheck(check))).toEqual(TERMINAL_MODES);
+    const next = standalone.steps[at + 1]!;
+    for (const damaged of [
+      withCheck(),
+      withCheck(check, check),
+      withSteps(...standalone.steps.toSpliced(at, 2, next, check)),
+      withSteps(check, ...standalone.steps.toSpliced(at, 1)),
+      withCheck({ ...check, continueOnError: true }),
+      withCheck({ ...check, if: "${{ runner.os != 'Windows' }}" }),
+      withCheck({ ...check, if: undefined }),
+      withCheck({ ...check, timeoutMinutes: undefined }),
+      withCheck({ ...check, run: "bun --no-install scripts/prepare-tty-bun.ts" }),
+      withCheck({ ...check, run: `${STANDALONE_BUN_TTY} || true` }),
+    ]) {
+      expect(() => terminalModes(damaged)).toThrow();
+    }
+    for (const [from, to] of [
+      ["x86_64-pc-windows-msvc", "x86_64-apple-darwin"],
+      ["'--compare'", "'--verify'"],
+      ["'--verify'", "'--compare'"],
+    ] as const) {
+      const run = STANDALONE_BUN_TTY.replace(from, to);
+      expect(terminalModes(withCheck({ ...check, run }))).not.toEqual(TERMINAL_MODES);
+    }
   });
 
   it("is the only Bun job that runs these suites", function* () {

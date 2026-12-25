@@ -41,6 +41,26 @@ export interface TtyInputs {
   compiler: Uint8Array;
 }
 
+/** The verified upstream generator, beside the engine it is about to encode. */
+export interface TtyGenerator {
+  readonly path: string;
+  /** Holds the compiled `clayterm.wasm`. */
+  readonly source: string;
+  readonly scratch: string;
+}
+
+/** What differs between the runtimes that prepare the terminal engine. */
+export interface TtyTools {
+  /** The recipe key of the WASI SDK archive to run. */
+  readonly host: string;
+  /** Where scratch is made, when not in the system's temporary directory. */
+  readonly directory?: string;
+  /** Run one program to its end, and hand back what it printed. */
+  command(cwd: string, executable: string, args: string[]): Operation<string>;
+  /** Run the generator, and hand back the `wasm.ts` it wrote. */
+  generate(generator: TtyGenerator): Operation<Uint8Array>;
+}
+
 /** The recipe key of the WASI SDK archive this host runs. */
 export function compilerHost(): string {
   return `${Deno.build.arch}-${Deno.build.os}`;
@@ -50,10 +70,28 @@ export function* readTtyRecipe(repoRoot: URL): Operation<TtyRecipe> {
   return TtyRecipe.parse(JSON.parse(yield* readTextFile(new URL(TTY_RECIPE, repoRoot))));
 }
 
-function* command(cwd: string, executable: string, args: string[]): Operation<string> {
+function* run(cwd: string, executable: string, args: string[]): Operation<string> {
   console.log(`tty preparation: ${executable} ${args.join(" ")}`);
   const result = yield* scoped(() => exec(executable, { arguments: args, cwd }).expect());
   return result.stdout;
+}
+
+function denoTools(): TtyTools {
+  return {
+    host: compilerHost(),
+    command: run,
+    *generate({ path, source }) {
+      yield* run(source, Deno.execPath(), [
+        "run",
+        "--no-config",
+        "--no-lock",
+        "--allow-read",
+        "--allow-write",
+        path,
+      ]);
+      return yield* until(readFile(join(source, "wasm.ts")));
+    },
+  };
 }
 
 function* images(root: string, expected: Record<string, string>): Operation<void> {
@@ -74,7 +112,12 @@ function pinned(
   return bytes;
 }
 
-function* extract(scratch: string, name: string, bytes: Uint8Array): Operation<string> {
+function* extract(
+  { command }: TtyTools,
+  scratch: string,
+  name: string,
+  bytes: Uint8Array,
+): Operation<string> {
   const directory = join(scratch, name);
   yield* ensureDirectory(directory);
   yield* writeScratch(join(scratch, `${name}.tgz`), bytes);
@@ -82,20 +125,29 @@ function* extract(scratch: string, name: string, bytes: Uint8Array): Operation<s
   return directory;
 }
 
-/**
- * Exactly one occurrence of `pattern`, replaced through a function so the Z85
- * payload's `$` characters are never read as replacement syntax.
- */
-function replaceOnce(text: string, pattern: RegExp, replacement: string, name: string): string {
-  let count = 0;
-  const result = text.replace(pattern, () => {
-    count++;
-    return replacement;
-  });
-  if (count !== 1) {
+function onePayload(text: string, pattern: RegExp, name: string): RegExpExecArray {
+  const [payload, ...others] = text.matchAll(pattern);
+  if (!payload || others.length > 0) {
+    const count = payload ? others.length + 1 : 0;
     throw new Error(`${name}: expected one encoded engine payload, found ${count}`);
   }
-  return result;
+  return payload;
+}
+
+/**
+ * Put the generated payload where the published module holds its own. It is
+ * replaced through a function, so the Z85 text's `$` characters are never read as
+ * replacement syntax.
+ */
+export function replaceTtyPayload(published: string, generated: string): string {
+  const [, text, length] = onePayload(
+    generated,
+    /const compressed=d\(("[^"]*"),(\d+)\);/g,
+    "wasm.ts",
+  );
+  const own = /const compressed = d\("[^"]*", \d+\);/g;
+  onePayload(published, own, "wasm.js");
+  return published.replace(own, () => `const compressed = d(${text}, ${length});`);
 }
 
 /** Build the complete runtime file set in private scratch; nothing outside it is written. */
@@ -103,11 +155,17 @@ export function* buildTtyRuntime(
   repoRoot: URL,
   recipe: TtyRecipe,
   inputs?: TtyInputs,
+  tools: TtyTools = denoTools(),
 ): Operation<Record<string, string>> {
-  const host = compilerHost();
+  const { host, command } = tools;
   const archive = recipe.compiler.archives[host];
   if (!archive) {
     throw new Error(`No pinned WASI SDK archive for ${host}`);
+  }
+  if (recipe.npm.gitHead !== recipe.source.commit) {
+    throw new Error(
+      `tty npm archive: expected gitHead ${recipe.source.commit}, actual ${recipe.npm.gitHead}`,
+    );
   }
   const patch = yield* readTextFile(new URL(`${VENDOR}clay-text-cache.patch`, repoRoot));
   const notice = yield* readTextFile(new URL(`${VENDOR}NOTICE.txt`, repoRoot));
@@ -138,11 +196,11 @@ export function* buildTtyRuntime(
     archive,
   );
 
-  const scratch = yield* useTempDirectory("xmd-tty-prepare-");
-  const source = yield* extract(scratch, "source", sourceBytes);
-  const clay = yield* extract(scratch, "clay", clayBytes);
-  const npm = yield* extract(scratch, "npm", npmBytes);
-  const sdk = yield* extract(scratch, "sdk", compilerBytes);
+  const scratch = yield* useTempDirectory("xmd-tty-prepare-", { dir: tools.directory });
+  const source = yield* extract(tools, scratch, "source", sourceBytes);
+  const clay = yield* extract(tools, scratch, "clay", clayBytes);
+  const npm = yield* extract(tools, scratch, "npm", npmBytes);
+  const sdk = yield* extract(tools, scratch, "sdk", compilerBytes);
 
   const header = yield* until(readFile(join(clay, recipe.clay.header)));
   verifyHash("clay.h", header, recipe.clay.headerSha256);
@@ -165,7 +223,7 @@ export function* buildTtyRuntime(
   yield* command(source, "git", ["apply", local]);
   yield* images(source, recipe.postimages);
 
-  const clang = join(sdk, "bin", Deno.build.os === "windows" ? "clang.exe" : "clang");
+  const clang = join(sdk, "bin", host.endsWith("-windows") ? "clang.exe" : "clang");
   const version = (yield* command(source, clang, ["--version"])).split("\n")[0]?.trim();
   if (version !== recipe.compiler.version) {
     throw new Error(`WASI SDK compiler: expected ${recipe.compiler.version}, actual ${version}`);
@@ -179,20 +237,12 @@ export function* buildTtyRuntime(
 
   const generator = join(source, recipe.generator.path);
   verifyHash(recipe.generator.path, yield* until(readFile(generator)), recipe.generator.sha256);
-  yield* command(source, Deno.execPath(), [
-    "run",
-    "--no-config",
-    "--no-lock",
-    "--allow-read",
-    "--allow-write",
-    generator,
-  ]);
-  const generated = yield* readTextFile(join(source, "wasm.ts"));
-  pinned("wasm.ts", new TextEncoder().encode(generated), recipe.expected.wasmSource);
-  const payload = /const compressed=d\(("[^"]*"),(\d+)\);/.exec(generated);
-  if (!payload) {
-    throw new Error("wasm.ts: no encoded engine payload");
-  }
+  const generated = pinned(
+    "wasm.ts",
+    yield* tools.generate({ path: generator, source, scratch }),
+    recipe.expected.wasmSource,
+  );
+  verifyHash(recipe.generator.path, yield* until(readFile(generator)), recipe.generator.sha256);
 
   const files: Record<string, string> = { "NOTICE.txt": notice };
   const esm = join(npm, "esm");
@@ -203,12 +253,7 @@ export function* buildTtyRuntime(
     let text = yield* readTextFile(join(esm, name));
     if (name.endsWith(".js")) {
       if (name === "wasm.js") {
-        text = replaceOnce(
-          text,
-          /const compressed = d\("[^"]*", \d+\);/,
-          `const compressed = d(${payload[1]}, ${payload[2]});`,
-          name,
-        );
+        text = replaceTtyPayload(text, new TextDecoder().decode(generated));
       }
       text = `// @ts-self-types="./${name.slice(0, -".js".length)}.d.ts"\n${text}`;
     }
@@ -219,18 +264,19 @@ export function* buildTtyRuntime(
 
 /** Refuse any set that is not exactly the recipe's runtime, byte for byte. */
 export function verifyTtyRuntime(
-  files: Readonly<Record<string, string>>,
+  files: Readonly<Record<string, string | Uint8Array>>,
   expected: Readonly<Record<string, string>>,
 ): void {
   for (const name of new Set([...Object.keys(files), ...Object.keys(expected)])) {
-    const hash = expected[name];
-    const text = files[name];
-    if (hash === undefined || text === undefined) {
+    // A file may be called what every object already answers to, such as `constructor`.
+    const hash = Object.hasOwn(expected, name) ? expected[name] : undefined;
+    const content = Object.hasOwn(files, name) ? files[name] : undefined;
+    if (hash === undefined || content === undefined) {
       throw new Error(
-        `tty runtime ${name}: expected ${hash ?? "absent"}, actual ${text === undefined ? "missing" : "unexpected file"}`,
+        `tty runtime ${name}: expected ${hash ?? "absent"}, actual ${content === undefined ? "missing" : "unexpected file"}`,
       );
     }
-    verifyHash(`tty runtime ${name}`, text, hash);
+    verifyHash(`tty runtime ${name}`, content, hash);
   }
 }
 

@@ -32,6 +32,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Pull-request reads, search and check logs retained by a run | [DEC-031](#dec-031-one-installer-gives-a-retaining-host-its-github-reads); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Bun installs in the native rows | [DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install); [the release process specification](release-process-spec.md#the-native-dependency-phase) owns current behavior. |
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
+| Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 
 ---
 
@@ -1428,3 +1429,54 @@ Bun 1.5.0 is part of the derivation, so changing the Bun pin or the recipe's
 again. Each native row downloads the producer's packages into an empty cache of
 its own. `deno task setup` prepares a contributor's checkout as before and needs
 Node and npm.
+
+## DEC-034: Bun prepares the terminal runtime with the encoder Deno uses
+
+**Status:** Decided
+
+**Date:** 2026-12-24
+
+### Context
+
+The terminal runtime carries its engine as a Brotli stream, and the recipe pins that
+stream. Upstream's generator makes it with Deno's `node:zlib`. Bun's `node:zlib` has
+a different encoder and makes a shorter stream that decodes to the same engine.
+A checkout prepared with Bun alone needs the bytes that ship.
+
+### Decision
+
+Bun compiles the encoder Deno uses, the Rust crate `brotli` 6.0.0, to WASM from
+locked source on each preparation, and runs upstream's generator with its one import
+pointed at that encoder. Everything else is the build `deno task deps` runs. The
+digests this needs are constants of `scripts/prepare-tty-bun.ts`: the recipe's schema
+drops keys it does not name, so a digest added there would check nothing.
+
+The four POSIX `standalone-bun` rows each rebuild the runtime in scratch and compare
+it with the one Deno prepared. Windows verifies the bytes it was given. A row that is
+assigned a rebuild never falls back to verifying.
+
+A tool that cannot be shown to have stopped ends the preparation, and its scratch
+stays. Waiting without a limit could hang on a process nobody reaps, and removing the
+scratch could take files from under a compiler that is still writing.
+
+### Alternatives
+
+- Accepting any stream that decodes to the engine would give the runtime two
+  identities, and a check of its hash would no longer prove what ships.
+- Recording Bun's stream would change shipped bytes for a preparation detail, and tie
+  them to Bun's encoder instead.
+- A native build of the crate uses the host's `log2f`, which can differ between
+  machines.
+- Replacing Bun's `node:zlib` with a preload would also reach the decoder that the
+  generated module imports. Bun does not let a plugin override a built-in.
+- Tracking the built encoder would add a binary that no reviewer can read.
+- Building on Windows needs an owner for the process trees of Cargo and clang there,
+  which does not exist.
+
+### Consequences
+
+A Bun preparation needs Rustup, Git and tar, and downloads a Rust toolchain each
+time. The match with Deno's encoder is measured for this engine, so any new engine,
+generator, Deno, Rust or crate has to be measured again
+([the producer's provenance](../packages/cli/vendor/tty/PROVENANCE.md)). A Windows
+contributor needs a runtime from a macOS or Linux checkout of the same commit.

@@ -1109,9 +1109,12 @@ targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 terminals and signals and runs only on macOS and Linux. The matrix also runs
 `scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
 suite, while the Node and Bun shards exclude it.
-Before the suites, each row rebuilds the Claude module once and [compares it with the one Deno
-prepared](release-process-spec.md#preparing-it-with-bun), within five minutes.
-Each row runs its remaining suites even when that comparison or an earlier
+Before the suites, each row rebuilds the Claude module once and
+[compares it with the one Deno prepared](release-process-spec.md#preparing-it-with-bun)
+within five minutes. It then checks the terminal runtime Deno prepared, within ten minutes: the four POSIX rows
+[rebuild and compare it](release-process-spec.md#preparing-the-terminal-runtime-with-bun),
+and Windows verifies its bytes.
+Each row runs its remaining suites even when either check or an earlier
 suite fails. The job
 needs the required `standalone-bun-inputs` job, which prepares
 the generated modules every row embeds. After downloading them, each row installs

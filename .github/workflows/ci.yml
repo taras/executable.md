@@ -803,6 +803,13 @@ jobs:
       - name: Claude adapter rebuilt with Bun, against the module Deno prepared
         timeout-minutes: 5
         run: bun --no-install scripts/prepare-claude-bun.ts --compare
+      # Every POSIX row rebuilds the downloaded runtime in scratch, from downloads of
+      # its own, and compares. Windows verifies its bytes. It stays what every suite
+      # below embeds.
+      - name: Check the prepared terminal runtime with Bun
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bun --no-install scripts/prepare-tty-bun.ts ${{ matrix.target == 'x86_64-pc-windows-msvc' && '--verify' || '--compare' }}
 
       # Whatever the step before it came to, here and below, so one failure does
       # not hide another.
