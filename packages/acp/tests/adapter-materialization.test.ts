@@ -176,41 +176,36 @@ describe("Tier AM — embedded adapter materialization", () => {
     const registry = overlaidAdapterRegistry(adapters, baseline);
     const deps = embeddedAdapterDependencies(adapters);
 
-    // The two this build patches resolve to structured two-member argv for ACPX
-    // while keeping the legacy quoted XMD command coordinate for keys, routes
-    // and selectors.
-    for (const provider of ["codex", "claude"]) {
-      const resolved = registry.resolve(provider);
-      const expectedArgv = ["node", adapters.executablePath(provider)];
-      expect(resolved).toEqual(expectedArgv);
-      expect(registry.resolve(provider)).not.toBe(resolved);
-      expect(resolveAgentCommand(registry, provider)).toBe(adapters.command(provider));
-      // Plain POSIX path: ACPX's vector spelling drops quotes while the legacy
-      // XMD coordinate always quotes the script path.
-      expect(agentCommandIdentity(resolved)).not.toBe(adapters.command(provider));
-      expect(resolved).not.toEqual(baseline.resolve(provider));
-      expect(deps.adapterBuild?.(provider, adapters.command(provider))).toEqual({
-        version: expect.any(String),
-        digest: `sha256:${digestOf(provider)}`,
-      });
-      expect(deps.adapterBuild?.(provider, agentCommandIdentity(expectedArgv))).toBe(undefined);
-      expect(yield* deps.agentProcessEnv!(provider, "opaque --custom")).toBe(undefined);
+    // Both plain POSIX and synthetic Windows roots resolve to fresh two-member
+    // argv for ACPX while keeping the legacy quoted XMD coordinate distinct
+    // from ACPX's rendered vector text.
+    for (const candidate of [
+      adapters,
+      createEmbeddedAdapters("C:\\Users\\Alice Smith\\xmd adapters"),
+    ]) {
+      const overlaid =
+        candidate === adapters ? registry : overlaidAdapterRegistry(candidate, baseline);
+      for (const provider of ["codex", "claude"]) {
+        const expectedArgv = ["node", candidate.executablePath(provider)];
+        const resolved = overlaid.resolve(provider);
+        expect(resolved).toEqual(expectedArgv);
+        expect(overlaid.resolve(provider)).not.toBe(resolved);
+        expect(resolveAgentCommand(overlaid, provider)).toBe(candidate.command(provider));
+        expect(agentCommandIdentity(resolved)).not.toBe(candidate.command(provider));
+        if (candidate === adapters) {
+          expect(resolved).not.toEqual(baseline.resolve(provider));
+          expect(deps.adapterBuild?.(provider, adapters.command(provider))).toEqual({
+            version: expect.any(String),
+            digest: `sha256:${digestOf(provider)}`,
+          });
+          expect(deps.adapterBuild?.(provider, agentCommandIdentity(expectedArgv))).toBe(undefined);
+          expect(yield* deps.agentProcessEnv!(provider, "opaque --custom")).toBe(undefined);
+        }
+      }
     }
 
-    // Synthetic Windows separators also distinguish the legacy coordinate
-    // (single backslashes) from ACPX's JSON-escaped vector spelling.
-    const winRoot = "C:\\Users\\Alice Smith\\xmd adapters";
-    const winAdapters = createEmbeddedAdapters(winRoot);
-    const winRegistry = overlaidAdapterRegistry(winAdapters, baseline);
-    for (const provider of ["codex", "claude"]) {
-      const resolved = winRegistry.resolve(provider);
-      expect(resolved).toEqual(["node", winAdapters.executablePath(provider)]);
-      expect(resolveAgentCommand(winRegistry, provider)).toBe(winAdapters.command(provider));
-      expect(agentCommandIdentity(resolved)).not.toBe(winAdapters.command(provider));
-    }
-
-    // Decorators spreading a real factory result keep vector qualification only
-    // while the command and entry path remain unchanged.
+    // Spread and delegating decorators preserve carried pairing only while the
+    // command and entry remain intact; overridden or replaced registries do not.
     const spreadDecorated = overlaidAdapterRegistry({ ...adapters, *materialize() {} }, baseline);
     expect(spreadDecorated.resolve("codex")).toEqual(["node", adapters.executablePath("codex")]);
     expect(resolveAgentCommand(spreadDecorated, "codex")).toBe(adapters.command("codex"));
@@ -222,25 +217,15 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(overriddenCommand.resolve("codex")).toBe("custom-codex");
     expect(resolveAgentCommand(overriddenCommand, "codex")).toBe("custom-codex");
 
-    // A delegating registry decorator (like the REPL headless-children wrapper)
-    // preserves the carried vector, legacy coordinate, selector matching and
-    // store translation without copying registry-level properties.
     const delegating = {
-      resolve(name: string) {
-        if (name === "xmd") {
-          throw new Error("The XMD backend command has not been prepared.");
-        }
-        return registry.resolve(name);
-      },
-      list: () => [...new Set([...registry.list(), "xmd"])],
+      resolve: (name: string) => registry.resolve(name),
+      list: () => registry.list(),
     };
     for (const provider of ["codex", "claude"]) {
       expect(delegating.resolve(provider)).toEqual(["node", adapters.executablePath(provider)]);
       expect(resolveAgentCommand(delegating, provider)).toBe(adapters.command(provider));
     }
 
-    // A replaced registry never receives legacy coordinate conversion, and
-    // baseline string/array overrides delegate unchanged.
     const replaced = createAgentRegistry({
       overrides: {
         codex: ["node", adapters.executablePath("codex")],

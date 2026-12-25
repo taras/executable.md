@@ -1,8 +1,9 @@
 import { ensure } from "effection";
-import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
+import type { Operation } from "effection";
+import { ensureDir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createAcpxSessionStore } from "../src/session-store.ts";
 
 /** A readable adapter reason, as a usage limit reports one. */
@@ -191,4 +192,35 @@ export function* world(trace = false) {
     return save(record);
   };
   return { dir, agent, registry, store, storeCalls };
+}
+
+export function* writeEmbeddedPeer(
+  scriptPath: string,
+  controlDir: string,
+  source = AGENT_SOURCE,
+): Operation<void> {
+  yield* ensureDir(controlDir);
+  yield* ensureDir(dirname(scriptPath));
+  yield* writeTextFile(
+    scriptPath,
+    source.replace(
+      "const controlDirectory = process.argv[2];",
+      `const controlDirectory = ${JSON.stringify(controlDir)};`,
+    ),
+  );
+}
+
+export function* readPeerMethods(logPath: string): Operation<[string, string | undefined][]> {
+  const raw = yield* readTextFile(logPath);
+  return raw
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line): [string, string | undefined] => {
+      const parsed = JSON.parse(line);
+      return [
+        String(parsed.method),
+        typeof parsed.sessionId === "string" ? parsed.sessionId : undefined,
+      ];
+    });
 }

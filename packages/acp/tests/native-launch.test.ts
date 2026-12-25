@@ -16,6 +16,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensure, Ok, scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { Agent, sameExecutableBuild } from "@executablemd/agent/api";
@@ -57,8 +58,7 @@ import {
   w as normalizeAgentCommandInput,
 } from "../vendor/acpx/generated/agent-registry-a37d3da6.js";
 import { AGENT_SOURCE } from "./released-peer.ts";
-import { ensureDir, readTextFile, rm as removePath, writeTextFile } from "@effectionx/fs";
-import { mkdtemp } from "node:fs/promises";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
 import {
   ADVERTISED_NATIVE_LAUNCH,
   allocatesIdentity,
@@ -5942,8 +5942,7 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
   it("NL-ARGV1: shipped bindings omit adapterCommand and one injected string pin changes only its child", function* () {
     for (const name of ["claude", "codex"] as const) {
       yield* scoped(function* () {
-        const dir = yield* until(mkdtemp(join(tmpdir(), `xmd-nl-pin-${name} `)));
-        yield* ensure(() => removePath(dir, { recursive: true, force: true }));
+        const dir = yield* useTempDirectory(`xmd-nl-pin-${name} `);
         yield* useFlatWorld(dir);
         yield* Agent.around(
           {
@@ -5962,7 +5961,6 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
         }
         expect(adapter.binding.adapterCommand).toBe(undefined);
         const peer = join(dir, "agent.cjs");
-        yield* ensureDir(dir);
         yield* writeTextFile(peer, AGENT_SOURCE);
         const pin = `node "${peer}"`;
         const owner = makeCoordinator();
@@ -5989,9 +5987,8 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
           },
         );
         const subscription = yield* provider.promptStream("hello", { session: "pinned" });
-        let next = yield* subscription.next();
-        while (!next.done) {
-          next = yield* subscription.next();
+        while (!(yield* subscription.next()).done) {
+          // drain turn events
         }
         const key = owner.acquisitions[0]!.key;
         expect(key.agent).toBe(carried.command(name));
@@ -6001,27 +5998,24 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
   });
 
   it("NL-ARGV2: real ACPX child observes exact explicit argv boundaries and command-parts rules", function* () {
-    const root = yield* until(mkdtemp(join(tmpdir(), "xmd-nl-argv ")));
-    yield* ensure(() => removePath(root, { recursive: true, force: true }));
-    yield* ensureDir(root);
+    const root = yield* useTempDirectory("xmd-nl-argv ");
     const adapters = createEmbeddedAdapters(join(root, "adapter cache"));
     const base = createAgentRegistry();
 
-    // Built-in installed package lookup applies only to stock defaults, never to
-    // carried adapter vectors; OpenCode prefers installed only on exact default argv.
-    for (const agent of ["claude", "codex"] as const) {
-      const stock = agentCommandIdentity(base.resolve(agent));
+    // Built-in installed lookup applies only to stock defaults, never to carried
+    // vectors; OpenCode prefers installed only on its exact default argv.
+    for (const [agent, pkg] of [
+      ["claude", "@agentclientprotocol/claude-agent-acp"],
+      ["codex", "@agentclientprotocol/codex-acp"],
+    ] as const) {
       const opts = {
         resolvePackageRoot: () => root,
         existsSync: () => true,
-        readFileSync: () =>
-          JSON.stringify({
-            name: `@agentclientprotocol/${agent === "codex" ? "codex-acp" : "claude-agent-acp"}`,
-            bin: "installed.js",
-            version: "1.0.0",
-          }),
+        readFileSync: () => JSON.stringify({ name: pkg, bin: "installed.js", version: "1.0.0" }),
       };
-      expect(resolveBuiltInAgentLaunch(stock, opts)?.source).toBe("installed");
+      expect(
+        resolveBuiltInAgentLaunch(agentCommandIdentity(base.resolve(agent)), opts)?.source,
+      ).toBe("installed");
       expect(
         resolveBuiltInAgentLaunch(
           agentCommandIdentity(["node", adapters.executablePath(agent)]),
@@ -6042,8 +6036,8 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
       ),
     ).toBe(undefined);
 
-    // Raw command strings stay supported on POSIX and are refused on Windows;
-    // explicit argv survives Windows verbatim while direct .sh stays refused.
+    // Raw strings stay supported on POSIX and are refused on Windows; explicit
+    // argv survives Windows verbatim while direct .sh stays refused.
     const raw = normalizeAgentCommandInput('node "/plain/dist/index.js"');
     expect(resolveAgentCommandParts(raw.agentCommand, raw.agentArgv, "darwin")).toEqual({
       command: "node",
@@ -6079,11 +6073,10 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
       ),
     );
     const args = [peer, "", "alpha beta", 'a"b', "C:\\trailing\\", "a&b", "--acp"];
-    const store = createAcpxSessionStore(root);
     yield* scoped(function* () {
       const runtime = createAcpRuntime({
         cwd: root,
-        sessionStore: store,
+        sessionStore: createAcpxSessionStore(root),
         permissionMode: "deny-all",
         nonInteractivePermissions: "deny",
         agentRegistry: createAgentRegistry({ overrides: { scribe: ["node", ...args] } }),

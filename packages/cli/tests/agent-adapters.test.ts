@@ -24,7 +24,7 @@ import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@ef
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { API, exec, useHostFiles, useQuietProcessOutput } from "@executablemd/runtime";
 import { collect, retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
@@ -35,7 +35,7 @@ import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
 import type { EmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
 import { agentCommandIdentity, resolveAgentCommand } from "../../acp/src/acpx-runtime.ts";
 import { deriveSessionKey } from "../../acp/src/session-key.ts";
-import { AGENT_SOURCE } from "../../acp/tests/released-peer.ts";
+import { readPeerMethods, writeEmbeddedPeer } from "../../acp/tests/released-peer.ts";
 import { makeCoordinator } from "../../acp/tests/helpers.ts";
 import { useScope, scoped, ensure, lift, until } from "effection";
 import type { Operation } from "effection";
@@ -366,63 +366,43 @@ function* assemblyInputs(
 }
 
 describe(ASSEMBLY_SUITE, () => {
-  const claude =
-    "HC3/HC4: run, Plan and REPL deliver the host selection to probe and live runtimes";
-  const codex =
-    "H3: run, Plan and REPL deliver the host Codex selection to probe and live runtimes";
-  const claudePlain =
-    "HC3/HC4 (plain root): run, Plan and REPL deliver the host selection when vector and legacy spellings differ";
-  const codexPlain =
-    "H3 (plain root): run, Plan and REPL deliver the host Codex selection when vector and legacy spellings differ";
-  it(claude, () => assemblyInputs("claude", claude));
-  it(codex, () => assemblyInputs("codex", codex));
-  it(claudePlain, () =>
-    assemblyInputs("claude", claudePlain, checkEnvironment, undefined, { plain: true }),
-  );
-  it(codexPlain, () =>
-    assemblyInputs("codex", codexPlain, checkEnvironment, undefined, { plain: true }),
-  );
+  for (const [agent, prefix] of [
+    ["claude", "HC3/HC4"],
+    ["codex", "H3"],
+  ] as const) {
+    const subject = agent === "codex" ? "host Codex selection" : "host selection";
+    const spaced = `${prefix}: run, Plan and REPL deliver the ${subject} to probe and live runtimes`;
+    const plain = `${prefix} (plain root): run, Plan and REPL deliver the ${subject} when vector and legacy spellings differ`;
+    it(spaced, () => assemblyInputs(agent, spaced));
+    it(plain, () => assemblyInputs(agent, plain, checkEnvironment, undefined, { plain: true }));
+  }
 
   for (const agent of EMBEDDED) {
     it(`REPL root provider preserves legacy key, host selection and record command on a plain root (${agent})`, function* () {
-      const root = yield* until(
-        realpath(yield* until(mkdtemp(join(tmpdir(), `xmd-repl-plain-${agent}-`)))),
-      );
-      yield* ensure(() => rm(root, { recursive: true, force: true }));
+      const root = yield* until(realpath(yield* useTempDirectory(`xmd-repl-plain-${agent}-`)));
       const workdir = join(root, "workspace");
       const storeDir = join(root, "store");
-      const adaptersRoot = join(root, "adapters");
-      yield* ensureDir(workdir);
       yield* ensureDir(join(workdir, ".git"));
       yield* ensureDir(storeDir);
 
-      const embedded = createEmbeddedAdapters(adaptersRoot);
-      const adapters = { ...embedded, *materialize() {} };
+      const embedded = createEmbeddedAdapters(join(root, "adapters"));
       const legacyCommand = embedded.command(agent);
       const entry = embedded.executablePath(agent);
       const argv = ["node", entry];
       const rendered = agentCommandIdentity(argv);
       expect(rendered).not.toBe(legacyCommand);
 
-      yield* ensureDir(dirname(entry));
-      yield* writeTextFile(
-        entry,
-        AGENT_SOURCE.replace(
-          "const controlDirectory = process.argv[2];",
-          `const controlDirectory = ${JSON.stringify(root)};`,
-        ),
-      );
+      yield* writeEmbeddedPeer(entry, root);
       const logPath = join(root, "methods.jsonl");
       const store = createAcpxSessionStore(storeDir);
       const routes = createMemorySessionRouteStore();
       const owner = makeCoordinator();
       const legacyKey = deriveSessionKey(legacyCommand, workdir, "repl-chat");
-      const vectorKey = deriveSessionKey(rendered, workdir, "repl-chat");
-      expect(vectorKey).not.toBe(legacyKey);
+      expect(deriveSessionKey(rendered, workdir, "repl-chat")).not.toBe(legacyKey);
       const variable = agent === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
       const selectedCommands: string[] = [];
 
-      function* runReplTurn(promptText: string): Operation<string> {
+      function* runReplTurn(promptText: string): Operation<unknown> {
         return yield* scoped(function* () {
           yield* useHostFiles();
           yield* API.Env.around({
@@ -435,20 +415,17 @@ describe(ASSEMBLY_SUITE, () => {
             provider: "acpx",
             defaultAgent: agent,
             permissionMode: "deny-all",
-            adapters,
+            adapters: { ...embedded, *materialize() {} },
           };
-          const base = hostAcpDependencies(stack);
           yield* assembleReplProfile(stack, NO_PLUGINS, {
             planWriterRoot: join(root, "plans"),
             acp: {
-              ...base,
+              ...hostAcpDependencies(stack),
               sessionStore: store,
               routeStore: routes,
               coordinator: owner.coordinator,
               advertiseNativeLaunch: [agent],
               advertiseClientNativeAttachment: ["claude"],
-              // Mirror embeddedAdapterDependencies' exact legacy-command check
-              // without invoking a real host CLI binary.
               // deno-lint-ignore require-yield
               *agentProcessEnv(name: string, command: string) {
                 selectedCommands.push(command);
@@ -458,35 +435,33 @@ describe(ASSEMBLY_SUITE, () => {
               },
             },
           });
-          const stream = new InMemoryStream();
           const execution = yield* executeInstalled(
             {
               ...retainedSource(
                 join(workdir, "turn.md"),
                 `<Session name="repl-chat"><Prompt text="${promptText}" /></Session>`,
               ),
-              stream,
+              stream: new InMemoryStream(),
             },
             [{ components: agentIdentityComponents() }],
           );
-          const renderedOutput = yield* collect(execution);
-          return typeof renderedOutput === "string"
-            ? renderedOutput
-            : JSON.stringify(renderedOutput);
+          return yield* collect(execution);
         });
       }
 
-      const firstOutput = yield* runReplTurn("marker");
-      expect(firstOutput).toContain("answer:marker");
+      const expectedRecord = {
+        agentCommand: legacyCommand,
+        agentArgv: argv,
+        acpSessionId: "fixed-session",
+        agentSessionId: "native-fixed-session",
+      };
+      expect(yield* runReplTurn("marker")).toContain("answer:marker");
       expect(selectedCommands.length).toBeGreaterThan(0);
       expect(selectedCommands.every((command) => command === legacyCommand)).toBe(true);
-
-      const stored = yield* until(store.load(legacyKey));
-      expect(stored?.agentCommand).toBe(legacyCommand);
-      expect(stored?.agentArgv).toEqual(argv);
-      expect(stored?.acpSessionId).toBe("fixed-session");
-      expect(stored?.agentSessionId).toBe("native-fixed-session");
-      expect(yield* until(store.load(vectorKey))).toBe(undefined);
+      expect(yield* until(store.load(legacyKey))).toMatchObject(expectedRecord);
+      expect(yield* until(store.load(deriveSessionKey(rendered, workdir, "repl-chat")))).toBe(
+        undefined,
+      );
       expect(
         owner.acquisitions.every(
           (entry) => entry.key.agent === legacyCommand && entry.key.sessionKey === legacyKey,
@@ -498,22 +473,12 @@ describe(ASSEMBLY_SUITE, () => {
 
       // A second REPL scope reopens the same legacy record without creating a new session.
       yield* writeTextFile(logPath, "");
-      const secondOutput = yield* runReplTurn("recall");
-      expect(secondOutput).toContain("answer:recall:marker");
-      const methods = (yield* readTextFile(logPath))
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => String(JSON.parse(line).method));
+      expect(yield* runReplTurn("recall")).toContain("answer:recall:marker");
+      const methods = (yield* readPeerMethods(logPath)).map(([method]) => method);
       expect(methods).not.toContain("session/new");
       expect(methods).toContain("session/load");
       expect(methods).toContain("session/prompt");
-
-      const afterSecond = yield* until(store.load(legacyKey));
-      expect(afterSecond?.agentCommand).toBe(legacyCommand);
-      expect(afterSecond?.agentArgv).toEqual(argv);
-      expect(afterSecond?.acpSessionId).toBe(stored?.acpSessionId);
-      expect(afterSecond?.agentSessionId).toBe(stored?.agentSessionId);
+      expect(yield* until(store.load(legacyKey))).toMatchObject(expectedRecord);
       expect(yield* routes.read(tuple)).toEqual(route);
     });
   }
