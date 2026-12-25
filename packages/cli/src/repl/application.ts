@@ -6502,9 +6502,16 @@ function askingNode(
     const reveal = reveals.get(part.key);
     return reveal === undefined ? part : revealing(part, reveal);
   });
-  // Where the form scrolls, its first row of text is a stop the arrows scroll from.
-  const rows =
-    asking.window === undefined ? placed : anchored(placed, ASKING_ANCHOR, "asking", focused);
+  // Where the form scrolls, the question's text is a stop the arrows scroll from. Between
+  // the fields it would stand in the way to the next one, so there it needs an empty window.
+  const reads =
+    asking.window !== undefined &&
+    (placed.some((one) => /^asking:(?:message|form:title|form:about)/.test(one.key)) ||
+      !placed.some((one) => {
+        const read = readDescription(one.description);
+        return !ASKING_ACTIONS.has(one.key) && isControl(read.component, read.input);
+      }));
+  const rows = reads ? anchored(placed, ASKING_ANCHOR, "asking", focused) : placed;
   return {
     node: {
       key: ASKING_FORM,
