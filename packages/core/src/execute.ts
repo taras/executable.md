@@ -129,7 +129,7 @@ import {
   terminalCaptures,
   TerminalCaptures,
 } from "./terminal-captures.ts";
-import type { TerminalPassageObserver } from "./terminal-captures.ts";
+import type { KeptText, TerminalPassageObserver } from "./terminal-captures.ts";
 import { createExactSource } from "./output/exact-source.ts";
 import type { ExactSource as ExactSourceRecord } from "./output/exact-source.ts";
 import { DocumentOutput } from "./api.ts";
@@ -2455,9 +2455,16 @@ function* documentWorkflow(
       const passages = captures?.rendered(selected) ?? [];
       let at = 0;
       for (const run of runs) {
-        captures?.announce(run, passagesWithin(passages, at, at + run.text.length));
-        yield* ephemeral(DocumentOutput.operations.output(run.text, run.exact));
-        captures?.announce(undefined);
+        const output = () => DocumentOutput.operations.output(run.text, run.exact);
+        yield* ephemeral(
+          captures === undefined
+            ? output()
+            : captures.announced(
+                run.text,
+                passagesWithin(passages, at, at + run.text.length),
+                output,
+              ),
+        );
         at += run.text.length;
       }
       const text = runs.map((run) => run.text).join("");
@@ -3060,14 +3067,17 @@ function* executeDocument(
       return;
     }
     closed = true;
-    const tail = documentText?.finish() ?? "";
-    documentText = undefined;
-    if (tail !== "") {
-      emittedText += tail;
-      captures?.live(tail, tail, undefined);
-      yield* channel.send(tail);
-    }
-    yield* channel.close(text);
+    yield* scoped(function* () {
+      // Whatever the last piece meets, a reader is always told the output ended.
+      yield* ensure(() => channel.close(text));
+      const tail = documentText?.finish() ?? "";
+      documentText = undefined;
+      if (tail !== "") {
+        emittedText += tail;
+        captures?.live(tail, tail, []);
+        yield* channel.send(tail);
+      }
+    });
   }
   /**
    * This root's own authority to end as cancelled, while it is still open.
@@ -3119,13 +3129,26 @@ function* executeDocument(
       documentText = inputs?.text();
       yield* DocumentOutput.around({
         *output([received]) {
-          const text = restoring ? received : (documentText?.write(received) ?? received);
+          const kept: KeptText[] = [];
+          const text =
+            restoring || documentText === undefined
+              ? received
+              : documentText.write(
+                  received,
+                  captures && ((start, end, at) => void kept.push({ start, end, at })),
+                );
           if (!restoring && !(yield* clearsLiveOutput(text))) {
             return;
           }
           emitted = true;
           emittedText += text;
-          captures?.live(received, text, shownText(inputs));
+          captures?.live(
+            received,
+            text,
+            restoring || documentText === undefined
+              ? [{ start: 0, end: received.length, at: 0 }]
+              : kept,
+          );
           yield* channel.send(text);
         },
       });
@@ -3574,7 +3597,11 @@ function* executeDocument(
       // it rendered first reaches consumers before its failure does.
       if (!emitted && result.output) {
         restoring = true;
-        yield* DocumentOutput.operations.output(result.output);
+        const { output } = result;
+        const restore = () => DocumentOutput.operations.output(output);
+        yield* captures === undefined
+          ? restore()
+          : captures.announced(output, captures.recorded(output), restore);
         restoring = false;
       }
 
@@ -4455,7 +4482,7 @@ function* invoke(
       const observer = installation.terminalPassages;
       const live = observer?.live;
       const settled = observer?.settled;
-      return observer === undefined
+      return live === undefined && settled === undefined
         ? []
         : [
             Object.freeze({

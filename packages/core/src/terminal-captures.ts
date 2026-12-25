@@ -9,6 +9,10 @@
  * document computed and a binding inherited from an earlier execution are none
  * of them.
  *
+ * Such a line is only a candidate. What surrounds it can still make it part of a
+ * list, a code block or an open emphasis, so the rendered Output is read as
+ * Markdown, with a stand-in for each candidate, before any becomes a passage.
+ *
  * The record is kept beside the segments and never on them, for the reason
  * `exact-source.ts` gives. It opens only for the execution's own exact-source
  * record, which only core holds, and it ends with the scope that made it. An
@@ -17,9 +21,10 @@
 
 import { createContext } from "effection";
 import type { Context, Operation } from "effection";
+import { Lexer } from "marked";
 import type { ExactSource } from "./output/exact-source.ts";
-import type { Emission } from "./render.ts";
 import { renderSegment } from "./render.ts";
+import { INPUT_REPLACEMENT } from "./secrets/input-schema.ts";
 import type { Segment } from "./types.ts";
 
 /** One passage, as a half-open range of UTF-16 offsets into the text beside it. */
@@ -38,7 +43,8 @@ export interface TerminalPassages {
  * Observe where command text lies in what an execution renders.
  *
  * Observation only: neither callback changes the text, its delivery or the
- * recorded result, and each is handed frozen data of its own.
+ * recorded result, one that throws is ignored, and each is handed frozen data of
+ * its own.
  */
 export interface TerminalPassageObserver {
   /**
@@ -46,7 +52,13 @@ export interface TerminalPassageObserver {
    * chunk is reported, in order, whether or not it holds a passage.
    */
   live?(chunk: TerminalPassages): void;
-  /** The rendered text the root result is about to record. */
+  /**
+   * The rendered text the root result is about to record.
+   *
+   * Told before the record is written, so a host can store it beside the result.
+   * Chunks may still follow: a failed document's output is delivered once its
+   * result is recorded, and protected-input display can hold back a last piece.
+   */
   settled?(output: TerminalPassages): void;
 }
 
@@ -55,10 +67,18 @@ const NONE: readonly TerminalPassage[] = Object.freeze([]);
 /** A whole line of direct references and the whitespace around them. */
 const CAPTURE_LINE = /^\s*(?:\{[a-zA-Z_$][\w$]*\.(?:stdout|stderr)\}\s*)+$/;
 const REFERENCE = /\{([a-zA-Z_$][\w$]*)\.(stdout|stderr)\}/g;
-/** A code span, which CommonMark lets run across the lines of one paragraph. */
-const CODE_SPAN = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g;
+/** A document or property reference whose name runs on into the next line. */
+const SPANNING_REFERENCE = /\{(?:meta|props)\.[^}\n]*\n/;
+/** A character Unicode reserves from text, around the number of a passage. */
+const STAND_IN = "\uFDD0";
+/** The most text around the passages that is read to place them. */
+const SURROUNDING = 256 * 1024;
+/** The longest paragraph read for inline Markdown, which can cost its square. */
+const PARAGRAPH = 4096;
+const INLINE_MARKDOWN = /[*_[\]`<~&\\]/;
 
 interface ShellResult {
+  readonly name: string;
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -67,7 +87,7 @@ interface ShellResult {
 export interface AuthoredText {
   readonly authored: string;
   readonly healed: string;
-  /** Whether the stretch starts and ends at the edge of an authored line. */
+  /** Whether its first line starts one, and its last is whole without a line break. */
   readonly starts: boolean;
   readonly ends: boolean;
 }
@@ -76,121 +96,102 @@ export class TerminalCaptures {
   readonly #observers: readonly TerminalPassageObserver[];
   readonly #results = new WeakMap<object, ShellResult>();
   readonly #passages = new WeakMap<Segment, readonly TerminalPassage[]>();
-  /** Text whose first line starts a line of its own, and whose last one ends one. */
-  readonly #starting = new WeakSet<Segment>();
-  readonly #ending = new WeakSet<Segment>();
+  /** The last text of an `<Output>` body, whose closing tag may share its line. */
+  readonly #last = new WeakSet<Segment>();
   #announced: TerminalPassages | undefined;
+  #settled: TerminalPassages | undefined;
 
   constructor(observers: readonly TerminalPassageObserver[]) {
     this.#observers = observers;
   }
 
-  /** Remember the exact object a bound shell result was published as. */
-  bound(result: ShellResult): void {
-    this.#results.set(result, { stdout: result.stdout, stderr: result.stderr });
+  /** Remember the exact object a shell result was bound as, and its name. */
+  bound(name: string, result: Omit<ShellResult, "name">): void {
+    this.#results.set(result, { name, stdout: result.stdout, stderr: result.stderr });
+  }
+
+  /** Record where the body of one `<Output>` ends. */
+  body(segments: readonly Segment[]): void {
+    const last = segments.at(-1);
+    if (last !== undefined) {
+      this.#last.add(last);
+    }
   }
 
   /**
-   * Record where lines start and end in the body of one `<Output>`.
+   * Whether the text at `index` starts an authored line, and whether its last
+   * line is whole without a line break of its own.
    *
-   * The body's own edges do. So do those of an element written with its tags on
-   * lines of their own, which a scan leaves as a body ending in a line break.
+   * The first text of a list counts as starting one. Where its opening tag shares
+   * a line with other text, the rendered line shows it.
    */
-  body(segments: readonly Segment[]): void {
-    const [first] = segments;
-    const last = segments.at(-1);
-    if (first !== undefined && last !== undefined) {
-      this.#starting.add(first);
-      this.#ending.add(last);
-    }
-    this.#nested(segments);
-  }
-
-  #nested(segments: readonly Segment[]): void {
-    for (const one of segments) {
-      if (one.type !== "component") {
-        continue;
-      }
-      const last = one.children.at(-1);
-      if (one.lineEnd !== undefined && last?.type === "text" && last.content.endsWith("\n")) {
-        this.body(one.children);
-      } else {
-        this.#nested(one.children);
-      }
-    }
-  }
-
-  /** Whether the text at `index` starts and ends at the edge of an authored line. */
   edges(segments: readonly Segment[], index: number): { starts: boolean; ends: boolean } {
-    const text = segments[index]!;
     const before = segments[index - 1];
-    const after = segments[index + 1];
     return {
       starts:
-        this.#starting.has(text) ||
-        before?.type === "codeBlock" ||
-        (before?.type === "component" && before.lineEnd !== undefined),
-      ends: this.#ending.has(text) || after?.type === "codeBlock",
+        before === undefined ||
+        before.type === "codeBlock" ||
+        (before.type === "component" && before.lineEnd !== undefined),
+      ends: this.#last.has(segments[index]!),
     };
   }
 
   /**
    * Substitute one stretch of text and say where its capture lines went.
    *
-   * `substitute` stays the one authority on the text: when working line by line
-   * would give anything else, its own answer stands and there is no passage.
+   * Every piece is substituted once, because reading a binding can run what a
+   * document put there. Pieces join to what the whole would give, since only a
+   * {@link SPANNING_REFERENCE} reaches past the end of a line.
    */
   substituted(
     text: AuthoredText,
     bindings: Record<string, unknown>,
     substitute: (text: string) => string,
   ): TerminalPassages {
-    const whole = substitute(text.healed);
+    const lines = this.#captureLines(text, bindings);
     const passages: TerminalPassage[] = [];
-    const written = text.authored.split("\n");
-    const lines = text.healed.split("\n");
     let content = "";
-    let prose: string[] = [];
     let at = 0;
-    const flush = () => {
-      if (prose.length > 0) {
-        content += substitute(prose.join(""));
-        prose = [];
-      }
-    };
-    const spans = text.healed.includes("`") ? [...text.healed.matchAll(CODE_SPAN)] : [];
-    for (const [index, line] of lines.entries()) {
-      const last = index === lines.length - 1;
-      const from = at;
-      at += line.length + 1;
-      const eligible =
-        line === written[index] &&
-        (index > 0 || text.starts) &&
-        (!last || text.ends) &&
-        this.#captured(line, bindings) &&
-        !spans.some(
-          (span) => span.index < from + line.length && from < span.index + span[0].length,
-        );
-      if (!eligible) {
-        prose.push(last ? line : `${line}\n`);
-        continue;
-      }
-      flush();
+    for (const { start, end } of lines) {
+      content += substitute(text.healed.slice(at, start));
+      const line = text.healed.slice(start, end);
       const shown = substitute(line);
-      const start = content.length + (line.length - line.trimStart().length);
-      const end = content.length + shown.length - (line.length - line.trimEnd().length);
-      if (end > start) {
-        passages.push(Object.freeze({ start, end }));
+      const from = content.length + (line.length - line.trimStart().length);
+      const to = content.length + shown.length - (line.length - line.trimEnd().length);
+      if (to > from) {
+        passages.push({ start: from, end: to });
       }
       content += shown;
-      if (!last) {
-        prose.push("\n");
-      }
+      at = end;
     }
-    flush();
-    return passages.length === 0 || content !== whole
-      ? { text: whole, passages: NONE }
-      : { text: whole, passages };
+    return { text: content + substitute(text.healed.slice(at)), passages };
+  }
+
+  /** The candidate lines of one stretch, without their line breaks. */
+  #captureLines(
+    { authored, healed, starts, ends }: AuthoredText,
+    bindings: Record<string, unknown>,
+  ): TerminalPassage[] {
+    const found: TerminalPassage[] = [];
+    if (!/\.std(?:out|err)\}/.test(healed) || SPANNING_REFERENCE.test(healed)) {
+      return found;
+    }
+    const unhealed = healed === authored ? healed.length : healedFrom(authored, healed);
+    let start = 0;
+    while (start < unhealed) {
+      const newline = healed.indexOf("\n", start);
+      const end = newline === -1 ? healed.length : newline;
+      if (
+        end <= unhealed &&
+        (start > 0 || starts) &&
+        (newline !== -1 || ends) &&
+        this.#captured(healed.slice(start, end), bindings)
+      ) {
+        found.push({ start, end });
+      }
+      start = end + 1;
+    }
+    return found;
   }
 
   #captured(line: string, bindings: Record<string, unknown>): boolean {
@@ -199,17 +200,21 @@ export class TerminalCaptures {
     }
     return [...line.matchAll(REFERENCE)].every(([, name = "", channel]) => {
       // `{meta.…}` and `{props.…}` are read from the document, never from a binding.
-      if (name === "meta" || name === "props" || !Object.hasOwn(bindings, name)) {
-        return false;
-      }
-      const value = bindings[name];
+      const value = name === "meta" || name === "props" ? undefined : dataOf(bindings, name);
       if (value === null || typeof value !== "object") {
         return false;
       }
       const held = this.#results.get(value);
-      const field = channel === "stdout" ? "stdout" : "stderr";
-      // A document that assigned over the field put its own string there.
-      return held !== undefined && Reflect.get(value, field) === held[field];
+      const text = channel === "stdout" ? held?.stdout : held?.stderr;
+      return (
+        text !== undefined &&
+        held?.name === name &&
+        // A document that assigned over the field put its own string there.
+        dataOf(value, channel ?? "") === text &&
+        // Protected-input display rewrote this one, and a replayed run has only
+        // the replacement to tell by.
+        !text.includes(INPUT_REPLACEMENT)
+      );
     });
   }
 
@@ -220,40 +225,59 @@ export class TerminalCaptures {
     }
   }
 
-  /** The passages of segments rendered one after another. */
+  /** The passages of segments rendered one after another, where Markdown leaves them. */
   rendered(segments: readonly Segment[]): readonly TerminalPassage[] {
-    const passages: TerminalPassage[] = [];
+    const candidates: TerminalPassage[] = [];
     let at = 0;
     for (const segment of segments) {
-      passages.push(...shifted(this.#passages.get(segment) ?? NONE, at));
+      candidates.push(...shifted(this.#passages.get(segment) ?? NONE, at));
       at += renderSegment(segment).length;
     }
-    return passages;
+    return candidates.length === 0
+      ? NONE
+      : standingAlone(segments.map(renderSegment).join(""), candidates);
   }
 
-  /** Say what the next output call carries, or that it is over. */
-  announce(emission: Emission | undefined, passages: readonly TerminalPassage[] = NONE): void {
-    this.#announced = emission === undefined ? undefined : { text: emission.text, passages };
+  /** Run one output call that carries this text. */
+  *announced(
+    text: string,
+    passages: readonly TerminalPassage[],
+    output: () => Operation<void>,
+  ): Operation<void> {
+    this.#announced = { text, passages };
+    try {
+      yield* output();
+    } finally {
+      this.#announced = undefined;
+    }
   }
 
   /**
    * Report one chunk as it leaves, following its passages through the filters.
    *
-   * What middleware changed keeps no coordinates. What protected-input display
-   * changed keeps those of every passage it left alone.
+   * `kept` is what protected-input display sent of `received` as it was.
    */
-  live(
-    received: string,
-    sent: string,
-    display: ((text: string) => string | undefined) | undefined,
-  ) {
+  live(received: string, sent: string, kept: readonly KeptText[]): void {
     const announced = this.#announced;
     const passages =
-      announced === undefined || announced.text !== received
+      announced === undefined
         ? NONE
-        : followed(received, sent, announced.passages, display);
-    this.#announced = undefined;
-    this.#report("live", sent, passages);
+        : announced.text === received
+          ? announced.passages
+          : respaced(announced.text, received, announced.passages);
+    if (announced !== undefined && passages.length > 0) {
+      this.#announced = undefined;
+    }
+    this.#report(
+      "live",
+      sent,
+      passages.flatMap(({ start, end }) => {
+        const within = kept.find((one) => one.start <= start && end <= one.end);
+        return within === undefined
+          ? []
+          : [{ start: start - within.start + within.at, end: end - within.start + within.at }];
+      }),
+    );
   }
 
   /** Report the text a root result records, as its display will show it. */
@@ -263,12 +287,23 @@ export class TerminalCaptures {
     display: ((text: string) => string | undefined) | undefined,
   ): void {
     const shown = display?.(text) ?? text;
-    this.#report("settled", shown, followed(text, shown, passages, display));
+    this.#settled = { text: shown, passages: followed(text, shown, passages, display) };
+    this.#report("settled", shown, this.#settled.passages);
+  }
+
+  /** The passages of a recorded output, when this is the one that was reported. */
+  recorded(text: string): readonly TerminalPassage[] {
+    return this.#settled?.text === text ? this.#settled.passages : NONE;
   }
 
   #report(kind: "live" | "settled", text: string, passages: readonly TerminalPassage[]): void {
     for (const observer of this.#observers) {
-      observer[kind]?.(Object.freeze({ text, passages: Object.freeze([...passages]) }));
+      const observed = passages.map(({ start, end }) => Object.freeze({ start, end }));
+      try {
+        observer[kind]?.(Object.freeze({ text, passages: Object.freeze(observed) }));
+      } catch {
+        // An observer decides nothing about the run it watches.
+      }
     }
   }
 }
@@ -286,7 +321,148 @@ export function passagesWithin(
 }
 
 function shifted(passages: readonly TerminalPassage[], by: number): readonly TerminalPassage[] {
-  return passages.map(({ start, end }) => Object.freeze({ start: start + by, end: end + by }));
+  return passages.map(({ start, end }) => ({ start: start + by, end: end + by }));
+}
+
+/** A property's own value, read without running anything a document put there. */
+function dataOf(holder: object, name: string): unknown {
+  return Object.getOwnPropertyDescriptor(holder, name)?.value;
+}
+
+/**
+ * Where healing's effect may begin: the paragraph whose open construct it closed.
+ *
+ * What it closed there was never finished, so where that construct ends is not
+ * something the text says.
+ */
+function healedFrom(authored: string, healed: string): number {
+  let same = 0;
+  while (same < authored.length && authored[same] === healed[same]) {
+    same += 1;
+  }
+  let from = 0;
+  for (const blank of authored.slice(0, same).matchAll(/\n[ \t\r]*(?=\n)/g)) {
+    from = blank.index + blank[0].length;
+  }
+  return from;
+}
+
+/**
+ * The candidates Markdown reads as plain lines of a paragraph of their own.
+ *
+ * Anywhere else — a list, a quote, a table, code, a heading, or between the ends
+ * of an emphasis or a link — the line belongs to what surrounds it.
+ */
+function standingAlone(
+  text: string,
+  candidates: readonly TerminalPassage[],
+): readonly TerminalPassage[] {
+  const captured = candidates.reduce((length, { start, end }) => length + end - start, 0);
+  if (text.length - captured > SURROUNDING) {
+    return NONE;
+  }
+  let shown = "";
+  let at = 0;
+  for (const [index, { start, end }] of candidates.entries()) {
+    const before = text.slice(at, start);
+    if (before.includes(STAND_IN)) {
+      return NONE;
+    }
+    shown += `${before}${STAND_IN}${index}${STAND_IN}`;
+    at = end;
+  }
+  if (text.includes(STAND_IN, at)) {
+    return NONE;
+  }
+  shown += text.slice(at);
+
+  const placed = new Set<string>();
+  const lexer = new Lexer();
+  for (const block of lexer.blockTokens(shown.replace(/\r\n?/g, "\n"), lexer.tokens)) {
+    if (block.type !== "paragraph" || !block.raw.includes(STAND_IN)) {
+      continue;
+    }
+    const plain = !INLINE_MARKDOWN.test(block.raw)
+      ? [block.raw]
+      : block.raw.length > PARAGRAPH
+        ? []
+        : lexer
+            .inlineTokens(block.raw)
+            .flatMap((inline) => (inline.type === "text" ? [inline.raw] : []));
+    const lines = new Set(block.raw.split("\n").map((line) => line.trim()));
+    for (const [mark] of plain.join("\n").matchAll(/\uFDD0\d+\uFDD0/g)) {
+      if (lines.has(mark)) {
+        placed.add(mark);
+      }
+    }
+  }
+  return candidates.filter(
+    ({ start, end }, index) =>
+      placed.has(`${STAND_IN}${index}${STAND_IN}`) && /\S/.test(text.slice(start, end)),
+  );
+}
+
+/** A stretch of received text that was sent as it was, and where it went. */
+export interface KeptText {
+  readonly start: number;
+  readonly end: number;
+  readonly at: number;
+}
+
+/**
+ * The passages of `before` in `after`, where only the space between them moved.
+ *
+ * Both texts have to hold the same characters in the same order once their
+ * whitespace is left out. That places each passage, and it stays one only if its
+ * own text, whitespace included, is still there.
+ */
+function respaced(
+  before: string,
+  after: string,
+  passages: readonly TerminalPassage[],
+): readonly TerminalPassage[] {
+  if (passages.length === 0) {
+    return NONE;
+  }
+  const kept: TerminalPassage[] = [];
+  const texts = passages.values();
+  let next = texts.next();
+  let from = 0;
+  let to = 0;
+  while (true) {
+    from = inkFrom(before, from);
+    to = inkFrom(after, to);
+    if (from === before.length || to === after.length) {
+      return from === before.length && to === after.length ? kept : NONE;
+    }
+    if (before[from] !== after[to]) {
+      return NONE;
+    }
+    while (!next.done && next.value.start <= from) {
+      const { start, end } = next.value;
+      const moved = to - (from - start);
+      if (from < end && moved >= 0 && after.startsWith(before.slice(start, end), moved)) {
+        kept.push({ start: moved, end: moved + end - start });
+      }
+      next = texts.next();
+    }
+    from += 1;
+    to += 1;
+  }
+}
+
+/** The next character that is not whitespace, or the end. */
+function inkFrom(text: string, from: number): number {
+  let at = from;
+  while (at < text.length) {
+    const code = text.charCodeAt(at);
+    // Printable ASCII is most of any output, and never whitespace.
+    if ((code > 32 && code < 127) || !/\s/.test(text[at]!)) {
+      break;
+    }
+    at += 1;
+  }
+  return at;
 }
 
 /**
@@ -313,7 +489,7 @@ function followed(
     const text = before.slice(start, end);
     const shown = rewrite?.(text) ?? "";
     if (shown === text) {
-      kept.push(Object.freeze({ start: joined.length, end: joined.length + shown.length }));
+      kept.push({ start: joined.length, end: joined.length + shown.length });
     }
     joined += shown;
     at = end;

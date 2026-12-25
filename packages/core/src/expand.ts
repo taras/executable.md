@@ -367,6 +367,8 @@ export interface OutputFrame {
   readonly declared: boolean;
   readonly active: boolean;
   readonly private: boolean;
+  /** Content a component was given, which renders wherever that component puts it. */
+  readonly projected?: true;
   readonly marks: WeakMap<Segment, readonly string[]>;
   readonly stringSelection?: Set<string>;
 }
@@ -446,7 +448,12 @@ function projectedOutput(
 ): OutputFrame | undefined {
   return caller === undefined
     ? undefined
-    : { ...caller, declared: bodyHasOutput(segments), marks: current?.marks ?? caller.marks };
+    : {
+        ...caller,
+        declared: bodyHasOutput(segments),
+        projected: true,
+        marks: current?.marks ?? caller.marks,
+      };
 }
 
 interface ProjectionState {
@@ -1263,9 +1270,12 @@ function* expandListSegments(
             : interpolated;
           return bound.replaceAll(ESCAPED_BRACE_PLACEHOLDER, "{");
         };
-        // Only text the root document itself wrote inside an `<Output>`.
+        // Only text the root document itself wrote inside an `<Output>`, and that
+        // renders there.
         const captures =
-          outputFrame?.active === true && outputFrame.source === ""
+          outputFrame?.active === true &&
+          outputFrame.source === "" &&
+          outputFrame.projected === undefined
             ? yield* terminalCaptures(environment?.sourceSegments)
             : undefined;
         const edges = captures?.edges(segments, index);
@@ -1889,7 +1899,7 @@ function* expandListSegments(
               stdout: settled.outcome.stdout,
               stderr: settled.outcome.stderr,
             };
-            (yield* terminalCaptures(environment?.sourceSegments))?.bound(result);
+            (yield* terminalCaptures(environment?.sourceSegments))?.bound(bindingName, result);
             evalEnv.values[bindingName] = result;
           }
           break;
