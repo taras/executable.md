@@ -10,8 +10,8 @@
       {/* It is on the screen by itself, joined to its heading by an edge, and the message box keeps the keys */}
       <Terminal.WaitForText text="? Sidekick asks" bold={true} as="heading" />
       <Terminal.WaitForText text="Submit to Sidekick" as="arrived" />
-      <Terminal.WaitForText text="▎" at={{row:heading.row + 1,column:heading.column - 2}} />
-      <Terminal.WaitForText text="▎" at={{row:arrived.row,column:heading.column - 2}} />
+      <Terminal.WaitForText text="┃" at={{row:heading.row + 1,column:heading.column - 2}} />
+      <Terminal.WaitForText text="┃" at={{row:arrived.row,column:heading.column - 2}} />
       <Terminal.WaitForText text="Close" at={{row:arrived.row,column:arrived.column - 8}} />
       <Terminal.WaitForText text="Answer Sidekick" as="open" />
       <Terminal.WaitForText text="Stop Sidekick" />
