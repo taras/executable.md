@@ -17,6 +17,7 @@ import {
 import process from "node:process";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { ReplClock } from "../../../packages/cli/src/repl/frame.ts";
 import { decodeLocation } from "../../../packages/cli/src/repl/route.ts";
 import {
   privateDataEnvironment,
@@ -58,6 +59,10 @@ declare const Bun: {
 };
 
 const START_TIMEOUT = 15_000;
+// What an attached launch does before its first frame, one after the other. On a
+// REPL slowed six times these take up to 13, 21 and 1 seconds. Together they allow
+// 50 seconds, which a Test around an attached launch has to outlast.
+const ATTACHED_START = { terminal: 15_000, attachment: 30_000, frame: 5_000 };
 const ACTION_TIMEOUT = 5_000;
 // Give ACPX's bounded active-turn and agent retirement time to finish before forcing REPL exit.
 const SCRIPTED_STOP_GRACE = 10_000;
@@ -281,7 +286,7 @@ export function useDriver(options: Launch) {
           }
         })(),
         (function* (): Operation<never> {
-          yield* sleep(ms);
+          yield* ReplClock.operations.wait(ms / 1000);
           throw new Error(missing?.(lastFrame()) ?? `Timed out waiting for ${label}`);
         })(),
       ]);
@@ -292,58 +297,56 @@ export function useDriver(options: Launch) {
       }
       return outcome.found;
     }
-    /**
-     * The first frame, with a deadline of its own for each phase before it.
-     *
-     * An attached REPL opens its terminal, joins the Sidekick's initialization
-     * message and publishes the attachment before it draws, so its screen stays
-     * blank for a whole provider turn.
-     */
-    function* ready(): Operation<true> {
-      const missing = (frame: ReturnType<typeof viewport>) =>
-        readyTimeoutMessage(frame, {
-          receivedOutput: chunks.some((chunk) => chunk.byteLength > 0),
-          altScreen: backend.getMode("altScreen"),
-        });
-      if (options.attachment !== undefined) {
-        yield* wait(
-          "the REPL to open its terminal",
-          () => (backend.getMode("altScreen") ? true : undefined),
-          START_TIMEOUT,
-          missing,
-        );
-        yield* attached(options.attachment);
-      }
-      return yield* wait(
+    function firstFrame(ms: number): Operation<true> {
+      return wait(
         "the REPL screen",
         (frame) => (frame.ready ? true : undefined),
-        START_TIMEOUT,
-        missing,
+        ms,
+        (frame) =>
+          readyTimeoutMessage(frame, {
+            receivedOutput: chunks.some((chunk) => chunk.byteLength > 0),
+            altScreen: backend.getMode("altScreen"),
+          }),
       );
     }
-    function* attached(path: string): Operation<void> {
-      const published = yield* race([
-        (function* () {
-          while (!(yield* exists(path))) {
+    /**
+     * The first frame of an attached REPL, which opens its terminal, joins the
+     * Sidekick's initialization message and publishes the attachment before it
+     * draws. Its screen stays blank for that whole provider turn.
+     */
+    function* attachedFrame(attachment: string): Operation<true> {
+      const terminal = "the REPL to open its terminal";
+      yield* wait(
+        terminal,
+        () => (backend.getMode("altScreen") ? true : undefined),
+        ATTACHED_START.terminal,
+        () =>
+          `Timed out waiting for ${terminal}: ` +
+          (chunks.some((chunk) => chunk.byteLength > 0)
+            ? "PTY output received without the alternate screen"
+            : "no PTY output received"),
+      );
+      yield* scoped(function* () {
+        let published = false;
+        yield* spawn(function* () {
+          while (!(yield* exists(attachment))) {
             yield* sleep(25);
           }
-          return true;
-        })(),
-        (function* () {
-          yield* until(owned.exited);
-          return false;
-        })(),
-        (function* (): Operation<never> {
-          yield* sleep(START_TIMEOUT);
-          throw new Error(
-            "Timed out waiting for the Sidekick attachment: the REPL opened its terminal, " +
-              "and the Sidekick has not finished its initialization message",
-          );
-        })(),
-      ]);
-      if (!published) {
-        throw yield* exitedDuring("before publishing its Sidekick attachment");
-      }
+          published = true;
+          update();
+        });
+        yield* wait(
+          "the Sidekick attachment",
+          () => published || undefined,
+          ATTACHED_START.attachment,
+          (frame) =>
+            "Timed out waiting for the Sidekick attachment: " +
+            (frame.text.trim() === ""
+              ? "the Sidekick has not finished its initialization message"
+              : "the REPL stopped at a screen of its own"),
+        );
+      });
+      return yield* firstFrame(ATTACHED_START.frame);
     }
     function waitFor(query: WaitOptions) {
       const {
@@ -414,7 +417,9 @@ export function useDriver(options: Launch) {
         try {
           switch (command.action) {
             case "ready":
-              return yield* ready();
+              return yield* options.attachment === undefined
+                ? firstFrame(START_TIMEOUT)
+                : attachedFrame(options.attachment);
             case "read-round-pane": {
               const read = (frame: ReturnType<typeof viewport>) => {
                 const reading = frame.readRoundPane();

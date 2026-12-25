@@ -1,7 +1,7 @@
 <Cwd as="checkout" />
 <Let as="fixtureRoot" value={checkout + "/examples/repl-bench/fixtures"} />
 
-<Test name="#1201 the usage toggle hides and restores usage without moving the conversation" timeout="45s">
+<Test name="#1201 the usage toggle hides and restores usage without moving the conversation" timeout="90s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl scenario={fixtureRoot + "/repl-ui-status.md"}>
       <XMD.Repl.SidekickPrompt text="Show the formatting fixture." as="turn" />

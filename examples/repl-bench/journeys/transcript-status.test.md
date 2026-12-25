@@ -42,7 +42,7 @@
   </Terminal>
 </Test>
 
-<Test name="#971 a Sidekick preview starts with content and a dismissed error remains in the conversation" timeout="45s">
+<Test name="#971 a Sidekick preview starts with content and a dismissed error remains in the conversation" timeout="90s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl scenario={fixtureRoot + "/repl-ui-status.md"}>
       <XMD.Repl.SidekickPrompt text="Show the formatting fixture." as="turn" />

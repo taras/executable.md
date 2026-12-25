@@ -1,4 +1,4 @@
-<Test name="an explicit Sidekick path resolves from the contextual cwd for each child" timeout="60s">
+<Test name="an explicit Sidekick path resolves from the contextual cwd for each child" timeout="90s">
   <Let as="behavior" select="code">
       ````markdown
       <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />

@@ -1,7 +1,7 @@
 <Cwd as="checkout" />
 <Let as="fixtureRoot" value={checkout + "/examples/repl-bench/fixtures"} />
 
-<Test name="#931 a Sidekick exchange groups three real turns and lets the reader inspect them" timeout="75s">
+<Test name="#931 a Sidekick exchange groups three real turns and lets the reader inspect them" timeout="90s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl scenario={fixtureRoot + "/repl-ui-conversation.md"} waitTimeout="20s" expectExit={true} as="closed">
       <Repl.Focus.Message />

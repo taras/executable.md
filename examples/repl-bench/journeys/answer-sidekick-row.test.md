@@ -61,7 +61,7 @@
   </XMD.Repl>
 </Test>
 
-<Test name="A Sidekick line holds 90 cells in a wide window, and no more in a wider one" timeout="60s">
+<Test name="A Sidekick line holds 90 cells in a wide window, and no more in a wider one" timeout="90s">
   <XMD.Repl columns={240} rows={45} sidekick-agent={checkout + "/examples/repl-bench/fixtures/long-line.md"} waitTimeout="15s">
     <Repl.Focus.Message />
     <Terminal.Type text="Read the parcel code." />

@@ -1,7 +1,7 @@
 <Cwd as="checkout" />
 
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
-  <Test name={"The conversation gives the Round and the Sidekick's turn their own totals at " + size.join("x")} timeout="60s">
+  <Test name={"The conversation gives the Round and the Sidekick's turn their own totals at " + size.join("x")} timeout="90s">
     <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
     <TempDir>
       <XMD.Repl columns={size[0]} rows={size[1]} plugins={[fixtures + "/running-round.ts"]} scenario={fixtures + "/running-round.md"} waitTimeout="15s">
