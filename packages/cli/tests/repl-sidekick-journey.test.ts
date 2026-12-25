@@ -5640,6 +5640,55 @@ describe("protected Sidekick question feedback", () => {
     expect(held.fake.prompts.some((prompt) => prompt.includes(value))).toBe(false);
     expect(held.fake.prompts.some((prompt) => prompt.includes("useful"))).toBe(true);
   });
+
+  it("asks with the fields a reply wrote, and keeps the password out of its records", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: [
+        '<Elicit as="answer">',
+        "Who opens the depot?",
+        "",
+        '<Form.Input name="vans" label="Vans" type="number" required />',
+        '<Form.Input name="announce" label="Announce it" type="boolean" />',
+        '<Form.Input name="note" label="Note" />',
+        '<Form.Secret name="code" label="Door code" required />',
+        "</Elicit>",
+      ].join("\n"),
+    });
+    held.fake.script({ reply: "<Output>Depot noted.</Output>" });
+    const running = yield* spawn(() => held.owner.message("Open the depot."));
+    yield* awaitedFact("the Sidekick question", function* () {
+      return held.owner.questions.pending !== undefined;
+    });
+    const question = held.owner.questions.pending;
+    if (question === undefined) {
+      throw new Error("No pending Sidekick question.");
+    }
+    expect(question.form.fields.map(({ title }) => title)).toEqual([
+      "Vans",
+      "Announce it",
+      "Note",
+      "Door code",
+    ]);
+    const value = String(Math.floor(100000 + Math.random() * 900000));
+    expect(question.submit({ vans: "three", code: value })).toEqual({
+      kind: "invalid",
+      issues: [],
+      fields: [{ name: "vans", message: "Enter a number, such as 42 or 3.5." }],
+    });
+    expect(held.owner.questions.pending).toBe(question);
+    expect(question.submit({ vans: "3", code: value })).toEqual({
+      kind: "answered",
+      answer: { vans: 3, announce: false, code: "[redacted]" },
+    });
+    expect((yield* running).ok).toBe(true);
+    const saved = yield* records(held.execution);
+    expect(JSON.stringify(saved).includes(value)).toBe(false);
+    expect(saved.flatMap((one) => ("observed" in one ? [one.observed] : []))).toEqual([
+      { vans: 3, announce: false, code: "[redacted]" },
+    ]);
+    expect(held.fake.prompts.some((prompt) => prompt.includes(value))).toBe(false);
+  });
 });
 
 describe("1183 — a follow-up sent during live automatic feedback", () => {

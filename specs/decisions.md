@@ -1525,17 +1525,21 @@ children, as `<Scenario>` reads its steps.
 
 ### Consequences
 
-A provider has to be able to show fields. The REPL shows them for a Round's own
-question, and `xmd run` shows them in the terminal it runs in. A workflow run
-suspends with the schema they derive. The browser form, a Sidekick's question and
-a child REPL refuse them before anyone is asked, so in those places a document
-that asks with fields needs an `<Answers>` region. So does `xmd run` without a
-terminal.
+A provider has to be able to show fields. The REPL shows them for a Round's
+question and a Sidekick's, `xmd run` shows them in the terminal it runs in, and the
+browser form shows them for a nested run and for `xmd run` without a terminal. A
+workflow run suspends with the schema they derive. A child REPL refuses them
+before anyone is asked, because its client is given a schema and text, so there a
+document that asks with fields needs an `<Answers>` region.
+The browser form draws from the derived schema and states choices and checkboxes
+its own way, because its library chooses the first option for the person and leaves
+an untouched checkbox out of the answer.
 Generated XMD may write fields inside an admitted `<Elicit>` where the host
 selects `"fields"` beside its paired form. The implementation cannot answer for
 the host's providers, so the default is off: a reply is refused before its first
-effect rather than after a provider turns the question away. The fields are data
-that element reads, and no record names them.
+effect rather than after a provider turns the question away. `xmd run`, its nested
+runs and the Sidekick select it. The fields are data that element reads, and no
+record names them.
 `xmd run` asks with a schema in the browser as before, so one document may ask in
 both places.
 An authored form is checked only on Submit and moves on with Enter, in the REPL

@@ -4773,7 +4773,9 @@ implementation, however many spellings are selected for it.
 **The ordinary selection is File, File.Delete, Glob, Syntax and Elicit.**
 `xmd run` and every `host="run"` child offer the same map: `File` in both
 spellings, self-closing `File.Delete`, self-closing `Glob`, self-closing
-`Syntax` and paired `Elicit`, without fields. Which class each of those reaches is the owner's
+`Syntax` and paired `Elicit` with [fields](#generated-fields), which both of
+their providers show. `xmd test`, a REPL entry and the Plan writer offer that map
+without fields. Which class each of those reaches is the owner's
 answer, so a `read` selection reaches the reading spellings alone. `Dir` and
 `Fetch` are absent rather than offered with nothing they could do.
 
@@ -10572,7 +10574,8 @@ interface ElicitationForm {
 
 `fields` holds what the author declared, in authored order: each field's `kind`,
 `name`, `label` and whether it is required. A provider presents these. `schema`
-is derived from them and does not describe a form to draw.
+is derived from them to judge the answer. It alone does not describe the form:
+a provider that draws from a schema still shows each control as its field says.
 
 A provider that shows fields keeps the draft a person is editing, with text for a
 number and nothing for an untouched field. On submit it passes the draft to
@@ -10583,10 +10586,11 @@ changes nothing, so the same form stays open for correction. Core validates the
 returned answer again, as it does any provider's.
 
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
-them for [a Round's own question](repl-spec.md#a-question-asked-with-fields), and
-`xmd run` shows them [in its terminal](#fields-in-the-terminal-of-a-run). The
-WebForm provider, the REPL's Sidekick and a child REPL refuse them. A workflow
-run retains the derived schema instead of showing a form.
+them for a Round's question and for its Sidekick's, in
+[the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` shows them
+[in its terminal](#fields-in-the-terminal-of-a-run), and the WebForm provider
+shows them [in the browser](web-form-spec.md#the-live-form). A child REPL refuses
+them. A workflow run retains the derived schema instead of showing a form.
 
 It returns an unknown structured value through an Effection operation. It does
 not receive `as`, run identifiers, journal details, or component
@@ -10609,7 +10613,8 @@ interaction and no silent skip.
 
 Provider selection happens only through this Api. `xmd run` asks a question with
 fields in its terminal and composes the WebForm implementation for every other,
-so an `<Elicit>` with a schema opens the same loopback form `<WebForm>` serves.
+and for every question where the run has no terminal. An `<Elicit>` with a schema
+opens the same loopback form `<WebForm>` serves.
 An embedding application installs the
 provider it wants. A document says what an answer is with an `<Answers>` region
 (§6.16.2), which is a provider like any other and needs no host; a test that
@@ -10627,8 +10632,8 @@ somebody who is not coming; with none installed it fails immediately, and an
 `<Answers>` region (§6.16.2) is how a test says what the answer is.
 
 A nested `host="run"` child is a run profile, so without explicit child
-configuration it retains that profile's WebForm provider, and refuses a question
-asked with fields: the terminal is its parent's. One `<Answers>` in the
+configuration it retains that profile's WebForm provider, which also asks its
+questions with fields: the terminal is its parent's. One `<Answers>` in the
 declaration prefix of the owning `<Execution>` instead supplies a
 non-delegating matcher provider for that child alone. An unmatched request fails
 there and never opens the form; a sibling execution receives a fresh matcher
@@ -10671,8 +10676,8 @@ print is shown in order when the question is over. Questions asked together are
 shown one after another, and an Agent's permission prompt waits for the form too.
 
 The form needs a terminal as both the run's input and its output. Without one the
-question fails before anyone is asked, and the error says to use a terminal or an
-`<Answers>` region, which needs none. A run that asks nothing with fields never
+question opens [in the browser](web-form-spec.md#the-live-form), as one asked with
+a schema does. An `<Answers>` region needs neither. A run that asks nothing with fields never
 changes the terminal's modes, and one that did restores them however it ends.
 
 A terminal wraps what is already on it when its window is made narrower. Some

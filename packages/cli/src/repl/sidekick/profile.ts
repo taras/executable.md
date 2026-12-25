@@ -226,12 +226,16 @@ function ordinaryReads(ceiling: ResponseCeiling) {
  * them grants.
  */
 export function sidekickSelection(ceiling: ResponseCeiling): GeneratedSelection {
-  const selection: Record<string, readonly InvocationForm[]> = {};
+  const selection: Record<string, readonly (InvocationForm | "fields")[]> = {};
   for (const { name } of ordinaryReads(ceiling)) {
     selection[name] = ["self-closing"];
   }
   for (const control of ceiling.controls) {
-    selection[control.name] = [...(selection[control.name] ?? []), control.form];
+    selection[control.name] = [
+      ...(selection[control.name] ?? []),
+      control.form,
+      ...(control.fields === true ? (["fields"] as const) : []),
+    ];
   }
   return Object.freeze(selection);
 }

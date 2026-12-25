@@ -238,21 +238,14 @@ describe("xmd run: a form in the terminal", () => {
     expect(yield* ended(pty)).toBe(130);
   });
 
-  it("refuses to ask without a terminal, and asks nobody when <Answers> does", function* () {
+  it("asks nobody without a terminal when <Answers> does", function* () {
     const home = yield* useTempDirectory("xmd-run-form-piped-");
-    const [asking, answered] = [join(home, "asking.md"), join(home, "answered.md")];
-    yield* writeTextFile(asking, TWO);
+    const answered = join(home, "answered.md");
     yield* writeTextFile(
       answered,
       `<Answers>\n<Answer template="Who is it for?{?rest}" value={{ reader: "Ada" }} />\n` +
         `<Answer template="Who signs it?{?rest}" value={{ signer: "Grace" }} />\n\n${TWO}\n</Answers>\n`,
     );
-
-    const refused = yield* runShell(`echo Ada | ${cliShellCommand(["run", asking])}`).join();
-    expect(refused.code).toBe(1);
-    expect(refused.stdout + refused.stderr).toContain("has no terminal to ask it in");
-    expect(refused.stdout + refused.stderr).toContain("<Answers>");
-    expect(refused.stdout + refused.stderr).not.toContain("Written for");
 
     const run = yield* runShell(`echo | ${cliShellCommand(["run", answered])}`).join();
     expect(run.code).toBe(0);

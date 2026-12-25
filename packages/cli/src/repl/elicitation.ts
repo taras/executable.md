@@ -602,9 +602,8 @@ export function* useReplElicitation(
   /**
    * Whether this owner's screen shows authored fields.
    *
-   * Off unless an owner says otherwise. The Sidekick's own form and a child
-   * REPL answered over ACP show neither, so a question asked with fields is
-   * refused there.
+   * Off unless an owner says otherwise. A child REPL is answered over ACP, which
+   * carries a schema and text, so a question asked with fields is refused there.
    */
   authoredFields = false,
 ): Operation<ReplElicitations> {

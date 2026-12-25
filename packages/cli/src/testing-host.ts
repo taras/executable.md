@@ -63,7 +63,7 @@ import { installPlugins } from "./plugin-host.ts";
 import { nestedRunProfile } from "./run-profile.ts";
 import type { Plugin } from "@executablemd/core/api";
 import { ComponentModuleLoader } from "@executablemd/core/api";
-import { useOrdinaryGeneratedSelection } from "./evaluation-profile.ts";
+import { useRunGeneratedSelection } from "./evaluation-profile.ts";
 import type { HostServiceInstaller } from "./cli.ts";
 
 /** What one child asks the entrypoint to build its `<Plan>` declaration from. */
@@ -433,7 +433,7 @@ function* assembleChild(
   // still evaluates a generated fragment under exactly what `xmd run` offers.
   // Installed here rather than inherited: the child's scope is isolated from
   // the command that started it, so a parent's middleware reaches none of this.
-  yield* useOrdinaryGeneratedSelection();
+  yield* useRunGeneratedSelection();
 
   const execution = yield* executeInstalled(
     {

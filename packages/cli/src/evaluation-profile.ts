@@ -66,7 +66,7 @@ import { Component } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
 import type { Operation } from "effection";
 
-/** The names and forms `xmd run` and its run children offer. */
+/** The names and forms every ordinary host offers. */
 export function ordinaryGeneratedSelection(): GeneratedSelection {
   return {
     File: ["self-closing", "paired"],
@@ -106,4 +106,17 @@ export function useGeneratedFallback(selection: GeneratedSelection): Operation<v
 /** Offer the ordinary selection, unless something nearer already offers one. */
 export function useOrdinaryGeneratedSelection(): Operation<void> {
   return useGeneratedFallback(ordinaryGeneratedSelection());
+}
+
+/**
+ * Offer what `xmd run` and its run children offer.
+ *
+ * The ordinary selection, and fields inside its `<Elicit>`: these hosts install a
+ * provider that shows them, in the run's terminal or in the browser.
+ */
+export function useRunGeneratedSelection(): Operation<void> {
+  return useGeneratedFallback({
+    ...ordinaryGeneratedSelection(),
+    Elicit: ["paired", "fields"],
+  });
 }

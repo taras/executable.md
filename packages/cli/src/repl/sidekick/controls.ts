@@ -392,6 +392,8 @@ function identity(key: string): string {
 export interface SidekickControl {
   readonly name: string;
   readonly form: InvocationForm;
+  /** Whether the question may be asked with fields, which the chat's form shows. */
+  readonly fields?: true;
   readonly effect: "read" | "write";
   readonly definition?: FunctionComponentDefinition;
   /**
@@ -1027,7 +1029,7 @@ export function sidekickMutations(
     //
     // Its answer still becomes feedback. The pair is written by the provider
     // the owner installs rather than by `performed()` here; see `questions.ts`.
-    { name: ELICIT_CONTROL, form: "paired", effect: "write", props: ["schema"] },
+    { name: ELICIT_CONTROL, form: "paired", fields: true, effect: "write", props: ["schema"] },
   ];
 }
 

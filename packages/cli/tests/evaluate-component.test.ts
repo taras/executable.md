@@ -27,6 +27,7 @@ import { Component } from "@executablemd/core/api";
 import {
   ordinaryGeneratedSelection,
   useOrdinaryGeneratedSelection,
+  useRunGeneratedSelection,
 } from "../src/evaluation-profile.ts";
 import { syntaxSymbols } from "../src/syntax.ts";
 
@@ -138,6 +139,14 @@ describe("Tier FE — the ordinary selection is middleware, and it delegates", (
     expect(Object.keys(ordinaryGeneratedSelection())).not.toContain("Dir");
     expect(Object.keys(ordinaryGeneratedSelection())).not.toContain("Fetch");
     yield* useScope();
+  });
+
+  it("FE24: a run offers the ordinary selection, and fields inside its question", function* () {
+    const offered = yield* scoped(function* () {
+      yield* useRunGeneratedSelection();
+      return yield* Component.operations.generated;
+    });
+    expect(offered).toEqual({ ...ordinaryGeneratedSelection(), Elicit: ["paired", "fields"] });
   });
 
   it("FE24: a host's own defined selection is preserved, and two handlers compose", function* () {

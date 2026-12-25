@@ -659,9 +659,10 @@ has not settled uses the recorded answer and does not ask that question again. A
 password was never recorded, so a question that held one is asked again for the
 passwords alone, with the recorded answers shown above them.
 
-Authored fields are shown only for a Round's question on this screen. One a Sidekick reply
-asks, and one asked in a [child REPL](#submit-one-complete-program-to-a-live-child), is refused before
-anybody is asked.
+A question a Sidekick reply asks with fields has the same controls and keys in
+[its form in the chat](#the-sidekicks-question). One asked in a
+[child REPL](#submit-one-complete-program-to-a-live-child) is refused before anybody
+is asked.
 
 The drawer takes the Round pane from its heading down to the row that names the
 Round at work, so that row, Pause, Stop and the other panes stay in view. At
@@ -5191,7 +5192,9 @@ focus. A saved earlier chat has neither the button nor the form.
 
 The form is the same bounded form an entry's question is asked through: the
 complete message, the fields in their declared order, the values they offer,
-the conditional **Required** and what the last attempt was told was wrong. It
+the conditional **Required** and what the last attempt was told was wrong. A reply
+may ask with [fields](#a-question-asked-with-fields) in place of a schema, and
+then Enter goes from each control to the next and on to **Submit to Sidekick**. It
 looks like this at 120×30:
 
 ```text
