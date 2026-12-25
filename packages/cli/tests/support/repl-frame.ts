@@ -10,11 +10,14 @@ export const DETACH = "Detach REPL";
 /**
  * Whether the workspace is on the screen, with its button.
  *
- * A location being restored shows the same name in its own heading, followed by
- * what it is resuming, before there is anything to press.
+ * A cold restore shares the same top-bar name while opening or refusing a
+ * session, without the workspace's timeline rule below the panes.
  */
 export function frameOpened(rows: readonly string[]): boolean {
-  return rows.some((row) => /XMD REPL(?!\s+resuming)/.test(row));
+  return (
+    rows.some((row) => row.includes(DETAILS_BUTTON)) &&
+    rows.some((row) => /^\u2500+$/.test(row.trimEnd()))
+  );
 }
 
 /** How the rail marks an entry whose outcome is recorded. */

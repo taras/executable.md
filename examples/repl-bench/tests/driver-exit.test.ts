@@ -58,12 +58,16 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
         );
         const { dispatch, close } = yield* connectDriver(launch);
         if (refused) {
-          yield* dispatch({ action: "wait", text: location });
           yield* dispatch({
             action: "wait",
-            text: "Restoring rounds · 118 / 155 · stopped",
+            text: "×  Rounds    118 of 155",
             timeout: restoreTimeout,
           });
+          const details = point.parse(yield* dispatch({ action: "wait", text: "Show details" }));
+          yield* dispatch({ action: "click", at: details });
+          yield* dispatch({ action: "wait", text: location });
+          yield* dispatch({ action: "key", key: "Escape" });
+          yield* dispatch({ action: "wait", text: "Show details" });
           yield* dispatch({ action: "key", key: "Escape" });
         } else {
           yield* dispatch({

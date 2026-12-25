@@ -14,6 +14,7 @@ import { PagedHistory } from "../src/repl/paged-history.ts";
 import type { EntryRestoreProgress } from "../src/repl/paged-history.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { focusedOn } from "./support/focused-control.ts";
+import { frameOpened } from "./support/repl-frame.ts";
 import { awaited, recordingTerminal, useMountedHost } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
 import { invalidRestoreEntries, savedRestoreFixture } from "./support/restore-progress.ts";
@@ -259,6 +260,7 @@ describe("#1037 cold restore progress", () => {
     const reading = yield* shown(terminal, PARTWAY);
     const progress = reading.join("\n");
     expect(reading[0].trim()).toBe("XMD REPL");
+    expect(frameOpened(reading)).toBe(false);
     expect(progress).not.toContain(held.id);
     expect(progress).not.toContain("xmd repl");
     expect(progress).toMatch(/Opening session +\d+s/u);
@@ -287,6 +289,7 @@ describe("#1037 cold restore progress", () => {
     yield* shown(terminal, "Round 155");
     yield* shown(terminal, "Saved round 155 witness.");
     const opened = yield* shown(terminal, "Saved Sidekick reply witness.");
+    expect(frameOpened(opened)).toBe(true);
     expect(opened.join("\n")).not.toContain("Opening session");
     terminal.feed("\x072");
     yield* awaited("New Round focused", () => focusedOn(terminal.screen, "+ New Round"));
@@ -350,6 +353,7 @@ describe("#1037 cold restore progress", () => {
     const command = yield* openCold(`xmd://repl/${held.id}/entries/entry-${EARLIER}`, NARROW);
     const { terminal } = command;
     const partial = yield* shown(terminal, STOPPED);
+    expect(frameOpened(partial)).toBe(false);
     bar(partial, 118, 155);
     const failure = partial.join("\n");
     expect(failure).toContain("Round 119 could not be restored");
