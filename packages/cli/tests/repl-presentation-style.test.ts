@@ -197,16 +197,14 @@ const SETTLING = [
 /**
  * One entry whose root closes `err` having recorded nothing to show.
  *
- * The same refusal the captures drive: a schema outside this REPL's form
- * language. Nothing renders before it, so the transcript has an outcome to draw
+ * It is admitted and then its only block throws, so the failure is the entry's
+ * own rather than a refusal that would have kept it from being one. Nothing
+ * renders before it, so the transcript has an outcome to draw
  * rather than a result, which is the branch that keeps the outcome accent.
  */
-const FAILING = [
-  "# A refused question",
-  "",
-  '<Elicit schema={{ type: "number" }} as="answer">This schema is outside the REPL\'s form language.</Elicit>',
-  "",
-].join("\n");
+const FAILING = ["```js eval", 'throw new Error("The tax table is out of date.");', "```", ""].join(
+  "\n",
+);
 
 /** A Sidekick with nothing said in it, for a frame that has one. */
 const SIDEKICK_QUIET = Object.freeze({
@@ -676,7 +674,7 @@ const CHECKPOINT_MESSAGE = "Also say what an empty cart renders.";
 
 /** A question in the REPL's own form language, which nobody answers. */
 const ROUNDING_QUESTION =
-  '<Elicit schema={{ type: "object", additionalProperties: false, required: ["rule"], properties: { rule: { type: "string", title: "Rounding rule" } } }} as="rule">Which rounding rule should the tax use?</Elicit>';
+  '<Elicit as="rule"><Form.Input name="rule" label="Rounding rule" required />Which rounding rule should the tax use?</Elicit>';
 
 /** An entry that prints, then waits on the question above until it is stopped. */
 const STOPPABLE = [
@@ -2587,16 +2585,7 @@ describe("REPL presentation: focus weights the row without repainting it", () =>
  * one this process's own observer recorded while that invocation waited.
  */
 const HELD_SOURCE = [
-  "```js eval",
-  `const decide = ${JSON.stringify({
-    type: "object",
-    properties: { decision: { type: "string", enum: ["Approve", "Stop"] } },
-    required: ["decision"],
-    additionalProperties: false,
-  })};`,
-  "```",
-  "",
-  '<Elicit schema={decide} as="answer">Hold here?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>Hold here?</Elicit>',
   "",
 ].join("\n");
 
