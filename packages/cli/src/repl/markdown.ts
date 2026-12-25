@@ -38,9 +38,11 @@ import { Autolink, parser, Table, TaskList } from "@lezer/markdown";
 import type { InlineContext } from "@lezer/markdown";
 import { inertCommandText, styledCommandText, styledParts, styledRole } from "./command-output.ts";
 import type { ReplStyledText } from "./command-output.ts";
-import { tokenRuns } from "./description.ts";
+import { runText, tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
 import type { ReplPresentationRole } from "./presentation-style.ts";
+import { projectTerminalPassage } from "./terminal-passage.ts";
+import type { TerminalPassage } from "@executablemd/core/host";
 
 /** One logical line of formatted text. The runs concatenate to exactly `text`. */
 export interface ReplMarkdownLine {
@@ -94,6 +96,13 @@ export interface ReplMarkdownStore {
     streamKey?: string,
     settledDocument?: boolean,
     terminalStyles?: boolean,
+  ): readonly ReplMarkdownLine[];
+  /** A Round's Output, whose `passages` are command text. */
+  output(
+    source: string,
+    role: ReplPresentationRole,
+    settledDocument: boolean,
+    passages: readonly TerminalPassage[],
   ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
@@ -154,6 +163,14 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
       asked.set(key, found);
       return found;
     },
+    output(source, role, settledDocument, passages) {
+      const ranges = passages.map(({ start, end }) => `${start}-${end}`).join(",");
+      const key = `output\u0000${role}\u0000${settledDocument}\u0000${ranges}\u0000${source}`;
+      const found =
+        asked.get(key) ?? held.get(key) ?? outputLines(source, role, settledDocument, passages);
+      asked.set(key, found);
+      return found;
+    },
     settle() {
       held = asked;
       asked = new Map();
@@ -182,6 +199,99 @@ export function markdownLines(
   const { read, scanned } = styledOutput(source);
   const tree = scanned?.text === read.text ? scanned.tree : parseMarkdown(read.text);
   return renderMarkdown(read, tree, role, showDestinations, settledDocument);
+}
+
+/**
+ * A Round's Output, with each passage of command text drawn as its own terminal
+ * shows it and everything around the passages read as Markdown.
+ *
+ * A passage that does not stand on rows of its own is ordinary Output.
+ */
+export function outputLines(
+  source: string,
+  role: ReplPresentationRole,
+  settledDocument: boolean,
+  passages: readonly TerminalPassage[],
+): readonly ReplMarkdownLine[] {
+  const parts = outputParts(source, passages);
+  const defined = new Map<string, string | null>();
+  const read = parts.map((part) => {
+    if (part.terminal) {
+      return undefined;
+    }
+    const { read, scanned } = styledOutput(part.text);
+    const tree = scanned?.text === read.text ? scanned.tree : parseMarkdown(read.text);
+    // A link is defined once for the whole Output, whichever side of a passage it is on.
+    for (const [label, url] of definedLinks(read.text, tree.topNode)) {
+      if (!defined.has(label)) {
+        defined.set(label, url);
+      }
+    }
+    return { read, tree };
+  });
+  return Object.freeze(
+    parts.flatMap((part, at) => {
+      const markdown = read[at];
+      return markdown === undefined
+        ? terminalLines(part.text, role)
+        : renderMarkdown(markdown.read, markdown.tree, role, true, settledDocument, defined);
+    }),
+  );
+}
+
+interface OutputPart {
+  readonly text: string;
+  readonly terminal: boolean;
+}
+
+/** Output cut at its passages, without the line breaks that set each one apart. */
+function outputParts(source: string, passages: readonly TerminalPassage[]): OutputPart[] {
+  const parts: OutputPart[] = [];
+  let at = 0;
+  let opened = true;
+  const markdown = (to: number) => {
+    const before = source.slice(at, to).replace(/[^\S\n]+$/, "");
+    if (before !== "") {
+      parts.push({ text: before.slice(0, -1), terminal: false });
+    }
+  };
+  for (const { start, end } of passages) {
+    const before = /(?:^|\n)[^\S\n]*$/.test(source.slice(at, start));
+    const after = /^[^\S\n]*(?:\n|$)/.exec(source.slice(end));
+    if (start < at || !opened || !before || after === null) {
+      continue;
+    }
+    markdown(start);
+    parts.push({ text: source.slice(start, end), terminal: true });
+    at = end + after[0].length;
+    opened = after[0].endsWith("\n");
+  }
+  if (opened) {
+    parts.push({ text: source.slice(at), terminal: false });
+  }
+  return parts;
+}
+
+/** One passage's lines, or why it is not drawn that way and its ordinary reading. */
+function terminalLines(text: string, role: ReplPresentationRole): readonly ReplMarkdownLine[] {
+  const projected = projectTerminalPassage(text);
+  if (!projected.ok) {
+    const notice = `Shown without terminal layout: ${projected.error.message}.`;
+    return [
+      Object.freeze({ text: notice, runs: tokenRuns([{ text: notice, token: "metadata" }]) }),
+      ...markdownLines(text, role, true, false, true),
+    ];
+  }
+  return projected.value.map((line) => {
+    const runs = tokenRuns(
+      line.map(({ text, style }) =>
+        Object.keys(style).length === 0
+          ? { text, token: role }
+          : { text, token: role, terminal: style },
+      ),
+    );
+    return Object.freeze({ text: runText(runs), runs });
+  });
 }
 
 /** Text with its terminal styles read off, as the Markdown formatting reads them. */
@@ -293,6 +403,7 @@ function renderMarkdown(
   role: ReplPresentationRole,
   showDestinations: boolean,
   settledDocument: boolean,
+  defined = definedLinks(text, tree.topNode),
 ): readonly ReplMarkdownLine[] {
   const top = tree.topNode;
   const reading: Reading = {
@@ -301,7 +412,7 @@ function renderMarkdown(
     role,
     showDestinations,
     settledDocument,
-    defined: definedLinks(text, top),
+    defined,
     tables: new WeakMap(),
   };
   return Object.freeze(
@@ -393,7 +504,8 @@ interface Reading extends ReplStyledText {
   readonly settledDocument: boolean;
   readonly role: ReplPresentationRole;
   readonly showDestinations: boolean;
-  readonly defined: ReadonlyMap<string, SyntaxNode | null>;
+  /** The destination each defined link label names, as written. */
+  readonly defined: ReadonlyMap<string, string | null>;
   /** The table each written table row belongs to, and how long the row's own text is. */
   readonly tables: WeakMap<Line, { readonly table: ReplMarkdownTable; readonly own: number }>;
 }
@@ -481,8 +593,8 @@ function normalized(label: string): string {
   return label.slice(1, -1).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function definedLinks(text: string, top: SyntaxNode): ReadonlyMap<string, SyntaxNode | null> {
-  const defined = new Map<string, SyntaxNode | null>();
+function definedLinks(text: string, top: SyntaxNode): ReadonlyMap<string, string | null> {
+  const defined = new Map<string, string | null>();
   if (!text.includes("]:")) {
     return defined;
   }
@@ -492,7 +604,8 @@ function definedLinks(text: string, top: SyntaxNode): ReadonlyMap<string, Syntax
       if (label !== null) {
         const key = normalized(text.slice(label.from, label.to));
         if (!defined.has(key)) {
-          defined.set(key, ref.node.getChild("URL"));
+          const url = ref.node.getChild("URL");
+          defined.set(key, url === null ? null : text.slice(url.from, url.to));
         }
       }
       return false;
@@ -572,8 +685,9 @@ function inline(
             break;
           }
           style(one, "markdown-link", depth + 1);
-          const target = marks.length > 2 ? urls.find((url) => url.from >= close.to) : reference;
-          const url = reading.showDestinations ? webDestination(text, target) : undefined;
+          const own = urls.find((url) => url.from >= close.to);
+          const target = marks.length > 2 ? own && text.slice(own.from, own.to) : reference;
+          const url = reading.showDestinations ? webDestination(target) : undefined;
           if (url === undefined) {
             hidden.push(...urls);
             walk(childrenOf(one), depth + 1);
@@ -653,11 +767,11 @@ function referenceKey(text: string, link: SyntaxNode, close: SyntaxNode): string
   );
 }
 
-function webDestination(text: string, target: SyntaxNode | null | undefined): string | undefined {
+function webDestination(target: string | null | undefined): string | undefined {
   if (target == null) {
     return undefined;
   }
-  const raw = text.slice(target.from, target.to).replace(/^<(.*)>$/s, "$1");
+  const raw = target.replace(/^<(.*)>$/s, "$1");
   const url = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
   // Inert control spellings retain a backslash. Entity spellings are ambiguous
   // here because the display grammar supplies spans, not decoded destinations.

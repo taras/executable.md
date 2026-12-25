@@ -35,6 +35,8 @@ import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
 import type { DurableEvent, DurableStream, Json, Yield } from "@executablemd/durable-streams";
 
+import type { TerminalPassage } from "@executablemd/core/host";
+
 import type { RetainedStream } from "./journal.ts";
 import { sealEvent } from "./retained-event.ts";
 
@@ -79,6 +81,19 @@ export interface ReplInstructionOutcomesRecord {
 export type ReplInstructionEvidence = (
   source: string,
 ) => Operation<ReplInstructionOutcomesRecord | undefined>;
+
+/**
+ * The REPL's own member of a root document result: which ranges of its `output`
+ * are command text, as `[start, end)` UTF-16 offsets into that string.
+ *
+ * Optional and versioned. It says how to draw text the result already holds, so
+ * a result without it, or with one that does not fit, reads as it always has.
+ */
+export const REPL_TERMINAL_PASSAGES = "replTerminalPassages";
+export const REPL_TERMINAL_PASSAGES_VERSION = 1;
+
+/** The passages observed in exactly this output, or none. */
+export type ReplPassageEvidence = (output: string) => readonly TerminalPassage[];
 
 /** What the REPL could not read or write about an entry boundary. */
 export class ReplSegmentError extends Error {
@@ -299,6 +314,7 @@ export class EntrySegmentStream implements DurableStream {
   private closed: boolean;
   private readonly placement: EntryPlacement | undefined;
   private evidence: ReplInstructionEvidence | undefined;
+  private passages: ReplPassageEvidence | undefined;
 
   constructor(physical: Pick<RetainedStream, "append">, view: EntrySegmentView = {}) {
     this.physical = physical;
@@ -324,6 +340,11 @@ export class EntrySegmentStream implements DurableStream {
    */
   attest(evidence: ReplInstructionEvidence): void {
     this.evidence = evidence;
+  }
+
+  /** Who says where command text lies in this entry's output when its root closes. */
+  attestPassages(passages: ReplPassageEvidence): void {
+    this.passages = passages;
   }
 
   // deno-lint-ignore require-yield
@@ -372,7 +393,8 @@ export class EntrySegmentStream implements DurableStream {
   }
 
   /**
-   * The root's own document result with this entry's instruction outcomes in it.
+   * The root's own document result with what this session observed in it: its
+   * instruction outcomes, and where command text lies in its output.
    *
    * Only a close that returned a document result: an authored failure is one,
    * with `status: "err"` inside a durable `ok`. A protocol failure or a
@@ -382,7 +404,6 @@ export class EntrySegmentStream implements DurableStream {
    */
   private *attested(event: DurableEvent): Operation<DurableEvent> {
     if (
-      this.evidence === undefined ||
       event.type !== "close" ||
       event.coroutineId !== ROOT_COROUTINE ||
       event.result.status !== "ok"
@@ -390,22 +411,41 @@ export class EntrySegmentStream implements DurableStream {
       return event;
     }
     const value = event.result.value;
+    if (!isRecord(value) || typeof value["output"] !== "string") {
+      return event;
+    }
+    const passages =
+      REPL_TERMINAL_PASSAGES in value ? [] : (this.passages?.(value["output"]) ?? []);
+    const observed: Record<string, Json> = {
+      ...(yield* this.outcomes(value)),
+      ...(passages.length > 0 && {
+        [REPL_TERMINAL_PASSAGES]: {
+          version: REPL_TERMINAL_PASSAGES_VERSION,
+          passages: passages.map(({ start, end }) => [start, end]),
+        },
+      }),
+    };
+    return Object.keys(observed).length === 0
+      ? event
+      : { ...event, result: { ...event.result, value: { ...value, ...observed } } };
+  }
+
+  private *outcomes(value: Record<string, unknown>): Operation<Record<string, Json>> {
     const admission = this.snapshot[0] && rootAdmission(this.snapshot[0]);
     const admitted =
       admission?.result.status === "ok" && isRecord(admission.result.value)
         ? admission.result.value["path"]
         : undefined;
     if (
-      !isRecord(value) ||
-      typeof value["output"] !== "string" ||
+      this.evidence === undefined ||
       REPL_INSTRUCTION_OUTCOMES in value ||
       typeof admitted !== "string"
     ) {
-      return event;
+      return {};
     }
     const outcomes = yield* this.evidence(admitted);
     if (outcomes === undefined) {
-      return event;
+      return {};
     }
     // Copied member by member, so the record holds exactly the format and
     // nothing else the evidence object happened to carry.
@@ -418,10 +458,7 @@ export class EntrySegmentStream implements DurableStream {
         outcome: one.outcome,
       })),
     };
-    return {
-      ...event,
-      result: { ...event.result, value: { ...value, [REPL_INSTRUCTION_OUTCOMES]: recorded } },
-    };
+    return { [REPL_INSTRUCTION_OUTCOMES]: recorded };
   }
 }
 

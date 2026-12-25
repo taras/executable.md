@@ -41,6 +41,7 @@ import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { validateBindingName } from "@executablemd/core";
 import { readElicitationSchema } from "@executablemd/core/host";
+import type { TerminalPassage } from "@executablemd/core/host";
 import { AGENT_PROMPT, parsePromptRecord, readablePromptFailure } from "@executablemd/agent/host";
 import type { PromptRecord } from "@executablemd/agent/host";
 import type { PromptRecovery } from "@executablemd/agent/api";
@@ -54,6 +55,8 @@ import {
   partitionEntrySegments,
   REPL_INSTRUCTION_OUTCOMES,
   REPL_INSTRUCTION_OUTCOMES_VERSION,
+  REPL_TERMINAL_PASSAGES,
+  REPL_TERMINAL_PASSAGES_VERSION,
 } from "./entries.ts";
 import type { EntrySegment } from "./entries.ts";
 import { plainFrozenJson } from "./retained-bindings.ts";
@@ -300,6 +303,8 @@ export interface ReplTerminal {
    * is "not known", never "did not run".
    */
   readonly instructions?: readonly ReplInstructionOutcome[];
+  /** Where command text lies in `output`, when its record says so. */
+  readonly passages?: readonly TerminalPassage[];
 }
 
 /** One authored instruction's agreed outcome, by its opening delimiter. */
@@ -2121,9 +2126,11 @@ function readSettlement(
   if (instructions === MALFORMED) {
     return undefined;
   }
+  const passages = readTerminalPassages(record[REPL_TERMINAL_PASSAGES], output);
   const carried = {
     ...(bindings === undefined ? {} : { bindings }),
     ...(instructions === undefined ? {} : { instructions }),
+    ...(passages === undefined ? {} : { passages }),
   };
   if (status === "ok") {
     return { status, output, message: undefined, ...carried };
@@ -2136,6 +2143,45 @@ function readSettlement(
     return undefined;
   }
   return { status, output, message: failure["message"], ...carried };
+}
+
+/**
+ * Where a result says command text lies in its output, or nothing.
+ *
+ * Read whole or not at all, and never a reason to refuse the outcome: the output
+ * is complete without it, and reads by the ordinary rules.
+ */
+function readTerminalPassages(
+  carried: Json | undefined,
+  output: string,
+): readonly TerminalPassage[] | undefined {
+  if (
+    !isJsonObject(carried) ||
+    Object.keys(carried).length !== 2 ||
+    carried["version"] !== REPL_TERMINAL_PASSAGES_VERSION ||
+    !Array.isArray(carried["passages"])
+  ) {
+    return undefined;
+  }
+  const passages: TerminalPassage[] = [];
+  let reached = 0;
+  for (const one of carried["passages"]) {
+    const [start, end] = Array.isArray(one) && one.length === 2 ? one : [];
+    if (
+      typeof start !== "number" ||
+      typeof end !== "number" ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < reached ||
+      end <= start ||
+      end > output.length
+    ) {
+      return undefined;
+    }
+    passages.push(freeze({ start, end }));
+    reached = end;
+  }
+  return passages.length === 0 ? undefined : Object.freeze(passages);
 }
 
 /**

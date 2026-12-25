@@ -37,7 +37,7 @@
 
 import { close, fixed, fit, grow, open, text } from "../../generated/tty/mod.js";
 import type { Op, OpenElement, SizingAxis } from "../../generated/tty/mod.js";
-import { runText, tokenRuns } from "./description.ts";
+import { runText, tokenRuns, withText } from "./description.ts";
 import { slicedRuns } from "./fitting.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import type { ReplTokenRun } from "./description.ts";
@@ -48,6 +48,7 @@ import {
   runStyleOf,
   surfaceOf,
   terminalColour,
+  terminalInk,
   textStyleOf,
 } from "./presentation-style.ts";
 import type { ReplRowStyle } from "./presentation-style.ts";
@@ -1292,6 +1293,10 @@ function appendWritten(
       );
       continue;
     }
+    if (run.terminal !== undefined) {
+      ops.push(text(run.text, terminalInk(run.terminal, colour, attrs, fill)));
+      continue;
+    }
     appendDrawn(ops, run.text, colour, attrs, padded, fill);
   }
 }
@@ -1354,7 +1359,7 @@ function bounded(runs: readonly ReplTokenRun[], room: number | "whole"): readonl
       break;
     }
     const take = Math.min(run.text.length, room - used);
-    kept.push(Object.freeze({ text: run.text.slice(0, take), token: run.token }));
+    kept.push(withText(run, run.text.slice(0, take)));
     used += take;
   }
   return kept;

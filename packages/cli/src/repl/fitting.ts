@@ -45,7 +45,7 @@ import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplReadingLine, ReplSourceInspectionStore } from "./source-reading.ts";
 import { createSourceInspectionStore, READING_STATUSES } from "./source-reading.ts";
 import { fieldLabel, textOf } from "./components/rows.ts";
-import { fields, runText, tokenRuns } from "./description.ts";
+import { fields, runText, tokenRuns, withText } from "./description.ts";
 import { createMarkdownStore } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
 import type { ReplTokenRun, ReplViewData } from "./description.ts";
@@ -1451,13 +1451,13 @@ export function slicedRuns(
   from: number,
   to: number,
 ): readonly ReplTokenRun[] {
-  const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] = [];
+  const parts: ReplTokenRun[] = [];
   let at = 0;
   for (const run of runs) {
     const start = Math.max(at, from);
     const end = Math.min(at + run.text.length, to);
     if (end > start) {
-      parts.push({ text: run.text.slice(start - at, end - at), token: run.token });
+      parts.push(withText(run, run.text.slice(start - at, end - at)));
     }
     at += run.text.length;
   }
@@ -1483,7 +1483,7 @@ export function readingRuns(
 ): readonly ReplTokenRun[] {
   const { reservation } = prepared;
   const indent = Math.min(one.depth * 2 + one.indent, Math.max(0, reservation.content - 1));
-  const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] =
+  const parts: ReplTokenRun[] =
     reservation.rail === 0
       ? []
       : [
@@ -1493,9 +1493,7 @@ export function readingRuns(
   if (indent > 0) {
     parts.push({ text: " ".repeat(indent), token: "punctuation" });
   }
-  for (const run of one.runs) {
-    parts.push({ text: run.text, token: run.token });
-  }
+  parts.push(...one.runs);
   // Everything between the end of the text and the right inner edge of the
   // reading, including the status gap and column when reserved.
   const spare =

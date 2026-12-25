@@ -1,0 +1,332 @@
+/**
+ * One Round Output terminal passage, read the way a terminal shows it.
+ *
+ * The passage goes into a fresh `libghostty-vt` terminal of its own. The module
+ * imports nothing and no callback is registered, so nothing a capture holds can
+ * reach the host terminal, the clipboard or another passage. Ghostty's formatter
+ * writes the terminal back as VT text without soft wraps, and that text is
+ * decoded here as data into logical lines of styled runs; it is never forwarded.
+ *
+ * A passage over a limit, one the engine refuses and formatter output outside
+ * the grammar below all come back as an error saying why, and the caller shows
+ * the passage by the ordinary Output rules.
+ */
+
+import { Buffer } from "node:buffer";
+import { Err, Ok } from "effection";
+import type { Result } from "effection";
+import { ghosttyVtBase64 } from "../../generated/ghostty-vt.ts";
+
+/** A colour as the capture wrote it: a palette index, or 24 bits. */
+export type TerminalColour = { readonly index: number } | { readonly rgb: number };
+
+/** What a run of terminal text is drawn with. Concealed text stays readable. */
+export interface TerminalStyle {
+  readonly fg?: TerminalColour;
+  readonly bg?: TerminalColour;
+  readonly bold?: true;
+  readonly faint?: true;
+  readonly italic?: true;
+  readonly underline?: true;
+  readonly inverse?: true;
+  readonly struck?: true;
+}
+
+export interface TerminalRun {
+  readonly text: string;
+  readonly style: TerminalStyle;
+}
+
+/** What the terminal holds between two line breaks. */
+export type TerminalLine = readonly TerminalRun[];
+
+/** Why a passage is shown by the ordinary Output rules instead. */
+export class TerminalPassageError extends Error {
+  override readonly name = "TerminalPassageError";
+}
+
+const ROWS = 24;
+/** The width a terminal opens at, and the most a longer line widens it to. */
+const COLUMNS = 120;
+const WIDEST = 1000;
+/** Cells the engine may hold. Each takes eight bytes of its memory. */
+const CELLS = 70_000 * COLUMNS;
+const INPUT_BYTES = 1024 * 1024;
+/** The most history a passage may leave. */
+const RETAINED_ROWS = 70_000;
+/**
+ * Where the engine starts to discard history. It drops whole pages, so a passage
+ * that lost any still holds far more than {@link RETAINED_ROWS}.
+ */
+const ENGINE_ROWS = 100_000;
+const OUTPUT_BYTES = 16 * 1024 * 1024;
+
+// Values from libghostty-vt 1.1.0's terminal.h and formatter.h.
+const SCROLLBACK_MAX_BYTES = 28;
+const SCROLLBACK_MAX_LINES = 29;
+const MODE_DEFAULT = 34;
+const SCROLLBACK_ROWS = 15;
+const LINEFEED_MODE = 0x8000 | 20;
+const FORMATTER_EMIT = 1;
+const FORMATTER_UNWRAP = 2;
+const FORMATTER_EXTRAS = 5;
+const EMIT_VT = 1;
+const UNLIMITED = 0xffff_ffff;
+
+/** Read one passage. Its own text is never changed. */
+export function projectTerminalPassage(text: string): Result<readonly TerminalLine[]> {
+  const bytes = new TextEncoder().encode(text);
+  const breaks = text.split("\n").length - 1;
+  if (bytes.length > INPUT_BYTES || breaks > RETAINED_ROWS) {
+    return Err(new TerminalPassageError("it is too long"));
+  }
+  const columns = columnsFor(text, breaks);
+  let formatted: string;
+  try {
+    formatted = formattedByGhostty(bytes, columns);
+  } catch (error) {
+    return Err(
+      error instanceof TerminalPassageError
+        ? error
+        : new TerminalPassageError("the terminal engine stopped", { cause: error }),
+    );
+  }
+  const lines = decodeFormatted(formatted, columns);
+  return lines === undefined
+    ? Err(new TerminalPassageError("it uses an unsupported terminal feature"))
+    : Ok(lines);
+}
+
+/**
+ * Wide enough that a carriage return finds the start of a long line, which a
+ * soft wrap would hide from it, wherever that many cells fit the engine.
+ */
+function columnsFor(text: string, breaks: number): number {
+  const longest = text
+    .split(/[\r\n]/)
+    .reduce((most, line) => (line.length > most ? line.length : most), 0);
+  // A wide character takes two cells.
+  const wanted = Math.min(WIDEST, longest * 2);
+  return longest > COLUMNS && (breaks + ROWS) * wanted <= CELLS ? wanted : COLUMNS;
+}
+
+let compiled: WebAssembly.Module | undefined;
+
+function ghostty(): {
+  memory: WebAssembly.Memory;
+  call: (name: string, ...args: number[]) => number;
+} {
+  compiled ??= new WebAssembly.Module(Buffer.from(ghosttyVtBase64, "base64"));
+  const { exports } = new WebAssembly.Instance(compiled);
+  const { memory } = exports;
+  if (!(memory instanceof WebAssembly.Memory)) {
+    throw new Error("the Ghostty module exports no memory");
+  }
+  return {
+    memory,
+    call(name, ...args) {
+      const operation = exports[name];
+      if (typeof operation !== "function") {
+        throw new Error(`the Ghostty module exports no ${name}`);
+      }
+      const answer: unknown = operation(...args);
+      return typeof answer === "number" ? answer >>> 0 : 0;
+    },
+  };
+}
+
+function formattedByGhostty(bytes: Uint8Array, columns: number): string {
+  const { memory, call } = ghostty();
+  const allocated = (length: number): number => {
+    const at = call("ghostty_wasm_alloc", length);
+    if (at === 0) {
+      throw new Error("the Ghostty module has no memory left");
+    }
+    return at;
+  };
+  const checked = (name: string, ...args: number[]): void => {
+    const status = call(name, ...args);
+    if (status !== 0) {
+      throw new Error(`${name} answered ${status}`);
+    }
+  };
+  // Two result slots, then one value slot. Memory moves as it grows, so every
+  // access looks it up again.
+  const slot = allocated(16);
+  const value = slot + 8;
+  const read = (at: number): number => new DataView(memory.buffer).getUint32(at, true);
+  const set = (operation: string, handle: number, option: number, to: number): void => {
+    new DataView(memory.buffer).setUint32(value, to, true);
+    checked(operation, handle, option, value);
+  };
+
+  // The instance is this call's own, so what it allocated goes with it.
+  checked("ghostty_terminal_new", 0, slot, columns, ROWS);
+  const terminal = read(slot);
+  set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_BYTES, UNLIMITED);
+  set("ghostty_terminal_set", terminal, SCROLLBACK_MAX_LINES, ENGINE_ROWS);
+  // A bare line feed starts a line, as a terminal's own output processing has it.
+  set("ghostty_terminal_set", terminal, MODE_DEFAULT, LINEFEED_MODE | (1 << 16));
+  if (bytes.length > 0) {
+    const input = allocated(bytes.length);
+    new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
+    call("ghostty_terminal_vt_write", terminal, input, bytes.length);
+  }
+  checked("ghostty_terminal_get", terminal, SCROLLBACK_ROWS, value);
+  if (read(value) > RETAINED_ROWS) {
+    throw new TerminalPassageError("it is too long");
+  }
+
+  checked("ghostty_formatter_terminal_new", 0, slot, terminal);
+  const formatter = read(slot);
+  set("ghostty_formatter_set", formatter, FORMATTER_UNWRAP, 1);
+  set("ghostty_formatter_set", formatter, FORMATTER_EXTRAS, 0);
+  set("ghostty_formatter_set", formatter, FORMATTER_EMIT, EMIT_VT);
+  checked("ghostty_formatter_format_alloc", formatter, 0, slot, slot + 4);
+  const length = read(slot + 4);
+  if (length > OUTPUT_BYTES) {
+    throw new TerminalPassageError("it is too long");
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(
+    new Uint8Array(memory.buffer, read(slot), length),
+  );
+}
+
+/**
+ * Everything the formatter writes: line breaks, SGR, cells it erased in the
+ * current background, cells it skipped, the ends of a hyperlink, and text.
+ */
+const FORMATTED =
+  // oxlint-disable-next-line no-control-regex -- the formatter's own grammar
+  /\r?\n|\x1b\[([0-9:;]*)m|\x1b\[([0-9]+)X\x1b\[([0-9]+)C|\x1b\[([0-9]+)C|\x1b\]8;[^\x00-\x1f\x7f-\x9f]*\x1b\\|[^\x00-\x1f\x7f-\x9f]+/uy;
+
+const PLAIN: TerminalStyle = Object.freeze({});
+
+/** Read the formatter's text as data, or nothing where it holds anything else. */
+export function decodeFormatted(
+  output: string,
+  columns: number,
+): readonly TerminalLine[] | undefined {
+  const lines: TerminalLine[] = [];
+  let line: TerminalRun[] = [];
+  let style = PLAIN;
+  // Erased cells at the end of a line hold no text, and are left out.
+  let erased: TerminalRun | undefined;
+  const append = (run: TerminalRun): void => {
+    if (erased !== undefined) {
+      line.push(erased);
+      erased = undefined;
+    }
+    line.push(run);
+  };
+  const cells = (count: string): string | undefined =>
+    Number(count) <= columns ? " ".repeat(Number(count)) : undefined;
+  FORMATTED.lastIndex = 0;
+  while (FORMATTED.lastIndex < output.length) {
+    const token = FORMATTED.exec(output);
+    if (token === null) {
+      return undefined;
+    }
+    const [text, attributes, erasing, passing, skipping] = token;
+    if (text.endsWith("\n")) {
+      lines.push(Object.freeze(line));
+      line = [];
+      erased = undefined;
+    } else if (attributes !== undefined) {
+      const next = styledBy(style, attributes);
+      if (next === undefined) {
+        return undefined;
+      }
+      style = next;
+    } else if (erasing !== undefined) {
+      const blank = erasing === passing ? cells(erasing) : undefined;
+      if (blank === undefined) {
+        return undefined;
+      }
+      if (erased !== undefined) {
+        line.push(erased);
+      }
+      erased = { text: blank, style: style.bg === undefined ? PLAIN : { bg: style.bg } };
+    } else if (skipping !== undefined) {
+      const blank = cells(skipping);
+      if (blank === undefined) {
+        return undefined;
+      }
+      append({ text: blank, style: PLAIN });
+    } else if (!text.startsWith("\x1b")) {
+      append({ text, style });
+    }
+  }
+  lines.push(Object.freeze(line));
+  return Object.freeze(lines);
+}
+
+/** A style after one SGR sequence, or nothing for one the formatter never writes. */
+function styledBy(current: TerminalStyle, attributes: string): TerminalStyle | undefined {
+  const codes = attributes.split(";");
+  let style = current;
+  for (let at = 0; at < codes.length; at += 1) {
+    switch (codes[at]) {
+      case "":
+      case "0":
+        style = PLAIN;
+        break;
+      case "1":
+        style = { ...style, bold: true };
+        break;
+      case "2":
+        style = { ...style, faint: true };
+        break;
+      case "3":
+        style = { ...style, italic: true };
+        break;
+      case "4":
+      case "4:2":
+      case "4:3":
+      case "4:4":
+      case "4:5":
+        style = { ...style, underline: true };
+        break;
+      case "7":
+        style = { ...style, inverse: true };
+        break;
+      case "9":
+        style = { ...style, struck: true };
+        break;
+      case "5":
+      case "8":
+      case "53":
+        // Blinking, concealing and overlining are not drawn.
+        break;
+      case "38":
+      case "48":
+      case "58": {
+        const colour = colourOf(codes.slice(at + 1));
+        if (colour === undefined) {
+          return undefined;
+        }
+        if (codes[at] === "38") {
+          style = { ...style, fg: colour };
+        } else if (codes[at] === "48") {
+          style = { ...style, bg: colour };
+        }
+        at += "index" in colour ? 2 : 4;
+        break;
+      }
+      default:
+        return undefined;
+    }
+  }
+  return style;
+}
+
+function colourOf([kind, ...rest]: readonly string[]): TerminalColour | undefined {
+  const count = kind === "5" ? 1 : kind === "2" ? 3 : 0;
+  const values = rest.slice(0, count).map(Number);
+  if (count === 0 || values.length !== count || !values.every((one) => one >= 0 && one <= 255)) {
+    return undefined;
+  }
+  return count === 1
+    ? { index: values[0] ?? 0 }
+    : { rgb: values.reduce((colour, one) => colour * 256 + one, 0) };
+}

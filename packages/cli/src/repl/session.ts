@@ -96,6 +96,8 @@ import type {
   ExecutionInstallation,
   HostExecution,
   IdentityComponent,
+  TerminalPassage,
+  TerminalPassages,
 } from "@executablemd/core/host";
 import {
   ContinuePastCloseDivergenceError,
@@ -233,6 +235,8 @@ export function lifecycleRefusal(error: unknown): string | undefined {
 export interface ReplOverlay {
   /** Text the document emitted that no recorded outcome has replaced. */
   readonly output: string;
+  /** Where command text lies in that output. */
+  readonly passages: readonly TerminalPassage[];
   /** The question waiting right now, or none. */
   readonly question: ReplQuestion | undefined;
   /** What expansion is doing. */
@@ -888,6 +892,9 @@ function* start(
 
     /** Text the entry that is running has printed, which no record holds yet. */
     let output = "";
+    /** Where command text lies in `output`, and in what this root is recording. */
+    let passages: readonly TerminalPassage[] = [];
+    let recording: TerminalPassages | undefined;
     const commandOutput = new Map<string, ReplCommandChunk[]>();
     /** Whether an entry's execution is still running in this process. */
     let live = false;
@@ -1121,6 +1128,7 @@ function* start(
           // closes, what this process happens to remember is no longer the
           // authority on what the document rendered.
           output: model.terminal?.output ?? output,
+          passages: model.terminal === undefined ? passages : (model.terminal.passages ?? []),
           question: elicitation.pending,
           expansion: expansion.state,
           draft: undefined,
@@ -1771,6 +1779,8 @@ function* start(
       // This entry's own overlay, from here: what the entry before it printed is
       // not what this one has printed, and the Journal holds that one's anyway.
       output = "";
+      passages = [];
+      recording = undefined;
       live = true;
       // Busy, and not yet anywhere: the record that gives this entry a position
       // has not been appended, so whatever the entry before it established about
@@ -1851,6 +1861,7 @@ function* start(
         view.attest(function* (path) {
           return instructionOutcomes(yield* lifecycle.terminal(key), path);
         });
+        view.attestPassages((text) => (recording?.text === text ? recording.passages : []));
         // Registered before the controller is armed, and therefore run before
         // the two above it: an arming that never reached a hold must not outlive
         // the entry that asked for it. A startup that fails after this point —
@@ -2192,6 +2203,19 @@ function* start(
         if (generated !== undefined) {
           yield* useGeneratedFallback(generated);
         }
+        // Core reports each chunk before it sends it, so the reader below finds
+        // the report of the chunk it holds at the front.
+        const reported: TerminalPassages[] = [];
+        const capturing: ExecutionInstallation = {
+          terminalPassages: {
+            live: (chunk) => {
+              reported.push(chunk);
+            },
+            settled: (recorded) => {
+              recording = recorded;
+            },
+          },
+        };
         const started = yield* executeInstalled(
           {
             ...inlineSource(source),
@@ -2205,7 +2229,15 @@ function* start(
           // Installed into this exact execution, and nowhere else: the live
           // observer and the permission policy are this session's, not the
           // process's, and the attachment carries the entry whose turns they are.
-          [privacy, ...installations, lifecycle.installation, installation, ...owned, disclosure],
+          [
+            privacy,
+            ...installations,
+            lifecycle.installation,
+            installation,
+            ...owned,
+            disclosure,
+            capturing,
+          ],
           { initialBindings },
         );
         // This entry's own stop, by value, as soon as there is an execution to
@@ -2234,7 +2266,20 @@ function* start(
         const consumed = yield* spawn(function* () {
           const chunks = yield* started.output;
           let next = yield* chunks.next();
+          let placed = true;
           while (!next.done) {
+            const chunk = reported.shift();
+            placed = placed && chunk?.text === next.value;
+            const at = output.length;
+            passages = placed
+              ? [
+                  ...passages,
+                  ...(chunk?.passages ?? []).map(({ start, end }) => ({
+                    start: at + start,
+                    end: at + end,
+                  })),
+                ]
+              : [];
             output += next.value;
             // Announced, not merely accumulated: nothing else will say that the
             // overlay moved, because output the Journal has not settled leaves
