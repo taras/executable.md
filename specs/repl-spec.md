@@ -5159,7 +5159,7 @@ opens it again where it was closed, and puts focus in its first field. It is
 not drawn while the form has focus. While the
 conversation is hidden, the control that shows it has an amber `?` after its name:
 the top bar's **Sidekick** in the other views at the narrow size, and the pane's own
-**SIDEKICK** tab with Todo or Bindings in front. The mark is part of that control and
+**Sidekick** tab with Todo or Bindings in front. The mark is part of that control and
 takes cells kept free for it, so no tab moves when a question arrives or ends.
 Activating the control shows the conversation with its form and gives the form no
 focus. A saved earlier chat has neither the button nor the form.
