@@ -3219,6 +3219,19 @@ function* drive(
       if (action?.kind === "format-draft" || action?.kind === "undo-format") {
         state = reindentedWindow(before, state, draftWindow);
       }
+      if (
+        action?.kind === "select-permission" &&
+        focused?.startsWith("asking:") === true &&
+        state.route !== before.route &&
+        state.permissionReturn === undefined
+      ) {
+        // The Sidekick's form is not modal, and somebody in it is brought back
+        // to it as they are to one.
+        state = Object.freeze({
+          ...state,
+          permissionReturn: Object.freeze({ route: before.route }),
+        });
+      }
       if (before.permissionReturn === undefined && state.permissionReturn !== undefined) {
         // The interrupted modal's own control, so returning puts focus back
         // where the person was typing or choosing.

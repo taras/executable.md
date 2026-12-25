@@ -4404,8 +4404,7 @@ function reduced(
       }
       // A click on an option takes the keys from the form beside it.
       const next =
-        action.next ??
-        (sharesKeys(state) ? formOptionKey(action.field, action.option) : undefined);
+        action.next ?? (sharesKeys(state) ? formOptionKey(action.field, action.option) : undefined);
       return settled({
         ...state,
         form: chosen.value,

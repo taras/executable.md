@@ -37,7 +37,7 @@
       <Terminal.WaitForText text={" ".repeat(50)} at={{row:cue.row + 1,column:cue.column}} />
       <Terminal.WaitForText text={size.divider ? "Answer Sidekick" : "  ∞  Answer Sidekick "} row={answer} />
       <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
-      <Terminal.WaitForText text="Gate log 45." />
+      <Terminal.WaitForText text={size.divider ? "Gate log 45." : "? Sidekick asks"} />
       <Terminal.Screenshot name={"queue-" + name} />
 
       <Terminal.Type text="   " />
@@ -83,7 +83,6 @@
 
       {/* The question can still be answered with the queue there, and the draft stays */}
       <Terminal.Click at={open} />
-      <Terminal.WaitForText text="Enter chooses" />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.WaitForText text="○ west" as="west" />
       <Terminal.Click at={west} />

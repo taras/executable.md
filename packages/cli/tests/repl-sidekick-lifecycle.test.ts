@@ -83,6 +83,7 @@ import {
   draftText,
   drawerOpen,
   fieldShows,
+  answeringSidekick,
   formOpen,
   intoComposer,
   intoSecondField,
@@ -1852,7 +1853,10 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // form. Its enum offers values the entry's does not, so an answer that
     // reached the other form could not be mistaken for this one.
     yield* page.press("Answer Sidekick");
-    yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
+    yield* page.until(
+      "the Sidekick's form",
+      (one) => answeringSidekick(one) && one.shows("Shall I go on?"),
+    );
     expect(page.screen().shows("○ no")).toBe(true);
     yield* chooseOption(page, "yes");
     yield* submitForm(page);
@@ -1904,7 +1908,10 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     );
     // Open, and half filled in, so Stop is reaching a form somebody is using.
     yield* page.press("Answer Sidekick");
-    yield* page.until("the Sidekick's form", (one) => formOpen(one) && one.shows("Shall I go on?"));
+    yield* page.until(
+      "the Sidekick's form",
+      (one) => answeringSidekick(one) && one.shows("Shall I go on?"),
+    );
     yield* chooseOption(page, "yes");
 
     // Stop, through its own control. The form was open; it goes without an
@@ -1956,7 +1963,10 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
       one.shows("Answer Sidekick"),
     );
     yield* page.press("Answer Sidekick");
-    yield* page.until("the new form", (one) => formOpen(one) && one.shows("Asking again."));
+    yield* page.until(
+      "the new form",
+      (one) => answeringSidekick(one) && one.shows("Asking again."),
+    );
     // Empty: no option is marked at all, which is what an untouched form of
     // this shape looks like.
     expect(page.screen().shows("◉")).toBe(false);
@@ -2017,7 +2027,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       one.shows("Answer Sidekick"),
     );
     yield* page.press("Answer Sidekick");
-    yield* page.until("the form opening", (one) => formOpen(one) && one.shows("Shall I?"));
+    yield* page.until("the form opening", (one) => answeringSidekick(one) && one.shows("Shall I?"));
     yield* chooseOption(page, "yes");
 
     const restored = repl.terminal.resets;
@@ -2092,7 +2102,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
       // The form covers the message box, so the box holds text nobody can see
       // or reach while the form is open.
       yield* page.press("Answer Sidekick");
-      yield* page.until("the form over the typed message", (one) => formOpen(one));
+      yield* page.until("the form over the typed message", answeringSidekick);
       page.repl.terminal.feed("\x03");
     });
   });

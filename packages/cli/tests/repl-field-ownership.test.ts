@@ -96,7 +96,7 @@ describe("owned field destination after question withdrawal", () => {
       const presenter = yield* usePresenter(view.size);
       yield* presenter.commit(view);
       const id = presenter.tree.focused();
-      expect(id === undefined ? undefined : presenter.tree.keyOf(id)).toBe(`drawer:value:${field}`);
+      expect(id === undefined ? undefined : presenter.tree.keyOf(id)).toBe(`asking:value:${field}`);
       const escaped = yield* presenter.tree.dispatch({ kind: "key", key: "Escape" });
       if (!escaped.ok || escaped.value.outcome !== "action") {
         throw new Error("Escape did not reach the question form");

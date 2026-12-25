@@ -25,7 +25,12 @@ import type { Presenter } from "./fixtures/repl/presentation.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import { drawerOpen, formOpen, numberFocused } from "./support/screen-journeys.ts";
+import {
+  answeringSidekick,
+  drawerOpen,
+  formOpen,
+  numberFocused,
+} from "./support/screen-journeys.ts";
 import type { PageKey, ReplPage } from "./support/repl-page.ts";
 
 import {
@@ -681,9 +686,9 @@ describe("REPL focus regions: background input ownership", () => {
     expect(page.screen().shows("kept draft")).toBe(true);
     expect(drawerOpen(page.screen())).toBe(false);
     yield* page.press("Answer Sidekick");
-    yield* page.until("question opened", (one) => formOpen(one));
+    yield* page.until("question opened", answeringSidekick);
     yield* page.key("Escape");
-    yield* page.until("question closed", (one) => !drawerOpen(one));
+    yield* page.until("question closed", (one) => !formOpen(one));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("?");
