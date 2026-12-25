@@ -953,12 +953,7 @@ describe("Tier R2 — cases 2, 5 and 6: a conversation across real process bound
   /** A reply that fills the draft and then waits for an answer nobody gives. */
   const ASKS = [
     "<REPL.EntryInput>Prepared body.</REPL.EntryInput>",
-    `<Elicit schema={${JSON.stringify({
-      type: "object",
-      properties: { pick: { type: "string" } },
-      required: ["pick"],
-      additionalProperties: false,
-    })}} as="answer">Which one?</Elicit>`,
+    '<Elicit as="answer"><Form.Input name="pick" label="pick" required />Which one?</Elicit>',
     "<Output>Done.</Output>",
     "",
   ].join("\n");
@@ -3274,7 +3269,7 @@ describe("975 — placement survives cold Submit reconciliation", () => {
       });
       let execution = "";
       const source =
-        '<Elicit schema={{ type: "object", properties: { go: { type: "string" } }, required: ["go"], additionalProperties: false }} as="answer">Continue?</Elicit>\n' +
+        '<Elicit as="answer"><Form.Input name="go" label="go" required />Continue?</Elicit>\n' +
         (marked
           ? '<AssertThrows message="outside the working directory"><File path="entries.jsonl" as="privateBytes" />{privateBytes}</AssertThrows>\n'
           : "") +
