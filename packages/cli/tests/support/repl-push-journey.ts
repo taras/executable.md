@@ -62,9 +62,8 @@ const JOURNEY_IDENTITY = { name: "Journey Author", email: "journey-author@exampl
 const BRANCH = "review/push";
 
 const QUESTION =
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string", ' +
-  'enum: ["continue"] } }, required: ["decision"], additionalProperties: false }} ' +
-  'as="answer">Published commit: {commit}. Continue this experiment?</Elicit>';
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>' +
+  "Published commit: {commit}. Continue this experiment?</Elicit>";
 
 /**
  * The entry this journey types, as the specification shows it.
