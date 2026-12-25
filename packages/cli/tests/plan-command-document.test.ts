@@ -378,27 +378,27 @@ describe("the packaged plan command document", () => {
     expect(run.value).toBe(CANDIDATE);
   });
 
-  /**
-   * The review this document asks has to be servable as a browser form, which
-   * is how `xmd plan` asks it: `installWebElicitation` compiles the request's
-   * schema before a port exists.
-   *
-   * Compiling for the browser extracts each conditional branch and compiles it
-   * as a schema of its own, so a branch that reached `required` through its
-   * parent's type is refused there while the server accepts it
-   * (`packages/web/tests/compile.test.ts`, and specs/web-form-spec.md
-   * §The preflight boundary). Until both branches said `object`, a real
-   * `xmd plan` completed its turn and then ended at the review with
-   * `<WebForm> schema could not be compiled for the browser`.
-   */
-  it("C9: every conditional branch of the review schema declares its own type", function* () {
-    const run = yield* useWorkingDirectory(function* () {
-      return yield* runDocument();
+  it("C9: feedback is a required question of its own, asked only for a revision", function* () {
+    const revised = yield* useWorkingDirectory(function* () {
+      return yield* runDocument({
+        turns: [{ reply: CANDIDATE }, { reply: CANDIDATE }],
+        reviews: [{ decision: "Request changes", feedback: "" }],
+      });
     });
 
-    const schema = Object(run.reviews[0]?.schema);
-    expect(Reflect.get(Object(Reflect.get(schema, "if")), "type")).toBe("object");
-    expect(Reflect.get(Object(Reflect.get(schema, "then")), "type")).toBe("object");
+    // The review itself has no feedback to leave out, and an empty answer to
+    // the question that follows it reaches no agent.
+    expect(Object.keys(Object(revised.reviews[0]?.schema.properties))).toEqual(["decision"]);
+    expect(revised.value).toBe(undefined);
+    expect(revised.failure).toContain("feedback");
+    expect(revised.prompts).toHaveLength(1);
+
+    // The harness refuses a feedback question no case scripted, so an approval
+    // that completes was never asked for any.
+    const approved = yield* useWorkingDirectory(function* () {
+      return yield* runDocument();
+    });
+    expect(approved.value).toBe(CANDIDATE);
   });
 
   it("PO1: every phase precedes the work it announces, and arrives while it runs", function* () {

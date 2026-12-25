@@ -285,6 +285,14 @@ export function* createInputOwner(
           if (leaf === undefined) {
             throw new Error("Protected command contains an input from another execution.");
           }
+          // A process cannot be started with a NUL in its arguments, and the
+          // host's refusal quotes the command escaped, where projection cannot
+          // recognize the value.
+          if (leaf.value.includes("\0")) {
+            throw new Error(
+              "A protected input holds a NUL character, which no command can receive.",
+            );
+          }
           return leaf.value;
         })
         .join("");

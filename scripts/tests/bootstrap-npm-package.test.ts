@@ -293,6 +293,8 @@ interface RunOptions {
   viewAlwaysMissing?: boolean;
   /** How the provider behaves: answer correctly, fail, or break its schema. */
   elicit?: "answer" | "throw" | "invalid";
+  /** What the operator enters, in place of a well-formed code. */
+  code?: string;
   /** Overrides the `package` prop, for the input-validation cases. */
   packageProp?: string;
 }
@@ -362,7 +364,7 @@ function run(
           if (options.elicit === "invalid") {
             return { unexpected: true };
           }
-          return { code: CODE };
+          return { code: options.code ?? CODE };
         },
       },
       { at: "min" },
@@ -767,6 +769,97 @@ describe("bootstrap an npm package", () => {
       expect(result.requests.length).toBe(1);
       expect(called(result, "pack")).toBe(true);
       expectNoRegistryMutation(result);
+    });
+  });
+
+  describe("checking the code before npm sees it", () => {
+    const marker = "entered-code-ran";
+    const malformed: Record<string, string> = {
+      "too few digits": "83920",
+      "too many digits": "8392017",
+      "a letter among the digits": "83920x",
+      "a trailing space": "839201 ",
+      "digits that are not ASCII": "８３９２０１",
+      "a command after the digits": `839201; touch ${marker}`,
+      "a command substitution": `$(touch ${marker})839201`,
+      quotes: `839201'"\`touch ${marker}\``,
+    };
+
+    /** Everything a refused run leaves behind, without what differs per run. */
+    function* refused(code: string) {
+      const fixture = yield* useFixture();
+      const stream = new InMemoryStream();
+      const result = yield* run(fixture, { state: "missing", trust: "", code }, stream);
+      const journal = JSON.stringify(yield* stream.readAll());
+
+      expect(result.ok).toBe(false);
+      expect(result.failure).toContain("must be exactly six digits");
+      expect(result.output).toContain("That is not a six-digit code");
+      expect(result.requests.length).toBe(1);
+      // No npm command ran after the question, whether it reads or writes.
+      expect(result.calls.at(-1)?.args.startsWith("pack")).toBe(true);
+      expect(result.calls.every((call) => call.otp === "")).toBe(true);
+      expect(yield* exists(join(fixture.root, marker))).toBe(false);
+      expect(journal).not.toContain(marker);
+      for (const surface of [result.output, result.failure, journal]) {
+        expect(surface).not.toContain(code);
+        expect(surface).not.toContain(JSON.stringify(code).slice(1, -1));
+      }
+      const packed = result.calls.at(-1)?.cwd ?? "";
+      const settle = (text: string) =>
+        text
+          .replaceAll(packed, "<artifact>")
+          .replaceAll(fixture.root, "<workspace>")
+          .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "<module>");
+      return {
+        output: settle(result.output),
+        failure: settle(result.failure),
+        journal: settle(journal),
+      };
+    }
+
+    for (const [description, code] of Object.entries(malformed)) {
+      it(`refuses ${description}, and repeats none of it`, function* () {
+        yield* refused(code);
+      });
+    }
+
+    it("refuses a NUL without repeating the command that held it", function* () {
+      const fixture = yield* useFixture();
+      const stream = new InMemoryStream();
+      const code = "8392\u000001";
+      const result = yield* run(fixture, { state: "missing", trust: "", code }, stream);
+
+      expect(result.failure).toContain("holds a NUL character");
+      expect(result.calls.at(-1)?.args.startsWith("pack")).toBe(true);
+      for (const surface of [
+        result.output,
+        result.failure,
+        JSON.stringify(yield* stream.readAll()),
+      ]) {
+        expect(surface).not.toContain("8392");
+      }
+    });
+
+    it("refuses the line that ends the check's own input", function* () {
+      const fixture = yield* useFixture();
+      const code = "END_OF_ONE_TIME_PASSWORD";
+      const result = yield* run(fixture, { state: "missing", trust: "", code });
+
+      expect(result.failure).toContain("must be exactly six digits");
+      expect(result.calls.at(-1)?.args.startsWith("pack")).toBe(true);
+    });
+
+    it("leaves the same record whatever was entered, so not even its length shows", function* () {
+      expect(yield* refused("83920")).toEqual(yield* refused("not a code at all, and long"));
+    });
+
+    it("carries a code that starts with zeros exactly as entered", function* () {
+      const fixture = yield* useFixture();
+      const result = yield* run(fixture, { state: "missing", trust: "", code: "000417" });
+
+      expect(result.failure).toBe("");
+      expect(callTo(result, "publish")?.otp).toBe("000417");
     });
   });
 

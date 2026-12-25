@@ -3773,7 +3773,13 @@ standing in:
   <Dir path={worktree}>
     <File path="note.md">first</File>
     <File path="note.md" as="held" />
-    <Elicit schema={{ type: "string", enum: ["continue"] }} as="answer">Recorded value: {held}</Elicit>
+    <Elicit as="answer">
+      Recorded value: {held}
+
+      <Form.Select1 name="next" label="Next step" required>
+        <Form.Item label="Continue" value="continue" />
+      </Form.Select1>
+    </Elicit>
     <File path="after.md">continued</File>
   </Dir>
 </Repository>
@@ -3927,7 +3933,13 @@ Inside a Git checkout with a commit in it, type this:
 <Git.Commit message="Record experiment" as="commit">
   <Git.Add paths="note.md" />
 </Git.Commit>
-<Elicit schema={{ type: "string", enum: ["continue"] }} as="answer">Recorded commit: {commit}</Elicit>
+<Elicit as="answer">
+Recorded commit: {commit}
+
+<Form.Select1 name="next" label="Next step" required>
+  <Form.Item label="Continue" value="continue" />
+</Form.Select1>
+</Elicit>
 <File path="after.md">continued</File>
 ```
 
@@ -4084,8 +4096,12 @@ self-closing Worktree's captured path entered through `<Dir>` — type this:
   <Git.Add paths="notes.md" />
   <Git.Commit message="Prepare notes" as="commit" />
   <Git.Push />
-  <Elicit schema={{ type: "string", enum: ["continue"] }} as="answer">
+  <Elicit as="answer">
     The branch containing {commit} was published. Continue?
+
+    <Form.Select1 name="next" label="Next step" required>
+      <Form.Item label="Continue" value="continue" />
+    </Form.Select1>
   </Elicit>
   <File path="after.md">Continued.</File>
 </Repository>

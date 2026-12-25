@@ -166,7 +166,11 @@ For the Prompt "ask me for my age and write it to a file", the shape is:
 
 Ask me for my age.
 
-<Elicit as="answer" schema={{ type: "object", properties: { age: { type: "number" } } }} />
+<Elicit as="answer">
+How old are you?
+
+<Form.Input name="age" label="Age" type="number" required />
+</Elicit>
 
 Write it to a file.
 
@@ -498,33 +502,7 @@ narrower.
 Review the draft and choose what should happen next.
 </PlanProgress>
 
-<Elicit
-  as="review"
-  schema={{
-    type: "object",
-    properties: {
-      decision: {
-        type: "string",
-        enum: check.valid
-          ? (round === attempts ? ["Approve", "Stop"] : ["Approve", "Request changes", "Stop"])
-          : ["Request changes", "Stop"],
-      },
-      feedback: { type: "string" },
-    },
-    required: ["decision"],
-    additionalProperties: false,
-    if: {
-      type: "object",
-      properties: { decision: { const: "Request changes" } },
-      required: ["decision"],
-    },
-    then: {
-      type: "object",
-      required: ["feedback"],
-      properties: { feedback: { type: "string", minLength: 1 } },
-    },
-  }}
->
+<Let as="presentation">
 ### Original Prompt
 
 {prompt}
@@ -542,12 +520,47 @@ these problems:
 <Json value={check.diagnostics} as="problems" />
 <CodeBlock value={problems} language="json" />
 </If>
+</Let>
+
+<If condition={!check.valid}>
+<Elicit as="review">
+{presentation}
+
+<Form.Select1 name="decision" label="Decision" required>
+  <Form.Item label="Request changes" value="Request changes" />
+  <Form.Item label="Stop" value="Stop" />
+</Form.Select1>
 </Elicit>
+<Else>
+<If condition={round === attempts}>
+<Elicit as="review">
+{presentation}
+
+<Form.Select1 name="decision" label="Decision" required>
+  <Form.Item label="Approve" value="Approve" />
+  <Form.Item label="Stop" value="Stop" />
+</Form.Select1>
+</Elicit>
+<Else>
+<Elicit as="review">
+{presentation}
+
+<Form.Select1 name="decision" label="Decision" required>
+  <Form.Item label="Approve" value="Approve" />
+  <Form.Item label="Request changes" value="Request changes" />
+  <Form.Item label="Stop" value="Stop" />
+</Form.Select1>
+</Elicit>
+</Else>
+</If>
+</Else>
+</If>
 
 ## Continue from your decision
 
-Approve keeps this exact draft and leaves the review. Request changes sends your
-feedback to the coding agent and starts a new draft. Stop ends here.
+Approve keeps this exact draft and leaves the review. Stop ends here. Request
+changes asks what to change, sends your answer to the coding agent and starts a
+new draft.
 
 <If condition={review.decision === "Approve"}>
 <Let as="approved" value={draft} />
@@ -568,6 +581,17 @@ Closing the planning session without producing a Plan.
 <Fail message={stopped} />
 </If>
 
+<Elicit as="revision">
+What should change in the draft you just reviewed?
+
+<Form.Input
+  name="feedback"
+  label="Changes"
+  help="The coding agent reads this and writes a complete replacement."
+  required
+/>
+</Elicit>
+
 <Let as="attemptOrdinal" value={ordinal(round + 1)} />
 
 <PlanProgress>
@@ -581,7 +605,7 @@ This is the {attemptOrdinal} of up to {attempts} attempts.
 <Prompt as="draft">
 You read that Plan and asked for this to change:
 
-{review.feedback}
+{revision.feedback}
 
 Send one complete replacement Plan.
 

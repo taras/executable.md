@@ -23,8 +23,7 @@ answer is never asked again.
 <If condition={read.state.hold === null || !read.state.hold.valid}><Fail message="The retained review hold is malformed or belongs to another selection. Preserve it and reconcile the delivery records; no reviewer was started." /></If>
 <If condition={read.state.hold.answer !== null}><Fail message={"The review hold was already answered with " + read.state.hold.answer.disposition + ". A retained answer starts no reviewer and is not asked again."} /></If>
 <Let as="hold" value={read.state.hold.record} />
-<Let as="answerSchema" value={{type:"object",properties:{disposition:{type:"string",enum:["hold","reconcile"],title:"Delivery decision",description:"hold leaves delivery waiting. reconcile reads and validates the existing attempt evidence once."}},required:["disposition"],additionalProperties:false}} />
-<Elicit schema={answerSchema} as="answer">
+<Elicit as="answer">
 Independent review of {props.revision} is not satisfied. {hold.summary} {hold.unknown}
 
 <Each in={hold.attempts} let="attempt">
@@ -32,6 +31,11 @@ Independent review of {props.revision} is not satisfied. {hold.summary} {hold.un
 </Each>
 
 Choose hold to leave delivery waiting, or reconcile to read and validate the existing attempt evidence once. Neither choice starts another reviewer, waives the review or changes a correction allowance.
+
+<Form.Select1 name="disposition" label="Delivery decision" help="hold leaves delivery waiting. reconcile reads and validates the existing attempt evidence once." required>
+  <Form.Item label="hold" value="hold" />
+  <Form.Item label="reconcile" value="reconcile" />
+</Form.Select1>
 </Elicit>
 <Dir path={read.directory}><File path="disposition.json"><Json value={{schema:"delivery-review-disposition.v1",hold,answer}} /></File></Dir>
 <Let as="result" value={{status:"held",hold,answer,receipt:null,reconciliation:null}} />

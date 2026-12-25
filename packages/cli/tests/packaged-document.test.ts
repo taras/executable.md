@@ -181,7 +181,9 @@ describe("packaged documents", () => {
     expect(source).toContain("<Fail message={unresolved} />");
     // The choices are the words a person reads, with no internal spelling
     // behind them.
-    expect(source).toContain('["Approve", "Request changes", "Stop"]');
+    for (const choice of ["Approve", "Request changes", "Stop"]) {
+      expect(source).toContain(`<Form.Item label="${choice}" value="${choice}" />`);
+    }
     // A tenth draft that could not be repaired is explained automatically, so
     // there is no decision to offer and no question naming one.
     expect(source).not.toContain('"Explain what went wrong"');

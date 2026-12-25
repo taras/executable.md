@@ -117,19 +117,14 @@ const WEBFORM_UI = `<WebForm
 Read the plan above and decide.
 </WebForm>`;
 
-const ELICIT = `\`\`\`js eval
-const responseSchema = {
-  type: "object",
-  properties: {
-    decision: { type: "string", enum: ["approve", "reject"] },
-    note: { type: "string" },
-  },
-  required: ["decision"],
-};
-\`\`\`
-
-<Elicit schema={responseSchema} as="response">
+const ELICIT = `<Elicit as="response">
 Review the implementation plan and provide your decision.
+
+<Form.Select1 name="decision" label="Decision" required>
+  <Form.Item label="Approve" value="approve" />
+  <Form.Item label="Reject" value="reject" />
+</Form.Select1>
+<Form.Input name="note" label="Note" />
 </Elicit>
 
 \`\`\`js eval
@@ -903,11 +898,12 @@ export default define.page(function Components() {
       </p>
       <CodeBlock>{ELICIT}</CodeBlock>
       <p>
-        <code>schema</code> and <code>as</code>{" "}
-        are required, and that is the whole surface. There is no{" "}
-        <code>mode</code> or <code>provider</code> prop, no{" "}
-        <code>uiSchema</code>, and no built-in approve, decline, or cancel: the
-        schema defines every response available. Where the question is actually
+        Each field is one property of the answer, and <code>as</code>{" "}
+        binds the whole of it. There is no <code>mode</code> or{" "}
+        <code>provider</code> prop, and no built-in approve, decline, or cancel:
+        the fields define every response available. For a stricter rule, check
+        the answer afterwards with{" "}
+        <code>&lt;Parse&gt;</code>. Where the question is actually
         put to someone is the host's decision, installed through the Elicitation
         Api — a browser form under the CLI today, a terminal or an editor
         integration later, or answers the document supplies itself. Swapping one

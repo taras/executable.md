@@ -46,7 +46,7 @@ The review is one conversation, so it is sent inside a named session.
 
 Now the decision, which only a person can make.
 
-<Elicit schema='{"type":"object","properties":{"decision":{"type":"string"}},"required":["decision"],"additionalProperties":false}' as="verdict">Approve the review?</Elicit>
+<Elicit as="verdict">Approve the review?<Form.Input name="decision" label="Decision" required /></Elicit>
 
 You chose to {verdict.decision} the review.
 `}

@@ -142,7 +142,7 @@ git symbolic-ref --short HEAD
 <AssertStringIncludes actual={hold.summary} expected={expected.hold === "exhausted" ? "Every eligible independent reviewer failed" : "is uncertain"} />
 <Let as="question" value={observed.elicitations[0]} />
 <AssertEquals actual={question.held} expected={true} />
-<AssertEquals actual={question.schema} expected={{type:"object",properties:{disposition:{type:"string",enum:["hold","reconcile"],title:"Delivery decision",description:"hold leaves delivery waiting. reconcile reads and validates the existing attempt evidence once."}},required:["disposition"],additionalProperties:false}} />
+<AssertEquals actual={question.schema} expected={{type:"object",properties:{disposition:{type:"string",oneOf:[{const:"hold",title:"hold"},{const:"reconcile",title:"reconcile"}],title:"Delivery decision",description:"hold leaves delivery waiting. reconcile reads and validates the existing attempt evidence once."}},required:["disposition"],additionalProperties:false}} />
 <AssertStringIncludes actual={question.message} expected={revision} />
 <Each in={hold.attempts} let="held">
 <AssertStringIncludes actual={question.message} expected={held.reviewer.provider + " " + held.reviewer.model + " in conversation " + held.reviewer.session + ": " + held.state + ". " + held.reason} />

@@ -7887,7 +7887,7 @@ merging nothing back — before the fragment performs its first effect.
 
 ### 6.6 Eval binding interpolation
 
-A protected leaf interpolated directly into built-in exec remains a private program segment with its canonical block language until the process terminal. Public block context and descriptions contain fixed replacements. Prose uses a safe view. Unsupported string conversions, ordinary JSON props and custom modifier chains refuse before dependent commands or recipients run. Earlier acknowledged effects remain completed after a later conversion failure. Ordinary interpolation and escaping retain their behavior.
+A protected leaf interpolated directly into built-in exec remains a private program segment with its canonical block language until the process terminal. Public block context and descriptions contain fixed replacements. Prose uses a safe view. Unsupported string conversions, ordinary JSON props and custom modifier chains refuse before dependent commands or recipients run. A leaf holding a NUL refuses before the process starts, with a message that does not repeat it. Earlier acknowledged effects remain completed after a later conversion failure. Ordinary interpolation and escaping retain their behavior.
 
 The protected language/program-segment pair is immutable and private. Public
 command arguments and previews use the safe view before truncation. Only the

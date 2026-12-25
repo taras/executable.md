@@ -205,8 +205,9 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
     parseJsonObject(elicitProps),
     {
       description:
-        'Ask a person a structured question. `<Elicit schema={decision} as="answer">…</Elicit>` ' +
-        "shows the content as the request.",
+        'Ask a person a structured question. `<Elicit as="answer">Which version ships? ' +
+        '<Form.Input name="version" label="Version" required /></Elicit>` shows the content as ' +
+        "the request and answers with one property per field.",
       as: "Required. The validated answer, as a structured value.",
       context: "The request message the person is shown.",
     },
@@ -219,7 +220,7 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
     FORM_INPUT,
     "Add a field to the form an `<Elicit>` asks with. " +
       '`<Form.Input name="rollout" label="Rollout" type="number" required />` is written ' +
-      "directly in the content of an `<Elicit>` that has no `schema`. `name` is the " +
+      "directly in the content of an `<Elicit>`. `name` is the " +
       "answer's property. A field left empty that is not `required` is absent from it. " +
       '`type="boolean"` is a checkbox, which answers `false` until it is checked.',
   ),

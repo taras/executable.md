@@ -5,8 +5,10 @@
  * A document writes the same `<Elicit>` it writes anywhere:
  *
  * ```md
- * <Elicit schema={decisionSchema} as="decision">
+ * <Elicit as="decision">
  *   {assessment.question}
+ *
+ *   <Form.Input name="reason" label="Reason" required />
  * </Elicit>
  * ```
  *
