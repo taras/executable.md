@@ -181,6 +181,8 @@ import { SchemaValidationError, validateProps } from "./validate.ts";
 import { isJsonObject, parseJson } from "./json.ts";
 import { healSegment } from "./heal.ts";
 import { scanSegments, splitTextFences } from "./scanner.ts";
+import { terminalCaptures } from "./terminal-captures.ts";
+import type { TerminalPassage } from "./terminal-captures.ts";
 import { declareChildAnswers, expandAnswers, strayAnswerError } from "./answers.ts";
 import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
@@ -1254,26 +1256,50 @@ function* expandListSegments(
             ? textEvalEnv.values.props
             : parentProps;
         const textInputs = yield* inputValues();
-        const final = splitTextFences(segment)
-          .map(({ content, passive }) => {
-            if (passive) {
-              return content;
-            }
-            const protectedEscapes = healSegment(content).replaceAll(
-              "\\{",
-              ESCAPED_BRACE_PLACEHOLDER,
-            );
-            const interpolated = interpolate(protectedEscapes, parentMeta, textProps);
-            const bound = textEvalEnv
-              ? interpolateEvalBindings(interpolated, textEvalEnv.values, textInputs)
-              : interpolated;
-            return bound.replaceAll(ESCAPED_BRACE_PLACEHOLDER, "{");
-          })
-          .join("");
-        result.push({
-          type: "text",
-          content: final,
-        });
+        const substitute = (text: string): string => {
+          const interpolated = interpolate(text, parentMeta, textProps);
+          const bound = textEvalEnv
+            ? interpolateEvalBindings(interpolated, textEvalEnv.values, textInputs)
+            : interpolated;
+          return bound.replaceAll(ESCAPED_BRACE_PLACEHOLDER, "{");
+        };
+        // Only text the root document itself wrote inside an `<Output>`.
+        const captures =
+          outputFrame?.active === true && outputFrame.source === ""
+            ? yield* terminalCaptures(environment?.sourceSegments)
+            : undefined;
+        const edges = captures?.edges(segments, index);
+        const passages: TerminalPassage[] = [];
+        let final = "";
+        for (const [at, { content, passive }] of splitTextFences(segment).entries()) {
+          if (passive) {
+            final += content;
+            continue;
+          }
+          const healed = healSegment(content).replaceAll("\\{", ESCAPED_BRACE_PLACEHOLDER);
+          if (captures === undefined || edges === undefined || textEvalEnv === undefined) {
+            final += substitute(healed);
+            continue;
+          }
+          const piece = captures.substituted(
+            {
+              authored: content.replaceAll("\\{", ESCAPED_BRACE_PLACEHOLDER),
+              healed,
+              // A fence takes whole lines, so the text beside one starts and ends lines.
+              starts: at > 0 || edges.starts,
+              ends: edges.ends,
+            },
+            textEvalEnv.values,
+            substitute,
+          );
+          for (const one of piece.passages) {
+            passages.push({ start: final.length + one.start, end: final.length + one.end });
+          }
+          final += piece.text;
+        }
+        const written: Segment = { type: "text", content: final };
+        captures?.mark(written, passages);
+        result.push(written);
         break;
       }
 
@@ -1328,6 +1354,7 @@ function* expandListSegments(
             break;
           }
           const selected: OutputFrame = { ...outputFrame, active: true };
+          (yield* terminalCaptures(environment?.sourceSegments))?.body(segment.children);
           const empty: Segment = { type: "text", content: "" };
           result.push(empty);
           markSelection(selected, [empty], [selected.source]);
@@ -1857,11 +1884,13 @@ function* expandListSegments(
             break;
           }
           if (settled.status === "produced") {
-            evalEnv.values[bindingName] = {
+            const result = {
               exitCode: settled.outcome.exitCode,
               stdout: settled.outcome.stdout,
               stderr: settled.outcome.stderr,
             };
+            (yield* terminalCaptures(environment?.sourceSegments))?.bound(result);
+            evalEnv.values[bindingName] = result;
           }
           break;
         }
