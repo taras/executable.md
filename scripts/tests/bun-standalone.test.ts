@@ -589,14 +589,19 @@ function gate(): Gate {
   return { promise, open };
 }
 
+function* linkDirectory(source: string, dest: string): Operation<void> {
+  const target = yield* until(realpath(source));
+  yield* until(symlink(target, dest, WINDOWS ? "junction" : "dir"));
+}
+
 /**
  * Create a disposable native checkout copy whose mutated files live privately
  * inside the temporary directory so no cache-backed link in the real checkout
- * is ever modified.
+ * is ever modified. Directory links target canonical real directories (NTFS
+ * junctions on Windows) rather than copying `.bun` reparse points verbatim.
  */
 function* useDisposableWebCheckout(): Operation<string> {
-  const copy = yield* useTempDirectory("xmd-bun-web-damage-");
-  const linkKind = WINDOWS ? "junction" : "dir";
+  const copy = yield* until(realpath(yield* useTempDirectory("xmd-bun-web-damage-")));
   const bunStoreSrc = join(ROOT, "node_modules/.bun");
   const bunStoreDest = join(copy, "node_modules/.bun");
   yield* ensureDir(bunStoreDest);
@@ -608,17 +613,29 @@ function* useDisposableWebCheckout(): Operation<string> {
     /[\\/]/,
   )[0]!;
 
-  for (const entry of yield* until(readdir(bunStoreSrc, { withFileTypes: true }))) {
-    if (!entry.isDirectory()) {
+  const validatorNodeModulesSrc = join(bunStoreSrc, validatorStoreEntry, "node_modules");
+  const validatorNodeModulesDest = join(bunStoreDest, validatorStoreEntry, "node_modules");
+  yield* ensureDir(join(validatorNodeModulesDest, "@rjsf"));
+  yield* until(
+    cp(validatorReal, join(validatorNodeModulesDest, "@rjsf/validator-ajv8"), { recursive: true }),
+  );
+  for (const entry of yield* until(readdir(validatorNodeModulesSrc))) {
+    if (entry.startsWith(".")) {
       continue;
     }
-    const src = join(bunStoreSrc, entry.name);
-    const dest = join(bunStoreDest, entry.name);
-    if (entry.name === validatorStoreEntry) {
-      yield* until(cp(src, dest, { recursive: true, verbatimSymlinks: true }));
-    } else {
-      yield* until(symlink(src, dest, linkKind));
+    const entrySrc = join(validatorNodeModulesSrc, entry);
+    const entryDest = join(validatorNodeModulesDest, entry);
+    if (entry.startsWith("@")) {
+      yield* ensureDir(entryDest);
+      for (const member of yield* until(readdir(entrySrc))) {
+        if (entry === "@rjsf" && member === "validator-ajv8") {
+          continue;
+        }
+        yield* linkDirectory(join(entrySrc, member), join(entryDest, member));
+      }
+      continue;
     }
+    yield* linkDirectory(entrySrc, entryDest);
   }
 
   yield* ensureDir(join(copy, "packages/web/node_modules/@rjsf"));
@@ -633,32 +650,38 @@ function* useDisposableWebCheckout(): Operation<string> {
     if (entry.startsWith(".")) {
       continue;
     }
-    if (entry === "@rjsf" || entry === "@fontsource") {
-      for (const member of yield* until(readdir(join(webModules, entry)))) {
+    const entrySrc = join(webModules, entry);
+    const entryDest = join(copy, "packages/web/node_modules", entry);
+    if (entry.startsWith("@")) {
+      yield* ensureDir(entryDest);
+      for (const member of yield* until(readdir(entrySrc))) {
         const name = `${entry}/${member}`;
-        const source = join(webModules, name);
-        const dest = join(copy, "packages/web/node_modules", name);
+        const source = join(entrySrc, member);
+        const dest = join(entryDest, member);
         if (name === "@rjsf/validator-ajv8") {
-          yield* until(
-            symlink(
-              join(bunStoreDest, validatorStoreEntry, "node_modules/@rjsf/validator-ajv8"),
-              dest,
-              linkKind,
-            ),
-          );
+          yield* linkDirectory(join(validatorNodeModulesDest, "@rjsf/validator-ajv8"), dest);
         } else if (name === "@fontsource/space-mono") {
-          yield* until(cp(source, dest, { recursive: true, dereference: true }));
+          yield* until(cp(yield* until(realpath(source)), dest, { recursive: true }));
         } else {
-          yield* until(symlink(source, dest, linkKind));
+          yield* linkDirectory(source, dest);
         }
       }
       continue;
     }
-    yield* until(
-      symlink(join(webModules, entry), join(copy, "packages/web/node_modules", entry), linkKind),
-    );
+    yield* linkDirectory(entrySrc, entryDest);
   }
   return copy;
+}
+
+function* assertGeneratedLine(
+  stdout: string,
+  expectedPath: string,
+  expectedBytes: number,
+): Operation<void> {
+  const match = /^generated (.+) \((\d+) bytes\)$/.exec(stdout.trim());
+  expect(match).not.toBeNull();
+  expect(Number(match?.[2])).toBe(expectedBytes);
+  expect(yield* until(realpath(match?.[1] ?? ""))).toBe(yield* until(realpath(expectedPath)));
 }
 
 function liveBunBuild(): (options: Record<string, unknown>) => Promise<unknown> {
@@ -762,8 +785,8 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
     const secondSource = yield* readTextFile(outTwo);
     expect(firstSource).toBe(secondSource);
 
-    expect(firstRun.stdout).toContain(`generated ${outOne} (${byteLength(firstSource)} bytes)`);
-    expect(secondRun.stdout).toContain(`generated ${outTwo} (${byteLength(secondSource)} bytes)`);
+    yield* assertGeneratedLine(firstRun.stdout, outOne, byteLength(firstSource));
+    yield* assertGeneratedLine(secondRun.stdout, outTwo, byteLength(secondSource));
     expect(yield* until(readdir(elsewhere.cache))).toEqual([]);
     expect((yield* until(readdir(dirname(outOne)))).filter((n) => n.includes(".staged"))).toEqual(
       [],
@@ -873,14 +896,15 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
     expect(wrongBunError).toContain("1.3.14");
 
     const markedDir = yield* useTempDirectory("xmd-bun-web-marked-");
+    const markedRoot = pathToFileURL(`${markedDir}/`);
     yield* ensureDir(join(markedDir, PREPARED_MARKER));
     let markerError = "";
     try {
-      yield* buildWebClientWithBun({ root: pathToFileURL(`${markedDir}/`), bun: "1.5.0" });
+      yield* buildWebClientWithBun({ root: markedRoot, bun: "1.5.0" });
     } catch (error) {
       markerError = error instanceof Error ? error.message : String(error);
     }
-    expect(markerError).toContain(PREPARED_MARKER);
+    expect(markerError).toContain(fileURLToPath(new URL(PREPARED_MARKER, markedRoot)));
     expect(markerError).toContain("setup-bun-deps.ts");
   });
 
@@ -975,7 +999,7 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
     const sentinel = generatedModule("const kept = 1;", ":root { --kept: 1; }");
     yield* writeTextFile(outFile, sentinel);
 
-    function* expectFailure(copyRoot: string, expectedText: string): Operation<void> {
+    function* expectFailure(copyRoot: string, expectedTexts: readonly string[]): Operation<void> {
       let message = "";
       try {
         yield* runBuildWebClientBun({
@@ -987,7 +1011,9 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
       } catch (error) {
         message = error instanceof Error ? error.message : String(error);
       }
-      expect(message).toContain(expectedText);
+      for (const expectedText of expectedTexts) {
+        expect(message).toContain(expectedText);
+      }
       expect(yield* readTextFile(outFile)).toBe(sentinel);
       expect((yield* until(readdir(outDir))).filter((n) => n.includes(".staged"))).toEqual([]);
     }
@@ -1000,7 +1026,7 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
     );
     const validatorPkg = JSON.parse(yield* readTextFile(validatorPkgPath));
     yield* writeTextFile(validatorPkgPath, JSON.stringify({ ...validatorPkg, version: "6.7.0" }));
-    yield* expectFailure(wrongValidator, "expected @rjsf/validator-ajv8@6.7.1");
+    yield* expectFailure(wrongValidator, ["expected @rjsf/validator-ajv8@6.7.1"]);
 
     // Conflicting validator sideEffects metadata
     const conflictingSideEffects = yield* useDisposableWebCheckout();
@@ -1013,7 +1039,7 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
       sideEffectsPath,
       JSON.stringify({ ...sideEffectsPkg, sideEffects: ["./setup.js"] }),
     );
-    yield* expectFailure(conflictingSideEffects, 'conflicting "sideEffects"');
+    yield* expectFailure(conflictingSideEffects, ['conflicting "sideEffects"']);
 
     // Wrong font package identity
     const wrongFont = yield* useDisposableWebCheckout();
@@ -1023,7 +1049,7 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
     );
     const fontPkg = JSON.parse(yield* readTextFile(fontPkgPath));
     yield* writeTextFile(fontPkgPath, JSON.stringify({ ...fontPkg, version: "5.2.0" }));
-    yield* expectFailure(wrongFont, "expected @fontsource/space-mono@5.3.0");
+    yield* expectFailure(wrongFont, ["expected @fontsource/space-mono@5.3.0"]);
 
     // Missing font file
     const missingFont = yield* useDisposableWebCheckout();
@@ -1033,7 +1059,7 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
         "packages/web/node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
       ),
     );
-    yield* expectFailure(missingFont, "space-mono-latin-700-normal.woff2");
+    yield* expectFailure(missingFont, ["space-mono-latin-700-normal.woff2"]);
 
     // Broken client import
     const brokenImport = yield* useDisposableWebCheckout();
@@ -1042,7 +1068,7 @@ describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false
       entryPath,
       `import "./missing-web-client-module.ts";\n${yield* readTextFile(entryPath)}`,
     );
-    yield* expectFailure(brokenImport, "bundle");
+    yield* expectFailure(brokenImport, ["bundle", "missing-web-client-module.ts"]);
   });
 
   it("serves the freshly built candidate through liveForm with exact headers, validation and teardown", function* () {
