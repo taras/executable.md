@@ -3488,10 +3488,22 @@ function reduced(
       // screen it was never in front of.
       const owning = surfaceForDrawer(action.drawer);
       const crossing = owning !== state.route.surface;
+      const beside = live.sidekick?.question !== undefined;
+      const first = live.question?.form.fields[0];
       return navigate(
-        action.drawer.kind === "live-elicit"
-          ? { ...state, beside: live.sidekick?.question !== undefined }
-          : state,
+        action.drawer.kind !== "live-elicit"
+          ? state
+          : !beside
+            ? { ...state, beside }
+            : {
+                ...state,
+                beside,
+                // Beside another form it is not modal, so it has to ask for the keys.
+                restore: Object.freeze({
+                  kind: "reveal",
+                  key: first === undefined ? FORM_SUBMIT : controlKey(first, state.form.values),
+                }),
+              },
         model,
         {
           ...state.route,
@@ -4390,12 +4402,14 @@ function reduced(
       if (!chosen.ok) {
         return refuse(state, chosen.error.message);
       }
+      // A click on an option takes the keys from the form beside it.
+      const next =
+        action.next ??
+        (sharesKeys(state) ? formOptionKey(action.field, action.option) : undefined);
       return settled({
         ...state,
         form: chosen.value,
-        ...(action.next === undefined
-          ? {}
-          : { restore: Object.freeze({ kind: "reveal", key: action.next }) }),
+        ...(next === undefined ? {} : { restore: Object.freeze({ kind: "reveal", key: next }) }),
         refusal: undefined,
       });
     }
@@ -4463,6 +4477,10 @@ function reduced(
         asking: Object.freeze({
           ...asking.held,
           form: chosen.value,
+        }),
+        restore: Object.freeze({
+          kind: "reveal",
+          key: formOptionKey(action.field, action.option, "asking"),
         }),
         refusal: undefined,
       });
@@ -17570,16 +17588,20 @@ function sideFocusKey(view: ReplView, key: string): string {
 }
 
 /**
- * The side that keeps focus when a new size changes how the two are drawn.
+ * The control that keeps focus when a new size changes how it is drawn.
  *
- * `held` is the control focused in `before`. None where the arrangement is the
- * same, or where focus is somewhere else.
+ * That is the side of a Round being read, or a control of a Round's question that
+ * comes to stand beside the Sidekick's or stops. `held` is the control focused in
+ * `before`. None where the arrangement is the same, or focus is somewhere else.
  */
-export function sideKeepingFocus(
+export function keepingFocus(
   before: ReplView,
   after: ReplView,
   held: string | undefined,
 ): string | undefined {
+  if (questionBeside(before) !== questionBeside(after) && held?.startsWith("drawer:") === true) {
+    return entryQuestionOpen(after) ? held : undefined;
+  }
   if (sidesShown(before) === sidesShown(after) || !roundTabsShown(after)) {
     return undefined;
   }
