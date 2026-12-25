@@ -53,8 +53,7 @@ function bothAsk(root: string): string {
     "",
     gate("question"),
     "",
-    '<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},' +
-      'required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>',
+    '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Load the van?</Elicit>',
     "</Spawn>",
     "</All>",
     "",
@@ -251,6 +250,7 @@ for (const size of SIZES) {
           yield* pressAnswer(page);
           yield* page.until("the question", (one) => one.focuses("○ go"));
           yield* page.key("Enter");
+          yield* page.until("the choice taken", (one) => one.shows("◉ go"));
           yield* page.press("Submit to Round 1");
         }
         yield* draftBack(page, DRAFT);
@@ -263,6 +263,7 @@ for (const size of SIZES) {
           yield* answerByKeyboard(page);
           yield* page.until("the question", (one) => one.focuses("○ go"));
           yield* page.key("Enter");
+          yield* page.until("the choice taken", (one) => one.shows("◉ go"));
           yield* page.press("Submit to Round 1");
         } else {
           yield* pressAnswer(page);
@@ -376,6 +377,7 @@ for (const size of SIZES) {
       yield* page.until("the question", (one) => one.focuses("○ go"));
       expect(permissionOpen(page.screen())).toBe(false);
       yield* page.key("Enter");
+      yield* page.until("the choice taken", (one) => one.shows("◉ go"));
       yield* page.press("Submit to Round 1");
       yield* page.until("the question gone", (one) => !questionOpen(one) && answerShown(one));
       expect(permissionOpen(page.screen())).toBe(false);
