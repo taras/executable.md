@@ -944,7 +944,7 @@ describe("987 — original child input ownership", () => {
     const original = yield* spawn(() => held.root.owner.message("Inspect established work."));
     yield* held.host.fake.holdingTurns(1);
     const entry = yield* held.root.session.submit(
-      '<Elicit as="answer" schema={{type:"object",properties:{answer:{type:"string"}},required:["answer"],additionalProperties:false}}>Original entry question.</Elicit>',
+      '<Elicit as="answer"><Form.Input name="answer" label="answer" required />Original entry question.</Elicit>',
     );
     if (!entry.ok) {
       throw entry.error;

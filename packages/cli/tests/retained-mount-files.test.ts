@@ -13,7 +13,7 @@ import { executeInstalled } from "@executablemd/core/host";
 import { workspaceMountInstallation } from "../src/repl/workspace-mount-installation.ts";
 import type { FilePathInput } from "@executablemd/runtime";
 
-const question = '<Elicit schema={{ type: "object" }} as="answer">Continue?</Elicit>';
+const question = '<Elicit as="answer"><Form.Input name="note" label="Note" />Continue?</Elicit>';
 const OWNER = "packages/cli/tests/retained-mount-files.test.ts";
 
 describe("retained mount files", () => {
@@ -678,7 +678,7 @@ describe("symlinked SOURCE association", () => {
     yield* until(symlink(owned, alias, "dir"));
     const stream = new InMemoryStream();
     const source =
-      '<Dir path="/reference"><File path="old.md" as="saved" /><Elicit schema={{ type: "object" }} as="answer">Continue?</Elicit>{saved}<File path="next.md" /></Dir>';
+      '<Dir path="/reference"><File path="old.md" as="saved" /><Elicit as="answer"><Form.Input name="note" label="Note" />Continue?</Elicit>{saved}<File path="next.md" /></Dir>';
     yield* mountedRun(
       source,
       stream,

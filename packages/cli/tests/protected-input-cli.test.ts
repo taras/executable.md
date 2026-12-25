@@ -16,18 +16,9 @@ import { useProtectedInputObserver } from "../../core/tests/support/protected-in
 import { protectedInputPlugin, protectedInputChild } from "./support/protected-input.ts";
 
 function document(marked: boolean): string {
-  const field = { type: "string", ...(marked ? { writeOnly: true } : {}) };
-  const schema = {
-    type: "object",
-    properties: { code: field, public: { type: "string" } },
-    required: ["code", "public"],
-    additionalProperties: false,
-  };
+  const code = marked ? "Form.Secret" : "Form.Input";
   return [
-    "```ts eval",
-    `const schema = ${JSON.stringify(schema)};`,
-    "```",
-    '<Elicit schema={schema} as="otp">Enter a code.</Elicit>',
+    `<Elicit as="otp"><${code} name="code" label="Code" required /><Form.Input name="public" label="public" required />Enter a code.</Elicit>`,
     "```ts eval",
     "const alias = otp.code; const copy = { values: [alias] };",
     "```",
