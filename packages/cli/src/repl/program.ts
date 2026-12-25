@@ -152,6 +152,8 @@ import {
   reduceRepl,
   refusedView,
   replacedAgent,
+  restoreTop,
+  RESTORE_WIDTH,
   stateFor,
   SOURCE_BODY,
   keepingFocus,
@@ -731,11 +733,15 @@ function* restoreScreen(
       const at = view.failure?.at ?? (yield* ReplClock.operations.now());
       let lines: readonly string[] = [];
       if (view.failure !== undefined && profileFor(size) !== "too-small") {
+        const reason = view.failure.diagnostic.split("\n");
+        const paragraphs = details
+          ? [`Session ${state.route.execution}`, command, "", ...reason]
+          : reason;
         const diagnostic = yield* fitPlain(
           renderer,
           size,
-          view.failure.diagnostic.split("\n").map((text, index) => ({ key: String(index), text })),
-          size.columns - (details ? 1 : 6),
+          paragraphs.map((text, index) => ({ key: String(index), text })),
+          details ? size.columns - 1 : RESTORE_WIDTH - 3,
           fits,
         );
         if (!diagnostic.ok) {
@@ -747,12 +753,18 @@ function* restoreScreen(
           offset = Math.min(offset, maximum);
           lines = diagnostic.value.slice(offset, offset + page).map((row) => row.text);
         } else {
-          lines = diagnostic.value.slice(0, 2).map((row) => row.text);
+          const visible = size.rows - restoreTop(size) - 12;
+          lines = diagnostic.value
+            .slice(0, visible)
+            .map((row, index) =>
+              index === visible - 1 && diagnostic.value.length > visible
+                ? row.text + "…"
+                : row.text,
+            );
         }
       }
       return withView(refusedView(state, "", size, keyOfFocus(tree)), {
         restore: {
-          command,
           started: view.started,
           at,
           phases: view.phases,
@@ -1312,7 +1324,11 @@ function* resolvable(
   // selector naming a chat nobody ever held has to be answered here, where the
   // only cost of the wrong URL is being told so, rather than after resumption
   // has appended to somebody's history.
-  if (execution.chat.form === "paired" && projectChat !== undefined) {
+  if (
+    execution.chat.form === "paired" &&
+    execution.chat.records.length > 0 &&
+    projectChat !== undefined
+  ) {
     yield* projectChat();
   }
   const chat = coldSidekick(execution);
