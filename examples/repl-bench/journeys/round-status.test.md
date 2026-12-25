@@ -2,7 +2,7 @@
   <Test name={"the running Round says what it is doing above Pause and Stop at " + size.join("x")} timeout="90s">
     <TempDir>
       <XMD.Repl columns={size[0]} rows={size[1]}>
-        <Let as="status" value={size[1] - 5} />
+        <Let as="status" value={size[1] - (size[0] === 72 ? 4 : 5)} />
         <Let as="actions" value={size[1] - 3} />
         <Let as="numbers" value={size[1] - 1} />
         <Repl.Focus.Draft />
@@ -28,6 +28,13 @@
         <Terminal.WaitForText text="1s" row={status} />
         <Terminal.WaitForText text={size[0] === 72 ? "XMD REPL                           Sessions    Rounds    Sidekick" : "XMD REPL"} row={0} endOfLine={true} />
         <Terminal.Screenshot name={"running-" + size.join("x")} />
+        <If condition={size[0] === 72}>
+          <Terminal.Key key="Ctrl+G" />
+          <Terminal.WaitForText text=" 2 " row={actions} />
+          <Terminal.WaitForText text="● Round 2" at={title} />
+          <Terminal.Key key="Escape" />
+          <Terminal.WaitForText text=" 2 " row={actions} present={false} />
+        </If>
 
         {/* Reading an older Round leaves the running one on its row */}
         <Terminal.WaitForText text="1 ✓" row={numbers} as="older" />

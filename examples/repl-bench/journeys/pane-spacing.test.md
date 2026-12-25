@@ -30,7 +30,7 @@
       {/* A running Round: its row between a divider and a blank row where three columns are shown */}
       <Terminal.WaitForText text="Answer" at={{row:last,column:size[0] - 8}} endOfLine={true} />
       <Terminal.WaitForText text="Stop" as="stop" />
-      <Terminal.WaitForText text="? Round 1" row={last - 4} as="running" />
+      <Terminal.WaitForText text="? Round 1" row={narrow ? last - 3 : last - 4} as="running" />
       <AssertEquals actual={stop.row} expected={last - 2} />
       <If condition={!narrow}>
         <Terminal.WaitForText text="────────" at={{row:running.row - 1,column:running.column}} />

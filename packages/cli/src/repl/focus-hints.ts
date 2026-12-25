@@ -113,6 +113,15 @@ function areaPosition(
     return tab && [tab.x, tab.y + 1];
   }
   if (digit === "2") {
+    // In a running narrow Round the status touches the actions. Use the empty
+    // cells between its controls so the shortcut leaves the status readable.
+    if (narrow) {
+      const running = position(["box:round-activity"]);
+      const gap = position(["box:round-bar:space"]);
+      if (running !== undefined && gap !== undefined && gap.width >= BADGE_WIDTH) {
+        return [gap.x, gap.y];
+      }
+    }
     const actions = position(["box:round-editor:actions", "box:round-bar"]);
     const opener = rows.find((row) => row.key === "draft:new");
     return actions ? [actions.x, actions.y - 1] : opener && [opener.x, opener.y - 1];

@@ -599,6 +599,8 @@ describe("headless live UI", () => {
         yield* visible(terminal, "PROBE");
         yield* held.input.input(terminal, pointerClick(yield* locate(terminal, "PROBE")));
         yield* visible(terminal, "tab on child");
+        yield* held.input.input(terminal, "\x074");
+        yield* visible(terminal, focusOn("Sessions"));
         yield* held.input.input(terminal, "\x07");
         yield* visible(terminal, "move focus");
         yield* held.input.input(terminal, "6");
