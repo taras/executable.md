@@ -85,6 +85,9 @@ export function projectTerminalPassage(text: string): Result<readonly TerminalLi
     return Err(new TerminalPassageError("it is too long"));
   }
   const columns = columnsFor(text, breaks);
+  if (columns === undefined) {
+    return Err(new TerminalPassageError("it is too long"));
+  }
   let formatted: string;
   try {
     formatted = formattedByGhostty(bytes, columns);
@@ -103,19 +106,34 @@ export function projectTerminalPassage(text: string): Result<readonly TerminalLi
 
 /**
  * Wide enough that a carriage return finds the start of a long line and its tabs
- * find their stops, which a soft wrap would hide from them, wherever that many
- * cells fit the engine.
+ * find their stops, which a soft wrap would hide from them, or nothing where that
+ * many cells do not fit the engine. Other text may wrap, since the formatter
+ * joins it again, and is given its whole width only where that fits.
  */
-function columnsFor(text: string, breaks: number): number {
-  const longest = text
-    .split(/[\r\n]/)
-    .reduce((most, line) => Math.max(most, line.length * 2, tabbedCells(line)), 0);
-  const wanted = Math.min(WIDEST, longest);
-  return wanted > COLUMNS && (breaks + ROWS) * wanted <= CELLS ? wanted : COLUMNS;
+function columnsFor(text: string, breaks: number): number | undefined {
+  let needed = COLUMNS;
+  let wanted = COLUMNS;
+  for (const line of text.split("\n")) {
+    const parts = line.split("\r");
+    const last = parts.findLastIndex((part) => part !== "");
+    for (const [at, part] of parts.entries()) {
+      // Text written after a return needs all of the line before it; a tab needs
+      // the cells up to the character it places.
+      const held = at < last ? part : part.slice(0, part.lastIndexOf("\t") + 2);
+      needed = Math.max(needed, mostCells(held));
+      wanted = Math.max(wanted, part.length * 2, mostCells(part));
+    }
+  }
+  if (needed > WIDEST) {
+    return undefined;
+  }
+  return [Math.min(WIDEST, wanted), needed].find(
+    (columns) => columns === COLUMNS || (breaks + ROWS) * columns <= CELLS,
+  );
 }
 
 /** The most cells a line reaches with each tab at its stop. */
-function tabbedCells(line: string): number {
+function mostCells(line: string): number {
   let cells = 0;
   for (let at = 0; at < line.length; at += 1) {
     const unit = line.charCodeAt(at);

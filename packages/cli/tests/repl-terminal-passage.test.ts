@@ -132,6 +132,13 @@ function engines(
   return started;
 }
 
+/** One line of `count` tab-separated columns, and how a terminal shows it. */
+function columned(count: number): { source: string; drawn: string } {
+  const cells = Array.from({ length: count }, (_, at) => `c${at}`);
+  const drawn = cells.map((cell) => cell.padEnd(8)).join("");
+  return { source: cells.join("\t"), drawn: drawn.trimEnd() };
+}
+
 /** Leaves more history than an engine kept for the next passage may hold. */
 const OVERSIZED = "\x1b[24;1H" + "\x1bD".repeat(200_000);
 
@@ -146,13 +153,27 @@ describe("one terminal passage", () => {
   });
 
   it("keeps tab stops and the line's start past the default width", function* () {
-    const cells = Array.from({ length: 20 }, (_, at) => `c${at}`);
-    const line = cells
-      .map((cell) => cell.padEnd(8))
-      .join("")
-      .trimEnd();
-    expect(written(cells.join("\t"))).toEqual([line]);
-    expect(written(`${cells.join("\t")}\rY`)).toEqual([`Y${line.slice(1)}`]);
+    const { source, drawn } = columned(20);
+    expect(written(source)).toEqual([drawn]);
+    expect(written(`${source}\rY`)).toEqual([`Y${drawn.slice(1)}`]);
+  });
+
+  it("refuses a line whose tabs or start lie past the widest terminal", function* () {
+    const { source, drawn } = columned(125);
+    expect(written(source)).toEqual([drawn]);
+    expect(reason(columned(126).source)).toBe("it is too long");
+    const full = "x".repeat(1000);
+    expect(written(`${full}\rY`)).toEqual([`Y${full.slice(1)}`]);
+    expect(reason(`${full}x\rY`)).toBe("it is too long");
+    // Neither a tab nor a return has to reach across these wraps.
+    expect(written(`a\t${full}${full}\r\nb`)).toEqual([`a       ${full}${full}`, "b"]);
+  });
+
+  it("refuses a wide line among more rows than fit beside it", function* () {
+    const { source, drawn } = columned(125);
+    // 993 cells place the last column, and 8,459 such rows fit.
+    expect(written(source + "\n".repeat(8_435))[0]).toBe(drawn);
+    expect(reason(source + "\n".repeat(8_436))).toBe("it is too long");
   });
 
   it("overwrites and erases a line from its start", function* () {
@@ -209,7 +230,7 @@ describe("one terminal passage", () => {
   it("reads one passage after another in one engine, and frees each", function* () {
     // Leaves no engine behind, so the first passage below starts one.
     expect(reason(OVERSIZED)).toBe("it is too long");
-    const passages = ["\x1b[1;31mred\x1b[?1049h\ttab", "界\rY", `${"wide ".repeat(300)}\rW`, ""];
+    const passages = ["\x1b[1;31mred\x1b[?1049h\ttab", "界\rY", `${"wide ".repeat(150)}\rW`, ""];
     const alone = passages.map((one) => {
       reason(OVERSIZED);
       return projected(one);
