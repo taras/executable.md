@@ -1108,7 +1108,14 @@ targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
 terminals and signals and runs only on macOS and Linux. The matrix also runs
 `scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
-suite, while the Node and Bun shards exclude it.
+suite, while the Node and Bun shards exclude it. Within
+`bun-standalone.test.ts`, a dedicated native Bun Web client group invokes
+`scripts/build-web-client-bun.ts` offline into private scratch paths, verifies
+reproducibility, CSP/classic-script policy, decoded font and CSS parity, atomic
+replacement, failure refusal and halt settlement, and serves the freshly built
+candidate through `liveForm` with exact security headers and server validation,
+without modifying the Linux-generated module that the compiled executable row
+embeds.
 Before the suites, each row rebuilds the Claude module once and
 [compares it with the one Deno prepared](release-process-spec.md#preparing-it-with-bun)
 within five minutes. It then checks the Markdown module within five minutes.

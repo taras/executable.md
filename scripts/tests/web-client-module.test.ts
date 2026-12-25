@@ -1,13 +1,14 @@
 /**
  * The generated module's contract, under every runtime that loads it.
  *
- * `packages/web/generated/client-bundle.ts` is produced on a Deno machine and
- * read wherever `@executablemd/web` runs, so its shape has to hold under Deno,
- * Node, and Bun. Bundling needs `deno bundle` and stays in
- * `build-web-client.test.ts`; serializing assets into module text needs no host
- * at all, so this suite feeds the serializer assets that reach its escaping
- * boundaries, loads what it produced, and compares the loaded values against the
- * assets that went in.
+ * `packages/web/generated/client-bundle.ts` is produced by
+ * `scripts/build-web-client.ts` (Deno) or `scripts/build-web-client-bun.ts`
+ * (native Bun) and read wherever `@executablemd/web` runs, so its shape has to
+ * hold under Deno, Node, and Bun. Bundling stays in `build-web-client.test.ts`
+ * and the native group in `bun-standalone.test.ts`; serializing assets into
+ * module text needs no host at all, so this suite feeds the serializer assets
+ * that reach its escaping boundaries, loads what it produced, and compares the
+ * loaded values against the assets that went in.
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";

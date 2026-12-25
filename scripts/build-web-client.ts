@@ -1,5 +1,5 @@
 /**
- * Build the @executablemd/web browser client.
+ * Build the @executablemd/web browser client with Deno.
  *
  * Usage:
  *   deno task build:web [--out <path>]
@@ -12,18 +12,11 @@
  * serve those bytes and so the test suite can bundle and inspect real output
  * without a tracked artifact to keep in sync.
  *
- * The stylesheet is three parts joined in a fixed order: the shadcn theme's
- * compiled `default.css` verbatim, then the `@font-face` rules this script
- * generates, then `packages/web/client/theme/mx-brutalist.css`. The override
- * wins because the vendored palette blocks are unlayered and near the end of
- * `default.css`, so an unlayered `:root` after them wins on source order.
+ * Stylesheet assembly, font embedding and staged publication live in
+ * `scripts/lib/web-client-assets.ts`, shared with the native Bun producer
+ * (`scripts/build-web-client-bun.ts`).
  *
- * Fonts are embedded rather than linked: their faces are read from pinned
- * `@fontsource` packages and inlined as `data:` URIs, so the page still makes
- * no request off the machine. That is what `font-src data:` in the page's
- * fixed policy admits, and the only thing it admits.
- *
- * Determinism: run under Deno 2.9.1 (CI pins it). Two clean runs produce
+ * Determinism: under the pinned Deno path, two clean runs produce
  * byte-identical output, which the test suite asserts.
  *
  * A build reads the installed dependencies and writes nothing but its own
@@ -40,14 +33,15 @@
  * bundler below with `--node-modules-dir=manual --no-remote --frozen` —
  * `manual` being the mode documented as "use the existing local node_modules
  * directory, do not modify it", which is what lets the bundler read the
- * recorded `sideEffects` fact without a build ever writing there. Deno 2.9.1's
- * `deno bundle` has no `--cached-only`; `--no-remote` and `manual` together are
- * what keep it off the network, which the offline probe in the suite measures
- * rather than assumes.
+ * recorded `sideEffects` fact without a build ever writing there. The pinned
+ * Deno's `deno bundle` has no `--cached-only`; `--no-remote` and `manual`
+ * together keep it off the network, which the offline probe in the suite
+ * measures rather than assumes.
  *
- * Bundling is Deno-only, but the shape of the generated module is not: it is
- * serialized by `scripts/lib/web-client-module.ts`, which every runtime's suite
- * exercises.
+ * This builder invokes `deno bundle`; `scripts/build-web-client-bun.ts` is the
+ * separate native Bun producer. The shape of the generated module is shared: it
+ * is serialized by `scripts/lib/web-client-module.ts`, which every runtime's
+ * suite exercises.
  *
  * The bundle carries no `new Function` and no eval path. RJSF's runtime Ajv
  * validator would introduce one, but the client never uses it: schemas are
@@ -63,52 +57,24 @@
 import { ensure, main, scoped, until } from "effection";
 import type { Operation } from "effection";
 import { exec } from "@effectionx/process";
-import { ensureDir, readTextFile, rm } from "@effectionx/fs";
-import { encodeBase64 } from "@std/encoding/base64";
-import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { readTextFile, rm } from "@effectionx/fs";
+import { fileURLToPath } from "node:url";
 
 import { assertSideEffectFree, sideEffectFreeManifests } from "./lib/side-effect-free.ts";
-import { replaceThroughStaging } from "./lib/staged-write.ts";
-import { byteLength, generatedModule } from "./lib/web-client-module.ts";
+import {
+  assembleWebClient,
+  CLIENT_ENTRY,
+  type ClientBuildResult,
+  OUTPUT_MODULE,
+  outputModule,
+  publishWebClient,
+} from "./lib/web-client-assets.ts";
+import { byteLength } from "./lib/web-client-module.ts";
+
+export { type ClientBuildResult, OUTPUT_MODULE, outputModule };
 
 const repoRoot = new URL("../", import.meta.url);
-
-const CLIENT_ENTRY = "packages/web/client/main.tsx";
-const THEME_CSS = "node_modules/@rjsf/shadcn/dist/default.css";
-const OVERRIDE_CSS = "packages/web/client/theme/mx-brutalist.css";
-
-/** Where a build writes when it is not told otherwise. Gitignored, never tracked. */
-export const OUTPUT_MODULE = "packages/web/generated/client-bundle.ts";
-
-const FONT_SCOPE = "@fontsource/";
-
-/** The font packages a build reads bytes out of, pinned the way the theme is. */
-const FONT_PACKAGES: Record<string, string> = {
-  "@fontsource/montserrat": "5.3.0",
-  "@fontsource/space-mono": "5.3.0",
-};
-
-interface FontFace {
-  package: string;
-  family: string;
-  weight: number;
-}
-
-/**
- * The faces the compiled stylesheet can actually reach: 400 from preflight, 500
- * and 600 from `--font-weight-medium` and `--font-weight-semibold`, 700 from
- * `b,strong{font-weight:bolder}`. Space Mono publishes only 400 and 700. Lora
- * is named by `--font-serif` and read by no rule, so it ships no bytes.
- */
-const FONT_FACES: FontFace[] = [
-  { package: "@fontsource/montserrat", family: "Montserrat", weight: 400 },
-  { package: "@fontsource/montserrat", family: "Montserrat", weight: 500 },
-  { package: "@fontsource/montserrat", family: "Montserrat", weight: 600 },
-  { package: "@fontsource/montserrat", family: "Montserrat", weight: 700 },
-  { package: "@fontsource/space-mono", family: "Space Mono", weight: 400 },
-  { package: "@fontsource/space-mono", family: "Space Mono", weight: 700 },
-];
+const DENO_NODE_MODULES = new URL("node_modules/", repoRoot);
 
 /** The manifests carrying the fact a build reads — one per installed copy. */
 export const SIDE_EFFECT_FREE_MANIFESTS: URL[] = sideEffectFreeManifests(repoRoot);
@@ -144,62 +110,6 @@ function* bundleClient(scratch?: string): Operation<string> {
   });
 }
 
-/**
- * Guard the bytes about to be inlined the way the manifest check guards the
- * bundle: a resolved package that is not the pinned one would be embedded
- * silently, and the stylesheet has no version to check afterwards.
- */
-function* verifyFontPackage(name: string, version: string): Operation<void> {
-  const manifest = JSON.parse(
-    yield* readTextFile(new URL(`node_modules/${name}/package.json`, repoRoot)),
-  );
-  if (manifest.name !== name || manifest.version !== version) {
-    throw new Error(
-      `node_modules/${name} resolved to ${manifest.name}@${manifest.version}, expected ` +
-        `${name}@${version}`,
-    );
-  }
-}
-
-/** `@effectionx/fs` reads text only, and a woff2 file is not text. */
-function* fontFace(face: FontFace): Operation<string> {
-  const slug = face.package.slice(FONT_SCOPE.length);
-  const bytes = yield* until(
-    Deno.readFile(
-      new URL(
-        `node_modules/${face.package}/files/${slug}-latin-${face.weight}-normal.woff2`,
-        repoRoot,
-      ),
-    ),
-  );
-  return [
-    "@font-face {",
-    `  font-family: "${face.family}";`,
-    "  font-style: normal;",
-    "  font-display: swap;",
-    `  font-weight: ${face.weight};`,
-    `  src: url(data:font/woff2;base64,${encodeBase64(bytes)}) format("woff2");`,
-    "}",
-  ].join("\n");
-}
-
-function* fontFaces(): Operation<string> {
-  for (const [name, version] of Object.entries(FONT_PACKAGES)) {
-    yield* verifyFontPackage(name, version);
-  }
-  const blocks: string[] = [];
-  for (const face of FONT_FACES) {
-    blocks.push(yield* fontFace(face));
-  }
-  return blocks.join("\n\n");
-}
-
-export interface ClientBuildResult {
-  clientJs: string;
-  themeCss: string;
-  module: string;
-}
-
 export interface BuildOptions {
   /**
    * The directory the bundler's scratch file is created in; the system temp
@@ -212,43 +122,17 @@ export interface BuildOptions {
 export function* buildWebClient(options: BuildOptions = {}): Operation<ClientBuildResult> {
   yield* assertSideEffectFree(SIDE_EFFECT_FREE_MANIFESTS);
   const clientJs = yield* bundleClient(options.scratch);
-  const themeCss = [
-    yield* readTextFile(new URL(THEME_CSS, repoRoot)),
-    yield* fontFaces(),
-    yield* readTextFile(new URL(OVERRIDE_CSS, repoRoot)),
-  ].join("\n");
-  return { clientJs, themeCss, module: generatedModule(clientJs, themeCss) };
-}
-
-/**
- * Where this invocation writes: `--out <path>`, relative to the working
- * directory, or the generated module the repository serves from.
- *
- * Every check in the battery reads the default path, so a test that needs the
- * script to write asks for a path of its own instead of taking a turn at that
- * one.
- */
-export function outputModule(args: string[], root: URL): URL {
-  const flag = args.indexOf("--out");
-  if (flag === -1) {
-    return new URL(OUTPUT_MODULE, root);
-  }
-  const path = args[flag + 1];
-  if (!path) {
-    throw new Error("--out requires a path");
-  }
-  return pathToFileURL(resolve(path));
+  return yield* assembleWebClient(repoRoot, DENO_NODE_MODULES, clientJs);
 }
 
 if (import.meta.main) {
   await main(function* (args) {
     const output = outputModule(args, repoRoot);
     const result = yield* buildWebClient();
-    yield* ensureDir(new URL(".", output));
     // Staged rather than written in place: the runtimes that resolve through
     // this module read it while a build replaces it, and a direct write exposes
     // a truncated file. The rename publishes every byte at once.
-    yield* replaceThroughStaging(output, result.module);
+    yield* publishWebClient(output, result.module);
     console.log(`generated ${output.pathname} (${byteLength(result.module)} bytes)`);
   });
 }
