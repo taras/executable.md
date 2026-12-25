@@ -137,7 +137,7 @@ function* subprocess(sessionId: string, home: string, observeInput = false) {
 
 const HOLD = '---\nreturns: {type: object}\n---\n<Return value={{status: "hold"}} />';
 const QUESTION =
-  '<Elicit as="answer" schema={{type:"object",properties:{decision:{type:"string"}},required:["decision"],additionalProperties:false}}>Continue?</Elicit>';
+  '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>';
 
 describe("first SIGINT at the submit host boundary", () => {
   beforeEach(journalBeforeEach(OWNER));
