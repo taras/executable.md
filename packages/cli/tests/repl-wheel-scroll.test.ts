@@ -201,7 +201,7 @@ describe("wheel real consumers", () => {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     const preview = Array.from({ length: 45 }, (_, at) => `Side question ${at}`).join("\n");
     page.repl.fake.script({
-      reply: `<Elicit as="response" schema={{type:"object",properties:{value:{type:"string"}},required:["value"],additionalProperties:false}}>${preview}</Elicit>`,
+      reply: `<Elicit as="response"><Form.Input name="value" label="value" required />${preview}</Elicit>`,
     });
     yield* intoComposer(page);
     yield* typed(page, "question please");
@@ -452,18 +452,12 @@ describe("wheel real consumers", () => {
       const page = yield* useReplPage({ size });
       const choices = Array.from({ length: 35 }, (_, at) => `pick-${at}`);
       const preview = Array.from({ length: 40 }, (_, at) => `Preview row ${at}`).join("\n");
-      const schema = {
-        type: "object",
-        properties: {
-          decision: { type: "string", enum: choices },
-          final: { type: "string", description: "Final field witness" },
-        },
-        required: ["decision", "final"],
-        additionalProperties: false,
-      };
+      const options = choices
+        .map((choice) => `<Form.Item label="${choice}" value="${choice}" />`)
+        .join("");
       yield* intoDraft(page);
       yield* page.type(
-        `<Elicit as="response" schema={${JSON.stringify(schema)}}>${preview}</Elicit>`,
+        `<Elicit as="response"><Form.Select1 name="decision" label="decision" required>${options}</Form.Select1><Form.Input name="final" label="final" help="Final field witness" required />${preview}</Elicit>`,
       );
       yield* page.until("source prepared", (one) => one.shows("</Elicit>"));
       yield* page.press("Submit", { onRow: "Discard" });
@@ -481,7 +475,8 @@ describe("wheel real consumers", () => {
       };
       const formShows = (text: string) => page.screen().found(text, form) > 0;
       expect(formShows("Preview row 0")).toBe(false);
-      yield* page.key("Enter");
+      // Space takes the option and stays on it; Enter would go on to the text.
+      yield* page.type(" ");
       yield* page.until("option chosen", (one) => one.shows("◉ pick-0"));
       const option = page.screen().locate("◉ pick-0");
       const choicesShown = () => page.screen().rows.filter((row) => /[◉○] pick-/.test(row));
