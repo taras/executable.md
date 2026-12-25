@@ -446,46 +446,11 @@ minute ago may not survive the steps below. A code that expires partway leaves
 whatever landed before it in place, and running the document again finishes the
 rest.
 
-<Elicit as="otp">
-Enter a fresh six-digit npm one-time password. It authorizes reading what the
-package already trusts, the placeholder publish, and the trusted-publisher
-configuration, so generate it now rather than reusing one from a moment ago.
+The code has to be exactly six digits. Anything else stops the run here: it is
+not sent to npm, nothing is published and nothing is changed. The refusal names
+the rule and never repeats what you entered. Run this again to enter another.
 
-<Form.Secret
-  name="code"
-  label="One-time password"
-  help="The six digits your authenticator app shows."
-  required
-/>
-</Elicit>
-
-The code is checked before npm sees it: anything other than exactly six digits
-stops the run here. Only a command can read what you entered, so a command does
-the checking, and it reports yes or no without repeating the code. The code
-reaches it as quoted input rather than as part of a command line, so whatever
-was typed is compared and never run.
-
-```bash exec as="otpCheck"
-exec 2>/dev/null
-code=
-IFS= read -r code <<'END_OF_ONE_TIME_PASSWORD'
-{otp.code}
-END_OF_ONE_TIME_PASSWORD
-LC_ALL=C
-[[ "$code" =~ ^[0123456789]{6}$ ]]
-```
-
-<If condition={otpCheck.exitCode !== 0}>
-
-That is not a six-digit code. It was not sent to npm, nothing was published and
-nothing was changed. Run this again and enter the six digits your authenticator
-app shows.
-
-```ts eval
-throw new Error("The one-time password must be exactly six digits; nothing was sent to npm");
-```
-
-</If>
+<BootstrapNpmPackage.OneTimePassword as="otp" />
 
 ## Reading the trusted publisher
 

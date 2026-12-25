@@ -159,7 +159,9 @@ or a range, check the answer after it arrives with `<Parse>`:
 ```
 
 A `<Form.Secret>` cannot be checked that way, because `<Json>` shows `[redacted]`
-in its place. Pass it to a command and check it there.
+in its place. Ask for it in a component whose `returns` declares the stricter
+rule, and `<Return>` the answer from there. It is checked without being shown,
+and before any command can receive it.
 
 The question is asked once and retained. A run that resumes after the answer was
 given restores it rather than asking again, which is what makes a document with

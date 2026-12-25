@@ -622,6 +622,44 @@ describe("protected question boundaries", () => {
   });
 });
 
+describe("protected operands no process can receive", () => {
+  it("refuses a NUL before the process boundary, without repeating the operand", function* () {
+    yield* useTempFileCompiler();
+    const entered = "483920\u0000017356";
+    let started = 0;
+    yield* Elicitation.around({
+      // deno-lint-ignore require-yield
+      *elicit() {
+        return { code: entered, public: "useful" };
+      },
+    });
+    yield* API.Process.around({
+      // deno-lint-ignore require-yield
+      *exec() {
+        started++;
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    yield* useStubFs({
+      "doc.md": [
+        `<Elicit schema={${JSON.stringify(schema)}} as="answer">Code.</Elicit>`,
+        "```bash exec\nprintf '{answer.code}'\n```",
+      ].join("\n\n"),
+    });
+    const stream = new InMemoryStream();
+    const execution = yield* execute({ path: "doc.md", stream });
+    const settled = yield* execution;
+
+    const failure = settled.ok ? "" : settled.error.message;
+    expect(failure).toContain("holds a NUL character");
+    expect(started).toBe(0);
+    for (const part of entered.split("\0")) {
+      expect(failure).not.toContain(part);
+      expect(JSON.stringify(stream.snapshot())).not.toContain(part);
+    }
+  });
+});
+
 describe("protected value returns", () => {
   it("validates original strings through component and root return paths while preserving live leaves", function* () {
     const valueDocument = [
