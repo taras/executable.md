@@ -1,8 +1,9 @@
 Long-form documentation for the components the web package registers.
 
 One component. It answers the same question core's `<Elicit>` does — ask a
-person something and validate the answer — and differs only in *where* the
-asking happens.
+person something and validate the answer — and differs in *where* the asking
+happens and in how the answer is described: `<WebForm>` takes a schema, and
+`<Elicit>` takes fields written in its content.
 
 ## WebForm
 
