@@ -6390,7 +6390,7 @@ const ASKING_SPACED = 8;
 
 /** The cells a row of the Sidekick's form has, in a chat body this wide. */
 export function askingWidth(body: number): number {
-  return Math.max(0, body - ASKING_EDGE.length - DRAWER_INSET);
+  return Math.max(0, body - ASKING_INSET - 1 - DRAWER_INSET);
 }
 
 /**
@@ -13380,7 +13380,7 @@ const ASKING_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 const ASKING_VIEWPORT = "box:asking:viewport";
 /** What stands in front of every row of the Sidekick's form, its message included. */
-const ASKING_EDGE = "    ▎";
+const ASKING_INSET = 4;
 
 /**
  * The staged tray's own window, over the messages waiting behind the exchange.
@@ -14847,18 +14847,19 @@ export function presentationFor(
       return [];
     }
     const width = askingWidth(bodyWidth() ?? 0);
+    const edgeRow = partsRowProps(1, 0, bodyWidth());
     const edged = (id: string, own: ReplBox): ReplBox =>
       box({
         id: `${id}:edged`,
         region,
-        props: partsRowProps(1, 0, bodyWidth()),
+        props: { ...edgeRow, layout: { ...edgeRow.layout, padding: { left: ASKING_INSET } } },
         children: [
           box({
             id: `${id}:edge`,
             region,
-            props: statedPartProps(ASKING_EDGE.length),
-            text: ASKING_EDGE,
-            style: styleOf("waiting"),
+            props: statedPartProps(1),
+            text: "▎",
+            style: styleOf("asking-edge"),
           }),
           own,
         ],
