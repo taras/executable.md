@@ -1143,11 +1143,24 @@ decoded length or on the decoded length of either file. An entry record longer
 than 536,870,888 UTF-16 code units including its newline refuses with the
 record number and the limit.
 
-An interactive cold reopen identifies the execution and shows its reopen
-command, elapsed time and the status and duration of each restore phase, each
-[written as every elapsed time is](#elapsed-time), so a phase that took less than a
-second reads `<1s`. The clock starts when the attempt begins and stops on failure or
-when the requested reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
+An interactive cold reopen shows an `XMD REPL` top bar and a centered
+56-cell block headed `Opening session`. Session, Rounds and Sidekick each
+have a fixed row. Session covers location resolution and opening the
+store. The total time at the right includes the handoff to the live REPL.
+The active step has a cyan `●`, a completed step has a green `✓`, and a
+step that has not started has a grey `·` and no time. Times align at the
+right edge and follow the [elapsed time rules](#elapsed-time). Retry starts
+a new attempt with fresh timing.
+
+A failed attempt freezes the timers, changes the heading to
+`Session could not be opened` and marks the failed step with a red `×`.
+The reason follows the steps. When the failed round is known, its number
+appears above the reason. `Retry` and `Show details` sit at the left and
+`Quit` at the right. Long reasons wrap and end with an ellipsis if needed
+to keep the buttons visible. Show details presents the execution ID,
+the reopen command and the full diagnostic. Escape returns from details.
+
+Once a frame presents the head,
 the owner asks the session to resume its final entry: on the first frame of a
 location at the head, and otherwise on the first frame after a return to the
 head. A location frozen at an earlier position presents its reading and starts
@@ -1159,8 +1172,9 @@ The entry journal is counted through EOF using the same entry boundaries and rec
 decoder as the paged reader. The total covers the whole journal, including
 entries after the requested history position, and applies to the journal
 version and exact bytes being projected. When counting cannot establish a
-total, the display shows the projected count with the total unknown and
-omits determinate fill. A publication refusal before entry open shows the
+total, the display shows only the projected count. The bar reserves its
+row under Rounds in every phase. It stays empty while Rounds says
+`counting` or the total is unknown. A publication refusal before entry open shows the
 failed stage without a round count.
 
 The bar advances when an entry range projects successfully. An entry with a
@@ -1168,11 +1182,13 @@ recorded failure or cancellation counts, as does the unfinished final entry
 once its retained prefix projects. Viewing a saved range again or continuing
 an unfinished entry adds no round. A refusal preserves the number of
 successfully projected rounds and shows that restore stopped. A changed
-journal invalidates its total.
+journal invalidates its total. The bar is cyan while rounds are being
+restored, red if round restoration fails, and grey once it finishes.
 
 When the rounds are done and saved Sidekick history is still being projected,
-the display shows the completed round count and explains that the retained
-conversation is still opening with an unknown count. The requested route and
+Rounds shows the completed count and Sidekick says `reading messages`.
+If no conversation was saved, Sidekick says `nothing saved` during the
+handoff. The requested route and
 its normal focus appear with the first live presentation. A complete restore
 presents the conversation and Round directly: the live conversation and
 composer show no round count or elapsed time, so the first scroll moves the
@@ -2273,7 +2289,7 @@ control at all and offers Escape besides; and the one shown for a location this
 command cannot show, which does place a control. Before the first frame is
 presented there is no focused Message, and Control-C leaves.
 
-A stopped cold restore offers **Retry**, **Show error details**, and **Quit**
+A stopped cold restore offers **Retry**, **Show details**, and **Quit**
 when the terminal fits the controls. Retry joins the failed passive read and
 starts a fresh attempt for the same location. It resets the count and
 diagnostics and checks the retained history, publication and applicable project

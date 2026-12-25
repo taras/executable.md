@@ -1784,22 +1784,25 @@ export interface ReplTransition {
   readonly intent: ReplIntent;
 }
 
-const RESTORE_PHASES = {
-  resolve: "Resolve the location",
-  store: "Open the session store",
-  rounds: "Restore rounds",
-  sidekick: "Restore the Sidekick conversation",
-  repl: "Open the REPL",
-} as const;
+const RESTORE_STEPS = [
+  { label: "Session", phases: ["resolve", "store"] },
+  { label: "Rounds", phases: ["rounds"] },
+  { label: "Sidekick", phases: ["sidekick"] },
+] as const;
+
+export const RESTORE_WIDTH = 56;
+
+export function restoreTop(size: ReplTerminalSize): number {
+  return Math.floor((size.rows - 12) / 2);
+}
 
 export interface ReplRestorePhase {
-  readonly phase: keyof typeof RESTORE_PHASES;
+  readonly phase: (typeof RESTORE_STEPS)[number]["phases"][number] | "repl";
   readonly started: number;
   readonly finished?: number;
 }
 
 interface ReplRestoreView {
-  readonly command: string;
   readonly started: number;
   readonly at: number;
   readonly phases: readonly ReplRestorePhase[];
@@ -8613,137 +8616,142 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
     ];
   }
 
-  const width = view.size.columns;
   const elapsed = (started: number, finished = restore.stopped ? restore.at : undefined): string =>
     finished === undefined
       ? elapsedTime(restore.at - started, "running")
       : elapsedTime(finished - started, "finished");
-  const fit = (text: string, room: number): string =>
-    text.length <= room ? text : text.slice(0, room - 1) + "…";
-  function write(key: string, text: string, role: ReplPresentationRole): void {
+  function write(key: string, text: string, role: ReplPresentationRole = "metadata"): void {
     items.push(line(`refusal:${key}`, text, styleOf(role)));
   }
+  function timed(key: string, lead: readonly ReplTokenRun[], time: string): void {
+    const text = runText(lead);
+    const runs = [
+      ...lead,
+      {
+        text: " ".repeat(Math.max(0, RESTORE_WIDTH - text.length - time.length)) + time,
+        token: "metadata",
+      },
+    ] satisfies readonly ReplTokenRun[];
+    items.push(line(`refusal:${key}`, runText(runs), styleOf("metadata"), runs));
+  }
 
-  const time = `elapsed ${elapsed(restore.started)}`;
-  const heading = fit(
-    ` XMD REPL   resuming ${view.state.route.execution}`,
-    width - time.length - 3,
+  write("restore-header", "  XMD REPL", "pane-heading");
+  timed(
+    "title",
+    [
+      {
+        text: restore.stopped ? "Session could not be opened" : "Opening session",
+        token: "pane-heading",
+      },
+    ],
+    elapsed(restore.started),
   );
-  const lead = heading.padEnd(width - time.length - 2);
-  items.push(
-    line("refusal:restore-header", lead + time, styleOf("pane-heading"), [
-      { text: lead, token: "pane-heading" },
-      { text: time, token: "metadata" },
-    ]),
-  );
-  const command = restore.command;
-  const commandWidth = width - 4;
-  if (width >= 85) {
-    write("before-command", " ", "metadata");
-  }
-  write("restore-command", "  " + command.slice(0, commandWidth), "metadata");
-  if (command.length > commandWidth) {
-    write(
-      "command-continuation",
-      "  " + fit(command.slice(commandWidth), commandWidth),
-      "metadata",
-    );
-  }
-  if (width >= 85) {
-    write("before-rounds", " ", "metadata");
-  }
 
   const entries = restore.entries;
-  if (entries?.stage === "rounds") {
-    const { restored, total } = entries;
-    const complete = total !== undefined && total === restored && !restore.stopped;
-    const tone = restore.stopped
-      ? "failed-outcome"
-      : complete
-        ? "successful-outcome"
-        : "restore-active";
-    const stopped = restore.stopped ? " · stopped" : "";
-    write(
-      "rounds-count",
-      `  ${complete ? "Restored" : "Restoring"} rounds · ${restored} / ${total ?? "unknown"}${stopped}`,
-      restore.stopped || complete ? tone : "output",
-    );
-    if (total !== undefined && total > 0) {
-      const room = 40;
-      const filled = Math.round((restored / total) * room);
-      write("rounds-bar", "  " + "━".repeat(filled) + "─".repeat(room - filled), tone);
-    }
-  } else if (entries?.stage === "counting") {
-    write("rounds-count", "  Counting retained rounds", "restore-active");
-  }
-
-  if (width >= 85) {
-    write("before-phases", " ", "metadata");
-  }
   const opening = restore.phases.at(-1)?.phase === "repl";
-  for (const phase of Object.keys(RESTORE_PHASES) as (keyof typeof RESTORE_PHASES)[]) {
-    const reading = restore.phases.find((one) => one.phase === phase);
-    if (reading === undefined) {
-      const absent = phase === "sidekick" && opening;
-      write(
-        `phase:${phase}`,
-        `  ·  ${absent ? "No saved Sidekick history" : RESTORE_PHASES[phase]}`,
-        "metadata",
-      );
-      continue;
-    }
-    const active = reading.finished === undefined;
+  for (const { label, phases } of RESTORE_STEPS) {
+    write(`above:${label}`, "");
+    const readings = restore.phases.filter((one) => phases.some((phase) => phase === one.phase));
+    const first = readings[0];
+    const latest = readings.at(-1);
+    const active = latest !== undefined && latest.finished === undefined;
     const failed = active && restore.stopped;
-    const glyph = failed ? "×" : active ? "—" : "✓";
-    const role = failed ? "failed-outcome" : active ? "restore-active" : "successful-outcome";
-    const label = phase === "repl" ? "Opening REPL" : RESTORE_PHASES[phase];
-    const mark = "  " + glyph;
-    const time = elapsed(reading.started, reading.finished);
-    const labelWidth = width - time.length - 4;
-    items.push(
-      line(
-        `refusal:phase:${phase}`,
-        (mark + "  " + label).padEnd(labelWidth) + time,
-        styleOf(role),
-        [
-          { text: mark, token: role },
-          { text: `  ${label}`.padEnd(labelWidth - mark.length), token: failed ? role : "source" },
-          { text: time, token: "metadata" },
-        ],
-      ),
+    const glyph = first === undefined ? "·" : failed ? "×" : active ? "●" : "✓";
+    const tone =
+      first === undefined
+        ? "metadata"
+        : failed
+          ? "failed-outcome"
+          : active
+            ? "restore-active"
+            : "successful-outcome";
+    const value =
+      label === "Rounds"
+        ? entries?.stage === "counting"
+          ? "counting"
+          : entries?.stage === "rounds"
+            ? active && entries.total !== undefined
+              ? `${entries.restored} of ${entries.total}`
+              : String(entries.restored)
+            : ""
+        : label === "Sidekick"
+          ? active && !failed
+            ? "reading messages"
+            : opening && first === undefined
+              ? "nothing saved"
+              : ""
+          : "";
+    timed(
+      `phase:${label}`,
+      [
+        { text: glyph + "  ", token: tone },
+        { text: label.padEnd(10), token: active ? "pane-heading" : "metadata" },
+        { text: value, token: active ? "source" : "metadata" },
+      ],
+      first === undefined ? "" : elapsed(first.started, latest?.finished),
     );
-    if (phase === "sidekick" && active && !failed) {
-      write("sidekick-count", "     Restoring Sidekick history · count not known yet", "metadata");
-      write(
-        "sidekick-explanation",
-        "     Saved messages are being read before the REPL can open.",
-        "metadata",
+    if (label === "Rounds") {
+      const room = RESTORE_WIDTH - 3;
+      const filled =
+        entries?.stage === "rounds" && entries.total && active
+          ? Math.round((entries.restored / entries.total) * room)
+          : 0;
+      items.push(
+        line(
+          "refusal:rounds-bar",
+          "   " + "━".repeat(filled) + "─".repeat(room - filled),
+          styleOf("metadata"),
+          [
+            { text: "   " + "━".repeat(filled), token: tone },
+            { text: "─".repeat(room - filled), token: "divider" },
+          ],
+        ),
       );
     }
   }
 
   if (restore.stopped) {
-    const count =
-      entries?.stage === "rounds" && entries.total !== undefined && entries.restored < entries.total
-        ? `Round ${entries.restored + 1} of ${entries.total} could not be restored`
-        : "Session restoration stopped";
-    write("failure:summary", `× ${count}`, "failed-outcome");
-    for (const [index, text] of restore.diagnostic.entries()) {
-      write(`failure:diagnostic:${index}`, text, "source");
+    write("above-failure", "");
+    const failedRound =
+      restore.phases.at(-1)?.phase === "rounds" &&
+      entries?.stage === "rounds" &&
+      entries.total !== undefined &&
+      entries.restored < entries.total;
+    if (failedRound) {
+      write(
+        "failure:summary",
+        `× Round ${entries.restored + 1} could not be restored`,
+        "failed-outcome",
+      );
     }
+    for (const [index, text] of restore.diagnostic.entries()) {
+      const primary = !failedRound && index === 0;
+      write(
+        `failure:diagnostic:${index}`,
+        (primary ? "× " : "  ") + text,
+        primary ? "failed-outcome" : "source",
+      );
+    }
+    write("above-actions", "");
     items.push(
-      row("refusal:failure:retry", "[Retry]", { select: "retry-restore" }, styleOf("action"), {
-        inline: true,
+      row("refusal:actions:retry", "Retry", { select: "retry-restore" }, styleOf("button-title"), {
+        button: true,
+        claim:
+          view.focused === undefined || view.focused === "refusal:details"
+            ? "refusal:actions:retry"
+            : undefined,
       }),
       row(
-        "refusal:failure:show-error",
-        "[Show error details]",
+        "refusal:actions:show-error",
+        "Show details",
         { select: "show-restore-error" },
-        styleOf("action"),
-        { inline: true },
+        styleOf("button-title"),
+        {
+          button: true,
+        },
       ),
-      row("refusal:failure:quit", "[Quit]", { select: "exit" }, styleOf("action"), {
-        inline: true,
+      row("refusal:actions:quit", "Quit", { select: "exit" }, styleOf("button-title"), {
+        button: true,
       }),
     );
   }
@@ -14680,40 +14688,44 @@ export function presentationFor(
 
   if (view.restore !== undefined) {
     const rows: ReplBox[] = [];
-    const failure: ReplBox[] = [];
+    const block: ReplBox[] = [];
+    const actions: ReplBox[] = [];
     for (const candidate of candidatesOf(descriptions, styles, runs)) {
-      if (candidate.key.startsWith("refusal:failure:")) {
-        failure.push(rowBox(candidate, "refusal", size.columns - 6));
+      if (candidate.key.startsWith("refusal:actions:")) {
+        if (candidate.key === "refusal:actions:quit") {
+          actions.push(box({ id: "box:restore:space", region: "refusal", props: SPACER_PROPS }));
+        }
+        actions.push(rowBox(candidate, "refusal", undefined));
+      } else if (candidate.key === "refusal:restore-header") {
+        rows.push(rowBox(candidate, "refusal", size.columns, REPL_PALETTE.chromeSurface));
+      } else if (view.restore.details) {
+        rows.push(rowBox(candidate, "refusal", size.columns));
       } else {
-        rows.push(
-          rowBox(
-            candidate,
-            "refusal",
-            size.columns,
-            candidate.key === "refusal:restore-header" ? REPL_PALETTE.paneHeaderSurface : undefined,
-          ),
-        );
+        block.push(rowBox(candidate, "refusal", RESTORE_WIDTH));
       }
     }
-    if (failure.length > 0) {
-      const panel = stackProps("fit");
+    if (!view.restore.details) {
+      if (actions.length > 0) {
+        block.push(
+          box({
+            id: "box:restore:actions",
+            region: "refusal",
+            props: partsRowProps(1, 2, RESTORE_WIDTH),
+            children: actions,
+          }),
+        );
+      }
+      const left = Math.floor((size.columns - RESTORE_WIDTH) / 2);
+      const stack = stackProps("fit");
       rows.push(
         box({
-          id: "box:restore-failure",
+          id: "box:restore:block",
           region: "refusal",
           props: {
-            ...panel,
-            layout: { ...panel.layout, padding: { left: 2, right: 2 } },
-            bg: terminalColour(REPL_PALETTE.restoreFailureSurface),
-            border: {
-              color: terminalColour(REPL_PALETTE.restoreFailureEdge),
-              top: 1,
-              bottom: 1,
-              left: 1,
-              right: 1,
-            },
+            ...stack,
+            layout: { ...stack.layout, padding: { top: restoreTop(size) - 1, left } },
           },
-          children: failure,
+          children: block,
         }),
       );
     }
