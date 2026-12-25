@@ -33,6 +33,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Bun installs in the native rows | [DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install); [the release process specification](release-process-spec.md#the-native-dependency-phase) owns current behavior. |
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
 | Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
+| Markdown preparation with Bun, and where it is proved | [DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it); [the release process specification](release-process-spec.md#preparing-the-markdown-module-with-bun) owns current behavior. |
 
 ---
 
@@ -1538,3 +1539,42 @@ A password's value is cleared whenever its form leaves the screen, and only it i
 asked for again when an unfinished document is resumed.
 A checkbox cannot be required, because an unchecked one is an answer.
 A label is part of the question: changing one refuses a recorded answer.
+
+## DEC-036: Two native rows rebuild the Markdown module and the others verify it
+
+**Status:** Decided
+
+**Date:** 2026-12-24
+
+### Context
+
+A checkout prepared with Bun alone needs the exact Markdown module that Deno
+prepares. The recipe pins one compiler, one lock and the bytes they produce, but not
+every host's build of that compiler produces them. On Apple silicon it does. The
+Intel Mac build of the same pinned toolchain, run under Rosetta, gives a module of
+the same length that differs in 44,718 positions, in code as well as data, wherever
+the Cargo cache is. Native Intel, Windows and Linux arm64 builds have not been
+measured.
+
+### Decision
+
+Bun runs the build Deno runs, through `scripts/prepare-markdown-bun.ts`. Of the five
+`standalone-bun` rows, Linux x64 and Apple silicon rebuild the module from empty Rust
+homes and compare it with the one Deno prepared on Linux x64. The other three verify
+the bytes they were given against the recipe and start no compiler. A row that is
+assigned a rebuild never falls back to verifying. All five run those bytes in their
+suites.
+
+### Alternatives
+
+- Rebuilding on every row would require each release host to be a Rust producer, and
+  would fail on a compiler difference that no user of the module meets.
+- A digest for each host would accept a difference nobody had explained.
+- Verifying on every row would never show that Bun can produce the module.
+
+### Consequences
+
+The module has one identity on every platform. A contributor on a host outside the
+two rebuilding ones needs a module from a trusted host at the same commit, which the
+specification describes how to carry. Verification proves content and not origin.
+Making another host a producer means measuring it first.

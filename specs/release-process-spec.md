@@ -876,9 +876,10 @@ recipe (§13) refuses.
 Each row checks out the repository, sets up Bun 1.5.0 and the Deno peer, and
 downloads those generated modules. It then runs
 `bun --no-install scripts/setup-bun-deps.ts`, records its host, rebuilds the
-Claude module in scratch to compare it (§11), checks the terminal runtime (§12),
+Claude module in scratch to compare it (§11), checks the Markdown module (§13)
+and terminal runtime (§12),
 and runs its suites in that order. A failed check fails the row. The remaining
-check and suites still run after a successful host step unless cancelled.
+checks and suites still run after a successful host step unless cancelled.
 The dependency command is the dependency phase of setup alone. It
 installs into a separate fresh checkout, prepares no generated module and records
 no prepared state, so `scripts/compile-bun.ts` still refuses the tree it leaves.
@@ -1204,8 +1205,8 @@ and target when missing and fetches the locked crates. It builds offline in
 invocation-private target storage and remaps source and registry paths so panic
 locations do not depend on the checkout or Cargo cache. It atomically stages
 the verified output at
-`packages/core/generated/markdown-boundary.ts`. A pinned input change or an altered
-output invalidates the prepared state. Normal builds and checks consume the module
+`packages/core/generated/markdown-boundary.ts`. A change to a pinned input, either
+Rust source included, or an altered output invalidates the prepared state. Normal builds and checks consume the module
 without invoking Rustup or Cargo. The runtime-only filesystem contract job installs
 its own test graph and needs no Core artifact.
 
@@ -1214,3 +1215,109 @@ standalone binary through its import graph. The WASM target is independent of
 the binary release triple, so `deps:target` only prepares the Deno dependency
 graph of the requested release target. The release compile embeds the module
 already prepared by `deps`.
+
+### Preparing the Markdown module with Bun
+
+`scripts/prepare-markdown-bun.ts` runs the same build with Bun 1.5.0, Rustup and the
+native tools Rust needs, and starts no other program. It runs in a separate checkout
+that [the native dependency phase](#the-native-dependency-phase) installed: a
+`standalone-bun` row or a disposable reproduction of one. It installs no workspace
+dependency, needs no Git, records no readiness and is not a setup command; `deno
+task setup` prepares every other checkout.
+
+| Command | Result |
+| --- | --- |
+| `bun --no-install scripts/prepare-markdown-bun.ts` | Rebuilds the module, even beside an existing one, and writes it once the WASM and the module match the recipe. |
+| `bun --no-install scripts/prepare-markdown-bun.ts --verify` | Holds the module already there to the recipe and starts no program. |
+| `bun --no-install scripts/prepare-markdown-bun.ts --compare` | Verifies that module, rebuilds in scratch without reading it, and requires equal bytes. |
+
+Any other argument or Bun is refused before anything is read. The two flags never
+write to the module they are given, repair it or accept another digest, and a failed
+build is not retried.
+
+Verification reads bytes and evaluates nothing. The file must have the recipe's
+module hash, be exactly the generated declaration with standard base64 and one final
+line feed, and decode to the recipe's WASM. Each mode reports its host, its Bun, and
+the length and SHA-256 of the WASM and the module.
+
+The environment is the caller's. `CARGO_HOME` and `RUSTUP_HOME` select where the
+toolchain and crates are kept. Rust flags, wrappers or a Cargo configuration that
+change the output are refused by its hash.
+
+On macOS and Linux, cancellation stops the running tool's whole process group,
+compilers Cargo started included. The build target is removed only when the tool has
+closed and its group is empty, after a failed build as well as a cancelled one. On
+Windows a running tool is left to finish before anything is removed. A write or
+rename that has started is waited for: before the rename the previous module is
+untouched, and a rename that completes leaves the new one. When removing the target
+or stopping a tool fails too, the first failure is reported first.
+
+These native rows check the module Deno prepared on Linux x64, which stays the input
+of every suite and of every release:
+
+| Target | Check |
+| --- | --- |
+| `x86_64-unknown-linux-gnu` | `--compare` |
+| `aarch64-apple-darwin` | `--compare` |
+| `aarch64-unknown-linux-gnu` | `--verify` |
+| `x86_64-apple-darwin` | `--verify` |
+| `x86_64-pc-windows-msvc` | `--verify` |
+
+A rebuilding row starts from empty Cargo and Rustup homes of its own and never falls
+back to `--verify`. The other three hosts are not producers:
+[DEC-036](decisions.md#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it)
+records why.
+
+#### Carrying the module to another machine
+
+A trusted Linux x64 or Apple silicon machine can supply the module for one agreed
+commit. Both sides start from a fresh `git archive` export of that commit with line
+endings unmodified, and neither needs a running workflow.
+
+1. On the producer, copy the other generated directories into the export from a
+   checkout that `deno task setup` prepared at the same commit. Run
+   `bun --no-install scripts/setup-bun-deps.ts` once, then
+   `bun --no-install scripts/prepare-markdown-bun.ts`. With the prepared checkout's
+   Markdown module in place as well, `--compare` checks it instead.
+2. From the Git repository, bind `T` to that export, `REV` to the full commit and `D`
+   to a new empty directory. The crate must hold exactly the commit's files.
+
+   ```bash
+   set -euo pipefail
+   V=packages/core/vendor/markdown-boundary
+   M=packages/core/generated/markdown-boundary.ts
+   test "$(git rev-parse "$REV^{commit}")" = "$REV"
+   printf '%s\n' "$REV" > "$D/revision"
+   git archive "$REV" "$V" scripts/lib/prepare-markdown-boundary.ts scripts/prepare-markdown-bun.ts > "$D/inputs.tar"
+   mkdir "$D/source"
+   tar -xf "$D/inputs.tar" -C "$D/source"
+   diff -r "$D/source/$V" "$T/$V"
+   for f in scripts/lib/prepare-markdown-boundary.ts scripts/prepare-markdown-bun.ts; do
+     cmp "$D/source/$f" "$T/$f"
+   done
+   cp "$T/$M" "$D/module.ts"
+   ```
+
+3. Carry `D` over a channel that is already trusted.
+4. On the receiving machine, in Bash, bind `V` and `M` as above, `REV` to the
+   independently agreed commit, `D` to the received directory and `T` to a new export
+   of that commit. Copy the other generated directories in first when reproducing a
+   whole row.
+
+   ```bash
+   set -euo pipefail
+   test "$(cat "$D/revision")" = "$REV"
+   test "$(git get-tar-commit-id < "$D/inputs.tar")" = "$REV"
+   diff -r "$D/source/$V" "$T/$V"
+   for f in scripts/lib/prepare-markdown-boundary.ts scripts/prepare-markdown-bun.ts; do
+     cmp "$D/source/$f" "$T/$f"
+   done
+   mkdir -p "$T/packages/core/generated"
+   cp "$D/module.ts" "$T/$M"
+   (cd "$T" && bun --no-install scripts/setup-bun-deps.ts &&
+     bun --no-install scripts/prepare-markdown-bun.ts --verify)
+   ```
+
+A failed candidate is discarded, and the module is never placed in a prepared
+checkout. The hash proves the module's content. That it belongs to `REV` rests on
+these comparisons and on the channel.

@@ -39,6 +39,8 @@ For Effection-based code, consult the
   ([§11](specs/release-process-spec.md#preparing-it-with-bun)).
   `scripts/prepare-tty-bun.ts` belongs to those same trees
   ([§12](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun)).
+  `scripts/prepare-markdown-bun.ts` belongs to those same trees
+  ([§13](specs/release-process-spec.md#preparing-the-markdown-module-with-bun)).
 - Builds install nothing, and refuse to run on an unprepared worktree.
 - The lockfile is frozen repository-wide. Adding or changing a dependency is an
   explicit act: `deno install --frozen=false`, commit the lock, then

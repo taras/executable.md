@@ -146,6 +146,12 @@ const STANDALONE_BUN_INSTALL = "bun --no-install scripts/setup-bun-deps.ts";
 /** Each native row compares its own Claude rebuild with the supplied module. */
 const STANDALONE_BUN_CLAUDE = "bun --no-install scripts/prepare-claude-bun.ts --compare";
 
+/** Each `standalone-bun` row rebuilds the Markdown module or verifies the one it was given. */
+const STANDALONE_BUN_MARKDOWN =
+  "bun --no-install scripts/prepare-markdown-bun.ts ${{ " +
+  "(matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin') " +
+  "&& '--compare' || '--verify' }}";
+
 /** Each `standalone-bun` row rebuilds the terminal runtime, but Windows verifies the one it was given. */
 const STANDALONE_BUN_TTY =
   "bun --no-install scripts/prepare-tty-bun.ts ${{ " +
@@ -814,6 +820,7 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_INSTALL,
       "bun scripts/record-bun-host.ts ${{ matrix.target }} 1.5.0",
       STANDALONE_BUN_CLAUDE,
+      STANDALONE_BUN_MARKDOWN,
       STANDALONE_BUN_TTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
     ]);
@@ -822,7 +829,7 @@ describe("the standalone Bun job", () => {
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 4 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 5 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
@@ -885,7 +892,7 @@ describe("the standalone Bun job", () => {
     const host = steps.findIndex((step) => step.id === "host");
     expect(host).toBeGreaterThan(-1);
     expect(at).toBe(host + 1);
-    expect(steps[at + 1]?.run).toBe(STANDALONE_BUN_TTY);
+    expect(steps[at + 1]?.run).toBe(STANDALONE_BUN_MARKDOWN);
     // No condition leaves a target out, and a failure is the row's failure.
     expect(steps[at]).toEqual({
       name: "Claude adapter rebuilt with Bun, against the module Deno prepared",
@@ -897,6 +904,104 @@ describe("the standalone Bun job", () => {
         steps.flatMap((step) => (step.run?.includes("prepare-claude-bun") ? [id] : [])),
       ),
     ).toEqual([JOB]);
+  });
+
+  /** The one Markdown step, and the mode it gives each target the matrix names. */
+  function markdownCheck(parsed: Record<string, Job>): {
+    step: Step;
+    modes: Record<string, string>;
+  } {
+    const found = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps.flatMap((step) => (step.run?.includes("prepare-markdown-bun") ? [{ id, step }] : [])),
+    );
+    const [only, ...others] = found;
+    if (only?.id !== JOB || others.length > 0) {
+      throw new Error(`${found.length} Markdown steps, expected one in ${JOB}`);
+    }
+    const [, targets, chosen, otherwise] =
+      /^bun --no-install \S+ \$\{\{ \((.+)\) && '(--\w+)' \|\| '(--\w+)' \}\}$/.exec(
+        only.step.run ?? "",
+      ) ?? [];
+    const producers = targets
+      ?.split(" || ")
+      .map((term) => /^matrix\.target == '(.+)'$/.exec(term)?.[1]);
+    if (!producers || !chosen || !otherwise) {
+      throw new Error(`Unrecognized Markdown command: ${only.step.run}`);
+    }
+    return {
+      step: only.step,
+      modes: Object.fromEntries(
+        rows(matrixJob(parsed, JOB), JOB).map(({ target }) => [
+          target,
+          producers.includes(target) ? chosen : otherwise,
+        ]),
+      ),
+    };
+  }
+
+  const MARKDOWN_MODES = {
+    "aarch64-apple-darwin": "--compare",
+    "x86_64-apple-darwin": "--verify",
+    "x86_64-unknown-linux-gnu": "--compare",
+    "aarch64-unknown-linux-gnu": "--verify",
+    "x86_64-pc-windows-msvc": "--verify",
+  };
+
+  it("rebuilds the Markdown module on two targets and verifies it on the other three", function* () {
+    const parsed = yield* workflow();
+    const { step, modes } = markdownCheck(parsed);
+    expect(modes).toEqual(MARKDOWN_MODES);
+    expect(step).toEqual({
+      name: "Check the prepared Markdown module with Bun",
+      if: "${{ !cancelled() && steps.host.outcome == 'success' }}",
+      timeoutMinutes: 5,
+      env: {
+        CARGO_HOME: "${{ runner.temp }}/markdown-cargo",
+        RUSTUP_HOME: "${{ runner.temp }}/markdown-rustup",
+      },
+      run: STANDALONE_BUN_MARKDOWN,
+    });
+
+    const { steps } = matrixJob(parsed, JOB);
+    const at = steps.indexOf(step);
+    expect(steps[at - 1]?.run).toBe(STANDALONE_BUN_CLAUDE);
+    expect(steps[at + 1]?.run).toBe(STANDALONE_BUN_TTY);
+    expect(matrixJob(parsed, "green").needs).toContain(JOB);
+  });
+
+  it("notices a missing, repeated or reassigned Markdown check", function* () {
+    const parsed = yield* workflow();
+    const standalone = matrixJob(parsed, JOB);
+    const withSteps = (steps: Step[]): Record<string, Job> => ({
+      ...parsed,
+      [JOB]: { ...standalone, steps },
+    });
+    const withRun = (run: string): Record<string, Job> =>
+      withSteps(
+        standalone.steps.map((step) =>
+          step.run === STANDALONE_BUN_MARKDOWN ? { ...step, run } : step,
+        ),
+      );
+
+    expect(() =>
+      markdownCheck(
+        withSteps(standalone.steps.filter(({ run }) => run !== STANDALONE_BUN_MARKDOWN)),
+      ),
+    ).toThrow("0 Markdown steps");
+    expect(() =>
+      markdownCheck(withSteps([...standalone.steps, { run: STANDALONE_BUN_MARKDOWN }])),
+    ).toThrow("2 Markdown steps");
+    expect(() =>
+      markdownCheck(withRun("bun --no-install scripts/prepare-markdown-bun.ts --verify")),
+    ).toThrow("Unrecognized Markdown command");
+    for (const [from, to] of [
+      ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"],
+      ["aarch64-apple-darwin", "x86_64-apple-darwin"],
+      ["'--compare'", "'--verify'"],
+    ] as const) {
+      const { modes } = markdownCheck(withRun(STANDALONE_BUN_MARKDOWN.replace(from, to)));
+      expect(modes).not.toEqual(MARKDOWN_MODES);
+    }
   });
 
   /** The mode the one terminal step gives each target, once it is exactly the step it must be. */
@@ -917,7 +1022,7 @@ describe("the standalone Bun job", () => {
       timeoutMinutes: 10,
     });
     const { steps } = matrixJob(parsed, JOB);
-    expect(steps[only.at - 1]?.run).toBe(STANDALONE_BUN_CLAUDE);
+    expect(steps[only.at - 1]?.run).toBe(STANDALONE_BUN_MARKDOWN);
     expect(steps[only.at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
 
     const [, target, chosen, otherwise] =
