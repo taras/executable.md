@@ -183,20 +183,10 @@ describe("wheel remaining migration journeys", () => {
 
   it("recorded schema and answer remain complete inert readings", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
-    const schema = {
-      type: "object",
-      properties: {
-        value: {
-          type: "string",
-          description: Array.from({ length: 80 }, (_, at) => `Schema witness ${at}`).join("\n"),
-        },
-      },
-      required: ["value"],
-      additionalProperties: false,
-    };
+    const help = Array.from({ length: 80 }, (_, at) => `Schema witness ${at}`).join("\n");
     yield* intoDraft(page);
     yield* page.type(
-      `<Elicit as="response" schema={${JSON.stringify(schema)}}>Recorded question</Elicit>`,
+      `<Elicit as="response"><Form.Input name="value" label="value" help={${JSON.stringify(help)}} required />Recorded question</Elicit>`,
     );
     yield* page.until("source", (one) => one.shows("</Elicit>"));
     yield* page.press("Submit", { onRow: "Discard" });

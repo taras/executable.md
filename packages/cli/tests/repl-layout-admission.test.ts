@@ -1563,19 +1563,13 @@ describe("the entry question keeps its keys without a help block", () => {
   for (const size of [MEDIUM, NARROW]) {
     it(`an entry question reads, edits and scrolls without key instructions at ${size.columns}x${size.rows}`, function* () {
       const page = yield* useReplPage({ size });
-      const schema = {
-        type: "object",
-        properties: { value: { type: "string" } },
-        required: ["value"],
-        additionalProperties: false,
-      };
       const preview = Array.from(
         { length: 40 },
         (_, at) => `Help preview ${String(at).padStart(2, "0")}`,
       ).join("\n");
       yield* intoDraft(page);
       yield* page.type(
-        `<Elicit as="answer" schema={${JSON.stringify(schema)}}>${preview}</Elicit>`,
+        `<Elicit as="answer"><Form.Input name="value" label="value" required />${preview}</Elicit>`,
       );
       yield* page.until("source", (one) => one.shows("</Elicit>"));
       yield* page.key("Tab");

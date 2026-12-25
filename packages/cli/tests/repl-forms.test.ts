@@ -1508,7 +1508,7 @@ describe("F3 — focus returns to the invocation, not to where the drawer came f
         expect(inside?.startsWith("drawer:")).toBe(true);
 
         // Answered through the controls the drawer mounted: Enter on the first
-        // option chooses it, and Enter on Submit offers the whole object.
+        // option chooses it and goes on, and Enter on Submit offers the whole object.
         expect(inside).toBe("drawer:choice:decision:Approve");
         const chosen = yield* tree.dispatch({ kind: "key", key: "Enter" });
         if (!chosen.ok || chosen.value.outcome !== "action") {
@@ -1523,7 +1523,7 @@ describe("F3 — focus returns to the invocation, not to where the drawer came f
         );
         expect(filled.intent.kind).toBe("none");
         yield* applied(tree, reading(filled.state, held, session.model, NARROW, inside));
-        yield* tree.dispatch({ kind: "key", key: "Tab" });
+        // Enter took the option and went on to the only control after it.
         expect(keyed(tree)).toBe("drawer:form:submit");
         const dispatched = yield* tree.dispatch({ kind: "key", key: "Enter" });
         if (!dispatched.ok || dispatched.value.outcome !== "action") {
@@ -1737,20 +1737,11 @@ function keyed(tree: ReplTree<ReplAction>): string | undefined {
 
 /** One entry that asks three questions in a row, each from the same schema. */
 const THREE_QUESTIONS = [
-  "```js eval",
-  `const decide = ${JSON.stringify({
-    type: "object",
-    properties: { decision: { type: "string", enum: ["Approve", "Stop"] } },
-    required: ["decision"],
-    additionalProperties: false,
-  })};`,
-  "```",
+  '<Elicit as="before"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>First question</Elicit>',
   "",
-  '<Elicit schema={decide} as="before">First question</Elicit>',
+  '<Elicit as="under"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>Second question</Elicit>',
   "",
-  '<Elicit schema={decide} as="under">Second question</Elicit>',
-  "",
-  '<Elicit schema={decide} as="after">Third question</Elicit>',
+  '<Elicit as="after"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>Third question</Elicit>',
   "",
   "{before.decision} {under.decision} {after.decision}",
 ].join("\n");

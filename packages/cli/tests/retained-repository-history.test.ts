@@ -561,6 +561,14 @@ function useScratch(): Operation<string> {
   });
 }
 
+/**
+ * What every one of these histories meets when it is continued to its question.
+ *
+ * Their retained sources ask with the `schema` prop `<Elicit>` no longer takes.
+ * What they recorded before the question still restores, and nobody is asked.
+ */
+const REMOVED_SCHEMA = '"/schema" must NOT have additional properties';
+
 describe("histories the merged implementation wrote, held to their bytes and continued", () => {
   it("A3: all seven fixtures are the ones old main emitted, and verification rewrites none", function* (): Operation<void> {
     // Every captured history, including the three this suite no longer
@@ -629,7 +637,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
     expect(failed[0]?.type === "yield" ? failed[0].result.status : undefined).toBe("err");
   });
 
-  it("H5: restores the exact composed answer and URL, and enters neither chain", function* (): Operation<void> {
+  it("H5: restores the exact composed answer and URL, then refuses the removed prop", function* (): Operation<void> {
     const scenario = yield* recorded("h5-issue-completed");
     const text = yield* source("h5-issue-completed");
     const inherited = yield* journal("h5-issue-completed");
@@ -646,7 +654,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
       between: () => refusingChains(entered),
     });
 
-    expect(again.refusal).toBe(undefined);
+    expect(again.refusal).toContain(REMOVED_SCHEMA);
     expect(prefix(again.events, inherited.length)).toEqual(inherited);
     expect(entered).toEqual({ operations: 0, api: 0 });
 
@@ -687,17 +695,15 @@ describe("histories the merged implementation wrote, held to their bytes and con
     expect(failed[0]?.type === "yield" ? failed[0].result.status : undefined).toBe("err");
   });
 
-  it("A3: two continuations at once own separate state and share none of it", function* (): Operation<void> {
+  it("A3: two continuations at once each stop at their own question and write nothing", function* (): Operation<void> {
     const completed = yield* recorded("h5-issue-completed");
     const unacknowledged = yield* recorded("h6-issue-unacknowledged");
     const server = yield* useIssueTrackerServer({
       issues: seededIssues(unacknowledged).map((issue) => ({ ...issue })),
     });
 
-    // Two histories continued at the same time. Each writes its suffix at the
-    // logical path its own record addresses, into its own filesystem, so what
-    // either one did is invisible to the other and neither needs a path the
-    // other owns.
+    // Two histories continued at the same time, each over its own records and
+    // its own filesystem.
     const [one, two] = yield* all([
       continueHistory(
         completed,
@@ -713,21 +719,17 @@ describe("histories the merged implementation wrote, held to their bytes and con
       ),
     ]);
 
-    expect(one?.refusal).toBe(undefined);
-    expect(two?.refusal).toBe(undefined);
+    expect(one?.refusal).toContain(REMOVED_SCHEMA);
+    expect(two?.refusal).toContain(REMOVED_SCHEMA);
     const wrote = (continued: Continued | undefined): string[] => [
       ...(continued?.files.written.keys() ?? []),
     ];
-    expect(wrote(one)).toEqual([`${completed.paths.checkout}/after.md`]);
-    expect(wrote(two)).toEqual([`${unacknowledged.paths.checkout}/after.md`]);
-    // Disjoint, which is what owning its own state means: neither map holds a
-    // path the other wrote, and no third party holds either.
-    for (const path of wrote(one)) {
-      expect(wrote(two)).not.toContain(path);
-    }
+    // The file comes after the question, so neither continuation reaches it.
+    expect(wrote(one)).toEqual([]);
+    expect(wrote(two)).toEqual([]);
   });
 
-  it("H6: an unacknowledged upsert presents its original key and adopts one issue", function* (): Operation<void> {
+  it("H6: an unacknowledged upsert adopts one issue, then the removed prop is refused", function* (): Operation<void> {
     const scenario = yield* recorded("h6-issue-unacknowledged");
     const text = yield* source("h6-issue-unacknowledged");
     const inherited = yield* journal("h6-issue-unacknowledged");
@@ -745,7 +747,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
       answer: { choice: "continue" },
     });
 
-    expect(again.refusal).toBe(undefined);
+    expect(again.refusal).toContain(REMOVED_SCHEMA);
     expect(prefix(again.events, inherited.length)).toEqual(inherited);
     // One issue at the tracker, not two: the continuation presented the key the
     // interrupted attempt presented, and the adapter found its own mark.

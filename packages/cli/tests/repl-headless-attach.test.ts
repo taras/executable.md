@@ -17,6 +17,7 @@ import { Reply, SidekickTransport } from "../src/sidekick-acp/protocol.ts";
 import { applied, physical, presentation } from "../src/headless/ui-schema.ts";
 import { attachmentDescriptor, requestAttachment } from "../src/sidekick-acp/client.ts";
 import { FORM_SUBMIT } from "./support/screen-journeys.ts";
+import { hostQuestion } from "./support/host-question.ts";
 import { useHeadlessFixture, START_CHILD, promptChild } from "./support/headless-repl.ts";
 import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
@@ -853,6 +854,8 @@ describe("headless live UI", () => {
           );
         },
       },
+      {},
+      [hostQuestion("Shared conditional question.", conditional)],
     );
     const bindingEntry =
       '<Let as="sharedToken" value="same-live-child-binding" /><Output>{sharedToken}</Output>';
@@ -860,7 +863,7 @@ describe("headless live UI", () => {
       reply: `<Let as="code" select="code">\n\x60\x60\x60xmd\n${bindingEntry}\n\x60\x60\x60\n</Let><REPL.EntryInput>{code}</REPL.EntryInput><REPL.Submit />`,
     });
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Shared conditional question.</Elicit>`,
+      reply: `<HostQuestion as="answer" />`,
     });
     held.host.fake.script({ reply: "<Output>Shared question completed.</Output>" });
     const questions = yield* held.root.session.elicitation.changes;
@@ -1462,7 +1465,7 @@ describe("protected input through capable ACP pipes", () => {
     });
     held.host.fake.script({
       reply:
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter protected input.</Elicit>',
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required />Enter protected input.</Elicit>',
     });
     held.host.fake.script({ reply: "<Output>Protected question completed.</Output>" });
     const changes = yield* held.root.session.elicitation.changes;
@@ -1624,7 +1627,7 @@ describe("marked ACP absence", () => {
   for (const [asked, question] of [
     [
       "a schema",
-      '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter protected input.</Elicit>',
+      '<Elicit as="answer"><Form.Secret name="code" label="code" required />Enter protected input.</Elicit>',
     ],
     [
       "fields",

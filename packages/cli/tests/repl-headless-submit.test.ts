@@ -120,7 +120,7 @@ function* replyTo(wire: Wire, id: number): Operation<Reply> {
   }
 }
 const QUESTION =
-  '<Elicit as="answer" schema={{type:"object",properties:{decision:{type:"string"}},required:["decision"],additionalProperties:false}}>Continue?</Elicit>';
+  '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>';
 const HOLD =
   '---\nreturns: {type: object}\n---\n<AssertEquals actual={2 + 2} expected={4} />\n<Return value={{status: "hold"}} />';
 

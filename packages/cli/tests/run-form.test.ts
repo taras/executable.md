@@ -57,13 +57,13 @@ const APART = [
   "</All>",
 ].join("\n");
 
-const SCHEMA = [
-  '<Elicit schema={{ type: "object", properties: { version: { type: "string" } } }} as="release">',
-  "Which version ships?",
-  "</Elicit>",
-  "",
-  "Ship {release.version}.",
-].join("\n");
+/** What a host asks with a schema, which a document cannot state. */
+function askSchema() {
+  return Elicitation.operations.elicit({
+    message: "Which version ships?",
+    schema: { type: "object", properties: { version: { type: "string" } } },
+  });
+}
 
 const PERMISSION: PermissionRequest = {
   session: { sessionKey: "session", cwd: "/" },
@@ -273,7 +273,7 @@ describe("xmd run: asking in the terminal", () => {
 
   it("leaves a question with a schema to the provider beneath, and the terminal alone", function* () {
     const host = yield* useHost();
-    expect(yield* ran(SCHEMA)).toContain("Ship 3.0.0.");
+    expect(yield* askSchema()).toEqual({ version: "3.0.0" });
     expect(host.beneath).toEqual(["Which version ships?"]);
     expect(host.taken()).toBe(0);
     expect(host.terminal.raw).toEqual([]);
@@ -323,7 +323,7 @@ describe("xmd run: asking in the terminal", () => {
       if (first) {
         yield* shows(host, "Submit");
       }
-      const schema = yield* running(SCHEMA);
+      const schema = yield* spawn(askSchema);
       yield* awaited("the schema requesting its turn", () => attempts === (queued ? 2 : 1));
       const last = yield* running(VERSION);
       yield* awaited("the last form requesting its turn", () => attempts === (queued ? 3 : 2));
@@ -336,7 +336,7 @@ describe("xmd run: asking in the terminal", () => {
       announce.resolve();
       yield* awaited("the browser URL", () => readers.length === 1);
       warn.resolve();
-      expect(yield* schema).toContain("Ship 3.0.0.");
+      expect(yield* schema).toEqual({ version: "3.0.0" });
       expect(readers).toEqual([0, 0, 0]);
 
       yield* shows(host, "Submit");

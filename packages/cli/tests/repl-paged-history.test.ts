@@ -282,7 +282,7 @@ describe("Paged REPL history", () => {
     });
     yield* pasteDraft(
       page,
-      '<Elicit schema={{type:"object",properties:{answer:{type:"string",enum:["continue"]}},required:["answer"],additionalProperties:false}} as="answer">Hold for navigation.</Elicit>',
+      '<Elicit as="answer"><Form.Select1 name="answer" label="answer" required><Form.Item label="continue" value="continue" /></Form.Select1>Hold for navigation.</Elicit>',
     );
     yield* page.key("Tab");
     yield* page.key("Tab");

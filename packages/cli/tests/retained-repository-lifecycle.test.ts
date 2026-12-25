@@ -325,7 +325,7 @@ function localRecords(events: readonly DurableEvent[]): number {
 }
 
 /** The question a held entry stands at, never answered. */
-const QUESTION = '<Elicit schema={{ type: "object" }} as="answer">Holding</Elicit>';
+const QUESTION = '<Elicit as="answer"><Form.Input name="note" label="Note" />Holding</Elicit>';
 const OWNER = "packages/cli/tests/retained-repository-lifecycle.test.ts";
 
 /** A question that is answered at once, for a continuation past one. */

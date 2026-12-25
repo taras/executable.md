@@ -4,6 +4,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { ensure, race, scoped, sleep, spawn, suspend, useScope, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { XmdResponse, XMD_RESPONSE, xmdPromptEvent } from "@executablemd/acp";
+import { hostQuestion } from "./support/host-question.ts";
 import { useHeadlessFixture, promptChild } from "./support/headless-repl.ts";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { z } from "zod";
@@ -341,11 +342,13 @@ describe("headless child ACP clients", () => {
     yield* held.task.halt();
   });
   it("H6/J4: stock ACPX displays the complete conditional question and capability refusal while the child stays pending", function* () {
-    const held = yield* useHeadlessFixture();
+    const held = yield* useHeadlessFixture(undefined, undefined, undefined, undefined, {}, [
+      hostQuestion("Stock actual conditional question.", conditional),
+    ]);
     const home = yield* useTemporary("xmd-headless-stock-form-home-");
     const stock = createRequire(new URL("../../acp/package.json", import.meta.url)).resolve("acpx");
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Stock actual conditional question.</Elicit>`,
+      reply: `<HostQuestion as="answer" />`,
     });
     held.host.fake.script({ reply: "<Output>Answered by another supported input.</Output>" });
     const child = yield* exec("node", {
@@ -809,10 +812,12 @@ describe("headless child ACP clients", () => {
               );
             },
           },
+          {},
+          [hostQuestion("Keep the original child question pending.", conditional)],
         );
         if (kind === "question") {
           held.host.fake.script({
-            reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Keep the original child question pending.</Elicit>`,
+            reply: `<HostQuestion as="answer" />`,
           });
         } else {
           held.host.fake.script({
@@ -917,9 +922,11 @@ describe("headless child ACP clients", () => {
           yield* release.operation;
         },
       },
+      {},
+      [hostQuestion("Actual failing callback.", conditional)],
     );
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Actual failing callback.</Elicit>`,
+      reply: `<HostQuestion as="answer" />`,
     });
     const sent = yield* held.root.session.submit(promptChild("Ask through the failing callback."));
     if (!sent.ok) {
@@ -993,9 +1000,11 @@ describe("headless child ACP clients", () => {
           yield* release.operation;
         },
       },
+      {},
+      [hostQuestion("Actual failing B result.", conditional)],
     );
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Actual failing B result.</Elicit>`,
+      reply: `<HostQuestion as="answer" />`,
     });
     const sent = yield* held.root.session.submit(
       promptChild("Ask through the malformed B result."),
@@ -1085,9 +1094,11 @@ describe("headless child ACP clients", () => {
           return { ...event, rawOutput: {} };
         },
       },
+      {},
+      [hostQuestion("Lost B notification question.", conditional)],
     );
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Lost B notification question.</Elicit>`,
+      reply: `<HostQuestion as="answer" />`,
     });
     held.host.fake.script({ reply: "<Output>Completed after a lost notification.</Output>" });
     const observing = yield* spawn(function* () {
@@ -1251,9 +1262,11 @@ describe("headless child ACP clients", () => {
           }
         },
       },
+      {},
+      [hostQuestion("Continue with deployment?", conditional)],
     );
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Continue with deployment?</Elicit><Output>Answer accepted.</Output>`,
+      reply: `<HostQuestion as="answer" /><Output>Answer accepted.</Output>`,
     });
     held.host.fake.script({ reply: "<Output>Completed requested work.</Output>" });
     const changes = yield* held.root.session.elicitation.changes;
@@ -1454,9 +1467,11 @@ describe("headless child ACP clients", () => {
   });
 
   it("H5: the original validator rejects an invalid answer and a stale presentation reaches no successor", function* () {
-    const held = yield* useHeadlessFixture();
+    const held = yield* useHeadlessFixture(undefined, undefined, undefined, undefined, {}, [
+      hostQuestion("Continue with deployment?", conditional),
+    ]);
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Continue with deployment?</Elicit><Output>Answered.</Output>`,
+      reply: `<HostQuestion as="answer" /><Output>Answered.</Output>`,
     });
     held.host.fake.script({ reply: "<Output>Done.</Output>" });
     const mapping = z
