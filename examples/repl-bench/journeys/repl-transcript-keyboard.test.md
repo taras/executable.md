@@ -78,24 +78,18 @@
     <ReplBench.Key key="Home" />
     <ReplBench.WaitForText text="[U] Initialize this" />
     <Each in={["[S] Scripted Sidekick ready.",...["00","01","02","03","04","05","06","07","08","09","10","11","12"].flatMap((turn) => ["[U] turn-"+turn,"[S] Reply witness "+turn+"."])]} let="focused">
-      <Loop max={3}>
+      <Loop max={6}>
         <Try>
-          <ReplBench.WaitForText text={focused} focused={true} timeout="300ms" />
-          <Break />
-          <Catch></Catch>
-        </Try>
-        <ReplBench.Key key="Alt+ArrowDown" />
-        <Try>
-          <ReplBench.WaitForText text={focused} focused={true} timeout="1s" />
+          <ReplBench.WaitForText text={focused} timeout="300ms" />
           <Break />
           <Catch>
-            <Repl.Focus.RightReading />
-            <ReplBench.Key key="PageDown" />
-            <ReplBench.Key key="Alt+ArrowDown" />
+            <ReplBench.Scroll at={{row:8,column:130}} delta={1} />
           </Catch>
         </Try>
       </Loop>
       <ReplBench.WaitForText text={focused} />
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.WaitForText text={focused} focused={true} />
     </Each>
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="message-kept" at={message} />

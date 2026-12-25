@@ -993,7 +993,7 @@
           <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
           <Terminal.WaitForText text=" Undo format  " row={discard.row} />
           <Terminal.WaitForText text="Submit" row={discard.row} />
-          <Let as="controls" value={discard.row + (size[0] === 72 ? 3 : 4)} />
+          <Let as="controls" value={discard.row + (size[0] === 72 ? 2 : 4)} />
           <Terminal.WaitForText text="Stop" row={controls} />
           <Terminal.WaitForText text="Pause" row={controls} />
           <Terminal.Screenshot name={"format-beside-running-" + size[0]} />
