@@ -5171,16 +5171,16 @@ looks like this at 120×30:
 
 ```text
   [S] ? Sidekick asks
-    ▎ Which gate opens first?
-    ▎
-    ▎ gate  Required
-    ▎ ○ east
-    ▎ ◉ west
-    ▎
-    ▎                     Close   Submit to Sidekick
+    ┃ Which gate opens first?
+    ┃
+    ┃ gate  Required
+    ┃ ○ east
+    ┃ ◉ west
+    ┃
+    ┃                     Close   Submit to Sidekick
 ```
 
-The heading is amber and bold. A solid amber edge runs alongside every row of the form.
+The heading is amber and bold. A thin, solid amber edge runs alongside every row of the form.
 **Close** and **Submit to Sidekick** are at the right of the last row, which starts
 with how many errors there are to fix. The message box, the queue and every
 control of the tray stay where they are. **Stop Sidekick** is among them and is

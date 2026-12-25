@@ -121,8 +121,6 @@ export type ReplPresentationRole =
   /** The edge that row starts with, and the same edge on an answer that was refused. */
   | "form-edge"
   | "form-edge-invalid"
-  /** The continuous edge of the inline Sidekick question. */
-  | "asking-edge"
   /** Something activating does. */
   | "action"
   | "action-label"
@@ -524,9 +522,6 @@ const INHERITS_ROW_COLOUR: ReadonlySet<ReplPresentationRole> = new Set([
  * selected row or number has a quieter surface and an open tab has none.
  */
 export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undefined {
-  if (style.role === "asking-edge") {
-    return REPL_PALETTE.waiting;
-  }
   // The edge and the caret say this row holds focus. Its fill says it is a
   // place to type, and stays.
   if (style.role === "form-value") {
@@ -663,7 +658,6 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.failure;
     case "interrupted-outcome":
       return REPL_PALETTE.muted;
-    case "asking-edge":
     case "waiting":
     case "waiting-strong":
       return REPL_PALETTE.waiting;

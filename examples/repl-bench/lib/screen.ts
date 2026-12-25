@@ -288,7 +288,7 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
         return false;
       }
       // A Round's form can hold focus beside it, left of the edge this one is drawn along.
-      const edge = (cells[submit.row] ?? []).lastIndexOf("▎", submit.column);
+      const edge = (cells[submit.row] ?? []).lastIndexOf("┃", submit.column);
       return focused.some((label) => label.column > edge && /^\s*[▎◉○]/.test(label.text));
     },
     box(region?: Region): Box | undefined {
