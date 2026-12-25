@@ -266,7 +266,10 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
             /^[1-6]$/.test(value) &&
             (background(row, column) === REPL_PALETTE.focusHint ||
               (noColor &&
-                line.includes("─") &&
+                (line.includes("─") ||
+                  (value === "2" &&
+                    row === size.rows - 3 &&
+                    /(?:Pause|Resume) +Stop +$/.test(rows[row]))) &&
                 line[column - 1] === " " &&
                 line[column + 1] === " "))
           ) {
