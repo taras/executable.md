@@ -549,7 +549,7 @@ describe("headless renderer lifetime", () => {
 
 describe("headless live UI", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("opens the contributed tab by shortcut and keeps the child source across reattachment", function* () {
+  it("focuses the selected contributed tab by shortcut and keeps its child source across reattachment", function* () {
     const opened: string[] = [];
     const released: string[] = [];
     const tab = defineReplTab<null, null, never, never, never>({
@@ -597,13 +597,13 @@ describe("headless live UI", () => {
       const terminal = recording.terminal;
       if (first) {
         yield* visible(terminal, "PROBE");
+        yield* held.input.input(terminal, pointerClick(yield* locate(terminal, "PROBE")));
+        yield* visible(terminal, "tab on child");
         yield* held.input.input(terminal, "\x07");
         yield* visible(terminal, "move focus");
         yield* held.input.input(terminal, "6");
-        yield* visible(terminal, focusOn("Sidekick"));
-        yield* held.input.input(terminal, "\x1b[C");
+        yield* gone(terminal, "move focus");
         yield* visible(terminal, focusOn("PROBE"));
-        yield* held.input.input(terminal, "\r");
       }
       yield* visible(terminal, "tab on child");
       expect(opened).toHaveLength(2);
@@ -626,13 +626,7 @@ describe("headless live UI", () => {
     });
     const terminal = recording.terminal;
     yield* visible(terminal, "Todo");
-    yield* held.input.input(terminal, "\x07");
-    yield* visible(terminal, "move focus");
-    yield* held.input.input(terminal, "6");
-    yield* visible(terminal, focusOn("Sidekick"));
-    yield* held.input.input(terminal, "\x1b[C");
-    yield* visible(terminal, focusOn("Todo"));
-    yield* held.input.input(terminal, "\r");
+    yield* held.input.input(terminal, pointerClick(yield* locate(terminal, "Todo")));
     yield* held.input.input(terminal, "\x1b[B");
     yield* held.input.input(terminal, "\r");
     yield* visible(terminal, "Task:");

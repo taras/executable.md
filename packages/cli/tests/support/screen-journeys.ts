@@ -255,28 +255,30 @@ export function* typed(page: ReplPage, text: string): Operation<void> {
 /** Focus the Draft directly, or follow the caller’s explicit keyboard route. */
 export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Operation<void> {
   if (route.length === 0) {
-    yield* page.key("Ctrl+G");
     if (
       page.screen().rows[0]?.includes("Rounds") &&
       !page.screen().shows("+ New Round") &&
       !page.screen().shows("New round draft")
     ) {
-      yield* page.type("5");
+      yield* page.press("Rounds", { onRow: "XMD REPL" });
       yield* page.until(
         "the Round outlet",
         (one) => one.shows("+ New Round") || one.shows("New round draft"),
       );
-      yield* page.key("Ctrl+G");
     }
-    yield* page.type(page.screen().shows("New round draft") ? "5" : "2");
-    const ready = yield* page.until(
-      "the Draft shortcut",
-      (one) => one.focuses("New round draft") || one.focuses("+ New Round"),
-    );
-    if (ready.focuses("+ New Round")) {
-      yield* page.key("Enter");
-      yield* page.until("Round editor focus", (one) => one.focuses("New round draft"));
+    if (!page.screen().shows("New round draft")) {
+      yield* page.press("+ New Round");
+    } else if (!page.screen().focuses("New round draft")) {
+      if (numberFocused(page.screen())) {
+        yield* page.type("\x072");
+        yield* page.until("Draft actions focused", (one) => one.focuses("Submit"));
+        yield* page.key("Backtab");
+        yield* page.key("Backtab");
+      } else {
+        yield* page.type("\x075");
+      }
     }
+    yield* page.until("Round editor focus", (one) => one.focuses("New round draft"));
     return;
   }
   for (const name of route) {
