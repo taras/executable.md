@@ -154,7 +154,7 @@ import {
   replacedAgent,
   stateFor,
   SOURCE_BODY,
-  sideKeepingFocus,
+  keepingFocus,
   sidesShown,
   sideView,
   TRANSCRIPT_BODY,
@@ -3886,7 +3886,7 @@ function* drive(
       // The one that was being read keeps focus.
       const side =
         candidate.restore === undefined && committedFrame !== undefined
-          ? sideKeepingFocus(committedFrame.view, built, holding)
+          ? keepingFocus(committedFrame.view, built, holding)
           : undefined;
       const rawView =
         side === undefined

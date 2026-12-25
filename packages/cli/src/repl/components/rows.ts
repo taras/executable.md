@@ -733,7 +733,7 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const question = optional(node.input, "question");
       if (
         event.kind === "pointer" &&
-        (purpose === "configure-agent" || optional(node.input, "next") !== undefined)
+        (purpose === "configure-agent" || purpose === "answer" || purpose === "sidekick-answer")
       ) {
         return { kind: "reveal", key: node.key };
       }
