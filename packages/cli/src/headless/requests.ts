@@ -1,9 +1,12 @@
 import { ElicitationProviderError } from "@executablemd/core";
+import { formFields } from "@executablemd/core/host";
 import { z } from "zod";
 import type { XmdResponse } from "@executablemd/acp";
 import type { ReplSession } from "../repl/session.ts";
 import type { SidekickOwner } from "../repl/sidekick/owner.ts";
-import type { ReplQuestion } from "../repl/elicitation.ts";
+import type { FormField } from "@executablemd/core";
+import { CHECKED } from "../repl/elicitation.ts";
+import type { ReplFormOutcome, ReplQuestion } from "../repl/elicitation.ts";
 
 const identity = z.string().min(1).max(512);
 export const ChildInput = z.discriminatedUnion("kind", [
@@ -43,6 +46,68 @@ const address = z
   })
   .strict();
 export const ChildResponseRequest = address.extend({ value: z.unknown() }).strict();
+const Content = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
+
+/** The JSON type a client answers each kind of field with. */
+const ANSWERED_WITH: Readonly<Record<FormField["kind"], "string" | "number" | "boolean">> = {
+  text: "string",
+  password: "string",
+  choice: "string",
+  number: "number",
+  checkbox: "boolean",
+};
+
+/**
+ * Submit a client's typed answer to the form that holds what a person enters.
+ *
+ * A value of another type is refused here, because the form reads text as a
+ * number and would take one for it.
+ */
+function submitTyped(
+  question: ReplQuestion,
+  fields: readonly FormField[],
+  content: z.infer<typeof Content>,
+): ReplFormOutcome {
+  const wrong = fields.filter(
+    ({ kind, name }) =>
+      Object.hasOwn(content, name) && typeof content[name] !== ANSWERED_WITH[kind],
+  );
+  if (wrong.length > 0) {
+    return {
+      kind: "invalid",
+      issues: [],
+      fields: wrong.map(({ kind, name }) => ({
+        name,
+        message: `Must be a ${ANSWERED_WITH[kind]}.`,
+      })),
+    };
+  }
+  // A box that is not checked holds nothing in the form.
+  const entered = Object.entries(content).filter(
+    ([name, value]) =>
+      value !== false || !fields.some((field) => field.name === name && field.kind === "checkbox"),
+  );
+  return question.submit(
+    Object.fromEntries(
+      entered.map(([name, value]) => [name, value === true ? CHECKED : String(value)]),
+    ),
+  );
+}
+
+/** What to correct as normalized issues, which is how a response carries it. */
+function issuesOf(refused: Extract<ReplFormOutcome, { readonly kind: "invalid" }>) {
+  return refused.fields === undefined
+    ? [...refused.issues]
+    : refused.fields.map(({ name, message }) => ({
+        instancePath:
+          name === undefined ? "" : `/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`,
+        schemaPath: "",
+        keyword: "field",
+        params: {},
+        message,
+      }));
+}
+
 type Presentation = {
   input: ChildInput;
   current(): boolean;
@@ -138,7 +203,7 @@ export function createChildRequests(
                 z
                   .object({
                     action: z.literal("accept"),
-                    content: z.record(z.string(), z.string()),
+                    content: Content,
                   })
                   .strict(),
                 z.object({ action: z.enum(["cancel", "decline"]) }).strict(),
@@ -155,7 +220,21 @@ export function createChildRequests(
             if (response.data.action !== "accept") {
               return { ...correlation, event: "response", outcome: "not-submitted" };
             }
-            const result = question.submit(response.data.content);
+            const { content } = response.data;
+            const fields = formFields(input.schema);
+            const text = z.record(z.string(), z.string()).safeParse(content);
+            if (fields === undefined && !text.success) {
+              return {
+                ...correlation,
+                event: "response",
+                outcome: "invalid",
+                reason: "response-format",
+              };
+            }
+            const result =
+              fields === undefined
+                ? question.submit(text.data ?? {})
+                : submitTyped(question, fields, content);
             return result.kind === "answered"
               ? { ...correlation, event: "response", outcome: "accepted" }
               : {
@@ -164,7 +243,7 @@ export function createChildRequests(
                   event: "response",
                   outcome: "invalid",
                   reason: "schema",
-                  issues: [...result.issues],
+                  issues: issuesOf(result),
                 };
           }
           const response = z

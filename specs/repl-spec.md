@@ -660,9 +660,9 @@ password was never recorded, so a question that held one is asked again for the
 passwords alone, with the recorded answers shown above them.
 
 A question a Sidekick reply asks with fields has the same controls and keys in
-[its form in the chat](#the-sidekicks-question). One asked in a
-[child REPL](#submit-one-complete-program-to-a-live-child) is refused before anybody
-is asked.
+[its form in the chat](#the-sidekicks-question). One a child REPL's Round or Sidekick
+asks is shown in the attached UI, and to an ACP client
+[as a typed form](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 
 The drawer takes the Round pane from its heading down to the row that names the
 Round at work, so that row, Pause, Stop and the other panes stay in view. At
@@ -2205,7 +2205,9 @@ process opening the same URL opens each reading at its start.
 
 A top-level string field marked writeOnly is presented as a password. Its entered text is absent from validation diagnostics and submit observations. The live resolver still supplies the original answer to Core. A correlated marked question with no capable ACP presenter is refused and withdrawn; closing or cancelling an unmarked presentation retains its existing pending behavior.
 
-The child ACP path delivers the actual message and complete normalized schema.
+The child ACP path delivers the actual message and complete normalized schema. A
+question asked with fields is offered with each field in its own type, and is
+answered with typed values.
 Standard requestedSchema preserves original field names and unconditional rules;
 visible text explains conditional requirements. Namespaced optional metadata
 retains the complete if/then schema for capable clients. Original Core validation

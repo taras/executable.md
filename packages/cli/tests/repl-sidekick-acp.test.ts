@@ -2074,6 +2074,17 @@ describe("minimal live Sidekick ACP attachment", () => {
         JSON.parse('{"method":"answer","key":"not-authority","value":{"decision":"approve"}}'),
       ),
     );
+    yield* refused(requestAttachment(one.path, { method: "child-offer", requestId: "question-1" }));
+    yield* refused(
+      requestAttachment(one.path, {
+        method: "child-response",
+        kind: "question",
+        requestId: "question-1",
+        presentationId: "not-authority",
+        value: { action: "accept", content: { decision: "approve" } },
+      }),
+    );
+    expect(one.held.owner.questions.pending).toBe(question);
     expect(yield* records(one.held.execution)).toEqual(before);
     expect(one.held.owner.questions.pending).toBe(question);
     expect(question.submit({ decision: "approve" }).kind).toBe("answered");

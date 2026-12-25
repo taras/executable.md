@@ -39,6 +39,7 @@ import { ensure, Err, Ok, on, race, withResolvers } from "effection";
 import type { Operation, Result, Scope, Task } from "effection";
 import { z } from "zod";
 import { prepareElicitation, runPreparedElicitation } from "@executablemd/core";
+import { formFields, prepareForm } from "@executablemd/core/host";
 import { Agent } from "@executablemd/agent/api";
 import type { PermissionOption, PermissionRequest, Session } from "@executablemd/agent/api";
 import type {
@@ -327,7 +328,11 @@ export function createPermissionBridge(
             signal,
             metadata.presentationId,
             function* () {
-              const prepared = yield* prepareElicitation(metadata.schema, "XMD child question");
+              const fields = formFields(metadata.schema);
+              const prepared =
+                fields === undefined
+                  ? yield* prepareElicitation(metadata.schema, "XMD child question")
+                  : yield* prepareForm(fields);
               const answer = yield* runPreparedElicitation(prepared, request.message);
               const content = z
                 .record(

@@ -427,6 +427,7 @@ export { default as elicitComponent } from "./src/components/Elicit.ts";
  */
 export { elicitFields } from "./src/components/Elicit.ts";
 export { prepareForm } from "./src/elicit.ts";
+export { formFields } from "./src/elicit-form.ts";
 export { markFieldsImplementation } from "./src/components/form-implementation.ts";
 export { projectInputValue } from "./src/secrets/inputs.ts";
 export type { SecretInputOwner } from "./src/secrets/inputs.ts";

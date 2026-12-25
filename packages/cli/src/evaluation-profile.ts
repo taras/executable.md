@@ -109,14 +109,16 @@ export function useOrdinaryGeneratedSelection(): Operation<void> {
 }
 
 /**
- * Offer what `xmd run` and its run children offer.
+ * The ordinary selection, and fields inside its `<Elicit>`.
  *
- * The ordinary selection, and fields inside its `<Elicit>`: these hosts install a
- * provider that shows them, in the run's terminal or in the browser.
+ * For a host whose provider shows them: a run's terminal or browser, and a REPL
+ * entry's drawer or the client of a child.
  */
+export function fieldsGeneratedSelection(): GeneratedSelection {
+  return { ...ordinaryGeneratedSelection(), Elicit: ["paired", "fields"] };
+}
+
+/** Offer what `xmd run` and its run children offer. */
 export function useRunGeneratedSelection(): Operation<void> {
-  return useGeneratedFallback({
-    ...ordinaryGeneratedSelection(),
-    Elicit: ["paired", "fields"],
-  });
+  return useGeneratedFallback(fieldsGeneratedSelection());
 }

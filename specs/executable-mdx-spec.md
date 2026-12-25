@@ -4774,8 +4774,8 @@ implementation, however many spellings are selected for it.
 `xmd run` and every `host="run"` child offer the same map: `File` in both
 spellings, self-closing `File.Delete`, self-closing `Glob`, self-closing
 `Syntax` and paired `Elicit` with [fields](#generated-fields), which both of
-their providers show. `xmd test`, a REPL entry and the Plan writer offer that map
-without fields. Which class each of those reaches is the owner's
+their providers show. A REPL entry offers the same. `xmd test` and the Plan writer
+offer that map without fields. Which class each of those reaches is the owner's
 answer, so a `read` selection reaches the reading spellings alone. `Dir` and
 `Fetch` are absent rather than offered with nothing they could do.
 
@@ -10589,8 +10589,9 @@ A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for a Round's question and for its Sidekick's, in
 [the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` shows them
 [in its terminal](#fields-in-the-terminal-of-a-run), and the WebForm provider
-shows them [in the browser](web-form-spec.md#the-live-form). A child REPL refuses
-them. A workflow run retains the derived schema instead of showing a form.
+shows them [in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
+its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
+A workflow run retains the derived schema instead of showing a form.
 
 It returns an unknown structured value through an Effection operation. It does
 not receive `as`, run identifiers, journal details, or component

@@ -28,8 +28,7 @@ import { projectElicitationAnswer } from "@executablemd/core/host";
  *
  * A question asked with fields carries Core's own form beside the schema derived
  * from it. The provider shows those fields and offers a draft to the
- * form's `accept`, so the schema language above has no say in it. Only an owner
- * that asks for such questions is given them; every other one refuses.
+ * form's `accept`, so the schema language above has no say in it.
  *
  * ## Validation is Core's, twice
  *
@@ -599,13 +598,6 @@ export function* useReplElicitation(
    * something a reading wants, not something answering a question needs.
    */
   waits?: ReplWaits,
-  /**
-   * Whether this owner's screen shows authored fields.
-   *
-   * Off unless an owner says otherwise. A child REPL is answered over ACP, which
-   * carries a schema and text, so a question asked with fields is refused there.
-   */
-  authoredFields = false,
 ): Operation<ReplElicitations> {
   const changes = createSignal<ReplQuestion | undefined, never>();
   let pending: ReplQuestion | undefined;
@@ -619,14 +611,6 @@ export function* useReplElicitation(
   yield* Elicitation.around(
     {
       *elicit([request]: [ElicitationRequest]) {
-        // Before the schema is read: it judges the fields' answer and does not
-        // describe them, so a form drawn from it would not be the author's.
-        if (request.form !== undefined && !authoredFields) {
-          throw new ElicitationProviderError(
-            "This REPL cannot show fields written inside <Elicit> here, so nobody was asked. " +
-              "Ask with <Elicit schema={…}>.",
-          );
-        }
         const presented =
           request.form === undefined
             ? yield* schemaQuestion(request)

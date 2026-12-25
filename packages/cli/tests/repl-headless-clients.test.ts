@@ -1361,6 +1361,98 @@ describe("headless child ACP clients", () => {
     yield* held.task.halt();
   });
 
+  it("H5: a typed answer to fields is judged by its types and settles the original question", function* () {
+    const held = yield* useHeadlessFixture();
+    const child = held.children[0];
+    if (child === undefined) {
+      throw new Error("No child was opened.");
+    }
+    held.host.fake.script({
+      reply: [
+        '<Elicit as="answer">',
+        "Who opens the depot?",
+        "",
+        '<Form.Input name="vans" label="Vans" type="number" required />',
+        '<Form.Input name="announce" label="Announce it" type="boolean" />',
+        '<Form.Input name="note" label="Note" />',
+        '<Form.Secret name="code" label="Door code" required />',
+        "</Elicit>",
+      ].join("\n"),
+    });
+    held.host.fake.script({ reply: "<Output>Depot noted.</Output>" });
+    const changes = yield* child.owner.questions.changes;
+    const mapping = z
+      .object({ attachment: z.string() })
+      .strict()
+      .parse(yield* requestAttachment(held.path, { method: "attach", cwd: held.descriptor.cwd }));
+    const received = withResolvers<string>();
+    const snapshots: unknown[] = [];
+    const sent = yield* spawn(() =>
+      requestAttachment(
+        held.path,
+        { method: "prompt", attachment: mapping.attachment, text: "Open the depot." },
+        function* (raw) {
+          snapshots.push(raw);
+          const { inputs } = z
+            .object({ inputs: z.array(z.object({ requestId: z.string() }).passthrough()) })
+            .passthrough()
+            .parse(raw);
+          if (inputs[0] !== undefined) {
+            received.resolve(inputs[0].requestId);
+          }
+        },
+      ),
+    );
+    const requestId = yield* received.operation;
+    let pending = child.owner.questions.pending;
+    while (pending === undefined) {
+      pending = (yield* changes.next()).value;
+    }
+    const answered = function* (content: Record<string, unknown>) {
+      const { presentationId } = z
+        .object({ presentationId: z.string() })
+        .passthrough()
+        .parse(yield* requestAttachment(held.path, { method: "child-offer", requestId }));
+      return XmdResponse.parse(
+        yield* requestAttachment(held.path, {
+          method: "child-response",
+          kind: "question",
+          requestId,
+          presentationId,
+          value: { action: "accept", content },
+        }),
+      );
+    };
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const wrong: readonly [Record<string, unknown>, string][] = [
+      [{ vans: "3", code }, "/vans"],
+      [{ vans: 3, announce: "true", code }, "/announce"],
+      [{ vans: 3, code: 7 }, "/code"],
+      [{ vans: 3 }, "/code"],
+      [{ code }, "/vans"],
+      [{ vans: 3, code, other: false }, "/other"],
+    ];
+    for (const [content, instancePath] of wrong) {
+      const refused = yield* answered(content);
+      expect({ content, refused }).toMatchObject({
+        content,
+        refused: { outcome: "invalid", reason: "schema", issues: [{ instancePath }] },
+      });
+      expect(JSON.stringify(refused).includes(code)).toBe(false);
+      expect(child.owner.questions.pending).toBe(pending);
+    }
+    expect(yield* answered({ vans: 3, code })).toMatchObject({ outcome: "accepted", requestId });
+    const ended = yield* sent;
+    expect(JSON.stringify(ended)).toContain("Depot noted.");
+    expect(JSON.stringify([snapshots, ended, held.host.fake.prompts]).includes(code)).toBe(false);
+    const heard = held.host.fake.prompts.at(-1) ?? "";
+    expect(heard).toContain('"vans": 3');
+    expect(heard).toContain('"announce": false');
+    expect(heard).toContain('"code": "[redacted]"');
+    expect(heard).not.toContain('"note"');
+    yield* held.task.halt();
+  });
+
   it("H5: the original validator rejects an invalid answer and a stale presentation reaches no successor", function* () {
     const held = yield* useHeadlessFixture();
     held.host.fake.script({

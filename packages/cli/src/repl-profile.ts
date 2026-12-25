@@ -31,7 +31,7 @@ import type { AgentStack } from "./agent-stack.ts";
 import { sidekickAssembly } from "./repl/sidekick/assembly.ts";
 import type { SidekickAssembly } from "./repl/sidekick/owner.ts";
 import type { ScriptedSidekick } from "./repl/sidekick/scripted.ts";
-import { ordinaryGeneratedSelection } from "./evaluation-profile.ts";
+import { fieldsGeneratedSelection } from "./evaluation-profile.ts";
 import { planComponentDeclaration } from "./plan-component.ts";
 import { planAgentContext } from "./plan-writer-profile.ts";
 import type { CommandPlugins } from "./plugin-host.ts";
@@ -527,7 +527,7 @@ The file runs as a test document; do not submit it as an ordinary entry.
 function* noElicitationOfItsOwn(): Operation<void> {}
 
 function replGeneratedSelection(extensions: readonly ReplPluginExtension[]): GeneratedSelection {
-  const selection = { ...ordinaryGeneratedSelection() };
+  const selection = { ...fieldsGeneratedSelection() };
   for (const extension of extensions) {
     for (const component of extension.components ?? []) {
       delete selection[component.name];

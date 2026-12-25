@@ -126,18 +126,25 @@ const HOLD =
 
 describe("direct headless submission", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("refuses a question asked with fields, which a child's client cannot be shown", function* () {
+  it("waits for the answer to a question asked with fields", function* () {
     const fixture = yield* useHeadlessFixture();
     const root = child(fixture);
+    const asking = withResolvers<void>();
     const call = command(
       fixture,
-      '<Elicit as="answer">\nWhich release?\n\n<Form.Input name="version" label="Version" />\n</Elicit>',
+      '<Elicit as="answer">\nHow many?\n\n<Form.Input name="vans" label="Vans" type="number" />\n</Elicit>\n\n<Output><Json value={answer} /></Output>',
+      suspend(),
+      (record) => {
+        if (record.kind === "progress" && record.waiting.questions === 1) {
+          asking.resolve();
+        }
+      },
     );
-    yield* deadline(call.run);
-    expect(root.session.elicitation.asked).toBe(0);
-    expect(JSON.stringify(call.records.at(-1))).toContain(
-      "cannot show fields written inside <Elicit> here",
-    );
+    const waiting = yield* spawn(() => deadline(call.run));
+    yield* asking.operation;
+    expect(root.session.elicitation.pending?.submit({ vans: "3" }).kind).toBe("answered");
+    expect(yield* waiting).toBe(0);
+    expect(JSON.stringify(call.records)).toContain('\\"vans\\": 3');
   });
   it("A: transfers a complete large UTF-8 program once, with consumption credit, values and project placement", function* () {
     const directory = yield* useTemporary("xmd-direct-project-");

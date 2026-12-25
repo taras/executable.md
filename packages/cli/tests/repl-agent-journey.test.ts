@@ -391,7 +391,7 @@ describe("C1 — the command line this REPL runs under", () => {
       "File.Delete": ["self-closing"],
       Glob: ["self-closing"],
       Syntax: ["self-closing"],
-      Elicit: ["paired"],
+      Elicit: ["paired", "fields"],
     });
     expect(Object.keys(settled.generated ?? {})).not.toContain("Sidekick.Todo");
     expect(Object.isFrozen(settled)).toBe(true);

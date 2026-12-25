@@ -14,7 +14,7 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 
 import { collect } from "../src/collect.ts";
-import { FormDraftError } from "../src/elicit-form.ts";
+import { FormDraftError, formFields, formSchema } from "../src/elicit-form.ts";
 import type { ElicitationForm, FormDraft, FormField } from "../src/elicit-form.ts";
 import { ElicitValidationError, prepareForm, runPreparedElicitation } from "../src/elicit.ts";
 import type { PreparedElicitation } from "../src/elicit.ts";
@@ -188,6 +188,29 @@ describe("form declarations", () => {
         failure = error instanceof Error ? error.message : String(error);
       }
       expect(failure).toContain(message);
+    }
+  });
+});
+
+describe("fields read back from their schema", () => {
+  it("returns exactly the fields a derived schema came from, also after transport", function* () {
+    const schema = formSchema(FIELDS);
+    expect(formFields(schema)).toEqual(FIELDS);
+    expect(formFields(JSON.parse(JSON.stringify(schema)))).toEqual(FIELDS);
+  });
+
+  it("returns nothing for a schema no fields derive", function* () {
+    const schema = formSchema(FIELDS);
+    const untitled = { type: "object", properties: { a: { type: "string" } }, required: ["a"] };
+    for (const other of [
+      {},
+      untitled,
+      { ...untitled, additionalProperties: false },
+      { ...schema, minProperties: 1 },
+      { ...schema, additionalProperties: true },
+      { ...schema, required: [] },
+    ]) {
+      expect(formFields(other)).toBeUndefined();
     }
   });
 });

@@ -288,6 +288,7 @@ function* observe(
     if (root?.child !== undefined && inputs !== undefined) {
       for (const changes of [
         root.owner.questions.changes,
+        root.child.session.elicitation.changes,
         root.child.session.changes,
         root.child.session.agentChanges,
       ]) {

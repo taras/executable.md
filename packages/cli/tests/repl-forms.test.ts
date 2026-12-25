@@ -444,43 +444,7 @@ describe("F1 — the bounded language is exact", () => {
     expect(elicitation.asked).toBe(0);
     yield* outcome;
   });
-
-  it("F1: an owner that shows no authored fields refuses them beside any schema", function* () {
-    const schema = parsed({
-      type: "object",
-      properties: { version: { type: "string" } },
-      required: ["version"],
-      additionalProperties: false,
-    });
-    expect(readQuestionForm(schema).fields).toHaveLength(1);
-
-    yield* refusing(yield* useReplElicitation(), [{ kind: "text", name: "version", label: "V" }]);
-  });
 });
-
-/** Ask with these fields, and say why nobody was asked. */
-function* refusing(elicitation: ReplElicitations, fields: readonly FormField[]): Operation<string> {
-  const refused: unknown[] = [];
-  const asking = yield* spawn(function* () {
-    try {
-      yield* Elicitation.operations.elicit({
-        message: "Which version?",
-        schema: { type: "object", properties: {}, additionalProperties: false },
-        form: { fields, accept: () => Err(new Error("no draft is submitted here")) },
-      });
-    } catch (error) {
-      refused.push(error);
-    }
-  });
-  yield* sleep(0);
-  expect(elicitation.pending).toBe(undefined);
-  expect(elicitation.asked).toBe(0);
-  expect(refused).toHaveLength(1);
-  expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
-  expect(String(refused[0])).toContain("so nobody was asked");
-  yield* asking;
-  return String(refused[0]);
-}
 
 /** The request shape the Api takes, from a schema written as a literal here. */
 function parsed(schema: Json): { [key: string]: Json } {
@@ -530,7 +494,7 @@ function* askingFor(schema: Json, message = "Review the draft"): Operation<Asked
 
 /** One authored question, judged by `accept`, from an owner that shows fields. */
 function* askingAuthored(accept: ElicitationForm["accept"]): Operation<Asked> {
-  const elicitation = yield* useReplElicitation(undefined, true);
+  const elicitation = yield* useReplElicitation();
   const settled: { value?: unknown } = {};
   yield* spawn(function* () {
     settled.value = yield* Elicitation.operations.elicit({

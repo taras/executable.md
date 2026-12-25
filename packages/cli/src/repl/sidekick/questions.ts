@@ -151,7 +151,7 @@ export function* useSidekickQuestions(): Operation<SidekickAsking> {
 
   // No waits reading. `ReplWaits` counts what an *entry* is held on, and a
   // Sidekick question holds no entry: it holds the response that asked it.
-  const questions = yield* useReplElicitation(undefined, true);
+  const questions = yield* useReplElicitation();
 
   return {
     questions,
