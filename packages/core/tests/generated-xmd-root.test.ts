@@ -39,6 +39,7 @@ import { durableRun, InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
 
 import { Component, content } from "../src/component-api.ts";
+import type { GeneratedSelection } from "../src/component-api.ts";
 import { Elicitation } from "../src/elicitation-api.ts";
 import type { ElicitationRequest } from "../src/elicitation-api.ts";
 import baseline1178 from "./fixtures/syntax-generated-base.json" with { type: "json" };
@@ -200,7 +201,7 @@ interface Ceilings {
    * the capture retains that exact implementation. A provider published beside
    * it would be a second definition for one name.
    */
-  readonly protectedNames?: Readonly<Record<string, readonly InvocationForm[]>>;
+  readonly protectedNames?: GeneratedSelection;
 }
 
 /**
@@ -1638,7 +1639,7 @@ describe("Tier GR — a root asks the canonical question", () => {
   function ask(
     source: string,
     answer: (request: ElicitationRequest, index: number) => Operation<unknown>,
-    options: { readonly replace?: boolean } = {},
+    options: { readonly replace?: boolean; readonly fields?: boolean } = {},
   ): Operation<Asked> {
     return scoped(function* () {
       const asked = yield* installProvider(answer);
@@ -1683,7 +1684,7 @@ describe("Tier GR — a root asks the canonical question", () => {
           // declaration offers only the paired spelling, and offers it as a
           // write, so the form and the class are the owner's statement rather
           // than this row's.
-          protectedNames: { Elicit: ["paired"] },
+          protectedNames: { Elicit: options.fields === true ? ["paired", "fields"] : ["paired"] },
           allow: ["read", "write"],
         }),
       );
@@ -1740,15 +1741,19 @@ describe("Tier GR — a root asks the canonical question", () => {
     const outcome = yield* ask(
       `<Elicit as="answer">Which?\n\n${field}\n</Elicit>\n\n<Output>\n<Json value={answer} />\n</Output>\n`,
       answer,
+      { fields: true },
     );
     expect(outcome.asked[0]?.form?.fields.map(({ name }) => name)).toEqual(["version"]);
     expect(JSON.parse(rendered(outcome.attempt).output)).toEqual({ version: "1.2.0" });
 
-    const stray = yield* ask(`<Probe />\n\n${field}\n\n<Unknown />\n`, answer);
+    const stray = yield* ask(`<Probe />\n\n${field}\n\n<Unknown />\n`, answer, {
+      fields: true,
+    });
     expect(failed(stray.attempt).message).toContain("does not allow where it was written");
     const unknown = yield* ask(
       `<Probe />\n\n<Unknown />\n\n<Elicit as="answer">${field}</Elicit>\n`,
       answer,
+      { fields: true },
     );
     expect(failed(unknown.attempt).unknownSyntax).toEqual(["Unknown"]);
     expect([...stray.performed, ...unknown.performed]).toEqual([]);

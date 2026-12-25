@@ -2812,6 +2812,16 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     };
   }
 
+  /** The same profile, from a host that presents a question asked with fields. */
+  function presenting(files: RecordedFiles): ExecutionInstallation {
+    return {
+      *install(): Operation<void> {
+        yield* useSelection({ File: ["self-closing", "paired"], Elicit: ["paired", "fields"] });
+        yield* useRecordedFiles(files);
+      },
+    };
+  }
+
   /** The same tables, with the question left out of the one that holds it. */
   function withoutElicit(files: RecordedFiles): ExecutionInstallation {
     return {
@@ -2925,7 +2935,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     const first = yield* scoped(function* () {
       yield* asked(requests, { note: "ready", notify: false });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [writing(files)], stream);
+      return yield* run(DOCUMENT, [presenting(files)], stream);
     });
 
     expect(requests).toHaveLength(1);
@@ -2976,7 +2986,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     const replayed = yield* scoped(function* () {
       yield* asked(again, { note: "different", notify: true });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [writing(second)], new InMemoryStream(partial));
+      return yield* run(DOCUMENT, [presenting(second)], new InMemoryStream(partial));
     });
     expect(String(replayed)).toBe(String(first));
     expect(again).toEqual([]);
@@ -3023,7 +3033,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
       const failed = yield* scoped(function* () {
         yield* asked(requests);
         yield* producing(fragment);
-        return yield* refusal(run(DOCUMENT, [writing(files)], new InMemoryStream()));
+        return yield* refusal(run(DOCUMENT, [presenting(files)], new InMemoryStream()));
       });
       expect([fragment, failed]).toEqual([fragment, expect.stringContaining(expected)]);
       expect([fragment, files.performed]).toEqual([fragment, []]);
@@ -3034,7 +3044,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
   it("EL10: without that question the names are components nobody admitted", function* () {
     for (const [allow, profile] of [
       ["write", withoutElicit],
-      ["read", writing],
+      ["read", presenting],
     ] as const) {
       const files = recordedFiles();
       yield* scoped(function* () {
@@ -3073,7 +3083,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
         });
         yield* producing(ASKING_FIELDS);
         try {
-          return String(yield* run(DOCUMENT, [writing(files)], new InMemoryStream()));
+          return String(yield* run(DOCUMENT, [presenting(files)], new InMemoryStream()));
         } catch (error) {
           return String(error);
         }
@@ -3095,7 +3105,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     published: FunctionComponentDefinition,
     files: RecordedFiles,
   ): ExecutionInstallation {
-    return { ...writing(files), componentAnswers: [answerProvider("Elicit", published)] };
+    return { ...presenting(files), componentAnswers: [answerProvider("Elicit", published)] };
   }
 
   it("EL12: the selected implementation's own fields operation asks, never core's", function* () {
@@ -3126,7 +3136,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     expect(files.entries.get("out.md")).toContain("the provider's own");
   });
 
-  it("EL12: an implementation that states no fields operation is offered no fields", function* () {
+  it("EL12: a host cannot offer fields for an implementation that asks with none", function* () {
     const files = recordedFiles();
     const core = coreComponentDefinition("Elicit");
     if (core === undefined) {
@@ -3137,7 +3147,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
       const profile = providing(independentWrapper(core), files);
       return yield* refusal(run(DOCUMENT, [profile], new InMemoryStream()));
     });
-    expect(failed).toContain("did not admit");
+    expect(failed).toContain("does not ask with fields");
     expect(files.performed).toEqual([]);
   });
 
@@ -3173,7 +3183,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
         },
       });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [writing(recordedFiles())], new InMemoryStream());
+      return yield* run(DOCUMENT, [presenting(recordedFiles())], new InMemoryStream());
     });
     const retained = fieldsImplementation(kept.at(-1));
     if (retained === undefined) {
@@ -3184,12 +3194,13 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     );
   });
 
-  it("EL14: Syntax offers the field declarations exactly where that question is admitted", function* () {
+  it("EL14: Syntax offers the field declarations exactly where that host presents them", function* () {
     const names = ["Form.Input", "Form.Select1", "Form.Item", "Form.Secret"];
     const source = `<Syntax names={${JSON.stringify(names)}} />`;
     for (const [allow, forms, available] of [
-      [["read", "write"], { Elicit: ["paired"] }, true],
-      [["read"], { Elicit: ["paired"] }, false],
+      [["read", "write"], { Elicit: ["paired", "fields"] }, true],
+      [["read", "write"], { Elicit: ["paired"] }, false],
+      [["read"], { Elicit: ["paired", "fields"] }, false],
       [["read", "write"], { File: ["paired"] }, false],
     ] as const) {
       const profile: ExecutionInstallation = {
@@ -3207,6 +3218,64 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
         expectAvailability(output, name, available);
       }
     }
+  });
+
+  it("EL15: a host that states no fields refuses them before an effect, and asks a schema", function* () {
+    const input = '<Form.Input name="note" label="Note" />';
+    for (const fragment of [
+      ASKING_FIELDS,
+      afterWrite(input),
+      afterWrite('<Form.Input name="note" />'),
+      afterWrite('<Form.Secret name="note" label="Note" />'),
+      afterWrite(input, 'schema={{ type: "object" }} as="decided"'),
+      `<File path="first.md">written</File>\n\n${input}\n`,
+    ]) {
+      const files = recordedFiles();
+      const requests: ElicitationRequest[] = [];
+      const failed = yield* scoped(function* () {
+        yield* asked(requests);
+        yield* producing(fragment);
+        return yield* refusal(run(DOCUMENT, [writing(files)], new InMemoryStream()));
+      });
+      expect(failed).toContain("did not admit");
+      expect(files.performed).toEqual([]);
+      expect(requests).toEqual([]);
+    }
+
+    const files = recordedFiles();
+    const requests: ElicitationRequest[] = [];
+    yield* scoped(function* () {
+      yield* asked(requests);
+      yield* producing(ASKING);
+      return yield* run(DOCUMENT, [writing(files)], new InMemoryStream());
+    });
+    expect(requests.map((request) => request.form)).toEqual([undefined]);
+    expect(files.performed).toEqual(["check out.md", "write out.md"]);
+  });
+
+  it("EL15: fields admitted by one host do not resume under one that presents none", function* () {
+    const stream = new InMemoryStream();
+    yield* scoped(function* () {
+      yield* asked([], { note: "ready", notify: false });
+      yield* producing(ASKING_FIELDS);
+      return yield* run(DOCUMENT, [presenting(recordedFiles())], stream);
+    });
+    const complete = yield* stream.readAll();
+    const [admission] = admissions(complete);
+    const partial = complete.slice(
+      0,
+      admission === undefined ? 0 : complete.indexOf(admission) + 1,
+    );
+    const files = recordedFiles();
+    const requests: ElicitationRequest[] = [];
+    const failed = yield* scoped(function* () {
+      yield* asked(requests);
+      yield* producing(ASKING_FIELDS);
+      return yield* refusal(run(DOCUMENT, [writing(files)], new InMemoryStream(partial)));
+    });
+    expect(failed).toContain("under a selection this run no longer states");
+    expect(requests).toEqual([]);
+    expect(files.performed).toEqual([]);
   });
 
   it("EL7: a selected question is resolved at capture even when nothing writes it", function* () {

@@ -4647,8 +4647,11 @@ there is no contributor count to refuse on.
 
 A defined selection is held to all of it. It names at least one component; every
 name is a component name; every value is a canonical form declaration —
-`["self-closing"]`, `["paired"]` or `["self-closing", "paired"]`. A malformed
-map, name or form list refuses setup, and nothing is repaired, filtered, merged
+`["self-closing"]`, `["paired"]` or `["self-closing", "paired"]`. A declaration
+holding `"paired"` may end with `"fields"`, by which the host states that it
+presents [a question asked with fields](#generated-fields). `"fields"` names no
+form and no effect, and selecting it for an implementation that does not ask with
+fields refuses setup. A malformed map, name or form list refuses setup, and nothing is repaired, filtered, merged
 or replaced with a default: no member of an invalid selection becomes an
 executable partial allowance, and no public execution policy, root import,
 paired producer, fragment body or generated admission runs after the refusal.
@@ -4770,7 +4773,7 @@ implementation, however many spellings are selected for it.
 **The ordinary selection is File, File.Delete, Glob, Syntax and Elicit.**
 `xmd run` and every `host="run"` child offer the same map: `File` in both
 spellings, self-closing `File.Delete`, self-closing `Glob`, self-closing
-`Syntax` and paired `Elicit`. Which class each of those reaches is the owner's
+`Syntax` and paired `Elicit`, without fields. Which class each of those reaches is the owner's
 answer, so a `read` selection reaches the reading spellings alone. `Dir` and
 `Fetch` are absent rather than offered with nothing they could do.
 
@@ -5067,9 +5070,11 @@ and `<Break>` requires a lexically enclosing `<Loop>`.
 
 <a id="generated-fields"></a>
 
-**Fields of an admitted question.** Where the admitted paired `<Elicit>`
-[reads fields](#asking-with-fields), a fragment or a root may write them directly
-inside it. `Form.Input`, `Form.Select1`, `Form.Item` and `Form.Secret` are data
+**Fields of an admitted question.** A host that can present fields selects them
+with the question: `Elicit: ["paired", "fields"]`. A fragment or a root may then
+write [fields](#asking-with-fields) directly inside that `<Elicit>`. The host
+states this about its own providers, so the implementation being able to ask with
+fields does not offer them. Without it the question takes a schema. `Form.Input`, `Form.Select1`, `Form.Item` and `Form.Secret` are data
 that `<Elicit>` reads. No selection names them, they grant nothing, and each
 resolves to core's own declaration: import middleware may observe or refuse that
 import and cannot answer it. A repository component of the same name is not
@@ -5083,13 +5088,14 @@ decides: its form, a missing, unknown or unacceptable literal prop, `as` or
 `slot`, a `<Form.Select1>` without choices, and a repeated literal name, label or
 value. A field's expressions are data expressions over the bindings in effect
 where the `<Elicit>` is written, and what they evaluate to is judged when it runs,
-before its content expands. Where no such `<Elicit>` is admitted, these names are
-components the host did not admit.
+before its content expands. Where fields are not selected, or the selection does
+not reach that `<Elicit>`, these names are components the host did not admit.
 
 The fields are in the retained source alone. They do not join the named
-components, and the `<Elicit>` keeps its identity and form.
+components, and the `<Elicit>` keeps its identity and form. A source admitted with
+fields does not resume under a host that no longer selects them.
 [Named Syntax availability](#531-syntax--the-protected-symbols-component) and the
-bare listing report the four names exactly where that `<Elicit>` is admitted.
+bare listing report the four names exactly where fields are admitted.
 
 Admission records are unchanged. Constructs keep their exact spelling and
 nesting in the retained source, never join the retained list of named component
@@ -10505,8 +10511,8 @@ other repository or host component of that name receives its children as content
 The fields go to the selected implementation's own operation, so whatever guards
 that implementation guards this use of it too. A field or item name that resolves to another component is not core's:
 under a schema it expands as that component, and without one the `<Elicit>`
-refuses. Generated XMD writes fields only inside an admitted `<Elicit>`
-([§5.3.3](#generated-fields)).
+refuses. Generated XMD writes fields only inside an admitted `<Elicit>` whose host
+presents them ([§5.3.3](#generated-fields)).
 
 **A host may answer another way.** A trusted host may resolve `Elicit` to an
 ordinary registration of its own. It asks the same question in the same three

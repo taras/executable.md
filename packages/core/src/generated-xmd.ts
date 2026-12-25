@@ -428,6 +428,8 @@ export interface GeneratedObservation {
    * checked inside the component after earlier elements have already run.
    */
   readonly selfClosing?: boolean;
+  /** Whether the host presents fields written in this entry's paired content. */
+  readonly fields?: true;
 }
 
 /**
@@ -569,6 +571,8 @@ export interface GeneratedMutation {
   /** The form dispatcher underneath this entry's implementation, when it wraps one. */
   readonly dispatch?: unknown;
   readonly form: GeneratedComponentForm;
+  /** Whether the host presents fields written in this entry's paired content. */
+  readonly fields?: true;
 }
 
 /**
@@ -855,6 +859,8 @@ interface Entry {
   /** The form dispatcher under this entry's definition, when a host stated one. */
   readonly dispatch?: unknown;
   readonly forms: readonly AuthoredForm[];
+  /** Whether the host stated that it presents fields written in the content. */
+  readonly fields?: true;
   /** Whether core supplies this body or the import chain answered for it. */
   readonly kind: GeneratedImplementation;
   /**
@@ -1222,6 +1228,7 @@ function selectedEntries(
         definition: admitted.definition,
         ...(observation.dispatch === undefined ? {} : { dispatch: observation.dispatch }),
         forms,
+        ...(observation.fields === undefined ? {} : { fields: observation.fields }),
         kind: observation.kind ?? "capability",
         effect: "read",
       });
@@ -1243,6 +1250,7 @@ function selectedEntries(
         definition: admitted.definition,
         ...(mutation.dispatch === undefined ? {} : { dispatch: mutation.dispatch }),
         forms,
+        ...(mutation.fields === undefined ? {} : { fields: mutation.fields }),
         kind: mutation.kind ?? "capability",
         effect: "write",
       });
@@ -1848,9 +1856,9 @@ function* walk(
   }
 }
 
-/** Whether this entry's implementation asks with fields written in its content. */
+/** Whether the host offers this entry fields its implementation can ask with. */
 function readsFields(entry: Entry): boolean {
-  return fieldsImplementation(entry.definition.fn) !== undefined;
+  return entry.fields === true && fieldsImplementation(entry.definition.fn) !== undefined;
 }
 
 /** Whether a fragment under this table may write field declarations anywhere. */
@@ -2795,7 +2803,15 @@ function* evaluateGenerated(
 
   // The retained source is what expands, so a continuation runs exactly the
   // bytes this run admitted rather than a caller's copy of them.
-  const restored = yield* preflight(request.id, decided.source, table, language);
+  //
+  // The policy holds, so what this run refuses in a source it admitted is a
+  // field its host no longer presents: a different grant, like any other.
+  let restored: Preflight;
+  try {
+    restored = yield* preflight(request.id, decided.source, table, language);
+  } catch (error) {
+    throw error instanceof Refusal ? new GeneratedXmdError(CEILING) : error;
+  }
   // Read from the admitted segments, which is the same reading `expand` selects
   // regions with, and reported before the first effect so a failure partway
   // still describes the root truthfully.

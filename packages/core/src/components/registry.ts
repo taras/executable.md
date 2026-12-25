@@ -206,9 +206,7 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
     {
       description:
         'Ask a person a structured question. `<Elicit schema={decision} as="answer">…</Elicit>` ' +
-        "shows the content as the request. To ask with fields instead of a schema, leave " +
-        '`schema` out and write `<Form.Input name="version" label="Version" />` directly in ' +
-        "the content.",
+        "shows the content as the request.",
       as: "Required. The validated answer, as a structured value.",
       context: "The request message the person is shown.",
     },

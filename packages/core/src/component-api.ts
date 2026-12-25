@@ -89,8 +89,12 @@ export interface ComponentExpansionRequest {
  * it is validated against, and whether it observes or mutates belong to the
  * declaration that owns the implementation, so a host chooses what a fragment
  * may write and never what writing it grants.
+ *
+ * `"fields"` after `"paired"` is the one thing here about the host itself: it can
+ * present a question asked with fields, so an `<Elicit>` selected with it may be
+ * written with them. A host that states nothing offers schema questions alone.
  */
-export type GeneratedSelection = Readonly<Record<string, readonly InvocationForm[]>>;
+export type GeneratedSelection = Readonly<Record<string, readonly (InvocationForm | "fields")[]>>;
 
 export interface ComponentApi {
   /**

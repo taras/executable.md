@@ -450,7 +450,7 @@ describe("Tier FE — an Elicit loaded from another copy of core", () => {
       [
         {
           *install(): Operation<void> {
-            yield* useSelection({ File: ["paired"], Elicit: ["paired"] });
+            yield* useSelection({ File: ["paired"], Elicit: ["paired", "fields"] });
             yield* useRecordedFiles(files);
           },
           componentAnswers: [answerProvider("Elicit", { ...core, fn })],

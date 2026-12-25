@@ -924,6 +924,29 @@ describe("Tier R3 — each control asks once, and records before and after", () 
     expect(bare.began[0]).toEqual({ component: "REPL.Syntax", arguments: {} });
   });
 
+  it("R3f: a question asked with fields refuses the reply before any control is entered", function* () {
+    const asked = fresh();
+    for (const field of [
+      '<Form.Input name="version" label="Version" />',
+      '<Form.Input name="version" />',
+      '<Form.Secret name="token" label="Token" />',
+    ]) {
+      const answer = yield* reply(
+        "<REPL.Bindings />\n\n<REPL.EntryInput>\nhello\n</REPL.EntryInput>\n\n" +
+          `<Elicit as="release">\nWhich?\n\n${field}\n</Elicit>\n`,
+        asked,
+      );
+      expect(refusal(answer)).toContain("did not admit");
+    }
+    expect(asked.began).toEqual([]);
+    expect(asked.settled).toEqual([]);
+    expect(asked.requests).toEqual([]);
+
+    const vocabulary = rendered(yield* reply("<Output>\n<Syntax />\n</Output>\n", asked));
+    expect(vocabulary).toContain("Elicit");
+    expect(vocabulary).not.toContain("<Form.");
+  });
+
   it("R3g: all six guide chapters are readable, and return literal Markdown", function* () {
     const asked = fresh();
     const source = GUIDE_CHAPTERS.map((chapter) => `<Guide.${chapter} />`).join("\n");

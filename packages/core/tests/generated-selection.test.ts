@@ -290,6 +290,14 @@ describe("Tier GS — a selection core cannot capture refuses setup", () => {
       { File: ["paired", "self-closing"] },
       "a pair is written self-closing first",
     ],
+    ["fields with no paired form", { Elicit: ["fields"] }, 'last and after "paired"'],
+    ["fields before the paired form", { Elicit: ["fields", "paired"] }, 'last and after "paired"'],
+    ["fields written twice", { Elicit: ["paired", "fields", "fields"] }, 'last and after "paired"'],
+    [
+      "fields for an implementation that asks with none",
+      { File: ["paired", "fields"] },
+      "does not ask with fields",
+    ],
     ["a name nothing resolves", { Absent: ["self-closing"] }, "Cannot resolve component"],
     [
       "a spelling its owner offers no generated use of",

@@ -1531,8 +1531,11 @@ suspends with the schema they derive. The browser form, a Sidekick's question an
 a child REPL refuse them before anyone is asked, so in those places a document
 that asks with fields needs an `<Answers>` region. So does `xmd run` without a
 terminal.
-Generated XMD may write fields inside an admitted `<Elicit>`. They are data that
-element reads, so no host selects them and no record names them.
+Generated XMD may write fields inside an admitted `<Elicit>` where the host
+selects `"fields"` beside its paired form. The implementation cannot answer for
+the host's providers, so the default is off: a reply is refused before its first
+effect rather than after a provider turns the question away. The fields are data
+that element reads, and no record names them.
 `xmd run` asks with a schema in the browser as before, so one document may ask in
 both places.
 An authored form is checked only on Submit and moves on with Enter, in the REPL

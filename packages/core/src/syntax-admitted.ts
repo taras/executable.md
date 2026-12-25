@@ -17,7 +17,6 @@
  */
 
 import { FORM_ELEMENTS } from "./components/FormFields.ts";
-import { fieldsImplementation } from "./components/form-implementation.ts";
 import { protectedComponent } from "./components/protected.ts";
 import { CORE_ORIGIN, formElementDefinition } from "./components/registry.ts";
 import type { CapturedEntry } from "./evaluation-profile.ts";
@@ -70,18 +69,14 @@ export function admittedSymbols(entries: readonly CapturedEntry[]): SyntaxSymbol
 }
 
 /**
- * The field declarations an admitted `<Elicit>` reads, where one is admitted.
+ * The field declarations an admitted `<Elicit>` reads, where the host offers them.
  *
  * Described because a fragment may write them, and admitted by nothing of their
- * own: a table without that `<Elicit>`, or one giving a field's name to another
+ * own: a host that presents no fields, or a table giving a field's name to another
  * component, offers no such declaration.
  */
 function fieldEntries(entries: readonly CapturedEntry[]): readonly DescribedEntry[] {
-  const asks = entries.some(
-    ({ forms, definition }) =>
-      forms.includes("paired") && fieldsImplementation(definition.fn) !== undefined,
-  );
-  if (!asks) {
+  if (!entries.some(({ fields }) => fields === true)) {
     return [];
   }
   const taken = new Set(entries.map(({ name }) => name));
