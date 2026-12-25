@@ -50,6 +50,7 @@ const ROWS = 24;
 /** The width a terminal opens at, and the most a longer line widens it to. */
 const COLUMNS = 120;
 const WIDEST = 1000;
+const TAB_CELLS = 8;
 /** Cells the engine may hold. Each takes eight bytes of its memory. */
 const CELLS = 70_000 * COLUMNS;
 const INPUT_BYTES = 1024 * 1024;
@@ -101,16 +102,31 @@ export function projectTerminalPassage(text: string): Result<readonly TerminalLi
 }
 
 /**
- * Wide enough that a carriage return finds the start of a long line, which a
- * soft wrap would hide from it, wherever that many cells fit the engine.
+ * Wide enough that a carriage return finds the start of a long line and its tabs
+ * find their stops, which a soft wrap would hide from them, wherever that many
+ * cells fit the engine.
  */
 function columnsFor(text: string, breaks: number): number {
   const longest = text
     .split(/[\r\n]/)
-    .reduce((most, line) => (line.length > most ? line.length : most), 0);
-  // A wide character takes two cells.
-  const wanted = Math.min(WIDEST, longest * 2);
+    .reduce((most, line) => Math.max(most, line.length * 2, tabbedCells(line)), 0);
+  const wanted = Math.min(WIDEST, longest);
   return wanted > COLUMNS && (breaks + ROWS) * wanted <= CELLS ? wanted : COLUMNS;
+}
+
+/** The most cells a line reaches with each tab at its stop. */
+function tabbedCells(line: string): number {
+  let cells = 0;
+  for (let at = 0; at < line.length; at += 1) {
+    const unit = line.charCodeAt(at);
+    if (unit === 0x09) {
+      cells += TAB_CELLS - (cells % TAB_CELLS);
+    } else {
+      // Only a character outside ASCII can be wide.
+      cells += unit < 0x80 ? 1 : 2;
+    }
+  }
+  return cells;
 }
 
 interface Engine {

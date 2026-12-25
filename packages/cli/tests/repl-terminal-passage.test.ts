@@ -145,6 +145,16 @@ describe("one terminal passage", () => {
     expect(written("界\tVALUE\nab\tc")).toEqual(["界      VALUE", "ab      c"]);
   });
 
+  it("keeps tab stops and the line's start past the default width", function* () {
+    const cells = Array.from({ length: 20 }, (_, at) => `c${at}`);
+    const line = cells
+      .map((cell) => cell.padEnd(8))
+      .join("")
+      .trimEnd();
+    expect(written(cells.join("\t"))).toEqual([line]);
+    expect(written(`${cells.join("\t")}\rY`)).toEqual([`Y${line.slice(1)}`]);
+  });
+
   it("overwrites and erases a line from its start", function* () {
     expect(written("job 10%\rjob 90%\rjob done\x1b[K\r\nnext\n")).toEqual(["job done", "next"]);
     const long = "x".repeat(200);
