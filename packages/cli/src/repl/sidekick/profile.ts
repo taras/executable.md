@@ -417,11 +417,9 @@ export function responseSurface(ceiling: ResponseCeiling): readonly SurfaceEntry
       name: control.name,
       effect: control.effect,
       form: control.form,
-      // The props each control's own schema admits. A control this CLI does not
-      // define — a protected name selected rather than answered for — has no
-      // schema here to read, so it states the authored contract it was selected
-      // for instead.
-      props: control.definition === undefined ? (control.props ?? []) : propsOf(control.definition),
+      // The props each control's own schema admits. The one control this CLI
+      // does not define is `<Elicit>`, which takes none: its fields are content.
+      props: control.definition === undefined ? [] : propsOf(control.definition),
       requiresCapture:
         control.definition?.returns !== undefined ||
         (control.name === "Sidekick.Todo" && control.form === "paired"),

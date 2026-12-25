@@ -5211,8 +5211,7 @@ focus. A saved earlier chat has neither the button nor the form.
 The form is the same bounded form an entry's question is asked through: the
 complete message, the fields in their declared order, the values they offer,
 the conditional **Required** and what the last attempt was told was wrong. A reply
-may ask with [fields](#a-question-asked-with-fields) in place of a schema, and
-then Enter goes from each control to the next and on to **Submit to Sidekick**. It
+asks with [fields](#a-question-asked-with-fields), and Enter goes from each control to the next and on to **Submit to Sidekick**. It
 looks like this at 120×30:
 
 ```text

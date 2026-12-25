@@ -32,7 +32,6 @@
 
 import { Component } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
-import type { InvocationForm } from "@executablemd/core";
 import { Permissions } from "@executablemd/runtime/api";
 import type { FetchInit } from "@executablemd/runtime";
 import type { Operation } from "effection";
@@ -52,7 +51,7 @@ export interface GeneratedEvaluationOptions {
    * spelling runs as comes from the declaration that owns its implementation,
    * so a host adds a name here and never a contract for it.
    */
-  readonly components?: Readonly<Record<string, readonly InvocationForm[]>>;
+  readonly components?: GeneratedSelection;
   /**
    * The exact requests this run may send, for a host that bounds them.
    *
@@ -114,7 +113,7 @@ export function workflowGeneratedSelection(
  * both halves are derived from what it captured.
  */
 function selected(
-  components: Readonly<Record<string, readonly InvocationForm[]>> | undefined,
+  components: GeneratedSelection | undefined,
   bounded: boolean,
 ): GeneratedSelection {
   return {

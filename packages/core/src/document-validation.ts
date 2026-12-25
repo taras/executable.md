@@ -1181,7 +1181,7 @@ class ValidationState {
       const read = name === FORM_ITEM ? context.underChoice : context.underFields;
       return read ? formElementViolation(segment) : refuse(strayMessage(name));
     }
-    if (!asksWithFields(segment, selected)) {
+    if (!asksWithFields(selected)) {
       return undefined;
     }
     const fields = segment.children.filter(isFormField);
@@ -1457,13 +1457,10 @@ function isFormElement(selected: ComponentSelection, name: string): boolean {
   );
 }
 
-/** Whether this is an `<Elicit>` that reads fields, written without a schema. */
-function asksWithFields(segment: ComponentElement, selected: ComponentSelection): boolean {
+/** Whether this selected an `<Elicit>` that reads fields. */
+function asksWithFields(selected: ComponentSelection): boolean {
   return (
-    selected.kind === "registered" &&
-    fieldsImplementation(selected.definition.fn) !== undefined &&
-    !("schema" in segment.props) &&
-    !("schema" in segment.expressions)
+    selected.kind === "registered" && fieldsImplementation(selected.definition.fn) !== undefined
   );
 }
 
@@ -1489,7 +1486,7 @@ function childContext(
     insideAll: context.insideAll || segment.name === "All",
     insideSpawn: context.insideSpawn || spawned,
     underAnswers: segment.name === "Answers",
-    underFields: asksWithFields(segment, selected),
+    underFields: asksWithFields(selected),
     underChoice: isFormElement(selected, FORM_SELECT1),
     enclosing: segment.name,
   };

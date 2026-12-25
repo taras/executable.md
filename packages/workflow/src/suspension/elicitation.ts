@@ -74,7 +74,6 @@ import {
 } from "@executablemd/core";
 import type { ElicitationRequest, Json, PreparedElicitation } from "@executablemd/core";
 import {
-  elicitComponent,
   elicitFields,
   elicitProps,
   elicitReturns,
@@ -93,8 +92,8 @@ export const ELICITATION_REQUEST_KIND = "elicitation";
  * Core's `<Elicit>`, without the journal wrapper.
  *
  * The three steps and their order are core's, and they matter for the same
- * reasons: the schema compiles first, so an unusable one fails before anybody
- * is asked; the content expands next, because the rendered message is what the
+ * reasons: the schema the fields derive compiles first, so an unusable one fails
+ * before anybody is asked; the content expands next, because the rendered message is what the
  * person is shown and what the retained request carries; the asking is last.
  *
  * What is missing is deliberate. Core also fingerprints the question and
@@ -106,13 +105,13 @@ export const ELICITATION_REQUEST_KIND = "elicitation";
  * A question with a protected answer is core's whole component instead: the
  * answer may not be retained, so nothing waits durably for it.
  */
-export function* Elicit(props: Record<string, Json>): Operation<unknown> {
-  const prepared = yield* prepareElicitation(props.schema);
-  return yield* prepared.secretFields.length > 0 ? elicitComponent(props) : ask(prepared);
+// deno-lint-ignore require-yield
+export function* Elicit(): Operation<never> {
+  throw new Error("<Elicit> asks only with the fields written directly inside it.");
 }
 
-// Fields derive the schema, and from there the question is the same one: what
-// the request retains is that schema, with each label in it as a title.
+// Expansion calls this with the fields it read. What the request retains is the
+// schema they derive, with each label in it as a title.
 markFieldsImplementation(Elicit, function* (fields) {
   const prepared = yield* prepareForm(fields);
   return yield* prepared.secretFields.length > 0 ? elicitFields(fields) : ask(prepared);

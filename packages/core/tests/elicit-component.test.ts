@@ -25,10 +25,11 @@ import { join } from "node:path";
 
 import { collect } from "../src/collect.ts";
 import { ELICITATION_SCHEMA_FIELD, readElicitationSchema } from "../src/elicit-journal.ts";
-import { prepareElicitation, runPreparedElicitation } from "../src/elicit.ts";
+import { elicit, prepareElicitation, runPreparedElicitation } from "../src/elicit.ts";
 import { Elicitation } from "../src/elicitation-api.ts";
 import type { ElicitationRequest } from "../src/elicitation-api.ts";
 import { execute } from "../src/execute.ts";
+import type { JsonObject } from "../src/types.ts";
 import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
 
 const OWNER = "packages/core/tests/elicit-component.test.ts";
@@ -151,28 +152,58 @@ function* partial(stream: InMemoryStream): Operation<InMemoryStream> {
   );
 }
 
-const DECISION_SCHEMA =
-  '{"type":"object","properties":{"decision":{"type":"string","enum":["approve","reject"]}},' +
-  '"required":["decision"],"additionalProperties":false}';
+const DECISION_SCHEMA = decisionSchema(["approve", "reject"]);
 
-function document(body: string, schema: string = DECISION_SCHEMA): string {
+/** What the choice below derives, written out so a change to it is noticed. */
+function decisionSchema(values: readonly string[]): JsonObject {
+  return {
+    type: "object",
+    properties: {
+      decision: {
+        type: "string",
+        title: "Decision",
+        oneOf: values.map((value) => ({ const: value, title: value })),
+      },
+    },
+    required: ["decision"],
+    additionalProperties: false,
+  };
+}
+
+function document(body: string): string {
   return [
-    "```js eval",
-    `const responseSchema = JSON.parse(${JSON.stringify(schema)});`,
-    "```",
+    '<Elicit as="response">',
+    body,
     "",
-    `<Elicit schema={responseSchema} as="response">${body}</Elicit>`,
+    '<Form.Select1 name="decision" label="Decision" required>',
+    '  <Form.Item label="approve" value="approve" />',
+    '  <Form.Item label="reject" value="reject" />',
+    "</Form.Select1>",
+    "</Elicit>",
     "",
     "Decision: {response.decision}",
     "",
   ].join("\n");
 }
 
+/** Ask a host's own schema through the host API, with a provider installed. */
+function* askHost(schema: Json): Operation<{ requests: ElicitationRequest[]; failure?: Error }> {
+  return yield* scoped(function* () {
+    const { requests } = yield* installProvider(constant({ decision: "approve" }));
+    try {
+      yield* elicit({ message: "Approve?", schema });
+      return { requests };
+    } catch (error) {
+      return { requests, failure: error instanceof Error ? error : new Error(String(error)) };
+    }
+  });
+}
+
 describe("Elicit: the question", () => {
   beforeEach(journalBeforeEach(OWNER));
   beforeAll(() => useTempFileCompiler());
 
-  it("hands the provider the rendered message and the compiled schema, and nothing else", function* () {
+  it("hands the provider the rendered message, the derived schema and the form, and nothing else", function* () {
     const workspace = yield* useWorkspace();
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
@@ -184,9 +215,9 @@ describe("Elicit: the question", () => {
 
     expect(result.failure).toBe(undefined);
     expect(result.requests).toHaveLength(1);
-    expect(Object.keys(result.requests[0]).sort()).toEqual(["message", "schema"]);
+    expect(Object.keys(result.requests[0]).sort()).toEqual(["form", "message", "schema"]);
     expect(result.requests[0].message).toContain("Approve the plan?");
-    expect(result.requests[0].schema).toEqual(JSON.parse(DECISION_SCHEMA));
+    expect(result.requests[0].schema).toEqual(DECISION_SCHEMA);
     expect(result.output).toContain("Decision: approve");
   });
 
@@ -203,25 +234,11 @@ describe("Elicit: the question", () => {
     expect(result.output).not.toContain("Approve the plan?");
   });
 
-  it("accepts a schema as captured JSON text", function* () {
-    const workspace = yield* useWorkspace();
-    const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const source = [
-      "```js eval",
-      `const schemaText = ${JSON.stringify(DECISION_SCHEMA)};`,
-      "```",
-      "",
-      '<Elicit schema={schemaText} as="response">Approve?</Elicit>',
-      "",
-      "Decision: {response.decision}",
-      "",
-    ].join("\n");
+  it("accepts a host's schema as JSON text", function* () {
+    const { requests, failure } = yield* askHost(JSON.stringify(DECISION_SCHEMA));
 
-    const result = yield* run(workspace, source, constant({ decision: "reject" }), stream);
-
-    expect(result.failure).toBe(undefined);
-    expect(result.requests[0].schema).toEqual(JSON.parse(DECISION_SCHEMA));
-    expect(result.output).toContain("Decision: reject");
+    expect(failure).toBe(undefined);
+    expect(requests).toEqual([{ message: "Approve?", schema: DECISION_SCHEMA }]);
   });
 });
 
@@ -238,96 +255,78 @@ describe("Elicit: what it refuses", () => {
   });
 
   /**
-   * The schema compiles before the body expands, so an unusable schema produces
-   * no invocation-content effects. The body writes a file: asserting the file
-   * does not exist is what proves the ordering, where asserting only that the
-   * run failed would pass even if the body had run first.
+   * The body writes a file: asserting the file does not exist is what proves the
+   * ordering, where asserting only that the run failed would pass even if the
+   * body had run first. The fields beside the removed prop are usable, so the
+   * prop is the only thing there is to refuse.
    */
-  it("compiles the schema before the invocation content expands", function* () {
-    const workspace = yield* useWorkspace();
-    const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const marker = join(workspace, "expanded.txt");
-    const source = [
-      "```js eval",
-      'const badSchema = {"type":"object","properties":{"decision":{"type":"not-a-type"}}};',
-      "```",
-      "",
-      '<Elicit schema={badSchema} as="response">',
-      "",
-      "```js eval",
-      `Deno.writeTextFileSync(${JSON.stringify(marker)}, "expanded");`,
-      "```",
-      "",
-      "</Elicit>",
-      "",
-    ].join("\n");
+  for (const [spelling, attribute] of [
+    ["a literal", 'schema={{ type: "object" }}'],
+    ["JSON text", `schema='{"type":"object"}'`],
+    ["an expression", "schema={responseSchema}"],
+  ]) {
+    it(`refuses the removed schema prop as ${spelling}, before its content expands`, function* () {
+      const workspace = yield* useWorkspace();
+      const stream = yield* useJournalStream(join(workspace, "doc.md"));
+      const marker = join(workspace, "expanded.txt");
+      const source = [
+        "```js eval",
+        'const responseSchema = { type: "object" };',
+        "```",
+        "",
+        `<Elicit ${attribute} as="response">`,
+        "",
+        "```js eval",
+        `Deno.writeTextFileSync(${JSON.stringify(marker)}, "expanded");`,
+        "```",
+        "",
+        '<Form.Input name="decision" label="Decision" />',
+        "</Elicit>",
+        "",
+      ].join("\n");
 
-    const result = yield* run(workspace, source, constant({ decision: "approve" }), stream);
+      const result = yield* run(workspace, source, constant({ decision: "approve" }), stream);
 
-    expect(result.failure).toBeDefined();
-    expect(result.requests).toHaveLength(0);
-    expect(yield* exists(marker)).toBe(false);
-  });
+      expect(result.failure?.message).toContain("schema");
+      expect(result.failure?.message).toContain("additional properties");
+      expect(result.requests).toHaveLength(0);
+      expect(yield* exists(marker)).toBe(false);
+    });
+  }
 
   it("refuses a schema declaring __proto__ as a name, naming the position", function* () {
-    const workspace = yield* useWorkspace();
-    const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const schema = '{"type":"object","properties":{"__proto__":{"type":"string"}}}';
-
-    const result = yield* run(
-      workspace,
-      document("Approve?", schema),
-      constant({ decision: "approve" }),
-      stream,
+    const { requests, failure } = yield* askHost(
+      '{"type":"object","properties":{"__proto__":{"type":"string"}}}',
     );
 
-    expect(result.failure?.message).toContain("__proto__");
-    expect(result.failure?.message).toContain("#/properties");
-    expect(result.requests).toHaveLength(0);
+    expect(failure?.message).toContain("__proto__");
+    expect(failure?.message).toContain("#/properties");
+    expect(requests).toHaveLength(0);
   });
 
   it("refuses a reference that leaves the schema, naming the position", function* () {
-    const workspace = yield* useWorkspace();
-    const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const schema = '{"type":"object","properties":{"decision":{"$ref":"other.json#/x"}}}';
+    const { requests, failure } = yield* askHost({
+      type: "object",
+      properties: { decision: { $ref: "other.json#/x" } },
+    });
 
-    const result = yield* run(
-      workspace,
-      document("Approve?", schema),
-      constant({ decision: "approve" }),
-      stream,
-    );
-
-    expect(result.failure?.message).toContain("other.json#/x");
-    expect(result.failure?.message).toContain("#192");
-    expect(result.requests).toHaveLength(0);
+    expect(failure?.message).toContain("other.json#/x");
+    expect(failure?.message).toContain("#192");
+    expect(requests).toHaveLength(0);
   });
 
   it("refuses a schema that is not an object", function* () {
-    const workspace = yield* useWorkspace();
-    const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const result = yield* run(
-      workspace,
-      document("Approve?", "[1,2]"),
-      constant({ decision: "approve" }),
-      stream,
-    );
+    const { requests, failure } = yield* askHost([1, 2]);
 
-    expect(result.failure?.message).toContain("schema must be a JSON Schema object");
-    expect(result.requests).toHaveLength(0);
+    expect(failure?.message).toContain("schema must be a JSON Schema object");
+    expect(requests).toHaveLength(0);
   });
 
   it("refuses schema text that is not JSON", function* () {
-    const workspace = yield* useWorkspace();
-    const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const source = ['<Elicit schema="not json at all" as="response">Approve?</Elicit>', ""].join(
-      "\n",
-    );
+    const { requests, failure } = yield* askHost("not json at all");
 
-    const result = yield* run(workspace, source, constant({ decision: "approve" }), stream);
-
-    expect(result.failure?.message).toContain("schema text is not JSON");
-    expect(result.requests).toHaveLength(0);
+    expect(failure?.message).toContain("schema text is not JSON");
+    expect(requests).toHaveLength(0);
   });
 });
 
@@ -365,7 +364,12 @@ describe("Elicit: judging the answer", () => {
    * where a document would read it.
    */
   it("raises normalized issues, not only prose", function* () {
-    const prepared = yield* prepareElicitation(JSON.parse(DECISION_SCHEMA));
+    const prepared = yield* prepareElicitation({
+      type: "object",
+      properties: { decision: { type: "string", enum: ["approve", "reject"] } },
+      required: ["decision"],
+      additionalProperties: false,
+    });
     let raised: Error | undefined;
 
     yield* scoped(function* () {
@@ -398,7 +402,7 @@ describe("Elicit: judging the answer", () => {
     const result = yield* run(workspace, document("Approve?"), constant({ decision: 7 }), stream);
 
     expect(result.failure?.message).toContain("<Elicit />");
-    expect(result.failure?.message).toContain('"/decision" must be string');
+    expect(result.failure?.message).toContain("/decision");
   });
 
   /**
@@ -616,8 +620,8 @@ describe("Elicit: durability", () => {
     const records = yield* elicitRecords(stream);
     expect(records).toHaveLength(1);
     expect(records[0].description.type).toBe("elicit");
-    expect(records[0].description[ELICITATION_SCHEMA_FIELD]).toEqual(JSON.parse(DECISION_SCHEMA));
-    expect(readElicitationSchema(records[0].description)).toEqual(JSON.parse(DECISION_SCHEMA));
+    expect(records[0].description[ELICITATION_SCHEMA_FIELD]).toEqual(DECISION_SCHEMA);
+    expect(readElicitationSchema(records[0].description)).toEqual(DECISION_SCHEMA);
     expect(records[0].result).toEqual({ status: "ok", value: { decision: "approve" } });
   });
 
@@ -626,10 +630,9 @@ describe("Elicit: durability", () => {
    *
    * `type` and `name` still decide whether an entry matches, so the guard is
    * still what stands between a resumed run and an answer to a question nobody
-   * was asked. Reached here by changing the schema the recorded eval block
-   * published, which is the one way this run asks a different question at the
-   * same position: the root source replays from the record, so editing the file
-   * cannot.
+   * was asked. Reached here by changing a choice in the recorded root source,
+   * at the same length, so every position is the recorded one: the root source
+   * replays from the record, so editing the file cannot change the question.
    */
   it("refuses a recorded answer when the schema changed at the same position", function* () {
     const workspace = yield* useWorkspace();
@@ -645,7 +648,7 @@ describe("Elicit: durability", () => {
       function* () {
         throw new Error("the provider was contacted");
       },
-      yield* withRecordedSchema(stream, DECIDE_SCHEMA),
+      yield* withRecordedSource(stream, 'value="reject"', 'value="refuse"'),
     );
 
     expect(doctored.failure?.message).toContain("given to a different question");
@@ -714,51 +717,6 @@ function* elicitRecords(stream: InMemoryStream): Operation<Yield[]> {
     }
   }
   return records;
-}
-
-/** A second schema for the same answer, so the question changes and the shape does not. */
-const DECIDE_SCHEMA =
-  '{"type":"object","properties":{"decision":{"type":"string","enum":["approve","decline"]}},' +
-  '"required":["decision"],"additionalProperties":false}';
-
-/**
- * The same journal, with the schema the recorded eval block published replaced.
- *
- * A resumed run restores the eval block's exports rather than running it, so
- * this is what "the author changed the schema" looks like from the inside — and
- * unlike rewriting the fingerprint, the run really does compute a different
- * question at the same position.
- */
-function* withRecordedSchema(stream: InMemoryStream, schema: string): Operation<InMemoryStream> {
-  const events = yield* stream.readAll();
-  return new InMemoryStream(
-    events
-      .filter((event) => !(event.type === "close" && event.coroutineId === "root"))
-      .map((event) => {
-        if (event.type !== "yield" || event.description.type !== "eval") {
-          return event;
-        }
-        if (event.result.status !== "ok" || !isRecordedExports(event.result.value)) {
-          return event;
-        }
-        return {
-          ...event,
-          result: {
-            status: "ok",
-            value: { value: { ...event.result.value.value, responseSchema: JSON.parse(schema) } },
-          },
-        };
-      }),
-  );
-}
-
-/** Whether a recorded eval result carries the exports object this document publishes. */
-function isRecordedExports(value: Json | undefined): value is { value: { [key: string]: Json } } {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const exports = value["value"];
-  return exports !== null && typeof exports === "object" && !Array.isArray(exports);
 }
 
 /**

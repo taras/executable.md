@@ -2,9 +2,8 @@
  * The fields of the form an `<Elicit>` asks with, and the choices inside one
  * (specs/executable-mdx-spec.md §6.16).
  *
- * Declarations rather than work. Core's own `<Elicit>`, written without a
- * schema, reads its direct field children before its content expands, so an
- * unusable field stops the question before the content has any effect. The
+ * Declarations rather than work. Core's own `<Elicit>` reads its direct field
+ * children before its content expands, so an unusable field stops the question before the content has any effect. The
  * functions here run only where nothing read the element, and say so.
  *
  * Every name is an ordinary default. A document whose `Form.Input` is another
@@ -105,17 +104,17 @@ for (const [name, element] of FORM_ELEMENTS) {
 export function strayMessage(name: string): string {
   return name === FORM_ITEM
     ? "<Form.Item> declares a choice only directly inside a <Form.Select1>."
-    : `<${name}> declares a field only directly inside an <Elicit> that has no schema.`;
+    : `<${name}> declares a field only directly inside an <Elicit>.`;
 }
 
-/** What an `<Elicit>` with neither a schema nor a field of its own says. */
+/** What an `<Elicit>` with no field of its own says. */
 export function missingQuestionMessage(): string {
-  return '<Elicit> needs fields to ask for: write <Form.Input name="…" label="…" /> directly inside it, or pass schema={…}.';
+  return '<Elicit> needs fields to ask for: write <Form.Input name="…" label="…" /> directly inside it.';
 }
 
 /** What an `<Elicit>` says when a field's name is some other component. */
 export function replacedMessage(name: string): string {
-  return `<Elicit> cannot read its fields: ${name} is another component in this document. Pass schema={…} instead.`;
+  return `<Elicit> cannot read its fields: ${name} is another component in this document.`;
 }
 
 /** Whether this element has the name of a field, whatever that name resolves to. */

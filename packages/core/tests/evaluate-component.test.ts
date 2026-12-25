@@ -1554,7 +1554,7 @@ describe("Tier FE35 — structural constructs in a generated fragment", () => {
       // The `<Case>` the matcher never reaches.
       [
         `<Switch value={"a"}>\\n<Case value={"a"}>\\n<File path="notes.md" />\\n</Case>\\n` +
-          `<Case default>\\n<Elicit schema={{}} as="x" />\\n</Case>\\n</Switch>\\n`,
+          `<Case default>\\n<Elicit as="x" />\\n</Case>\\n</Switch>\\n`,
         "did not admit",
       ],
     ];
@@ -1650,7 +1650,7 @@ describe("Tier FE35 — structural constructs in a generated fragment", () => {
       // A paired `<Answer>`'s children are its template, and which answer is
       // chosen is a runtime question — so every one of them is proved first.
       [
-        `<Answers>\\n<Answer value={{}}>\\nApprove <Elicit schema={{}} as="x" />?\\n</Answer>\\n` +
+        `<Answers>\\n<Answer value={{}}>\\nApprove <Elicit as="x" />?\\n</Answer>\\n` +
           `<File path="notes.md" />\\n</Answers>\\n`,
         "did not admit",
       ],
@@ -1658,7 +1658,7 @@ describe("Tier FE35 — structural constructs in a generated fragment", () => {
       // matchers answer — is walked like any other region.
       [
         `<Answers>\\n<Answer template="pick?" value={{}} />\\n` +
-          `<Elicit schema={{}} as="x" />\\n</Answers>\\n`,
+          `<Elicit as="x" />\\n</Answers>\\n`,
         "did not admit",
       ],
     ];
@@ -1999,9 +1999,7 @@ describe("Tier FE34 — the shared read profile", () => {
     // not in the table at all; `<File>`'s paired form is a write, and the read
     // table answers only for the self-closing one.
     const asked = yield* refusal(
-      run(`<Evaluate text={'<Elicit schema={{}} as="answer" />\\n'} allow={["read"]} />\n`, [
-        shared(files),
-      ]),
+      run(`<Evaluate text={'<Elicit as="answer" />\\n'} allow={["read"]} />\n`, [shared(files)]),
     );
     expect(asked).toContain("did not admit");
     const wrote = yield* refusal(
@@ -2783,10 +2781,11 @@ describe("Tier FE14 — the chain answers, and the answer is held to what it off
 
 describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () => {
   beforeEach(journalBeforeEach(OWNER));
-  /** The question the fragment asks, and the shape its answer must have. */
-  const SCHEMA =
-    '{ type: "object", properties: { decision: { type: "string", enum: ["Approve", "Decline"] } }, ' +
-    'required: ["decision"], additionalProperties: false }';
+  /** The field the fragment asks with, which says the shape of its answer. */
+  const CHOICE =
+    '<Form.Select1 name="decision" label="Decision" required>\n' +
+    '<Form.Item label="Approve" value="Approve" />\n' +
+    '<Form.Item label="Decline" value="Decline" />\n</Form.Select1>';
 
   /**
    * The fragment every row here admits or refuses: ask, then write the answer.
@@ -2799,11 +2798,11 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
    * computes one.
    */
   const ASKING =
-    `<Elicit schema={${SCHEMA}} as="decided">Approve this write?</Elicit>\n\n` +
+    `<Elicit as="decided">${CHOICE}Approve this write?</Elicit>\n\n` +
     `<File path="out.md"><Json value={decided} />\n</File>\n`;
 
-  /** A profile admitting the write table Elicit belongs to. */
-  function writing(files: RecordedFiles): ExecutionInstallation {
+  /** The write table with a question in it, from a host that presents no fields. */
+  function withoutFields(files: RecordedFiles): ExecutionInstallation {
     return {
       *install(): Operation<void> {
         yield* useSelection({ File: ["self-closing", "paired"], Elicit: ["paired"] });
@@ -2812,8 +2811,8 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     };
   }
 
-  /** The same profile, from a host that presents a question asked with fields. */
-  function presenting(files: RecordedFiles): ExecutionInstallation {
+  /** A profile admitting the write table Elicit belongs to. */
+  function writing(files: RecordedFiles): ExecutionInstallation {
     return {
       *install(): Operation<void> {
         yield* useSelection({ File: ["self-closing", "paired"], Elicit: ["paired", "fields"] });
@@ -2891,7 +2890,16 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     expect(requests[0]?.message).toContain("Approve this write?");
     expect(requests[0]?.schema).toEqual({
       type: "object",
-      properties: { decision: { type: "string", enum: ["Approve", "Decline"] } },
+      properties: {
+        decision: {
+          type: "string",
+          title: "Decision",
+          oneOf: [
+            { const: "Approve", title: "Approve" },
+            { const: "Decline", title: "Decline" },
+          ],
+        },
+      },
       required: ["decision"],
       additionalProperties: false,
     });
@@ -2935,7 +2943,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     const first = yield* scoped(function* () {
       yield* asked(requests, { note: "ready", notify: false });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [presenting(files)], stream);
+      return yield* run(DOCUMENT, [writing(files)], stream);
     });
 
     expect(requests).toHaveLength(1);
@@ -2986,7 +2994,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     const replayed = yield* scoped(function* () {
       yield* asked(again, { note: "different", notify: true });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [presenting(second)], new InMemoryStream(partial));
+      return yield* run(DOCUMENT, [writing(second)], new InMemoryStream(partial));
     });
     expect(String(replayed)).toBe(String(first));
     expect(again).toEqual([]);
@@ -3033,7 +3041,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
       const failed = yield* scoped(function* () {
         yield* asked(requests);
         yield* producing(fragment);
-        return yield* refusal(run(DOCUMENT, [presenting(files)], new InMemoryStream()));
+        return yield* refusal(run(DOCUMENT, [writing(files)], new InMemoryStream()));
       });
       expect([fragment, failed]).toEqual([fragment, expect.stringContaining(expected)]);
       expect([fragment, files.performed]).toEqual([fragment, []]);
@@ -3044,7 +3052,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
   it("EL10: without that question the names are components nobody admitted", function* () {
     for (const [allow, profile] of [
       ["write", withoutElicit],
-      ["read", presenting],
+      ["read", writing],
     ] as const) {
       const files = recordedFiles();
       yield* scoped(function* () {
@@ -3083,7 +3091,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
         });
         yield* producing(ASKING_FIELDS);
         try {
-          return String(yield* run(DOCUMENT, [presenting(files)], new InMemoryStream()));
+          return String(yield* run(DOCUMENT, [writing(files)], new InMemoryStream()));
         } catch (error) {
           return String(error);
         }
@@ -3105,7 +3113,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     published: FunctionComponentDefinition,
     files: RecordedFiles,
   ): ExecutionInstallation {
-    return { ...presenting(files), componentAnswers: [answerProvider("Elicit", published)] };
+    return { ...writing(files), componentAnswers: [answerProvider("Elicit", published)] };
   }
 
   it("EL12: the selected implementation's own fields operation asks, never core's", function* () {
@@ -3183,7 +3191,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
         },
       });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [presenting(recordedFiles())], new InMemoryStream());
+      return yield* run(DOCUMENT, [writing(recordedFiles())], new InMemoryStream());
     });
     const retained = fieldsImplementation(kept.at(-1));
     if (retained === undefined) {
@@ -3220,14 +3228,13 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     }
   });
 
-  it("EL15: a host that states no fields refuses them before an effect, and asks a schema", function* () {
+  it("EL15: a host that states no fields refuses its question before an effect", function* () {
     const input = '<Form.Input name="note" label="Note" />';
     for (const fragment of [
       ASKING_FIELDS,
       afterWrite(input),
       afterWrite('<Form.Input name="note" />'),
       afterWrite('<Form.Secret name="note" label="Note" />'),
-      afterWrite(input, 'schema={{ type: "object" }} as="decided"'),
       `<File path="first.md">written</File>\n\n${input}\n`,
     ]) {
       const files = recordedFiles();
@@ -3235,7 +3242,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
       const failed = yield* scoped(function* () {
         yield* asked(requests);
         yield* producing(fragment);
-        return yield* refusal(run(DOCUMENT, [writing(files)], new InMemoryStream()));
+        return yield* refusal(run(DOCUMENT, [withoutFields(files)], new InMemoryStream()));
       });
       expect(failed).toContain("did not admit");
       expect(files.performed).toEqual([]);
@@ -3244,13 +3251,14 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
 
     const files = recordedFiles();
     const requests: ElicitationRequest[] = [];
-    yield* scoped(function* () {
+    const removed = yield* scoped(function* () {
       yield* asked(requests);
-      yield* producing(ASKING);
-      return yield* run(DOCUMENT, [writing(files)], new InMemoryStream());
+      yield* producing(afterWrite("", 'schema={{ type: "object" }} as="decided"'));
+      return yield* refusal(run(DOCUMENT, [withoutFields(files)], new InMemoryStream()));
     });
-    expect(requests.map((request) => request.form)).toEqual([undefined]);
-    expect(files.performed).toEqual(["check out.md", "write out.md"]);
+    expect(removed).toContain("does not allow where it was written");
+    expect(files.performed).toEqual([]);
+    expect(requests).toEqual([]);
   });
 
   it("EL15: fields admitted by one host do not resume under one that presents none", function* () {
@@ -3258,7 +3266,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     yield* scoped(function* () {
       yield* asked([], { note: "ready", notify: false });
       yield* producing(ASKING_FIELDS);
-      return yield* run(DOCUMENT, [presenting(recordedFiles())], stream);
+      return yield* run(DOCUMENT, [writing(recordedFiles())], stream);
     });
     const complete = yield* stream.readAll();
     const [admission] = admissions(complete);
@@ -3271,7 +3279,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
     const failed = yield* scoped(function* () {
       yield* asked(requests);
       yield* producing(ASKING_FIELDS);
-      return yield* refusal(run(DOCUMENT, [writing(files)], new InMemoryStream(partial)));
+      return yield* refusal(run(DOCUMENT, [withoutFields(files)], new InMemoryStream(partial)));
     });
     expect(failed).toContain("under a selection this run no longer states");
     expect(requests).toEqual([]);
@@ -3425,7 +3433,7 @@ describe("Tier FE36 — canonical `<Elicit>` is a write a person answers", () =>
           },
         ]);
         yield* producing(ASKING);
-        return yield* run(DOCUMENT, [writing(registered)]);
+        return yield* run(DOCUMENT, [withoutFields(registered)]);
       }),
     );
     expect(refusedRegistration).toContain("offers no generated use of it");

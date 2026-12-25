@@ -4504,9 +4504,8 @@ function* expandFunctionComponent(
   // Recognized by the definition being expanded: a repository or host component
   // of that name which states no fields operation receives its children as
   // content. The operation is the selected implementation's own, so a guard
-  // around that implementation holds for fields as it does for a schema.
-  const askFields =
-    validatedProps.schema === undefined ? fieldsImplementation(definition.fn) : undefined;
+  // around that implementation holds for fields too.
+  const askFields = fieldsImplementation(definition.fn);
   const fields =
     askFields === undefined
       ? undefined

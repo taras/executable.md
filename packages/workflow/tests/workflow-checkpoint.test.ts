@@ -53,12 +53,19 @@ const ASSESSMENT_SCHEMA =
   `{"type":"object","properties":{"requiresUser":{"type":"boolean"},"question":{"type":"string"}},` +
   `"required":["requiresUser","question"],"additionalProperties":false}`;
 
+/** The same shape as fields, which is how a person is asked for it. */
+const DECISION_FIELDS = `<Form.Input name="proceed" label="Proceed" type="boolean" />
+<Form.Input name="response" label="Response" required />
+<Form.Input name="rationale" label="Rationale" required />`;
+
 /** One `<Elicit>`, answered in the document so nobody is asked. */
 const ANSWERED = `<Answers>
 <Answer value={{proceed: true, response: "go", rationale: "because"}} />
 
-<Elicit schema={${DECISION_SCHEMA}} as="decision">
+<Elicit as="decision">
 Proceed with the change?
+
+${DECISION_FIELDS}
 </Elicit>
 </Answers>
 
@@ -66,8 +73,10 @@ decision: {decision.proceed}
 `;
 
 /** The same question with nothing to answer it. */
-const UNANSWERED = `<Elicit schema={${DECISION_SCHEMA}} as="decision">
+const UNANSWERED = `<Elicit as="decision">
 Proceed with the change?
+
+${DECISION_FIELDS}
 </Elicit>
 
 decision: {decision.proceed}
@@ -86,8 +95,10 @@ const NO_MATERIAL_CHOICE = `<Parse schema={${ASSESSMENT_SCHEMA}} as="assessment"
 </Parse>
 
 <If condition={assessment.requiresUser}>
-  <Elicit schema={${DECISION_SCHEMA}} as="decision">
+  <Elicit as="decision">
   {assessment.question}
+
+  ${DECISION_FIELDS}
   </Elicit>
   <Else>
     <Parse schema={${DECISION_SCHEMA}} as="decision">

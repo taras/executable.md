@@ -5076,22 +5076,23 @@ and `<Break>` requires a lexically enclosing `<Loop>`.
 with the question: `Elicit: ["paired", "fields"]`. A fragment or a root may then
 write [fields](#asking-with-fields) directly inside that `<Elicit>`. The host
 states this about its own providers, so the implementation being able to ask with
-fields does not offer them. Without it the question takes a schema. `Form.Input`, `Form.Select1`, `Form.Item` and `Form.Secret` are data
-that `<Elicit>` reads. No selection names them, they grant nothing, and each
+fields does not offer them. Without it no question can be written. `Form.Input`,
+`Form.Select1`, `Form.Item` and `Form.Secret` are data that `<Elicit>` reads. No selection names them, they grant nothing, and each
 resolves to core's own declaration: import middleware may observe or refuse that
 import and cannot answer it. A repository component of the same name is not
 consulted. If the selection admits another component under one of these names, an
 `<Elicit>` cannot read it as a field.
 
 Preflight refuses the whole source, as a structural mistake, for a field anywhere
-else, a `<Form.Item>` outside a `<Form.Select1>`, an `<Elicit>` with neither a
-schema nor a field, and every mistake [a field's own source](#asking-with-fields)
+else, a `<Form.Item>` outside a `<Form.Select1>`, an `<Elicit>` without a field
+or with a prop it does not declare, and every mistake [a field's own source](#asking-with-fields)
 decides: its form, a missing, unknown or unacceptable literal prop, `as` or
 `slot`, a `<Form.Select1>` without choices, and a repeated literal name, label or
 value. A field's expressions are data expressions over the bindings in effect
 where the `<Elicit>` is written, and what they evaluate to is judged when it runs,
 before its content expands. Where fields are not selected, or the selection does
-not reach that `<Elicit>`, these names are components the host did not admit.
+not reach that `<Elicit>`, these names are components the host did not admit, and
+an `<Elicit>` without them is still that structural mistake.
 
 The fields are in the retained source alone. They do not join the named
 components, and the `<Elicit>` keeps its identity and form. A source admitted with
@@ -10362,7 +10363,7 @@ shares.
 
 ### 6.16 Asking without choosing how: `<Elicit>`
 
-Mark a top-level string property with `writeOnly: true` to bind a protected live field. Nested, conditional and referenced secret declarations are outside this bounded surface and refuse before interaction. False or absent markers preserve ordinary behavior. Pass a field directly through `{answer.code}` in built-in exec, or render its safe view with `<Json value={answer} />`. JavaScript string operations and primitive/JSON conversions refuse actionably. Public sibling fields remain useful.
+Write a [`<Form.Secret>`](#asking-with-fields) to bind a protected live field. A host that asks with a schema of its own marks a top-level string property with `writeOnly: true` instead; there, nested, conditional and referenced secret declarations are outside this bounded surface and refuse before interaction, and false or absent markers preserve ordinary behavior. Pass a field directly through `{answer.code}` in built-in exec, or render its safe view with `<Json value={answer} />`. JavaScript string operations and primitive/JSON conversions refuse actionably. Public sibling fields remain useful.
 
 Marked records contain receipts and field identities. Reached partial continuation asks for missing secret fields, shows recorded public fields as context, and validates the merged original answer. An omitted optional field remains absent. Original schema/message fingerprints still refuse changed questions. Completed roots ask nothing, and completed effects are not repeated.
 
@@ -10370,18 +10371,26 @@ Marked records contain receipts and field identities. Reached partial continuati
 question without saying where the asking happens:
 
 ```md
-<Elicit schema={responseSchema} as="response">
+<Elicit as="response">
 Review the implementation plan and provide your decision.
+
+<Form.Select1 name="decision" label="Decision" required>
+  <Form.Item label="Approve" value="approve" />
+  <Form.Item label="Request changes" value="revise" />
+</Form.Select1>
 </Elicit>
 ```
 
-`as` is required, and so is either `schema` or at least one
-[field](#asking-with-fields). `schema` is a draft-07 JSON Schema, as a
-structured value or as captured JSON text. The component declares a broad JSON
-return, so it renders nothing and `as` binds the validated answer. There is no
-`mode`, `provider`, or `uiSchema` prop, and no built-in approve, decline, or
-cancel: the schema defines every response available. An author who wants a
-browser form specifically, or RJSF presentation options, writes `<WebForm>`.
+`as` is required, and so is at least one [field](#asking-with-fields). The
+component declares a broad JSON return, so it renders nothing and `as` binds the
+validated answer. It declares no props of its own: `schema`, `mode`, `provider`
+and `uiSchema` are refused as any undeclared prop is, before the content expands
+and before a provider is contacted. There is no built-in approve, decline, or
+cancel: the fields define every response available. A document that needs a
+stricter rule than a field states judges the answer with
+[`<Parse>`](#parsing-text-parse-and-safeparse). An author who wants a browser form
+specifically, a schema of their own, or RJSF presentation options, writes
+`<WebForm>`.
 
 Where the asking happens is the host's decision, made through the **Elicitation
 Api** (§6.16.1). Documents do not select a provider, and changing the provider
@@ -10389,7 +10398,7 @@ changes no Markdown.
 
 Three steps happen in a fixed order, and the order is the contract:
 
-1. **The schema compiles**, whether the author wrote it or fields derived it. A
+1. **The schema compiles**, as the fields derive it or as a host supplied it. A
    schema that cannot be used fails here — before the
    invocation content expands and before any provider is contacted, so an
    invalid schema produces no content effects and cannot open an interaction.
@@ -10435,8 +10444,7 @@ never reaches a person.
 
 <a id="asking-with-fields"></a>
 
-**Asking with fields.** A document may write the fields of a single-page form
-instead of a schema:
+**Asking with fields.** A document writes the fields of a single-page form:
 
 ```md
 <Elicit as="answer">
@@ -10495,15 +10503,13 @@ removed, is the request message.
 Fields are read before step 1, in authored order. Their expression props, and
 their items', resolve where the `<Elicit>` is written, so a field cannot read a binding the content
 makes. Core derives a draft-07 schema from them, carrying each label as a
-`title`, and that schema takes the place of an authored one from there on: it
-judges every answer, is retained beside the recorded answer, and is
+`title`. That schema judges every answer, is retained beside the recorded answer, and is
 fingerprinted. Changing a label therefore changes the question.
 
 These refuse before the content expands and before a provider is contacted:
-neither a schema nor a direct field, a repeated name, a choice whose items repeat
+no direct field, a repeated name, a choice whose items repeat
 a label or value, and a field or item whose form or props are not accepted. A
-field anywhere else — outside an `<Elicit>`, inside another element, or in an
-`<Elicit>` that has a schema — is an error where it expands, and so is a
+field anywhere else — outside an `<Elicit>`, or inside another element — is an error where it expands, and so is a
 `<Form.Item>` outside a `<Form.Select1>`. `validateDocument()` reports the same
 mistakes, except a repeated name, label or value.
 
@@ -10511,9 +10517,8 @@ All of these names are ordinary defaults. An `<Elicit>` reads fields only where
 the selected implementation states how it asks with them, as core's own does; any
 other repository or host component of that name receives its children as content.
 The fields go to the selected implementation's own operation, so whatever guards
-that implementation guards this use of it too. A field or item name that resolves to another component is not core's:
-under a schema it expands as that component, and without one the `<Elicit>`
-refuses. Generated XMD writes fields only inside an admitted `<Elicit>` whose host
+that implementation guards this use of it too. A field or item name that resolves to another component is not core's,
+and the `<Elicit>` refuses. Generated XMD writes fields only inside an admitted `<Elicit>` whose host
 presents them ([§5.3.3](#generated-fields)).
 
 **A host may answer another way.** A trusted host may resolve `Elicit` to an
@@ -10522,9 +10527,8 @@ steps and reaches the same Elicitation Api, and it may retain the answer by its
 own durable protocol instead of an `elicit` record. A repository component of the
 same name still shadows it in its own scope.
 
-The workflow host's registration takes a schema or fields. Either way the waiting
-request retains the rendered message and the response schema, which for fields is
-the derived one, and there is no `elicit` record beside it. A delivered answer is
+The workflow host's registration takes the same fields. The waiting
+request retains the rendered message and the derived response schema, and there is no `elicit` record beside it. A delivered answer is
 judged by that schema before it is retained, and the resumed run binds it once.
 A question with a protected answer does not wait durably: it is asked in the
 foreground and recorded by core's own rules, so its answer is in no suspension
@@ -10614,7 +10618,7 @@ interaction and no silent skip.
 
 Provider selection happens only through this Api. `xmd run` asks a question with
 fields in its terminal and composes the WebForm implementation for every other,
-and for every question where the run has no terminal. An `<Elicit>` with a schema
+and for every question where the run has no terminal. A host's own schema
 opens the same loopback form `<WebForm>` serves.
 An embedding application installs the
 provider it wants. A document says what an answer is with an `<Answers>` region

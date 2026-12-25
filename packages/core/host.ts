@@ -420,7 +420,6 @@ export type {
   ComponentInvocationObservation,
 } from "./src/component-invocation-hooks.ts";
 export { projectElicitationAnswer } from "./src/secrets/input-schema.ts";
-export { default as elicitComponent } from "./src/components/Elicit.ts";
 /**
  * What a host's own `Elicit` needs to ask with fields: core's operation for
  * them, their preparation, and the mark by which expansion finds the host's.

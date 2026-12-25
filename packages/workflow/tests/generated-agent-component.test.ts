@@ -913,7 +913,7 @@ describe("Tier WGAC — the registered Evaluate component", () => {
       // with the workflow's own suspension replacement for the same name.
       const refused = yield* runDocument(
         database,
-        `<Evaluate allow={["write"]} text={'<Elicit schema={{}} as="x">ask?</Elicit>'} />\n`,
+        `<Evaluate allow={["write"]} text={'<Elicit as="x">ask? <Form.Input name="note" label="Note" /></Elicit>'} />\n`,
       );
       expect(reported(refused)).toContain("did not admit");
     });
@@ -925,8 +925,8 @@ describe("Tier WGAC — the registered Evaluate component", () => {
       // which is what "unless its own profile admits it" means.
       const admitted = yield* runDocument(
         database,
-        `<Evaluate allow={["write"]} text={'<Elicit schema={{}} as="x">ask?</Elicit>'} />\n`,
-        { components: { Elicit: ["paired"] } },
+        `<Evaluate allow={["write"]} text={'<Elicit as="x">ask? <Form.Input name="note" label="Note" /></Elicit>'} />\n`,
+        { components: { Elicit: ["paired", "fields"] } },
       );
       expect(reported(admitted)).not.toContain("did not admit");
     });

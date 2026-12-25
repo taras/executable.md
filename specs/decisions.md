@@ -1506,7 +1506,10 @@ checkbox, `<Form.Select1>` holding `<Form.Item>` choices for one of several, and
 
 The fields travel on the existing Elicitation request beside the schema derived
 from them. A provider presents the fields and submits a draft; Core decodes it,
-validates it and records the answer. `schema=` keeps its meaning.
+validates it and records the answer. Fields are the only way a document writes a
+question: `<Elicit>` takes no `schema` prop, and a rule stricter than a field states
+is a `<Parse>` of the answer. A host still asks with a schema of its own through the
+Elicitation Api.
 
 Each is an ordinary component name that core's `<Elicit>` reads from its
 children, as `<Scenario>` reads its steps.

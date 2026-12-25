@@ -197,6 +197,7 @@ import type {
   FunctionComponentDefinition,
   Json,
   JsonObject,
+  PropsSchema,
   Segment,
   SourcePosition,
 } from "./types.ts";
@@ -1827,9 +1828,17 @@ function* walk(
         }
         named.push({ name: entry.name, identity, form, entry });
         let children = segment.children;
-        if (form === "paired" && readsFields(entry) && !statesProp(segment, "schema")) {
-          yield* fieldDeclarations(children.filter(isFormField), table, scope);
-          children = children.filter((child) => !isFormField(child));
+        if (form === "paired" && fieldsImplementation(entry.definition.fn) !== undefined) {
+          const fields = children.filter(isFormField);
+          if (fields.length === 0 || statesUndeclaredProp(segment, entry.definition.props)) {
+            throw new Refusal("structure");
+          }
+          // Where the host offers no fields they stay content, and the walk
+          // refuses their names as ones it did not admit.
+          if (entry.fields === true) {
+            yield* fieldDeclarations(fields, table, scope);
+            children = children.filter((child) => !isFormField(child));
+          }
         }
         // The children see this element's bindings but not its own `as`, and
         // nothing they bind escapes back to its siblings. They are a component
@@ -1861,15 +1870,19 @@ function readsFields(entry: Entry): boolean {
   return entry.fields === true && fieldsImplementation(entry.definition.fn) !== undefined;
 }
 
+/** Whether an element states a prop its component does not declare. */
+function statesUndeclaredProp(segment: ComponentElement, declared: PropsSchema): boolean {
+  const known = isJsonObject(declared.properties) ? declared.properties : {};
+  return [...Object.keys(segment.props), ...Object.keys(segment.expressions)].some(
+    (name) => name !== "as" && name !== "slot" && !Object.hasOwn(known, name),
+  );
+}
+
 /** Whether a fragment under this table may write field declarations anywhere. */
 function admitsFields(table: ReadonlyMap<string, Entry[]>): boolean {
   return [...table.values()].some((entries) =>
     entries.some((entry) => entry.forms.includes("paired") && readsFields(entry)),
   );
-}
-
-function statesProp(segment: ComponentElement, name: string): boolean {
-  return name in segment.props || name in segment.expressions;
 }
 
 /**

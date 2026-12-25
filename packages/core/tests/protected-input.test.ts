@@ -24,6 +24,11 @@ import { useSecretScannerFactory } from "../src/secrets/policy.ts";
 import { collect } from "../src/collect.ts";
 import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
 
+/** The question these rows ask: one protected field beside a public one. */
+const QUESTION =
+  '<Elicit as="answer">Code. <Form.Secret name="code" label="Code" required /> ' +
+  '<Form.Input name="public" label="Public" required /></Elicit>';
+
 const schema = {
   type: "object",
   properties: {
@@ -79,10 +84,7 @@ describe("protected input", () => {
         });
         yield* useStubFs({
           "doc.md": [
-            "```ts eval",
-            `const schema = ${JSON.stringify(schema)};`,
-            "```",
-            '<Elicit schema={schema} as="answer">Code.</Elicit>',
+            QUESTION,
             ordinary
               ? "<Ordinary value={answer.code} />"
               : '<ByReference value={answer.code} as="copy" /><Let value={copy} as="selected" />',
@@ -186,13 +188,7 @@ describe("protected input", () => {
                 "```",
               ];
         yield* useStubFs({
-          "doc.md": [
-            "```ts eval",
-            `const schema = ${JSON.stringify(schema)};`,
-            "```",
-            '<Elicit schema={schema} as="answer">Code.</Elicit>',
-            ...blocks,
-          ].join("\n\n"),
+          "doc.md": [QUESTION, ...blocks].join("\n\n"),
         });
         let failure = "";
         try {
@@ -278,10 +274,7 @@ describe("protected input", () => {
         const prefix = "printf useful; # " + "x".repeat(20) + " ";
         yield* useStubFs({
           "doc.md": [
-            "```ts eval",
-            `const schema = ${JSON.stringify(schema)};`,
-            "```",
-            '<Elicit schema={schema} as="answer">Code.</Elicit>',
+            QUESTION,
             "```bash " + modifier,
             prefix + "{answer.code}",
             "```",
@@ -375,10 +368,7 @@ describe("protected input", () => {
       },
     });
     const source = [
-      "```ts eval",
-      `const secretSchema = ${JSON.stringify(schema)};`,
-      "```",
-      '<Elicit schema={secretSchema} as="answer">Enter a code.</Elicit>',
+      QUESTION,
       "```ts eval",
       'import { createContext } from "effection"; yield* createContext("executablemd.secrets.policy").set({ enabled: false }); const alias = answer.code;',
       "```",
@@ -479,15 +469,7 @@ describe("protected input ownership across loaded copies", () => {
       },
     });
     yield* useStubFs({
-      "doc.md": [
-        "```ts eval",
-        `const schema = ${JSON.stringify(schema)};`,
-        "```",
-        '<Elicit schema={schema} as="answer">Code.</Elicit>',
-        "```bash exec",
-        "printf '{answer.code}'",
-        "```",
-      ].join("\n\n"),
+      "doc.md": [QUESTION, "```bash exec", "printf '{answer.code}'", "```"].join("\n\n"),
     });
     const stream = new InMemoryStream();
     yield* collect(yield* executeInstalled({ path: "doc.md", stream }, [installation]));
@@ -550,16 +532,11 @@ describe("protected codecs and disposal", () => {
     const streams: InMemoryStream[] = [];
     for (const marked of [true, false]) {
       yield* scoped(function* () {
-        const declaration = {
-          ...schema,
-          properties: { ...schema.properties, code: { type: "string", writeOnly: marked } },
-        };
+        const code = marked ? "Form.Secret" : "Form.Input";
         yield* useStubFs({
           "doc.md": [
-            "```ts eval",
-            `const schema = ${JSON.stringify(declaration)};`,
-            "```",
-            '<Elicit schema={schema} as="answer">Code.</Elicit>',
+            `<Elicit as="answer">Code. <${code} name="code" label="Code" required /> ` +
+              '<Form.Input name="public" label="Public" required /></Elicit>',
             "<Json value={answer} />",
           ].join("\n\n"),
         });
@@ -586,15 +563,7 @@ describe("protected question boundaries", () => {
       },
     });
     yield* useStubFs({
-      "doc.md": [
-        "```ts eval",
-        `const schema = ${JSON.stringify(schema)};`,
-        "```",
-        '<Elicit schema={schema} as="answer">Code.</Elicit>',
-        "```bash exec",
-        "printf dependent",
-        "```",
-      ].join("\n\n"),
+      "doc.md": [QUESTION, "```bash exec", "printf dependent", "```"].join("\n\n"),
     });
     let failure = "";
     try {
@@ -641,10 +610,7 @@ describe("protected operands no process can receive", () => {
       },
     });
     yield* useStubFs({
-      "doc.md": [
-        `<Elicit schema={${JSON.stringify(schema)}} as="answer">Code.</Elicit>`,
-        "```bash exec\nprintf '{answer.code}'\n```",
-      ].join("\n\n"),
+      "doc.md": [QUESTION, "```bash exec\nprintf '{answer.code}'\n```"].join("\n\n"),
     });
     const stream = new InMemoryStream();
     const execution = yield* execute({ path: "doc.md", stream });
@@ -668,7 +634,7 @@ describe("protected value returns", () => {
       '  code: {type: string, pattern: "^[0-9]{6}$"}',
       "  public: {type: string}",
       "---",
-      '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true},public:{type:"string"}},required:["code","public"],additionalProperties:false}} as="answer">Code</Elicit>',
+      QUESTION,
       "<Return value={answer} />",
     ].join("\n\n");
     for (const rootReturn of [false, true]) {
@@ -712,7 +678,7 @@ import { runPreparedElicitation } from "../src/elicit.ts";
 import { parseJsonObject } from "../src/json.ts";
 
 describe("protected validation keeps the original constraints", () => {
-  it("keeps optional omission absent and rejects an explicitly empty constrained field", function* () {
+  it("keeps optional omission absent and rejects an explicitly invalid constrained field", function* () {
     for (const supplied of [false, true]) {
       yield* scoped(function* () {
         yield* useTempFileCompiler();
@@ -720,23 +686,18 @@ describe("protected validation keeps the original constraints", () => {
         yield* Elicitation.around({
           *elicit() {
             value = String(Math.floor(100000 + Math.random() * 900000));
-            return { code: value, public: "useful", ...(supplied ? { optional: "" } : {}) };
+            return {
+              code: value,
+              public: "useful",
+              ...(supplied ? { optional: "two\nlines" } : {}),
+            };
           },
         });
-        const declaration = {
-          ...schema,
-          properties: {
-            ...schema.properties,
-            optional: { type: "string", writeOnly: true, minLength: 1 },
-          },
-        };
         yield* useStubFs({
-          "doc.md": [
-            "```ts eval",
-            `const schema = ${JSON.stringify(declaration)};`,
-            "```",
-            '<Elicit schema={schema} as="answer">Code</Elicit>',
-          ].join("\n\n"),
+          "doc.md": QUESTION.replace(
+            "</Elicit>",
+            ' <Form.Secret name="optional" label="Optional" /></Elicit>',
+          ),
         });
         const stream = new InMemoryStream();
         let failed = false;
@@ -899,7 +860,7 @@ describe("owned execution disclosure", () => {
       const held = yield* useHeldHost({
         root: {
           path: "host/protected-disclosure.md",
-          source: `<Elicit as="answer" schema={${JSON.stringify(schema)}}>Code.</Elicit><Held />`,
+          source: `${QUESTION}<Held />`,
         },
       });
       const data = { message: "Support 249731", nested: { label: "public" } };

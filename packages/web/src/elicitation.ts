@@ -12,8 +12,8 @@
  * identity, no journal handle crosses this boundary, so the provider cannot
  * depend on the component that asked and can be replaced without it noticing.
  *
- * A question asked with a schema has no UI schema. `<Elicit>` has no way to
- * express one, and inventing a default here would make the same document render
+ * A host's question asked with a schema has no UI schema. The request has no way
+ * to express one, and inventing a default here would make the same document render
  * differently depending on which provider a host installed. An author who wants
  * RJSF presentation control writes `<WebForm>`, which is exactly what it is for.
  *
@@ -28,9 +28,9 @@
  * caller here.
  *
  * `parseDeclaration` re-checks what core already refused — a `__proto__`
- * declared name, a reference leaving the schema. Reached through `<Elicit>`
- * those are unreachable, because core refuses both before any provider is
- * contacted. They stay as defense in depth for a host calling `liveForm`
+ * declared name, a reference leaving the schema. Reached through the
+ * Elicitation Api's own callers those are unreachable, because core refuses both
+ * before any provider is contacted. They stay as defense in depth for a host calling `liveForm`
  * directly, and because this module should not depend on which of its callers
  * happens to be strict.
  */
