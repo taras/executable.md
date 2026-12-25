@@ -1076,10 +1076,12 @@ before allowing their replies to stream.
         <XMD.Repl columns={160} rows={36} sidekick-agent="bench-queue-hold" plugins={[checkout + "/examples/repl-bench/fixtures/queue-hold.ts"]}>
           <Terminal.WaitForText text="∞" as="controls" />
           <If condition={mode === "resume"}>
-            <Terminal.Click at={controls} />
             <Terminal.WaitForText text="+ New Round" as="round" />
             <Terminal.Click at={round} />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.Click at={controls} />
             <Terminal.Type text={"```sh exec\nprintf '%s\\n' 'Independent Round running.'\nwhile [ ! -f round-release ]; do sleep 0.05; done\nprintf '%s\\n' 'Round finished.'\n```"} />
+            <Terminal.WaitForText text="'Round finished.'" />
             <Terminal.WaitForText text="Discard" as="draft" />
             <Terminal.WaitForText text="Submit" row={draft.row} as="runRound" />
             <Terminal.Click at={runRound} />
