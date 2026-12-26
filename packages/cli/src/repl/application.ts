@@ -5842,6 +5842,10 @@ function sidekickComposedRows(
       metadata();
       continue;
     }
+    if (item.kind === "preview" && !item.hasOutput) {
+      metadata();
+      continue;
+    }
     if (item.kind === "preview") {
       // What the agent is saying, as it says it. Labelled, because this is not
       // a reply: nothing has been evaluated, no control has run and no turn is
@@ -6690,6 +6694,7 @@ function chatRowFacts(reading: ReplSidekickReading | undefined, showUsage: boole
       one.kind,
       one.text,
       one.hasOutput,
+      one.contextCompactions,
       one.failure,
       one.incomplete,
       showUsage ? one.usageLine : undefined,

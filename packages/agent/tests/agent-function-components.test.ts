@@ -1916,6 +1916,7 @@ describe("AFP — a publisher that never appends retains nothing", () => {
     });
     expect(seen.map((value) => value.text)).toEqual(["", null]);
     expect(seen[0]?.count).toBe(1);
+    expect(seen[1]?.count).toBe(undefined);
   });
 
   it("1895: canonical count is cumulative, retained separately and backward readable", function* () {

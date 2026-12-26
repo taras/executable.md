@@ -65,6 +65,57 @@ const WIDE = { columns: 160, rows: 36 };
 
 describe("1048 — prepare only admitted chat descriptions", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("1895 correction: mounted cached preparation follows count-only updates and withdrawal", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 1, 1);
+    const original = typingView(read, WIDE);
+    const source = original.live.sidekick;
+    if (!source) {
+      throw new Error("No chat");
+    }
+    const renderer = yield* useReplRenderer(WIDE);
+    for (const workspace of [true, false]) {
+      const store = createChatPreparationStore(createPlainFitStore());
+      for (const text of ["", "Partial reply"]) {
+        for (const contextCompactions of [undefined, 1, 2, undefined, 1, undefined]) {
+          const chat = [
+            {
+              ...source.chat[0],
+              kind: "preview" as const,
+              text,
+              hasOutput: text.length > 0,
+              contextCompactions,
+            },
+          ];
+          const { workspace: _, ...plain } = original;
+          const view = {
+            ...(workspace ? original : plain),
+            live: { ...original.live, sidekick: { ...source, chat } },
+          };
+          const cached = yield* store.prepare(view, renderer, 48);
+          const fresh = yield* createChatPreparationStore(createPlainFitStore()).prepare(
+            view,
+            renderer,
+            48,
+          );
+          expect(cached).toEqual(fresh);
+          if (!cached.ok) {
+            throw cached.error;
+          }
+          const labels = cached.value.rows.flatMap((row) =>
+            row.kind === "text" ? [row.label] : [],
+          );
+          expect(labels.filter((label) => label.includes("Context compacted"))).toHaveLength(
+            contextCompactions ?? 0,
+          );
+          if (text === "") {
+            expect(labels.some((label) => label.includes("(preview)"))).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
   it("constructs the admitted range over all passes independently of off-screen history", function* () {
     const counts: number[] = [];
     for (const rounds of [2, 12]) {

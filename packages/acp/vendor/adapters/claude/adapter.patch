@@ -227,7 +227,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                }
                // ...and promote an already-orphaned command: once dispatched,
                // a bare `cancelled` no longer means "dropped without running".
-@@ -2968,45 +3083,30 @@
+@@ -2968,45 +3083,34 @@
                  }
                  break;
                case "status": {
@@ -273,14 +273,18 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
 -                    },
 -                  });
 +                  compactionId = undefined;
++                } else if (compactionInProgress) {
++                  compactionInProgress = false;
++                  if (!compactionHadBoundary) compactionId = undefined;
                  }
                  break;
                }
                case "compact_boundary": {
-+                if (!compactionBoundaries.has(message.uuid)) {
-+                  compactionBoundaries.add(message.uuid);
-+                  if (compactionId === undefined || (!compactionInProgress && compactionHadBoundary)) {
-+                    compactionId = message.uuid;
++                const boundaryId = typeof message.uuid === "string" && message.uuid.trim() !== "" ? message.uuid : `compaction:${++compactionSequence}`;
++                if (!compactionBoundaries.has(boundaryId)) {
++                  compactionBoundaries.add(boundaryId);
++                  if (compactionId === undefined || compactionHadBoundary) {
++                    compactionId = boundaryId;
 +                  }
 +                  await completeCompaction(message.session_id, compactionId);
 +                  compactionHadBoundary = true;
@@ -288,7 +292,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                  // Refresh the displayed usage immediately so the client doesn't
                  // keep showing the stale pre-compaction size (e.g. "944k/1m")
                  // right after the user sees "Compacting completed", which is
-@@ -3025,9 +3125,6 @@
+@@ -3025,9 +3129,6 @@
                  // compaction frees occupancy, it doesn't change the model's
                  // window.
                  //
@@ -298,7 +302,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                  const usedTokens = await fetchContextUsedTokens(session.query, this.logger);
                  lastAssistantUsage = null;
                  lastAssistantTotalUsage = usedTokens ?? 0;
-@@ -3936,8 +4033,9 @@
+@@ -3936,8 +4037,9 @@
                    // they exit at the early break above — so no background
                    // prose can be injected into the feed.)
                    if (
@@ -310,7 +314,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                    ) {
                      for (const notification of toAcpNotifications(
                        message.result,
-@@ -4273,6 +4371,7 @@
+@@ -4273,6 +4375,7 @@
                    // result re-emit the answer.
                    activateTurn(queued);
                  }
@@ -318,7 +322,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                  break;
                }
                if ("isReplay" in message && message.isReplay) {
-@@ -4297,6 +4396,17 @@
+@@ -4297,6 +4400,17 @@
              // window. Subagent messages are excluded to keep the snapshot
              // aligned with what the user's current selection is producing.
              if (message.type === "assistant" && message.parent_tool_use_id === null) {
@@ -336,7 +340,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                lastAssistantUsage = snapshotFromUsage(message.message.usage);
                lastAssistantTotalUsage = totalTokens(lastAssistantUsage);
                session.contextUsedTokens = lastAssistantTotalUsage;
-@@ -4946,9 +5056,21 @@
+@@ -4946,9 +5060,21 @@
      }
      session.queryClosed = true;
      session.consumer = undefined;
@@ -361,7 +365,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
    }
  
    /** Cleanly tear down a session: cancel in-flight work, release stream
-@@ -4958,7 +5080,12 @@
+@@ -4958,7 +5084,12 @@
      if (!session) {
        return;
      }
@@ -375,7 +379,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
      // cancel() arms the force-cancel floor and interrupts gracefully, but a
      // wedged consumer only wakes when `cancelController` aborts — closeQueryStream
      // below doesn't touch it. Since we're tearing the session down anyway, wake
-@@ -4968,18 +5095,65 @@
+@@ -4968,18 +5099,65 @@
      // until it fires).
      disarmForceCancel(session);
      session.cancelController?.abort();
@@ -444,7 +448,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
    }
  
    async closeSession(params: CloseSessionRequest): Promise<CloseSessionResponse> {
-@@ -5997,10 +6171,14 @@
+@@ -5997,10 +6175,14 @@
      if (existingSession) {
        const fingerprint = computeSessionFingerprint(params);
        if (fingerprint === existingSession.sessionFingerprint) {
@@ -459,7 +463,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
          };
        }
  
-@@ -6026,6 +6204,7 @@
+@@ -6026,6 +6208,7 @@
        sessionId: response.sessionId,
        modes: response.modes,
        configOptions: response.configOptions,
@@ -467,7 +471,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
      };
    }
  
-@@ -6058,572 +6237,751 @@
+@@ -6058,572 +6241,751 @@
      }
    }
  
@@ -1770,7 +1774,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
    }
  
    /**
-@@ -7572,6 +7930,68 @@
+@@ -7572,6 +7934,68 @@
      logger.error("Failed to read the resumed session's live model:", error);
      return { model: null, contextWindow: null };
    }

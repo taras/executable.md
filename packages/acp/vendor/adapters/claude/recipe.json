@@ -32,7 +32,7 @@
       "node": ">=14.17"
     }
   },
-  "patchSha256": "97a49628c8988de851cbe03de6da07ebf622c1c515cafc186768d95d7600c804",
+  "patchSha256": "01743372a75907b43fc168c5e39785913b98b84ab53f74aa8ff1ed83bd45b3d0",
   "transformSha256": "d20ae1bc7335768bdf417831cdac359cb40cfd786adb6bfd78b3808253d8030b",
   "preimages": {
     "src/acp-agent.ts": "a52b723182828025341f5111109f4b902beaae22589b77d52f9236f279ef2a1c",
@@ -46,7 +46,7 @@
     "src/tools.ts": "7f5affb80dc728e6c6ec6378871a4a67f284382c5b66b9a96fd30f453b7c3905"
   },
   "postimages": {
-    "src/acp-agent.ts": "2a845cb1f5b9ed17c2cdc21a45d3501c4fc4cea1f63113e1d82f322355d43235",
+    "src/acp-agent.ts": "4f4feecf2abb1ff57a78334648140f3d38954e11853a3404a214b1f9d5b125d0",
     "src/claude-sdk.ts": "b80d272dea9583ecae6ca2c86477cae7f7f9186b8cefdbb1ad1fb6c05e3ddc9a",
     "src/file-change-audit.ts": "14a9ad8488c5793cb49172ac86d7fd481cd2b23da6589b2275ff3a429eb9b324",
     "src/index.ts": "c6f3d6074749e0ff466e10cc32e1798be8da0b271e8ba201a6ecb330badf1261",
@@ -57,7 +57,7 @@
     "src/tools.ts": "ff8c9d821ce82462a659bc5d5c85299f9419072daa14c52208fa31fed5945e7c"
   },
   "runtime": {
-    "dist/acp-agent.js": "0295ba329b25ed24269adbb4c8d66c07aec5612612092de9c96969be4676ea29",
+    "dist/acp-agent.js": "b99ec5d095073a599f4d1cb94a2b22b54db467108e4f2751165e472fabd4ef6b",
     "dist/claude-sdk.js": "b80d272dea9583ecae6ca2c86477cae7f7f9186b8cefdbb1ad1fb6c05e3ddc9a",
     "dist/clear-context-coordinator.js": "854e5fccdbb3343c57ddf158fb8a1dd5d34d7b13483032437c2fed6c898154a6",
     "dist/permissions/effects.js": "f2d2ce76f2012b6062ad565b079c2078ae4dbf9282f505876ff38313c521745b",
@@ -126,9 +126,9 @@
     "package.json"
   ],
   "expected": {
-    "sha256": "6e9f651c2477592c1ab1a1d8a0b954107d5438092a4e48c50c5e130c17bf3caf",
-    "byteLength": 2006189,
-    "moduleSha256": "105b0c1b0e588a76974e06023517637968e00bf4838be7f175dc638004f4dae2"
+    "sha256": "e8844df33867f4f75e885f7aa73f2f29ff89ff08af4690495ab56b1c09592d58",
+    "byteLength": 2006701,
+    "moduleSha256": "2774e9f278a2ba17989dd94a013f8e8c9d200779ad79501e3fabfdcef7b1cb30"
   },
   "metadata": {
     "name": "@agentclientprotocol/claude-agent-acp",
@@ -164,5 +164,5 @@
       "zod": "^3.25.0 || ^4.0.0"
     }
   },
-  "inputsSha256": "c139070b49e2376dbf8afe2b087023621273278a8ae89c84d1f0e500b48ee84d"
+  "inputsSha256": "fc5521b6dc1a5eec339d6d6c0b7862f362c3aea3afff3d35714e35e673c75de4"
 }

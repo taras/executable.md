@@ -297,6 +297,60 @@ function selector(
 const CLAUDE_ENV = { CLAUDE_CODE_EXECUTABLE: FAKE_CLAUDE };
 
 describe("1895 manual compaction transport", () => {
+  for (const [name, sequence, count] of [
+    [
+      "two auto cycles",
+      [
+        { subtype: "status", status: "compacting" },
+        { subtype: "compact_boundary", uuid: "a" },
+        { subtype: "status", status: null },
+        { subtype: "status", status: "compacting" },
+        { subtype: "compact_boundary", uuid: "b" },
+        { subtype: "status", status: null },
+      ],
+      2,
+    ],
+    [
+      "cancel then stray success",
+      [
+        { subtype: "status", status: "compacting" },
+        { subtype: "status", status: null },
+        { subtype: "status", status: null, compact_result: "success" },
+      ],
+      0,
+    ],
+    [
+      "distinct boundaries while compacting",
+      [
+        { subtype: "status", status: "compacting" },
+        { subtype: "compact_boundary", uuid: "a" },
+        { subtype: "compact_boundary", uuid: "a" },
+        { subtype: "compact_boundary", uuid: "b" },
+      ],
+      2,
+    ],
+  ] as const) {
+    it(`1895 correction: Claude ${name}`, function* () {
+      const adapter = yield* useAdapter("claude", {
+        ...CLAUDE_ENV,
+        FAKE_CLAUDE_COMPACTION_SEQUENCE: JSON.stringify(sequence),
+      });
+      yield* initialize(adapter);
+      const sessionId = yield* openSession(adapter);
+      yield* prompt(adapter, sessionId);
+      const updates = adapter.updates.map((value) =>
+        z
+          .object({ sessionUpdate: z.string(), compactionId: z.string().optional() })
+          .passthrough()
+          .parse(value.update),
+      );
+      const completions = updates.filter((value) => value.sessionUpdate === "compaction_update");
+      expect(completions).toHaveLength(count);
+      expect(new Set(completions.map((value) => value.compactionId)).size).toBe(count);
+      expect(JSON.stringify(updates)).toContain("answered");
+    });
+  }
+
   it("1895: manual Claude compaction never forwards its result status as a reply", function* () {
     const adapter = yield* useAdapter("claude", {
       ...CLAUDE_ENV,
@@ -368,6 +422,7 @@ describe("Tier EA — the embedded adapters' prompt-response metadata", () => {
           (value) => value.sessionUpdate === "compaction_update" && value.status === "completed",
         );
         expect(completions).toHaveLength(2);
+        expect(new Set(completions.map((value) => value.compactionId)).size).toBe(2);
         const text = updates
           .filter((value) => value.sessionUpdate === "agent_message_chunk")
           .map((value) => value.content?.text ?? "")

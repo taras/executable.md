@@ -311,3 +311,7 @@ updates from status success and compact boundaries. One active compaction joins
 those signals; boundary UUIDs suppress repeats. Starts and failures emit no
 assistant banners. The existing usage refresh stays independent. The recipe
 pins the source postimages, compiled runtime and deterministic archive.
+
+Claude compaction correlation also ends an in-progress attempt on a neutral
+status without a result. Distinct compact-boundary UUIDs remain distinct while
+repeated boundaries share a completion; cancellation alone confirms nothing.

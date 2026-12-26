@@ -396,7 +396,11 @@ process.stdin.on("data", (chunk) => {
     // Echo the user message back, the way the CLI replays a queued turn.
     emit({ ...message, session_id: SESSION, isReplay: true, parent_tool_use_id: null });
 
-    if (process.env.FAKE_CLAUDE_COMPACTION) {
+    if (process.env.FAKE_CLAUDE_COMPACTION_SEQUENCE) {
+      for (const value of JSON.parse(process.env.FAKE_CLAUDE_COMPACTION_SEQUENCE)) {
+        emit({ type: "system", session_id: SESSION, uuid: crypto.randomUUID(), ...value });
+      }
+    } else if (process.env.FAKE_CLAUDE_COMPACTION) {
       const status = (value) =>
         emit({
           type: "system",

@@ -768,7 +768,7 @@ function liveObservation(
       yield* observe({
         begun: carried.begun,
         text,
-        ...(contextCompactions > 0 ? { contextCompactions } : {}),
+        ...(text !== null && contextCompactions > 0 ? { contextCompactions } : {}),
       });
     } catch (error) {
       // A trusted host failed its own operation. Carried rather than
