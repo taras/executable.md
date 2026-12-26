@@ -1,8 +1,8 @@
 /**
- * Pull-request reads, repository search and check logs for a host that retains
- * them under one run.
+ * Pull-request reads, repository search, workflow-run reads and check logs for a
+ * host that retains them under one run.
  *
- * All three read GitHub under one operator configuration, so one installer owns
+ * All of them read GitHub under one operator configuration, so one installer owns
  * it. The host says whose reads these are, which repository a selection names
  * and how a log commits. It is never handed the configuration, a source, a
  * session or a credential, so it cannot widen what the operator allowed.
@@ -17,6 +17,10 @@ import type { RepositorySelection } from "../../composition/selection.ts";
 import { useGitHubCheckLogs } from "./github-check-log.ts";
 import type { CheckLogRetention } from "./github-check-log.ts";
 import { denoGitHubSource } from "./github-host.ts";
+// Names search to the host when it authenticates a search's selection.
+import { SEARCH_ELEMENT } from "../../composition/components/GitHubSearch.ts";
+// Installs the workflow-run reads beside the other retained reads.
+import { useGitHubActionsRuns } from "./github-actions-runs.ts";
 import { useGitHubSearch } from "./github-search.ts";
 import { retainGitHubSearch } from "./pull-request-operations.ts";
 import { retainPullRequestRead } from "./pull-request-read-retention.ts";
@@ -27,8 +31,11 @@ import type { GitHubPullRequestsOptions } from "./pull-request-reads.ts";
 export interface RetainedGitHubReads {
   /** The run a read or a search belongs to, asked once each is admitted. */
   owner(): Operation<{ readonly runId: string }>;
-  /** The locator this host retains for a selection. Throwing refuses the search. */
-  repository(selection: RepositorySelection): Operation<string | undefined>;
+  /**
+   * The locator this host retains for a selection. Throwing refuses the read, and
+   * `element` is what a refusal names.
+   */
+  repository(selection: RepositorySelection, element: string): Operation<string | undefined>;
   readonly logs: {
     /** The root a log's directory is relative to. It is part of each log effect's name. */
     readonly project: string;
@@ -75,9 +82,18 @@ export function* installRetainedGitHubReads(
   );
   yield* useGitHubSearch(
     options,
-    (selection) => retained.repository(selection),
+    // Authenticates a search's selection in the search's own name.
+    (selection) => retained.repository(selection, SEARCH_ELEMENT),
     undefined,
     resolved,
+  );
+  // Retains both workflow-run reads under this run, with the same authorization.
+  yield* useGitHubActionsRuns(
+    resolved,
+    // Authenticates the selection in the name of whichever read asked.
+    (selection, element) => retained.repository(selection, element),
+    // Asks whose run this is only once a read is admitted.
+    () => retained.owner(),
   );
   yield* useGitHubPullRequestReads(options, resolved);
   yield* useGitHubCheckLogs(retained.logs.project, resolved, {

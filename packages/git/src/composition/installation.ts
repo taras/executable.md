@@ -2,8 +2,8 @@
  * The repository-composition components, declared once for every host.
  *
  * Repository, Worktree, the four Git operations, the four Git reads,
- * PullRequest and its three evidence reads, GitHub.Search, Project.Fields, Project.Items, IssueTracker and Issue are ordinary
- * registered defaults — not reserved and not structural — so a
+ * PullRequest and its three evidence reads, GitHub.Search, the two GitHub.Actions.Runs
+ * reads, Project.Fields, Project.Items, IssueTracker and Issue are ordinary registered defaults — not reserved and not structural — so a
  * repository-local component may shadow one for its own scope. `<Dir>` is not
  * among them: canonical core reserves that name
  * (`core/src/components/fixed-filesystem.ts`), and a document reaches it with
@@ -17,7 +17,8 @@
  * destination.
  *
  * The external operations — `<Git.Push />`, `<PullRequest>`, its three evidence reads,
- * `<Issue>`, `<GitHub.Search>`, `<Project.Fields>` and `<Project.Items>` — reach something no local transaction encloses. Each of those has
+ * `<Issue>`, `<GitHub.Search>`, `<GitHub.Actions.Runs>`, `<GitHub.Actions.Runs.Get>`,
+ * `<Project.Fields>` and `<Project.Items>` — reach something no local transaction encloses. Each of those has
  * exactly one implementation, here, and it asks a semantic feature operation
  * for its work. How that operation is performed, retained and replayed is the
  * host's: an ordinary run and a retained run forward to the public feature
@@ -78,6 +79,8 @@ import {
 import { projectFieldsRegistration } from "./components/ProjectFields.ts";
 import { projectItemsRegistration } from "./components/ProjectItems.ts";
 import { githubSearchRegistration } from "./components/GitHubSearch.ts";
+// Supplies the workflow-run listing and single read.
+import { githubActionsRunsRegistrations } from "./components/GitHubActionsRuns.ts";
 import { issueRegistration } from "./components/Issue.ts";
 import IssueTracker, { props as issueTrackerProps } from "./components/IssueTracker.ts";
 import { changesForm, diffForm, fileForm, filesForm } from "./components/GitReads.ts";
@@ -271,6 +274,8 @@ const EXTERNAL_OPERATIONS: readonly ComponentRegistration[] = [
   pullRequestRegistration,
   ...PULL_REQUEST_READ_KINDS.map(pullRequestReadRegistration),
   githubSearchRegistration,
+  // Registers both workflow-run reads for every command that carries this vocabulary.
+  ...githubActionsRunsRegistrations,
   projectFieldsRegistration,
   projectItemsRegistration,
   issueRegistration(IssueOperations.operations),

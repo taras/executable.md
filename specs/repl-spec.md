@@ -4618,7 +4618,10 @@ including any endpoint or repository list set there. A search requires an
 authenticated Repository selection with a GitHub origin. That selection
 supplies the repository for the query at the chosen API base. The
 [repository search contract](git-spec.md#51-github-repository-search)
-owns query scoping, response validation and replay.
+owns query scoping, response validation and replay. `<GitHub.Actions.Runs>` and
+`<GitHub.Actions.Runs.Get>` follow the same REPL policy, and the
+[workflow-run contract](git-spec.md#54-github-actions-workflow-runs) owns their
+props, results and replay.
 
 ## What the head says the execution is doing
 

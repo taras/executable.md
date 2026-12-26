@@ -88,9 +88,11 @@ const INHERITABLE_EFFECTS: ReadonlySet<string> = new Set([
   // would have to reattach, so the fork restores it without waiting again.
   "sleep",
   // GitHub reads change nothing at the host. A fork restores the retained
-  // evidence or search page without asking the provider.
+  // evidence, search page or workflow runs without asking the provider.
   "pull_request_read",
   "github_search",
+  // Lets a fork inherit a recorded workflow-run listing or single read.
+  "github_actions_runs",
   "elicit",
   "loop",
   "loop_iteration",
