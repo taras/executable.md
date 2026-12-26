@@ -2586,11 +2586,10 @@ Resizing preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
 admitted work with the heading **Round n · running** before its first Output.
-The bottom of the Round pane keeps **+ New Round** at its left edge while the
-editor is closed, and **Pause** beside **Stop** at its right edge while a Round is
-at work. While the editor is open the draft's actions stay directly below it, and
-the row that names the Round at work and the row that holds Pause and Stop follow
-them in their usual places. With no Round at work the editor takes those rows:
+The bottom of the Round pane keeps the filled **+ New Round** button at the left
+while the editor is closed, and **Pause** beside **Stop** at the right while a
+Round is at work. While the editor is open, its actions stay directly below it.
+The running status and its Pause and Stop controls follow in their usual places. With no Round at work the editor takes those rows:
 
 ```text
 └──────────────────────────────────────────────┘
@@ -2601,10 +2600,11 @@ them in their usual places. With no Round at work the editor takes those rows:
 ```
 
 [One row above](#what-the-screen-says-the-execution-is-doing) names the Round at
-work, what it is doing and how long the Round has taken. Both rows span the pane from
-its left edge to one cell short of its right, so the time and Stop end in the same
-column with exactly one pane cell after them, at every size. A long name shortens
-before it crowds the time. The row, Pause and Stop leave when the Round settles,
+work, what it is doing and how long the Round has taken. Both rows have one
+cell of space at each edge of the pane at every size. The status marker and
+the **+ New Round** button share a starting column, and the time and **Stop**
+end in the same column. A long name shortens before it crowds the time. The
+row, Pause and Stop leave when the Round settles,
 including after a failure. A Round the Sidekick started shows the same rows and
 stays linked from its Sidekick turn. Output appears on the same Round as it
 arrives. A refused submission retains the draft. Sidekick

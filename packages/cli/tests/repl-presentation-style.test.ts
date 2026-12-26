@@ -981,9 +981,9 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
   const bar = regionOf(observed, "box:round-bar");
   // The timeline's divider stands between them.
   expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y - 1);
-  // New Round sits at the round bar's left edge at every size while the editor is closed.
-  expect(within(placed(observed, "draft:new"), bar)).toBe(true);
-  expect(placed(observed, "draft:new").x).toBe(bar.x);
+  const newRound = placed(observed, "draft:new");
+  expect(within(newRound, bar)).toBe(true);
+  expect(newRound.x).toBe(bar.x + 1);
   expect(within(bar, column)).toBe(true);
 }
 
@@ -1148,7 +1148,7 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
                 draftCaret: { value: state.draft, offset: 0 },
                 restore: { kind: "reveal", key: "footer:input" },
               }
-            : state,
+            : { ...state, restore: { kind: "reveal", key: "sidekick:message" } },
           model,
           live,
           WIDE,
@@ -1162,6 +1162,9 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
     const work = yield* presenter.commit(viewOf());
     // This running Round has no projected reading, so its header offers no
     // Follow; the row above its actions says it runs.
+    const newRound = placed(work, "draft:new");
+    expect(cellOf(work, grid, "box:round-activity", "● Round 3").x).toBe(newRound.x);
+    expect(grid.styleAt(newRound.x, newRound.y).background).toBe(REPL_PALETTE.buttonSurface);
     expect(inkIn(work, grid, "box:round-activity", "● Round 3").foreground).toBe(
       LIFECYCLE.active.colour,
     );
@@ -5611,6 +5614,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     // The controls touch the top of the message box.
     const messageBox = regionOf(observed, "box:inspection:sidekick:message:outline");
     expect(sidekickStop.y + sidekickStop.height).toBe(messageBox.y);
+    expect(sidekickStop.x + sidekickStop.width).toBe(messageBox.x + messageBox.width);
 
     // Mounted controls are whole, inside the screen, and never overlap.
     expect(placement(observed, WIDE)).toEqual({
