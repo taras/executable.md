@@ -611,9 +611,7 @@ export function resolveLocation(
       return Err(new ReplRouteError('a document location addresses the "entries" surface.'));
     }
     if (route.at !== undefined) {
-      return Err(
-        new ReplRouteError("a document location cannot be frozen at a history position."),
-      );
+      return Err(new ReplRouteError("a document location cannot be frozen at a history position."));
     }
   }
   if (route.documentLine !== undefined) {
@@ -621,9 +619,7 @@ export function resolveLocation(
       return Err(new ReplRouteError("a document line anchor requires a document path."));
     }
     if (!Number.isSafeInteger(route.documentLine) || route.documentLine < 1) {
-      return Err(
-        new ReplRouteError("a document line anchor must be a one-based line number."),
-      );
+      return Err(new ReplRouteError("a document line anchor must be a one-based line number."));
     }
   }
   if (

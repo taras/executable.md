@@ -1,9 +1,11 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { when } from "@effectionx/converge";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { scoped, sleep, spawn, until, withResolvers } from "effection";
@@ -49,6 +51,14 @@ import {
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const SOURCE = "# Release\n\nCheck that every test has passed.\n\nTell the channel.\n";
+
+function nativeGate() {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, resolve: () => release() };
+}
 
 function* setupProject(content = SOURCE) {
   const project = yield* useTemporary("xmd-repl-recovery-project-");
@@ -757,7 +767,7 @@ describe("Unsaved document recovery", () => {
     let gateWrite:
       | {
           readonly entered: ReturnType<typeof withResolvers<void>>;
-          readonly release: ReturnType<typeof Promise.withResolvers<void>>;
+          readonly release: ReturnType<typeof nativeGate>;
         }
       | undefined;
 
@@ -786,7 +796,7 @@ describe("Unsaved document recovery", () => {
       const editor = yield* useEditor(workspace);
       yield* openViaComponent("docs/release.md");
 
-      const gate = { entered: withResolvers<void>(), release: Promise.withResolvers<void>() };
+      const gate = { entered: withResolvers<void>(), release: nativeGate() };
       gateWrite = gate;
       editor.edit({ kind: "type", text: "saved-race " });
       yield* gate.entered.operation;
@@ -812,7 +822,7 @@ describe("Unsaved document recovery", () => {
       });
       yield* expectPrivateMode(recoveryPath(workspace));
 
-      const gate = { entered: withResolvers<void>(), release: Promise.withResolvers<void>() };
+      const gate = { entered: withResolvers<void>(), release: nativeGate() };
       gateWrite = gate;
       editor.edit({ kind: "type", text: "second " });
       yield* gate.entered.operation;
@@ -842,7 +852,7 @@ describe("Unsaved document recovery", () => {
       yield* editor.use("save");
       expect(editor.current?.controls.some((control) => control.id === "reload")).toBe(true);
 
-      const gate = { entered: withResolvers<void>(), release: Promise.withResolvers<void>() };
+      const gate = { entered: withResolvers<void>(), release: nativeGate() };
       gateWrite = gate;
       editor.edit({ kind: "type", text: "more " });
       yield* gate.entered.operation;
@@ -863,7 +873,7 @@ describe("Unsaved document recovery", () => {
       const editor = yield* useEditor(workspace);
       yield* openViaComponent("docs/release.md");
 
-      const gate = { entered: withResolvers<void>(), release: Promise.withResolvers<void>() };
+      const gate = { entered: withResolvers<void>(), release: nativeGate() };
       gateWrite = gate;
       editor.edit({ kind: "type", text: "v1 " });
       yield* gate.entered.operation;
@@ -894,7 +904,7 @@ describe("Unsaved document recovery", () => {
     });
 
     // 5. Cancellation mid-checkpoint joins handle write before close/unlink and keeps prior recovery intact.
-    const cancelGate = { entered: withResolvers<void>(), release: Promise.withResolvers<void>() };
+    const cancelGate = { entered: withResolvers<void>(), release: nativeGate() };
     const editorTask = yield* spawn(function* () {
       const editor = yield* useEditor(workspace);
       yield* openViaComponent("docs/release.md");
@@ -953,7 +963,7 @@ describe("Unsaved document recovery", () => {
     // A. Cancellation after openExclusive starts (late OS create settles after halt begins).
     yield* scoped(function* () {
       const started = withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const release = nativeGate();
       const events: string[] = [];
       let observedMode = 0;
 
@@ -1011,7 +1021,7 @@ describe("Unsaved document recovery", () => {
     // B. Cancellation after handle.writeFile starts (late write settles on the 0600 fd before close & rm).
     yield* scoped(function* () {
       const started = withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const release = nativeGate();
       const events: string[] = [];
       let tempPath = "";
 
@@ -1074,7 +1084,7 @@ describe("Unsaved document recovery", () => {
     // C. Cancellation after rename starts waits for rename settlement and preserves the published 0600 file.
     yield* scoped(function* () {
       const started = withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const release = nativeGate();
       const events: string[] = [];
 
       yield* useNodeReplPrivateFile({
@@ -1122,7 +1132,7 @@ describe("Unsaved document recovery", () => {
     // D. Cancellation after removeRecovery starts waits for unlink to settle before returning.
     yield* scoped(function* () {
       const started = withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const release = nativeGate();
       const events: string[] = [];
 
       yield* useNodeReplPrivateFile({
@@ -1198,16 +1208,31 @@ describe("Unsaved document recovery", () => {
       expect(removeError).toBeInstanceOf(ReplHostError);
     });
 
-    // 2. Every supported production REPL assembly installs the private-file adapter on ReplHost.
+    // 2. The current runtime's production REPL assemblies install the private-file adapter on ReplHost
+    // without invoking another runtime's terminal installer.
+    const runtime = cliRuntime();
     const assemblies: readonly {
       readonly name: string;
       readonly install: () => Operation<void>;
-    }[] = [
-      { name: "deno-repl", install: () => useDenoRepl() },
-      { name: "node-repl", install: () => useNodeRepl(["node", "xmd"], false) },
-      { name: "bun-repl", install: () => useBunRepl(["bun", "xmd"], { interactive: false }) },
-      { name: "compiled-repl", install: () => useCompiledRepl(["xmd"], false) },
-    ];
+    }[] =
+      runtime === "deno"
+        ? [
+            { name: "deno-repl", install: () => useDenoRepl() },
+            { name: "compiled-repl", install: () => useCompiledRepl(["xmd"], false) },
+          ]
+        : runtime === "node"
+          ? [{ name: "node-repl", install: () => useNodeRepl(["node", "xmd"], false) }]
+          : [
+              {
+                name: "bun-repl",
+                install: () => useBunRepl(["bun", "xmd"], { interactive: false }),
+              },
+              {
+                name: "bun-compiled-repl",
+                install: () =>
+                  useBunRepl(["xmd"], { interactive: false, binary: "/usr/local/bin/xmd" }),
+              },
+            ];
 
     for (const assembly of assemblies) {
       yield* scoped(function* () {
@@ -1234,6 +1259,20 @@ describe("Unsaved document recovery", () => {
           [],
         );
       });
+    }
+
+    // 3. Cross-runtime wiring: every production REPL assembly module imports and installs the
+    // private-file adapter so a missing runtime hook fails on every runtime.
+    const cliSrc = fileURLToPath(new URL("../src", import.meta.url));
+    for (const file of ["deno-repl.ts", "node-repl.ts", "bun-repl.ts", "compiled-repl.ts"]) {
+      const source = yield* readTextFile(join(cliSrc, file));
+      const stripped = source
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .split("\n")
+        .map((line) => line.replace(/(^|\s)\/\/.*$/, ""))
+        .join("\n");
+      expect([file, stripped.includes('from "./node-repl-private-file.ts"')]).toEqual([file, true]);
+      expect([file, stripped.includes("yield* useNodeReplPrivateFile()")]).toEqual([file, true]);
     }
   });
 });

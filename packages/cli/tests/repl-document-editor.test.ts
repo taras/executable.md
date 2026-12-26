@@ -1530,8 +1530,9 @@ describe("Document editor", () => {
     yield* writeTextFile(readonlyFile, "Locked line.\n");
     yield* open(page, "docs/locked/readonly.md", "Opened readonly.");
     if (process.platform !== "win32") {
-      yield* until(chmod(lockedDir, 0o555));
-      try {
+      yield* scoped(function* () {
+        yield* ensure(() => until(chmod(lockedDir, 0o755)));
+        yield* until(chmod(lockedDir, 0o555));
         const beforeDenied = page.repl.fake.prompts.length;
         yield* exchange(
           page,
@@ -1547,9 +1548,7 @@ describe("Document editor", () => {
             one.shows("docs/locked/readonly.md  Edited"),
         );
         expect(yield* readTextFile(readonlyFile)).toBe("Locked line.\n");
-      } finally {
-        yield* until(chmod(lockedDir, 0o755));
-      }
+      });
     }
   });
 

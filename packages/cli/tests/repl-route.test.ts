@@ -1316,7 +1316,9 @@ describe("REPL route: project document deep links (#1869)", () => {
     expect(encodeLocation(decoded(withSidekick))).toBe(withSidekick);
     expect(
       encodeLocation(
-        decoded(`xmd://repl/${EXECUTION}/entries?document=docs%2Frelease.md&right=bindings&sidekick=chat-1#L3`),
+        decoded(
+          `xmd://repl/${EXECUTION}/entries?document=docs%2Frelease.md&right=bindings&sidekick=chat-1#L3`,
+        ),
       ),
     ).toBe(withSidekick);
   });
@@ -1358,9 +1360,9 @@ describe("REPL route: project document deep links (#1869)", () => {
   it("refuses invalid document query forms, sessions targets, and frozen history combinations", function* () {
     expect(refused(`xmd://repl/${EXECUTION}/entries?document=`)).toContain("query");
     expect(refused(`xmd://repl/${EXECUTION}/entries?document`)).toContain("query");
-    expect(
-      refused(`xmd://repl/${EXECUTION}/entries?document=a.md&document=b.md`),
-    ).toContain("query");
+    expect(refused(`xmd://repl/${EXECUTION}/entries?document=a.md&document=b.md`)).toContain(
+      "query",
+    );
     expect(refused(`xmd://repl/${EXECUTION}/entries?document=docs%ZZ.md`)).toContain("query");
     expect(refused(`xmd://repl/${EXECUTION}/sessions?document=docs%2Frelease.md`)).toContain(
       '"entries" surface',
