@@ -49,6 +49,8 @@ const PROVIDER_NEUTRAL: readonly string[] = [
   "src/composition/check-logs.ts",
   "src/composition/commit-page.ts",
   "src/composition/components/GitAdd.ts",
+  // Holds the workflow-run declarations to the neutral half's import rules.
+  "src/composition/components/GitHubActionsRuns.ts",
   "src/composition/components/GitHubSearch.ts",
   "src/composition/components/GitCommit.ts",
   "src/composition/components/GitPush.ts",
@@ -148,6 +150,8 @@ const DENO_ADAPTER: readonly string[] = [
   "src/deno/composition/git.ts",
   "src/deno/composition/github-host.ts",
   "src/deno/composition/github-check-log.ts",
+  // Classifies the workflow-run reads with the adapter, because they own durable retention.
+  "src/deno/composition/github-actions-runs.ts",
   "src/deno/composition/pull-request-host.ts",
   "src/deno/issue/github-host.ts",
   "src/deno/composition/host.ts",

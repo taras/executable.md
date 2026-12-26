@@ -636,6 +636,64 @@ describe("joined entry diagnostics", () => {
     yield* f.task.halt();
   });
 
+  // Proves both reads run under the REPL's own policy and are retained in the entry.
+  it("lists and reads workflow runs of the selected repository under the REPL policy", function* () {
+    // Uses a recognizable credential, so a leak into history is detectable.
+    const token = "repl-actions-test-token";
+    // Starts a loopback GitHub that accepts only that credential.
+    const server = yield* usePullRequestServer({ token });
+    // Points the REPL there, with an ordinary-run list that would refuse the repository.
+    yield* replGitHub(
+      server.url,
+      JSON.stringify({ allowed: ["https://github.com/octo/other"] }),
+      token,
+    );
+    // Starts a real REPL session over a real checkout.
+    const f = yield* fixture();
+    // Makes the checkout's origin the repository both reads target.
+    yield* runGit(f.A, ["remote", "add", "origin", "https://github.com/octo/project"]);
+    // Submits a listing whose result supplies the single read's ID.
+    const call = yield* submit(
+      f,
+      '<GitHub.Actions.Runs branch="main" as="page" />\n<GitHub.Actions.Runs.Get id={page.runs[0].id} as="run" />',
+    );
+    // Expects the entry to succeed.
+    value(yield* deadline(call.submission.join()));
+    // Expects the submitting command to report that success.
+    expect(yield* deadline(call.task)).toBe(0);
+    // Expects one authenticated request for each read, in order.
+    expect(server.requests).toEqual(
+      ["/repos/octo/project/actions/runs", "/repos/octo/project/actions/runs/9"].map((path) => ({
+        // Expects a read.
+        method: "GET",
+        // Expects the selected repository's address.
+        path,
+        // Expects the caller's credential.
+        authorization: "Bearer " + token,
+      })),
+    );
+    // Reads what the entry bound.
+    const bindings = value(yield* f.root.session.bindings());
+    // Expects the single read's identity, state, outcome and attempt.
+    expect(bindings.run).toMatchObject({
+      id: 9,
+      runAttempt: 2,
+      headSha: "a".repeat(40),
+      status: "completed",
+      conclusion: "failure",
+    });
+    // Expects the listing to hold the same record.
+    expect(bindings.page).toEqual({ totalCount: 1, runs: [bindings.run] });
+    // Reads the entry's retained history.
+    const saved = yield* history(f);
+    // Expects the reads to be retained there.
+    expect(saved.bytes).toContain('"type":"github_actions_runs"');
+    // Expects the credential to be absent.
+    expect(saved.bytes).not.toContain(token);
+    // Ends the session.
+    yield* f.task.halt();
+  });
+
   it("ignores an ordinary-run endpoint and allowlist that exclude the selected repository", function* () {
     const token = "repl-search-test-token";
     const server = yield* usePullRequestServer({ token });

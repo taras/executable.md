@@ -402,10 +402,13 @@ describe("Tier DLC — Workspace coordination selection", () => {
       if (/^import\s/m.test(source) && moduleSpecifiers(parse(source).file).length === 0) {
         unread.push(path);
       }
-      // The fork allowlist recognizes the retained read by its journal spelling.
+      // The fork allowlist recognizes the retained reads by their journal spelling.
       const names = forbiddenNames(
         path === "packages/workflow/src/lifecycle/forkability.ts"
-          ? source.replace('  "github_search",', '  "repository_search",')
+          ? source
+              .replace('  "github_search",', '  "repository_search",')
+              // Exempts only the exact workflow-run entry from the provider-name scan.
+              .replace('  "github_actions_runs",', '  "repository_actions_runs",')
           : source,
       );
       if (names.length > 0) {

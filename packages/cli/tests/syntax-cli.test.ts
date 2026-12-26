@@ -166,6 +166,10 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
+  // Expects the catalog to describe the listing.
+  "GitHub.Actions.Runs",
+  // Expects the catalog to describe the single read.
+  "GitHub.Actions.Runs.Get",
   "Project.Fields",
   "Project.Items",
   "IssueTracker",
@@ -271,6 +275,11 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entries.find((entry) => entry.name === "Git.Commit")?.as).toContain("object id");
     expect(entries.find((entry) => entry.name === "PullRequest.Reviews")?.as).toContain("Required");
     expect(entries.find((entry) => entry.name === "Git.Push")?.as).toBe(undefined);
+    // Checks each workflow-run read separately, so one cannot hide the other's metadata.
+    for (const name of ["GitHub.Actions.Runs", "GitHub.Actions.Runs.Get"]) {
+      // Expects exactly the self-closing form, which is all the dispatcher accepts.
+      expect(entries.find((entry) => entry.name === name)?.forms).toEqual(["self-closing"]);
+    }
     const projectItems = entries.find((entry) => entry.name === "Project.Items");
     expect(projectItems?.props).toMatchObject({
       properties: {

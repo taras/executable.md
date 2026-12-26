@@ -27,6 +27,8 @@
 
 import { SEARCH_ELEMENT } from "../../composition/components/GitHubSearch.ts";
 import { useGitHubSearch } from "./github-search.ts";
+// Supplies the workflow-run adapter this host gives the REPL policy.
+import { useGitHubActionsRuns } from "./github-actions-runs.ts";
 import { retainGitHubSearch } from "./pull-request-operations.ts";
 import { PullRequestReadExecution } from "../../composition/pull-request-read-execution.ts";
 import type { RepositorySelection } from "../../composition/selection.ts";
@@ -106,6 +108,24 @@ export function useReplGitHubCheckLogs(project: string, access?: HostFilesAccess
     // recorder would retain the payload and introduce a second effect.
     write: hostFilesHandler({ access }).writeTextFile,
   });
+}
+
+/** Install the workflow-run reads for one REPL entry, retained in that entry. */
+export function useReplGitHubActionsRuns(
+  entryOwner: string,
+  locator: (selection: RepositorySelection, element: string) => Operation<string | undefined>,
+): Operation<void> {
+  // Uses the REPL's API base and authentication, with no repository list.
+  return useGitHubActionsRuns(
+    replGitHubPullRequestReadResolver(),
+    locator,
+    // Names the entry as the history each read belongs to.
+    // deno-lint-ignore require-yield
+    function* () {
+      // Answers with the owner this installation was given.
+      return { entryOwner };
+    },
+  );
 }
 
 export function* useReplGitHubSearch(

@@ -53,10 +53,11 @@ filesystem:
 - `<Git.Push>` keeps the observe/adopt/fast-forward/refuse rules and stores
   private evidence of what it published. A paired `<PullRequest>` write is
   authorized by that evidence, so a new run must publish again before writing.
-- `<Issue>`, pull-request reads, `<GitHub.Search>` and project snapshots reach
-  the configured transports under the same host ceilings and retain nothing.
+- `<Issue>`, pull-request reads, `<GitHub.Search>`, workflow-run reads and project
+  snapshots reach the configured transports under the same host ceilings and
+  retain nothing.
 
-Node and Bun register the same nineteen declarations and install no operational
+Node and Bun register the same twenty-one declarations and install no operational
 repository provider, so `xmd syntax` describes one language everywhere and
 every repository operation there reports an absent provider before a lock, a
 credential, a subprocess or a request exists. `<Dir>` is canonical core's
@@ -1158,8 +1159,8 @@ complete version and yields an error receipt.
 
 ## 5. GitHub reads
 
-`<GitHub.Search>`, `<Project.Items>` and `<Project.Fields>` read GitHub
-directly. They change nothing.
+`<GitHub.Search>`, `<Project.Items>`, `<Project.Fields>`, `<GitHub.Actions.Runs>`
+and `<GitHub.Actions.Runs.Get>` read GitHub directly. They change nothing.
 
 ### 5.1 GitHub repository search
 
@@ -1300,6 +1301,79 @@ Malformed definitions and failed pages fail the read without binding a partial
 array. REPL entries retain acknowledged field snapshots. Replay
 applies the host’s project URL admission rules and validates the retained array
 before restoring it without a GitHub request.
+
+### 5.4 GitHub Actions workflow runs
+
+`<GitHub.Actions.Runs>` lists one page of the selected repository's workflow
+runs. `<GitHub.Actions.Runs.Get>` reads one run by its ID:
+
+```xmd
+<GitHub.Actions.Runs workflow="ci.yml" branch="main" as="page" />
+<GitHub.Actions.Runs.Get id={page.runs[0].id} as="run" />
+```
+
+Both are self-closing components from the bundled Git Plugin and require `as`.
+They have separate prop contracts, and each refuses a prop the other declares.
+
+The listing accepts these props, all optional:
+
+| Prop | Value |
+| --- | --- |
+| `workflow` | A workflow's positive integer ID, or its filename ending in `.yml` or `.yaml`. A path and a numeric string are refused. |
+| `branch` | A nonempty head branch name |
+| `event` | A nonempty event name, such as `push` |
+| `headSha` | A full lowercase commit ID of 40 or 64 hexadecimal digits |
+| `page` | A positive integer, 1 by default |
+| `perPage` | An integer from 1 through 100, 20 by default |
+
+Without `workflow` the provider sends GET to
+`/repos/OWNER/REPOSITORY/actions/runs`. With it, the provider sends GET to
+`/repos/OWNER/REPOSITORY/actions/workflows/WORKFLOW/runs`. One invocation sends
+one request. GitHub makes 1,000 results accessible when `branch`, `event` or
+`headSha` filters a listing, so a filtered page whose first result would be
+beyond them is refused before authentication.
+
+The single read requires `id`, a positive safe integer, and sends GET to
+`/repos/OWNER/REPOSITORY/actions/runs/ID`. It answers with the run's latest
+attempt.
+
+The listing binds `{ totalCount, runs }`, with runs in GitHub's order. A complete
+empty page binds an empty `runs`. The single read binds one run. Each run holds
+exactly these members:
+
+| Member | Value |
+| --- | --- |
+| `id`, `runNumber`, `workflowId` | Positive integers. `id` stays the same across reruns. |
+| `runAttempt` | A positive integer that counts the run's attempts, or `null` when GitHub reports none |
+| `name`, `headBranch` | Text, or `null` when GitHub reports none |
+| `path`, `event`, `url` | The workflow file's path, the triggering event and the run's page |
+| `headSha` | The full head commit ID |
+| `status` | GitHub's state, such as `queued`, `in_progress` or `completed`, or `null` when GitHub reports none |
+| `conclusion` | GitHub's outcome, such as `success` or `failure`, or `null` before there is one |
+| `createdAt`, `updatedAt` | GitHub's timestamps |
+
+`status` and `conclusion` are not limited to the values listed. GitHub can omit a
+run's name and attempt, and each then binds `null`. A response that omits any
+other member, or gives one the wrong type, is malformed.
+
+Repository selection, authorization, API base and authentication are those of
+[repository search](#51-github-repository-search), in ordinary runs, REPL entries
+and workflow runs. A missing selection, an origin that does not name a GitHub
+repository and a repository the host does not admit are refused before a
+credential is read, and leave no record.
+
+A missing credential, a transport failure, a redirect and a status other than
+200 fail the read. So does a response that is malformed, names another
+repository or another run, or holds a run outside the requested numeric
+workflow, branch, event or head commit. GitHub alone applies a workflow
+filename. A failed read binds nothing, and its error withholds the
+provider's body and the transport's own text.
+
+An ordinary run reads afresh. A REPL entry or a workflow run retains each
+admitted repository, request and result as one `github_actions_runs` read.
+Replay validates the retained result against the request and restores it
+without a credential or a GitHub request. Two elements are two reads, so a
+document that reads one run again observes its new state.
 
 ## 6. Local repository reads
 
@@ -2107,23 +2181,24 @@ matter. Anything else answers `undefined`. A host compares its own list by `url`
 so one grammar decides both the list and the read.
 
 `useRetainedGitHubReads(retained)` installs the pull-request reads of §4, the
-check logs of §4.5 and the search of §5.1 for the calling scope and everything
-below it, for a host that retains them under one run. The Git package keeps the
-policy: the `allowed` list and `endpoint` of `XMD_WORKFLOW_GITHUB_PULL_REQUESTS`,
-the credential, the requests, and the construction and validation of the
-`pull_request_read` and `github_search` records. A host cannot state any of
-these. What it does state is a `RetainedGitHubReads`:
+check logs of §4.5, the search of §5.1 and the workflow-run reads of §5.4 for the
+calling scope and everything below it, for a host that retains them under one
+run. The Git package keeps the policy: the `allowed` list and `endpoint` of
+`XMD_WORKFLOW_GITHUB_PULL_REQUESTS`, the credential, the requests, and the
+construction and validation of the `pull_request_read`, `github_search` and
+`github_actions_runs` records. A host cannot state any of these. What it does
+state is a `RetainedGitHubReads`:
 
 | Member | What the host answers |
 | --- | --- |
 | `owner()` | `{ runId }`, the run a read or search belongs to. It is asked once each is admitted. |
-| `repository(selection)` | The locator the host retains for a selection it recognizes, or `undefined` when there is none. Throwing refuses the search. |
+| `repository(selection, element)` | The locator the host retains for a selection it recognizes, or `undefined` when there is none. Throwing refuses the search or workflow-run read, and `element` is the element a refusal names. |
 | `logs.project` | The root that a log's directory is relative to. It is part of each log effect's name, so a host keeps it the same for a run's whole life. |
 | `logs.retain` | A `CheckLogRetention`: the durable effect that commits a log's file and its receipt together |
 
 A read or search the list does not admit is refused before `owner()` is asked,
-so it leaves no record, reads no credential and sends nothing. A search asks
-`repository()` before it reads the list.
+so it leaves no record, reads no credential and sends nothing. A search or
+workflow-run read asks `repository()` before it reads the list.
 
 `logs.retain(description, publish)` answers with the effect for one log. Inside
 it the host calls `publish(write)` with the write that belongs to the
@@ -2133,9 +2208,9 @@ an admitted pull request, the download and its verification run inside
 `publish()`, so what they refuse is an error receipt.
 
 Each read, search and log opens its own session and reads its own credential.
-The configuration is read on first use and shared by all three. The host is
+The configuration is read on first use and shared by all of them. The host is
 handed no transport, session or credential. A REPL entry keeps its own
-installers (§§4.5 and 5.1).
+installers (§§4.5, 5.1 and 5.4).
 
 The repository and local Git seams have these identities and operation members:
 

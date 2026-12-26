@@ -78,7 +78,7 @@ Canonical `@executablemd/core` owns document execution, expansion, component sel
 
 Providers answer those operations. Runtime entrypoints install the appropriate adapters; shared orchestration does not discover a runtime or borrow another host when a capability is absent.
 
-`@executablemd/git` owns repository composition, Git operations, Git-host behavior, issues, and pull requests. It depends on Core, durable-streams, and runtime; Core imports no Git feature. For [GitHub repository search](specs/git-spec.md#51-github-repository-search), the authenticated Repository selection supplies the target and the Git adapter applies the execution host's read policy.
+`@executablemd/git` owns repository composition, Git operations, Git-host behavior, issues, and pull requests. It depends on Core, durable-streams, and runtime; Core imports no Git feature. For [GitHub repository search](specs/git-spec.md#51-github-repository-search) and [workflow-run reads](specs/git-spec.md#54-github-actions-workflow-runs), the authenticated Repository selection supplies the target and the Git adapter applies the execution host's read policy.
 
 `@executablemd/agent` owns the Agent vocabulary over Core: the `Agent` Api,
 the Agent, Session and Prompt components, Prompt journaling, provider

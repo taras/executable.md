@@ -13,9 +13,6 @@ import {
   worktreeRefusal,
 } from "@executablemd/git/deno";
 
-/** The element a GitHub search is written as. */
-export const SEARCH_ELEMENT = "<GitHub.Search>";
-
 /** The compositions a refusal can come from. */
 export type RefusalKind = Parameters<typeof refusalReason>[1];
 

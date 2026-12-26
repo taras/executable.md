@@ -21,7 +21,6 @@ import {
   type WorkflowWorkspaceAttachment,
 } from "../../deno.ts";
 import { sameRepositoryRecord } from "@executablemd/git";
-import { SEARCH_ELEMENT } from "./values.ts";
 import { GitOperationAdmissionError } from "@executablemd/git";
 import { agreedStored } from "./identity.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
@@ -70,7 +69,8 @@ export interface GitWorkspaceOptions {
    */
   readonly gitHubIssues?: GitHubIssuesOptions;
   /**
-   * How pull-request reads, repository search and check logs are installed.
+   * How pull-request reads, repository search, workflow-run reads and check logs
+   * are installed.
    *
    * A suite supplies one to read its own GitHub. Absent, the Git package's
    * installer is used, under the list and endpoint the operator configured. It
@@ -141,10 +141,12 @@ export function gitWorkspaceAttachment(
       *owner() {
         return { runId: (yield* getWorkflowRun()).runId };
       },
-      *repository(selection) {
+      // Authenticates a selection for search or a workflow-run read.
+      *repository(selection, element) {
         const refuse = () =>
           new GitOperationAdmissionError(
-            SEARCH_ELEMENT,
+            // Names the element that asked.
+            element,
             "the Repository in scope is not an authenticated selection.",
           );
         const record = selections.authenticate(selection, refuse);
@@ -154,7 +156,8 @@ export function gitWorkspaceAttachment(
           if (stored === undefined || !sameRepositoryRecord(stored.record, record)) {
             throw refuse();
           }
-          return agreedStored(stored, SEARCH_ELEMENT).locator;
+          // Answers with the retained locator, naming the asking element on disagreement.
+          return agreedStored(stored, element).locator;
         });
         if (!result.ok) {
           throw result.error;

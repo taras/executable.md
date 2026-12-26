@@ -1,7 +1,7 @@
 Long-form documentation for the repository-composition components.
 
-Sixteen components for working with repositories, branches, pull requests and
-issues from inside a document. They are mostly *regions*: `<Repository>` and
+Components for working with repositories, branches, pull requests, workflow runs
+and issues from inside a document. They are mostly *regions*: `<Repository>` and
 `<Worktree>` establish where the work happens, and the `Git.*`,
 `PullRequest.*` and issue components act inside whatever those established.
 `<Dir>` works the same way inside them and is canonical core's, so it is
@@ -354,6 +354,47 @@ most ten requests. [GitHub REST search rate limits](https://docs.github.com/en/r
 <GitHub.Search query="is:pr is:open label:bug" sort="created" perPage={100} paginate={true} as="pages" />
 <Query value={pages} yq="[.[].items[].html_url]" as="pullRequestUrls" />
 ```
+
+## GitHub.Actions.Runs
+
+List workflow runs in the selected GitHub repository. Every filter is optional.
+This lists the runs of `ci.yml` for one exact commit, then collects the ones that
+finished without succeeding:
+
+```xmd
+<GitHub.Actions.Runs workflow="ci.yml" headSha={pullRequest.headSha} as="page" />
+<Query value={page} yq='[.runs[] | select(.status == "completed" and .conclusion != "success")]' as="unsuccessful" />
+```
+
+`workflow` takes a workflow's numeric ID or its filename. `branch` and `event`
+narrow the listing further. `headSha` takes the full commit ID.
+
+`page` binds `{ totalCount, runs }`. Each run has its `id`, `runAttempt`,
+`headSha`, `headBranch`, `status`, `conclusion` and `url`, along with its
+workflow, event and timestamps. `conclusion` is `null` until the run finishes, so
+check `status` before you read it.
+
+One element reads one page of 20 runs. Set `perPage` to read up to 100, and repeat
+the element with an explicit `page` for more. GitHub makes only the first 1,000
+results accessible when you filter by `branch`, `event` or `headSha`.
+
+The host authorizes the repository exactly as it does for `GitHub.Search`.
+
+## GitHub.Actions.Runs.Get
+
+Read one workflow run in the selected GitHub repository by its numeric ID:
+
+```xmd
+<GitHub.Actions.Runs.Get id={page.runs[0].id} as="run" />
+```
+
+`run` binds the same record a listing holds, for the run's latest attempt. A
+rerun keeps the `id` and increases `runAttempt`, so compare both when you need to
+know whether you are looking at the same attempt. `runAttempt` and `status` are
+`null` when GitHub does not report them.
+
+Each element reads once. To follow a run to completion, read it again with
+another element and check `status`.
 
 ## Project.Items
 

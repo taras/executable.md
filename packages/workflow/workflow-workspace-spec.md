@@ -1332,7 +1332,7 @@ The three reads are [Git §4.3](../../specs/git-spec.md#43-pull-request-evidence
 workflow Agent has no network, so an objection its prompt does not render is an
 objection its review never saw. The run's `allowed` list in
 `XMD_WORKFLOW_GITHUB_PULL_REQUESTS` is checked before a session is opened.
-The run's reads, check logs and repository search are installed through the Git
+The run's reads, check logs, repository search and workflow-run reads are installed through the Git
 package's `useRetainedGitHubReads()`
 ([Git §10](../../specs/git-spec.md#10-package-boundaries)), which owns that list,
 the endpoint and the credential. The run supplies its own id, the locator of an
@@ -1382,6 +1382,13 @@ request and full result as one `github_search` read. Pagination mode is part
 of the request identity. Replay validates every retained page against the
 admitted request and restores the result without opening a GitHub session.
 A failed later page publishes no successful partial result.
+
+#### GitHub Actions workflow runs
+
+The reads are [Git §5.4](../../specs/git-spec.md#54-github-actions-workflow-runs),
+under the run's `XMD_WORKFLOW_GITHUB_PULL_REQUESTS` ceiling. A workflow run
+retains each admitted read as one `github_actions_runs` read, and a fork inherits
+it.
 
 #### GitHub project items
 
