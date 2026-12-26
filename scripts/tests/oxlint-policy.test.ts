@@ -6,6 +6,8 @@ import { until } from "effection";
 import { symlink } from "node:fs/promises";
 import type { Operation } from "effection";
 import path from "node:path";
+import process from "node:process";
+import { shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 
 import { ROOT, runOxlint } from "./oxlint.ts";
@@ -342,7 +344,11 @@ function* subject(source: string, name = "subject.ts"): Operation<string> {
 }
 
 function architecture(file: string, script = path.join(ROOT, "scripts/lint-architecture.js")) {
-  return exec("node", { arguments: [script, file], cwd: ROOT }).join();
+  const bun = process.versions.bun !== undefined;
+  return exec(bun ? shellQuote(process.execPath) : "node", {
+    arguments: bun ? ["--no-install", "--no-env-file", script, file] : [script, file],
+    cwd: ROOT,
+  }).join();
 }
 
 describe("banned prose words", () => {

@@ -831,6 +831,18 @@ and the [authoring conventions](../.agents/executable-style.md#writing-gherkin-s
 BDD syntax such as `describe`, `it`, `beforeEach`, and `beforeAll` is not
 supported.
 
+## Static checks in a separate Bun checkout
+
+After [Bun setup](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline),
+run `bun --no-install --no-env-file scripts/lint-bun.ts`. It checks source and
+prose lint, architecture, formatting, and dead code in that order. It checks
+Bun readiness before launching a tool and returns the first failure's exit
+status. The tools run through the invoking Bun using the checkout's locked
+JavaScript entries. They install nothing and leave checked files unchanged.
+
+Use `--dead-code` to run Knip alone or `--fmt-write` to explicitly rewrite
+formatting under `packages` and `scripts`.
+
 ## Repository Runtime Suites
 
 The sections above specify the Executable Markdown testing language. This one
