@@ -193,7 +193,7 @@ function* get({ id }: Record<string, Json>): Operation<WorkflowRun> {
   // Narrows the ID the schema has already checked.
   if (typeof id !== "number") {
     // Refuses rather than asking about an unnamed run.
-    throw new GitOperationAdmissionError(RUN_ELEMENT, "id must be a workflow run's numeric ID");
+    throw new GitOperationAdmissionError(RUN_ELEMENT, "Use a positive integer for `id`");
   }
   // Asks the provider about this run in the selected repository.
   return yield* GitHubActionsRuns.operations.get(yield* target(RUN_ELEMENT), id);
