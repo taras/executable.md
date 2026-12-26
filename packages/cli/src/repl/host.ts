@@ -52,6 +52,13 @@ export interface AssetImportRequest {
   readonly destination: string;
 }
 
+export interface PrivateFileWriteRequest {
+  readonly temporary: string;
+  readonly target: string;
+  readonly content: string;
+  readonly shouldPublish?: () => boolean;
+}
+
 export interface ReplHostApi {
   /** Refuse a project directory this process cannot read and search. */
   checkProjectAccess(directory: string): Operation<void>;
@@ -95,6 +102,13 @@ export interface ReplHostApi {
   appendRecord(path: string, record: string): Operation<void>;
   /** Append to the exact journal version this execution has acknowledged. */
   appendEntryRecord(path: string, record: string, check: JournalAppend): Operation<void>;
+  /**
+   * Atomically write a private 0o600 session file through an exclusively opened
+   * handle, joining every started native call before cleanup.
+   */
+  writePrivateFile(request: PrivateFileWriteRequest): Operation<"written" | "stale">;
+  /** Remove a private session file, joining any started unlink before unwinding. */
+  removePrivateFile(path: string): Operation<void>;
 }
 
 export const ReplHost: Api<ReplHostApi> = createApi<ReplHostApi>("ReplHost", {
@@ -131,5 +145,13 @@ export const ReplHost: Api<ReplHostApi> = createApi<ReplHostApi>("ReplHost", {
   // deno-lint-ignore require-yield
   *appendEntryRecord(_path: string, _record: string, _check: JournalAppend): Operation<void> {
     throw new ReplHostError("appending to a validated entry history");
+  },
+  // deno-lint-ignore require-yield
+  *writePrivateFile(_request: PrivateFileWriteRequest): Operation<"written" | "stale"> {
+    throw new ReplHostError("writing a private session file");
+  },
+  // deno-lint-ignore require-yield
+  *removePrivateFile(_path: string): Operation<void> {
+    throw new ReplHostError("removing a private session file");
   },
 });

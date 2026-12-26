@@ -44,8 +44,14 @@ interface Part {
   readonly token: ReplPresentationRole;
 }
 
-/** What a tag and an attribute may be called. */
-const NAME = /^[A-Za-z_][A-Za-z0-9_.:-]*/;
+/** What a tag and an attribute may be called, anchored at a sticky offset. */
+const NAME_AT = /[A-Za-z_][A-Za-z0-9_.:-]*/y;
+
+/** A tag opener at a sticky offset. */
+const TAG_OPEN_AT = /<\/?[A-Za-z_]/y;
+
+/** A backtick delimiter run at a sticky offset. */
+const BACKTICKS_AT = /`+/y;
 
 /** A heading, as the source writes one. */
 const HEADING = /^(\s*)(#{1,6}(?:\s.*)?)$/;
@@ -84,26 +90,30 @@ function classifySourceLine(line: string, context: { tag: boolean }): readonly R
       context.tag = stepped.tag;
       continue;
     }
-    const rest = line.slice(at);
-    const opened = /^<\/?[A-Za-z_]/.test(rest);
-    if (opened) {
-      const delimiter = rest.startsWith("</") ? "</" : "<";
-      parts.push({ text: delimiter, token: "xmd-delimiter" });
-      at += delimiter.length;
-      const name = NAME.exec(line.slice(at));
-      if (name !== null) {
-        parts.push({ text: name[0], token: "xmd-tag" });
-        at += name[0].length;
+    const ch = line.charCodeAt(at);
+    if (ch === 0x3c) {
+      TAG_OPEN_AT.lastIndex = at;
+      if (TAG_OPEN_AT.test(line)) {
+        const delimiter = line.charCodeAt(at + 1) === 0x2f ? "</" : "<";
+        parts.push({ text: delimiter, token: "xmd-delimiter" });
+        at += delimiter.length;
+        NAME_AT.lastIndex = at;
+        const name = NAME_AT.exec(line);
+        if (name !== null) {
+          parts.push({ text: name[0], token: "xmd-tag" });
+          at += name[0].length;
+        }
+        context.tag = true;
+        continue;
       }
-      context.tag = true;
-      continue;
     }
-    if (rest.startsWith("{")) {
+    if (ch === 0x7b) {
       at = reference(line, at, parts);
       continue;
     }
-    if (rest.startsWith("`")) {
-      const delimiter = /^`+/.exec(rest)![0];
+    if (ch === 0x60) {
+      BACKTICKS_AT.lastIndex = at;
+      const delimiter = BACKTICKS_AT.exec(line)![0];
       const close = line.indexOf(delimiter, at + delimiter.length);
       const end = close < 0 ? line.length : close + delimiter.length;
       parts.push({ text: line.slice(at, end), token: "markdown-code" });
@@ -119,41 +129,58 @@ function classifySourceLine(line: string, context: { tag: boolean }): readonly R
 
 /** Highlight a document without parsing or formatting an unfinished draft. */
 export function sourceDocumentRuns(lines: readonly string[]): readonly (readonly ReplTokenRun[])[] {
-  const context = { tag: false };
-  let fence: { marker: string; length: number } | undefined;
+  let state = SOURCE_START;
   return lines.map((line) => {
-    const marker = context.tag ? null : /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    const code = fence !== undefined || marker !== null;
-    if (marker && !fence) {
-      fence = { marker: marker[1][0], length: marker[1].length };
-    } else if (
-      marker &&
-      fence &&
-      marker[1][0] === fence.marker &&
-      marker[1].length >= fence.length &&
-      !marker[2].trim()
-    ) {
-      fence = undefined;
-    }
-    return code
-      ? tokenRuns([{ text: line, token: "markdown-code" }])
-      : classifySourceLine(line, context);
+    const read = sourceLineRuns(line, state);
+    state = read.next;
+    return read.runs;
   });
+}
+
+/** What a line's highlighting takes from the lines above it. */
+export interface ReplSourceState {
+  readonly tag: boolean;
+  readonly fence?: { readonly marker: string; readonly length: number };
+}
+
+export const SOURCE_START: ReplSourceState = Object.freeze({ tag: false });
+
+/** Highlight one line, and say what the line after it starts from. */
+export function sourceLineRuns(
+  line: string,
+  { tag, fence }: ReplSourceState,
+): { readonly runs: readonly ReplTokenRun[]; readonly next: ReplSourceState } {
+  const marker = tag ? null : /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  if (fence === undefined && marker === null) {
+    const context = { tag };
+    const runs = classifySourceLine(line, context);
+    return { runs, next: context };
+  }
+  const runs = tokenRuns([{ text: line, token: "markdown-code" }]);
+  if (marker === null) {
+    return { runs, next: { tag, fence } };
+  }
+  if (fence === undefined) {
+    return { runs, next: { tag, fence: { marker: marker[1][0], length: marker[1].length } } };
+  }
+  const closes =
+    marker[1][0] === fence.marker && marker[1].length >= fence.length && !marker[2].trim();
+  return { runs, next: closes ? { tag } : { tag, fence } };
 }
 
 /** One step inside a tag: where the next one starts, and whether the tag is still open. */
 function withinTag(line: string, at: number, parts: Part[]): { at: number; tag: boolean } {
-  const rest = line.slice(at);
-  if (rest.startsWith("/>")) {
+  const ch = line.charCodeAt(at);
+  if (ch === 0x2f && line.charCodeAt(at + 1) === 0x3e) {
     parts.push({ text: "/>", token: "xmd-delimiter" });
     return { at: at + 2, tag: false };
   }
-  if (rest.startsWith(">")) {
+  if (ch === 0x3e) {
     parts.push({ text: ">", token: "xmd-delimiter" });
     return { at: at + 1, tag: false };
   }
-  if (rest.startsWith('"') || rest.startsWith("'")) {
-    const quote = rest[0];
+  if (ch === 0x22 || ch === 0x27) {
+    const quote = line[at];
     let end = at + 1;
     while (end < line.length && line[end] !== quote) {
       end += 1;
@@ -164,14 +191,15 @@ function withinTag(line: string, at: number, parts: Part[]): { at: number; tag: 
     parts.push({ text: line.slice(at, closed), token: "xmd-value" });
     return { at: closed, tag: true };
   }
-  if (rest.startsWith("{")) {
+  if (ch === 0x7b) {
     return { at: reference(line, at, parts), tag: true };
   }
-  if (rest.startsWith("=")) {
+  if (ch === 0x3d) {
     parts.push({ text: "=", token: "punctuation" });
     return { at: at + 1, tag: true };
   }
-  const name = NAME.exec(rest);
+  NAME_AT.lastIndex = at;
+  const name = NAME_AT.exec(line);
   if (name !== null) {
     parts.push({ text: name[0], token: "xmd-attribute" });
     return { at: at + name[0].length, tag: true };

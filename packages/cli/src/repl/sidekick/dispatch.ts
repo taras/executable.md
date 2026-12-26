@@ -14,7 +14,12 @@ import { API } from "@executablemd/runtime";
 import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
 import { SidekickOwnerError, SidekickStopped, WaitingAttachmentCancelled } from "./owner.ts";
-import type { SidekickMessageOptions, SidekickOwner, SidekickTurn } from "./owner.ts";
+import type {
+  SidekickMessageOptions,
+  SidekickOwner,
+  SidekickReplyPolicy,
+  SidekickTurn,
+} from "./owner.ts";
 import { SIDEKICK_QUEUE_CAPACITY, SIDEKICK_MESSAGE_BYTES } from "./repository.ts";
 import type { SavedSidekickQueue } from "./repository.ts";
 import type { RecoveryDecisionRecord } from "./recovery-record.ts";
@@ -117,6 +122,7 @@ export interface SidekickMessageReference {
 export interface SidekickDispatchSnapshot {
   readonly origin: MessageOrigin;
   readonly state: "queued" | "active" | "settled";
+  readonly held?: SidekickQueueSnapshot["held"];
   readonly message: SidekickMessageReference | undefined;
   readonly reading: SidekickOwner["reading"];
   readonly live: SidekickOwner["live"];
@@ -146,8 +152,15 @@ export interface SidekickQueueSnapshot {
     | { readonly kind: "failure"; readonly reason: string }
     | undefined;
 }
+export interface SidekickSendOptions {
+  readonly replyPolicy?: SidekickReplyPolicy;
+}
 export interface SidekickDispatch {
-  send(text: string, instruction?: Instruction): Operation<Result<SidekickExchange>>;
+  send(
+    text: string,
+    instruction?: Instruction,
+    options?: SidekickSendOptions,
+  ): Operation<Result<SidekickExchange>>;
   sendWhenIdle(text: string): Operation<Result<SidekickExchange>>;
   readonly current: SidekickExchange | undefined;
   readonly queue: SidekickQueueSnapshot;
@@ -205,6 +218,7 @@ export function* useSidekickDispatch(options: {
     readonly stop: number | undefined;
     readonly local: boolean;
     conversation(): string | undefined;
+    publishSnapshot(): void;
     start(): void;
     activate(running: Running, prepared?: Prepared): Result<Activated>;
     dispose(withdrawn?: boolean): void;
@@ -226,6 +240,21 @@ export function* useSidekickDispatch(options: {
   function updated(): void {
     admission.pending(pending.length);
     options.changed();
+  }
+  function sameHeld(
+    left: SidekickQueueSnapshot["held"],
+    right: SidekickQueueSnapshot["held"],
+  ): boolean {
+    return left?.kind === right?.kind && left?.reason === right?.reason;
+  }
+  function setHeld(next: SidekickQueueSnapshot["held"]): void {
+    const moved = !sameHeld(held, next);
+    held = next;
+    if (moved) {
+      for (const one of pending) {
+        one.publishSnapshot();
+      }
+    }
   }
   function eligible(item: { readonly stop: number | undefined } | undefined): boolean {
     return item?.stop !== undefined && owner.humanStop?.at === item.stop;
@@ -262,7 +291,7 @@ export function* useSidekickDispatch(options: {
     }
     const ready = guard(pending[0]);
     if (!ready.ok) {
-      held = Object.freeze({ kind: "failure", reason: ready.error.message });
+      setHeld(Object.freeze({ kind: "failure", reason: ready.error.message }));
       updated();
       return;
     }
@@ -304,9 +333,9 @@ export function* useSidekickDispatch(options: {
       if (!owner.reading.ok || saved.conversation !== (owner.reading.value.active ?? null)) {
         return;
       }
-      held = Object.freeze({ kind: "paused" });
+      setHeld(Object.freeze({ kind: "paused" }));
       for (const text of saved.messages) {
-        const staged = yield* dispatch.send(text, undefined, false, true);
+        const staged = yield* enqueue(text, undefined, { restoring: true });
         if (!staged.ok) {
           throw staged.error;
         }
@@ -338,7 +367,7 @@ export function* useSidekickDispatch(options: {
       if (activeFamily !== undefined) {
         activeFamily.holdRequested = true;
       }
-      held = pending.length === 0 ? undefined : STOPPED;
+      setHeld(pending.length === 0 ? undefined : STOPPED);
       updated();
     },
     *resume() {
@@ -355,7 +384,7 @@ export function* useSidekickDispatch(options: {
       if (activeFamily !== undefined) {
         activeFamily.holdRequested = false;
       }
-      held = undefined;
+      setHeld(undefined);
       updated();
       advance();
       return Ok(undefined);
@@ -373,528 +402,540 @@ export function* useSidekickDispatch(options: {
         : Err(new Error("This live owner has no established association for that message."));
     },
     sendWhenIdle: (text): Operation<Result<SidekickExchange>> =>
-      dispatch.send(text, undefined, true),
-    *send(
+      enqueue(text, undefined, { idleOnly: true }),
+    send(
       text: string,
       instruction?: Instruction,
-      idleOnly = false,
-      restoring = false,
+      sendOptions?: SidekickSendOptions,
     ): Operation<Result<SidekickExchange>> {
-      if (explicitRecovery) {
-        return Err(new Error("The Sidekick is preparing a recovery message."));
+      return enqueue(text, instruction, { replyPolicy: sendOptions?.replyPolicy });
+    },
+  } satisfies SidekickDispatch;
+
+  function* enqueue(
+    text: string,
+    instruction?: Instruction,
+    sendOptions: {
+      readonly idleOnly?: boolean;
+      readonly restoring?: boolean;
+      readonly replyPolicy?: SidekickReplyPolicy;
+    } = {},
+  ): Operation<Result<SidekickExchange>> {
+    const { idleOnly = false, restoring = false, replyPolicy } = sendOptions;
+    if (explicitRecovery) {
+      return Err(new Error("The Sidekick is preparing a recovery message."));
+    }
+    if (idleOnly && !idleEligible()) {
+      return idleRefusal();
+    }
+    const origin: MessageOrigin = restoring
+      ? { kind: "ui" }
+      : Object.freeze({ ...(yield* SidekickOrigin.expect()) });
+    if (idleOnly && !idleEligible()) {
+      return idleRefusal();
+    }
+    const recoveryCurrent = restoring ? undefined : yield* SidekickRecoveryCurrent.get();
+    if (closing) {
+      return Err(new Error("The Sidekick dispatch is closing."));
+    }
+    if (idleOnly && !idleEligible()) {
+      return idleRefusal();
+    }
+    if (recoveryCurrent !== undefined && !owner.recoveryPending) {
+      return Err(new Error("The recovery message is no longer current."));
+    }
+    const recover =
+      origin.kind === "ui" &&
+      instruction?.from === "composer" &&
+      recoveryCurrent !== undefined &&
+      owner.recoveryPending;
+    const stop =
+      origin.kind === "ui" &&
+      instruction?.from !== "saved" &&
+      (held?.kind === "stopped" ||
+        (held === undefined && pending.length === 0 && owner.recoveryPending))
+        ? owner.humanStop?.at
+        : undefined;
+    const retry = instruction?.from === "saved" ? instruction : undefined;
+    const retryWhileHeld =
+      origin.kind === "ui" &&
+      retry !== undefined &&
+      held !== undefined &&
+      current === undefined &&
+      preparing === undefined &&
+      !owner.busy;
+    if (!recover && !restoring) {
+      const ready = guard({ stop });
+      if (!ready.ok) {
+        return ready;
       }
-      if (idleOnly && !idleEligible()) {
-        return idleRefusal();
+      if (!retryWhileHeld && held?.kind === "failure") {
+        return Err(new Error(held.reason));
       }
-      const origin: MessageOrigin = restoring
-        ? { kind: "ui" }
-        : Object.freeze({ ...(yield* SidekickOrigin.expect()) });
-      if (idleOnly && !idleEligible()) {
-        return idleRefusal();
+    }
+    if (text.trim().length === 0 || (origin.kind === "acp" && origin.attachment.length === 0)) {
+      return Err(new Error("A Sidekick dispatch requires text and an identified origin."));
+    }
+    if (new TextEncoder().encode(text).length > SIDEKICK_MESSAGE_BYTES) {
+      return Err(new Error("A Sidekick message may contain at most 65536 UTF-8 bytes."));
+    }
+    if (!recover && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
+      return Err(
+        new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
+      );
+    }
+    const agent = owner.agent;
+    const selected = owner.reading;
+    const conversation = selected.ok ? selected.value.active : undefined;
+    if (retry !== undefined && retry.conversation !== conversation) {
+      return Err(new Error("The selected Sidekick conversation changed before dispatch."));
+    }
+    const captured = instruction === undefined ? undefined : Object.freeze({ ...instruction });
+    const answer = withResolvers<Result<SidekickTurn>>();
+    const changed = createSignal<SidekickDispatchSnapshot, never>();
+    let message: SidekickMessageReference | undefined;
+    let terminal: Result<SidekickTurn> | undefined;
+    let completed: SidekickDispatchSnapshot | undefined;
+    let state: SidekickDispatchSnapshot["state"] = "queued";
+    let stopped = false;
+    let running: Running | undefined;
+    function snapshot(): SidekickDispatchSnapshot {
+      return (
+        completed ??
+        Object.freeze({
+          origin,
+          state,
+          ...(state === "queued" && held !== undefined ? { held } : {}),
+          message,
+          reading: owner.reading,
+          live: state === "active" ? owner.live : undefined,
+          preview: state === "active" ? owner.previewing : undefined,
+          terminal,
+        })
+      );
+    }
+    function publishSnapshot(): void {
+      changed.send(snapshot());
+    }
+    function publish(): void {
+      publishSnapshot();
+      updated();
+    }
+    function settle(result: Result<SidekickTurn>): void {
+      if (terminal !== undefined) {
+        return;
       }
-      const recoveryCurrent = restoring ? undefined : yield* SidekickRecoveryCurrent.get();
-      if (closing) {
-        return Err(new Error("The Sidekick dispatch is closing."));
-      }
-      if (idleOnly && !idleEligible()) {
-        return idleRefusal();
-      }
-      if (recoveryCurrent !== undefined && !owner.recoveryPending) {
-        return Err(new Error("The recovery message is no longer current."));
-      }
-      const recover =
-        origin.kind === "ui" &&
-        instruction?.from === "composer" &&
-        recoveryCurrent !== undefined &&
-        owner.recoveryPending;
-      const stop =
-        origin.kind === "ui" &&
-        instruction?.from !== "saved" &&
-        (held?.kind === "stopped" ||
-          (held === undefined && pending.length === 0 && owner.recoveryPending))
-          ? owner.humanStop?.at
-          : undefined;
-      const retry = instruction?.from === "saved" ? instruction : undefined;
-      const retryWhileHeld =
-        origin.kind === "ui" &&
-        retry !== undefined &&
-        held !== undefined &&
-        current === undefined &&
-        preparing === undefined &&
-        !owner.busy;
-      if (!recover && !restoring) {
-        const ready = guard({ stop });
-        if (!ready.ok) {
-          return ready;
+      const { held: _held, ...final } = snapshot();
+      state = "settled";
+      terminal = result;
+      completed = Object.freeze({ ...final, state, terminal });
+      publish();
+      answer.resolve(result);
+    }
+    function dispose(withdrawn = false): void {
+      const index = pending.indexOf(entry);
+      if (index !== -1) {
+        pending.splice(index, 1);
+        if (pending.length === 0) {
+          setHeld(undefined);
         }
-        if (!retryWhileHeld && held?.kind === "failure") {
-          return Err(new Error(held.reason));
-        }
-      }
-      if (text.trim().length === 0 || (origin.kind === "acp" && origin.attachment.length === 0)) {
-        return Err(new Error("A Sidekick dispatch requires text and an identified origin."));
-      }
-      if (new TextEncoder().encode(text).length > SIDEKICK_MESSAGE_BYTES) {
-        return Err(new Error("A Sidekick message may contain at most 65536 UTF-8 bytes."));
-      }
-      if (!recover && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
-        return Err(
-          new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
+        const reason = "The Sidekick exchange was cancelled before sending.";
+        settle(
+          Err(
+            withdrawn && origin.kind === "acp"
+              ? new WaitingAttachmentCancelled(reason)
+              : new SidekickOwnerError(reason),
+          ),
         );
       }
-      const agent = owner.agent;
-      const selected = owner.reading;
-      const conversation = selected.ok ? selected.value.active : undefined;
-      if (retry !== undefined && retry.conversation !== conversation) {
-        return Err(new Error("The selected Sidekick conversation changed before dispatch."));
-      }
-      const captured = instruction === undefined ? undefined : Object.freeze({ ...instruction });
-      const answer = withResolvers<Result<SidekickTurn>>();
-      const changed = createSignal<SidekickDispatchSnapshot, never>();
-      let message: SidekickMessageReference | undefined;
-      let terminal: Result<SidekickTurn> | undefined;
-      let completed: SidekickDispatchSnapshot | undefined;
-      let state: SidekickDispatchSnapshot["state"] = "queued";
-      let stopped = false;
-      let running: Running | undefined;
-      function snapshot(): SidekickDispatchSnapshot {
-        return (
-          completed ??
-          Object.freeze({
-            origin,
-            state,
-            message,
-            reading: owner.reading,
-            live: state === "active" ? owner.live : undefined,
-            preview: state === "active" ? owner.previewing : undefined,
-            terminal,
-          })
-        );
-      }
-      function publishSnapshot(): void {
-        changed.send(snapshot());
-      }
-      function publish(): void {
-        publishSnapshot();
-        updated();
-      }
-      function settle(result: Result<SidekickTurn>): void {
+    }
+    const exchange: SidekickExchange = {
+      get snapshot() {
+        return snapshot();
+      },
+      completion: answer.operation,
+      *observe() {
+        const changes = yield* changed;
+        return { snapshot: snapshot(), changes };
+      },
+      *cancel(reason?: "human"): Operation<void> {
+        const binding = preparing?.entry === entry ? preparing : undefined;
+        if (state === "queued" && binding !== undefined) {
+          binding.withdraw();
+          if (binding.task !== undefined) {
+            yield* binding.task;
+          }
+        }
+        if (state === "queued") {
+          dispose(true);
+          if (binding !== undefined) {
+            advance();
+          }
+          return;
+        }
         if (terminal !== undefined) {
           return;
         }
-        const final = snapshot();
-        state = "settled";
-        terminal = result;
-        completed = Object.freeze({ ...final, state, terminal });
-        publish();
-        answer.resolve(result);
-      }
-      function dispose(withdrawn = false): void {
+        if (!stopped && current === exchange) {
+          stopped = true;
+          if (running !== undefined) {
+            running.stopped = true;
+          }
+          yield* owner.stop(reason);
+        }
+        if (running?.task !== undefined) {
+          yield* running.task;
+        }
+      },
+    };
+    const entry: Pending = {
+      row: Object.freeze({ key: `pending-${++sequence}`, text, exchange }),
+      stop,
+      local: restoring || (origin.kind === "ui" && instruction?.from === "composer"),
+      conversation: () => conversation ?? association,
+      publishSnapshot,
+      dispose,
+      activate(family: Running, prepared?: Prepared): Result<Activated> {
+        const now = owner.reading;
+        if (
+          !now.ok ||
+          (recover
+            ? now.value.active !== conversation
+            : (conversation ?? association) !== undefined &&
+              now.value.active !== (conversation ?? association)) ||
+          owner.agent !== agent
+        ) {
+          if (prepared !== undefined) {
+            admission.releaseMessage(prepared.reservation);
+          }
+          const reason = "The selected Sidekick conversation changed before dispatch.";
+          setHeld(Object.freeze({ kind: "failure", reason }));
+          updated();
+          return Err(new Error(reason));
+        }
+        const reserved =
+          prepared === undefined
+            ? admission.messageReservation(captured)
+            : Ok(prepared.reservation);
+        if (!reserved.ok) {
+          setHeld(Object.freeze({ kind: "failure", reason: reserved.error.message }));
+          updated();
+          return reserved;
+        }
         const index = pending.indexOf(entry);
         if (index !== -1) {
           pending.splice(index, 1);
-          if (pending.length === 0) {
-            held = undefined;
-          }
-          const reason = "The Sidekick exchange was cancelled before sending.";
-          settle(
-            Err(
-              withdrawn && origin.kind === "acp"
-                ? new WaitingAttachmentCancelled(reason)
-                : new SidekickOwnerError(reason),
-            ),
-          );
         }
-      }
-      const exchange: SidekickExchange = {
-        get snapshot() {
-          return snapshot();
-        },
-        completion: answer.operation,
-        *observe() {
-          const changes = yield* changed;
-          return { snapshot: snapshot(), changes };
-        },
-        *cancel(reason?: "human"): Operation<void> {
-          const binding = preparing?.entry === entry ? preparing : undefined;
-          if (state === "queued" && binding !== undefined) {
-            binding.withdraw();
-            if (binding.task !== undefined) {
-              yield* binding.task;
-            }
+        state = "active";
+        current = exchange;
+        activeFamily = family;
+        running = family;
+        family.publishSnapshot = publishSnapshot;
+        family.finish = (result) => {
+          admission.releaseMessage(reserved.value);
+          if (current === exchange) {
+            current = undefined;
+            activeFamily = undefined;
           }
-          if (state === "queued") {
-            dispose(true);
-            if (binding !== undefined) {
-              advance();
-            }
-            return;
-          }
-          if (terminal !== undefined) {
-            return;
-          }
-          if (!stopped && current === exchange) {
-            stopped = true;
-            if (running !== undefined) {
-              running.stopped = true;
-            }
-            yield* owner.stop(reason);
-          }
-          if (running?.task !== undefined) {
-            yield* running.task;
-          }
-        },
-      };
-      const entry: Pending = {
-        row: Object.freeze({ key: `pending-${++sequence}`, text, exchange }),
-        stop,
-        local: restoring || (origin.kind === "ui" && instruction?.from === "composer"),
-        conversation: () => conversation ?? association,
-        dispose,
-        activate(family: Running, prepared?: Prepared): Result<Activated> {
-          const now = owner.reading;
-          if (
-            !now.ok ||
-            (recover
-              ? now.value.active !== conversation
-              : (conversation ?? association) !== undefined &&
-                now.value.active !== (conversation ?? association)) ||
-            owner.agent !== agent
-          ) {
-            if (prepared !== undefined) {
-              admission.releaseMessage(prepared.reservation);
-            }
-            held = Object.freeze({
-              kind: "failure",
-              reason: "The selected Sidekick conversation changed before dispatch.",
-            });
-            updated();
-            return Err(new Error(held.reason));
-          }
-          const reserved =
-            prepared === undefined
-              ? admission.messageReservation(captured)
-              : Ok(prepared.reservation);
-          if (!reserved.ok) {
-            held = Object.freeze({ kind: "failure", reason: reserved.error.message });
-            updated();
-            return reserved;
-          }
-          const index = pending.indexOf(entry);
-          if (index !== -1) {
-            pending.splice(index, 1);
-          }
-          state = "active";
-          current = exchange;
-          activeFamily = family;
-          running = family;
-          family.publishSnapshot = publishSnapshot;
-          family.finish = (result) => {
-            admission.releaseMessage(reserved.value);
-            if (current === exchange) {
-              current = undefined;
-              activeFamily = undefined;
-            }
-            settle(result);
-          };
-          publish();
-          return Ok({
-            text,
-            options: {
-              origin,
-              ...(prepared === undefined
-                ? {}
-                : {
-                    recovery: prepared.recovery,
-                    acknowledgeRecovery: recover,
-                  }),
-              saved(conversation, id) {
-                association = conversation;
-                message = Object.freeze({ execution: options.execution, conversation, id });
-                messages.set(id, exchange);
-                publish();
-              },
-            },
-          });
-        },
-        start(): void {
-          if (eligible(entry)) {
-            prepare();
-          } else {
-            launch(undefined);
-          }
-        },
-      };
-      // Bound while still waiting at the head, so a refusal leaves it there and
-      // sends nothing.
-      function prepare(): void {
-        const reserved = admission.messageReservation(captured);
-        if (!reserved.ok) {
-          held = Object.freeze({ kind: "failure", reason: reserved.error.message });
-          updated();
-          return;
-        }
-        let withdrawn = false;
-        const bound = () =>
-          live && !closing && !withdrawn && pending[0] === entry && eligible(entry);
-        const marker: NonNullable<typeof preparing> = {
-          entry,
-          task: undefined,
-          withdraw() {
-            withdrawn = true;
-          },
+          settle(result);
         };
-        preparing = marker;
-        marker.task = root.run(function* (): Operation<void> {
-          let prepared: Result<{
-            readonly decision: RecoveryDecisionRecord;
-            readonly account: string;
-          }> = Err(new Error("The stopped conversation changed before dispatch."));
-          let returned = false;
-          try {
-            prepared = yield* bindContinuation(bound);
-            returned = true;
-          } finally {
-            if (preparing === marker) {
-              preparing = undefined;
-            }
-            if (!returned) {
-              live = false;
-              admission.releaseMessage(reserved.value);
-            }
+        publish();
+        return Ok({
+          text,
+          options: {
+            origin,
+            ...(replyPolicy === undefined ? {} : { replyPolicy }),
+            ...(prepared === undefined
+              ? {}
+              : {
+                  recovery: prepared.recovery,
+                  acknowledgeRecovery: recover,
+                }),
+            saved(conversation, id) {
+              association = conversation;
+              message = Object.freeze({ execution: options.execution, conversation, id });
+              messages.set(id, exchange);
+              publish();
+            },
+          },
+        });
+      },
+      start(): void {
+        if (eligible(entry)) {
+          prepare();
+        } else {
+          launch(undefined);
+        }
+      },
+    };
+    // Bound while still waiting at the head, so a refusal leaves it there and
+    // sends nothing.
+    function prepare(): void {
+      const reserved = admission.messageReservation(captured);
+      if (!reserved.ok) {
+        setHeld(Object.freeze({ kind: "failure", reason: reserved.error.message }));
+        updated();
+        return;
+      }
+      let withdrawn = false;
+      const bound = () => live && !closing && !withdrawn && pending[0] === entry && eligible(entry);
+      const marker: NonNullable<typeof preparing> = {
+        entry,
+        task: undefined,
+        withdraw() {
+          withdrawn = true;
+        },
+      };
+      preparing = marker;
+      marker.task = root.run(function* (): Operation<void> {
+        let prepared: Result<{
+          readonly decision: RecoveryDecisionRecord;
+          readonly account: string;
+        }> = Err(new Error("The stopped conversation changed before dispatch."));
+        let returned = false;
+        try {
+          prepared = yield* bindContinuation(bound);
+          returned = true;
+        } finally {
+          if (preparing === marker) {
+            preparing = undefined;
           }
-          if (!prepared.ok || !bound()) {
+          if (!returned) {
+            live = false;
             admission.releaseMessage(reserved.value);
-            if (live && !withdrawn && pending.includes(entry)) {
-              held = Object.freeze({
+          }
+        }
+        if (!prepared.ok || !bound()) {
+          admission.releaseMessage(reserved.value);
+          if (live && !withdrawn && pending.includes(entry)) {
+            setHeld(
+              Object.freeze({
                 kind: "failure",
                 reason: prepared.ok
                   ? "The stopped conversation changed before dispatch."
                   : prepared.error.message,
-              });
-            }
-            updated();
-            return;
+              }),
+            );
           }
-          launch({
-            reservation: reserved.value,
-            recovery: { decision: prepared.value.decision, account: prepared.value.account },
-          });
-        });
-      }
-      function bindContinuation(bound: () => boolean): Operation<Result<Prepared["recovery"]>> {
-        return scoped(function* (): Operation<Result<Prepared["recovery"]>> {
-          const review = yield* owner.reviewRecovery();
-          if (!review.ok) {
-            return review;
-          }
-          if (options.reconcile === undefined) {
-            return Err(new Error("Submit reconciliation is unavailable to this dispatch."));
-          }
-          const reconciled = yield* options.reconcile();
-          if (!reconciled.ok) {
-            return reconciled;
-          }
-          if (!bound()) {
-            return Err(new Error("The stopped conversation changed before dispatch."));
-          }
-          const resolved = new Set(
-            (reconciled.value ?? []).map((one) => `${one.intent.response}\0${one.intent.order}`),
-          );
-          return yield* owner.prepareContinuation(
-            text,
-            { current: bound },
-            {
-              ...review.value,
-              controls: review.value.controls.filter(
-                (one) => !resolved.has(`${one.response}\0${one.order}`),
-              ),
-            },
-          );
-        });
-      }
-      function launch(prepared: Prepared | undefined): Result<void> {
-        const family: Running = {
-          task: undefined,
-          stopped: false,
-          holdRequested: false,
-          finish() {},
-          publishSnapshot() {},
-        };
-        const first = entry.activate(family, prepared);
-        if (!first.ok) {
-          return first;
+          updated();
+          return;
         }
-        family.task = root.run(function* (): Operation<void> {
-          let result: Result<SidekickTurn> = Err(
-            new SidekickStopped("The Sidekick exchange was cancelled."),
-          );
-          let returned = false;
-          try {
-            result = yield* scoped(function* (): Operation<Result<SidekickTurn>> {
-              yield* API.Env.around({
-                *cwd() {
-                  return options.workspace;
-                },
-              });
-              const changes = yield* owner.changes;
-              yield* spawn(function* () {
-                while (true) {
-                  yield* changes.next();
-                  // The REPL already listens to the owner for these changes.
-                  family.publishSnapshot();
-                }
-              });
-              if (family.stopped) {
-                return result;
-              }
-              const checked =
-                recover && prepared !== undefined
-                  ? owner.reading
-                  : guard(prepared === undefined ? undefined : entry);
-              if (!checked.ok) {
-                return checked;
-              }
-              const selected = owner.reading;
-              if (!selected.ok) {
-                return selected;
-              }
-              if (
-                (recover
-                  ? selected.value.active !== conversation
-                  : (conversation ?? association) !== undefined &&
-                    selected.value.active !== (conversation ?? association)) ||
-                owner.agent !== agent
-              ) {
-                return Err(
-                  new Error("The selected Sidekick conversation changed before dispatch."),
-                );
-              }
-              const sent = yield* owner.message(first.value.text, {
-                ...first.value.options,
-                *advance(settled) {
-                  if (
-                    recover ||
-                    family.stopped ||
-                    !live ||
-                    closing ||
-                    held !== undefined ||
-                    pending.length === 0 ||
-                    eligible(pending[0])
-                  ) {
-                    return Ok(undefined);
-                  }
-                  const ready = guard();
-                  if (!ready.ok) {
-                    return ready;
-                  }
-                  family.finish(Ok(settled));
-                  return pending[0].activate(family);
-                },
-              });
-              if (sent.ok && sent.value.failure !== undefined) {
-                return Err(new SidekickOwnerError(sent.value.failure, sent.value, sent.value));
-              }
-              return sent;
+        launch({
+          reservation: reserved.value,
+          recovery: { decision: prepared.value.decision, account: prepared.value.account },
+        });
+      });
+    }
+    function bindContinuation(bound: () => boolean): Operation<Result<Prepared["recovery"]>> {
+      return scoped(function* (): Operation<Result<Prepared["recovery"]>> {
+        const review = yield* owner.reviewRecovery();
+        if (!review.ok) {
+          return review;
+        }
+        if (options.reconcile === undefined) {
+          return Err(new Error("Submit reconciliation is unavailable to this dispatch."));
+        }
+        const reconciled = yield* options.reconcile();
+        if (!reconciled.ok) {
+          return reconciled;
+        }
+        if (!bound()) {
+          return Err(new Error("The stopped conversation changed before dispatch."));
+        }
+        const resolved = new Set(
+          (reconciled.value ?? []).map((one) => `${one.intent.response}\0${one.intent.order}`),
+        );
+        return yield* owner.prepareContinuation(
+          text,
+          { current: bound },
+          {
+            ...review.value,
+            controls: review.value.controls.filter(
+              (one) => !resolved.has(`${one.response}\0${one.order}`),
+            ),
+          },
+        );
+      });
+    }
+    function launch(prepared: Prepared | undefined): Result<void> {
+      const family: Running = {
+        task: undefined,
+        stopped: false,
+        holdRequested: false,
+        finish() {},
+        publishSnapshot() {},
+      };
+      const first = entry.activate(family, prepared);
+      if (!first.ok) {
+        return first;
+      }
+      family.task = root.run(function* (): Operation<void> {
+        let result: Result<SidekickTurn> = Err(
+          new SidekickStopped("The Sidekick exchange was cancelled."),
+        );
+        let returned = false;
+        try {
+          result = yield* scoped(function* (): Operation<Result<SidekickTurn>> {
+            yield* API.Env.around({
+              *cwd() {
+                return options.workspace;
+              },
             });
-            returned = true;
-          } catch (error) {
-            // Thrown owner failures retain command authority rather than becoming resumable holds.
-            result = Err(error instanceof Error ? error : new Error(String(error)));
-            throw error;
-          } finally {
-            if (!returned) {
-              live = false;
-            } else if (!result.ok && !family.stopped && held === undefined && pending.length > 0) {
-              held = Object.freeze({
+            const changes = yield* owner.changes;
+            yield* spawn(function* () {
+              while (true) {
+                yield* changes.next();
+                // The REPL already listens to the owner for these changes.
+                family.publishSnapshot();
+              }
+            });
+            if (family.stopped) {
+              return result;
+            }
+            const checked =
+              recover && prepared !== undefined
+                ? owner.reading
+                : guard(prepared === undefined ? undefined : entry);
+            if (!checked.ok) {
+              return checked;
+            }
+            const selected = owner.reading;
+            if (!selected.ok) {
+              return selected;
+            }
+            if (
+              (recover
+                ? selected.value.active !== conversation
+                : (conversation ?? association) !== undefined &&
+                  selected.value.active !== (conversation ?? association)) ||
+              owner.agent !== agent
+            ) {
+              return Err(new Error("The selected Sidekick conversation changed before dispatch."));
+            }
+            const sent = yield* owner.message(first.value.text, {
+              ...first.value.options,
+              *advance(settled) {
+                if (
+                  recover ||
+                  family.stopped ||
+                  !live ||
+                  closing ||
+                  held !== undefined ||
+                  pending.length === 0 ||
+                  eligible(pending[0])
+                ) {
+                  return Ok(undefined);
+                }
+                const ready = guard();
+                if (!ready.ok) {
+                  return ready;
+                }
+                family.finish(Ok(settled));
+                return pending[0].activate(family);
+              },
+            });
+            if (sent.ok && sent.value.failure !== undefined) {
+              return Err(new SidekickOwnerError(sent.value.failure, sent.value, sent.value));
+            }
+            return sent;
+          });
+          returned = true;
+        } catch (error) {
+          // Thrown owner failures retain command authority rather than becoming resumable holds.
+          result = Err(error instanceof Error ? error : new Error(String(error)));
+          throw error;
+        } finally {
+          if (!returned) {
+            live = false;
+          } else if (!result.ok && !family.stopped && held === undefined && pending.length > 0) {
+            setHeld(
+              Object.freeze({
                 kind: "failure",
                 reason:
                   result.error instanceof SidekickOwnerError &&
                   result.error.partial?.failure !== undefined
                     ? "Held · Sidekick reply failed"
                     : result.error.message,
-              });
-            }
-            family.finish(result);
-            advance();
+              }),
+            );
           }
-        });
-        return Ok(undefined);
+          family.finish(result);
+          advance();
+        }
+      });
+      return Ok(undefined);
+    }
+    if (recover) {
+      if (!selected.ok) {
+        return selected;
       }
-      if (recover) {
-        if (!selected.ok) {
-          return selected;
+      if (explicitRecovery || preparing !== undefined || admission.configuration !== undefined) {
+        return Err(new Error("The Sidekick is already doing something you asked for."));
+      }
+      // Only an exchange already stopping can lend this Send a join to wait for.
+      const previous = current;
+      if (previous !== undefined && activeFamily?.stopped !== true) {
+        return Err(new Error("The Sidekick is already working on a message."));
+      }
+      explicitRecovery = true;
+      setHeld(pending.length === 0 ? undefined : STOPPED);
+      updated();
+      const bound = () =>
+        live &&
+        !closing &&
+        recoveryCurrent() &&
+        owner.reading.ok &&
+        owner.reading.value.active === conversation;
+      try {
+        if (previous !== undefined) {
+          yield* previous.completion;
         }
-        if (explicitRecovery || preparing !== undefined || admission.configuration !== undefined) {
-          return Err(new Error("The Sidekick is already doing something you asked for."));
+        if (!bound()) {
+          return Err(new Error("The recovery message or conversation changed before dispatch."));
         }
-        // Only an exchange already stopping can lend this Send a join to wait for.
-        const previous = current;
-        if (previous !== undefined && activeFamily?.stopped !== true) {
-          return Err(new Error("The Sidekick is already working on a message."));
+        const reservation = admission.messageReservation(captured);
+        if (!reservation.ok) {
+          return reservation;
         }
-        explicitRecovery = true;
-        held = pending.length === 0 ? undefined : STOPPED;
-        updated();
-        const bound = () =>
-          live &&
-          !closing &&
-          recoveryCurrent() &&
-          owner.reading.ok &&
-          owner.reading.value.active === conversation;
+        let activated = false;
         try {
-          if (previous !== undefined) {
-            yield* previous.completion;
+          const prepared = yield* bindContinuation(bound);
+          if (!prepared.ok) {
+            return prepared;
           }
           if (!bound()) {
             return Err(new Error("The recovery message or conversation changed before dispatch."));
           }
-          const reservation = admission.messageReservation(captured);
-          if (!reservation.ok) {
-            return reservation;
+          const launched = launch({ reservation: reservation.value, recovery: prepared.value });
+          if (!launched.ok) {
+            return launched;
           }
-          let activated = false;
-          try {
-            const prepared = yield* bindContinuation(bound);
-            if (!prepared.ok) {
-              return prepared;
-            }
-            if (!bound()) {
-              return Err(
-                new Error("The recovery message or conversation changed before dispatch."),
-              );
-            }
-            const launched = launch({ reservation: reservation.value, recovery: prepared.value });
-            if (!launched.ok) {
-              return launched;
-            }
-            activated = true;
-            return Ok(exchange);
-          } finally {
-            if (!activated) {
-              admission.releaseMessage(reservation.value);
-            }
-          }
+          activated = true;
+          return Ok(exchange);
         } finally {
-          explicitRecovery = false;
-          updated();
+          if (!activated) {
+            admission.releaseMessage(reservation.value);
+          }
         }
+      } finally {
+        explicitRecovery = false;
+        updated();
       }
-      if (retryWhileHeld) {
-        const launched = launch(undefined);
-        return launched.ok ? Ok(exchange) : launched;
-      }
-      if (pending.length === 0 && current === undefined) {
-        association = owner.reading.ok ? owner.reading.value.active : association;
-      }
-      pending.push(entry);
-      if (held === undefined && (activeFamily?.holdRequested === true || stop !== undefined)) {
-        held = STOPPED;
-      }
-      publish();
-      advance();
-      return Ok(exchange);
-    },
-  } satisfies SidekickDispatch;
+    }
+    if (retryWhileHeld) {
+      const launched = launch(undefined);
+      return launched.ok ? Ok(exchange) : launched;
+    }
+    if (pending.length === 0 && current === undefined) {
+      association = owner.reading.ok ? owner.reading.value.active : association;
+    }
+    if (held === undefined && (activeFamily?.holdRequested === true || stop !== undefined)) {
+      setHeld(STOPPED);
+    }
+    pending.push(entry);
+    publish();
+    advance();
+    return Ok(exchange);
+  }
   return dispatch;
 }

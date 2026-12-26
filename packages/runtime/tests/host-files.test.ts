@@ -34,14 +34,16 @@ import {
   withResolvers,
 } from "effection";
 import type { Operation, Result } from "effection";
-import { exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { exists, FsApi, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   realpath,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -523,6 +525,98 @@ describe("Tier HF — host Files provider", () => {
     expect((yield* until(lstat(join(fixture.workspace, "dangling")))).isSymbolicLink()).toBe(false);
     expect(yield* exists(join(fixture.outside, "absent.txt"))).toBe(false);
   });
+
+  // HF32: a write replaces the file rather than its permissions. The rename
+  // would otherwise publish whatever the temporary was created with.
+  if (process.platform !== "win32") {
+    it("HF32: a replaced file keeps its permission bits, and a new one gets the host's own", function* () {
+      const fixture = yield* useFixture();
+      const target = join(fixture.workspace, "script.sh");
+      const modeOf = function* (path: string): Operation<string> {
+        return ((yield* until(stat(path))).mode & 0o7777).toString(8);
+      };
+      for (const [before, after] of [
+        [0o755, "755"],
+        [0o600, "600"],
+        [0o444, "444"],
+        [0o4755, "755"],
+      ] as const) {
+        yield* rm(target, { force: true });
+        yield* until(writeFile(target, "before"));
+        yield* until(chmod(target, before));
+        value(
+          yield* handler().writeTextFile({
+            cwd: fixture.workspace,
+            path: "script.sh",
+            content: "after",
+            expectedContent: "before",
+          }),
+        );
+        expect(yield* readTextFile(target)).toBe("after");
+        expect(yield* modeOf(target)).toBe(after);
+      }
+
+      yield* until(chmod(target, 0o750));
+      yield* until(symlink(target, join(fixture.workspace, "link.sh")));
+      value(
+        yield* handler().writeTextFile({
+          cwd: fixture.workspace,
+          path: "link.sh",
+          content: "through the link",
+        }),
+      );
+      expect(yield* modeOf(target)).toBe("750");
+
+      yield* until(writeFile(join(fixture.workspace, "ordinary.txt"), ""));
+      value(
+        yield* handler().writeTextFile({ cwd: fixture.workspace, path: "new.txt", content: "" }),
+      );
+      expect(yield* modeOf(join(fixture.workspace, "new.txt"))).toBe(
+        yield* modeOf(join(fixture.workspace, "ordinary.txt")),
+      );
+      expect(yield* entries(fixture.workspace)).toEqual([
+        "link.sh",
+        "new.txt",
+        "ordinary.txt",
+        "script.sh",
+      ]);
+    });
+
+    it("HF32b: permissions that cannot be carried over leave the previous file", function* () {
+      const fixture = yield* useFixture();
+      const target = join(fixture.workspace, "script.sh");
+      yield* until(writeFile(target, "before"));
+      yield* until(chmod(target, 0o755));
+
+      const result = yield* scoped(function* () {
+        yield* FsApi.around({
+          *stat([path], next) {
+            if (String(path).endsWith(".tmp")) {
+              throw planted("EACCES");
+            }
+            return yield* next(path);
+          },
+        });
+        return yield* handler().writeTextFile({
+          cwd: fixture.workspace,
+          path: "script.sh",
+          content: "after",
+        });
+      });
+
+      expect(parseFileWriteFailure(failed(result))).toEqual({
+        type: FILES_ERROR,
+        operation: "write",
+        phase: "temporary",
+        reason: "permission-denied",
+        target: "unchanged",
+      });
+      expect(inspected(failed(result))).not.toContain(PLANTED);
+      expect(yield* readTextFile(target)).toBe("before");
+      expect((yield* until(stat(target))).mode & 0o777).toBe(0o755);
+      expect(yield* entries(fixture.workspace)).toEqual(["script.sh"]);
+    });
+  }
 
   // HF9: the observer's own contract. Production installs no observer, so this
   // fixes what a test may rely on: the private phases, in order, once each.

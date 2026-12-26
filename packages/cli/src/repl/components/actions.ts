@@ -23,6 +23,8 @@ export type ReplCaretKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" 
 export type ReplFieldPurpose =
   | "sidekick-tab"
   | "draft"
+  | "document"
+  | "document-ask"
   | "message"
   | "answer"
   | "sidekick-answer"
@@ -46,6 +48,10 @@ export type ReplAction =
     }
   | { readonly kind: "noop" }
   | { readonly kind: "open-round-draft" }
+  /** Show the open document in the Round pane, leaving the draft and the Round as they are. */
+  | { readonly kind: "open-document" }
+  /** Use one of the open document's own controls, drawn for the text this names. */
+  | { readonly kind: "document-control"; readonly control: string; readonly loaded: number }
   /** Indent the open draft, changing nothing when it is unfinished or already indented. */
   | { readonly kind: "format-draft" }
   /** Put back the draft, caret and window the last Format replaced. */

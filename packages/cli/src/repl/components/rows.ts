@@ -611,12 +611,19 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (
     select === "open-round-draft" ||
+    select === "open-document" ||
     select === "format-draft" ||
     select === "undo-format" ||
     select === "close-round-draft" ||
     select === "confirm-discard"
   ) {
     return { kind: select };
+  }
+  if (select === "document-control") {
+    const { control, loaded } = named;
+    return typeof control === "string" && typeof loaded === "number"
+      ? { kind: "document-control", control, loaded }
+      : undefined;
   }
   if (select === "submit-draft") {
     return { kind: "submit" };
@@ -736,13 +743,16 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const question = optional(node.input, "question");
       if (
         event.kind === "pointer" &&
-        (purpose === "configure-agent" || purpose === "answer" || purpose === "sidekick-answer")
+        (purpose === "configure-agent" ||
+          purpose === "document-ask" ||
+          purpose === "answer" ||
+          purpose === "sidekick-answer")
       ) {
         return { kind: "reveal", key: node.key };
       }
       if (
         event.kind === "pointer" &&
-        (purpose === "draft" || purpose === "message") &&
+        (purpose === "draft" || purpose === "message" || purpose === "document") &&
         fields(node.input)?.["block"] === true &&
         textOf(node.input, "prompt") === ""
       ) {
@@ -750,6 +760,8 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       }
       if (
         purpose !== "draft" &&
+        purpose !== "document" &&
+        purpose !== "document-ask" &&
         purpose !== "message" &&
         purpose !== "answer" &&
         purpose !== "sidekick-answer" &&
@@ -785,6 +797,9 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       }
       const caret = CARET_KEYS.get(event.key);
       if (caret !== undefined) {
+        if (purpose === "document") {
+          return { kind: "move-caret", key: caret, ...owns };
+        }
         const input = fields(node.input);
         const value = textOf(node.input, "text");
         const offset = input?.["caret"];
@@ -815,8 +830,17 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
           ...owns,
         };
       }
+      if (event.key === "Escape" && purpose === "document-ask") {
+        const loaded = Number(named);
+        return Number.isSafeInteger(loaded)
+          ? { kind: "document-control", control: "ask-cancel", loaded }
+          : undefined;
+      }
       if (event.key === "Enter") {
-        if (purpose === "draft" && fields(node.input)?.["block"] === true) {
+        if (
+          purpose === "document" ||
+          (purpose === "draft" && fields(node.input)?.["block"] === true)
+        ) {
           return { kind: "type", text: "\n", ...owns };
         }
         return submission(node.input);
@@ -839,6 +863,12 @@ function submission(input: ReplViewData): ReplAction | undefined {
     return next === undefined ? { kind: "answer" } : { kind: "reveal", key: next };
   }
 
+  if (purpose === "document-ask") {
+    const loaded = Number(optional(input, "field"));
+    return Number.isSafeInteger(loaded)
+      ? { kind: "document-control", control: "ask-send", loaded }
+      : undefined;
+  }
   if (purpose === "configure-agent") {
     // Enter in the agent field asks for what Configure holds, exactly as Enter
     // in the draft runs the draft: one destination, one meaning.

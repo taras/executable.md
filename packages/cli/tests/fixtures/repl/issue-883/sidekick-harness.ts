@@ -1,5 +1,6 @@
 import type { AcpxProviderDependencies, PromptUsageHost } from "@executablemd/acp";
 import { useNodeReplProjectAccess } from "../../../../src/node-repl-project-access.ts";
+import { useNodeReplPrivateFile } from "../../../../src/node-repl-private-file.ts";
 import { testForSidekick } from "../../../../src/repl/sidekick/admission.ts";
 import { pairedLocation } from "../../../../src/repl/sidekick/history.ts";
 /**
@@ -166,6 +167,7 @@ export function* useHarness(
   yield* useTempFileCompiler();
   const dataRoot = extra.dataRoot ?? (yield* useTemporary("xmd-sidekick-journey-"));
   yield* useNodeReplProjectAccess();
+  yield* useNodeReplPrivateFile();
   yield* installReplHost({
     dataRoot: () => dataRoot,
     // The facts a runtime entrypoint states, so `<REPL.Environment />` answers

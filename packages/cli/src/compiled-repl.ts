@@ -1,5 +1,6 @@
 import { useNodeReplProjectAccess } from "./node-repl-project-access.ts";
 import { useNodeReplAssetImport } from "./node-repl-asset-import.ts";
+import { useNodeReplPrivateFile } from "./node-repl-private-file.ts";
 /**
  * The REPL's host inside the compiled binary.
  *
@@ -54,6 +55,7 @@ function* canUseBareXmd(): Operation<boolean> {
 export function* useCompiledRepl(command: readonly string[], interactive = true): Operation<void> {
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
+  yield* useNodeReplPrivateFile();
   yield* installTodoSource();
   const reopen = { command: interactive && (yield* canUseBareXmd()) ? ["xmd"] : command };
   yield* installReplHost({

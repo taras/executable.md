@@ -302,6 +302,15 @@ import {
   SELECT_ROW,
 } from "./components/rows.ts";
 import type { ReplAction } from "./components/actions.ts";
+import type {
+  ReplDocumentLayout,
+  ReplDocumentWindow,
+  ReplFittedProposal,
+  ReplProposalLayout,
+  ReplProposalWindow,
+} from "./document-layout.ts";
+import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT } from "./document-mount.ts";
+import type { ReplDocumentControl, ReplDocumentReading } from "./document-mount.ts";
 import {
   drawerLine,
   field,
@@ -420,6 +429,8 @@ export interface ReplLive {
    * rather than an empty one.
    */
   readonly sidekick?: ReplSidekickReading;
+  /** The document the bundled editor holds open, whichever view the Round pane shows. */
+  readonly document?: ReplDocumentReading;
 }
 
 /**
@@ -1505,6 +1516,8 @@ export interface ReplState {
   readonly roundReveal?: { readonly entry: string } | { readonly latest: true };
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
+  /** The opening of the document somebody chose a Round over, so opening it again shows it. */
+  readonly documentLeft?: number;
   /**
    * What the last Format replaced, while the draft is still what it produced.
    *
@@ -1819,6 +1832,17 @@ interface ReplRestoreView {
 
 /** One complete reading of the product, ready to describe. */
 export interface ReplView {
+  /** The document's own fit and window, kept apart from the draft's. */
+  readonly documentFit?: {
+    readonly layout: ReplDocumentLayout;
+    readonly window: ReplDocumentWindow;
+    readonly proposal?: {
+      readonly layout: ReplProposalLayout;
+      readonly window: ReplProposalWindow;
+      key?: string;
+      pageRows: number;
+    };
+  };
   readonly roundDocument?: ReturnType<typeof roundDocument>;
   readonly sidekickTabs?: readonly { readonly id: string; readonly label: string }[];
   readonly tabBody?: TabBody;
@@ -2501,11 +2525,13 @@ export function permissionPresentable(state: ReplState, focused?: string): boole
   const typingDraft =
     state.draft.length > 0 &&
     (returning || focused === "footer:input" || focused?.startsWith("draft:value:") === true);
+  const typingDocument = focused === DOCUMENT_INPUT || focused === DOCUMENT_ASK_INPUT;
   const typingMessage =
     state.message.length > 0 &&
     (focused === "sidekick:message" || focused?.startsWith("sidekick:message:value:") === true);
   return (
     !typingDraft &&
+    !typingDocument &&
     !typingMessage &&
     state.details !== true &&
     state.route.at === undefined &&
@@ -3131,6 +3157,29 @@ function reduced(
         }),
       };
     }
+    case "open-document": {
+      const routed = navigate(
+        state,
+        model,
+        { ...state.route, surface: "entries", drawers: [], view: undefined },
+        live,
+      );
+      return {
+        ...routed,
+        state: Object.freeze({
+          ...routed.state,
+          draftOpen: false,
+          documentLeft: undefined,
+          inspection:
+            routed.state.inspection?.kind === "event" ? undefined : routed.state.inspection,
+          conversationReturn: undefined,
+          restore: Object.freeze<NonNullable<ReplState["restore"]>>({
+            kind: "reveal",
+            key: DOCUMENT_INPUT,
+          }),
+        }),
+      };
+    }
     case "format-draft":
       return formatDraft(state);
     case "undo-format":
@@ -3268,6 +3317,7 @@ function reduced(
       );
     }
     case "sidekick-tab-input":
+    case "document-control":
       return settled(given);
     case "select-sidekick-tab":
     case "select-pane": {
@@ -3438,7 +3488,7 @@ function reduced(
               pinnedDocument,
               inspection: undefined,
               conversationReturn: undefined,
-              draftOpen: false,
+              ...showingRound(live.document),
             }),
           }
         : chosen;
@@ -3551,7 +3601,7 @@ function reduced(
       }
       return settled({
         ...opened.state,
-        draftOpen: false,
+        ...showingRound(live.document),
         pinnedDocument: undefined,
         inspection: { kind: action.role, key: turn.marker },
         conversationOrigin: {
@@ -3567,7 +3617,7 @@ function reduced(
         return navigate(
           {
             ...state,
-            draftOpen: false,
+            ...showingRound(live.document),
             inspection: undefined,
             packetOpen: undefined,
             linkedEntry: undefined,
@@ -3860,7 +3910,7 @@ function reduced(
         {
           ...state,
           inspection: undefined,
-          draftOpen: false,
+          ...showingRound(live.document),
           confirmingDiscard: false,
           conversationReturn: origin,
           conversationSelected: Object.freeze({
@@ -3914,7 +3964,7 @@ function reduced(
       const routed = navigate(
         {
           ...state,
-          draftOpen: false,
+          ...showingRound(live.document),
           confirmingDiscard: false,
           conversationSelected: Object.freeze({
             ...state.conversationSelected,
@@ -4326,7 +4376,10 @@ function reduced(
         roundReveal: { latest: true },
         ...(round === undefined
           ? {}
-          : { restore: { kind: "focus" as const, key: roundNumberKey(round.order) } }),
+          : {
+              restore: { kind: "focus" as const, key: roundNumberKey(round.order) },
+              ...(live.document === undefined ? {} : showingRound(live.document)),
+            }),
         historyPage: undefined,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
@@ -7482,12 +7535,71 @@ function messaging(state: ReplState, message: string): ReplTransition {
 }
 
 /** The state after the Sidekick filled the shared draft with exactly this. */
-export function filled(state: ReplState, source: string): ReplState {
+export function filled(
+  state: ReplState,
+  source: string,
+  document?: ReplDocumentReading,
+): ReplState {
   return Object.freeze({
     ...drafting(state, source, "sidekick").state,
     confirmingDiscard: false,
     draftCaret: undefined,
-    draftOpen: source.length > 0,
+    draftOpen: source.length > 0 && !documentChosen(state, document),
+  });
+}
+
+/** The state after the document's own control did what it says, with focus where it still works. */
+export function documentControlled(
+  state: ReplState,
+  document: ReplDocumentReading | undefined,
+  control: string,
+): ReplState {
+  if (control === "ask-start" && document?.passage?.kind === "drafting") {
+    return Object.freeze({
+      ...state,
+      restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_ASK_INPUT }),
+    });
+  }
+  if (control === "ask-send") {
+    return Object.freeze({
+      ...state,
+      restore: Object.freeze({
+        kind: "reveal" as const,
+        key: document?.passage?.kind === "drafting" ? DOCUMENT_ASK_INPUT : DOCUMENT_INPUT,
+      }),
+    });
+  }
+  if (
+    control === "ask-cancel" ||
+    control === "ask-stop" ||
+    control === "ask-dismiss" ||
+    control === "ask-keep" ||
+    control === "ask-apply"
+  ) {
+    return Object.freeze({
+      ...state,
+      restore: Object.freeze({
+        kind: "reveal" as const,
+        key: document === undefined ? "draft:new" : DOCUMENT_INPUT,
+      }),
+    });
+  }
+  const controls = document?.controls ?? [];
+  const next = controls.some((one) => one.id === control && one.available)
+    ? control
+    : // The first choice of a question is the one that changes nothing.
+      controls.find((one) => one.id === "keep")?.id;
+  return Object.freeze({
+    ...state,
+    restore: Object.freeze({
+      kind: "reveal" as const,
+      key:
+        document === undefined
+          ? "draft:new"
+          : next === undefined
+            ? DOCUMENT_INPUT
+            : `${DOCUMENT_CONTROL}${next}`,
+    }),
   });
 }
 
@@ -8922,6 +9034,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const workCovered = drawerBeside(view);
   const roundPane = !narrow || (routed === "entries" && !showSidekick);
   const showEntry = !workCovered && roundPane;
+  const documentShown = documentVisible(view);
 
   // Which surface to be on belongs to neither surface. A narrow frame mounts one
   // outlet, so a control that lives inside the outlet can only take somebody
@@ -8985,7 +9098,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         transcript: showSessions,
         folded,
         sessionRows: context.sessions,
-        work: showEntry && !(narrow && roundEditorVisible(view)),
+        work: showEntry && !documentShown && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
         transcriptWidth: context.widths && headerRoomOf("transcript", context.widths),
         selector: context.selector,
@@ -9156,7 +9269,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // concatenated, which would make the catalog a list of things that all show
   // the same reading. With nothing selected the whole execution is the locus,
   // which is what a one-entry execution has always shown.
-  const inspectable = showEntry;
+  const inspectable = showEntry && !documentShown;
   // Not until a width has been measured. A reading row is bounded to the region
   // it lands in, and an unbounded one makes that region wider than its share —
   // which would corrupt the very measurement that is about to answer how wide
@@ -9424,6 +9537,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           inline: true,
         }),
       );
+      if (view.state.draft.length > 0) {
+        items.push(line("draft:waiting", "Draft", styleOf("lifecycle-active")));
+      }
     }
     if (showEntry || workCovered) {
       items.push(...workspaceDraft(view, context, editing));
@@ -11402,6 +11518,8 @@ export function modalOpen(view: ReplView): boolean {
 export const DETAILS_BUTTON = "identity:repl";
 const DETAILS_PANEL = "details:open";
 const DETAILS_SESSION = "details:session";
+const DETAILS_UNSAVED = "details:unsaved";
+const DETAILS_UNSAVED_NOTE = "details:unsaved-note";
 const DETAILS_EXIT = "details:exit";
 export const DETAILS_LAYER = "box:details:layer";
 
@@ -11425,8 +11543,27 @@ function detailsFor(view: ReplView): {
   readonly panel: Described;
   readonly rows: readonly Described[];
 } {
+  const maxInside = Math.max(1, view.size.columns - TAB_INSET - 2);
+  const unsaved = view.live.document?.edited === true ? view.live.document.path : undefined;
   const rows = [
     line(DETAILS_SESSION, ` Session ID · ${view.state.route.execution}`, styleOf("metadata")),
+    ...(unsaved === undefined
+      ? []
+      : [
+          line(
+            DETAILS_UNSAVED,
+            ` ${fitLine(
+              [{ text: unsaved, elide: true }, { text: " isn't saved to the file." }],
+              maxInside - 2,
+            )}`,
+            styleOf("waiting"),
+          ),
+          line(
+            DETAILS_UNSAVED_NOTE,
+            ` ${fitLine([{ text: "Your edits will be here when you reopen.", elide: true }], maxInside - 2)}`,
+            styleOf("metadata"),
+          ),
+        ]),
     row(
       DETAILS_EXIT,
       view.detachable === true ? "Detach REPL" : "Exit REPL",
@@ -13396,6 +13533,8 @@ export function trayDivider(region: ReplRegion): string {
   return `box:${region}:sidekick:divider`;
 }
 export const DRAFT_WINDOW = "draft";
+
+export const DOCUMENT_WINDOW = "document";
 /** The Entries catalog's window. */
 export const ENTRIES_WINDOW = "entries";
 /** The open drawer's content window, whichever reading it is showing. */
@@ -13554,6 +13693,12 @@ export interface ReplPresentationContext {
   readonly timeline?: ReplTimeline;
   readonly editors?: ReadonlyMap<string, ReplEditor>;
   readonly draftFrom?: number;
+  /** The document's displayed rows. Its editor holds these rows alone. */
+  readonly document?: readonly string[];
+  /** Measured width of the document body in cells, used to align inline passage rows. */
+  readonly documentWidth?: number;
+  /** Fitted visible window of the literal conflict replacement, when in conflict. */
+  readonly documentProposal?: ReplFittedProposal;
   /**
    * The region widths this frame measured, or none before it has measured any.
    *
@@ -13652,6 +13797,8 @@ export interface ReplPresentationContext {
    */
   readonly guidance: readonly string[] | undefined;
   readonly actionRefusal?: string | undefined;
+  /** The rows the open document's question is drawn in, fitted to its pane. */
+  readonly documentQuestion?: readonly string[];
   readonly drawerHelp?: readonly string[];
   /**
    * The rows this frame is drawing a refusal's own explanation in, or none.
@@ -13912,6 +14059,7 @@ type ReplSlot =
   | "action"
   | "status"
   | "draft"
+  | "document"
   /** The right pane's two tabs, which stay above whatever it is showing. */
   | "inspection-above"
   /** The Sidekick's own input row and its controls, below its chat. */
@@ -13922,7 +14070,13 @@ type ReplSlot =
 /** The tray window's two controls, which surround it rather than move in it. */
 
 function slotOf(key: string): ReplSlot | undefined {
-  if (key === DETAILS_BUTTON || key === DETAILS_SESSION || key === DETAILS_EXIT) {
+  if (
+    key === DETAILS_BUTTON ||
+    key === DETAILS_SESSION ||
+    key === DETAILS_UNSAVED ||
+    key === DETAILS_UNSAVED_NOTE ||
+    key === DETAILS_EXIT
+  ) {
     return "workspace";
   }
   if (key.startsWith("queue:")) {
@@ -13950,6 +14104,12 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key === "footer:input") {
     return "draft";
+  }
+  if (key === DOCUMENT_INPUT) {
+    return "document";
+  }
+  if (key.startsWith("document:")) {
+    return "workspace";
   }
   // Status, so it follows every control: a row too narrow for both keeps the way
   // out and loses the sentence, never the other way round. `footer:asked` is a
@@ -14451,7 +14611,7 @@ function editorDescription(
     key: read.key,
     component: read.component,
     input:
-      editor === undefined
+      editor === undefined || read.key === DOCUMENT_INPUT
         ? read.input
         : {
             ...fields(fittedField(read.input, editor)),
@@ -14483,6 +14643,7 @@ function editorRuns(
   }
   for (const [prefix, key, count] of [
     ["draft:value:", "footer:input", context.draft?.length ?? 0],
+    ["document:value:", DOCUMENT_INPUT, context.document?.length ?? 0],
     ["sidekick:message:value:", "sidekick:message", context.message?.length ?? 0],
   ] satisfies readonly (readonly [string, string, number])[]) {
     if (!read.key.startsWith(prefix)) {
@@ -14496,7 +14657,9 @@ function editorRuns(
     const from =
       key === "footer:input" && context.draftFrom !== undefined
         ? context.draftFrom
-        : Math.max(0, Math.min(editor.active, editor.display.length - count));
+        : key === DOCUMENT_INPUT
+          ? 0
+          : Math.max(0, Math.min(editor.active, editor.display.length - count));
     const own = editor.display[from + at];
     return own?.runs;
   }
@@ -14552,12 +14715,13 @@ export function presentationFor(
   let tabAt: number | undefined;
   let queueMounted = false;
   for (const item of screen.items) {
-    if (item.key === "footer:input") {
+    if (item.key === "footer:input" || item.key === DOCUMENT_INPUT) {
+      const window = item.key === DOCUMENT_INPUT ? DOCUMENT_WINDOW : DRAFT_WINDOW;
       composed.push(
         describeNode<ReplAction>({
-          key: "viewport:draft",
+          key: `viewport:${window}`,
           component: VIEWPORT,
-          input: { window: DRAFT_WINDOW },
+          input: { window },
           children: [editorDescription(item.description, context)],
         }),
       );
@@ -17575,6 +17739,7 @@ function roundTabsShown(view: ReplView): boolean {
     (workspaceEntry(view)?.terminal !== undefined || selectedReceipt(view) !== undefined) &&
     view.roundDocument?.inspection === undefined &&
     !view.state.draftOpen &&
+    !documentChosen(view.state, view.live.document) &&
     view.state.route.scopes.length <= 1
   );
 }
@@ -18659,6 +18824,262 @@ function draftActions(view: ReplView): readonly Described[] {
   ];
 }
 
+/** The open document's path, and whether it holds unsaved edits, in the room there is. */
+function documentName(
+  document: ReplDocumentReading,
+  room: number | undefined,
+): readonly ReplTokenRun[] {
+  const state = document.edited ? "  Edited" : "";
+  const path = fitLine(
+    [{ text: document.path, elide: true }],
+    room === undefined ? undefined : room - state.length,
+  );
+  return tokenRuns([
+    { text: path, token: "pane-heading" },
+    { text: state, token: "metadata" },
+  ]);
+}
+
+const DOCUMENT_CONTROL = "document:control:";
+const DOCUMENT_PASSAGE_CONTROL = "document:passage:control:";
+
+const DOCUMENT_CONTROL_ROLES = {
+  button: "button-title",
+  commit: "submit-title",
+  discard: "stop-title",
+} as const;
+
+/** Wrap passage controls across rows at the document body width and gutter inset. */
+function wrapPassageControls<T extends { readonly label: string }>(
+  controls: readonly T[],
+  room: number | undefined,
+  inset: number,
+): readonly (readonly T[])[] {
+  const rows: T[][] = [];
+  let left = 0;
+  for (const one of controls) {
+    // Inline buttons carry one cell of padding on each side (` ${label} `).
+    const cells = one.label.length + 2 + WORKSPACE_DRAFT_GAP;
+    const last = rows.at(-1);
+    if (last === undefined || cells - WORKSPACE_DRAFT_GAP > left) {
+      rows.push([one]);
+      left = (room ?? Infinity) - inset - cells;
+    } else {
+      last.push(one);
+      left -= cells;
+    }
+  }
+  return rows;
+}
+
+/** How many wrapped rows one set of inline passage buttons needs at this width. */
+export function documentPassageControlRowCount(
+  controls: readonly { readonly label: string }[],
+  room: number,
+  gutter: number,
+): number {
+  return wrapPassageControls(controls, room, gutter).length;
+}
+
+/** How many visual rows a document's inline passage block needs inside the editor body. */
+export function documentPassageRowCount(
+  passage: ReplDocumentReading["passage"],
+  room: number,
+  gutter: number,
+): number {
+  if (passage === undefined) {
+    return 0;
+  }
+  const controlCount = wrapPassageControls(passage.controls, room, gutter).length;
+  switch (passage.kind) {
+    case "ready":
+      return controlCount;
+    case "drafting":
+      return 1 + (passage.notice === undefined ? 0 : 1) + controlCount;
+    case "running":
+      return 1 + controlCount;
+    case "conflict":
+      return 2 + controlCount;
+  }
+}
+
+/** The Ask Sidekick trigger, inline instruction box, status or conflict below the passage. */
+function documentPassageItems(
+  document: ReplDocumentReading,
+  focused: string | undefined,
+  room: number | undefined,
+  gutter: number,
+  visibleRows: number,
+  proposal: ReplFittedProposal | undefined,
+): readonly Described[] {
+  const { passage, loaded } = document;
+  if (passage === undefined || visibleRows <= 0) {
+    return [];
+  }
+  const pad = " ".repeat(gutter);
+  const textRoom = room === undefined ? undefined : Math.max(1, room - gutter);
+  const toControlRowItems = (controls: readonly ReplDocumentControl[]) =>
+    wrapPassageControls(controls, room, gutter).map((group) =>
+      group.map(({ id, label, role, available }) =>
+        available
+          ? row(
+              `${DOCUMENT_PASSAGE_CONTROL}${id}`,
+              label,
+              { select: "document-control", control: id, loaded },
+              styleOf(DOCUMENT_CONTROL_ROLES[role]),
+              { inline: true },
+            )
+          : line(`${DOCUMENT_PASSAGE_CONTROL}${id}`, ` ${label} `, styleOf("inactive")),
+      ),
+    );
+  const rows: (readonly Described[])[] = [];
+  switch (passage.kind) {
+    case "ready":
+      rows.push(...toControlRowItems(passage.controls));
+      break;
+    case "drafting":
+      rows.push([
+        field(
+          DOCUMENT_ASK_INPUT,
+          `${" ".repeat(Math.max(0, gutter - 1))}Ask: `,
+          passage.caret.value,
+          "document-ask",
+          styleOf("field-value"),
+          {
+            field: String(loaded),
+            caret: passage.caret,
+            here: focused,
+          },
+        ),
+      ]);
+      if (passage.notice !== undefined) {
+        rows.push([
+          line(
+            "document:passage:notice",
+            `${pad}${fitLine([{ text: `× ${passage.notice}`, elide: true }], textRoom)}`,
+            styleOf("failed-outcome"),
+          ),
+        ]);
+      }
+      rows.push(...toControlRowItems(passage.controls));
+      break;
+    case "running": {
+      const statusRole =
+        passage.state === "failed"
+          ? "failed-outcome"
+          : passage.state === "working"
+            ? "lifecycle-active"
+            : "metadata";
+      const prefix = passage.state === "failed" ? "× " : "";
+      rows.push([
+        line(
+          "document:passage:status",
+          `${pad}${fitLine([{ text: `${prefix}${passage.status}`, elide: true }], textRoom)}`,
+          styleOf(statusRole),
+        ),
+      ]);
+      rows.push(...toControlRowItems(passage.controls));
+      break;
+    }
+    case "conflict": {
+      const scrollable = proposal?.scrollable === true;
+      const headerLabel = scrollable
+        ? `Sidekick's version (${
+            proposal.hasAbove && proposal.hasBelow
+              ? "↑↓"
+              : proposal.hasBelow
+                ? "↓ more"
+                : "↑ earlier"
+          })`
+        : "Sidekick's version";
+      rows.push([
+        line(
+          "document:passage:header",
+          `${pad}${fitLine([{ text: headerLabel, elide: true }], textRoom)}`,
+          styleOf("metadata"),
+        ),
+      ]);
+      if (proposal?.empty === true || (proposal === undefined && passage.replacement === "")) {
+        rows.push([
+          line(
+            "document:passage:proposal:0",
+            `${pad}${fitLine([{ text: "(empty replacement)", elide: true }], textRoom)}`,
+            styleOf("metadata"),
+          ),
+        ]);
+      } else {
+        const proposalRows = proposal?.rows ?? passage.replacement.split("\n");
+        for (const [at, text] of proposalRows.entries()) {
+          const runs = tokenRuns([
+            { text: pad, token: "source" },
+            { text: "│ ", token: "metadata" },
+            { text, token: "source" },
+          ]);
+          rows.push([
+            line(`document:passage:proposal:${at}`, `${pad}│ ${text}`, styleOf("source"), runs),
+          ]);
+        }
+      }
+      const conflictControls: readonly ReplDocumentControl[] = scrollable
+        ? [
+            ...passage.controls,
+            {
+              id: "ask-conflict-up",
+              label: "Earlier",
+              role: "button",
+              available: proposal.hasAbove,
+            },
+            {
+              id: "ask-conflict-down",
+              label: "More",
+              role: "button",
+              available: proposal.hasBelow,
+            },
+          ]
+        : passage.controls;
+      rows.push(...toControlRowItems(conflictControls));
+      break;
+    }
+  }
+  return rows.slice(0, visibleRows).flat();
+}
+
+/** The document's own controls, and what they are about to do or did not do. */
+function documentAnswers(
+  document: ReplDocumentReading,
+  question: readonly string[],
+  room: number | undefined,
+): readonly Described[] {
+  const { notice, loaded } = document;
+  const inset = " ".repeat(BODY_GUTTER);
+  return [
+    ...question.map((own, at) =>
+      line(`document:question:${at}`, inset + own, styleOf("pane-heading")),
+    ),
+    ...(notice === undefined
+      ? []
+      : [
+          line(
+            "document:notice",
+            // One cell further out than the text, where every choice's reason fits whole.
+            ` ${fitLine([{ text: `× ${notice}`, elide: true }], room)}`,
+            styleOf("failed-outcome"),
+          ),
+        ]),
+    ...document.controls.map(({ id, label, role, available }) =>
+      available
+        ? row(
+            `${DOCUMENT_CONTROL}${id}`,
+            label,
+            { select: "document-control", control: id, loaded },
+            styleOf(DOCUMENT_CONTROL_ROLES[role]),
+            { inline: true },
+          )
+        : line(`${DOCUMENT_CONTROL}${id}`, ` ${label} `, styleOf("inactive")),
+    ),
+  ];
+}
+
 function workspaceDraft(
   view: ReplView,
   context: ReplPresentationContext,
@@ -18667,6 +19088,50 @@ function workspaceDraft(
 ): readonly Described[] {
   const items: Described[] = [];
   const controls = roundControls(view);
+  const { document } = view.live;
+  if (document !== undefined && documentVisible(view)) {
+    const room = roundFooterWidth(context.widths?.surface);
+    items.push(...documentAnswers(document, context.documentQuestion ?? [], room));
+    if (documentTextVisible(view)) {
+      const documentEditor = context.editors?.get(DOCUMENT_INPUT);
+      const inlineRows = documentEditor?.inlineGap?.rows ?? 0;
+      const gutter = documentEditor?.left === undefined ? 3 : -documentEditor.left;
+      const passageRoom =
+        context.documentWidth ?? (room === undefined ? undefined : Math.max(1, room - BODY_GUTTER));
+      items.push(
+        // Its text stays with its owner: a description is compared on every frame.
+        field(DOCUMENT_INPUT, "", "", "document", styleOf("source"), {
+          // Names the loaded text, so an edit made to one document reaches no later one.
+          field: String(document.loaded),
+          here: view.focused,
+          block: true,
+        }),
+        ...(context.document ?? [""]).map((own, at) =>
+          line(`document:value:${at}`, own, styleOf("source")),
+        ),
+        ...documentPassageItems(
+          document,
+          view.focused,
+          passageRoom,
+          gutter,
+          inlineRows,
+          context.documentProposal,
+        ),
+      );
+    }
+  } else if (document !== undefined) {
+    const room = roundFooterWidth(context.widths?.surface);
+    const name = documentName(
+      document,
+      room === undefined ? undefined : room - " Open ".length - WORKSPACE_DRAFT_GAP,
+    );
+    items.push(
+      line("document:name", runText(name), styleOf("pane-heading"), name),
+      row("document:open", "Open", { select: "open-document" }, styleOf("button-title"), {
+        inline: true,
+      }),
+    );
+  }
   if (roundStatusShown(view)) {
     const status = roundStatus(view);
     const runs =
@@ -18726,6 +19191,9 @@ export function tabControlProbe(name: string): string {
 
 /** The measured editor body below the Round heading. */
 export const ROUND_EDITOR_BODY = "box:round-editor:body";
+
+/** The measured body of the open document, below its path. */
+export const DOCUMENT_BODY = "box:document:body";
 
 /**
  * How wide a queued message's text is left beside its control.
@@ -18907,6 +19375,10 @@ export function timelineOf(view: ReplView): ReplTimeline {
   const inline = inlineHistoryOffered(view);
   const modal = modalOpen(view);
   const frozen = view.state.route.at !== undefined;
+  // Without a document, the number of the Round a draft covers asks for nothing.
+  const covered =
+    view.live.document !== undefined &&
+    (documentChosen(view.state, view.live.document) || view.state.draftOpen === true);
   const label = (order: number): string => {
     const entry = entries.get(order);
     return entry === undefined ? String(order) : `${order} ${historyGlyph(entry, view)}`;
@@ -18914,12 +19386,13 @@ export function timelineOf(view: ReplView): ReplTimeline {
   const number = (order: number, reveal: Readonly<Record<string, string>>): HistoryItem => {
     const entry = entries.get(order);
     const selected = order === reading;
-    const live = order === newest?.order && (frozen || !selected);
+    const shown = selected && !covered;
+    const live = order === newest?.order && (frozen || !shown);
     const target = live
       ? { select: "live", entry: newest.entry, order, settled: newest.settled }
       : entry === undefined || !inline
         ? undefined
-        : selected
+        : shown
           ? // Its Round is already read, so it takes focus and asks for nothing.
             { select: "selected-round" }
           : { select: "history-round", entry: entry.key, order };
@@ -19242,6 +19715,7 @@ function singleCells(text: string): boolean {
 /** The keys of the Round pane's own buttons, below its reading or its editor. */
 const ROUND_BUTTONS: ReadonlySet<string> = new Set([
   "draft:new",
+  "document:open",
   "draft:format",
   "draft:close",
   "draft:send",
@@ -19550,6 +20024,8 @@ function workspacePresentation(input: {
     one.key === "transcript:filter:label" && context.selector !== undefined
       ? context.selector.cells
       : (one.key.startsWith("draft:") ||
+            one.key.startsWith(DOCUMENT_CONTROL) ||
+            one.key.startsWith(DOCUMENT_PASSAGE_CONTROL) ||
             one.key === "transcript:sessions" ||
             one.key === "transcript:transcript" ||
             one.key === "transcript:filter:clear" ||
@@ -19573,7 +20049,11 @@ function workspacePresentation(input: {
               region,
               props: {
                 ...statedPartProps(cells),
-                ...(ROUND_BUTTONS.has(one.key) ? { bg: BUTTON_PROPS.bg } : {}),
+                ...(ROUND_BUTTONS.has(one.key) ||
+                one.key.startsWith(DOCUMENT_CONTROL) ||
+                one.key.startsWith(DOCUMENT_PASSAGE_CONTROL)
+                  ? { bg: BUTTON_PROPS.bg }
+                  : {}),
               },
               text: one.text,
               control: one.control,
@@ -19943,6 +20423,59 @@ function workspacePresentation(input: {
           }),
         ];
 
+  /** Wrap a group of document or passage buttons across rows in the room available. */
+  const controlRows = (
+    items: readonly ReplCandidate[],
+    idPrefix: string,
+    region: ReplRegion,
+    room: number | undefined,
+    trailing: boolean,
+    leftInset = BODY_GUTTER,
+  ): readonly ReplBox[] => {
+    const rows: ReplCandidate[][] = [];
+    const inset = trailing ? 0 : leftInset;
+    let left = 0;
+    for (const one of items) {
+      const cells = one.text.length + WORKSPACE_DRAFT_GAP;
+      const last = rows.at(-1);
+      if (last === undefined || cells - WORKSPACE_DRAFT_GAP > left) {
+        rows.push([one]);
+        left = (room ?? Infinity) - inset - cells;
+      } else {
+        last.push(one);
+        left -= cells;
+      }
+    }
+    return rows.map((own, at) =>
+      box({
+        id: `${idPrefix}:${at}`,
+        region,
+        props: trailing ? roundFooterRowProps(room) : partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
+        children: [
+          trailing
+            ? spacer(`${idPrefix}:${at}:space`, region)
+            : box({
+                id: `${idPrefix}:${at}:inset`,
+                region,
+                props: statedPartProps(Math.max(0, inset - WORKSPACE_DRAFT_GAP)),
+              }),
+          ...parts(
+            own.map((one) => one.key),
+            region,
+          ),
+        ],
+      }),
+    );
+  };
+
+  /** The document's buttons, in as many rows as the pane's width makes of them. */
+  const documentControls = (
+    region: ReplRegion,
+    room: number | undefined,
+    trailing: boolean,
+  ): readonly ReplBox[] =>
+    controlRows(startingWith(DOCUMENT_CONTROL), "box:document:actions", region, room, trailing);
+
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
     const editing = draft.length > 0;
@@ -19954,14 +20487,24 @@ function workspacePresentation(input: {
         owner: "viewport:draft",
       });
     }
+    const document = documentVisible(view) ? view.live.document : undefined;
+    const texted = of("document").length > 0;
+    if (texted) {
+      viewports.push({
+        id: DOCUMENT_BODY,
+        region,
+        window: DOCUMENT_WINDOW,
+        owner: "viewport:document",
+      });
+    }
     const room = context.widths?.surfaceBody;
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
     const footer = roundFooterWidth(inside) ?? room;
 
-    if (!editing) {
+    if (!editing && document === undefined) {
       contents.push({ region, id: body, kind: "body" });
     }
-    const opening = parts(["draft:new"], region);
+    const opening = parts(["draft:new", "draft:waiting"], region);
     const controls = parts(["draft:pause", "draft:stop"], region);
     // An editor with no Round at work takes this row too.
     const bar =
@@ -20032,80 +20575,196 @@ function workspacePresentation(input: {
           })
         : bodyOf("reading", inside),
     ];
+    const heading = document === undefined ? [] : documentName(document, footer);
+    const open = byKey("document:open").length > 0;
+    const documentBodyChildren = (): readonly ReplBox[] => {
+      const docBoxes = startingWith("document:value:").map((one) =>
+        box({ ...rowBox(one, region, undefined), props: fittedRowProps(0) }),
+      );
+      const documentEditor = context.editors?.get(DOCUMENT_INPUT);
+      const inlineGap = documentEditor?.inlineGap;
+      if (inlineGap === undefined || inlineGap.rows <= 0) {
+        return docBoxes;
+      }
+      const documentWidth =
+        context.documentWidth ??
+        (inside === undefined ? undefined : Math.max(1, inside - BODY_GUTTER));
+      const passageGutter = documentEditor?.left === undefined ? 3 : -documentEditor.left;
+      const inlineBoxes = [
+        ...byKey(DOCUMENT_ASK_INPUT).map((one) => rowBox(one, region, documentWidth)),
+        ...byKey("document:passage:notice").map((one) => rowBox(one, region, documentWidth)),
+        ...byKey("document:passage:status").map((one) => rowBox(one, region, documentWidth)),
+        ...byKey("document:passage:header").map((one) => rowBox(one, region, documentWidth)),
+        ...startingWith("document:passage:proposal:").map((one) =>
+          rowBox(one, region, documentWidth),
+        ),
+        ...controlRows(
+          startingWith(DOCUMENT_PASSAGE_CONTROL),
+          "box:document:passage:actions",
+          region,
+          documentWidth,
+          false,
+          passageGutter,
+        ),
+      ].slice(0, inlineGap.rows);
+      if (inlineBoxes.length === 0) {
+        return docBoxes;
+      }
+      const splitAt = Math.min(docBoxes.length, inlineGap.afterRow + 1);
+      return [...docBoxes.slice(0, splitAt), ...inlineBoxes, ...docBoxes.slice(splitAt)];
+    };
     return [
-      ...(editing
+      ...(document !== undefined
         ? [
             box({
-              id: "box:round-editor:heading",
+              id: "box:document:heading",
               region,
               props: headerRowProps(room, REPL_PALETTE.paneHeaderSurface),
-              text: fieldLabel(" New round draft"),
-              style: styleOf("waiting"),
+              text: " ".repeat(BODY_GUTTER) + runText(heading),
+              style: styleOf("pane-heading"),
               runs: tokenRuns([
-                { text: "  ", token: "control-room" },
-                {
-                  text: "New round draft",
-                  token: focused ? "focused-title" : "waiting",
-                },
+                { text: " ".repeat(BODY_GUTTER), token: "control-room" },
+                ...heading,
               ]),
             }),
-            headingDivider("box:round-editor:rule", region, inside ?? 0),
-            box({
-              id: "box:round-editor:inset",
-              region,
-              props: workspaceBodyProps(1, 0, room),
-              children: [
-                box({
-                  id: "box:round-editor:outline",
-                  region,
-                  props: roundEditorOutlineProps(focused),
-                  children: [
+            headingDivider("box:document:rule", region, inside ?? 0),
+            ...(texted
+              ? [
+                  box({
+                    id: "box:document:gutter",
+                    region,
+                    props: workspaceBodyProps(BODY_GUTTER, 0, inside),
+                    children: [
+                      box({
+                        id: DOCUMENT_BODY,
+                        region,
+                        props: paneContentProps(),
+                        children: [
+                          box({
+                            id: `${DOCUMENT_BODY}:input`,
+                            key: DOCUMENT_INPUT,
+                            control: true,
+                            region,
+                            props: paneContentProps(),
+                            children: documentBodyChildren(),
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+                  ...byKey("document:notice").map((one) =>
                     box({
-                      id: ROUND_EDITOR_BODY,
+                      id: "box:document:notice",
                       region,
-                      props: {
-                        ...paneContentProps(),
-                        bg: terminalColour(REPL_PALETTE.draftSurface),
-                      },
-                      children: [
-                        box({
-                          id: `${ROUND_EDITOR_BODY}:input`,
-                          key: "footer:input",
-                          control: true,
-                          region,
-                          props: paneContentProps(),
-                          children: [
-                            ...byKey("draft:placeholder"),
-                            ...startingWith("draft:value:"),
-                          ].map((one) =>
-                            box({
-                              ...rowBox(one, region, undefined),
-                              props: fittedRowProps(0),
-                            }),
-                          ),
-                        }),
-                      ],
+                      props: partsRowProps(1, 0),
+                      children: parts([one.key], region),
                     }),
-                  ],
-                }),
-              ],
-            }),
-            ...(bar.length === 0 ? notice : []),
+                  ),
+                  ...documentControls(region, footer, true),
+                ]
+              : [
+                  box({ id: "box:document:question:above", region, props: partsRowProps(1, 0) }),
+                  ...startingWith("document:question:").map((one) =>
+                    box({
+                      id: `box:${one.key}`,
+                      region,
+                      props: partsRowProps(1, 0, footer),
+                      children: parts([one.key], region),
+                    }),
+                  ),
+                  box({ id: "box:document:question:below", region, props: partsRowProps(1, 0) }),
+                  ...documentControls(region, footer, false),
+                  box({ id: "box:document:question:rest", region, props: paneContentProps() }),
+                ]),
+          ]
+        : editing
+          ? [
+              box({
+                id: "box:round-editor:heading",
+                region,
+                props: headerRowProps(room, REPL_PALETTE.paneHeaderSurface),
+                text: fieldLabel(" New round draft"),
+                style: styleOf("waiting"),
+                runs: tokenRuns([
+                  { text: "  ", token: "control-room" },
+                  {
+                    text: "New round draft",
+                    token: focused ? "focused-title" : "waiting",
+                  },
+                ]),
+              }),
+              headingDivider("box:round-editor:rule", region, inside ?? 0),
+              box({
+                id: "box:round-editor:inset",
+                region,
+                props: workspaceBodyProps(1, 0, room),
+                children: [
+                  box({
+                    id: "box:round-editor:outline",
+                    region,
+                    props: roundEditorOutlineProps(focused),
+                    children: [
+                      box({
+                        id: ROUND_EDITOR_BODY,
+                        region,
+                        props: {
+                          ...paneContentProps(),
+                          bg: terminalColour(REPL_PALETTE.draftSurface),
+                        },
+                        children: [
+                          box({
+                            id: `${ROUND_EDITOR_BODY}:input`,
+                            key: "footer:input",
+                            control: true,
+                            region,
+                            props: paneContentProps(),
+                            children: [
+                              ...byKey("draft:placeholder"),
+                              ...startingWith("draft:value:"),
+                            ].map((one) =>
+                              box({
+                                ...rowBox(one, region, undefined),
+                                props: fittedRowProps(0),
+                              }),
+                            ),
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+              ...(bar.length === 0 ? notice : []),
+              box({
+                id: "box:round-editor:actions",
+                region,
+                props: roundFooterRowProps(footer),
+                children: [
+                  spacer("box:round-editor:actions:space", region),
+                  ...parts(["draft:format", "draft:close", "draft:send"], region),
+                ],
+              }),
+            ]
+          : reading),
+      ...(!open
+        ? []
+        : [
+            box({ id: "box:document-row:rule", region, props: dividerRowProps() }),
             box({
-              id: "box:round-editor:actions",
+              id: "box:document-row",
               region,
               props: roundFooterRowProps(footer),
               children: [
-                spacer("box:round-editor:actions:space", region),
-                ...parts(["draft:format", "draft:close", "draft:send"], region),
+                ...parts(["document:name"], region),
+                spacer("box:document-row:space", region),
+                ...parts(["document:open"], region),
               ],
             }),
-          ]
-        : reading),
+          ]),
       ...(!running
         ? []
         : [
-            ...(spaced
+            ...(spaced && !open
               ? [box({ id: "box:round-activity:rule", region, props: dividerRowProps() })]
               : []),
             box({
@@ -20122,7 +20781,7 @@ function workspacePresentation(input: {
         ? []
         : [
             ...notice,
-            ...(!running
+            ...(!running && !open
               ? [box({ id: "box:round-bar:divider", region, props: dividerRowProps() })]
               : []),
             box({
@@ -20651,15 +21310,26 @@ function workspacePresentation(input: {
 
   // Last, so it is drawn over whatever is open and answers the pointer there.
   const [session] = byKey(DETAILS_SESSION);
+  const [unsaved] = byKey(DETAILS_UNSAVED);
+  const [unsavedNote] = byKey(DETAILS_UNSAVED_NOTE);
   const [leave] = byKey(DETAILS_EXIT);
   if (session !== undefined && leave !== undefined) {
-    const inside = session.text.length + 1;
+    const infoRows = [session, unsaved, unsavedNote].filter(
+      (one): one is NonNullable<typeof one> => one !== undefined,
+    );
+    const maxInside = Math.max(1, size.columns - TAB_INSET - 2);
+    const inside = Math.min(
+      maxInside,
+      Math.max(...infoRows.map((one) => one.text.length), leave.text.length) + 1,
+    );
     columns.push(
       box({
         id: DETAILS_LAYER,
-        props: detailsProps(inside + 2, 2 + 2),
+        props: detailsProps(inside + 2, infoRows.length + 1 + 2),
         children: [
-          box({ ...part(session, undefined), props: statedPartProps(inside) }),
+          ...infoRows.map((one) =>
+            box({ ...part(one, undefined), props: statedPartProps(inside) }),
+          ),
           box({
             ...part(leave, undefined),
             props: { ...statedPartProps(inside), bg: BUTTON_PROPS.bg },
@@ -20821,6 +21491,34 @@ export function queueLinesOf(
       text: `${CONTROL_ROOM}${MARKER_ROOM}${text}`,
     })),
   );
+}
+
+/** Whether the Round pane's choice is the document: the draft covers it, and choosing a Round leaves it. */
+function documentChosen(state: ReplState, document: ReplDocumentReading | undefined): boolean {
+  return (
+    document !== undefined && state.draftOpen !== true && state.documentLeft !== document.opening
+  );
+}
+
+/** Whether this frame draws the open document in the Round pane. */
+export function documentVisible(view: ReplView): boolean {
+  return (
+    staged(view) !== undefined &&
+    documentChosen(view.state, view.live.document) &&
+    !drawerBeside(view) &&
+    (profileFor(view.size) !== "narrow" ||
+      (view.state.route.surface === "entries" && !showingSidekick(view)))
+  );
+}
+
+/** Whether that frame draws its text, rather than the question standing in place of it. */
+export function documentTextVisible(view: ReplView): boolean {
+  return documentVisible(view) && view.live.document?.question === undefined;
+}
+
+/** What choosing a Round changes: the draft and the document stay as they are, behind it. */
+export function showingRound(document: ReplDocumentReading | undefined) {
+  return { draftOpen: false, documentLeft: document?.opening } as const;
 }
 
 export function roundEditorVisible(view: ReplView): boolean {

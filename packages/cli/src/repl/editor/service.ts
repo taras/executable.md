@@ -1,0 +1,1745 @@
+import { join, posix } from "node:path";
+import { stat } from "@effectionx/fs";
+import {
+  createContext,
+  createSignal,
+  ensure,
+  race,
+  resource,
+  scoped,
+  sleep,
+  spawn,
+  useScope,
+  withResolvers,
+} from "effection";
+import type { Operation, Result, Stream, Subscription, Task } from "effection";
+import { Agent } from "@executablemd/agent/api";
+import type { AgentPromptEvent } from "@executablemd/agent/api";
+import { Elicitation } from "@executablemd/core";
+import { retainsOptionalText } from "@executablemd/core/host";
+import { API, parseFilesFailure, parseFileWriteFailure, useHostFiles } from "@executablemd/runtime";
+import type { FilesReason } from "@executablemd/runtime";
+import { caretFor, eraseAt, insertAt, selectionRange } from "../caret.ts";
+import type { ReplCaret } from "../caret.ts";
+import { ReplDocument, ReplProjectAccess } from "../document-mount.ts";
+import type {
+  ReplDocumentControl,
+  ReplDocumentMount,
+  ReplDocumentPassage,
+  ReplDocumentReading,
+} from "../document-mount.ts";
+import { applyEdit, applyPatchEdit, NO_HISTORY, redo, undo } from "./history.ts";
+import type { EditHistory, SpanChange } from "./history.ts";
+import { formatPassageLines, passageRangeOf, shiftPassageAnchor } from "./passage.ts";
+import type {
+  PassageAnchor,
+  PassageProgram,
+  PassageResult,
+  PassageRun,
+  PassageStatus,
+} from "./passage.ts";
+import {
+  applyDocumentPatch,
+  DocumentPatchError,
+  formatChangedLines,
+  mapCaretThroughSpans,
+} from "./patch.ts";
+import type { AppliedDocumentPatch, PatchSpan } from "./patch.ts";
+import { readRecovery, removeRecovery, sha256Text, writeRecovery } from "./recovery.ts";
+import type { EditorRecoverySnapshot } from "./recovery.ts";
+
+/** What the person is choosing between, in place of the editor's ordinary controls. */
+type Asking = "close" | "changed" | "deleted";
+
+type PassageState =
+  | {
+      readonly kind: "drafting";
+      readonly anchor: PassageAnchor;
+      readonly caret: ReplCaret;
+      readonly notice?: string;
+    }
+  | {
+      readonly kind: "starting";
+      readonly id: number;
+      readonly opening: number;
+      readonly loaded: number;
+      readonly path: string;
+      readonly anchor: PassageAnchor;
+      readonly caret: ReplCaret;
+      readonly instruction: string;
+    }
+  | {
+      readonly kind: "running";
+      readonly id: number;
+      readonly opening: number;
+      readonly loaded: number;
+      readonly path: string;
+      readonly anchor: PassageAnchor;
+      readonly instruction: string;
+      readonly run: PassageRun;
+      readonly status: Exclude<PassageStatus, { readonly state: "completed" }>;
+    }
+  | {
+      readonly kind: "conflict";
+      readonly anchor: PassageAnchor;
+      readonly replacement: string;
+      readonly summary: string;
+    };
+
+interface OpenDocument {
+  readonly path: string;
+  /** The file's text when it was last read or written here, or undefined if disk changed before reopen. */
+  readonly saved: string | undefined;
+  /** SHA-256 hex digest of the exact on-disk saved base bytes. */
+  readonly baseSha256: string;
+  /** Whether every line of the file ends in CRLF, which the text here leaves out. */
+  readonly crlf: boolean;
+  readonly loaded: number;
+  readonly opening: number;
+  readonly caret: ReplCaret;
+  readonly history: EditHistory;
+  readonly passage?: PassageState;
+  readonly asking?: Asking;
+  readonly notice?: string;
+}
+
+export interface EditorReadResult {
+  readonly path: string;
+  readonly text: string;
+  readonly saved: boolean;
+}
+
+export interface EditorPatchResult {
+  readonly path: string;
+  readonly saved: boolean;
+  readonly lines?: string;
+  readonly notice?: string;
+}
+
+interface EditorService extends ReplDocumentMount {
+  /** Open one project file, and say what became of it. */
+  open(path: string): Operation<string>;
+  /** Read the open document's live text, path and save state. */
+  read(path: string): Operation<EditorReadResult>;
+  /** Apply one unified diff to the open document as a single edit. */
+  patch(path: string, diff: string): Operation<EditorPatchResult>;
+  /** Tell each Sidekick turn which document is open and whether it is saved. */
+  installPrompt(): Operation<void>;
+}
+
+export class EditorError extends Error {
+  override name = "EditorError";
+}
+
+export const Editor = createContext<EditorService | undefined>(
+  "executablemd.cli.repl.editor",
+  undefined,
+);
+
+const REFUSED: ReadonlyMap<FilesReason, string> = new Map<FilesReason, string>([
+  ["missing", "does not exist"],
+  ["directory", "is a directory"],
+  ["special-file", "is not a regular file"],
+  ["absolute-path", "is absolute, and the path must be relative to the project"],
+  ["lexical-escape", "is outside the project"],
+  ["resolved-escape", "is outside the project"],
+  ["permission-denied", "is not a file Sidekick may read"],
+]);
+
+const NOT_NOW = "Not now";
+const DISCARD = "Discard";
+const SAVE_AND_OPEN = "Save and open";
+const DOCUMENT_SETTLE_MS = 150;
+const DOCUMENT_POLL_MS = 200;
+const DOCUMENT_RECONCILE_POLLS = 5;
+const CHECKPOINT_DEBOUNCE_MS = 250;
+const CHECKPOINT_MAX_WAIT_MS = 800;
+
+function* fileStamp(path: string): Operation<string | undefined> {
+  try {
+    const info = yield* stat(path);
+    return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function isEdited({ caret, saved }: OpenDocument): boolean {
+  return saved === undefined || caret.value !== saved;
+}
+
+function desiredRecovery(document: OpenDocument | undefined): EditorRecoverySnapshot | undefined {
+  if (document === undefined || !isEdited(document)) {
+    return undefined;
+  }
+  const { path, caret, crlf, baseSha256 } = document;
+  return {
+    version: 1,
+    path,
+    text: caret.value,
+    crlf,
+    baseSha256,
+    caret: {
+      offset: caret.offset,
+      ...(caret.anchor === undefined ? {} : { anchor: caret.anchor }),
+      ...(caret.backward ? { backward: true } : {}),
+    },
+  };
+}
+
+function recoveryRelevantChanged(
+  previous: OpenDocument | undefined,
+  next: OpenDocument | undefined,
+): boolean {
+  const wasEdited = previous !== undefined && isEdited(previous);
+  const nowEdited = next !== undefined && isEdited(next);
+  if (!wasEdited && !nowEdited) {
+    return false;
+  }
+  if (wasEdited !== nowEdited || previous === undefined || next === undefined) {
+    return true;
+  }
+  return (
+    previous.path !== next.path ||
+    previous.loaded !== next.loaded ||
+    previous.saved !== next.saved ||
+    previous.baseSha256 !== next.baseSha256 ||
+    previous.crlf !== next.crlf ||
+    previous.caret.value !== next.caret.value ||
+    previous.caret.offset !== next.caret.offset ||
+    previous.caret.anchor !== next.caret.anchor ||
+    previous.caret.backward !== next.caret.backward
+  );
+}
+
+/** What the file holds when it holds this text. */
+function onDisk(text: string, { crlf }: Pick<OpenDocument, "crlf">): string {
+  return crlf ? text.replaceAll("\n", "\r\n") : text;
+}
+
+function button(
+  id: string,
+  label: string,
+  role: ReplDocumentControl["role"] = "button",
+  available = true,
+): ReplDocumentControl {
+  return { id, label, role, available };
+}
+
+function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
+  switch (document.asking) {
+    case "close":
+      return [
+        button("keep", "Keep editing"),
+        button("save-close", "Save and close", "commit"),
+        button("drop", "Close without saving", "discard"),
+      ];
+    case "changed":
+      return [
+        button("keep", "Keep editing"),
+        button("reload", "Reload"),
+        button("overwrite", "Overwrite"),
+      ];
+    case "deleted":
+      return [button("keep", "Keep editing"), button("overwrite", "Save anyway")];
+    case undefined: {
+      const { past, future } = document.history;
+      return [
+        button("undo", "Undo", "button", past.length > 0),
+        button("redo", "Redo", "button", future.length > 0),
+        button("save", "Save", "commit", isEdited(document)),
+        button("close", "Close"),
+      ];
+    }
+  }
+}
+
+function noticeOf({ asking, notice }: OpenDocument): string | undefined {
+  return asking === "changed"
+    ? "Changed on disk since you opened it"
+    : asking === "deleted"
+      ? "Deleted on disk since you opened it"
+      : notice;
+}
+
+function passageReadingOf(
+  document: OpenDocument,
+  hasProgram: boolean,
+): ReplDocumentPassage | undefined {
+  if (document.asking !== undefined) {
+    return undefined;
+  }
+  const { passage, caret } = document;
+  if (passage === undefined) {
+    if (!hasProgram) {
+      return undefined;
+    }
+    const selected = selectionRange(caret);
+    if (selected === undefined) {
+      return undefined;
+    }
+    const lines = formatPassageLines(passageRangeOf(caret.value, selected));
+    return Object.freeze({
+      kind: "ready" as const,
+      range: selected,
+      lines,
+      controls: [button("ask-start", "Ask Sidekick")],
+    });
+  }
+  const range = Object.freeze({ from: passage.anchor.from, to: passage.anchor.to });
+  const lines = formatPassageLines(passageRangeOf(caret.value, range));
+  switch (passage.kind) {
+    case "drafting":
+      return Object.freeze({
+        kind: "drafting" as const,
+        range,
+        lines,
+        caret: passage.caret,
+        ...(passage.notice === undefined ? {} : { notice: passage.notice }),
+        controls: [
+          button("ask-send", "Send", "commit", passage.caret.value.trim().length > 0),
+          button("ask-cancel", "Cancel"),
+        ],
+      });
+    case "starting":
+      return Object.freeze({
+        kind: "drafting" as const,
+        range,
+        lines,
+        caret: passage.caret,
+        controls: [button("ask-send", "Send", "commit", false), button("ask-cancel", "Cancel")],
+      });
+    case "running": {
+      const { status } = passage;
+      switch (status.state) {
+        case "queued":
+          return Object.freeze({
+            kind: "running" as const,
+            range,
+            lines,
+            state: "queued" as const,
+            status: `Queued · ${lines}`,
+            controls: [button("ask-cancel", "Cancel")],
+          });
+        case "held":
+          return Object.freeze({
+            kind: "running" as const,
+            range,
+            lines,
+            state: "held" as const,
+            status: `${status.reason ?? "Held"} · ${lines}`,
+            controls: [button("ask-cancel", "Cancel")],
+          });
+        case "working":
+          return Object.freeze({
+            kind: "running" as const,
+            range,
+            lines,
+            state: "working" as const,
+            status: `Working · ${lines}`,
+            controls: [button("ask-stop", "Stop", "discard")],
+          });
+        case "cancelled":
+          return Object.freeze({
+            kind: "running" as const,
+            range,
+            lines,
+            state: "cancelled" as const,
+            status: `Stopped · ${lines}`,
+            controls: [button("ask-dismiss", "Dismiss")],
+          });
+        case "failed":
+          return Object.freeze({
+            kind: "running" as const,
+            range,
+            lines,
+            state: "failed" as const,
+            status: status.reason,
+            controls: [button("ask-dismiss", "Dismiss")],
+          });
+      }
+      break;
+    }
+    case "conflict":
+      return Object.freeze({
+        kind: "conflict" as const,
+        range,
+        lines,
+        replacement: passage.replacement,
+        controls: [
+          button("ask-keep", "Keep mine"),
+          button("ask-apply", "Use Sidekick's", "commit"),
+        ],
+      });
+  }
+}
+
+function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentReading {
+  const { path, loaded, opening, caret, asking } = document;
+  const notice = noticeOf(document);
+  const passage = passageReadingOf(document, hasProgram);
+  return Object.freeze({
+    path,
+    loaded,
+    opening,
+    caret,
+    edited: isEdited(document),
+    controls: controlsOf(document),
+    ...(passage === undefined ? {} : { passage }),
+    ...(notice === undefined ? {} : { notice }),
+    ...(asking === "close" ? { question: `Save your changes to ${path}?` } : {}),
+  });
+}
+
+function shiftDocumentPassage(
+  passage: PassageState | undefined,
+  applied: readonly SpanChange[],
+  afterText: string,
+): PassageState | undefined {
+  if (passage === undefined || applied.length === 0) {
+    return passage;
+  }
+  return {
+    ...passage,
+    anchor: shiftPassageAnchor(passage.anchor, applied, afterText),
+  };
+}
+
+/** Establish the session's one open document, and offer it to the Round pane. */
+export function* useEditor(workspace?: string): Operation<EditorService> {
+  const scope = yield* useScope();
+  const access = yield* ReplProjectAccess.get();
+  const changes = createSignal<void, never>();
+  let passageProgram: PassageProgram | undefined;
+  let passageSequence = 0;
+  let passageObserver: Task<void> | undefined;
+  let held: OpenDocument | undefined;
+  let current: ReplDocumentReading | undefined;
+  let count = 0;
+  let textVersion = 0;
+  let watchSession = 0;
+  let reconcileDisk = false;
+  let saving = false;
+  const saveQueue: Array<{ owning: boolean; ready: ReturnType<typeof withResolvers<void>> }> = [];
+  let targetChanged = withResolvers<void>();
+  let recoveryRevision = 0;
+  let persistedRevision = 0;
+  let recoveryPendingSince: number | undefined;
+  let recoveryWoke = withResolvers<void>();
+  let mayHaveRecoveryFile = false;
+  let recovering = false;
+  const recoveryQueue: Array<{ owning: boolean; ready: ReturnType<typeof withResolvers<void>> }> =
+    [];
+
+  function notifyRecovery(): void {
+    const waiting = recoveryWoke;
+    recoveryWoke = withResolvers<void>();
+    waiting.resolve();
+  }
+
+  function orderedSave<T>(work: () => Operation<T>): Operation<T> {
+    return scoped(function* () {
+      const turn = { owning: false, ready: withResolvers<void>() };
+      yield* ensure(() => {
+        if (turn.owning) {
+          const next = saveQueue.shift();
+          if (next === undefined) {
+            saving = false;
+          } else {
+            next.owning = true;
+            next.ready.resolve();
+          }
+        } else {
+          const at = saveQueue.indexOf(turn);
+          if (at >= 0) {
+            saveQueue.splice(at, 1);
+          }
+        }
+      });
+      if (saving) {
+        saveQueue.push(turn);
+        yield* turn.ready.operation;
+      }
+      saving = true;
+      turn.owning = true;
+      return yield* work();
+    });
+  }
+
+  function orderedRecovery<T>(work: () => Operation<T>): Operation<T> {
+    return scoped(function* () {
+      const turn = { owning: false, ready: withResolvers<void>() };
+      yield* ensure(() => {
+        if (turn.owning) {
+          const next = recoveryQueue.shift();
+          if (next === undefined) {
+            recovering = false;
+          } else {
+            next.owning = true;
+            next.ready.resolve();
+          }
+        } else {
+          const at = recoveryQueue.indexOf(turn);
+          if (at >= 0) {
+            recoveryQueue.splice(at, 1);
+          }
+        }
+      });
+      if (recovering) {
+        recoveryQueue.push(turn);
+        yield* turn.ready.operation;
+      }
+      recovering = true;
+      turn.owning = true;
+      return yield* scoped(work);
+    });
+  }
+
+  function syncRecovery(force = false): Operation<boolean> {
+    if (workspace === undefined) {
+      return (function* () {
+        return true;
+      })();
+    }
+    return orderedRecovery(function* () {
+      if (!force && recoveryRevision <= persistedRevision) {
+        return true;
+      }
+      const targetRevision = recoveryRevision;
+      const desired = desiredRecovery(held);
+      const capturedLoaded = held?.loaded;
+      const capturedBaseSha256 = held?.baseSha256;
+      recoveryPendingSince = undefined;
+      if (desired === undefined) {
+        if (mayHaveRecoveryFile) {
+          yield* removeRecovery(workspace);
+          if (recoveryRevision === targetRevision && desiredRecovery(held) === undefined) {
+            mayHaveRecoveryFile = false;
+          }
+        }
+        persistedRevision = Math.max(persistedRevision, targetRevision);
+        return true;
+      }
+      mayHaveRecoveryFile = true;
+      const outcome = yield* writeRecovery(
+        workspace,
+        desired,
+        () =>
+          held !== undefined &&
+          isEdited(held) &&
+          held.loaded === capturedLoaded &&
+          held.baseSha256 === capturedBaseSha256,
+      );
+      if (outcome === "written" || outcome === "unavailable") {
+        persistedRevision = Math.max(persistedRevision, targetRevision);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  function* flushRecovery(): Operation<void> {
+    if (workspace === undefined) {
+      return;
+    }
+    const target = recoveryRevision;
+    while (
+      persistedRevision < target ||
+      (mayHaveRecoveryFile && desiredRecovery(held) === undefined)
+    ) {
+      yield* syncRecovery(true);
+    }
+  }
+
+  function put(next: OpenDocument | undefined, trackRecovery = true): void {
+    const previous = held;
+    held = next;
+    current = next === undefined ? undefined : readingOf(next, passageProgram !== undefined);
+    if (trackRecovery && workspace !== undefined && recoveryRelevantChanged(previous, next)) {
+      recoveryRevision += 1;
+      if (next !== undefined && isEdited(next)) {
+        mayHaveRecoveryFile = true;
+        if (recoveryPendingSince === undefined) {
+          recoveryPendingSince = performance.now();
+        }
+      } else {
+        recoveryPendingSince = undefined;
+      }
+      notifyRecovery();
+    }
+  }
+
+  function hold(next: OpenDocument | undefined): void {
+    const moved = held?.path !== next?.path;
+    if (
+      moved ||
+      held?.loaded !== next?.loaded ||
+      held?.saved !== next?.saved ||
+      held?.caret.value !== next?.caret.value
+    ) {
+      textVersion += 1;
+    }
+    put(next);
+    if (moved) {
+      reconcileDisk = false;
+      watchSession += 1;
+      targetChanged.resolve();
+    }
+    changes.send();
+  }
+
+  /** The document with its own controls back, whatever it was asking or saying. */
+  function settled(document: OpenDocument): OpenDocument {
+    return { ...document, asking: undefined, notice: undefined };
+  }
+
+  /** Run file work under the access a Sidekick reply reads the project with. */
+  function* within<T>(work: (cwd: string) => Operation<Result<T>>): Operation<Result<T>> {
+    if (access === undefined) {
+      throw new EditorError("Project files are unavailable, so no document can be opened.");
+    }
+    return yield* scoped(function* () {
+      yield* useHostFiles({ access, excludeGitMetadata: true });
+      return yield* work(access.project);
+    });
+  }
+
+  function readText(path: string): Operation<Result<string>> {
+    return within((cwd) => API.Files.operations.readTextFile({ cwd, path }));
+  }
+
+  /** The text a reply may open, or a refusal the reply can act on. */
+  function* readFor(path: string): Operation<string> {
+    const read = yield* readText(path);
+    if (!read.ok) {
+      const reason = parseFilesFailure(read.error)?.reason;
+      const why = (reason && REFUSED.get(reason)) ?? "could not be read";
+      throw new EditorError(`${path} ${why}, so it was not opened.`);
+    }
+    // Saving text that lost bytes when it was decoded would lose them on disk.
+    if (/[\0\uFFFD]/.test(read.value)) {
+      throw new EditorError(`${path} is not a UTF-8 text file, so it was not opened.`);
+    }
+    if (!(yield* retainsOptionalText(read.value))) {
+      throw new EditorError(`${path} holds text that looks like a secret, so it was not opened.`);
+    }
+    return read.value;
+  }
+
+  function load(path: string, content: string, caret?: ReplCaret): OpenDocument {
+    const crlf = content.includes("\r\n") && !/(?:^|[^\r])\n/.test(content);
+    const text = crlf ? content.replaceAll("\r\n", "\n") : content;
+    count += 1;
+    return {
+      path,
+      saved: text,
+      baseSha256: sha256Text(content),
+      crlf,
+      loaded: count,
+      opening: held?.opening ?? count,
+      caret: caretFor(text, { value: text, offset: caret?.offset ?? 0 }),
+      history: NO_HISTORY,
+    };
+  }
+
+  function writeFailure(
+    failure: ReturnType<typeof parseFileWriteFailure>,
+    auto: boolean,
+  ): {
+    readonly failed: { readonly asking?: Asking; readonly notice?: string };
+    readonly why: string;
+  } {
+    const reason = failure?.reason;
+    if (reason === "changed-content") {
+      return {
+        failed: auto
+          ? { notice: "Not saved: changed on disk since you opened it" }
+          : { asking: "changed" },
+        why: "it changed on disk",
+      };
+    }
+    if (reason === "missing") {
+      return {
+        failed: auto
+          ? { notice: "Not saved: deleted on disk since you opened it" }
+          : { asking: "deleted" },
+        why: "it was deleted on disk",
+      };
+    }
+    if (reason === "permission-denied" || reason === "read-only") {
+      return {
+        failed: { notice: "Not saved: this file cannot be written" },
+        why: "this file cannot be written",
+      };
+    }
+    if (reason === "no-space" || reason === "quota-exhausted") {
+      return {
+        failed: { notice: "Not saved: the disk is full" },
+        why: "the disk is full",
+      };
+    }
+    return {
+      failed: { notice: "Not saved: the file could not be written" },
+      why: "it could not be saved",
+    };
+  }
+
+  /** Write the live text, answering with why it was not saved. */
+  function save(overwrite = false): Operation<string | undefined> {
+    return orderedSave(function* () {
+      if (held === undefined) {
+        return undefined;
+      }
+      const { path, loaded, caret, baseSha256 } = held;
+      const content = onDisk(caret.value, held);
+      let expectedContent: string | undefined;
+      let failed: { readonly asking?: Asking; readonly notice?: string } | undefined;
+      let why = "it could not be saved";
+      if (!overwrite) {
+        if (held.saved !== undefined) {
+          expectedContent = onDisk(held.saved, held);
+        } else {
+          const disk = yield* readText(path);
+          if (!disk.ok) {
+            const reason = parseFilesFailure(disk.error)?.reason;
+            if (reason === "missing") {
+              failed = { asking: "deleted" };
+              why = "it was deleted on disk";
+            } else if (reason === "permission-denied") {
+              failed = { notice: "Not saved: this file cannot be written" };
+              why = "this file cannot be written";
+            } else {
+              failed = { notice: "Not saved: the file could not be written" };
+              why = "it could not be saved";
+            }
+          } else if (sha256Text(disk.value) !== baseSha256) {
+            failed = { asking: "changed" };
+            why = "it changed on disk";
+          } else {
+            expectedContent = disk.value;
+          }
+        }
+      }
+      if (failed === undefined) {
+        const written = yield* within((cwd) =>
+          API.Files.operations.writeTextFile({
+            cwd,
+            path,
+            content,
+            ...(expectedContent === undefined ? {} : { expectedContent }),
+          }),
+        );
+        if (!written.ok) {
+          const failure = parseFileWriteFailure(written.error);
+          const disk = yield* readText(path);
+          if (disk.ok && disk.value === content) {
+            // An earlier write of this same text finished without saying so.
+            failed = undefined;
+          } else {
+            ({ failed, why } = writeFailure(failure, false));
+          }
+        }
+      }
+      if (failed === undefined) {
+        reconcileDisk = false;
+      }
+      // Typing continues while a reply's save runs, and what it added is unsaved.
+      if (held?.loaded === loaded) {
+        hold({
+          ...settled(held),
+          history: { ...held.history, open: false },
+          ...(failed ?? { saved: caret.value, baseSha256: sha256Text(content) }),
+        });
+      }
+      if (failed === undefined) {
+        yield* flushRecovery();
+      }
+      return failed === undefined ? undefined : why;
+    });
+  }
+
+  /** Save one clean-buffer patch against the editor's saved base without replacing editor controls. */
+  function autoSave(
+    loaded: number,
+    targetText: string,
+    expectedSaved: string,
+  ): Operation<string | undefined> {
+    return orderedSave(function* () {
+      if (held === undefined || held.loaded !== loaded) {
+        return "the document was closed or reloaded";
+      }
+      const { path, crlf } = held;
+      const content = onDisk(targetText, { crlf });
+      const written = yield* within((cwd) =>
+        API.Files.operations.writeTextFile({
+          cwd,
+          path,
+          content,
+          expectedContent: onDisk(expectedSaved, { crlf }),
+        }),
+      );
+      let failed: { readonly asking?: Asking; readonly notice?: string } | undefined;
+      let why = "it could not be saved";
+      if (!written.ok) {
+        const failure = parseFileWriteFailure(written.error);
+        const disk = yield* readText(path);
+        if (disk.ok && disk.value === content) {
+          failed = undefined;
+        } else {
+          if (failure?.reason === "changed-content") {
+            reconcileDisk = true;
+          }
+          ({ failed, why } = writeFailure(failure, true));
+        }
+      }
+      if (failed === undefined) {
+        reconcileDisk = false;
+      }
+      // Typing or Undo may have run while the auto-save was in flight.
+      if (held?.loaded === loaded) {
+        if (failed === undefined) {
+          hold({
+            ...settled(held),
+            history: { ...held.history, open: false },
+            saved: targetText,
+            baseSha256: sha256Text(content),
+          });
+        } else if (isEdited(held)) {
+          hold({
+            ...settled(held),
+            history: { ...held.history, open: false },
+            ...failed,
+          });
+        }
+      }
+      yield* flushRecovery();
+      return failed === undefined ? undefined : why;
+    });
+  }
+
+  function* haltPassageObserver(): Operation<void> {
+    if (passageObserver !== undefined) {
+      const running = passageObserver;
+      passageObserver = undefined;
+      yield* running.halt();
+    }
+  }
+
+  function* cancelActivePassage(document: OpenDocument | undefined): Operation<void> {
+    yield* haltPassageObserver();
+    if (
+      document?.passage?.kind === "running" &&
+      (document.passage.status.state === "queued" ||
+        document.passage.status.state === "held" ||
+        document.passage.status.state === "working")
+    ) {
+      yield* document.passage.run.cancel();
+    }
+  }
+
+  function applyPassageCompletion(
+    runId: number,
+    opening: number,
+    loaded: number,
+    path: string,
+    result: PassageResult,
+  ): void {
+    if (
+      held === undefined ||
+      held.opening !== opening ||
+      held.loaded !== loaded ||
+      held.path !== path ||
+      held.passage?.kind !== "running" ||
+      held.passage.id !== runId
+    ) {
+      return;
+    }
+    const { anchor } = held.passage;
+    const unchanged =
+      !anchor.overlapped && held.caret.value.slice(anchor.from, anchor.to) === anchor.originalText;
+    if (!unchanged) {
+      hold({
+        ...held,
+        passage: {
+          kind: "conflict",
+          anchor,
+          replacement: result.replacement,
+          summary: result.summary,
+        },
+      });
+      return;
+    }
+    const span: PatchSpan = {
+      from: anchor.from,
+      to: anchor.to,
+      removed: anchor.originalText,
+      inserted: result.replacement,
+    };
+    const nextText =
+      held.caret.value.slice(0, anchor.from) +
+      result.replacement +
+      held.caret.value.slice(anchor.to);
+    const currentSelection = selectionRange(held.caret);
+    const nextCaret =
+      currentSelection !== undefined &&
+      currentSelection.from === anchor.from &&
+      currentSelection.to === anchor.to
+        ? caretFor(nextText, { value: nextText, offset: anchor.from + result.replacement.length })
+        : mapCaretThroughSpans(held.caret, nextText, [span]);
+    const edited = applyPatchEdit(held.caret, held.history, nextCaret, [span]);
+    hold({ ...settled(held), caret: edited.caret, history: edited.history, passage: undefined });
+  }
+
+  function applyPassageStatus(
+    runId: number,
+    opening: number,
+    loaded: number,
+    path: string,
+    status: PassageStatus,
+  ): void {
+    if (status.state === "completed") {
+      applyPassageCompletion(runId, opening, loaded, path, status.result);
+      return;
+    }
+    if (
+      held === undefined ||
+      held.opening !== opening ||
+      held.loaded !== loaded ||
+      held.path !== path ||
+      held.passage?.kind !== "running" ||
+      held.passage.id !== runId
+    ) {
+      return;
+    }
+    hold({ ...held, passage: { ...held.passage, status } });
+  }
+
+  function* reload(): Operation<void> {
+    if (held === undefined) {
+      return;
+    }
+    yield* cancelActivePassage(held);
+    if (held === undefined) {
+      return;
+    }
+    const { path, loaded } = held;
+    const disk = yield* readText(path);
+    if (held?.loaded === loaded) {
+      if (disk.ok) {
+        reconcileDisk = false;
+      }
+      hold(
+        disk.ok
+          ? load(path, disk.value, held.caret)
+          : { ...settled(held), notice: "Not reloaded: the file could not be read" },
+      );
+      if (disk.ok) {
+        yield* flushRecovery();
+      }
+    }
+  }
+
+  /** Take a newer file while nothing here would be lost by it. */
+  function* follow(path: string, session: number): Operation<void> {
+    if (access === undefined) {
+      return;
+    }
+    const file = join(access.project, path);
+    try {
+      // Polls async metadata on a short tick and reconciles file text on a
+      // bounded cadence so unchanged or unavailable metadata cannot leave a
+      // clean document stale, without registering native directory watches.
+      let stamp = yield* fileStamp(file);
+      let checkNow = true;
+      let pollsUntilReconcile = DOCUMENT_RECONCILE_POLLS;
+      while (session === watchSession && held?.path === path) {
+        if (reconcileDisk && !isEdited(held)) {
+          checkNow = true;
+          reconcileDisk = false;
+        }
+        if (checkNow && !isEdited(held)) {
+          yield* sleep(DOCUMENT_SETTLE_MS);
+          if (session !== watchSession || held?.path !== path) {
+            return;
+          }
+          if (!isEdited(held)) {
+            const before = held;
+            const beforeVersion = textVersion;
+            // Refresh metadata before reading so a write arriving during the
+            // read produces a newer stamp on the next poll.
+            stamp = yield* fileStamp(file);
+            if (session !== watchSession || held?.path !== path) {
+              return;
+            }
+            if (
+              !isEdited(held) &&
+              held.loaded === before.loaded &&
+              held.saved === before.saved &&
+              textVersion === beforeVersion
+            ) {
+              const disk = yield* readText(path);
+              if (session !== watchSession || held?.path !== path) {
+                return;
+              }
+              const sameCleanGeneration =
+                held !== undefined &&
+                held.path === path &&
+                held.saved !== undefined &&
+                !isEdited(held) &&
+                held.loaded === before.loaded &&
+                held.saved === before.saved &&
+                textVersion === beforeVersion;
+              if (sameCleanGeneration && held !== undefined && held.saved !== undefined) {
+                // Clear immediate retry on acceptance or failed read; a failed
+                // read retries on the bounded reconcile cadence (or sooner on
+                // metadata change) rather than reading every 200 ms tick.
+                checkNow = false;
+                pollsUntilReconcile = DOCUMENT_RECONCILE_POLLS;
+                if (disk.ok && disk.value !== onDisk(held.saved, held)) {
+                  hold(load(path, disk.value, held.caret));
+                }
+              }
+            }
+          }
+        }
+        yield* sleep(DOCUMENT_POLL_MS);
+        if (session !== watchSession || held?.path !== path) {
+          return;
+        }
+        if (isEdited(held)) {
+          continue;
+        }
+        if (reconcileDisk) {
+          checkNow = true;
+          reconcileDisk = false;
+          continue;
+        }
+        const next = yield* fileStamp(file);
+        if (next !== stamp) {
+          stamp = next;
+          checkNow = true;
+        } else if (!checkNow) {
+          pollsUntilReconcile -= 1;
+          if (pollsUntilReconcile <= 0) {
+            checkNow = true;
+          }
+        }
+      }
+    } catch {
+      // Without a watch the text stays as it was opened, and Save still
+      // refuses to replace a newer file.
+    }
+  }
+
+  const service: EditorService = {
+    get current() {
+      return current;
+    },
+    changes,
+    connectPassage(program) {
+      passageProgram = program;
+      if (held !== undefined) {
+        put(held, false);
+        changes.send();
+      }
+    },
+    edit(edit) {
+      if (held === undefined || held.asking === "close") {
+        return;
+      }
+      if (edit.kind !== "move-caret") {
+        textVersion += 1;
+        const edited = applyEdit(held.caret, held.history, edit);
+        put({
+          ...settled(held),
+          caret: edited.caret,
+          history: edited.history,
+          passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
+        });
+      } else if (edit.caret.value === held.caret.value) {
+        put({
+          ...held,
+          caret: caretFor(held.caret.value, edit.caret),
+          history: { ...held.history, open: false },
+        });
+      }
+    },
+    editAsk(edit) {
+      if (held === undefined || held.passage?.kind !== "drafting") {
+        return;
+      }
+      const { passage } = held;
+      if (edit.kind === "move-caret") {
+        if (edit.caret.value === passage.caret.value) {
+          put(
+            {
+              ...held,
+              passage: { ...passage, caret: caretFor(passage.caret.value, edit.caret) },
+            },
+            false,
+          );
+        }
+        return;
+      }
+      const nextCaret =
+        edit.kind === "type"
+          ? insertAt(passage.caret, edit.text.replaceAll("\r\n", " ").replaceAll("\n", " "))
+          : eraseAt(passage.caret);
+      put({ ...held, passage: { ...passage, caret: nextCaret, notice: undefined } }, false);
+    },
+    *use(id) {
+      if (held === undefined) {
+        return;
+      }
+      const availableControls = [
+        ...controlsOf(held),
+        ...(passageReadingOf(held, passageProgram !== undefined)?.controls ?? []),
+      ];
+      if (!availableControls.some((control) => control.id === id && control.available)) {
+        return;
+      }
+      switch (id) {
+        case "ask-start": {
+          if (held.passage !== undefined || passageProgram === undefined) {
+            return;
+          }
+          const selected = selectionRange(held.caret);
+          if (selected === undefined) {
+            return;
+          }
+          const originalText = held.caret.value.slice(selected.from, selected.to);
+          hold({
+            ...held,
+            passage: {
+              kind: "drafting",
+              anchor: Object.freeze({
+                from: selected.from,
+                to: selected.to,
+                originalText,
+                overlapped: false,
+              }),
+              caret: { value: "", offset: 0 },
+            },
+          });
+          return;
+        }
+        case "ask-cancel": {
+          if (held.passage?.kind === "drafting" || held.passage?.kind === "starting") {
+            hold({ ...held, passage: undefined });
+            return;
+          }
+          if (held.passage?.kind === "running") {
+            const { id: runId, run } = held.passage;
+            yield* haltPassageObserver();
+            yield* run.cancel();
+            if (held?.passage?.kind === "running" && held.passage.id === runId) {
+              hold({ ...held, passage: undefined });
+            }
+          }
+          return;
+        }
+        case "ask-stop": {
+          if (held.passage?.kind === "running") {
+            const { id: runId, opening, loaded, path, run } = held.passage;
+            yield* run.cancel("human");
+            applyPassageStatus(runId, opening, loaded, path, run.status);
+          }
+          return;
+        }
+        case "ask-dismiss": {
+          if (held.passage?.kind === "running") {
+            yield* haltPassageObserver();
+            hold({ ...held, passage: undefined });
+          }
+          return;
+        }
+        case "ask-keep": {
+          if (held.passage?.kind === "conflict") {
+            hold({ ...held, passage: undefined });
+          }
+          return;
+        }
+        case "ask-apply": {
+          if (held.passage?.kind !== "conflict") {
+            return;
+          }
+          const { anchor, replacement } = held.passage;
+          const from = Math.max(0, Math.min(anchor.from, held.caret.value.length));
+          const to = Math.max(from, Math.min(anchor.to, held.caret.value.length));
+          const removed = held.caret.value.slice(from, to);
+          const span: PatchSpan = { from, to, removed, inserted: replacement };
+          const nextText =
+            held.caret.value.slice(0, from) + replacement + held.caret.value.slice(to);
+          const currentSelection = selectionRange(held.caret);
+          const nextCaret =
+            currentSelection !== undefined &&
+            currentSelection.from === from &&
+            currentSelection.to === to
+              ? caretFor(nextText, { value: nextText, offset: from + replacement.length })
+              : mapCaretThroughSpans(held.caret, nextText, [span]);
+          const edited = applyPatchEdit(held.caret, held.history, nextCaret, [span]);
+          hold({
+            ...settled(held),
+            caret: edited.caret,
+            history: edited.history,
+            passage: undefined,
+          });
+          return;
+        }
+        case "ask-send": {
+          if (held.passage?.kind !== "drafting") {
+            return;
+          }
+          const program = passageProgram;
+          if (program === undefined) {
+            hold({
+              ...held,
+              passage: { ...held.passage, notice: "Sidekick is unavailable." },
+            });
+            return;
+          }
+          const { opening, loaded, path } = held;
+          const { anchor, caret: askCaret } = held.passage;
+          const from = Math.max(0, Math.min(anchor.from, held.caret.value.length));
+          const to = Math.max(from, Math.min(anchor.to, held.caret.value.length));
+          const currentText = held.caret.value.slice(from, to);
+          const range = passageRangeOf(held.caret.value, { from, to });
+          const instruction = askCaret.value;
+          const runId = ++passageSequence;
+          // Pin the request-specific anchor before suspension so intervening edits
+          // transform offsets and mark overlaps accurately while program.start runs.
+          const sendAnchor: PassageAnchor = Object.freeze({
+            from,
+            to,
+            originalText: currentText,
+            overlapped: false,
+          });
+          hold({
+            ...held,
+            passage: {
+              kind: "starting",
+              id: runId,
+              opening,
+              loaded,
+              path,
+              anchor: sendAnchor,
+              caret: askCaret,
+              instruction,
+            },
+          });
+          const started = yield* program.start({
+            path,
+            range,
+            text: currentText,
+            instruction,
+          });
+          // Re-read the mutable closure slot after suspension so TypeScript does
+          // not keep the pre-suspension "drafting" narrowing across yield*.
+          const afterStart = (): OpenDocument | undefined => held;
+          const live = afterStart();
+          if (!started.ok) {
+            if (
+              live !== undefined &&
+              live.opening === opening &&
+              live.loaded === loaded &&
+              live.path === path &&
+              live.passage?.kind === "starting" &&
+              live.passage.id === runId
+            ) {
+              hold({
+                ...live,
+                passage: {
+                  kind: "drafting",
+                  anchor: live.passage.anchor,
+                  caret: live.passage.caret,
+                  notice: started.error.message,
+                },
+              });
+            }
+            return;
+          }
+          const run = started.value;
+          if (
+            live === undefined ||
+            live.opening !== opening ||
+            live.loaded !== loaded ||
+            live.path !== path ||
+            live.passage?.kind !== "starting" ||
+            live.passage.id !== runId
+          ) {
+            yield* run.cancel();
+            return;
+          }
+          const trackedAnchor = live.passage.anchor;
+          yield* haltPassageObserver();
+          const initial = run.status;
+          if (initial.state === "completed") {
+            hold({
+              ...live,
+              passage: {
+                kind: "running",
+                id: runId,
+                opening,
+                loaded,
+                path,
+                anchor: trackedAnchor,
+                instruction,
+                run,
+                status: { state: "working" },
+              },
+            });
+            applyPassageCompletion(runId, opening, loaded, path, initial.result);
+            return;
+          }
+          hold({
+            ...live,
+            passage: {
+              kind: "running",
+              id: runId,
+              opening,
+              loaded,
+              path,
+              anchor: trackedAnchor,
+              instruction,
+              run,
+              status: initial,
+            },
+          });
+          if (initial.state === "cancelled" || initial.state === "failed") {
+            return;
+          }
+          passageObserver = scope.run(function* (): Operation<void> {
+            const { status: currentStatus, changes: statusChanges } = yield* run.observe();
+            applyPassageStatus(runId, opening, loaded, path, currentStatus);
+            if (
+              currentStatus.state === "completed" ||
+              currentStatus.state === "cancelled" ||
+              currentStatus.state === "failed"
+            ) {
+              return;
+            }
+            while (true) {
+              const next = yield* statusChanges.next();
+              if (next.done) {
+                break;
+              }
+              applyPassageStatus(runId, opening, loaded, path, next.value);
+              if (
+                next.value.state === "completed" ||
+                next.value.state === "cancelled" ||
+                next.value.state === "failed"
+              ) {
+                break;
+              }
+            }
+          });
+          return;
+        }
+        case "undo": {
+          const edited = undo(held.caret, held.history);
+          hold({
+            ...settled(held),
+            caret: edited.caret,
+            history: edited.history,
+            passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
+          });
+          if (held !== undefined && !isEdited(held)) {
+            yield* flushRecovery();
+          }
+          return;
+        }
+        case "redo": {
+          const edited = redo(held.caret, held.history);
+          hold({
+            ...settled(held),
+            caret: edited.caret,
+            history: edited.history,
+            passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
+          });
+          if (held !== undefined && !isEdited(held)) {
+            yield* flushRecovery();
+          }
+          return;
+        }
+        case "keep":
+          return hold(settled(held));
+        case "close":
+          if (isEdited(held)) {
+            hold({ ...held, asking: "close" });
+          } else {
+            yield* cancelActivePassage(held);
+            hold(undefined);
+            yield* flushRecovery();
+          }
+          return;
+        case "drop":
+          yield* cancelActivePassage(held);
+          hold(undefined);
+          yield* flushRecovery();
+          return;
+        case "reload":
+          return yield* reload();
+        case "save":
+        case "overwrite":
+          yield* save(id === "overwrite");
+          return;
+        case "save-close": {
+          const { loaded, opening } = held;
+          if (
+            (yield* save()) === undefined &&
+            held !== undefined &&
+            held.loaded === loaded &&
+            held.opening === opening &&
+            !isEdited(held)
+          ) {
+            yield* cancelActivePassage(held);
+            hold(undefined);
+            yield* flushRecovery();
+          }
+          return;
+        }
+      }
+    },
+    *flush() {
+      yield* flushRecovery();
+    },
+    *open(authored) {
+      const path = posix.normalize(authored);
+      let discarded: number | undefined;
+      while (true) {
+        if (held?.path === path && isEdited(held)) {
+          count += 1;
+          hold({ ...held, opening: count });
+          return `${path} is open in Rounds, with unsaved edits.`;
+        }
+        const before = held?.saved;
+        const text = yield* readFor(path);
+        if (held?.path === path && held.saved !== before) {
+          continue;
+        }
+        // Looked at after the read, because typing continues while it runs.
+        const kept = held;
+        const queuedPassage =
+          kept?.passage?.kind === "running" &&
+          (kept.passage.status.state === "queued" || kept.passage.status.state === "held")
+            ? kept.passage
+            : undefined;
+        if (
+          kept === undefined ||
+          kept.loaded === discarded ||
+          (!isEdited(kept) && queuedPassage === undefined)
+        ) {
+          const same = kept?.path === path;
+          let droppedNotice = "";
+          if (!same && kept !== undefined) {
+            if (queuedPassage !== undefined) {
+              droppedNotice = ` Dropped queued Ask Sidekick request (not sent): ${JSON.stringify(queuedPassage.instruction)}.`;
+            }
+            yield* cancelActivePassage(kept);
+          }
+          const next =
+            same && kept.saved !== undefined && onDisk(kept.saved, kept) === text
+              ? kept
+              : load(path, text, same ? kept.caret : undefined);
+          count += 1;
+          hold({ ...next, opening: count });
+          if (kept !== undefined && isEdited(kept)) {
+            yield* flushRecovery();
+          }
+          return `Opened ${path} in Rounds.${droppedNotice}`;
+        }
+        if (kept.path === path) {
+          continue;
+        }
+        const editedKept = isEdited(kept);
+        const promptMessage =
+          editedKept && queuedPassage !== undefined
+            ? `Open ${path} instead? ${kept.path} has unsaved edits and a queued Ask Sidekick request, and opening drops the request.`
+            : queuedPassage !== undefined
+              ? `Open ${path} instead? ${kept.path} has a queued Ask Sidekick request, and opening drops it.`
+              : `Open ${path} instead? ${kept.path} has unsaved edits.`;
+        const choices = editedKept ? [NOT_NOW, DISCARD, SAVE_AND_OPEN] : [NOT_NOW, DISCARD];
+        const answer = yield* Elicitation.operations.elicit({
+          message: promptMessage,
+          schema: {
+            type: "object",
+            properties: {
+              answer: {
+                type: "string",
+                title: "Your choice",
+                enum: choices,
+              },
+            },
+            required: ["answer"],
+            additionalProperties: false,
+          },
+        });
+        const chosen =
+          typeof answer === "object" && answer !== null && "answer" in answer
+            ? answer.answer
+            : NOT_NOW;
+        if (chosen === DISCARD) {
+          discarded = kept.loaded;
+        } else if (chosen === SAVE_AND_OPEN) {
+          const why =
+            held?.loaded === kept.loaded && held.opening === kept.opening
+              ? yield* save()
+              : undefined;
+          if (why !== undefined) {
+            return `${path} was not opened: the person chose to save ${kept.path} first, but ${why}. ${kept.path} is still open with its unsaved edits.`;
+          }
+          if (
+            held !== undefined &&
+            held.loaded === kept.loaded &&
+            held.opening === kept.opening &&
+            isEdited(held)
+          ) {
+            return `${path} was not opened: ${kept.path} received more unsaved edits while saving. ${kept.path} is still open with its unsaved edits.`;
+          }
+          if (queuedPassage !== undefined) {
+            discarded = kept.loaded;
+          }
+        } else {
+          return queuedPassage !== undefined
+            ? `${path} was not opened: the person chose to keep ${kept.path} and its queued Ask Sidekick request.`
+            : `${path} was not opened: the person chose to keep editing ${kept.path}.`;
+        }
+      }
+    },
+    *read(authored) {
+      if (access === undefined) {
+        throw new EditorError("Project files are unavailable, so no document can be read.");
+      }
+      const path = posix.normalize(authored);
+      if (held === undefined) {
+        throw new EditorError(`${path} is not open in the editor.`);
+      }
+      if (held.path !== path) {
+        throw new EditorError(`${path} is not open in the editor (${held.path} is open).`);
+      }
+      const snapshot: EditorReadResult = {
+        path: held.path,
+        text: held.caret.value,
+        saved: !isEdited(held),
+      };
+      if (/[\0\uFFFD]/.test(snapshot.text)) {
+        throw new EditorError(
+          `${snapshot.path} is not a UTF-8 text file, so it could not be read.`,
+        );
+      }
+      if (!(yield* retainsOptionalText(snapshot.text))) {
+        throw new EditorError(
+          `${snapshot.path} holds text that looks like a secret, so it could not be read.`,
+        );
+      }
+      return snapshot;
+    },
+    *patch(authored, diff) {
+      if (access === undefined) {
+        throw new EditorError("Project files are unavailable, so no document can be edited.");
+      }
+      const path = posix.normalize(authored);
+      if (held === undefined) {
+        throw new EditorError(`${path} is not open in the editor.`);
+      }
+      if (held.path !== path) {
+        throw new EditorError(`${path} is not open in the editor (${held.path} is open).`);
+      }
+      const before = held;
+      const wasClean = !isEdited(before);
+      let applied: AppliedDocumentPatch;
+      try {
+        applied = applyDocumentPatch(before.caret.value, diff, before.path);
+      } catch (error) {
+        if (error instanceof DocumentPatchError) {
+          throw new EditorError(error.message, { cause: error });
+        }
+        throw error;
+      }
+      const lines = formatChangedLines(applied.ranges);
+      if (applied.text === before.caret.value) {
+        return {
+          path: before.path,
+          saved: wasClean,
+          ...(wasClean ? {} : { notice: "In the editor, not saved." }),
+        };
+      }
+      const nextCaret = mapCaretThroughSpans(before.caret, applied.text, applied.spans);
+      const edited = applyPatchEdit(before.caret, before.history, nextCaret, applied.spans);
+      hold({
+        ...settled(before),
+        caret: edited.caret,
+        history: edited.history,
+        passage: shiftDocumentPassage(before.passage, edited.applied, edited.caret.value),
+      });
+      if (!wasClean || before.saved === undefined) {
+        yield* flushRecovery();
+        return {
+          path: before.path,
+          saved: false,
+          ...(lines === undefined ? {} : { lines }),
+          notice: "In the editor, not saved.",
+        };
+      }
+      const why = yield* autoSave(before.loaded, applied.text, before.saved);
+      if (why === undefined) {
+        return {
+          path: before.path,
+          saved: true,
+          ...(lines === undefined ? {} : { lines }),
+        };
+      }
+      return {
+        path: before.path,
+        saved: false,
+        ...(lines === undefined ? {} : { lines }),
+        notice: `In the editor, not saved because ${why}.`,
+      };
+    },
+    *installPrompt() {
+      yield* Agent.around({
+        // deno-lint-ignore require-yield
+        *prompt([text, options], next): Operation<Stream<AgentPromptEvent, string>> {
+          return resource<Subscription<AgentPromptEvent, string>>(function* (provide) {
+            const context =
+              held === undefined
+                ? ""
+                : isEdited(held)
+                  ? `Open document in Rounds: ${held.path} (unsaved edits). Read its live text with <Editor path=${JSON.stringify(held.path)} />; ordinary file reads and search see disk.`
+                  : `Open document in Rounds: ${held.path} (saved). Read its live text with <Editor path=${JSON.stringify(held.path)} />.`;
+            const stream = yield* next(context === "" ? text : text + "\n\n" + context, options);
+            const subscription = yield* stream;
+            yield* provide({
+              *next() {
+                return yield* subscription.next();
+              },
+            });
+          });
+        },
+      });
+    },
+  };
+
+  if (workspace !== undefined) {
+    const recovered = yield* readRecovery(workspace);
+    if (recovered !== undefined) {
+      mayHaveRecoveryFile = true;
+      if (access !== undefined) {
+        const disk = yield* readText(recovered.path);
+        const restoredCaret = caretFor(recovered.text, {
+          value: recovered.text,
+          offset: recovered.caret.offset,
+          ...(recovered.caret.anchor === undefined ? {} : { anchor: recovered.caret.anchor }),
+          ...(recovered.caret.backward ? { backward: true } : {}),
+        });
+        if (disk.ok && sha256Text(disk.value) === recovered.baseSha256) {
+          const savedText = recovered.crlf ? disk.value.replaceAll("\r\n", "\n") : disk.value;
+          if (recovered.text === savedText) {
+            yield* removeRecovery(workspace);
+            mayHaveRecoveryFile = false;
+          } else {
+            count += 1;
+            put(
+              {
+                path: recovered.path,
+                saved: savedText,
+                baseSha256: recovered.baseSha256,
+                crlf: recovered.crlf,
+                loaded: count,
+                opening: count,
+                caret: restoredCaret,
+                history: NO_HISTORY,
+              },
+              false,
+            );
+            watchSession += 1;
+          }
+        } else {
+          const missing = !disk.ok && parseFilesFailure(disk.error)?.reason === "missing";
+          count += 1;
+          put(
+            {
+              path: recovered.path,
+              saved: undefined,
+              baseSha256: recovered.baseSha256,
+              crlf: recovered.crlf,
+              loaded: count,
+              opening: count,
+              caret: restoredCaret,
+              history: NO_HISTORY,
+              notice: missing
+                ? "Deleted on disk since you opened it"
+                : "Changed on disk since you opened it",
+            },
+            false,
+          );
+          watchSession += 1;
+        }
+      }
+    }
+  }
+
+  yield* spawn(function* () {
+    let following: Task<void> | undefined;
+    let activeSession = 0;
+    while (true) {
+      if (watchSession === activeSession) {
+        yield* targetChanged.operation;
+        targetChanged = withResolvers<void>();
+        continue;
+      }
+      if (following !== undefined) {
+        yield* following.halt();
+        following = undefined;
+      }
+      const nextSession = watchSession;
+      const nextPath = held?.path;
+      activeSession = nextSession;
+      if (nextPath !== undefined) {
+        following = yield* spawn(() => follow(nextPath, nextSession));
+      }
+    }
+  });
+
+  if (workspace !== undefined) {
+    yield* spawn(function* () {
+      while (true) {
+        if (
+          recoveryRevision <= persistedRevision &&
+          !(mayHaveRecoveryFile && desiredRecovery(held) === undefined)
+        ) {
+          yield* recoveryWoke.operation;
+          continue;
+        }
+        const desired = desiredRecovery(held);
+        if (desired !== undefined) {
+          const now = performance.now();
+          const firstAt = recoveryPendingSince ?? now;
+          recoveryPendingSince = firstAt;
+          const remainingMax = CHECKPOINT_MAX_WAIT_MS - (now - firstAt);
+          if (remainingMax > 0) {
+            const seen = recoveryRevision;
+            const waitMs = Math.min(CHECKPOINT_DEBOUNCE_MS, remainingMax);
+            const woke = recoveryWoke.operation;
+            yield* race([sleep(waitMs), woke]);
+            if (recoveryRevision !== seen) {
+              continue;
+            }
+          }
+        }
+        try {
+          yield* syncRecovery(desired === undefined && mayHaveRecoveryFile);
+        } catch {
+          if (recoveryRevision > persistedRevision && recoveryPendingSince === undefined) {
+            recoveryPendingSince = performance.now();
+          }
+          yield* sleep(CHECKPOINT_MAX_WAIT_MS);
+        }
+      }
+    });
+  }
+
+  yield* Editor.set(service);
+  yield* ReplDocument.set(service);
+  return service;
+}

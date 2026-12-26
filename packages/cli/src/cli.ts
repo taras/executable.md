@@ -3310,7 +3310,7 @@ function* dispatch(
         break;
       }
       const commandLine = yield* ReplHost.operations.command(ran.value.location);
-      const reopen = describeReopen(ran.value.location, commandLine);
+      const reopen = describeReopen(ran.value.location, commandLine, ran.value.unsavedDocument);
       const written = yield* deliverWhole(`${reopen}\n`, process.stdout);
       if (!written.ok) {
         console.error(

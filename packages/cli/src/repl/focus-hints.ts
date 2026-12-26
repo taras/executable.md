@@ -69,10 +69,10 @@ function rowText(box: ReplBox, measured: ReplMeasured): RowText[] {
 
 const AREA_DIVIDERS: Readonly<Partial<Record<string, readonly string[]>>> = {
   "1": ["box:inspection:sidekick:divider", "box:content:sidekick:divider"],
-  "2": ["box:round-activity:rule", "box:round-bar:divider"],
+  "2": ["box:document-row:rule", "box:round-activity:rule", "box:round-bar:divider"],
   "3": ["box:history:rule"],
   "4": ["box:sidebar:header:open"],
-  "5": ["box:round-editor:rule", "box:transcript:header:open"],
+  "5": ["box:document:rule", "box:round-editor:rule", "box:transcript:header:open"],
   "6": ["box:inspection:tabs:open"],
 };
 

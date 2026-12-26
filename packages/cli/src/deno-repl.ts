@@ -1,5 +1,6 @@
 import { useNodeReplProjectAccess } from "./node-repl-project-access.ts";
 import { useNodeReplAssetImport } from "./node-repl-asset-import.ts";
+import { useNodeReplPrivateFile } from "./node-repl-private-file.ts";
 /**
  * The REPL's host on Deno.
  *
@@ -26,6 +27,7 @@ import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 export function* useDenoRepl(entrypoint?: string, launcher?: string): Operation<void> {
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
+  yield* useNodeReplPrivateFile();
   yield* installTodoSource();
   const checkout = entrypoint === undefined ? undefined : yield* readSourceCheckout(entrypoint);
   const launch =

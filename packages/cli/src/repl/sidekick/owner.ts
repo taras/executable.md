@@ -218,6 +218,24 @@ export interface SidekickAssembly {
 }
 
 /**
+ * Pre-evaluation decision for a dedicated reply path (such as Ask Sidekick passage requests).
+ *
+ * Scoped to the single message that supplies a policy; ordinary Sidekick messages omit it and run
+ * standard preview and generated-XMD evaluation unchanged.
+ */
+export type SidekickReplyDecision =
+  | { readonly kind: "evaluate"; readonly allow: readonly ("read" | "write")[] }
+  | { readonly kind: "accept"; readonly output: string; readonly hasOutput: boolean }
+  | { readonly kind: "reject"; readonly error: Error };
+
+/** Per-message pre-evaluation policy checked before preview or generated-XMD evaluation. */
+export interface SidekickReplyPolicy {
+  /** Suppress live streaming preview so unvalidated text cannot echo into chat. */
+  readonly suppressPreview?: boolean;
+  decide(source: string): SidekickReplyDecision;
+}
+
+/**
  * What one turn is being sent, and on whose behalf.
  *
  * Two kinds, because they are written down differently and only one of them is
@@ -228,6 +246,7 @@ export interface SidekickMessageOptions {
   readonly recovery?: { readonly decision: RecoveryDecisionRecord; readonly account: string };
   readonly origin: MessageOrigin;
   readonly acknowledgeRecovery?: boolean;
+  readonly replyPolicy?: SidekickReplyPolicy;
   advance?(
     settled: SidekickTurn,
   ): Operation<
@@ -315,6 +334,7 @@ interface Watching {
   readonly asked: "person" | "automatic";
   readonly origin?: MessageOrigin;
   readonly title: string | undefined;
+  readonly replyPolicy?: SidekickReplyPolicy;
   /** Whether the canonical boundary has begun this turn. */
   begun: boolean;
   /** Whether its provider turn answered and its root is being run. */
@@ -1117,8 +1137,11 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         // The pure reader, on a prefix the execution already cleared. A refusal
         // takes the body away rather than showing source: a preview that cannot
         // be read as a root is not something to put in front of somebody.
-        const read = previewGeneratedXmdRoot(text);
-        const shown = read.ok ? read.value.output : "";
+        let shown = "";
+        if (watching.replyPolicy?.suppressPreview !== true) {
+          const read = previewGeneratedXmdRoot(text);
+          shown = read.ok ? read.value.output : "";
+        }
         if (shown === watching.shown) {
           return;
         }
@@ -2437,6 +2460,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // nothing ends it, and a provider failure pauses — so what bounds this is
       // the conversation itself rather than a number chosen here.
       let sending: Sending = { kind: "message", text, revision, options };
+      let replyPolicy = options.replyPolicy;
       let observation: ReplPrinting | undefined;
       let last: SidekickTurn | undefined;
       // Refusals in a row across this message's turns. A program that passes
@@ -2455,6 +2479,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               observation = output;
             },
             before,
+            replyPolicy,
           ),
         );
         if (!responded.ok) {
@@ -2492,6 +2517,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           }
           const queued = offered.value;
           if (queued !== undefined) {
+            replyPolicy = queued.options.replyPolicy;
             sending = {
               kind: "message",
               text: queued.text,
@@ -2541,6 +2567,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       observed: (output: ReplPrinting) => void,
       /** How many programs in a row had failed the check before this one. */
       refusedBefore: number,
+      replyPolicy?: SidekickReplyPolicy,
     ): Operation<Result<Responded>> {
       // Re-read, because the turn before this one wrote to the history: the
       // ordinal and whether this conversation has been oriented are both facts
@@ -2850,6 +2877,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         // results: that request is this host's account of what a reply did, and
         // it is not something anybody said.
         title: sending.kind === "message" ? sending.text : undefined,
+        ...(replyPolicy === undefined ? {} : { replyPolicy }),
         begun: false,
         evaluating: false,
         sessionKey: undefined,
@@ -3105,6 +3133,70 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         });
       }
 
+      let allow: readonly ("read" | "write")[] = ceiling.allow;
+      if (replyPolicy !== undefined) {
+        const decision = replyPolicy.decide(replied.value);
+        if (decision.kind === "reject") {
+          yield* paired.writer.append({
+            kind: "response",
+            conversation,
+            turn: actual,
+            response,
+            outcome: {
+              status: "err",
+              error: { name: decision.error.name, message: decision.error.message },
+            },
+            hasOutput: false,
+            output: "",
+          });
+          yield* refresh();
+          relinquish(asked);
+          unwatch();
+          return Ok({
+            held: {
+              conversation,
+              turn: actual,
+              response,
+              output: "",
+              hasOutput: false,
+              failure: decision.error.message,
+            },
+            answered: true,
+            next: undefined,
+            refusals: 0,
+          });
+        }
+        if (decision.kind === "accept") {
+          const output = decision.hasOutput ? decision.output : "";
+          yield* paired.writer.append({
+            kind: "response",
+            conversation,
+            turn: actual,
+            response,
+            outcome: { status: "ok" },
+            hasOutput: decision.hasOutput,
+            output,
+          });
+          yield* refresh();
+          relinquish(asked);
+          unwatch();
+          return Ok({
+            held: {
+              conversation,
+              turn: actual,
+              response,
+              output,
+              hasOutput: decision.hasOutput,
+              failure: undefined,
+            },
+            answered: true,
+            next: undefined,
+            refusals: 0,
+          });
+        }
+        allow = decision.allow;
+      }
+
       // Questions asked while this root runs belong to this response, so they
       // are filed under its journal. Established around the call rather than
       // inside the provider, because the root runs in the conversation's own
@@ -3127,7 +3219,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           const opened = yield* handle.useGeneratedXmdEvaluation({
             id: response,
             source: replied.value,
-            allow: [...ceiling.allow],
+            allow: [...allow],
           });
           if (!opened.ok) {
             return opened;
