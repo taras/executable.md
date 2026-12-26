@@ -1,13 +1,13 @@
 /**
  * The two workflow-run reads: a page of runs, and one run by its numeric ID.
  *
- * Both bind the same closed run record, so a document can take `id` from a
- * listing and pass it to the single read. The selected Repository supplies the
- * target; no prop names one.
+ * Both return the same closed run record — bound with `as` or rendered as JSON
+ * without it — so a document can take `id` from a listing and pass it to the
+ * single read. The selected Repository supplies the target; no prop names one.
  */
 
-// Supplies the authored-form dispatcher and the descriptions `xmd syntax` renders.
-import { documented, formDispatcher } from "@executablemd/core";
+// Supplies the authored-form dispatcher, binding check, and descriptions `xmd syntax` renders.
+import { documented, formDispatcher, hasBinding } from "@executablemd/core";
 // Supplies the JSON and registration types these declarations are checked against.
 import type {
   ComponentRegistration,
@@ -197,74 +197,29 @@ function* get({ id }: Record<string, Json>): Operation<WorkflowRun> {
 const ID: JsonObject = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 // Describes a required, nonempty text value.
 const TEXT: JsonObject = { type: "string", minLength: 1 };
-// Describes text the service may report as absent.
-const NULLABLE_TEXT: JsonObject = { type: ["string", "null"] };
 // Describes a full SHA-1 or SHA-256 commit ID, never an abbreviation.
 const COMMIT: JsonObject = { type: "string", pattern: "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" };
 
-// Closes an object schema, so a provider detail cannot reach a binding.
-function closed(properties: JsonObject): JsonObject {
-  // Requires every declared member and refuses any other.
-  return {
-    // Admits objects only.
-    type: "object",
-    // States the members.
-    properties,
-    // Makes every one of them mandatory.
-    required: Object.keys(properties),
-    // Refuses undeclared members.
-    additionalProperties: false,
-  };
-}
-
-// Declares the run record both components bind.
-const run: JsonObject = closed({
-  // Admits the run's ID.
-  id: ID,
-  // Admits a positive attempt number, or null when none is reported.
-  runAttempt: { ...ID, type: ["integer", "null"] },
-  // Admits the displayed run number.
-  runNumber: ID,
-  // Admits the workflow's ID.
-  workflowId: ID,
-  // Admits a name or null.
-  name: NULLABLE_TEXT,
-  // Admits the workflow file's path.
-  path: TEXT,
-  // Admits the triggering event.
-  event: TEXT,
-  // Admits any nonempty reported status, so a new one does not break the read, or null.
-  status: { ...TEXT, type: ["string", "null"] },
-  // Admits any reported conclusion, or null before there is one.
-  conclusion: NULLABLE_TEXT,
-  // Admits a full commit ID.
-  headSha: COMMIT,
-  // Admits a branch or null.
-  headBranch: NULLABLE_TEXT,
-  // Admits the run page's address.
-  url: TEXT,
-  // Admits the creation time.
-  createdAt: TEXT,
-  // Admits the last update time.
-  updatedAt: TEXT,
-});
-
-// Declares the page bound directly or collected by automatic pagination.
-const runsPage = closed({
-  // Admits a count, including zero.
-  totalCount: { type: "integer", minimum: 0 },
-  // Admits this page's runs.
-  runs: { type: "array", items: run },
-});
-
-// Restricts an element to its self-closing form.
-function selfClosing(element: string, fn: FunctionComponent): FunctionComponent {
+// Restricts an element to its self-closing form and makes `as` optional.
+function selfClosing(
+  // Names the element in form-mismatch refusals.
+  element: string,
+  // Performs the admitted read and returns its structured value.
+  read: (props: Record<string, Json>) => Operation<Json>,
+): FunctionComponent {
   // Dispatches on the form the document wrote.
   return formDispatcher({
     // Admits only the self-closing form.
     forms: "self-closing",
-    // Runs the read for that form.
-    fn,
+    // Runs the read and either binds its structured value or renders it as JSON.
+    *fn(props: Record<string, Json>): Operation<Json> {
+      // Checks whether `as` was authored before reaching the provider.
+      const bound = yield* hasBinding();
+      // Performs the admitted read through the host provider.
+      const result = yield* read(props);
+      // Binds the structured value with `as`, or renders formatted JSON without it.
+      return bound ? result : JSON.stringify(result, null, 2);
+    },
     // Explains the accepted form when content was written.
     refuse: () => new GitOperationAdmissionError(element, "write it as a self-closing element"),
   });
@@ -305,16 +260,11 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
           type: "boolean",
           // Explains the starting page and resulting array.
           description:
-            "Follow GitHub's next page links starting at page and bind an ordered array of pages.",
+            "Follow GitHub's next page links starting at page and return an ordered array of pages.",
         },
       },
       // Refuses misspelled props, and `id`, which belongs to the single read.
       additionalProperties: false,
-    },
-    // Requires `as` and documents the two pagination modes.
-    returns: {
-      // Admits one page or a nonempty ordered array of pages.
-      oneOf: [runsPage, { type: "array", minItems: 1, items: runsPage }],
     },
     // Advertises only the form the dispatcher accepts, so `xmd syntax` offers no paired form.
     forms: ["self-closing"],
@@ -327,8 +277,10 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
         "List GitHub Actions runs for the current repository. " +
         '`<GitHub.Actions.Runs workflow="ci.yml" branch="main" paginate as="pages" />` ' +
         "reads all available pages of CI runs on `main`, starting at the first page.",
-      // Says what the binding holds.
-      as: "Required. Binds one page with the total count and runs, or an ordered array of pages with paginate enabled.",
+      // Says what the binding holds and what omitting `as` displays.
+      as:
+        "Optional. Binds one page with the total count and runs, or an ordered array of pages " +
+        "with paginate enabled. Omit `as` to display the result as JSON.",
       // Records that the element takes no content.
       context: null,
     }),
@@ -349,8 +301,6 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
       // Refuses listing filters and misspelled props.
       additionalProperties: false,
     },
-    // Requires `as`, and holds the binding to one closed record.
-    returns: run,
     // Advertises only the form the dispatcher accepts, so `xmd syntax` offers no paired form.
     forms: ["self-closing"],
     // Runs the single read for a self-closing element.
@@ -361,8 +311,8 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
       description:
         "Get a GitHub Actions run by ID in the current repository. " +
         '`<GitHub.Actions.Runs.Get id={30433642} as="run" />` returns the latest attempt for run `30433642`.',
-      // Says what the binding holds.
-      as: "Required. The run's ID, attempt, head, status and conclusion.",
+      // Says what the binding holds and what omitting `as` displays.
+      as: "Optional. Binds the run record. Omit `as` to display the record as JSON.",
       // Records that the element takes no content.
       context: null,
     }),

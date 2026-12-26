@@ -277,6 +277,102 @@ describe("GitHub Actions workflow runs", () => {
     });
   });
 
+  // Proves omitting `as` renders exact JSON for Get, one page, and pagination while keeping `as` structured.
+  it("renders JSON without as for Get, one page, and paginated walks", function* () {
+    // Prepares one checkout for every ordinary document below.
+    const place = yield* checkoutOf(REPOSITORY);
+    // Names the two paginated page URLs the double answers for.
+    const first = `${ENDPOINT}/repos/octo/project/actions/workflows/ci.yml/runs?page=2&per_page=1&branch=main`;
+    // Uses GitHub's numeric repository route on the second page.
+    const second = `${ENDPOINT}/repositories/42/actions/workflows/ci.yml/runs?page=3&per_page=1&branch=main`;
+    // Names the second run returned on the final page.
+    const nextRun = { ...RUN, id: RUN.id + 1 };
+    // Answers the single read, default listing, and two-page walk from one double.
+    const github = provider(({ url }) => {
+      // Answers the first paginated page with a link to page 3.
+      if (url === first) {
+        // Supplies the link relation to advance the walk.
+        return {
+          ...ok({ total_count: 3, workflow_runs: [PAYLOAD] }),
+          link: `<${second}>; rel="next"`,
+        };
+      }
+      // Answers the second paginated page without a next link.
+      if (url === second) {
+        // Completes the walk with the next run.
+        return ok({ total_count: 3, workflow_runs: [{ ...PAYLOAD, id: PAYLOAD.id + 1 }] });
+      }
+      // Answers the default repository listing and the single run read.
+      return new URL(url).pathname.endsWith("/runs") ? pageOf(PAYLOAD) : ok(PAYLOAD);
+    });
+    // Executes Get without `as` to observe its rendered JSON.
+    const renderedRun = String(
+      yield* runOrdinaryDocument("<GitHub.Actions.Runs.Get id={30433642} />", {
+        ...place,
+        gitHubPullRequests: github.options,
+      }),
+    );
+    // Expects Get without `as` to match Query's indented JSON format.
+    expect(renderedRun.trim()).toBe(JSON.stringify(RUN, null, 2));
+    // Executes the default single-page listing without `as`.
+    const renderedPage = String(
+      yield* runOrdinaryDocument("<GitHub.Actions.Runs />", {
+        ...place,
+        gitHubPullRequests: github.options,
+      }),
+    );
+    // Expects the default listing without `as` to render one page as JSON.
+    expect(renderedPage.trim()).toBe(JSON.stringify({ totalCount: 1, runs: [RUN] }, null, 2));
+    // Executes a paginated walk without `as`.
+    const renderedPages = String(
+      yield* runOrdinaryDocument(
+        '<GitHub.Actions.Runs workflow="ci.yml" branch="main" page={2} perPage={1} paginate />',
+        { ...place, gitHubPullRequests: github.options },
+      ),
+    );
+    // States the expected ordered pages for the walk.
+    const expectedPages = [
+      { totalCount: 3, runs: [RUN] },
+      { totalCount: 3, runs: [nextRun] },
+    ];
+    // Expects the paginated walk without `as` to render the array of pages as JSON.
+    expect(renderedPages.trim()).toBe(JSON.stringify(expectedPages, null, 2));
+    // Executes all three reads with `as` and verifies the bound structured values stay identical.
+    const boundOutput = String(
+      yield* runOrdinaryDocument(
+        [
+          '<GitHub.Actions.Runs as="page" />',
+          '<GitHub.Actions.Runs workflow="ci.yml" branch="main" page={2} perPage={1} paginate as="pages" />',
+          '<GitHub.Actions.Runs.Get id={30433642} as="run" />',
+          "<Json value={{ page, pages, run }} />",
+        ].join("\n"),
+        { ...place, gitHubPullRequests: github.options },
+      ),
+    );
+    // Expects the bound values to match what the unbound forms rendered as JSON.
+    expect(JSON.parse(boundOutput)).toEqual({
+      page: JSON.parse(renderedPage),
+      pages: JSON.parse(renderedPages),
+      run: JSON.parse(renderedRun),
+    });
+    // Confirms paired forms are still refused without `as` before touching the provider.
+    const requestCount = github.requests.length;
+    // Checks both components refuse paired bodies.
+    for (const paired of [
+      "<GitHub.Actions.Runs>body</GitHub.Actions.Runs>",
+      "<GitHub.Actions.Runs.Get id={30433642}>body</GitHub.Actions.Runs.Get>",
+    ]) {
+      // Captures the form refusal through ordinary execution.
+      const error = yield* raised(
+        runOrdinaryDocument(paired, { ...place, gitHubPullRequests: github.options }),
+      );
+      // Expects the self-closing refusal message.
+      expect(String(error)).toContain("write it as a self-closing element");
+    }
+    // Confirms neither paired refusal contacted GitHub.
+    expect(github.requests).toHaveLength(requestCount);
+  });
+
   // Proves the last accessible filtered page binds a one-page array.
   it("stops a filtered walk before the first inaccessible page", function* () {
     // Offers page 11 even though its first result would be beyond the filtered limit.
@@ -714,6 +810,87 @@ describe("GitHub Actions workflow runs", () => {
       expect(String(refused)).toContain("retained workflow run result is invalid");
       // Verifies no live request repaired the record.
       expect(github.requests).toHaveLength(2);
+    });
+  });
+
+  // Proves unbound JSON-rendered reads are retained as structured records and replay without GitHub.
+  it("retains and replays unbound JSON reads for one page, pagination, and Get", function* () {
+    // Creates the repository the run clones.
+    const remote = yield* useBareRemote(REMOTE);
+    // Creates this run's storage.
+    const root = yield* useStorageRoot();
+    // Names the second page for the paginated walk.
+    const next = `${ENDPOINT}/repositories/42/actions/runs?page=2&per_page=1&event=push`;
+    // Answers single-page, paginated, and Get reads from one controlled double.
+    const github = provider(({ url }) => {
+      // Answers the second paginated page.
+      if (url === next) {
+        // Completes the walk with a distinct run ID.
+        return pageOf({ ...PAYLOAD, id: PAYLOAD.id + 1 });
+      }
+      // Answers the first paginated page with a next link.
+      if (url.includes("per_page=1")) {
+        // Points to page 2 by numeric repository ID.
+        return { ...pageOf(PAYLOAD), link: `<${next}>; rel="next"` };
+      }
+      // Answers the default listing and the single run lookup.
+      return new URL(url).pathname.endsWith("/runs") ? pageOf(PAYLOAD) : ok(PAYLOAD);
+    });
+    // Runs all three unbound reads in one retained repository scope.
+    const source = [
+      // Selects the managed repository.
+      `<Repository name="runs" url="${REPOSITORY}">`,
+      // Renders one page as JSON without `as`.
+      '<GitHub.Actions.Runs event="push" />',
+      // Separates the three rendered JSON values cleanly.
+      "\n---\n",
+      // Renders a paginated walk as JSON without `as`.
+      '<GitHub.Actions.Runs event="push" perPage={1} paginate />',
+      // Separates the paginated walk from the single run.
+      "\n---\n",
+      // Renders one run as JSON without `as`.
+      "<GitHub.Actions.Runs.Get id={30433642} />",
+      // Closes the repository scope.
+      "</Repository>",
+    ].join("\n");
+    // Opens storage for the live run and its replay.
+    yield* withStorage(root, function* () {
+      // Creates the workflow run under test.
+      const database = yield* createRun();
+      // Wires the real composition against the local bare remote and GitHub double.
+      const options = {
+        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
+        gitHubPullRequests: github.options,
+      };
+      // Performs all three unbound reads live.
+      const first = String(yield* runWorkflowDocument(database, source, options));
+      // Splits the three rendered JSON blocks for exact comparison.
+      const blocks = first.split("\n---\n").map((block) => block.trim());
+      // Expects one page, an array of two pages, and one run formatted as JSON.
+      expect(blocks).toEqual([
+        JSON.stringify({ totalCount: 1, runs: [RUN] }, null, 2),
+        JSON.stringify(
+          [
+            { totalCount: 1, runs: [RUN] },
+            { totalCount: 1, runs: [{ ...RUN, id: RUN.id + 1 }] },
+          ],
+          null,
+          2,
+        ),
+        JSON.stringify(RUN, null, 2),
+      ]);
+      // Expects four total live requests: one page, two walked pages, and Get.
+      expect(github.requests).toHaveLength(4);
+      // Expects three credential reads: one per component invocation.
+      expect(github.credentials).toHaveLength(3);
+      // Reopens the completed run for partial replay.
+      dropRootClose(runPath(root, "release-1.4"));
+      // Expects replay to restore the identical rendered JSON without contacting GitHub.
+      expect(String(yield* runWorkflowDocument(database, source, options))).toBe(first);
+      // Confirms replay sent no new requests.
+      expect(github.requests).toHaveLength(4);
+      // Confirms replay read no new credentials.
+      expect(github.credentials).toHaveLength(3);
     });
   });
 
