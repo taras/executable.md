@@ -359,8 +359,8 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
     ...documented({
       // Says what the component is for and shows one use.
       description:
-        "Read one GitHub Actions workflow run from the selected repository. " +
-        '`<GitHub.Actions.Runs.Get id={30433642} as="run" />` reads the latest attempt of that run.',
+        "Get a GitHub Actions run by ID in the current repository. " +
+        '`<GitHub.Actions.Runs.Get id={30433642} as="run" />` returns the latest attempt for run `30433642`.',
       // Says what the binding holds.
       as: "Required. The run's ID, attempt, head, status and conclusion.",
       // Records that the element takes no content.
