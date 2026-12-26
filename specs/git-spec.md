@@ -1312,8 +1312,11 @@ runs. `<GitHub.Actions.Runs.Get>` reads one run by its ID:
 <GitHub.Actions.Runs.Get id={page.runs[0].id} as="run" />
 ```
 
-Both are self-closing components from the bundled Git Plugin and require `as`.
-They have separate prop contracts, and each refuses a prop the other declares.
+Both are self-closing components from the bundled Git Plugin with optional
+`as`. With `as`, each binds its structured result and renders nothing. Without
+`as`, each renders that same result as JSON, using Query's formatting in the
+language specification §6.22. They have separate prop contracts, and each
+refuses a prop the other declares.
 
 The listing accepts these props, all optional:
 
@@ -1330,7 +1333,7 @@ The listing accepts these props, all optional:
 Without `workflow` the provider sends GET to
 `/repos/OWNER/REPOSITORY/actions/runs`. With it, the provider sends GET to
 `/repos/OWNER/REPOSITORY/actions/workflows/WORKFLOW/runs`. An invocation with
-`paginate` omitted or false sends one request and binds its page.
+`paginate` omitted or false sends one request and returns its page.
 
 With `paginate` enabled, the provider starts at `page` and follows GitHub's
 `next` links in order. Each link must advance exactly one page and preserve
@@ -1349,9 +1352,9 @@ The single read requires `id`, a positive safe integer, and sends GET to
 attempt.
 
 A page holds `{ totalCount, runs }`, with runs in GitHub's order. An empty
-page holds an empty `runs`. Automatic pagination binds an ordered array
+page holds an empty `runs`. Automatic pagination returns an ordered array
 of page results, including when only one page is available. The single read
-binds one run. Each run holds exactly these members:
+returns one run. Each run holds exactly these members:
 
 | Member | Value |
 | --- | --- |
@@ -1365,7 +1368,7 @@ binds one run. Each run holds exactly these members:
 | `createdAt`, `updatedAt` | GitHub's timestamps |
 
 `status` and `conclusion` are not limited to the values listed. GitHub can omit a
-run's name and attempt, and each then binds `null`. A response that omits any
+run's name and attempt, and each then becomes `null`. A response that omits any
 other member, or gives one the wrong type, is malformed.
 
 Repository selection, authorization, API base and authentication are those of
@@ -1378,7 +1381,7 @@ A missing credential, a transport failure, a redirect and a status other than
 200 fail the read. So does a response that is malformed, names another
 repository or another run, or holds a run outside the requested numeric
 workflow, branch, event or head commit. GitHub alone applies a workflow
-filename. A failed read binds nothing, and its error withholds the
+filename. A failed read binds and renders nothing, and its error withholds the
 provider's body and the transport's own text.
 
 An ordinary run reads afresh. A REPL entry or a workflow run retains each

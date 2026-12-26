@@ -277,8 +277,14 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entries.find((entry) => entry.name === "Git.Push")?.as).toBe(undefined);
     // Checks each workflow-run read separately, so one cannot hide the other's metadata.
     for (const name of ["GitHub.Actions.Runs", "GitHub.Actions.Runs.Get"]) {
+      // Looks up the entry once for its form and optional-binding checks.
+      const entry = entries.find((candidate) => candidate.name === name);
       // Expects exactly the self-closing form, which is all the dispatcher accepts.
-      expect(entries.find((entry) => entry.name === name)?.forms).toEqual(["self-closing"]);
+      expect(entry?.forms).toEqual(["self-closing"]);
+      // Expects text return mode, which lets documents omit `as` and render JSON.
+      expect(entry?.returnMode).toBe("text");
+      // Expects the default string return schema when `as` is optional.
+      expect(entry?.returns).toEqual({ type: "string" });
     }
     // Looks up the listing without changing the separate Get contract.
     const actionsRuns = entries.find((entry) => entry.name === "GitHub.Actions.Runs");
@@ -288,14 +294,34 @@ describe("Tier SX — the run profile the command describes", () => {
         '`<GitHub.Actions.Runs workflow="ci.yml" branch="main" paginate as="pages" />` ' +
         "reads all available pages of CI runs on `main`, starting at the first page.",
     );
+    // Documents optional binding and JSON display for both listing modes.
+    expect(actionsRuns?.as).toBe(
+      "Optional. Binds one page with the total count and runs, or an ordered array of pages " +
+        "with paginate enabled. Omit `as` to display the result as JSON.",
+    );
     // Documents automatic pagination as an optional boolean prop.
     expect(actionsRuns?.props).toMatchObject({
-      properties: { paginate: { type: "boolean" } },
+      // Checks the boolean type and updated return wording.
+      properties: {
+        // Expects paginate to describe returning an ordered page array.
+        paginate: {
+          type: "boolean",
+          description:
+            "Follow GitHub's next page links starting at page and return an ordered array of pages.",
+        },
+      },
     });
-    // Documents both a page object and an array of pages.
-    expect(actionsRuns?.returns).toMatchObject({
-      oneOf: [{ type: "object" }, { type: "array", minItems: 1, items: { type: "object" } }],
-    });
+    // Looks up the single read separately.
+    const actionsRunGet = entries.find((entry) => entry.name === "GitHub.Actions.Runs.Get");
+    // Preserves the maintainer's approved Get description verbatim.
+    expect(actionsRunGet?.description).toBe(
+      "Get a GitHub Actions run by ID in the current repository. " +
+        '`<GitHub.Actions.Runs.Get id={30433642} as="run" />` returns the latest attempt for run `30433642`.',
+    );
+    // Verifies the approved optional `as` help for Get.
+    expect(actionsRunGet?.as).toBe(
+      "Optional. Binds the run record. Omit `as` to display the record as JSON.",
+    );
     const projectItems = entries.find((entry) => entry.name === "Project.Items");
     expect(projectItems?.props).toMatchObject({
       properties: {

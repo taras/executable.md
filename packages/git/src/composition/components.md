@@ -376,8 +376,9 @@ check `status` before you read it.
 
 By default the element reads one page of 20 runs. Set `perPage` to read up to
 100 per page, and repeat the element with an explicit `page` for more.
-Add `paginate` to bind an ordered array of pages, starting at `page` or the
-first page when omitted. GitHub makes only the first 1,000 results accessible
+Add `paginate` to return an ordered array of pages, starting at `page` or the
+first page when omitted. Omit `as` to display the page or paginated array as
+JSON. GitHub makes only the first 1,000 results accessible
 when you filter by `branch`, `event` or `headSha`.
 
 The host authorizes the repository exactly as it does for `GitHub.Search`.
@@ -390,7 +391,8 @@ Read one workflow run in the selected GitHub repository by its numeric ID:
 <GitHub.Actions.Runs.Get id={page.runs[0].id} as="run" />
 ```
 
-`run` binds the same record a listing holds, for the run's latest attempt. A
+`run` binds the same record a listing holds, for the run's latest attempt. Omit
+`as` to display the run record as JSON. A
 rerun keeps the `id` and increases `runAttempt`, so compare both when you need to
 know whether you are looking at the same attempt. `runAttempt` and `status` are
 `null` when GitHub does not report them.
