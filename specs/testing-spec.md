@@ -843,6 +843,12 @@ JavaScript entries. They install nothing and leave checked files unchanged.
 Use `--dead-code` to run Knip alone or `--fmt-write` to explicitly rewrite
 formatting under `packages` and `scripts`.
 
+Run `bun --no-install --no-env-file scripts/verify-cloudflare-dofs.ts` to
+regenerate the vendored Cloudflare DOFS output in scratch with locked
+TypeScript and compare it with the recorded bytes. The ACPX vendor suite
+inspects Bun's bundle metadata for the standalone entry and requires the
+patched runtime, with no published ACPX import.
+
 ## Repository Runtime Suites
 
 The sections above specify the Executable Markdown testing language. This one
