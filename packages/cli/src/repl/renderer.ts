@@ -233,7 +233,7 @@ export function useReplRenderer(
         const attempt = attempted(measuring, ops, ids, undefined, bounds);
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
-            return Err(new ReplRenderError(attempt.reason));
+            return Err(new ReplRenderError(refusalReason(attempt, ops, ids, size)));
           }
           // Only the instance that refused, and at the size these ops were laid
           // out for. The drawing engine holds the frame a person is looking at,
@@ -246,7 +246,7 @@ export function useReplRenderer(
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
-                `the layout does not fit the measuring engine even after rebuilding it: ${again.reason}`,
+                `the layout does not fit the measuring engine even after rebuilding it: ${refusalReason(again, ops, ids, size)}`,
               ),
             );
           }
@@ -262,7 +262,9 @@ export function useReplRenderer(
         let recovered = false;
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
-            return Err(new ReplRenderError(attempt.reason));
+            return Err(
+              new ReplRenderError(refusalReason(attempt, ops, ids, input.size, input.tree)),
+            );
           }
           // Sized for the frame in hand: the engine's measurement arenas scale
           // with width and height, so an engine built when the terminal was
@@ -275,7 +277,7 @@ export function useReplRenderer(
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
-                `the frame does not fit the layout engine even after rebuilding it: ${again.reason}`,
+                `the frame does not fit the layout engine even after rebuilding it: ${refusalReason(again, ops, ids, input.size, input.tree)}`,
               ),
             );
           }
@@ -351,9 +353,14 @@ export function useReplRenderer(
  * from one it would not, and that is a second question about the same failure
  * rather than a different outcome.
  */
-type Attempted =
-  | { readonly kind: "drawn"; readonly result: ReturnType<Term["render"]> }
-  | { readonly kind: "refused"; readonly capacity: boolean; readonly reason: string };
+type Attempted = { readonly kind: "drawn"; readonly result: ReturnType<Term["render"]> } | Refused;
+
+interface Refused {
+  readonly kind: "refused";
+  readonly capacity: boolean;
+  readonly reason: string;
+  readonly duplicateId?: boolean;
+}
 
 type PublishedGeometry = Map<string, { bounds: ReplBounds } | undefined>;
 
@@ -428,6 +435,7 @@ function attempted(
       kind: "refused",
       capacity: false,
       reason: result.errors.map((error) => `${error.type}: ${error.message}`).join("; "),
+      duplicateId: result.errors.some((error) => error.type === "DUPLICATE_ID"),
     };
   }
   for (const id of ids) {
@@ -611,6 +619,64 @@ function fractions(bounds: ReplBounds): readonly string[] {
 /** The enclosing elements a refusal names, counting the refused element itself. */
 const ANCESTRY_LIMIT = 6;
 const ID_LIMIT = 64;
+const REFUSED_ELEMENT_LIMIT = 64;
+
+/** Identify repeated opens before the engine hashes the ids. Frame text stays in the frame. */
+function refusalReason(
+  refusal: Refused,
+  ops: readonly Op[],
+  ids: readonly string[],
+  size: ReplTerminalSize,
+  tree?: number,
+): string {
+  if (!refusal.duplicateId) {
+    return refusal.reason;
+  }
+  const unique = new Set<string>();
+  const repeated = new Set<string>();
+  for (const id of ids) {
+    if (unique.has(id)) {
+      repeated.add(id);
+    }
+    unique.add(id);
+  }
+  const lines = [
+    refusal.reason,
+    tree === undefined ? "  Pass: measure" : `  Pass: draw (tree revision ${tree})`,
+    `  Viewport: ${size.columns}x${size.rows} (requested)`,
+    `  Layout: ${ops.length} ops, ${ids.length} explicit opens, ${unique.size} distinct IDs`,
+    repeated.size === 0
+      ? "  No explicit ID repeats in the frame. Layout ID sample:"
+      : "  Repeated explicit IDs and their enclosing layout:",
+  ];
+  const ancestors: string[] = [];
+  let matches = 0;
+  for (const [index, op] of ops.entries()) {
+    if ("id" in op) {
+      if (repeated.size === 0 || repeated.has(op.id)) {
+        if (matches < REFUSED_ELEMENT_LIMIT) {
+          const path = [...ancestors.slice(1 - ANCESTRY_LIMIT), op.id].map(displayLayoutId);
+          const elision = ancestors.length >= ANCESTRY_LIMIT ? "… > " : "";
+          lines.push(`    Op ${index + 1}: ${elision}${path.join(" > ")}`);
+        }
+        matches++;
+      }
+      ancestors.push(op.id);
+    } else if (!("content" in op) && !("data" in op)) {
+      ancestors.pop();
+    }
+  }
+  if (matches > REFUSED_ELEMENT_LIMIT) {
+    lines.push(`    … ${matches - REFUSED_ELEMENT_LIMIT} more opens`);
+  }
+  return lines.join("\n");
+}
+
+function displayLayoutId(id: string): string {
+  const clipped =
+    id.length > ID_LIMIT ? `${id.slice(0, ID_LIMIT / 2)}…${id.slice(-ID_LIMIT / 2)}` : id;
+  return JSON.stringify(clipped);
+}
 
 /**
  * The fractional refusal, with what locating it needs.

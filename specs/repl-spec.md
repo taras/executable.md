@@ -4921,6 +4921,11 @@ fractional bounds refuse rather than being rounded into a different target.
 Published frame bytes, bounds and target maps remain immutable across later
 renders and renderer recovery, so a held older frame keeps its original answers.
 
+When the layout engine reports a duplicate ID, the diagnostic gives the
+requested viewport, the rendering pass, and the positions and enclosing layout
+of repeated explicit IDs. If the explicit IDs are unique, it reports that and
+includes a bounded sample of opens. The diagnostic omits rendered text.
+
 Wheel input carries decoded direction and coordinates. The presented frame
 resolves those coordinates to a live mounted viewport owner independently of
 control activation targets. Dispatch uses that frame's tree revision and the
