@@ -110,7 +110,9 @@ interface GitHubActionsRunsApi {
 // Builds the refusal a host with no provider gives.
 function noProvider(element: string): Error {
   // Names the element, so a document's author can tell which read was refused.
-  return new Error(`${element} could not run because this host has no workflow run provider.`);
+  return new Error(
+    `${element}: This XMD environment can’t read GitHub Actions runs. Install the Git plugin with GitHub Actions support.`,
+  );
 }
 
 // Publishes the seam under a stable name, refusing until a host installs a provider.

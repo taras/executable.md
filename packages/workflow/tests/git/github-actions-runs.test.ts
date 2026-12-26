@@ -9,16 +9,18 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 // Supplies the assertions.
 import { expect } from "@executablemd/test-support/expect";
+// Executes documents directly without installing a host provider.
+import { collect, execute, inlineSource } from "@executablemd/core";
 // Saves a failing test's journal for diagnosis.
-import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 // Supplies directories that are removed with the test.
 import { useTempDirectory } from "@executablemd/test-support/temp";
-// Supplies the admission error raised when no repository is selected.
-import { GitOperationAdmissionError } from "@executablemd/git";
-// Supplies the Repository API seam to simulate an invocation without an ambient checkout.
-import { Repository } from "@executablemd/git/api";
-// Types the fixture as an Effection operation.
-import type { Operation } from "effection";
+// Supplies the admission error and component registration without a host provider.
+import { GitOperationAdmissionError, useCompositionComponents } from "@executablemd/git";
+// Supplies the Repository API seams to exercise missing selection and missing provider paths.
+import { Repository, RepositoryContext, type RepositorySelection } from "@executablemd/git/api";
+// Types the fixture as an Effection operation and scopes isolated component executions.
+import { scoped, type Operation } from "effection";
 // Builds the GitHub double at the existing transport boundary.
 import {
   gitHubSource,
@@ -93,6 +95,21 @@ function ok(body: unknown): GitHubHttpResponse {
   // Serializes it the way the transport delivers it.
   return { status: 200, body: JSON.stringify(body) };
 }
+
+// Supplies a contextual selection when exercising the components with no Actions provider installed.
+const CONTEXTUAL_SELECTION: RepositorySelection = Object.freeze({
+  selection: "no-provider-selection",
+  name: "project",
+  identity: Object.freeze({
+    name: "project",
+    locatorFingerprint: "0".repeat(64),
+    requestedBase: null,
+    creationCommit: "0".repeat(40),
+    primaryBranch: "main",
+    objectFormat: "sha1",
+  }),
+  checkoutPath: "/repositories/project",
+});
 
 // Narrows a failure chain to the admission error raised by missing repository selection.
 function isAdmissionFailure(value: unknown): value is GitOperationAdmissionError {
@@ -592,6 +609,40 @@ describe("GitHub Actions workflow runs", () => {
     expect(github.credentials).toEqual([]);
     // Expects no request to have been sent.
     expect(github.requests).toEqual([]);
+  });
+
+  // Proves both reads report the exact no-provider diagnostic when the host installs no Actions provider.
+  it("refuses both reads with the approved diagnostic when no Actions provider is installed", function* () {
+    // Exercises both operations through the real component registrations without a host provider.
+    for (const [source, element] of [
+      // Exercises the listing read with no Actions provider installed.
+      ["<GitHub.Actions.Runs />", "<GitHub.Actions.Runs>"],
+      // Exercises the single-run read with no Actions provider installed.
+      ["<GitHub.Actions.Runs.Get id={30433642} />", "<GitHub.Actions.Runs.Get>"],
+    ] as const) {
+      // Captures the refusal raised by the component's default API handler.
+      const error = yield* raised(
+        scoped(function* () {
+          // Registers the real Git composition vocabulary without installing any provider.
+          yield* useCompositionComponents();
+          // Supplies a contextual repository selection so execution reaches the Actions API seam.
+          yield* RepositoryContext.around({ current: () => CONTEXTUAL_SELECTION }, { at: "min" });
+          // Runs the authored document directly against the unprovided default handler.
+          return yield* collect(
+            yield* execute({
+              ...inlineSource(source),
+              stream: yield* useJournalStream("<eval>"),
+            }),
+          );
+        }),
+      );
+      // Expects the default handler's exact Error instance with the approved copy and typographic apostrophe.
+      expect(error).toBeInstanceOf(Error);
+      // Expects the component prefix, colon, space, typographic apostrophe, and both periods.
+      expect(error instanceof Error ? error.message : String(error)).toBe(
+        `${element}: This XMD environment can’t read GitHub Actions runs. Install the Git plugin with GitHub Actions support.`,
+      );
+    }
   });
 
   // Proves failures are distinct, private and never partial.
