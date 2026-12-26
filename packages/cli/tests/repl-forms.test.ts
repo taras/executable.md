@@ -444,43 +444,7 @@ describe("F1 — the bounded language is exact", () => {
     expect(elicitation.asked).toBe(0);
     yield* outcome;
   });
-
-  it("F1: an owner that shows no authored fields refuses them beside any schema", function* () {
-    const schema = parsed({
-      type: "object",
-      properties: { version: { type: "string" } },
-      required: ["version"],
-      additionalProperties: false,
-    });
-    expect(readQuestionForm(schema).fields).toHaveLength(1);
-
-    yield* refusing(yield* useReplElicitation(), [{ kind: "text", name: "version", label: "V" }]);
-  });
 });
-
-/** Ask with these fields, and say why nobody was asked. */
-function* refusing(elicitation: ReplElicitations, fields: readonly FormField[]): Operation<string> {
-  const refused: unknown[] = [];
-  const asking = yield* spawn(function* () {
-    try {
-      yield* Elicitation.operations.elicit({
-        message: "Which version?",
-        schema: { type: "object", properties: {}, additionalProperties: false },
-        form: { fields, accept: () => Err(new Error("no draft is submitted here")) },
-      });
-    } catch (error) {
-      refused.push(error);
-    }
-  });
-  yield* sleep(0);
-  expect(elicitation.pending).toBe(undefined);
-  expect(elicitation.asked).toBe(0);
-  expect(refused).toHaveLength(1);
-  expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
-  expect(String(refused[0])).toContain("so nobody was asked");
-  yield* asking;
-  return String(refused[0]);
-}
 
 /** The request shape the Api takes, from a schema written as a literal here. */
 function parsed(schema: Json): { [key: string]: Json } {
@@ -530,7 +494,7 @@ function* askingFor(schema: Json, message = "Review the draft"): Operation<Asked
 
 /** One authored question, judged by `accept`, from an owner that shows fields. */
 function* askingAuthored(accept: ElicitationForm["accept"]): Operation<Asked> {
-  const elicitation = yield* useReplElicitation(undefined, true);
+  const elicitation = yield* useReplElicitation();
   const settled: { value?: unknown } = {};
   yield* spawn(function* () {
     settled.value = yield* Elicitation.operations.elicit({
@@ -1544,7 +1508,7 @@ describe("F3 — focus returns to the invocation, not to where the drawer came f
         expect(inside?.startsWith("drawer:")).toBe(true);
 
         // Answered through the controls the drawer mounted: Enter on the first
-        // option chooses it, and Enter on Submit offers the whole object.
+        // option chooses it and goes on, and Enter on Submit offers the whole object.
         expect(inside).toBe("drawer:choice:decision:Approve");
         const chosen = yield* tree.dispatch({ kind: "key", key: "Enter" });
         if (!chosen.ok || chosen.value.outcome !== "action") {
@@ -1559,7 +1523,7 @@ describe("F3 — focus returns to the invocation, not to where the drawer came f
         );
         expect(filled.intent.kind).toBe("none");
         yield* applied(tree, reading(filled.state, held, session.model, NARROW, inside));
-        yield* tree.dispatch({ kind: "key", key: "Tab" });
+        // Enter took the option and went on to the only control after it.
         expect(keyed(tree)).toBe("drawer:form:submit");
         const dispatched = yield* tree.dispatch({ kind: "key", key: "Enter" });
         if (!dispatched.ok || dispatched.value.outcome !== "action") {
@@ -1773,20 +1737,11 @@ function keyed(tree: ReplTree<ReplAction>): string | undefined {
 
 /** One entry that asks three questions in a row, each from the same schema. */
 const THREE_QUESTIONS = [
-  "```js eval",
-  `const decide = ${JSON.stringify({
-    type: "object",
-    properties: { decision: { type: "string", enum: ["Approve", "Stop"] } },
-    required: ["decision"],
-    additionalProperties: false,
-  })};`,
-  "```",
+  '<Elicit as="before"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>First question</Elicit>',
   "",
-  '<Elicit schema={decide} as="before">First question</Elicit>',
+  '<Elicit as="under"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>Second question</Elicit>',
   "",
-  '<Elicit schema={decide} as="under">Second question</Elicit>',
-  "",
-  '<Elicit schema={decide} as="after">Third question</Elicit>',
+  '<Elicit as="after"><Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Stop" value="Stop" /></Form.Select1>Third question</Elicit>',
   "",
   "{before.decision} {under.decision} {after.decision}",
 ].join("\n");

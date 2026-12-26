@@ -1263,7 +1263,6 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       installations: profile.installations,
       generated: profile.generated,
       permissionMode: profile.permissionMode,
-      authoredFields: options.headless === undefined,
       ...(profile.entryInstallation === undefined
         ? {}
         : { entryInstallation: profile.entryInstallation }),

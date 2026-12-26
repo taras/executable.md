@@ -109,7 +109,7 @@ const withheld = {
   message: "Execution error details were withheld because disclosure checks could not complete.",
 };
 const QUESTION =
-  '<Elicit as="answer" schema={{type:"object",properties:{decision:{type:"string"}},required:["decision"],additionalProperties:false}}>Continue?</Elicit>';
+  '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>';
 type Root = Parameters<HeadlessReplRoot["ready"]>[0];
 
 function* fixture() {
@@ -960,7 +960,7 @@ describe("joined entry diagnostics", () => {
       ]);
       const f = yield* fixture();
       const source =
-        '<Elicit as="answer" schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}}>Code?</Elicit><CrashAfterSecret />';
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required />Code?</Elicit><CrashAfterSecret />';
       const call = yield* submit(f, source);
       const joined = yield* deadline(call.submission.join());
       expect(joined.ok).toBe(false);

@@ -207,7 +207,7 @@ describe("REPL model: what one journal projects", () => {
     expect(entry.key).toBe(ENTRY_SCOPE);
     expect(entry.kind).toBe("entry");
     expect(entry.path).toBe("<eval>");
-    expect(entry.source).toContain("<Elicit schema={responseSchema}");
+    expect(entry.source).toContain('<Elicit as="response">');
 
     expect(binding(entry, "plan")).toEqual({ title: "Ship the REPL", steps: 2 });
     expect(binding(entry, "summarySource")).toBe(
@@ -219,22 +219,31 @@ describe("REPL model: what one journal projects", () => {
     expect(nested.name).toBe("Checklist");
     expect(nested.path.endsWith("Checklist.md")).toBe(true);
     expect(nested.source).toContain("{props.steps} steps remain.");
-    expect(nested.position?.line).toBe(12);
+    expect(nested.position?.line).toBe(6);
 
     const generated = child(entry, "generated-1");
     expect(generated.kind).toBe("generated");
     expect(generated.source).toBe('<Json value={{"title":"Ship the REPL","steps":2}} />');
-    expect(generated.position?.line).toBe(16);
+    expect(generated.position?.line).toBe(10);
 
     expect(entry.generated).toHaveLength(1);
     expect(entry.generated[0].decision).toBe("admitted");
 
     expect(entry.elicitations).toHaveLength(1);
     expect(entry.elicitations[0].answer).toEqual(REFERENCE_ANSWER);
-    expect(entry.elicitations[0].location).toBe("<eval>:18:1");
+    expect(entry.elicitations[0].location).toBe("<eval>:12:1");
     expect(entry.elicitations[0].schema).toEqual({
       type: "object",
-      properties: { decision: { type: "string", enum: ["approve", "decline"] } },
+      properties: {
+        decision: {
+          type: "string",
+          title: "Decision",
+          oneOf: [
+            { const: "approve", title: "approve" },
+            { const: "decline", title: "decline" },
+          ],
+        },
+      },
       required: ["decision"],
       additionalProperties: false,
     });
@@ -1582,7 +1591,9 @@ describe("REPL source ownership by import coordinate (#976)", () => {
             const leaf = wrapper.scopes[0];
             expect(leaf?.name ?? "OwnerLeaf").toBe("OwnerLeaf");
             for (const question of leaf?.elicitations ?? []) {
-              expect(question).toMatchObject({ answer: index === 0 ? "first" : "second" });
+              expect(question).toMatchObject({
+                answer: { value: index === 0 ? "first" : "second" },
+              });
             }
           }
         }
@@ -1595,7 +1606,7 @@ describe("REPL source ownership by import coordinate (#976)", () => {
           ),
         ).toEqual([
           { coroutineId: "root", index: 1 },
-          { coroutineId: "root", index: 5 },
+          { coroutineId: "root", index: 6 },
         ]);
         const entry = only(projected(run.events));
         expect(entry?.scopes.map((wrapper) => wrapper.scopes.map((leaf) => leaf.name))).toEqual([
@@ -1633,7 +1644,11 @@ describe("REPL source ownership by import coordinate (#976)", () => {
           entry?.scopes
             .filter((scope) => scope.name === "OwnerWrapper")
             .map((scope) => scope.scopes[0]?.elicitations[0]),
-        ).toMatchObject([{ answer: "same" }, { answer: "same" }, { answer: "caller" }]);
+        ).toMatchObject([
+          { answer: { value: "same" } },
+          { answer: { value: "same" } },
+          { answer: { value: "caller" } },
+        ]);
         const wrappers = run.events.filter(
           (event) => event.type === "yield" && event.description.name === "OwnerWrapper",
         );
@@ -1726,7 +1741,9 @@ describe("REPL source ownership by import coordinate (#976)", () => {
 
   it("SO5: an interrupted legacy prefix continues with links to its existing import coordinates", function* () {
     const reached = withResolvers<void>();
-    const source = '<Elicit schema={{type: "string"}} as="ack">ack</Elicit>\n' + OWNER_ENTRY;
+    const source =
+      '<Elicit as="ack"><Form.Input name="value" label="Value" required />ack</Elicit>\n' +
+      OWNER_ENTRY;
     const stream = new InMemoryStream();
     let performed = 0;
     let prefix: DurableEvent[] = [];
@@ -1759,7 +1776,7 @@ describe("REPL source ownership by import coordinate (#976)", () => {
       const model = projected(continued.events);
       expect(
         only(model)?.scopes.map((wrapper) => wrapper.scopes[0]?.elicitations[0]),
-      ).toMatchObject([{ answer: "first" }, { answer: "second" }]);
+      ).toMatchObject([{ answer: { value: "first" } }, { answer: { value: "second" } }]);
       const suffix = continued.events.slice(initial.length);
       const question = suffix.find(
         (event) => event.type === "yield" && event.description.type === "elicit",
@@ -1768,7 +1785,8 @@ describe("REPL source ownership by import coordinate (#976)", () => {
         throw new Error("the suffix records its second answer");
       }
       const owner = question.description[OWNER_FIELD];
-      expect(owner).toEqual({ coroutineId: "root", index: initial.length - 2 });
+      // The owner's import, and then the field's: the prefix ends after both.
+      expect(owner).toEqual({ coroutineId: "root", index: initial.length - 3 });
     }
     expect(performed).toBe(5);
   });
@@ -1786,7 +1804,7 @@ describe("REPL source ownership by import coordinate (#976)", () => {
       {},
       { coroutineId: "root", index: -1 },
       { coroutineId: "root", index: 999 },
-      { coroutineId: "root", index: 5 },
+      { coroutineId: "root", index: 6 },
       { coroutineId: "missing", index: 0 },
       { coroutineId: "root", index: 0 },
     ];

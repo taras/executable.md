@@ -151,8 +151,7 @@ describe(SUITE, () => {
         const session = opened(yield* openReplSession({ execution: holder }));
         accepted(
           yield* session.submit(
-            '<Elicit schema={{ type: "object", properties: { note: { type: "string" } }, ' +
-              'required: ["note"], additionalProperties: false }} as="answer">Answer this.</Elicit>\n',
+            '<Elicit as="answer"><Form.Input name="note" label="note" required />Answer this.</Elicit>\n',
           ),
         );
         const question = yield* nextQuestion(session);
@@ -202,8 +201,7 @@ describe(SUITE, () => {
       );
       accepted(
         yield* session.submit(
-          '<Elicit schema={{ type: "object", properties: { note: { type: "string" } }, ' +
-            'required: ["note"], additionalProperties: false }} as="answer">Answer this.</Elicit>\n',
+          '<Elicit as="answer"><Form.Input name="note" label="note" required />Answer this.</Elicit>\n',
         ),
       );
       yield* arrived.operation;

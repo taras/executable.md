@@ -586,16 +586,16 @@ function publishing(fixture: Fixture, branch: string, file: string, after?: stri
 
 /** A question with nothing after it, so the next live work is the publication. */
 const QUESTION_ONLY = [
-  `  <Elicit schema={{ type: "object", properties: { choice: { enum: ["continue"] } },`,
-  `    required: ["choice"], additionalProperties: false }} as="answer">`,
+  `  <Elicit as="answer">`,
+  `<Form.Select1 name="choice" label="choice" required><Form.Item label="continue" value="continue" /></Form.Select1>`,
   `The branch was published. Continue?`,
   `  </Elicit>`,
 ].join("\n");
 
 /** The question half every left-at-a-question row writes. */
 const QUESTION = [
-  `  <Elicit schema={{ type: "object", properties: { choice: { enum: ["continue"] } },`,
-  `    required: ["choice"], additionalProperties: false }} as="answer">`,
+  `  <Elicit as="answer">`,
+  `<Form.Select1 name="choice" label="choice" required><Form.Item label="continue" value="continue" /></Form.Select1>`,
   `The branch was published. Continue?`,
   `  </Elicit>`,
   `  <File path="after.md">continued</File>`,
@@ -1329,7 +1329,7 @@ describe("one entry's publication", () => {
         `<Git.Add paths="${name}.md" />`,
         `<Git.Commit message="Prepare ${name}" as="commit" />`,
         "<Git.Push />",
-        `<Elicit schema={{ type: "object" }} as="answer">Question for ${name}</Elicit>`,
+        `<Elicit as="answer"><Form.Input name="note" label="Note" />Question for ${name}</Elicit>`,
         `<File path="after-${name}.md">continued</File>`,
         "</Repository></Spawn>",
       ].join("\n");

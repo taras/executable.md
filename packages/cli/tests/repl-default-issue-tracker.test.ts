@@ -68,7 +68,7 @@ const DIAGNOSTIC = 'Write <IssueTracker url="…"> around it.';
 
 const BARE = '<Issue title="Bare" as="filed">what happened</Issue>';
 const QUESTION =
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>';
+  '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>';
 
 const SUITE_HELPER: HelperAssembly = Object.freeze({
   runtime: "source",

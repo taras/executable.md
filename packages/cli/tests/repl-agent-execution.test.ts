@@ -2218,9 +2218,6 @@ describe("EA1 — one chronology of entries, each counting its own Prompts", () 
 });
 
 /** The schema an entry's stopping `<Elicit>` is asked with. */
-const EMPTY_SCHEMA =
-  'const schema = { type: "object", additionalProperties: false, properties: {} };';
-
 /**
  * One entry whose held Prompt is cancelled by a sibling that fails.
  *
@@ -2230,13 +2227,9 @@ const EMPTY_SCHEMA =
  * written for it.
  */
 const HELD_AND_STOPPED = [
-  "```js eval",
-  EMPTY_SCHEMA,
-  "```",
-  "",
   "<All>",
   '<Spawn><Session name="planner"><Prompt text="held" /></Session></Spawn>',
-  '<Spawn><Elicit schema={schema} as="stop">Stop?</Elicit></Spawn>',
+  '<Spawn><Elicit as="stop"><Form.Input name="note" label="note" />Stop?</Elicit></Spawn>',
   "</All>",
   "",
 ].join("\n");
@@ -2249,13 +2242,9 @@ const HELD_AND_STOPPED = [
  * held leaves both behind unless its own scope takes them down.
  */
 const ASKS_AND_STOPPED = [
-  "```js eval",
-  EMPTY_SCHEMA,
-  "```",
-  "",
   "<All>",
   '<Spawn><Session name="planner"><Prompt text="asks" /></Session></Spawn>',
-  '<Spawn><Elicit schema={schema} as="stop">Stop?</Elicit></Spawn>',
+  '<Spawn><Elicit as="stop"><Form.Input name="note" label="note" />Stop?</Elicit></Spawn>',
   "</All>",
   "",
 ].join("\n");
@@ -2279,14 +2268,10 @@ const ASKS_ALONE = [
 
 /** The same entry, with one more child whose Prompt records before the failure. */
 const PUBLISHED_HELD_AND_STOPPED = [
-  "```js eval",
-  EMPTY_SCHEMA,
-  "```",
-  "",
   "<All>",
   '<Spawn><Session name="planner"><Prompt text="done" /></Session></Spawn>',
   '<Spawn><Session name="planner"><Prompt text="held" /></Session></Spawn>',
-  '<Spawn><Elicit schema={schema} as="stop">Stop?</Elicit></Spawn>',
+  '<Spawn><Elicit as="stop"><Form.Input name="note" label="note" />Stop?</Elicit></Spawn>',
   "</All>",
   "",
 ].join("\n");

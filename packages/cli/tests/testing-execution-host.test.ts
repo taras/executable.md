@@ -492,10 +492,6 @@ describe("nested execution under the production run host", () => {
  * document meet them.
  */
 
-const SCHEMA =
-  '{"type":"object","properties":{"decision":{"type":"string"}},' +
-  '"required":["decision"],"additionalProperties":false}';
-
 /**
  * A behavior document with a third stage nothing sends.
  *
@@ -528,7 +524,7 @@ const TWO_TURNS = doc(
   '<Prompt text="Summarize the plan" as="second" />',
   "</Session>",
   "",
-  `<Elicit schema='${SCHEMA}' as="verdict">Approve the review?</Elicit>`,
+  `<Elicit as="verdict"><Form.Input name="decision" label="decision" required />Approve the review?</Elicit>`,
   "",
   "first: {first} second: {second} decision: {verdict.decision}",
 );
@@ -1279,7 +1275,7 @@ describe("deterministic dependencies declared for a nested run", () => {
       "invalid-answer.md": doc(
         "the child imported its root",
         "",
-        `<Elicit schema='${SCHEMA}' as="verdict">Approve the review?</Elicit>`,
+        `<Elicit as="verdict"><Form.Input name="decision" label="decision" required />Approve the review?</Elicit>`,
       ),
       "README.md": doc(
         '<Test name="repository components still shadow the defaults" timeout="120s">',

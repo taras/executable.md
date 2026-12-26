@@ -1206,8 +1206,8 @@ function decisionsOf(events: readonly DurableEvent[]): string[] {
 
 /** A question with a file after it, so a continuation has a suffix to run. */
 const QUESTION = [
-  `  <Elicit schema={{ type: "object", properties: { choice: { enum: ["continue"] } },`,
-  `    required: ["choice"], additionalProperties: false }} as="answer">`,
+  `  <Elicit as="answer">`,
+  `<Form.Select1 name="choice" label="choice" required><Form.Item label="continue" value="continue" /></Form.Select1>`,
   `The pull request is open. Continue?`,
   `  </Elicit>`,
   `  <File path="after.md">continued</File>`,

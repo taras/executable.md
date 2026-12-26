@@ -20,9 +20,10 @@ import type { ValidateFunction } from "ajv";
 import { Err, Ok } from "effection";
 import type { Result } from "effection";
 
+import { canonicalJson } from "./canonical.ts";
 import { ParseSchemaError, validateParsed } from "./components/parse-schema.ts";
 import { isJsonObject } from "./json.ts";
-import type { JsonObject } from "./types.ts";
+import type { Json, JsonObject } from "./types.ts";
 import type { NormalizedIssue } from "./validate.ts";
 
 interface FieldText {
@@ -107,6 +108,66 @@ export function formSchema(fields: readonly FormField[]): JsonObject {
       .map((field) => field.name),
     additionalProperties: false,
   };
+}
+
+/**
+ * The fields a schema was derived from, or nothing for any other schema.
+ *
+ * For a question that crossed a transport carrying its schema alone. These are
+ * the author's fields rather than a guess at them: they derive this exact schema
+ * again, and `formSchema` writes everything a field states.
+ */
+export function formFields(schema: JsonObject): readonly FormField[] | undefined {
+  const { properties, required } = schema;
+  if (!isJsonObject(properties) || !Array.isArray(required)) {
+    return undefined;
+  }
+  const names = Object.keys(properties);
+  const fields = names.flatMap(
+    (name) => readField(name, properties[name], required.includes(name)) ?? [],
+  );
+  if (fields.length === 0 || fields.length < names.length || repeatsOption(fields)) {
+    return undefined;
+  }
+  return canonicalJson(formSchema(fields)) === canonicalJson(schema) ? fields : undefined;
+}
+
+function readField(
+  name: string,
+  property: Json | undefined,
+  required: boolean,
+): FormField | undefined {
+  if (!isJsonObject(property) || typeof property.title !== "string") {
+    return undefined;
+  }
+  const { type, title: label, description: help, oneOf, writeOnly } = property;
+  const text = { name, label, ...(typeof help === "string" ? { help } : {}) };
+  if (type === "boolean") {
+    return { ...text, kind: "checkbox" };
+  }
+  const entered = { ...text, ...(required ? { required } : {}) };
+  if (Array.isArray(oneOf)) {
+    const options = oneOf.flatMap((one) =>
+      isJsonObject(one) && typeof one.const === "string" && typeof one.title === "string"
+        ? [{ label: one.title, value: one.const }]
+        : [],
+    );
+    return { ...entered, kind: "choice", options };
+  }
+  if (type === "number") {
+    return { ...entered, kind: "number" };
+  }
+  return { ...entered, kind: writeOnly === true ? "password" : "text" };
+}
+
+/** Whether a choice repeats an option, which no author's fields can. */
+function repeatsOption(fields: readonly FormField[]): boolean {
+  return fields.some(
+    (field) =>
+      field.kind === "choice" &&
+      (new Set(field.options.map(({ value }) => value)).size < field.options.length ||
+        new Set(field.options.map(({ label }) => label)).size < field.options.length),
+  );
 }
 
 /**

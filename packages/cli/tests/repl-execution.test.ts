@@ -276,15 +276,17 @@ function admitReferenceEntry(
       // drawer draws, with its annotations, its required marker and the values it
       // accepts.
       expect(question.form).toEqual({
+        authored: true,
         title: undefined,
         description: undefined,
         condition: undefined,
         fields: [
           {
             name: "decision",
-            title: undefined,
+            title: "Decision",
             description: undefined,
             choices: ["approve", "decline"],
+            labels: ["approve", "decline"],
             minLength: undefined,
             required: true,
           },
@@ -610,7 +612,7 @@ describe("REPL execution: reopening one history", () => {
     // Each completed effect stayed completed: replay restored it rather than
     // performing it again.
     expect(counted(events, "eval")).toBe(1);
-    expect(counted(events, "import_component")).toBe(4);
+    expect(counted(events, "import_component")).toBe(6);
 
     // Counted where the work happens rather than where the record is: the
     // component's source was never read again and the evaluation was never

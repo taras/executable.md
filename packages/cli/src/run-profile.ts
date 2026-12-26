@@ -57,7 +57,7 @@ export const BUNDLED_PLUGIN: Plugin = replRepositoryPlugin(gitPlugin);
  *
  * Stated by the runtime entrypoint and called when a question opens, so a run
  * that asks nothing never changes the terminal it runs in. A host that states
- * none has no terminal to ask in, and the question says so.
+ * none asks in the browser instead.
  */
 export const RunTerminal: Context<() => Operation<void>> = createContext<() => Operation<void>>(
   "executablemd.cli.runTerminal",

@@ -609,7 +609,7 @@ describe("Observed live protected returns", () => {
     const running = yield* spawn(() =>
       run(
         [
-          '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter a code.</Elicit>',
+          '<Elicit as="answer">Enter a code. <Form.Secret name="code" label="Code" required /></Elicit>',
           '<ObservedProtected value={answer.code} as="captured" />',
           "```bash exec",
           "printf '{captured.code}'",

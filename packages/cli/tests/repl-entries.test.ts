@@ -1064,15 +1064,9 @@ describe("REPL entries: what a one-entry history still does", () => {
 const ASKS = [
   "```js eval",
   'const token = "held";',
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
   "```",
   "",
-  '<Elicit schema={schema} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
   "",
   "One: {answer.decision}",
   "",
@@ -2459,16 +2453,7 @@ describe("REPL entries: the catalog a person reads and reaches", () => {
 const PRINTS_THEN_ASKS = [
   "CHARLIE-LIVE",
   "",
-  "```js eval",
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
-  "```",
-  "",
-  '<Elicit schema={schema} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
   "",
 ].join("\n");
 
@@ -4518,15 +4503,10 @@ const PUBLISHES_THEN_ASKS = [
   '<Let as="held" value="acknowledged" />',
   "",
   "```js eval",
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
+  'const recorded = { type: "object" };',
   "```",
   "",
-  '<Elicit schema={schema} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
   "",
   "One: {answer.decision}",
   "",
@@ -4630,7 +4610,7 @@ describe("REPL entries: what a failure and an interruption leave published (#939
     // Only the eval export this prefix really recorded is readable here. The
     // `<Let>` the entry reached and the answer it is waiting for are not, and
     // no successor may follow an entry that never settled.
-    expect(names(projected(events).entries[0]?.bindings ?? [])).toEqual(["schema"]);
+    expect(names(projected(events).entries[0]?.bindings ?? [])).toEqual(["recorded"]);
     expect(partitioned(events).map((segment) => segment.settled)).toEqual([false]);
   });
 
@@ -4645,7 +4625,7 @@ describe("REPL entries: what a failure and an interruption leave published (#939
     });
     const prefix = yield* execution.stream.readAll();
     expect(prefix.some((event) => event.type === "close")).toBe(false);
-    expect(names(projected(prefix).entries[0]?.bindings ?? [])).toEqual(["schema"]);
+    expect(names(projected(prefix).entries[0]?.bindings ?? [])).toEqual(["recorded"]);
 
     // Cancelling a live entry appends no close at all, so a file where a
     // cancelled entry has settled is one where the cancellation was recorded
@@ -4662,11 +4642,11 @@ describe("REPL entries: what a failure and an interruption leave published (#939
       // this entry really recorded is a fact the file holds, and cancelling the
       // entry that made it does not take it back — while the capture the entry
       // reached, which was never recorded anywhere, is still absent.
-      expect(names(reopened.model.entries[0]?.bindings ?? [])).toEqual(["schema"]);
+      expect(names(reopened.model.entries[0]?.bindings ?? [])).toEqual(["recorded"]);
 
       // It settles the entry, so a successor may follow it, and the successor
       // inherits exactly that: the recorded fact and not the unrecorded one.
-      accepted(yield* reopened.submit("Two: {schema.type}/{held}\n"));
+      accepted(yield* reopened.submit("Two: {recorded.type}/{held}\n"));
       yield* reopened.join();
       // The recorded export resolves; the unrecorded capture is not a name
       // here at all, so its brace renders exactly as it was written.
@@ -4923,41 +4903,36 @@ describe("REPL entries: a history written before captures were retained (#939)",
     expect(yield* holder.stream.readAll()).toEqual(completed);
   });
 
-  it("G2: an unfinished legacy entry continues and settles an ordinary outcome", function* () {
+  it("G2: an unfinished legacy entry restores its prefix, then refuses the removed schema prop", function* () {
     const events = yield* legacyHistory();
     const holder = replExecution(events);
+    expect(LEGACY_UNFINISHED).toContain("<Elicit schema={schema}");
 
     yield* scoped(function* () {
       const performed = yield* countPerformed();
       const session = opened(
         yield* openReplSession({ execution: holder, includes: [REFERENCE_DIRECTORY] }),
       );
-      const question = yield* asking(session);
-      expect(session.live).toBe(true);
-      // The prefix was restored rather than performed: its eval block compiled
-      // not at all, and the Markdown component it captured was not read again.
+      yield* session.join();
+      const entry = session.model.entries[1];
+      expect(entry?.terminal?.status).toBe("err");
+      expect(entry?.scope.elicitations).toEqual([]);
+      expect(session.overlay.question).toBe(undefined);
+      // The prefix was restored rather than performed, and nothing after the
+      // refused question ran: no eval block compiled, and the Markdown
+      // component it captured was not read again.
       expect(performed.compiles).toBe(0);
-      expect(performed.reads.filter((path) => path.includes("Checklist"))).toEqual([]);
-
-      question.submit({ decision: "go" });
-      expect((yield* session.join()).ok).toBe(true);
-      expect(session.model.entries[1]?.terminal?.output).toContain("Answered before/go with after");
-      // Exactly the suffix ran: one eval block, and still no second read of the
-      // component the prefix had already recorded.
-      expect(performed.compiles).toBe(1);
       expect(performed.reads.filter((path) => path.includes("Checklist"))).toEqual([]);
     });
 
     const after = yield* holder.stream.readAll();
-    // The retained prefix is byte for byte what it was. The entry carries no
-    // mode of its own through its close: it settles the ordinary outcome every
-    // entry settles, so the capture in its continued suffix is root data the
-    // entry after it inherits like any other.
+    // The retained prefix is byte for byte what it was.
     expect(after.slice(0, events.length)).toEqual(events);
+    expect(JSON.stringify(after.at(-1))).toContain("Prop validation failed for <Elicit />");
     expect(recordedTypes(after)).not.toContain("root_binding");
-    expect(LEGACY_UNFINISHED).toContain('<Let as="legacySuffix"');
-    expect(inherited(after)["legacySuffix"]).toBe("after");
-    expect(inherited(after)["legacySuffixEval"]).toBe("before/go");
+    // What the entry recorded before it stopped is still root data to inherit.
+    expect(inherited(after)["legacyPrefixEval"]).toBe("before");
+    expect(inherited(after)["legacySuffix"]).toBe(undefined);
   });
 
   it("G2: the entry admitted after it is unmarked, and its capture is inherited", function* () {
@@ -4968,8 +4943,6 @@ describe("REPL entries: a history written before captures were retained (#939)",
       const session = opened(
         yield* openReplSession({ execution: holder, includes: [REFERENCE_DIRECTORY] }),
       );
-      const question = yield* asking(session);
-      question.submit({ decision: "go" });
       yield* session.join();
 
       // Nothing marks an entry: a base-format history and a newly admitted
@@ -4996,7 +4969,7 @@ describe("REPL entries: a history written before captures were retained (#939)",
     // Every entry after it settles the root as it stands, so each result
     // carries what it inherited together with what it added itself.
     expect(settledNames(projected(after), 3)).toContain("fresh");
-    expect(settledNames(projected(after), 3)).toContain("legacySuffixEval");
+    expect(settledNames(projected(after), 3)).toContain("legacyPrefixEval");
     // And an entry that captures nothing still carries the root it inherited:
     // the same names, with nothing of its own added to them.
     expect(settledNames(projected(after), 4)).toEqual(settledNames(projected(after), 3));
@@ -5070,15 +5043,9 @@ const STOPS = [
   "```js eval",
   'const token = "held";',
   'output("printed before the question");',
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
   "```",
   "",
-  '<Elicit schema={schema} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
   "",
   "One: {answer.decision}",
   "",
@@ -5178,11 +5145,14 @@ describe("REPL entries: the explicit Stop, and what it is not (#971 B2)", () => 
         expect(settled.entries[0]?.terminal?.status).toBe("cancelled");
         // The question was never answered. A stopped entry fabricates no answer
         // and no schema data: the entry holds no elicitation at all, and its
-        // records stop at the import that asked.
+        // records stop at the imports that asked: the question, its field and
+        // that field's one choice.
         expect(settled.entries[0]?.scope.elicitations).toEqual([]);
         expect(settled.entries[0]?.records.map((record) => record.type)).toEqual([
           "import_component",
           "eval",
+          "import_component",
+          "import_component",
           "import_component",
           "close",
         ]);
@@ -5201,7 +5171,7 @@ describe("REPL entries: the explicit Stop, and what it is not (#971 B2)", () => 
         // a map synthesized for a cancelled close and not the answer that was
         // never given.
         const inheriting = entryInitialBindings(settled);
-        expect(Object.keys(inheriting).sort()).toEqual(["schema", "token"]);
+        expect(Object.keys(inheriting).sort()).toEqual(["token"]);
         expect(inheriting["token"]).toBe("held");
 
         // A successor is admitted now, into the stopped entry's own history.
@@ -5683,7 +5653,6 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
       "Round 2 output",
       'kept = "one"',
       'token = "held"',
-      'schema = {"type":"object","p…',
       'answer = {"decision":"go"}',
     ]);
 
@@ -5778,7 +5747,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
       "Round 1 output",
       "Stopped",
     ]);
-    expect(names(entryInputBindings(stopped, entryAt(stopped, 2)))).toEqual(["schema"]);
+    expect(names(entryInputBindings(stopped, entryAt(stopped, 2)))).toEqual(["recorded"]);
 
     // Older: a successful result written before results carried root data.
     // Unavailable, not empty — and the next entry still inherits its export.
@@ -5807,7 +5776,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     const secret = `code-${Math.floor(100000 + Math.random() * 900000)}`;
     const { execution, session } = yield* capturing(
       [
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Code?</Elicit>',
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required />Code?</Elicit>',
         "",
         "Asked.",
         "",

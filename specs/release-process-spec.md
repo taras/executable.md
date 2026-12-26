@@ -354,8 +354,14 @@ stays where it is.
    `components/BootstrapNpmPackage.md`, which is also runnable directly. Naming no
    package reserves nothing, so the target composes into a whole-README run
    without reaching the registry.
-   The OTP field is marked `writeOnly: true`. The process receives the entered
-   code; journals, verbose diagnostics and rendered output carry safe views.
+   `<BootstrapNpmPackage.OneTimePassword />` asks for the code in a
+   `<Form.Secret>`, which refuses a line break, and returns it under a declared
+   pattern of exactly six ASCII digits. Core judges both as data, so no process
+   starts and no command text holds the entry until it has passed. Anything else
+   stops the run before any npm command receives it, and the refusal states the
+   rule without the entered value or its length. Journals, verbose diagnostics
+   and rendered output carry safe views of an accepted code; only the npm
+   commands receive it, with its leading zeros.
    The wrapping TempDir still refuses partial continuation.
 3. Create the package on jsr.io under the `@executablemd` scope and link it to
    this repository, **before** the first tagged release that includes it.

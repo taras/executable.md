@@ -17,6 +17,7 @@ import { Reply, SidekickTransport } from "../src/sidekick-acp/protocol.ts";
 import { applied, physical, presentation } from "../src/headless/ui-schema.ts";
 import { attachmentDescriptor, requestAttachment } from "../src/sidekick-acp/client.ts";
 import { FORM_SUBMIT } from "./support/screen-journeys.ts";
+import { hostQuestion } from "./support/host-question.ts";
 import { useHeadlessFixture, START_CHILD, promptChild } from "./support/headless-repl.ts";
 import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
@@ -853,6 +854,8 @@ describe("headless live UI", () => {
           );
         },
       },
+      {},
+      [hostQuestion("Shared conditional question.", conditional)],
     );
     const bindingEntry =
       '<Let as="sharedToken" value="same-live-child-binding" /><Output>{sharedToken}</Output>';
@@ -860,7 +863,7 @@ describe("headless live UI", () => {
       reply: `<Let as="code" select="code">\n\x60\x60\x60xmd\n${bindingEntry}\n\x60\x60\x60\n</Let><REPL.EntryInput>{code}</REPL.EntryInput><REPL.Submit />`,
     });
     held.host.fake.script({
-      reply: `<Elicit as="answer" schema={${JSON.stringify(conditional)}}>Shared conditional question.</Elicit>`,
+      reply: `<HostQuestion as="answer" />`,
     });
     held.host.fake.script({ reply: "<Output>Shared question completed.</Output>" });
     const questions = yield* held.root.session.elicitation.changes;
@@ -1462,7 +1465,7 @@ describe("protected input through capable ACP pipes", () => {
     });
     held.host.fake.script({
       reply:
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter protected input.</Elicit>',
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required />Enter protected input.</Elicit>',
     });
     held.host.fake.script({ reply: "<Output>Protected question completed.</Output>" });
     const changes = yield* held.root.session.elicitation.changes;
@@ -1485,46 +1488,188 @@ describe("protected input through capable ACP pipes", () => {
   });
 });
 
-describe("marked ACP absence", () => {
+describe("fields through capable ACP pipes", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("withdraws a marked question through the current no-form branch without opening a parent form", function* () {
-    let callbacks = 0;
-    const held = yield* useHeadlessFixture(
-      (input) => {
+  const FIELDS = [
+    '<Elicit as="answer">',
+    "Which release ships?",
+    "",
+    '<Form.Input name="version" label="Version" help="As tagged." required />',
+    '<Form.Input name="rollout" label="Rollout" type="number" required />',
+    '<Form.Input name="note" label="Note" />',
+    '<Form.Select1 name="gate" label="Gate" required>',
+    '<Form.Item label="East gate" value="e" />',
+    '<Form.Item label="West gate" value="w" />',
+    "</Form.Select1>",
+    '<Form.Input name="announce" label="Announce it" type="boolean" />',
+    '<Form.Input name="notify" label="Notify them" type="boolean" />',
+    '<Form.Secret name="code" label="Door code" required />',
+    "</Elicit>",
+  ].join("\n");
+  const RELEASE = {
+    version: "2.4.0",
+    rollout: 25,
+    gate: "w",
+    announce: true,
+    notify: false,
+    code: "[redacted]",
+  };
+
+  for (const asker of ["Sidekick", "entry"]) {
+    it(`answers with typed values the fields a child's ${asker} asks with`, function* () {
+      const offers: unknown[] = [];
+      const held = yield* useHeadlessFixture((input) => {
         const original = input.onElicitation;
+        if (original === undefined) {
+          throw new Error("No embedded elicitation callback.");
+        }
         return {
           ...input,
           onElicitation(request, context) {
-            callbacks++;
-            if (original === undefined) {
-              throw new Error("No callback.");
-            }
+            offers.push(request);
             return original(request, context);
           },
         };
-      },
-      undefined,
-      undefined,
-      { formCapable: false },
-    );
-    held.host.fake.script({
-      reply:
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter protected input.</Elicit>',
+      });
+      held.host.fake.script({
+        reply:
+          asker === "Sidekick"
+            ? FIELDS
+            : `<Let as="code" select="code">\n\`\`\`xmd\n${FIELDS}\n\n<Json value={answer} />\n\`\`\`\n</Let><REPL.EntryInput>{code}</REPL.EntryInput><REPL.Submit />`,
+      });
+      held.host.fake.script({ reply: "<Output>Release noted.</Output>" });
+      const changes = yield* held.root.session.elicitation.changes;
+      const asking = yield* held.root.session.submit(promptChild("Ask about the release."));
+      if (!asking.ok) {
+        throw asking.error;
+      }
+      const joining = yield* spawn(() => asking.value.join());
+      const question = yield* race([
+        (function* () {
+          let pending = held.root.session.elicitation.pending;
+          while (pending === undefined) {
+            pending = (yield* changes.next()).value;
+          }
+          return pending;
+        })(),
+        (function* (): Operation<never> {
+          const ended = yield* joining;
+          throw new Error(
+            `The child was not asked: ${JSON.stringify([ended.ok ? ended.value : ended.error.message, held.host.fake.prompts.slice(1)])}`,
+          );
+        })(),
+      ]);
+
+      // The parent shows the fields the child's author wrote.
+      expect(question.form.authored).toBe(true);
+      expect(
+        question.form.fields.map(({ title, required, secret, labels, choices, checkbox }) => ({
+          title,
+          required,
+          ...(secret === undefined ? {} : { secret }),
+          ...(labels === undefined ? {} : { labels, choices }),
+          ...(checkbox === undefined ? {} : { checkbox }),
+        })),
+      ).toEqual([
+        { title: "Version", required: true },
+        { title: "Rollout", required: true },
+        { title: "Note", required: false },
+        { title: "Gate", required: true, labels: ["East gate", "West gate"], choices: ["e", "w"] },
+        { title: "Announce it", required: false, checkbox: true },
+        { title: "Notify them", required: false, checkbox: true },
+        { title: "Door code", required: true, secret: true },
+      ]);
+      // A client that reads only the standard form is told the same.
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toMatchObject({
+        requestedSchema: {
+          properties: {
+            version: { type: "string", title: "Version", description: "As tagged." },
+            rollout: { type: "number", title: "Rollout" },
+            gate: {
+              type: "string",
+              oneOf: [
+                { const: "e", title: "East gate" },
+                { const: "w", title: "West gate" },
+              ],
+            },
+            announce: { type: "boolean", title: "Announce it" },
+          },
+          required: ["version", "rollout", "gate", "code"],
+        },
+      });
+
+      const value = String(Math.floor(100000 + Math.random() * 900000));
+      const entered = { version: "2.4.0", gate: "w", announce: "true", code: value };
+      expect(question.submit({ ...entered, rollout: "most" })).toMatchObject({
+        kind: "invalid",
+        fields: [{ name: "rollout" }],
+      });
+      expect(question.submit({ ...entered, rollout: "25" })).toEqual({
+        kind: "answered",
+        answer: RELEASE,
+      });
+      const joined = yield* joining;
+      if (!joined.ok) {
+        throw joined.error;
+      }
+      expect(JSON.stringify(joined)).toContain("Release noted.");
+      expect(JSON.stringify([joined, offers, held.host.fake.prompts]).includes(value)).toBe(false);
+      const heard = held.host.fake.prompts.at(-1) ?? "";
+      expect(heard).toContain(asker === "Sidekick" ? '"rollout": 25' : "completed");
+      yield* held.task.halt();
     });
-    held.host.fake.script({ reply: "<Output>Live input refusal acknowledged.</Output>" });
-    const started = yield* held.root.session.submit(promptChild("Ask for protected input."));
-    if (!started.ok) {
-      throw started.error;
-    }
-    const joined = yield* started.value.join();
-    expect(joined.ok).toBe(true);
-    expect(callbacks).toBe(0);
-    expect(held.root.session.elicitation.asked).toBe(0);
-    expect(held.root.session.elicitation.pending).toBeUndefined();
-    expect(
-      held.host.fake.prompts.some((prompt) => prompt.includes("live form-capable responder")),
-    ).toBe(true);
-  });
+  }
+});
+
+describe("marked ACP absence", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  for (const [asked, question] of [
+    [
+      "a schema",
+      '<Elicit as="answer"><Form.Secret name="code" label="code" required />Enter protected input.</Elicit>',
+    ],
+    [
+      "fields",
+      '<Elicit as="answer">\nEnter protected input.\n\n<Form.Secret name="code" label="Code" required />\n</Elicit>',
+    ],
+  ]) {
+    it(`withdraws a protected question asked with ${asked} through the current no-form branch without opening a parent form`, function* () {
+      let callbacks = 0;
+      const held = yield* useHeadlessFixture(
+        (input) => {
+          const original = input.onElicitation;
+          return {
+            ...input,
+            onElicitation(request, context) {
+              callbacks++;
+              if (original === undefined) {
+                throw new Error("No callback.");
+              }
+              return original(request, context);
+            },
+          };
+        },
+        undefined,
+        undefined,
+        { formCapable: false },
+      );
+      held.host.fake.script({ reply: question });
+      held.host.fake.script({ reply: "<Output>Live input refusal acknowledged.</Output>" });
+      const started = yield* held.root.session.submit(promptChild("Ask for protected input."));
+      if (!started.ok) {
+        throw started.error;
+      }
+      const joined = yield* started.value.join();
+      expect(joined.ok).toBe(true);
+      expect(callbacks).toBe(0);
+      expect(held.root.session.elicitation.asked).toBe(0);
+      expect(held.root.session.elicitation.pending).toBeUndefined();
+      expect(
+        held.host.fake.prompts.some((prompt) => prompt.includes("live form-capable responder")),
+      ).toBe(true);
+    });
+  }
 });
 
 function bounded<T>(what: string, operation: Operation<T>): Operation<T> {

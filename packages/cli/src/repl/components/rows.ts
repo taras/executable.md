@@ -253,12 +253,15 @@ function authoredOption(
 ): ReplAction | undefined {
   const chosen = activation(input);
   if (event.kind === "pointer" || (event.kind === "text" && event.text === " ")) {
-    return chosen?.kind === "choose" ? { ...chosen, next: key } : chosen;
+    return chosen?.kind === "choose" || chosen?.kind === "choose-sidekick"
+      ? { ...chosen, next: key }
+      : chosen;
   }
   if (event.kind !== "key" || event.key !== "Enter") {
     return undefined;
   }
-  return fields(input)?.["checkbox"] === true || chosen?.kind !== "choose"
+  return fields(input)?.["checkbox"] === true ||
+    (chosen?.kind !== "choose" && chosen?.kind !== "choose-sidekick")
     ? { kind: "reveal", key: next }
     : { ...chosen, next };
 }
@@ -846,6 +849,10 @@ function submission(input: ReplViewData): ReplAction | undefined {
     // every other control of this form: Enter here answers the question this
     // row was drawn for and no later one.
     const question = optional(input, "question");
+    const next = optional(input, "next");
+    if (next !== undefined) {
+      return { kind: "reveal", key: next };
+    }
     return question === undefined ? undefined : { kind: "answer-sidekick", question };
   }
   if (purpose === "message") {

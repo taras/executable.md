@@ -114,9 +114,8 @@ const TOKEN = "pull-request-server-credential";
  * what this entry recorded.
  */
 const QUESTION =
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string", ' +
-  'enum: ["continue"] } }, required: ["decision"], additionalProperties: false }} ' +
-  'as="answer">Opened {pullRequest.number} at {pullRequest.url} is ' +
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>' +
+  "Opened {pullRequest.number} at {pullRequest.url} is " +
   "{pullRequest.state} with {reviews.length}/{comments.length}/{checks.length} " +
   "feedback. Continue this experiment?</Elicit>";
 

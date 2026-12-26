@@ -9,10 +9,18 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { Err, scoped, until } from "effection";
+import { scoped, until } from "effection";
 import type { Operation } from "effection";
-import { Elicitation } from "@executablemd/core";
+import { getDefaultFormState, optionsList } from "@rjsf/utils";
+import type { RJSFSchema } from "@rjsf/utils";
+import createPrecompiledValidator from "@rjsf/validator-ajv8/lib/createPrecompiledValidator.js";
+import { Elicitation, isJsonObject, validateParsed } from "@executablemd/core";
+import type { ElicitationRequest, FormField } from "@executablemd/core";
+import { prepareForm } from "@executablemd/core/host";
 
+import { secretPresentation } from "../client/secret-fields.ts";
+
+import { createServerAjv } from "../src/ajv-options.ts";
 import { FormAssets } from "../src/assets.ts";
 import { installWebElicitation } from "../src/elicitation.ts";
 import type { Json, JsonObject } from "../src/json.ts";
@@ -20,6 +28,7 @@ import { parseJson } from "../src/json.ts";
 import { FormOpener } from "../src/opener.ts";
 import { FormResponder, submitForm } from "../src/responder.ts";
 import { REVIEW_SCHEMA } from "./server-support.ts";
+import { runValidatorScript } from "./validator-script.ts";
 
 /**
  * What the form actually served.
@@ -55,11 +64,7 @@ function silentOpener(): Operation<void> {
  * `served` collects what the page was actually built from, which is the only
  * way to see the sanitized message from outside the server.
  */
-function* ask(
-  request: { message: string; schema: JsonObject },
-  answer: Json,
-  served: Served,
-): Operation<Json> {
+function* ask(request: ElicitationRequest, answer: Json, served: Served): Operation<Json> {
   return yield* scoped(function* () {
     yield* fixtureAssets();
     yield* silentOpener();
@@ -80,6 +85,45 @@ function* ask(
 function* fetchText(url: string): Operation<string> {
   const response = yield* until(fetch(url));
   return yield* until(response.text());
+}
+
+const FIELDS: readonly FormField[] = [
+  { kind: "text", name: "version", label: "Version", required: true },
+  { kind: "number", name: "rollout", label: "Rollout" },
+  {
+    kind: "choice",
+    name: "gate",
+    label: "Gate",
+    options: [
+      { label: "East gate", value: "e" },
+      { label: "West gate", value: "w" },
+    ],
+  },
+  { kind: "password", name: "token", label: "Token" },
+  { kind: "checkbox", name: "announce", label: "Announce it" },
+];
+
+/** Ask with fields as `<Elicit>` does: Core derives the request and judges the answer. */
+function* askFields(answer: Json, served: Served): Operation<Json> {
+  const prepared = yield* prepareForm(FIELDS);
+  const returned = yield* ask(
+    {
+      message: "Which release?",
+      schema: prepared.schema,
+      ...(prepared.form === undefined ? {} : { form: prepared.form }),
+    },
+    answer,
+    served,
+  );
+  expect(validateParsed(prepared.validate, returned)).toEqual([]);
+  return returned;
+}
+
+function readObject(value: Json | undefined): JsonObject {
+  if (!isJsonObject(value)) {
+    throw new Error("the page's schema is made of objects");
+  }
+  return value;
 }
 
 describe("the WebForm elicitation provider", () => {
@@ -155,35 +199,70 @@ describe("the WebForm elicitation provider", () => {
     expect(served.validator).toContain("register(");
   });
 
-  it("refuses authored fields before opening anything", function* () {
-    let opened = 0;
-    let failure = "";
+  it("shows every authored control with nothing chosen for the person", function* () {
+    const served: Served = { config: "", validator: "" };
+    const answer = yield* askFields({ version: "2.4.0" }, served);
+    // The number, the choice and the password nobody filled in are absent, and
+    // the box nobody checked says so.
+    expect(answer).toEqual({ version: "2.4.0", announce: false });
 
-    yield* scoped(function* () {
-      yield* fixtureAssets();
-      yield* FormOpener.around({
-        // deno-lint-ignore require-yield
-        *open() {
-          opened++;
-        },
-      });
-      yield* installWebElicitation();
-      try {
-        yield* Elicitation.operations.elicit({
-          message: "Which version?",
-          schema: { type: "object", properties: { version: { type: "string" } } },
-          form: {
-            fields: [{ kind: "text", name: "version", label: "Version" }],
-            accept: () => Err(new Error("no draft is submitted here")),
-          },
-        });
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-      }
-    });
+    const page = yield* runValidatorScript(served.validator);
+    // What the page itself starts from: RJSF fills in the first constant of a
+    // `oneOf` here, which would be an answer nobody gave.
+    const schema: RJSFSchema = page.schema;
+    const [key] = Object.keys(page.validateFns);
+    const validator = createPrecompiledValidator(
+      { [key]: createServerAjv().compile(schema) },
+      schema,
+    );
+    expect(getDefaultFormState(validator, schema, {})).toEqual({});
+    const gate = readObject(readObject(page.schema.properties).gate);
+    const ui = secretPresentation(page.schema, page.uiSchema);
+    expect(optionsList(gate, ui.gate)).toEqual([
+      { label: "East gate", value: "e" },
+      { label: "West gate", value: "w" },
+    ]);
+    expect(ui.token).toEqual({ "ui:widget": "password" });
+    expect(page.schema.required).toEqual(["version"]);
+    expect(Object.keys(readObject(page.schema.properties))).toEqual([
+      "version",
+      "rollout",
+      "gate",
+      "token",
+      "announce",
+    ]);
+  });
 
-    expect(failure).toContain("cannot show fields written inside <Elicit>, so nobody was asked");
-    expect(opened).toBe(0);
+  it("keeps the type of every authored answer and serves no password", function* () {
+    const served: Served = { config: "", validator: "" };
+    const entered = {
+      version: "2.4.0",
+      rollout: 25,
+      gate: "w",
+      token: "correct-horse",
+      announce: true,
+    };
+    expect(yield* askFields(entered, served)).toEqual(entered);
+    expect(served.config + served.validator).not.toContain("correct-horse");
+  });
+
+  it("refuses on the page an authored answer the fields do not accept", function* () {
+    const served: Served = { config: "", validator: "" };
+    yield* askFields({ version: "2.4.0" }, served);
+    const { validateFns, schema } = yield* runValidatorScript(served.validator);
+    const judge = Object.values(validateFns)[0];
+    expect(schema.additionalProperties).toBe(false);
+    const refused: readonly Json[] = [
+      {},
+      { version: "" },
+      { version: "2.4.0", rollout: "25" },
+      { version: "2.4.0", gate: "East gate" },
+      { version: "2.4.0", token: "two\nlines" },
+      { version: "2.4.0", other: "x" },
+    ];
+    for (const wrong of refused) {
+      expect({ wrong, valid: judge(wrong) }).toEqual({ wrong, valid: false });
+    }
   });
 
   it("refuses a schema it cannot serve, before opening anything", function* () {

@@ -596,10 +596,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       });
       const admitted = yield* session.submit(
         [
-          "```ts eval",
-          'const schema = {type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false};',
-          "```",
-          '<Elicit schema={schema} as="answer">Code</Elicit>',
+          '<Elicit as="answer"><Form.Secret name="code" label="code" required />Code</Elicit>',
           "```sh exec",
           "controlled-cleanup {answer.code}",
           "```",
@@ -758,7 +755,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       const page = yield* useReplPage({ host, size: { columns: 160, rows: 44 } });
       yield* submit(
         page,
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Code</Elicit>\n\n' +
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required />Code</Elicit>\n\n' +
           "```sh exec\nprintf 'first-%s\\n' output\nprintf 'first-%s\\n' diagnostic >&2\n# {answer.code}\n```",
       );
       yield* page.until("the first retained entry", (one) => railMark(one, 1) === RAIL.ok);
@@ -840,7 +837,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* submit(
         page,
         "```sh exec\nprintf 'tail-%s\\n' before\n```\n\n" +
-          '<Elicit schema={{type:"object",properties:{code:{type:"string"}},required:["code"],additionalProperties:false}} as="answer">Code</Elicit>\n\nTail answered {answer.code}',
+          '<Elicit as="answer"><Form.Input name="code" label="code" required />Code</Elicit>\n\nTail answered {answer.code}',
         2,
       );
       yield* awaitedFact("the tail waiting on its question", function* () {
@@ -973,7 +970,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* submit(
         page,
         "```sh exec\nprintf 'tail-%s\\n' later\n```\n\n" +
-          '<Elicit schema={{type:"object",properties:{code:{type:"string"}},required:["code"],additionalProperties:false}} as="answer">Code</Elicit>\n\nTail answered {answer.code}',
+          '<Elicit as="answer"><Form.Input name="code" label="code" required />Code</Elicit>\n\nTail answered {answer.code}',
         3,
       );
       yield* awaitedFact("the tail waiting on its question", function* () {
@@ -1178,18 +1175,9 @@ describe("protected command tails join their producing host", () => {
           throw opened.error;
         }
         const session = opened.value;
-        const declaration = {
-          type: "object",
-          properties: { code: { type: "string", writeOnly: true } },
-          required: ["code"],
-          additionalProperties: false,
-        };
         const admitted = yield* session.submit(
           [
-            "```ts eval",
-            `const schema = ${JSON.stringify(declaration)};`,
-            "```",
-            '<Elicit schema={schema} as="answer">Code.</Elicit>',
+            '<Elicit as="answer"><Form.Secret name="code" label="code" required />Code.</Elicit>',
             "```sh exec",
             "first {answer.code}",
             "```",

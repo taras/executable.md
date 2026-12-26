@@ -2467,6 +2467,25 @@ and the complete schema retains if/then. The entire question and rules appear
 as standard tool content before callback or capability refusal. A generic
 client can read them without interpreting metadata.
 
+A question [asked with fields](executable-mdx-spec.md#asking-with-fields) uses the
+same request and the same metadata, whose schema is the one its fields derive.
+Core reads the fields back from that schema, and only when they derive exactly it
+again, so any other schema is asked as a schema. The standard requestedSchema
+states each field in ACP's own types:
+
+| Field | Property |
+| --- | --- |
+| Text | `string`, with `minLength: 1` when required |
+| Password | The same, marked `writeOnly` |
+| Number | `number` |
+| Checkbox | `boolean` with `default: false`, never in `required` |
+| Choice | `string` whose `oneOf` holds each value with its label as the title |
+
+The accepted content uses those types. A value of another type, a missing required
+field and a name the form does not have are each invalid with reason schema, and
+the issue names the field and repeats no value. An optional field left out stays
+absent, and a checkbox left out is answered `false`.
+
 Permissions keep standard `session/request_permission`, actual offered options
 and existing policy. Optional `_meta["executablemd.xmd-permission/v1"]`
 contains exactly requestId and presentationId. Each callback submits to the
@@ -2502,7 +2521,8 @@ The trusted embedded XMD runtime advertises only form elicitation before
 initialize. Its private callback re-enters the exact subscriber scope already
 registered by the permission bridge and calls Core
 prepareElicitation/runPreparedElicitation with the actual message and complete
-schema. Core validates the parent input; the original child validator decides
+schema, or prepareForm where the schema came from fields, so the parent's own
+provider shows the fields the child's author wrote. Core validates the parent input; the original child validator decides
 final acceptance. Abort, Prompt teardown or exact presentation retirement halts
 and joins that callback, removing parent input through existing signals without
 inventing a child denial or dismissal. Callback/parse/publication failure

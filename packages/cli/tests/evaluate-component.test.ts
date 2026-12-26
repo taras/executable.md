@@ -27,6 +27,7 @@ import { Component } from "@executablemd/core/api";
 import {
   ordinaryGeneratedSelection,
   useOrdinaryGeneratedSelection,
+  useRunGeneratedSelection,
 } from "../src/evaluation-profile.ts";
 import { syntaxSymbols } from "../src/syntax.ts";
 
@@ -124,20 +125,27 @@ describe("Tier FE — the ordinary selection is middleware, and it delegates", (
    * value: a selection assembled by calling the thing under test would prove
    * only that it equals itself.
    */
-  it("FE24: the ordinary selection is exactly Cwd, File, File.Delete, Glob, Syntax and Elicit", function* () {
+  it("FE24: the ordinary selection is exactly Cwd, File, File.Delete, Glob and Syntax", function* () {
     expect(ordinaryGeneratedSelection()).toEqual({
       Cwd: ["self-closing"],
       File: ["self-closing", "paired"],
       "File.Delete": ["self-closing"],
       Glob: ["self-closing"],
       Syntax: ["self-closing"],
-      Elicit: ["paired"],
     });
     // `Dir` and `Fetch` are absent rather than offered with nothing a fragment
     // could usefully do with them.
     expect(Object.keys(ordinaryGeneratedSelection())).not.toContain("Dir");
     expect(Object.keys(ordinaryGeneratedSelection())).not.toContain("Fetch");
     yield* useScope();
+  });
+
+  it("FE24: a run offers the ordinary selection, and a question with its fields", function* () {
+    const offered = yield* scoped(function* () {
+      yield* useRunGeneratedSelection();
+      return yield* Component.operations.generated;
+    });
+    expect(offered).toEqual({ ...ordinaryGeneratedSelection(), Elicit: ["paired", "fields"] });
   });
 
   it("FE24: a host's own defined selection is preserved, and two handlers compose", function* () {

@@ -19,7 +19,11 @@ document shaped like this:
 
 Ask me for my age.
 
-<Elicit as="answer" schema={{ type: "object", properties: { age: { type: "number" } } }} />
+<Elicit as="answer">
+How old are you?
+
+<Form.Input name="age" label="Age" type="number" required />
+</Elicit>
 
 Write it to a file.
 
@@ -785,9 +789,15 @@ provider answers with — there is no internal spelling behind them:
 | 10 | passed its check | **Approve**, **Stop** |
 | 10 | problems remain | *no review — see the explanation turn below* |
 
-**Request changes** requires non-empty feedback, sends one complete-replacement
-request through the same enclosing Session, and resets the three-turn repair
-budget.
+The review is a form with one required choice, `decision`, holding exactly the
+choices its row lists.
+
+**Request changes** opens a second question, on that branch alone, with one
+required single-line text field, `feedback`. **Approve** and **Stop** never ask
+it. An empty answer is refused, so a revision always carries what to change. The
+answer is sent as one complete-replacement request through the same enclosing
+Session, and the three-turn repair budget resets. The second question belongs to
+the same review: it is not another draft presentation.
 
 **The explanation turn.** A tenth draft that still has problems after its
 repairs leaves nothing to approve and nothing left to revise into, so no review

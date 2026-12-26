@@ -635,14 +635,6 @@ export interface ReplSessionOptions {
    */
   readonly permissionMode?: PermissionMode;
   /**
-   * Whether an entry may ask with fields written inside `<Elicit>`.
-   *
-   * For a session whose own screen answers its questions. A child REPL is
-   * answered over ACP, which carries a schema and text, so it leaves this out
-   * and the question is refused before anybody is asked.
-   */
-  readonly authoredFields?: boolean;
-  /**
    * What each executing entry installs for itself.
    *
    * Called once per entry, inside that entry's own task, with the owner its
@@ -879,7 +871,7 @@ function* start(
         expansionStarted = yield* ReplClock.operations.now();
       }
     });
-    const elicitation = yield* useReplElicitation(lifecycle, options.authoredFields);
+    const elicitation = yield* useReplElicitation(lifecycle);
     // Created here and installed into each entry's execution below, so the
     // middleware it owns belongs to this session's scope and dies with it. An
     // execution elsewhere would otherwise inherit an observer watching for a

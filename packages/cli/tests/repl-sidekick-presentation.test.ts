@@ -304,7 +304,7 @@ describe("987 — mounted original recovery", () => {
     yield* draftFromComposer(page);
     yield* pasteDraft(
       page,
-      '<Elicit as="answer" schema={{type:"object",properties:{answer:{type:"string"}},required:["answer"],additionalProperties:false}}>Independent entry question.</Elicit>',
+      '<Elicit as="answer"><Form.Input name="answer" label="answer" required />Independent entry question.</Elicit>',
     );
     yield* page.key("Tab");
     yield* page.key("Tab");
@@ -1274,29 +1274,15 @@ describe("Sidekick submission held to the current Draft", () => {
   });
 });
 
-const REVIEW_SCHEMA = {
-  type: "object",
-  properties: {
-    decision: { type: "string", enum: ["approve", "reject"] },
-    message: { type: "string", minLength: 4 },
-  },
-  required: ["decision", "message"],
-  additionalProperties: false,
-};
-const ONE_FIELD = {
-  type: "object",
-  properties: { message: { type: "string", minLength: 2 } },
-  required: ["message"],
-  additionalProperties: false,
-};
-function askingReply(
-  message: string,
-  schema: Readonly<Record<string, unknown>> = REVIEW_SCHEMA,
-): string {
-  return `<Elicit schema={${JSON.stringify(schema)}} as="answer">${message}</Elicit>\n`;
+const ONE_FIELD = '<Form.Input name="message" label="message" required />';
+const REVIEW_FIELDS =
+  '<Form.Select1 name="decision" label="decision" required><Form.Item label="approve" value="approve" /><Form.Item label="reject" value="reject" /></Form.Select1>' +
+  ONE_FIELD;
+function askingReply(message: string, fields: string = REVIEW_FIELDS): string {
+  return `<Elicit as="answer">${fields}${message}</Elicit>\n`;
 }
 const ENTRY_ASKS =
-  '<Elicit schema={{ type: "object", properties: { ok: { type: "string", enum: ["yes"] } }, required: ["ok"], additionalProperties: false }} as="said">The entry is asking.</Elicit>\n';
+  '<Elicit as="said"><Form.Select1 name="ok" label="ok" required><Form.Item label="yes" value="yes" /></Form.Select1>The entry is asking.</Elicit>\n';
 const ADVERTISED = {
   model: {
     selected: "balanced",
@@ -1311,9 +1297,9 @@ const ADVERTISED = {
 function* pendingQuestion(
   page: ReplPage,
   message = "Sidekick asks.",
-  schema: Readonly<Record<string, unknown>> = ONE_FIELD,
+  fields: string = ONE_FIELD,
 ): Operation<void> {
-  page.repl.fake.script({ reply: askingReply(message, schema) });
+  page.repl.fake.script({ reply: askingReply(message, fields) });
   yield* sendMessage(page, "ask");
   yield* page.until("the question notice", (one) => one.shows("Answer Sidekick"));
 }
@@ -1712,7 +1698,7 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.until("the idle Sidekick", sidekickIdle);
     yield* configureOpened(page);
     yield* closeConfigure(page);
-    yield* pendingQuestion(page, "Approve the plan?", REVIEW_SCHEMA);
+    yield* pendingQuestion(page, "Approve the plan?", REVIEW_FIELDS);
     page.repl.fake.script({ reply: "<Output>Thanks for deciding.</Output>\n" });
     yield* openedQuestion(page);
     yield* answerField(page, "message", "ok");
@@ -2260,7 +2246,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     });
     yield* page.until("the older chat", (one) => sidekickShows(one, "Older answer."));
     const promptsBefore = host.fake.prompts.length;
-    host.fake.script({ reply: askingReply("Approve the plan?", REVIEW_SCHEMA) });
+    host.fake.script({ reply: askingReply("Approve the plan?", REVIEW_FIELDS) });
     host.fake.script({ reply: "<Output>Noted.</Output>\n" });
     const asked = yield* spawn(() => client.prompt("ask review"));
     yield* awaitedFact("the current-chat question pending", function* () {
@@ -2467,14 +2453,10 @@ const LONG_FIELDS = [
   "twelve",
   "last",
 ];
-const LONG_SCHEMA = {
-  type: "object",
-  properties: Object.fromEntries(
-    LONG_FIELDS.map((name) => [name, { type: "string", description: `What ${name} is for.` }]),
-  ),
-  required: ["one"],
-  additionalProperties: false,
-};
+const LONG_FORM = LONG_FIELDS.map(
+  (name) =>
+    `<Form.Input name="${name}" label="${name}" help="What ${name} is for."${name === "one" ? " required" : ""} />`,
+).join("");
 
 function* scrollFormTo(page: ReplPage, label: string, direction: "up" | "down"): Operation<void> {
   for (let press = 0; press < 100 && !page.screen().shows(label); press += 1) {
@@ -2498,7 +2480,7 @@ describe("Sidekick drawers across every supported size", () => {
   it("MQ4: the form stays inside its own pane at every size, and survives a refusal", function* () {
     const page = yield* useReplPage();
     yield* draftText(page, "mine");
-    yield* pendingQuestion(page, "Fill this in.", LONG_SCHEMA);
+    yield* pendingQuestion(page, "Fill this in.", LONG_FORM);
     yield* compose(page, "later");
     yield* page.press("Answer Sidekick");
     yield* page.until(
@@ -4130,12 +4112,10 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* intoComposer(page);
     yield* page.resize(NARROW);
     page.repl.fake.script({
-      reply: askingReply("Which rounding rule?", {
-        type: "object",
-        properties: { rule: { type: "string", title: "Rounding rule" } },
-        required: ["rule"],
-        additionalProperties: false,
-      }),
+      reply: askingReply(
+        "Which rounding rule?",
+        '<Form.Input name="rule" label="Rounding rule" required />',
+      ),
     });
     yield* typed(page, "which rule");
     yield* sendComposed(page);

@@ -58,7 +58,7 @@
   Gate log 44.
   Gate log 45.
   </Output>
-  <Elicit as="gate" schema={{type:"object",properties:{gate:{type:"string",enum:["east","west"]}},required:["gate"],additionalProperties:false}}>Which gate opens first?</Elicit>
+  <Elicit as="gate"><Form.Select1 name="gate" label="gate" required><Form.Item label="east" value="east" /><Form.Item label="west" value="west" /></Form.Select1>Which gate opens first?</Elicit>
   ```
 </Let>
 {first}
@@ -79,7 +79,7 @@
   <Output>
   Asking again.
   </Output>
-  <Elicit as="gate" schema={{type:"object",properties:{gate:{type:"string",enum:["east","west"]}},required:["gate"],additionalProperties:false}}>Which gate opens first?</Elicit>
+  <Elicit as="gate"><Form.Select1 name="gate" label="gate" required><Form.Item label="east" value="east" /><Form.Item label="west" value="west" /></Form.Select1>Which gate opens first?</Elicit>
   ```
 </Let>
 {second}

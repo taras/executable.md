@@ -361,7 +361,7 @@ describe("RGO2 — an unfinished entry restores its prefix and reads today", () 
       "",
       "Before: {before.paths.length}",
       "",
-      '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>',
+      '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>',
       "",
       '<Git.Files prefix="n" as="after" />',
       "",
@@ -624,7 +624,7 @@ function changesRecords(
 describe("RGO6 — concurrent checkout reads replay whichever answers first", () => {
   it("reopens an unfinished <Ticket.Checkout> entry when the reads arrive in the other order", function* () {
     const question =
-      '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>';
+      '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>';
     for (const [live, reopen] of [
       ["staged", "unstaged"],
       ["unstaged", "staged"],

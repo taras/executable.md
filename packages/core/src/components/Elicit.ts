@@ -3,15 +3,6 @@
  * (specs/executable-mdx-spec.md §6.16).
  *
  * ```md
- * <Elicit schema={responseSchema} as="response">
- *   Review the implementation plan and provide your decision.
- * </Elicit>
- * ```
- *
- * A document that needs no schema of its own writes the fields instead, and the
- * answer is an object with one property per field:
- *
- * ```md
  * <Elicit as="release">
  *   Which version ships, and to how many people?
  *
@@ -19,6 +10,9 @@
  *   <Form.Input name="rollout" label="Rollout" type="number" required />
  * </Elicit>
  * ```
+ *
+ * The answer is an object with one property per field. A document that needs a
+ * stricter rule than a field states judges the answer with `<Parse>`.
  *
  * The document says what it is asking and what shape the answer must have. It
  * never says how the asking happens, and there is no prop for it: a `mode` prop
@@ -34,9 +28,9 @@
  * inside it, so nobody is asked at all. Writing one says what the answer is, not
  * where the asking would have happened.
  *
- * Asking is three steps and the order is the whole of it. The schema compiles
- * first — the author's, or the one the fields derive — so a question that cannot
- * be used fails before the body expands and before anyone is asked. The body
+ * Asking is three steps and the order is the whole of it. The schema the fields
+ * derive compiles first, so a question that cannot be used fails before the body
+ * expands and before anyone is asked. The body
  * expands next, on every execution including a replay, because the rendered message is half of what identifies
  * the question. The journal wraps only the asking, so a replay restores the
  * unmarked answer without contacting a provider. Marked continuation obtains
@@ -61,27 +55,22 @@ import {
   questionFingerprint,
   refuseChangedQuestion,
 } from "../elicit-journal.ts";
-import { prepareElicitation, prepareForm, runPreparedElicitation } from "../elicit.ts";
+import { prepareForm, runPreparedElicitation } from "../elicit.ts";
 import type { PreparedElicitation } from "../elicit.ts";
-import { markFormImplementation } from "./form-implementation.ts";
+import { markFieldsImplementation, missingQuestionMessage } from "./form-implementation.ts";
 import type { FormField } from "../elicit-form.ts";
-import type { Json, PropsSchema, ReturnsSchema } from "../types.ts";
+import type { PropsSchema, ReturnsSchema } from "../types.ts";
 import type { Expansion } from "../expansion.ts";
 
 export const props = {
   type: "object",
-  properties: {
-    // Either captured JSON text or an already structured value; both normalize
-    // through the same compiler. Absent when the question is asked with fields,
-    // which are children and so nothing this schema can require.
-    schema: {},
-  },
+  properties: {},
   additionalProperties: false,
 } satisfies PropsSchema;
 
 /**
- * Any JSON value, because the author's `schema` is the real contract and core
- * enforces it against the provider's answer.
+ * Any JSON value, because the fields are the real contract and core enforces the
+ * schema they derive against the provider's answer.
  *
  * The `$schema` marker is what says "a schema, taken as written". A `returns`
  * object carrying neither `type` nor `$schema` is the concise shorthand for an
@@ -105,17 +94,22 @@ export const returns = {
   $schema: "http://json-schema.org/draft-07/schema#",
 } satisfies ReturnsSchema;
 
-export default function* Elicit(props: Record<string, Json>): Operation<unknown> {
-  return yield* ask(yield* prepareElicitation(props.schema));
+/**
+ * Reached only where nothing read the fields, which are elements and never
+ * arrive as props: expansion calls the operation marked below instead.
+ */
+// deno-lint-ignore require-yield
+export default function* Elicit(): Operation<never> {
+  throw new Error(missingQuestionMessage());
 }
 
-markFormImplementation(Elicit, "Elicit");
+markFieldsImplementation(Elicit, elicitFields);
 
 /**
- * The same question asked with fields.
+ * Ask with the fields an invocation wrote.
  *
- * Expansion calls this instead of the component when the invocation wrote no
- * schema: fields are elements, and a component is handed only rendered content.
+ * The component's mark carries this, and expansion calls it: fields are
+ * elements, and a component is handed only rendered content.
  */
 export function* elicitFields(fields: readonly FormField[]): Operation<unknown> {
   return yield* ask(yield* prepareForm(fields));

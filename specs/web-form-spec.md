@@ -83,9 +83,19 @@ Launch failure is a warning: the printed URL still works, and the form stays
 open.
 
 The Elicitation provider this package installs asks through `liveForm()` with the
-request's schema. It refuses a request that carries
-[authored fields](executable-mdx-spec.md#asking-with-fields) before anything is
-served, because those are presented as written and not from a schema.
+request's schema and no UI schema.
+
+A question [asked with fields](executable-mdx-spec.md#asking-with-fields) is
+shown from the schema derived from them, which holds each label, its help, its
+order and the password mark. Two controls are stated differently for the page:
+
+- A choice is served as an `enum` of its values, with its labels in the UI schema.
+  The page fills in the first constant of a `oneOf`, which would answer an
+  optional choice nobody made.
+- A checkbox is not marked required. One nobody checked is answered `false`.
+
+A number is submitted as a number, and an optional field left empty is absent from
+the answer. Core judges the answer by the schema the fields derived.
 
 ## Registration
 

@@ -9,21 +9,13 @@ for as long as its body lasts.
 
 <Test name="A matcher answers the elicitation inside it">
 
-  ```ts persist eval
-  const decisionSchema = {
-    type: "object",
-    properties: { decision: { type: "string", enum: ["approve", "reject"] } },
-    required: ["decision"],
-  };
-  ```
+  <Answers>
+    <Answer template="Approve {?what}?" value={{ decision: "approve" }} />
 
-<Answers>
-<Answer template="Approve {?what}?" value={{ decision: "approve" }} />
+    <Elicit as="review"><Form.Input name="decision" label="Decision" required />Approve the plan?</Elicit>
+  </Answers>
 
-<Elicit schema={decisionSchema} as="review">Approve the plan?</Elicit>
-</Answers>
-
-<AssertEquals actual={review.decision} expected="approve" />
+  <AssertEquals actual={review.decision} expected="approve" />
 </Test>
 
 `{?name}` matches any text and binds nothing — it says "something goes here"
@@ -32,21 +24,13 @@ it still has to match.
 
 <Test name="A wildcard hole constrains without binding">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer template="Deploy {?service} to production?" value={{ step: "deployed" }} />
 
-<Answers>
-<Answer template="Deploy {?service} to production?" value={{ step: "deployed" }} />
+    <Elicit as="one"><Form.Input name="step" label="Step" required />Deploy api to production?</Elicit>
+  </Answers>
 
-<Elicit schema={stepSchema} as="one">Deploy api to production?</Elicit>
-</Answers>
-
-<AssertEquals actual={one.step} expected="deployed" />
+  <AssertEquals actual={one.step} expected="deployed" />
 </Test>
 
 A template written as children rather than a prop reads the same way, which is
@@ -54,44 +38,28 @@ what a multiline question needs.
 
 <Test name="A template can be written as children">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer value={{ step: "multiline" }}>
+      Deploy {?service} to production?
+    </Answer>
 
-<Answers>
-<Answer value={{ step: "multiline" }}>
-Deploy {?service} to production?
-</Answer>
+    <Elicit as="two"><Form.Input name="step" label="Step" required />Deploy api to production?</Elicit>
+  </Answers>
 
-<Elicit schema={stepSchema} as="two">Deploy api to production?</Elicit>
-</Answers>
-
-<AssertEquals actual={two.step} expected="multiline" />
+  <AssertEquals actual={two.step} expected="multiline" />
 </Test>
 
 A matcher with no template at all matches anything.
 
 <Test name="A templateless matcher answers anything">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer value={{ step: "catch-all" }} />
 
-<Answers>
-<Answer value={{ step: "catch-all" }} />
+    <Elicit as="three"><Form.Input name="step" label="Step" required />Any question whatsoever</Elicit>
+  </Answers>
 
-<Elicit schema={stepSchema} as="three">Any question whatsoever</Elicit>
-</Answers>
-
-<AssertEquals actual={three.step} expected="catch-all" />
+  <AssertEquals actual={three.step} expected="catch-all" />
 </Test>
 
 The first declared matching `<Answer>` answers, and a matcher is not used up by
@@ -100,23 +68,15 @@ broad template written above a narrow one shadows it permanently.
 
 <Test name="The first declared match wins, and matchers are reusable">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer template="Step {?n}?" value={{ step: "matched" }} />
+    <Answer template="Step one?" value={{ step: "never reached" }} />
 
-<Answers>
-<Answer template="Step {?n}?" value={{ step: "matched" }} />
-<Answer template="Step one?" value={{ step: "never reached" }} />
+    <Elicit as="a"><Form.Input name="step" label="Step" required />Step one?</Elicit>
+    <Elicit as="b"><Form.Input name="step" label="Step" required />Step two?</Elicit>
+  </Answers>
 
-<Elicit schema={stepSchema} as="a">Step one?</Elicit>
-<Elicit schema={stepSchema} as="b">Step two?</Elicit>
-</Answers>
-
-<AssertEquals actual={[a.step, b.step]} expected={["matched", "matched"]} />
+  <AssertEquals actual={[a.step, b.step]} expected={["matched", "matched"]} />
 </Test>
 
 Regions nest, and the nearest one answers. This is ordinary middleware nesting:
@@ -124,25 +84,17 @@ an inner region is closer to the elicitation than an outer one.
 
 <Test name="The nearest region answers">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer template="Which region?" value={{ step: "outer" }} />
 
-<Answers>
-<Answer template="Which region?" value={{ step: "outer" }} />
+    <Answers>
+      <Answer template="Which region?" value={{ step: "inner" }} />
 
-<Answers>
-<Answer template="Which region?" value={{ step: "inner" }} />
+      <Elicit as="nearest"><Form.Input name="step" label="Step" required />Which region?</Elicit>
+    </Answers>
+  </Answers>
 
-<Elicit schema={stepSchema} as="nearest">Which region?</Elicit>
-</Answers>
-</Answers>
-
-<AssertEquals actual={nearest.step} expected="inner" />
+  <AssertEquals actual={nearest.step} expected="inner" />
 </Test>
 
 An elicitation no matcher answers is a failure by default: a document that
@@ -152,26 +104,18 @@ region or to whatever the host installed.
 
 <Test name="delegate passes unmatched elicitations outward">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer template="Outer question?" value={{ step: "from-outer" }} />
 
-<Answers>
-<Answer template="Outer question?" value={{ step: "from-outer" }} />
+    <Answers delegate={true}>
+      <Answer template="Inner question?" value={{ step: "from-inner" }} />
 
-<Answers delegate={true}>
-<Answer template="Inner question?" value={{ step: "from-inner" }} />
+      <Elicit as="first"><Form.Input name="step" label="Step" required />Inner question?</Elicit>
+      <Elicit as="second"><Form.Input name="step" label="Step" required />Outer question?</Elicit>
+    </Answers>
+  </Answers>
 
-<Elicit schema={stepSchema} as="first">Inner question?</Elicit>
-<Elicit schema={stepSchema} as="second">Outer question?</Elicit>
-</Answers>
-</Answers>
-
-<AssertEquals
+  <AssertEquals
   actual={[first.step, second.step]}
   expected={["from-inner", "from-outer"]}
 />
@@ -182,26 +126,18 @@ a branch you were right to describe.
 
 <Test name="A matcher that never fires is fine">
 
-  ```ts persist eval
-  const stepSchema = {
-    type: "object",
-    properties: { step: { type: "string" } },
-    required: ["step"],
-  };
-  ```
+  <Answers>
+    <Answer template="Asked" value={{ step: "used" }} />
+    <Answer template="Never asked" value={{ step: "unused" }} />
 
-<Answers>
-<Answer template="Asked" value={{ step: "used" }} />
-<Answer template="Never asked" value={{ step: "unused" }} />
+    <Elicit as="only"><Form.Input name="step" label="Step" required />Asked</Elicit>
+  </Answers>
 
-<Elicit schema={stepSchema} as="only">Asked</Elicit>
-</Answers>
-
-<AssertEquals actual={only.step} expected="used" />
+  <AssertEquals actual={only.step} expected="used" />
 </Test>
 
 Everything else is asserted in `answers-component.test.ts`: an unmatched
-elicitation without `delegate`, a value the asking schema rejects, and the
+elicitation without `delegate`, a value the asking fields reject, and the
 configuration printed errors — a misplaced `<Answer>`, an `<Answers>` with no body,
 both template forms at once, an unparseable template, and a `value` that is not
 JSON. Those are raised printed errors and thrown failures rather than values, so a

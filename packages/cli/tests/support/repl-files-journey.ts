@@ -59,7 +59,7 @@ const ENTRY = [
   '<File.Delete path="obsolete.md" />',
   "</Dir>",
   '<File path="drafts/note.md" as="held" />',
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string", enum: ["continue"] } }, required: ["decision"], additionalProperties: false }} as="answer">Recorded value: {held}. Continue this experiment?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>Recorded value: {held}. Continue this experiment?</Elicit>',
   '<File path="after.md">continued</File>',
 ].join("\n");
 
@@ -386,7 +386,7 @@ function* slotsBeneath(base: string, depth: number): Operation<string[]> {
 export type ManagedJourney = "repository" | "worktree";
 
 const QUESTION =
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string", enum: ["continue"] } }, required: ["decision"], additionalProperties: false }} as="answer">Recorded value: {held}. Continue this experiment?</Elicit>';
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>Recorded value: {held}. Continue this experiment?</Elicit>';
 
 /** The entry this managed journey types, as the specification shows it. */
 function managedEntry(through: ManagedJourney, origin: string): string {
@@ -758,7 +758,7 @@ function* moved(checkout: string, home: string, from: string): Operation<string>
 export type GitJourney = "ambient" | "worktree";
 
 const GIT_QUESTION =
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string", enum: ["continue"] } }, required: ["decision"], additionalProperties: false }} as="answer">Recorded commit: {commit}. Continue this experiment?</Elicit>';
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>Recorded commit: {commit}. Continue this experiment?</Elicit>';
 
 /** The entry this journey types, as the specification shows it. */
 function gitEntry(through: GitJourney, origin: string): string {

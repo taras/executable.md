@@ -59,6 +59,10 @@ import type {
   GeneratedObservation,
 } from "./generated-xmd.ts";
 import { ComponentInvocationError } from "./invocation-identity.ts";
+import {
+  fieldsImplementation,
+  markFieldsImplementation,
+} from "./components/form-implementation.ts";
 import { definitionGeneratedRefusal, offeredForm } from "./components/generated-metadata.ts";
 import type { GeneratedEffect } from "./components/generated-metadata.ts";
 import type { AdmittedSelection } from "./generated-selection.ts";
@@ -139,6 +143,13 @@ export interface CapturedEntry {
    * explicitly.
    */
   readonly dispatch?: unknown;
+  /**
+   * Whether the host stated that it presents fields, for the paired spelling.
+   *
+   * The host's capability, beside the implementation and never read off it: an
+   * implementation that asks with fields says nothing about who would show them.
+   */
+  readonly fields?: true;
 }
 
 /** What canonical execution keeps, and what canonical `<Evaluate>` reads. */
@@ -278,7 +289,7 @@ interface CapturedName {
  */
 function captureName(
   name: string,
-  forms: readonly InvocationForm[],
+  selected: readonly (InvocationForm | "fields")[],
   answers: ResolvedAnswers,
   lifetime: EvaluationLifetime,
   project: ComponentRouting["project"] | undefined,
@@ -291,6 +302,14 @@ function captureName(
     );
   }
   const answer = resolved.definition;
+  const forms = selected.filter((member) => member !== "fields");
+  const fields = forms.length < selected.length;
+  if (fields && fieldsImplementation(answer.fn) === undefined) {
+    throw new EvaluationProfileError(
+      `a host selected "${name}" with fields for generated use, and the implementation it ` +
+        "resolved to does not ask with fields.",
+    );
+  }
   // What the definition offers at all, before which of it this selection
   // admits. A provider's answer was read where it was published and core's own
   // owners where they are declared, so a refusal here is a definition that
@@ -335,6 +354,7 @@ function captureName(
     // is core's function rather than the owner's — and a form dispatcher read
     // off the wrong function selects no body at all.
     ...(isFormDispatcher(inner) ? { dispatch: inner } : {}),
+    ...(fields ? { fields: true as const } : {}),
   };
   return {
     read: entriesFor(shared, byEffect.get("read")),
@@ -349,7 +369,14 @@ function entriesFor(
   if (forms === undefined) {
     return [];
   }
-  return [Object.freeze({ ...shared, forms: canonicalForms(forms) })];
+  const { fields, ...entry } = shared;
+  return [
+    Object.freeze({
+      ...entry,
+      forms: canonicalForms(forms),
+      ...(fields === true && forms.includes("paired") ? { fields } : {}),
+    }),
+  ];
 }
 
 /**
@@ -414,15 +441,16 @@ function bounded(
     );
   }
   const implementation = inner;
-  return function* held(
+  const hold = function* (
     props: Record<string, Json>,
     invocation: ComponentInvocation,
+    body: () => Operation<unknown>,
   ): Operation<unknown> {
     if (!lifetime.live()) {
       throw new EvaluationProfileError(REVOKED);
     }
     try {
-      return yield* implementation(props, invocation);
+      return yield* body();
     } catch (error) {
       if (!(error instanceof Error)) {
         throw error;
@@ -434,6 +462,16 @@ function bounded(
       throw markGeneratedRequestRefusal(error, reason);
     }
   };
+  const held: FunctionComponent = (props, invocation) =>
+    hold(props, invocation, () => implementation(props, invocation));
+  // The same guard over the implementation's other entrance.
+  const ask = fieldsImplementation(implementation);
+  if (ask !== undefined) {
+    markFieldsImplementation(held, (fields, invocation) =>
+      hold({}, invocation, () => ask(fields, invocation)),
+    );
+  }
+  return held;
 }
 
 /** The verb a refusal of each filesystem effect is reported with. */
@@ -593,6 +631,7 @@ export function selectedTables(
         definition: entry.definition,
         kind: implementation(entry),
         ...(entry.dispatch === undefined ? {} : { dispatch: entry.dispatch }),
+        ...(entry.fields === undefined ? {} : { fields: entry.fields }),
         // An entry admitted for one spelling admits that one; an entry admitted
         // for both is the form-insensitive component it has always been.
         ...(entry.forms.length === 1 && entry.forms[0] === "self-closing"
@@ -613,6 +652,7 @@ export function selectedTables(
         kind: implementation(entry),
         ...(entry.dispatch === undefined ? {} : { dispatch: entry.dispatch }),
         form: entry.forms.length === 2 ? "either" : (entry.forms[0] ?? "self-closing"),
+        ...(entry.fields === undefined ? {} : { fields: entry.fields }),
       });
       admitted.push(entry);
     }

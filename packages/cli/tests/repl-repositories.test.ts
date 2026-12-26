@@ -326,7 +326,7 @@ describe("how a REPL entry gets its repository behavior", () => {
     const source = [
       `<Evaluate text={${JSON.stringify('<File path="generated.md">from a fragment</File>\n')}} allow={["write"]} />`,
       `<Evaluate text={${JSON.stringify('<File.Delete path="seed.md" />\n')}} allow={["write"]} />`,
-      '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>',
+      '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>',
     ].join("\n");
     const run = { id: "execution-1", stream: yield* useJournalStream(INLINE_SOURCE_PATH) };
 
@@ -659,7 +659,7 @@ describe("how a REPL entry gets its repository behavior", () => {
     // read a binding, which is the ceiling's own rule and not this feature's.
     const source = [
       `<Evaluate text={${JSON.stringify('<File path="seed.md" as="held" />\n')}} allow={["read"]} />`,
-      '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>',
+      '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>',
     ].join("\n");
     const run = { id: "execution-1", stream: yield* useJournalStream(INLINE_SOURCE_PATH) };
 
@@ -822,7 +822,7 @@ describe("how a REPL entry gets its repository behavior", () => {
     const counted: Counted = { initialized: 0 };
     const source = [
       '<File path="recorded.md">recorded</File>',
-      '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>',
+      '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>',
       '<File path="after.md">after</File>',
     ].join("\n");
     const run = { id: "execution-1", stream: yield* useJournalStream(INLINE_SOURCE_PATH) };
@@ -1016,7 +1016,7 @@ const COMMITS_THEN_ASKS = [
   '<Git.Add paths="note.md" />',
   "</Git.Commit>",
   "",
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>',
+  '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>',
   "",
   "Committed {proofCommit}, answered {answer.decision}.",
   "",

@@ -535,7 +535,7 @@ function* admitted(events: readonly DurableEvent[]): Operation<string | undefine
 }
 
 /** The question an entry is left at, never answered. */
-const QUESTION = '<Elicit schema={{ type: "object" }} as="answer">Continue?</Elicit>';
+const QUESTION = '<Elicit as="answer"><Form.Input name="note" label="Note" />Continue?</Elicit>';
 const OWNER = "packages/cli/tests/retained-repository-git.test.ts";
 
 describe("one entry's local Add, Switch and Commit", () => {
@@ -1156,7 +1156,7 @@ describe("one entry's local Add, Switch and Commit", () => {
         `<Spawn><Repository name=${JSON.stringify(name)} url=${JSON.stringify(fixture.origin)}>`,
         `<File path="${name}.md">${name}</File>`,
         `<Git.Add paths="${name}.md" />`,
-        `<Elicit schema={{ type: "object" }} as="answer">Question for ${name}</Elicit>`,
+        `<Elicit as="answer"><Form.Input name="note" label="Note" />Question for ${name}</Elicit>`,
         `<Git.Add paths="${name}.md" />`,
         "</Repository></Spawn>",
       ].join("\n");

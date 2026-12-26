@@ -507,7 +507,11 @@ describe("ROB2 — the record is closed, and named by the request it carries", (
     expect(settled.refusal).toBe(undefined);
     const unfinished = yield* leftEntry(
       place,
-      [source, '<Elicit schema={{ type: "object" }} as="answer">Carry on?</Elicit>', ""].join("\n"),
+      [
+        source,
+        '<Elicit as="answer"><Form.Input name="note" label="Note" />Carry on?</Elicit>',
+        "",
+      ].join("\n"),
       entryCounters(),
     );
 
@@ -706,7 +710,7 @@ describe("ROB4 — a saved refusal replays, and a new read sees today", () => {
       "",
       "<Json value={before} />",
       "",
-      '<Elicit schema={{ type: "object" }} as="answer">Carry on?</Elicit>',
+      '<Elicit as="answer"><Form.Input name="note" label="Note" />Carry on?</Elicit>',
       "",
       '<Git.Files prefix="src/" as="after" />',
       "",

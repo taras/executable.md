@@ -759,7 +759,7 @@ const FILES_ONE = `<IssueTracker url="${TRACKER}"><Issue title="Filed" as="filed
 const SUFFIX = '<File path="after.md">continued</File>';
 
 const QUESTION =
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string" } }, required: ["decision"], additionalProperties: false }} as="answer">Continue?</Elicit>';
+  '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Continue?</Elicit>';
 
 describe("how a REPL entry gets its issues", () => {
   beforeEach(journalBeforeEach(OWNER));

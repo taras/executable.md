@@ -458,7 +458,7 @@ function checkoutOf(record: ReplPlacementRecord | undefined): string | undefined
 }
 
 /** The question an entry is left at, never answered. */
-const QUESTION = '<Elicit schema={{ type: "object" }} as="answer">Continue?</Elicit>';
+const QUESTION = '<Elicit as="answer"><Form.Input name="note" label="Note" />Continue?</Elicit>';
 
 /**
  * An elicitation that answers at once.
@@ -871,7 +871,7 @@ describe("one entry's managed Repository and Worktree selections", () => {
       [
         `<Spawn><Repository name=${JSON.stringify(name)} url=${JSON.stringify(fixture.origin)}>`,
         `<File path="${name}.md">${name}</File>`,
-        `<Elicit schema={{ type: "object" }} as="answer">Question for ${name}</Elicit>`,
+        `<Elicit as="answer"><Form.Input name="note" label="Note" />Question for ${name}</Elicit>`,
         `<File path="${name}-suffix.md">suffix</File>`,
         "</Repository></Spawn>",
       ].join("\n");

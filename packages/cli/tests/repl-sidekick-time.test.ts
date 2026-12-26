@@ -31,8 +31,7 @@ const SIZES: readonly ReplTerminalSize[] = [
 const ROUND = [
   '<Session name="review"><Prompt text="look" /></Session>',
   "",
-  '<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},' +
-    'required:["decision"],additionalProperties:false}} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
 ].join("\n");
 
 function submits(round: string): string {

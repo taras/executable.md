@@ -50,7 +50,7 @@ export class GeneratedSelectionError extends Error {
  * position by position. Deriving the order from the names makes that comparison
  * a fact about the selection instead of about how it was built.
  */
-export type AdmittedSelection = ReadonlyMap<string, readonly InvocationForm[]>;
+export type AdmittedSelection = ReadonlyMap<string, readonly (InvocationForm | "fields")[]>;
 
 /**
  * The selection this host offers, or nothing when it offers none.
@@ -73,7 +73,7 @@ export function admitGeneratedSelection(
         "offering none is stating no selection at all.",
     );
   }
-  const admitted = new Map<string, readonly InvocationForm[]>();
+  const admitted = new Map<string, readonly (InvocationForm | "fields")[]>();
   for (const key of Reflect.ownKeys(selection)) {
     if (typeof key !== "string") {
       throw new GeneratedSelectionError(
@@ -107,9 +107,10 @@ export function admitGeneratedSelection(
  * pair, a repeated member and a form no invocation has are each refused where
  * the selection is stated. Omission is not accepted here, because a selection
  * states which spellings it offers — a name with no spelling offers nothing a
- * fragment could write.
+ * fragment could write. `"fields"` is not a spelling: it is written once, last,
+ * and beside the paired form whose content would hold them.
  */
-function readForms(name: string, value: unknown): readonly InvocationForm[] {
+function readForms(name: string, value: unknown): readonly (InvocationForm | "fields")[] {
   if (!Array.isArray(value)) {
     throw new GeneratedSelectionError(
       `a host offered generated use of "${name}" as something other than a list of authored ` +
@@ -121,7 +122,18 @@ function readForms(name: string, value: unknown): readonly InvocationForm[] {
   // selection retains is this array, so an accessor-backed index cannot answer
   // one form for the check and another for the grant.
   const forms: InvocationForm[] = [];
+  let fields = false;
   for (const member of value) {
+    if (fields || (member === "fields" && !forms.includes("paired"))) {
+      throw new GeneratedSelectionError(
+        `a host offered generated use of "${name}" with "fields" written somewhere other than ` +
+          'once, last and after "paired".',
+      );
+    }
+    if (member === "fields") {
+      fields = true;
+      continue;
+    }
     const form = FORMS.find((known) => known === member);
     if (form === undefined) {
       throw new GeneratedSelectionError(
@@ -135,7 +147,7 @@ function readForms(name: string, value: unknown): readonly InvocationForm[] {
   if (refusal !== undefined) {
     throw new GeneratedSelectionError(`a host offered generated use of "${name}" and ${refusal}.`);
   }
-  return Object.freeze(forms);
+  return Object.freeze(fields ? [...forms, "fields" as const] : forms);
 }
 
 /** The two authored forms, in the one order a canonical declaration states them. */

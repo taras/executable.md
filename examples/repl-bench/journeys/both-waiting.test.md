@@ -7,7 +7,7 @@
     <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
@@ -41,7 +41,7 @@
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Submit to Round" present={false} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ east" at={east} focused={true} />
       <Terminal.Screenshot name={"sidekick-open-" + size.slice(0,2).join("x")} />
 
@@ -51,7 +51,7 @@
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="◉ east" at={east} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ go" at={go} focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="○ wait" focused={true} />
@@ -65,7 +65,7 @@
       <Terminal.WaitForText text="◉ go" at={go} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="○ west" focused={true} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ west" focused={true} />
       <Terminal.WaitForText text="◉ go" at={go} />
       <Terminal.Screenshot name={"both-open-sidekick-" + size.slice(0,2).join("x")} />
@@ -157,7 +157,7 @@
     <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
@@ -171,7 +171,7 @@
       {/* The Round holds an unfinished answer while the Sidekick is answered */}
       <Terminal.Click at={answer} />
       <Terminal.WaitForText text="○ go" focused={true} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ go" focused={true} />
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.Screenshot name={"round-first-" + size.slice(0,2).join("x")} />
@@ -190,7 +190,7 @@
       <Terminal.WaitForText text="Submit to Sidekick" />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ west" focused={true} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Submit to Sidekick" focused={true} />
@@ -211,7 +211,7 @@
       <Terminal.WaitForText text="◉" present={false} />
       <Terminal.Click at={sidekick} />
       <Terminal.WaitForText text="○ east" focused={true} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ east" focused={true} />
       <Terminal.WaitForText text="Stop Sidekick" as="stop" />
       <Terminal.Click at={stop} />
@@ -238,7 +238,7 @@
     <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
@@ -252,7 +252,7 @@
       <Terminal.Click at={sidekick} />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ west" focused={true} />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Submit to " present={false} />
@@ -335,7 +335,7 @@
     <Terminal.Screenshot name="mark-none-72x20" />
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
-    <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+    <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
     <Terminal.WaitForText text="Decision: " />
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
@@ -416,7 +416,7 @@
     <Terminal.WaitForText text="Answer Sidekick" at={{row:27,column:93}} as="wide" />
     <Terminal.Click at={wide} />
     <Terminal.WaitForText text="○ east" focused={true} />
-    <Terminal.Key key="Enter" />
+    <Terminal.Type text=" " />
     <Terminal.WaitForText text="◉ east" focused={true} />
     <Terminal.Resize columns={72} rows={20} />
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} />

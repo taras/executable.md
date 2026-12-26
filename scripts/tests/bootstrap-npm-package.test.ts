@@ -23,7 +23,7 @@ import { forEach } from "@effectionx/stream-helpers";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { InMemoryStream } from "@executablemd/durable-streams";
@@ -293,6 +293,8 @@ interface RunOptions {
   viewAlwaysMissing?: boolean;
   /** How the provider behaves: answer correctly, fail, or break its schema. */
   elicit?: "answer" | "throw" | "invalid";
+  /** What the operator enters, in place of a well-formed code. */
+  code?: string;
   /** Overrides the `package` prop, for the input-validation cases. */
   packageProp?: string;
 }
@@ -306,6 +308,8 @@ interface Run {
   requests: ElicitationRequest[];
   /** Every command the Process Api was asked to run, interception included. */
   execCount: number;
+  /** How many of those had been asked for when the question was. */
+  execsWhenAsked: number;
 }
 
 function run(
@@ -324,7 +328,7 @@ function run(
     yield* rm(fixture.manifestFile, { force: true });
 
     const requests: ElicitationRequest[] = [];
-    const counter = { execs: 0 };
+    const counter = { execs: 0, whenAsked: 0 };
 
     // Installed on this scope, not inside a resource: middleware installs on the
     // scope that runs the install, so a provider installed in a resource body
@@ -350,6 +354,7 @@ function run(
       {
         *elicit([request]) {
           requests.push(request);
+          counter.whenAsked = counter.execs;
           if (options.stateAfterElicit) {
             yield* writeTextFile(fixture.stateFile, options.stateAfterElicit);
           }
@@ -362,7 +367,7 @@ function run(
           if (options.elicit === "invalid") {
             return { unexpected: true };
           }
-          return { code: CODE };
+          return { code: options.code ?? CODE };
         },
       },
       { at: "min" },
@@ -399,6 +404,9 @@ function run(
     try {
       const execution = yield* execute({
         path: DOCUMENT,
+        // The run's working directory is a fixture, so the search path a
+        // checkout supplies by default is stated.
+        includes: [dirname(DOCUMENT)],
         stream,
         props: { package: options.packageProp ?? "packages/fixture" },
       });
@@ -422,6 +430,7 @@ function run(
       calls: parseLog(yield* readLog(fixture)),
       requests,
       execCount: counter.execs,
+      execsWhenAsked: counter.whenAsked,
     };
   });
 }
@@ -767,6 +776,75 @@ describe("bootstrap an npm package", () => {
       expect(result.requests.length).toBe(1);
       expect(called(result, "pack")).toBe(true);
       expectNoRegistryMutation(result);
+    });
+  });
+
+  describe("checking the code before npm sees it", () => {
+    const malformed: Record<string, string> = {
+      "too few digits": "83920",
+      "too many digits": "8392017",
+      "a letter among the digits": "83920x",
+      "a trailing space": "839201 ",
+      "digits that are not ASCII": "８３９２０１",
+      "a line feed": "839201\n",
+      "a carriage return": "839201\r",
+      "a line break between digits": "483920\r\n017356",
+      "a NUL": "483920\u0000017356",
+    };
+
+    /** Everything a refused run leaves behind, without what differs per run. */
+    function* refused(code: string, refusal = '"/code" must match pattern "^[0-9]{6}$"') {
+      const fixture = yield* useFixture();
+      const stream = new InMemoryStream();
+      const result = yield* run(fixture, { state: "missing", trust: "", code }, stream);
+      const journal = JSON.stringify(yield* stream.readAll());
+
+      expect(result.ok).toBe(false);
+      expect(result.failure).toContain(refusal);
+      expect(result.requests.length).toBe(1);
+      // The refusal is a judgement of data: no process of any kind started
+      // between the answer and the end of the run.
+      expect(result.execCount).toBe(result.execsWhenAsked);
+      // No npm command ran after the question, whether it reads or writes.
+      expect(result.calls.at(-1)?.args.startsWith("pack")).toBe(true);
+      expect(result.calls.every((call) => call.otp === "")).toBe(true);
+      for (const surface of [result.output, result.failure, journal]) {
+        // Each part as well as the whole, so an escaped or split copy counts.
+        for (const part of code.split(/[\r\n\0]+/).filter((text) => text !== "")) {
+          expect(surface).not.toContain(part);
+        }
+      }
+      const packed = result.calls.at(-1)?.cwd ?? "";
+      const settle = (text: string) =>
+        text
+          .replaceAll(packed, "<artifact>")
+          .replaceAll(fixture.root, "<workspace>")
+          .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "<module>");
+      return {
+        output: settle(result.output),
+        failure: settle(result.failure),
+        journal: settle(journal),
+      };
+    }
+
+    for (const [description, code] of Object.entries(malformed)) {
+      it(`refuses ${description}, and repeats none of it`, function* () {
+        // A line break is the form's own refusal; every other shape is a line
+        // the form accepts and the component's return declaration does not.
+        yield* refused(code, /[\r\n]/.test(code) ? "Must be a single line." : undefined);
+      });
+    }
+
+    it("leaves the same record whatever was entered, so not even its length shows", function* () {
+      expect(yield* refused("83920")).toEqual(yield* refused("not a code at all, and long"));
+    });
+
+    it("carries a code that starts with zeros exactly as entered", function* () {
+      const fixture = yield* useFixture();
+      const result = yield* run(fixture, { state: "missing", trust: "", code: "000417" });
+
+      expect(result.failure).toBe("");
+      expect(callTo(result, "publish")?.otp).toBe("000417");
     });
   });
 

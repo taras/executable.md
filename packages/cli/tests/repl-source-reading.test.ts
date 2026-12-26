@@ -1134,10 +1134,11 @@ describe("the reading one entry is shown as", () => {
   describe("S2 every logical line is recoverable from the rows it was cut into", () => {
     const PROFILES = [48, 72, 100];
 
-    // A long schema line, an unbroken token no boundary can break, wide and
+    // A long field line, an unbroken token no boundary can break, wide and
     // combining text, and explicit blank lines.
     const SOURCE = [
-      '<Elicit as="project" schema={{ name: "string", owner: "string", budget: "number" }}>',
+      '<Elicit as="project">',
+      '  <Form.Input name="budget" label="Budget" type="number" help="What it is held against" required />',
       "  Enter the project details, including the owner and the budget it is held against.",
       "</Elicit>",
       "",
@@ -1535,7 +1536,7 @@ describe("the reading one entry is shown as", () => {
   });
 
   describe("S4 phases are observed, never inferred from syntax", () => {
-    const SOURCE = '<Elicit as="project" schema={schema}>\n  Details.\n</Elicit>\n';
+    const SOURCE = '<Elicit as="project">\n  Details.\n</Elicit>\n';
 
     it("gives static source the rail that means nothing was observed", function* () {
       const reading = entryReading({
@@ -1637,7 +1638,7 @@ describe("the reading one entry is shown as", () => {
     it("reuses the same cuts and the same status column when only a phase changed", () =>
       withRenderer(function* (renderer) {
         const long =
-          '<Elicit as="project" schema={{ name: "string", owner: "string" }}>\n' +
+          '<Elicit as="project"><Form.Input name="owner" label="Owner" required />\n' +
           "  Enter the project details, including its owner and the budget it is held against.\n" +
           "</Elicit>\n";
         const of = (phase: "enter" | "settled") =>

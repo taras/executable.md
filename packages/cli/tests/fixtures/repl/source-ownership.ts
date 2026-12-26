@@ -27,7 +27,7 @@ export function ownerRun(
   return scoped(function* () {
     yield* Elicitation.around({
       *elicit([request]) {
-        return yield* answer(request.message);
+        return { value: yield* answer(request.message) };
       },
     });
     const execution = yield* executeInstalled(
@@ -64,7 +64,7 @@ export function* frozenJournal(): Operation<{
     yield* scoped(function* () {
       yield* Elicitation.around({
         *elicit([request]) {
-          return request.message.trim();
+          return { value: request.message.trim() };
         },
       });
       const execution = yield* executeInstalled(

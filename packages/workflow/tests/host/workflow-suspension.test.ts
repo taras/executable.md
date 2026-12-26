@@ -798,8 +798,6 @@ describe("Tier WFS — a suspended run and its no-input resumes", () => {
  * with its own journal entry, which is what makes "the resume repeated none of
  * them" an assertion about the journal rather than about a counter this suite kept.
  */
-const CHECKPOINT_SCHEMA = `{"type":"object","properties":{"proceed":{"type":"boolean"}},"required":["proceed"]}`;
-
 const CHECKPOINT = `<File path="notes.md">
 the change is ready
 </File>
@@ -812,8 +810,10 @@ the change is ready
   </Prompt>
 </Agent>
 
-<Elicit schema={${CHECKPOINT_SCHEMA}} as="decision">
+<Elicit as="decision">
 Proceed with the change?
+
+<Form.Input name="proceed" label="Proceed" type="boolean" />
 </Elicit>
 
 decision: {decision.proceed}
@@ -1395,8 +1395,10 @@ ${setup}
 parent marker
 </File>
 
-<Elicit schema={${CHECKPOINT_SCHEMA}} as="decision">
+<Elicit as="decision">
 Proceed with the change?
+
+<Form.Input name="proceed" label="Proceed" type="boolean" />
 </Elicit>
 
 decision: {decision.proceed}
@@ -1685,14 +1687,14 @@ describe("marked workflow input in the foreground CLI assembly", () => {
     yield* writeTextFile(provider, protectedInputPlugin(observer.url, true));
     yield* writeTextFile(child, protectedInputChild(observer.url));
     const source = [
-      '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true},public:{type:"string"}},required:["code","public"],additionalProperties:false}} as="otp">Enter code.</Elicit>',
+      '<Elicit as="otp">Enter code. <Form.Secret name="code" label="Code" required /> <Form.Input name="public" label="Public" required /></Elicit>',
       "```ts eval",
       "const alias = otp.code;",
       "```",
       "```bash exec",
       `npm_config_otp={alias} node '${child}'`,
       "```",
-      '<Elicit schema={{type:"object",properties:{proceed:{type:"boolean"}},required:["proceed"],additionalProperties:false}} as="checkpoint">Continue?</Elicit>',
+      '<Elicit as="checkpoint">Continue? <Form.Input name="proceed" label="Proceed" type="boolean" /></Elicit>',
       "```bash exec",
       `npm_config_otp={alias} node '${child}' # second`,
       "```",

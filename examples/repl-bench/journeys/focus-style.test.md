@@ -10,7 +10,7 @@
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="New round draft" focused={true} />
       <Terminal.Screenshot name={"editor-focused-" + size.join("x")} />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]},note:{type:"string"}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1><Form.Input name="note" label="note" />Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
 
@@ -29,7 +29,7 @@
       <Terminal.WaitForText text="○ go" focused={true} as="option" />
       <Terminal.WaitForText text="▎" at={{row:option.row,column:option.column - 1}} />
       <Terminal.Screenshot name={"option-focused-" + size.join("x")} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ go" at={option} focused={true} />
       <Terminal.Key key="Alt+ArrowDown" />
       <Terminal.WaitForText text="○ wait" focused={true} />
@@ -94,7 +94,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="New round draft" focused={true} />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]},note:{type:"string"}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1><Form.Input name="note" label="note" />Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />

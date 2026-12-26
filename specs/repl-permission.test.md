@@ -162,7 +162,7 @@ the choices rather than on one, so a key already in flight decides nothing.
         ~~~~xmd
         <AgentProvider name="audit-permission-fixture" defaultAgent="fixture">
           <All>
-            <Spawn><Elicit schema={{type:"object",properties:{name:{type:"string"}},required:["name"],additionalProperties:false}} as="answer">Name the release</Elicit></Spawn>
+            <Spawn><Elicit as="answer"><Form.Input name="name" label="name" required />Name the release</Elicit></Spawn>
             <Spawn>
 
               ```sh exec

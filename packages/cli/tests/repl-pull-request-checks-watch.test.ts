@@ -911,8 +911,8 @@ describe("a watch's lifetime", () => {
     const fixture = yield* useFixture();
     fixture.ci.statuses = [commitStatus(42, "green", "success")];
     const question = [
-      `<Elicit schema={{ type: "object", properties: { choice: { enum: ["continue"] } },`,
-      `  required: ["choice"], additionalProperties: false }} as="answer">`,
+      `<Elicit as="answer">`,
+      `<Form.Select1 name="choice" label="choice" required><Form.Item label="continue" value="continue" /></Form.Select1>`,
       `Continue?`,
       `</Elicit>`,
       "",

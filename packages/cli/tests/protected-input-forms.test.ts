@@ -132,7 +132,7 @@ describe("question cancellation keeps its original owner", () => {
     const held = yield* useHarness();
     held.fake.script({
       reply:
-        '<Elicit schema={{type:"object",properties:{public:{type:"string"}},required:["public"],additionalProperties:false}} as="answer">Public question.</Elicit>',
+        '<Elicit as="answer"><Form.Input name="public" label="public" required />Public question.</Elicit>',
     });
     const running = yield* spawn(() => held.owner.message("Ask the public question."));
     yield* when(function* () {

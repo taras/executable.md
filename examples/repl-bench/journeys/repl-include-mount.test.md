@@ -152,7 +152,7 @@
         pwd -P | tr -d '\n' > process-cwd.txt
         ```
 
-        <Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["continue"]}},required:["decision"],additionalProperties:false}} as="answer">Saved {saved}. Continue?</Elicit>
+        <Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>Saved {saved}. Continue?</Elicit>
         <File path="next.md" as="current" />
         <File path="result.md">{saved}|{current}</File>
         ````

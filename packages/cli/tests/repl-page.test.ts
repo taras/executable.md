@@ -317,15 +317,9 @@ describe("REPL page — a column is a terminal cell, not a string offset", () =>
 const DRAFT_FOCUS = "New round draft";
 
 /** What a question form asks for, so its second field is a real text field. */
-const REVIEW = {
-  type: "object",
-  properties: {
-    decision: { type: "string", enum: ["approve", "reject"] },
-    message: { type: "string", minLength: 4 },
-  },
-  required: ["decision", "message"],
-  additionalProperties: false,
-} as const;
+const REVIEW =
+  '<Form.Select1 name="decision" label="decision" required><Form.Item label="approve" value="approve" /><Form.Item label="reject" value="reject" /></Form.Select1>' +
+  '<Form.Input name="message" label="message" required />';
 
 /** Send one Tab and wait for the screen it draws. */
 function* tab(page: ReplPage): Operation<void> {
@@ -413,7 +407,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
   it("answers the second field of a question form and submits it", function* () {
     const page = yield* useReplPage({ size: WIDE });
     page.repl.fake.script({
-      reply: `<Elicit schema={${JSON.stringify(REVIEW)}} as="answer">Approve the plan?</Elicit>\n`,
+      reply: `<Elicit as="answer">${REVIEW}Approve the plan?</Elicit>\n`,
     });
     yield* asked(page, "review it", "Answer Sidekick");
     yield* page.press("Answer Sidekick");
@@ -429,7 +423,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     // typed and says what is missing rather than answering.
     yield* submitForm(page);
     const refused = yield* page.until("the form saying what is missing", (one) =>
-      one.shows("must have required property"),
+      one.shows("Choose one of: approve, reject."),
     );
     expect(fieldShows(refused, "message", "okay")).toBe(true);
 

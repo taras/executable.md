@@ -19,6 +19,7 @@ Two parcels weighed.
       <XMD.Repl columns={size[0]} rows={size[1]} expectExit={true} as="closed">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="New round draft" focused={true} />
         <Terminal.Type text={failing.trimEnd()} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
@@ -36,7 +37,9 @@ Two parcels weighed.
         {/* Nothing rendered: the outcome, then the error */}
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="New round draft" focused={true} />
         <Terminal.Type text={'<Fail message="The van is late." />'} />
+        <Terminal.WaitForText text="The van is late." />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="2 ×" row={numbers} />
@@ -46,7 +49,9 @@ Two parcels weighed.
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="New round draft" focused={true} />
         <Terminal.Type text={"<Output>Parcels delivered</Output>"} />
+        <Terminal.WaitForText text="Parcels delivered" />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="3 ✓" row={numbers} />

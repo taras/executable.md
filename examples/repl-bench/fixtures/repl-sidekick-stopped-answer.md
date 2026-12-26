@@ -58,7 +58,7 @@
   Retained chat row 44.
   Retained chat row 45.
   </Output>
-  <Elicit as="answer" schema={{type:"object",properties:{decision:{type:"string",enum:["keep-answer"]}},required:["decision"],additionalProperties:false}}>Save this decision?</Elicit>
+  <Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="keep-answer" value="keep-answer" /></Form.Select1>Save this decision?</Elicit>
   ```
 </Let>
 

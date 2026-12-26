@@ -11,47 +11,15 @@ its answer, and the region is the provider for as long as its body lasts. What
 that demonstrates is `<Elicit>` under an ordinary provider, because that is all
 an `<Answers>` region is.
 
-<Test name="A structured schema binds the answer">
-
-  ```ts persist eval
-  const decisionSchema = {
-    type: "object",
-    properties: { decision: { type: "string", enum: ["approve", "reject"] } },
-    required: ["decision"],
-    additionalProperties: false,
-  };
-  ```
+<Test name="The answer binds under its name">
 
   <Answers>
     <Answer template="Approve the plan?" value={{ decision: "approve" }} />
 
-    <Elicit schema={decisionSchema} as="review">Approve the plan?</Elicit>
+    <Elicit as="review"><Form.Input name="decision" label="Decision" required />Approve the plan?</Elicit>
   </Answers>
 
   <AssertEquals actual={review.decision} expected="approve" />
-</Test>
-
-A schema may also be captured JSON text. Both spellings normalize to the same
-compilation, so a document can hold its schema in a code fence or in a binding
-and get identical behavior.
-
-<Test name="A schema as captured JSON text binds the same way">
-
-  ```ts persist eval
-  const decisionText = JSON.stringify({
-    type: "object",
-    properties: { decision: { type: "string", enum: ["approve", "reject"] } },
-    required: ["decision"],
-  });
-  ```
-
-  <Answers>
-    <Answer template="Approve the plan?" value={{ decision: "reject" }} />
-
-    <Elicit schema={decisionText} as="review">Approve the plan?</Elicit>
-  </Answers>
-
-  <AssertEquals actual={review.decision} expected="reject" />
 </Test>
 
 The invocation content is the request. It is expanded first, so what the provider
@@ -74,11 +42,15 @@ reaches it.
       return { acknowledged: true };
     },
   }, { at: "min" });
-  const ackSchema = { type: "object", properties: { acknowledged: { type: "boolean" } } };
   const plan = "ship it";
   ```
 
-  <Elicit schema={ackSchema} as="ack">Please review: {plan}</Elicit>
+  <Elicit as="ack">
+    Please review: {plan}
+
+    <Form.Input name="acknowledged" label="Acknowledged" type="boolean" />
+  </Elicit>
+
   <AssertEquals actual={ack.acknowledged} expected={true} />
   <AssertStringIncludes actual={asked[0]} expected="Please review: ship it" />
 </Test>
@@ -94,24 +66,20 @@ relying on the order they happen to be asked in.
 
 <Test name="Each elicitation takes the matcher that matches it">
 
-  ```ts persist eval
-  const stepSchema = { type: "object", properties: { step: { type: "string" } }, required: ["step"] };
-  ```
-
   <Answers>
     <Answer template="Step one?" value={{ step: "first" }} />
     <Answer template="Step two?" value={{ step: "second" }} />
     <Answer template="Step three?" value={{ step: "third" }} />
 
-    <Elicit schema={stepSchema} as="one">Step one?</Elicit>
-    <Elicit schema={stepSchema} as="two">Step two?</Elicit>
-    <Elicit schema={stepSchema} as="three">Step three?</Elicit>
+    <Elicit as="one"><Form.Input name="step" label="Step" required />Step one?</Elicit>
+    <Elicit as="two"><Form.Input name="step" label="Step" required />Step two?</Elicit>
+    <Elicit as="three"><Form.Input name="step" label="Step" required />Step three?</Elicit>
   </Answers>
 
   <AssertEquals actual={[one.step, two.step, three.step]} expected={["first", "second", "third"]} />
 </Test>
 
-A document can write the fields instead of a schema. Each field's name is a
+The fields say what an answer holds. Each field's name is a
 property of the answer, a number is a number, a checkbox is `true` or `false`, and
 a choice is the `value` of its item. A supplied answer is typed JSON
 and is held to the same fields.

@@ -7,5 +7,5 @@ returns:
   type: string
 ---
 
-<Elicit schema={{type: "string"}} as="answer">{props.input}</Elicit>
-<Return value={answer} />
+<Elicit as="answer"><Form.Input name="value" label="Value" required />{props.input}</Elicit>
+<Return value={answer.value} />

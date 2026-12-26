@@ -271,7 +271,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     const page = yield* useReplPage({ size: WIDE });
     yield* draftFocus(page);
     yield* page.type(
-      '<Elicit as="response" schema={{type:"object",properties:{response:{type:"string"}},required:["response"],additionalProperties:false}}>Waiting for your answer.</Elicit>',
+      '<Elicit as="response"><Form.Input name="response" label="response" required />Waiting for your answer.</Elicit>',
     );
     yield* page.until("the source ready", (one) => one.shows("Waiting for your answer."));
     yield* page.press("Submit", { onRow: "Discard" });
@@ -672,7 +672,7 @@ describe("REPL focus regions: background input ownership", () => {
     page.repl.fake.script({
       held: true,
       reply:
-        '<Elicit as="answer" schema={{type:"object",properties:{decision:{type:"string"}},required:["decision"],additionalProperties:false}}>Background question?</Elicit>',
+        '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Background question?</Elicit>',
     });
     yield* typed(page, "ask");
     yield* page.key("Enter");

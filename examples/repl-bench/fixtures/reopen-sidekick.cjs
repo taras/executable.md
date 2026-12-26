@@ -88,7 +88,7 @@ function handle(line) {
       if (process.argv[2] === "older-feedback") {
         if (message.trim().startsWith("Save the label colour.")) {
           answerWith(
-            '<Output>Choose the parcel label.</Output><Elicit as="answer" schema={{type:"object",properties:{colour:{type:"string",enum:["amber"]}},required:["colour"],additionalProperties:false}}>Label colour?</Elicit>',
+            '<Output>Choose the parcel label.</Output><Elicit as="answer"><Form.Select1 name="colour" label="colour" required><Form.Item label="amber" value="amber" /></Form.Select1>Label colour?</Elicit>',
           );
         } else if (message.trim().startsWith("Inspect the next run separately.")) {
           answerWith(

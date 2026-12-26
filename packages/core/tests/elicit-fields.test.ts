@@ -386,11 +386,6 @@ describe("Elicit fields: refusals", () => {
     expect(
       (yield* runDocument(asking(VERSION, '<Form.Item label="A" value="a" />'))).failure,
     ).toContain("<Form.Item> declares a choice only directly inside a <Form.Select1>");
-    expect(
-      (yield* runDocument(
-        `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>\n`,
-      )).failure,
-    ).toContain(stray);
     expect(provider.requests).toHaveLength(0);
   });
 
@@ -413,16 +408,6 @@ describe("Elicit fields: refusals", () => {
     const fields = yield* runDocument(asking(VERSION), new InMemoryStream(), files);
     expect(fields.failure).toContain("Form.Input is another component in this document");
     expect(requests).toHaveLength(0);
-
-    const schema = yield* runDocument(
-      `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>\n`,
-      new InMemoryStream(),
-      files,
-    );
-    expect(schema.failure).toBe("");
-    expect(requests).toHaveLength(1);
-    expect(requests[0].message).toContain("REPOSITORY Version");
-    expect(Object.keys(requests[0]).sort()).toEqual(["message", "schema"]);
   });
 
   it("asks nobody when a choice's item is a repository's own component", function* () {
@@ -499,7 +484,7 @@ describe("Elicit fields: validation without running", () => {
       [VERSION, "structural-usage-invalid: <Form.Input> declares a field only directly inside"],
       [
         `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>`,
-        "structural-usage-invalid: <Form.Input> declares a field only directly inside",
+        "props-invalid: Prop validation failed",
       ],
       [
         asking('<Form.Input name="a" label="A" as="b" />'),

@@ -198,7 +198,8 @@ function decisions(request: ElicitationRequest): unknown {
   if (typeof decision !== "object" || decision === null) {
     return undefined;
   }
-  return (decision as Record<string, unknown>).enum;
+  const choices = Reflect.get(decision, "oneOf");
+  return Array.isArray(choices) ? choices.map((choice) => Reflect.get(choice, "const")) : undefined;
 }
 
 /**
@@ -1322,7 +1323,11 @@ describe(
           "",
           "First, the question.",
           "",
-          '<Elicit as="answer" schema={{ type: "object", properties: { age: { type: "number" } } }} />',
+          '<Elicit as="answer">',
+          "How old are you?",
+          "",
+          '<Form.Input name="age" label="Age" type="number" required />',
+          "</Elicit>",
           "",
           "Then the answer goes to a file beside this document.",
           "",

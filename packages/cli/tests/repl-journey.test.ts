@@ -431,7 +431,7 @@ describe("REPL original admission and terminal exit claims", () => {
       expect(page.screen().shows("○ approve")).toBe(false);
       yield* answerReference(page);
       const lines = yield* journalRecords(page);
-      expect(lines.some((line) => line.includes("elicit"))).toBe(true);
+      expect(lines.some((line) => line.includes('"type":"elicit"'))).toBe(true);
       for (let press = 0; press < 60 && !page.screen().shows("Decision: approve"); press += 1) {
         const before = page.screen().index;
         const draft = page.screen().locate("+ New Round");
@@ -1373,15 +1373,9 @@ describe("REPL original pause-before-admission boundaries", () => {
 const JOURNEY_ONE = [
   "```js eval",
   'const token = "alpha";',
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
   "```",
   "",
-  '<Elicit schema={schema} as="answer">Ready?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Ready?</Elicit>',
   "",
   "One: {token}/{answer.decision}",
   "",
@@ -1413,33 +1407,18 @@ const STOPPED_ENTRY = [
   "```js eval",
   'const token = "held";',
   'output("printed before the question");',
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
   "```",
   "",
-  '<Elicit schema={schema} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
   "",
   "One: {answer.decision}",
   "",
 ].join("\n");
 
 const SIBLING_FAILS = [
-  "```js eval",
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
-  "```",
-  "",
   "<All>",
   "<Spawn>",
-  '<Elicit schema={schema} as="answer">Ready?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Ready?</Elicit>',
   "</Spawn>",
   "<Spawn>",
   "```js eval",
@@ -1451,32 +1430,14 @@ const SIBLING_FAILS = [
 ].join("\n");
 
 const SHORT_QUESTION = [
-  "```js eval",
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
-  "```",
-  "",
-  '<Elicit schema={schema} as="answer">Go?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>',
   "",
   "Decision: {answer.decision}",
   "",
 ].join("\n");
 
 const LONG_QUESTION = [
-  "```js eval",
-  "const schema = {",
-  '  type: "object",',
-  '  properties: { decision: { type: "string", enum: ["go"] } },',
-  '  required: ["decision"],',
-  "  additionalProperties: false,",
-  "};",
-  "```",
-  "",
-  '<Elicit schema={schema} as="answer">' +
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>' +
     "Would you like to approve the plan that was drafted for this execution, " +
     "including every file it proposes to write and every command it proposes to run?" +
     "</Elicit>",
@@ -1587,7 +1548,7 @@ describe("REPL original live output and entry lifecycle", () => {
     });
     const page = yield* useReplPage({ host });
     const printed = "live-output-marker";
-    const source = `\`\`\`js eval\nconst schema = {type:"object", properties:{decision:{type:"string",enum:["yes"]}}, required:["decision"],additionalProperties:false};\n\`\`\`\n\n${printed}\n\n<Elicit schema={schema} as="answer">Decide?</Elicit>\n`;
+    const source = `${printed}\n\n<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="yes" value="yes" /></Form.Select1>Decide?</Elicit>\n`;
     yield* runSource(page, source);
     yield* awaited("the unpublished question held", () => held);
     yield* page.until("the unrecorded output", (one) => one.shows(printed));
@@ -1693,7 +1654,9 @@ describe("REPL original live output and entry lifecycle", () => {
     release.resolve();
     yield* page.until("the question withdrawing", (one) => !drawerOpen(one));
     yield* entrySettles(page, 1, "err");
-    expect((yield* journalRecords(page)).filter((one) => one.includes("elicit"))).toEqual([]);
+    expect((yield* journalRecords(page)).filter((one) => one.includes('"type":"elicit"'))).toEqual(
+      [],
+    );
     yield* runSource(page, FIRST_COLD);
     yield* entrySettles(page, 2, "ok");
   });
@@ -1880,7 +1843,9 @@ describe("REPL original first-use paths and question ownership", () => {
       expect(location).toContain("/entry-1");
       expect(yield* readTextFile(path)).toBe(bytes);
       expect((yield* retainedModel(page)).entries[0]?.terminal).toBeUndefined();
-      expect((yield* journalRecords(page)).filter((one) => one.includes("elicit"))).toEqual([]);
+      expect(
+        (yield* journalRecords(page)).filter((one) => one.includes('"type":"elicit"')),
+      ).toEqual([]);
       return { location, path, bytes };
     });
     const cold = yield* useReplPage({ dataRoot, location: kept.location });
@@ -2563,9 +2528,19 @@ describe("REPL original presentation acknowledgement", () => {
   });
 });
 
+/** What Core records of the fields the reference entry asks with. */
 const RETAINED_SCHEMA = {
   type: "object",
-  properties: { decision: { type: "string", enum: ["approve", "decline"] } },
+  properties: {
+    decision: {
+      type: "string",
+      title: "Decision",
+      oneOf: [
+        { const: "approve", title: "approve" },
+        { const: "decline", title: "decline" },
+      ],
+    },
+  },
   required: ["decision"],
   additionalProperties: false,
 };
@@ -2770,7 +2745,9 @@ describe("REPL original question arrival on another reading", () => {
         expect(page.screen().shows("Answer")).toBe(true);
         yield* page.key("Enter");
         yield* page.until("the unanswered question reopening", (one) => formOpen(one));
-        expect((yield* journalRecords(page)).filter((line) => line.includes("elicit"))).toEqual([]);
+        expect(
+          (yield* journalRecords(page)).filter((line) => line.includes('"type":"elicit"')),
+        ).toEqual([]);
         yield* leaveWithLocation(page);
       });
     }
@@ -2884,7 +2861,9 @@ describe("Mounted repeated calls at a frozen position", () => {
             if (!reading.ok) {
               throw reading.error;
             }
-            expect(reading.value.scope?.elicitations.map((one) => one.answer)).toEqual([answer]);
+            expect(reading.value.scope?.elicitations.map((one) => one.answer)).toEqual([
+              { value: answer },
+            ]);
           });
           const reopened = yield* scoped(function* () {
             const page = yield* useReplPage({ host, size, location: saved });

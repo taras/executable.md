@@ -129,8 +129,8 @@ still fails its check leaves no decision for a person to make. The workflow does
 not ask for one. It asks the coding agent, once, why the attempts did not work,
 and ends without a program.
 
-The only answer this test supplies is **Request changes**. That is what makes
-the ending evidence: if a tenth review had opened, it could not have offered
+The only decision this test supplies is **Request changes**, with what to change.
+That is what makes the ending evidence: if a tenth review had opened, it could not have offered
 that decision, and the run would have failed on the answer rather than on the
 explanation below.
 
@@ -141,7 +141,11 @@ explanation below.
     </TestAgent>
 
     <Answers>
-      <Answer value={{ decision: "Request changes", feedback: "try again" }} />
+      <Answer
+  template="What should change in the draft you just reviewed?{?rest}"
+  value={{ feedback: "try again" }}
+/>
+      <Answer value={{ decision: "Request changes" }} />
     </Answers>
 
     <CollectOutput as="output" />
@@ -174,10 +178,11 @@ The automatic explanation is only for a tenth draft with nothing left to decide.
 Everywhere else the review is unchanged: a draft that still has problems can be
 sent back, and the draft that comes back can be approved.
 
-The two answers below are told apart by what the review shows. A draft that
-failed its check is presented with the problems that remain, so the matcher
-naming that heading answers the first review; the second review has no such
-heading and falls through to approval.
+The answers below are told apart by what each question shows. A draft that failed
+its check is presented with the problems that remain, so the matcher naming that
+heading answers the first review. Requesting changes then asks what to change,
+which the second matcher answers. The second review has neither text and falls
+through to approval.
 
 <Test name="requesting changes still produces a draft you can approve" timeout="120s">
   <Execution host="run" target="packages/cli/tests/document-suites/plan/uses-plan.md" as="run">
@@ -188,7 +193,11 @@ heading and falls through to approval.
     <Answers>
       <Answer
   template="{?before}Problems that remain{?after}"
-  value={{ decision: "Request changes", feedback: "use a component that exists" }}
+  value={{ decision: "Request changes" }}
+/>
+      <Answer
+  template="What should change in the draft you just reviewed?{?rest}"
+  value={{ feedback: "use a component that exists" }}
 />
       <Answer value={{ decision: "Approve" }} />
     </Answers>

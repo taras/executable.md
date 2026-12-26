@@ -72,7 +72,7 @@ const ENTRY = [
   "</IssueTracker>",
   "filed at {found.url}",
   "titled {found.title}",
-  '<Elicit schema={{ type: "object", properties: { decision: { type: "string", enum: ["continue"] } }, required: ["decision"], additionalProperties: false }} as="answer">Recorded issue: {found.url}. Continue?</Elicit>',
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="continue" value="continue" /></Form.Select1>Recorded issue: {found.url}. Continue?</Elicit>',
   '<File path="after.md">continued</File>',
 ].join("\n");
 

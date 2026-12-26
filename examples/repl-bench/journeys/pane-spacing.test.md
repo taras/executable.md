@@ -23,7 +23,7 @@
       <AssertEquals actual={title.row} expected={heading} />
       <Terminal.WaitForText text="────────" at={{row:heading + 1,column:title.column}} />
       <Terminal.Screenshot name={"editor-" + size.join("x")} />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go","wait"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
 
@@ -66,7 +66,7 @@
       <Terminal.Click at={source} />
       <Terminal.WaitForText text="─━━━━━━─" at={{row:heading + 1,column:source.column - 1}} />
       <Terminal.WaitForText text="Source" at={source} focused={true} />
-      <Terminal.WaitForText text="Load the van?" />
+      <Terminal.WaitForText text="van?</Elicit>" />
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="Output" at={output} focused={true} />
       <Terminal.Screenshot name={"source-" + size.join("x")} />

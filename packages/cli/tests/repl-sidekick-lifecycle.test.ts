@@ -52,6 +52,7 @@ import type { ReplLive, ReplState } from "../src/repl/application.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { hostQuestion } from "./support/host-question.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import {
   appendGate,
@@ -679,27 +680,18 @@ describe("Tier R6 — Stop ends the asking and nothing else", () => {
  * owners directly, which is what the mounted tree will read.
  */
 describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
-  /** The answer shape these rows ask for, in the bounded language this REPL draws. */
-  const DECISION = {
-    type: "object",
-    properties: { decision: { type: "string", enum: ["approve", "reject"] } },
-    required: ["decision"],
-    additionalProperties: false,
-  } as const;
+  /** The field these rows ask for, in the bounded language this REPL draws. */
+  const DECISION =
+    '<Form.Select1 name="decision" label="decision" required><Form.Item label="approve" value="approve" /><Form.Item label="reject" value="reject" /></Form.Select1>';
 
-  /** One reply that asks, with its schema as the declarative data it must be. */
-  function asking(body: string, schema: Readonly<Record<string, unknown>> = DECISION): string {
-    return `<Elicit schema={${JSON.stringify(schema)}} as="answer">${body}</Elicit>\n`;
+  /** One reply that asks, with its field as the first thing it holds. */
+  function asking(body: string): string {
+    return `<Elicit as="answer">${DECISION}${body}</Elicit>\n`;
   }
 
   /** An entry that asks a question of its own and waits for it. */
   const ENTRY_ASKS = [
-    "```js eval",
-    'const shape = {"type":"object","properties":{"ok":{"type":"string","enum":["yes"]}},' +
-      '"required":["ok"],"additionalProperties":false};',
-    "```",
-    "",
-    '<Elicit schema={shape} as="said">The entry is asking.</Elicit>',
+    '<Elicit as="said"><Form.Select1 name="ok" label="ok" required><Form.Item label="yes" value="yes" /></Form.Select1>The entry is asking.</Elicit>',
     "",
   ].join("\n");
 
@@ -770,7 +762,7 @@ describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
     // provider in its own scope and was asked nothing.
     expect(held.session.elicitation.pending).toBe(undefined);
     // What a person is shown: the reply's own rendered request, and the form
-    // read off the schema Core normalized.
+    // read off the schema Core built from its fields.
     expect(question.message).toContain("Approve the plan?");
     expect(question.form.fields.map((field) => field.name)).toEqual(["decision"]);
     expect(question.form.fields[0]?.choices).toEqual(["approve", "reject"]);
@@ -822,10 +814,12 @@ describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
     const question = yield* asked(held.owner.questions);
 
     // A partly filled form is an invalid submission, which is the same thing:
-    // the issues come back and the question is untouched.
+    // what to correct comes back by field and the question is untouched.
     const partial = question.submit({});
     expect(partial.kind).toBe("invalid");
-    expect(partial.kind === "invalid" ? partial.issues.length : 0).toBeGreaterThan(0);
+    expect(partial.kind === "invalid" ? partial.fields : undefined).toEqual([
+      expect.objectContaining({ name: "decision" }),
+    ]);
     // A value the enum does not offer, which the form draws and Core judges.
     expect(question.submit({ decision: "maybe" }).kind).toBe("invalid");
 
@@ -943,19 +937,22 @@ describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
     expect((yield* sent).ok).toBe(false);
   });
 
-  it("R6: a schema this surface cannot draw asks nobody, and the reply is told why", function* () {
-    const held = yield* useHarness();
-    // A number field. The form language is a closed object of string fields, so
-    // this is refused before anybody is asked rather than drawn as something
-    // else and judged later.
-    held.fake.script({
-      reply: asking("How many?", {
-        type: "object",
-        properties: { count: { type: "number" } },
-        required: ["count"],
-        additionalProperties: false,
-      }),
+  it("R6: a host's schema this surface cannot draw asks nobody, and the reply is told why", function* () {
+    // A number property, stated by a host component as a schema. The form
+    // language for a schema is a closed object of string fields, so this is
+    // refused before anybody is asked rather than drawn as something else and
+    // judged later.
+    const held = yield* useHarness(undefined, {
+      plugins: [
+        hostQuestion("How many?", {
+          type: "object",
+          properties: { count: { type: "number" } },
+          required: ["count"],
+          additionalProperties: false,
+        }),
+      ],
     });
+    held.fake.script({ reply: '<HostQuestion as="answer" />' });
     held.fake.script({ reply: "<Output>Understood.</Output>\n" });
 
     const answer = yield* held.owner.message("ask me something");
@@ -966,8 +963,8 @@ describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
     // Nobody was asked, and nothing was published.
     expect(held.owner.questions.asked).toBe(0);
     expect(held.owner.questions.pending).toBe(undefined);
-    // That response failed — `<Elicit>` is unmarked, so a question that cannot
-    // be presented fails the reply that asked it.
+    // That response failed: a question that cannot be presented fails the
+    // reply that asked it.
     expect(replied(held, 1).failure).toContain("bounded form language");
 
     // And the reply was told the question is the step it stopped at, so its
@@ -1630,16 +1627,9 @@ describe("Control-C and newlines in the message box", () => {
  */
 describe("Tier MQ — a Sidekick question, filled in and answered on the screen", () => {
   beforeEach(journalBeforeEach(OWNER));
-  /** A choice, and a reason long enough that a short one is a real refusal. */
-  const REVIEW = {
-    type: "object",
-    properties: {
-      decision: { type: "string", enum: ["approve", "reject"] },
-      message: { type: "string", minLength: 4 },
-    },
-    required: ["decision", "message"],
-    additionalProperties: false,
-  } as const;
+  /** A choice, and a reason that is required, so leaving it out is a real refusal. */
+  const REVIEW =
+    '<Form.Select1 name="decision" label="decision" required><Form.Item label="approve" value="approve" /><Form.Item label="reject" value="reject" /></Form.Select1><Form.Input name="message" label="message" required />';
 
   /**
    * Drive one whole question, with or without leaving the pane in the middle.
@@ -1657,7 +1647,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     const page = yield* useReplPage();
     const repl = page.repl;
     repl.fake.script({
-      reply: `<Elicit schema={${JSON.stringify(REVIEW)}} as="answer">Approve the plan?</Elicit>\n`,
+      reply: `<Elicit as="answer">${REVIEW}Approve the plan?</Elicit>\n`,
     });
     repl.fake.script({ reply: "<Output>Thanks for deciding.</Output>\n" });
 
@@ -1679,12 +1669,11 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     );
     yield* openQuestion(page);
 
-    // The enum, chosen by typing the offered value into the line the form
-    // opened on and pressing Enter. That is an answer attempt, and it is
+    // The choice, and then Submit. That is an answer attempt, and it is
     // invalid: the reason is required and there is none.
-    yield* page.type("approve");
-    yield* page.key("Enter");
-    yield* page.until("the issue the schema reported", (one) => one.shows("message"));
+    yield* chooseOption(page, "approve");
+    yield* submitForm(page);
+    yield* page.until("the issue the field reported", (one) => one.shows("Enter a value."));
     expect(formOpen(page.screen())).toBe(true);
 
     // A field named `message`, edited through the form. It must reach the form
@@ -1704,13 +1693,12 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
       yield* page.until("the notice still in the pane", (one) => one.shows("Answer Sidekick"));
       yield* page.press("Answer Sidekick");
       yield* page.until("the form reopening", () => formOpen(page.screen()));
-      // Exactly what was in it: the choice, the partial reason and what the
-      // schema said about it.
+      // Exactly what was in it: the choice and the partial reason.
       expect(page.screen().shows("◉ approve")).toBe(true);
       expect(fieldShows(page.screen(), "message", "ok")).toBe(true);
     }
 
-    // Long enough now, submitted through its own control. A reopened form has
+    // The whole reason now, submitted through its own control. A reopened form has
     // the keystrokes somewhere else, so its route is walked again; otherwise
     // the field still has them and typing goes on where it left off.
     if (interrupted) {
@@ -1803,28 +1791,19 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
 describe("Tier MQ — two questions, two answers, and Stop", () => {
   beforeEach(journalBeforeEach(OWNER));
   /** Overlapping field names, so an answer reaching the wrong form would show. */
-  const SIDEKICK_ASKS = {
-    type: "object",
-    properties: { choice: { type: "string", enum: ["yes", "no"] } },
-    required: ["choice"],
-    additionalProperties: false,
-  } as const;
+  const SIDEKICK_ASKS =
+    '<Form.Select1 name="choice" label="choice" required><Form.Item label="yes" value="yes" /><Form.Item label="no" value="no" /></Form.Select1>';
 
   /** The entry's own question, with the same field name and its own values. */
   const ENTRY_ASKS = [
-    "```js eval",
-    'const shape = {"type":"object","properties":{"choice":{"type":"string",' +
-      '"enum":["left","right"]}},"required":["choice"],"additionalProperties":false};',
-    "```",
-    "",
-    '<Elicit schema={shape} as="said">The entry is asking.</Elicit>',
+    '<Elicit as="said"><Form.Select1 name="choice" label="choice" required><Form.Item label="left" value="left" /><Form.Item label="right" value="right" /></Form.Select1>The entry is asking.</Elicit>',
     "",
     "<Output>Entry said {said.choice}.</Output>",
     "",
   ].join("\n");
 
-  function asks(schema: Readonly<Record<string, unknown>>, body: string): string {
-    return `<Elicit schema={${JSON.stringify(schema)}} as="answer">${body}</Elicit>\n`;
+  function asks(fields: string, body: string): string {
+    return `<Elicit as="answer">${fields}${body}</Elicit>\n`;
   }
 
   it("MQ3: answering the Sidekick leaves the entry's question pending, and vice versa", function* () {
@@ -1984,20 +1963,11 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
  */
 describe("Tier MQ — leaving with questions pending, and the cold reopen after", () => {
   beforeEach(journalBeforeEach(OWNER));
-  const ASKS = {
-    type: "object",
-    properties: { choice: { type: "string", enum: ["yes", "no"] } },
-    required: ["choice"],
-    additionalProperties: false,
-  } as const;
+  const ASKS =
+    '<Form.Select1 name="choice" label="choice" required><Form.Item label="yes" value="yes" /><Form.Item label="no" value="no" /></Form.Select1>';
 
   const ENTRY_WAITS = [
-    "```js eval",
-    'const shape = {"type":"object","properties":{"ok":{"type":"string","enum":["yes"]}},' +
-      '"required":["ok"],"additionalProperties":false};',
-    "```",
-    "",
-    '<Elicit schema={shape} as="said">The entry is waiting.</Elicit>',
+    '<Elicit as="said"><Form.Select1 name="ok" label="ok" required><Form.Item label="yes" value="yes" /></Form.Select1>The entry is waiting.</Elicit>',
     "",
   ].join("\n");
 
@@ -2005,7 +1975,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
   function* leavingWithQuestions(leave: (page: ReplPage) => Operation<void>): Operation<void> {
     const host = yield* useMountedHost();
     host.fake.script({
-      reply: `<Elicit schema={${JSON.stringify(ASKS)}} as="answer">Shall I?</Elicit>\n`,
+      reply: `<Elicit as="answer">${ASKS}Shall I?</Elicit>\n`,
     });
     const page = yield* useReplPage({ host });
     const repl = page.repl;

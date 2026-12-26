@@ -55,7 +55,7 @@ import { FormOpener } from "@executablemd/web";
 
 import { hostAcpDependencies } from "./agent-stack.ts";
 import type { PlanWriterStack } from "./agent-stack.ts";
-import { useOrdinaryGeneratedSelection } from "./evaluation-profile.ts";
+import { useRunGeneratedSelection } from "./evaluation-profile.ts";
 import { PLAN_COMMAND_DOCUMENT, readPackagedDocument } from "./packaged-document.ts";
 
 /**
@@ -453,13 +453,14 @@ export function* runPlanCommandDocument(profile: PlanWriterProfile): Operation<R
         // The ordinary run's generated selection, so an information request this
         // authorship evaluates reads through exactly what `xmd run` offers —
         // File, Glob and canonical Syntax, with the write spellings offered and
-        // never selected. Offered in the bounded writer scope this execution
-        // runs in, by the host rather than by `<Plan>`: a component that
-        // offered its own would be choosing its ceiling instead of being given
-        // one. The target-run description `installSyntax()` bound above stays
-        // separate — describing a component neither imports it nor grants its
-        // effects.
-        yield* useOrdinaryGeneratedSelection();
+        // never selected. The browser provider installed for the review shows
+        // fields, so the question is offered with them. The selection is stated
+        // in the bounded writer scope this execution runs in, by the host rather
+        // than by `<Plan>`: a component that offered its own would be choosing
+        // its ceiling instead of being given one. The target-run description
+        // `installSyntax()` bound above stays separate — describing a component
+        // neither imports it nor grants its effects.
+        yield* useRunGeneratedSelection();
 
         // The command root is a thin adapter: it projects the request into
         // `<Plan>` and returns what comes back. Everything that used to be

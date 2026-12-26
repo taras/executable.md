@@ -102,7 +102,7 @@ function round(body: string, stdout: string, stderr = ""): string {
 }
 
 const ELICIT =
-  '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter a code.</Elicit>';
+  '<Elicit as="answer">Enter a code.<Form.Secret name="code" label="Code" required /></Elicit>';
 
 /** A Round that is told a protected value before it renders. */
 function protectedRound(body: string, stdout: string): string {
@@ -239,7 +239,7 @@ describe("command text in a rendered Output", () => {
         '```sh exec as="early"',
         `printf 'has ${SECRET}'`,
         "```",
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Enter a code.</Elicit>',
+        ELICIT,
         '```sh exec as="three"',
         "printf 'clean\\tline'",
         "```",

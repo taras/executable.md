@@ -21,7 +21,7 @@
           <Terminal.Key key="Enter" />
           <Repl.Sidekick.OpenAnswer />
           <Terminal.WaitForText text="○ amber" focused={true} />
-          <Terminal.Key key="Enter" />
+          <Terminal.Type text=" " />
           <Terminal.WaitForText text="◉ amber" focused={true} />
           <Terminal.WaitForText text="Submit to Sidekick" as="submitAnswer" />
           <Terminal.Click at={submitAnswer} />

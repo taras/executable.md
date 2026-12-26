@@ -27,6 +27,7 @@ import { executeInstalled } from "@executablemd/core/host";
 import type { Result } from "effection";
 import { retainedWorkflowInstallation } from "../src/run.ts";
 import { SUSPENSION_ANSWER, WorkflowInputDelivery, type WorkflowAnswerRetention } from "../mod.ts";
+import { useWorkflowElicitation } from "../src/suspension/elicitation.ts";
 import { SUSPENSION_REQUEST, suspendFor } from "../src/suspension/suspend.ts";
 import { createSuspensionController } from "../src/deno/suspension.ts";
 import type { SuspensionNotice } from "../src/deno/suspension.ts";
@@ -66,6 +67,7 @@ interface Attempted {
   readonly notice: SuspensionNotice | undefined;
   readonly returned: unknown;
   readonly thrown: unknown;
+  readonly output: string;
   readonly events: readonly DurableEvent[];
 }
 
@@ -82,6 +84,7 @@ function attempt(
   action: "start" | "resume",
   body: () => Operation<unknown>,
   fault?: (path: string) => () => void,
+  source = "<Probe />\n",
 ): Operation<Attempted> {
   return withRunHost(root, function* (transitions) {
     return yield* withExecutorRun(
@@ -95,6 +98,7 @@ function attempt(
         const stream = database.journal;
         let thrown: unknown;
         let returned: unknown;
+        let output = "";
         let notice: SuspensionNotice | undefined;
 
         yield* registerComponents([
@@ -109,6 +113,8 @@ function attempt(
           },
         ]);
 
+        yield* useWorkflowElicitation();
+
         // Installed with the host already open, which is the only moment an
         // injected fault can exist: recognition refuses a database carrying an
         // object version 1 does not declare, so a fault that outlived the
@@ -120,14 +126,16 @@ function attempt(
             try {
               yield* suspension.own(
                 call(function* (): Operation<void> {
-                  yield* collect(
-                    yield* executeInstalled({ ...inlineSource("<Probe />\n"), stream }, [
-                      retainedWorkflowInstallation({
-                        runId: RUN_ID,
-                        bundleHash:
-                          "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                      }),
-                    ]),
+                  output = String(
+                    yield* collect(
+                      yield* executeInstalled({ ...inlineSource(source), stream }, [
+                        retainedWorkflowInstallation({
+                          runId: RUN_ID,
+                          bundleHash:
+                            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                        }),
+                      ]),
+                    ),
                   );
                 }),
               );
@@ -179,7 +187,7 @@ function attempt(
           }
         }
 
-        return { notice, returned, thrown, events };
+        return { notice, returned, thrown, output, events };
       },
     );
   });
@@ -465,6 +473,61 @@ describe("Tier WAD — a delivered answer, and the resume that spends it", () =>
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["state"]).toBe("consumed");
     expect(rows[0]?.["consumed_at"]).toEqual(expect.any(String));
+  });
+
+  it("WAD9b: fields in the document validate a delivery and resume from it once", function* () {
+    const root = yield* useStorageRoot();
+    const performed: string[] = [];
+    // deno-lint-ignore require-yield
+    const probe = function* (): Operation<unknown> {
+      performed.push("probe");
+      return undefined;
+    };
+    const source = [
+      '<Elicit as="release">',
+      "Which release?",
+      "",
+      '<Form.Input name="rollout" label="Rollout" type="number" required />',
+      '<Form.Select1 name="channel" label="Channel">',
+      '<Form.Item label="Everyone" value="stable" />',
+      "</Form.Select1>",
+      "</Elicit>",
+      "",
+      "<Probe />",
+      "",
+      "<Json value={release} />",
+      "",
+    ].join("\n");
+    const waited = yield* attempt(root, "start", probe, undefined, source);
+    const id = waited.notice?.suspensionId;
+    if (id === undefined) {
+      throw new Error("the question did not reach a durable wait");
+    }
+
+    const invalid: Json[] = [
+      { rollout: "25" },
+      { channel: "stable" },
+      { rollout: 25, channel: "Everyone" },
+      { rollout: 25, extra: true },
+    ];
+    for (const value of invalid) {
+      expect((yield* deliver(root, { suspensionId: id, value })).ok).toBe(false);
+      expect(answerRows(root)).toEqual([]);
+    }
+    expect(performed).toEqual([]);
+
+    const answer = { rollout: 25, channel: "stable" };
+    expect((yield* deliver(root, { suspensionId: id, value: answer })).ok).toBe(true);
+    const resumed = yield* attempt(root, "resume", probe, undefined, source);
+
+    expect(resumed.thrown).toBeUndefined();
+    expect(resumed.notice).toBeUndefined();
+    expect(JSON.parse(resumed.output)).toEqual(answer);
+    expect(performed).toEqual(["probe"]);
+    expect(eventsOfType(resumed.events, SUSPENSION_REQUEST)).toHaveLength(1);
+    expect(eventsOfType(resumed.events, SUSPENSION_ANSWER)).toHaveLength(1);
+    expect(eventsOfType(resumed.events, "elicit")).toHaveLength(0);
+    expect(answerRows(root).map((row) => row["state"])).toEqual(["consumed"]);
   });
 
   it("WAD10: a resume replays a published answer without publishing or consuming again", function* () {

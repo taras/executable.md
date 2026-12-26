@@ -22,7 +22,7 @@ export default function* OwnerAnswer(elementProps: Record<string, Json>): Operat
       const before = (yield* exists(path)) ? yield* readTextFile(path) : "";
       const answer = request.message.trim();
       yield* writeTextFile(path, `${before}${answer}\n`);
-      return answer;
+      return { value: answer };
     },
   });
   return yield* content();

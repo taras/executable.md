@@ -69,6 +69,37 @@ export interface ScriptedReview {
   raw?: unknown;
 }
 
+/**
+ * Answer one question of a scripted review.
+ *
+ * A review that requests changes is two questions: the decision, and then what
+ * to change. Only the decision is a presentation of a draft, so only it is
+ * recorded, and the script stays queued until its feedback has been asked for.
+ */
+function answerReview(
+  request: ElicitationRequest,
+  reviews: ElicitationRequest[],
+  answers: ScriptedReview[],
+): unknown {
+  const answer = answers[0];
+  const properties = Object(request.schema.properties);
+  if (Object.hasOwn(properties, "feedback")) {
+    if (answer?.feedback === undefined || Object.hasOwn(properties, "decision")) {
+      throw new Error("the case scripted no feedback for this question");
+    }
+    answers.shift();
+    return { feedback: answer.feedback };
+  }
+  reviews.push(request);
+  if (answer === undefined) {
+    throw new Error("the case scripted no answer for this review");
+  }
+  if (answer.feedback === undefined) {
+    answers.shift();
+  }
+  return answer.raw ?? { decision: answer.decision };
+}
+
 export interface PlanHarness {
   fake: FakeAcp;
   /** Every symbols request, by the includes it was made with. */
@@ -214,18 +245,7 @@ export function createPlanHarness(options: {
           {
             // deno-lint-ignore require-yield
             *elicit([request], _next) {
-              reviews.push(request);
-              const answer = answers.shift();
-              if (answer === undefined) {
-                throw new Error("the case scripted no answer for this review");
-              }
-              if (answer.raw !== undefined) {
-                return answer.raw;
-              }
-              return {
-                decision: answer.decision,
-                ...(answer.feedback === undefined ? {} : { feedback: answer.feedback }),
-              };
+              return answerReview(request, reviews, answers);
             },
           },
           { at: "min" },
@@ -386,18 +406,7 @@ export function* planDeclarationHarness(options: {
         {
           // deno-lint-ignore require-yield
           *elicit([request], _next) {
-            reviews.push(request);
-            const answer = answers.shift();
-            if (answer === undefined) {
-              throw new Error("the case scripted no answer for this review");
-            }
-            if (answer.raw !== undefined) {
-              return answer.raw;
-            }
-            return {
-              decision: answer.decision,
-              ...(answer.feedback === undefined ? {} : { feedback: answer.feedback }),
-            };
+            return answerReview(request, reviews, answers);
           },
         },
         { at: "min" },
