@@ -374,9 +374,11 @@ narrow the listing further. `headSha` takes the full commit ID.
 workflow, event and timestamps. `conclusion` is `null` until the run finishes, so
 check `status` before you read it.
 
-One element reads one page of 20 runs. Set `perPage` to read up to 100, and repeat
-the element with an explicit `page` for more. GitHub makes only the first 1,000
-results accessible when you filter by `branch`, `event` or `headSha`.
+By default the element reads one page of 20 runs. Set `perPage` to read up to
+100 per page, and repeat the element with an explicit `page` for more.
+Add `paginate` to bind an ordered array of pages, starting at `page` or the
+first page when omitted. GitHub makes only the first 1,000 results accessible
+when you filter by `branch`, `event` or `headSha`.
 
 The host authorizes the repository exactly as it does for `GitHub.Search`.
 

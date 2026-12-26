@@ -60,7 +60,8 @@ const PAYLOAD = {
   html_url: `${REPOSITORY}/actions/runs/30433642`,
   created_at: "2026-01-22T19:33:08Z",
   updated_at: "2026-01-22T19:34:08Z",
-  repository: { full_name: "Octo/Project" },
+  // Identifies the repository by its name and GitHub's numeric route.
+  repository: { id: 42, full_name: "Octo/Project" },
   actor: { login: "not-part-of-the-contract" },
 };
 
@@ -226,6 +227,158 @@ describe("GitHub Actions workflow runs", () => {
     });
   });
 
+  // Proves a walk starts at the authored page and follows both admitted route spellings.
+  it("walks workflow pages under the authorized repository", function* () {
+    // Uses the name-based route for the first request and the numeric route for the next.
+    const first = `${ENDPOINT}/repos/octo/project/actions/workflows/ci.yml/runs?page=2&per_page=1&branch=main`;
+    // Preserves the filters in GitHub's alternate query order.
+    const second = `${ENDPOINT}/repositories/42/actions/workflows/ci.yml/runs?branch=main&per_page=1&page=3`;
+    // Offers both prev and next relations before the final page.
+    const github = provider(({ url }) =>
+      url === first
+        ? {
+            // Reports enough matches for both the starting and final pages.
+            ...ok({ total_count: 3, workflow_runs: [PAYLOAD] }),
+            // Points to the next page by numeric repository ID.
+            link: `<${second}>; rel="next", <${first}>; rel="prev"`,
+          }
+        : ok({ total_count: 3, workflow_runs: [{ ...PAYLOAD, id: PAYLOAD.id + 1 }] }),
+    );
+    // Evaluates omitted, explicit false, and automatic modes against the same page.
+    const output = yield* runOrdinaryDocument(
+      [
+        // Omits pagination and binds the original page.
+        '<GitHub.Actions.Runs workflow="ci.yml" branch="main" page={2} perPage={1} as="manual" />',
+        // Explicit false also binds one page.
+        '<GitHub.Actions.Runs workflow="ci.yml" branch="main" page={2} perPage={1} paginate={false} as="off" />',
+        // Walks the remaining pages through one component.
+        '<GitHub.Actions.Runs workflow="ci.yml" branch="main" page={2} perPage={1} paginate as="pages" />',
+        // Makes the result order and shape observable.
+        "<Json value={{ manual, off, pages }} />",
+      ].join("\n"),
+      { ...(yield* checkoutOf(REPOSITORY)), gitHubPullRequests: github.options },
+    );
+    // Identifies the page returned by both manual forms.
+    const page = { totalCount: 3, runs: [RUN] };
+    // Checks the original shape alongside the ordered pages of the walk.
+    expect(JSON.parse(String(output))).toEqual({
+      manual: page,
+      off: page,
+      pages: [page, { totalCount: 3, runs: [{ ...RUN, id: RUN.id + 1 }] }],
+    });
+    // Only the automatic read traverses the next link.
+    expect(github.requests.map(({ url }) => url)).toEqual([first, first, first, second]);
+    // Reuses the credential within a walk.
+    expect(github.credentials).toHaveLength(3);
+    // Keeps the credential on the admitted API and refuses redirects.
+    expect(github.requests.at(-1)).toMatchObject({
+      redirect: "error",
+      headers: { Authorization: "Bearer private-test-token" },
+    });
+  });
+
+  // Proves the last accessible filtered page binds a one-page array.
+  it("stops a filtered walk before the first inaccessible page", function* () {
+    // Offers page 11 even though its first result would be beyond the filtered limit.
+    const link = `<${ENDPOINT}/repositories/42/actions/runs?page=11&per_page=100&event=push>; rel="next"`;
+    // Returns only the last accessible page.
+    const github = provider(() => ({
+      // Simulates a filtered result count beyond the accessible window.
+      ...ok({ total_count: 1500, workflow_runs: [PAYLOAD] }),
+      // Advertises the page just beyond that window.
+      link,
+    }));
+    // Starts at the last accessible page.
+    const output = yield* runOrdinaryDocument(
+      '<GitHub.Actions.Runs event="push" page={10} perPage={100} paginate as="pages" />\n<Json value={pages} />',
+      { ...(yield* checkoutOf(REPOSITORY)), gitHubPullRequests: github.options },
+    );
+    // Keeps the paginated shape even when the walk stops after one page.
+    expect(JSON.parse(String(output))).toEqual([{ totalCount: 1500, runs: [RUN] }]);
+    // Never requests page 11.
+    expect(github.requests.map(({ url }) => url)).toEqual([
+      `${ENDPOINT}/repos/octo/project/actions/runs?page=10&per_page=100&event=push`,
+    ]);
+  });
+
+  // Proves a next link can only advance the admitted question.
+  it("rejects next links that change the endpoint, repository, workflow, filters or page", function* () {
+    // Uses a real checkout to authenticate the repository in every refusal.
+    const place = yield* checkoutOf(REPOSITORY);
+    // Uses one admitted query for all invalid links.
+    const source = '<GitHub.Actions.Runs workflow="ci.yml" branch="main" paginate as="pages" />';
+    // States the authorized workflow and the exact next page's query.
+    const route = "/repositories/42/actions/workflows/ci.yml/runs";
+    // Names the only next page the first response can authorize.
+    const query = "?page=2&per_page=20&branch=main";
+    // Exercises changed URLs at the actual GitHub boundary.
+    for (const url of [
+      // Rejects another origin.
+      `https://elsewhere.example${route}${query}`,
+      // Rejects another repository ID despite matching everything else.
+      `${ENDPOINT}${route.replace("/42/", "/43/")}${query}`,
+      // Rejects the same workflow on an unadmitted name-based repository.
+      `${ENDPOINT}/repos/octo/other/actions/workflows/ci.yml/runs${query}`,
+      // Rejects a change to the workflow.
+      `${ENDPOINT}${route.replace("ci.yml", "deploy.yml")}${query}`,
+      // Rejects dropping a filter.
+      `${ENDPOINT}${route}${query.replace("&branch=main", "")}`,
+      // Rejects changing the page size.
+      `${ENDPOINT}${route}${query.replace("per_page=20", "per_page=1")}`,
+      // Rejects a repeated page.
+      `${ENDPOINT}${route}${query.replace("page=2", "page=1")}`,
+      // Rejects a skipped page.
+      `${ENDPOINT}${route}${query.replace("page=2", "page=3")}`,
+    ]) {
+      // Returns the invalid link next to a valid first page.
+      const github = provider(() => ({ ...pageOf(PAYLOAD), link: `<${url}>; rel="next"` }));
+      // Captures the failed read through ordinary XMD execution.
+      const error = yield* raised(
+        runOrdinaryDocument(source, {
+          ...place,
+          gitHubPullRequests: github.options,
+        }),
+      );
+      // Distinguishes link validation from a provider failure on an attempted second page.
+      expect(String(error)).toContain("invalid next page link");
+      // Sends credentials only to the original endpoint.
+      expect(github.requests).toHaveLength(1);
+    }
+  });
+
+  // Proves a later page failure fails the walk, even past the filtered-only cap.
+  it("fails the unfiltered walk when a later page fails", function* () {
+    // Offers the next page after result 1,000 on a repository-wide listing.
+    const next = `${ENDPOINT}/repositories/42/actions/runs?page=1001&per_page=1`;
+    // Answers the selected page, then fails its successor.
+    const github = provider(({ url }) =>
+      url === next
+        ? { status: 503, body: "private provider text" }
+        : {
+            // Returns one valid page under the admitted name.
+            ...ok({ total_count: 1100, workflow_runs: [PAYLOAD] }),
+            // Advertises the next repository-wide page.
+            link: `<${next}>; rel="next"`,
+          },
+    );
+    // Captures the invocation failure through ordinary XMD execution.
+    const error = yield* raised(
+      runOrdinaryDocument('<GitHub.Actions.Runs page={1000} perPage={1} paginate as="pages" />', {
+        ...(yield* checkoutOf(REPOSITORY)),
+        gitHubPullRequests: github.options,
+      }),
+    );
+    // Reports the later status instead of succeeding with the first page.
+    expect(String(error)).toContain("GitHub returned HTTP 503");
+    // Keeps provider text out of the document.
+    expect(String(error)).not.toContain("private provider text");
+    // Confirms the unfiltered link was followed.
+    expect(github.requests.map(({ url }) => url)).toEqual([
+      `${ENDPOINT}/repos/octo/project/actions/runs?page=1000&per_page=1`,
+      next,
+    ]);
+  });
+
   // Proves each contract is strict and refuses before any contact.
   it("refuses invalid props and unadmitted repositories before credentials", function* () {
     // Admits only another repository, so valid props reach the authorization check.
@@ -240,6 +393,8 @@ describe("GitHub Actions workflow runs", () => {
       [place, "<GitHub.Actions.Runs id={1}", "additional properties"],
       // Refuses a listing filter on the single read.
       [place, '<GitHub.Actions.Runs.Get id={1} branch="main"', "additional properties"],
+      // Refuses automatic pagination on the single read.
+      [place, "<GitHub.Actions.Runs.Get id={1} paginate", "additional properties"],
       // Refuses a single read without an ID.
       [place, "<GitHub.Actions.Runs.Get", "required property"],
       // Refuses an ID written as text.
@@ -468,6 +623,96 @@ describe("GitHub Actions workflow runs", () => {
       // Expects the altered record to be refused.
       expect(String(refused)).toContain("retained workflow run result is invalid");
       // Expects no live read to have replaced it.
+      expect(github.requests).toHaveLength(2);
+    });
+  });
+
+  // Proves a walk is retained as one validated result per authored occurrence.
+  it("retains the ordered walk and replays it without GitHub", function* () {
+    // Creates the repository the run clones.
+    const remote = yield* useBareRemote(REMOTE);
+    // Creates this run's storage.
+    const root = yield* useStorageRoot();
+    // Names the second page in the admitted numeric route.
+    const next = `${ENDPOINT}/repositories/42/actions/runs?page=2&per_page=1&event=push`;
+    // Answers two pages through one authorized session.
+    const github = provider(({ url }) =>
+      url === next
+        ? pageOf({ ...PAYLOAD, id: PAYLOAD.id + 1 })
+        : { ...pageOf(PAYLOAD), link: `<${next}>; rel="next"` },
+    );
+    // Selects the repository and queries all available pages from page one.
+    const source = [
+      // Selects a managed repository.
+      `<Repository name="runs" url="${REPOSITORY}">`,
+      // Persists one walk, including its pagination mode.
+      '<GitHub.Actions.Runs event="push" perPage={1} paginate as="pages" />',
+      // Makes the bound pages visible.
+      "<Json value={pages} />",
+      // Ends the repository scope.
+      "</Repository>",
+    ].join("\n");
+    // Opens the run storage for the live read and its continuation.
+    yield* withStorage(root, function* () {
+      // Creates one workflow run.
+      const database = yield* createRun();
+      // Installs the real composition over the controlled transport.
+      const options = {
+        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
+        gitHubPullRequests: github.options,
+      };
+      // Performs the live walk.
+      const first = yield* runWorkflowDocument(database, source, options);
+      // Verifies that both pages were bound in order.
+      expect(JSON.parse(String(first))).toEqual([
+        { totalCount: 1, runs: [RUN] },
+        { totalCount: 1, runs: [{ ...RUN, id: RUN.id + 1 }] },
+      ]);
+      // Locates the record for this occurrence in the run's history.
+      const inputs = (yield* database.journal.readAll()).flatMap((event) =>
+        event.type === "yield" && event.description.type === "github_actions_runs"
+          ? [event.description["input"]]
+          : [],
+      );
+      // Expects one durable effect carrying the mode and original request.
+      expect(inputs).toEqual([
+        {
+          repository: REPOSITORY,
+          request: { event: "push", page: 1, perPage: 1, paginate: true },
+          runId: database.record.runId,
+          expansionId: expect.any(String),
+        },
+      ]);
+      // Reopens the completed run for partial replay.
+      const path = runPath(root, "release-1.4");
+      // Forces the document to restore the captured operation.
+      dropRootClose(path);
+      // Checks the restored output without opening another GitHub session.
+      expect(yield* runWorkflowDocument(database, source, options)).toEqual(first);
+      // Expects both requests from the live walk only.
+      expect(github.requests).toHaveLength(2);
+      // Expects one credential read for those requests.
+      expect(github.credentials).toHaveLength(1);
+      // Reopens the run and makes its second page disagree with the query.
+      dropRootClose(path);
+      // Corrupts one later page without changing the first.
+      tamper(path, (sqlite) => {
+        // Updates only the paginated action record.
+        const updated = sqlite
+          .prepare(
+            `UPDATE journal_events SET record = json_set(record, '$.result.value[1].runs[0].event', 'release')
+           WHERE json_extract(record, '$.description.type') = 'github_actions_runs'
+           AND json_type(record, '$.result.value') = 'array'`,
+          )
+          .run();
+        // Confirms the stored result was changed.
+        expect(Number(updated.changes)).toBe(1);
+      });
+      // Refuses malformed retained pages instead of starting another walk.
+      const refused = yield* raised(runWorkflowDocument(database, source, options));
+      // Checks that replay, rather than GitHub, refused the page.
+      expect(String(refused)).toContain("retained workflow run result is invalid");
+      // Verifies no live request repaired the record.
       expect(github.requests).toHaveLength(2);
     });
   });

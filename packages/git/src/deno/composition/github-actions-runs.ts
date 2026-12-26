@@ -12,6 +12,8 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 // Supplies the seam this adapter answers and the names its errors carry.
 import {
+  // Shares the same last-page limit as prop admission.
+  FILTERED_RUNS_CEILING,
   GitHubActionsRuns,
   RUN_ELEMENT,
   RUNS_ELEMENT,
@@ -21,6 +23,8 @@ import type {
   WorkflowRun,
   WorkflowRunsPage,
   WorkflowRunsRequest,
+  // Allows a single page or an ordered page array.
+  WorkflowRunsResult,
 } from "../../composition/components/GitHubActionsRuns.ts";
 // Types the opaque selection the host's locator authenticates.
 import type { RepositorySelection } from "../../composition/selection.ts";
@@ -31,9 +35,13 @@ import {
   type GitHubHttpResponse,
   type GitHubSource,
   member,
+  // Reads the next relation under the configured API origin.
+  nextPage,
   nonEmpty,
   parseGitHubRepository,
   readJson,
+  // Compares the next address against the admitted numbered request.
+  sameNumberedPage,
 } from "./github.ts";
 // Names a retained effect by its request.
 import { gitOperationFingerprint } from "./operations.ts";
@@ -51,12 +59,18 @@ interface RunRead<T extends Json> {
   readonly element: string;
   // Identifies the question in a retained record.
   readonly request: JsonObject;
-  // Addresses the resource beneath `/repos/OWNER/REPOSITORY/actions`.
-  readonly path: string;
-  // Maps GitHub's body onto the record's members, unvalidated.
-  readonly project: (body: unknown, repository: string) => unknown;
+  // Reads the resource using the authenticated session.
+  readonly read: (session: ReadSession, repository: string) => Operation<T>;
   // Validates a live or restored record against the request.
   readonly parse: (value: unknown) => T | undefined;
+}
+
+// Keeps requests in the invocation's authenticated session.
+interface ReadSession {
+  // Names the authorized API base.
+  readonly endpoint: string;
+  // Sends one GET and exposes its parsed body and Link header.
+  get(url: string): Operation<{ body: unknown; link: string | undefined }>;
 }
 
 /**
@@ -126,29 +140,41 @@ export function useGitHubActionsRuns(
     // Answers a listing.
     list: ([selection, request]) => perform(selection, listing(request)),
     // Answers a single read.
-    get: ([selection, id]) =>
-      perform(selection, {
-        // Names the single read in errors.
-        element: RUN_ELEMENT,
-        // Records the run asked for.
-        request: { id },
-        // Addresses that run's latest attempt.
-        path: `/runs/${id}`,
-        // Reads the body as one run.
-        project: projectRun,
-        // Accepts only the run that was asked for.
-        parse: (value) => {
-          // Reads the record's members.
-          const run = parseRun(value);
-          // Refuses a well-formed answer about another run.
-          return run?.id === id ? run : undefined;
-        },
-      }),
+    get: ([selection, id]) => perform(selection, singleRun(id)),
   });
 }
 
-// Describes a listing as one read.
-function listing(request: WorkflowRunsRequest): RunRead<WorkflowRunsPage> {
+// Describes the unchanged single-run request and its validation.
+function singleRun(id: number): RunRead<WorkflowRun> {
+  // Rejects an answer about another run both live and on replay.
+  const parse = (value: unknown) => {
+    // Validates the returned members.
+    const run = parseRun(value);
+    // Keeps the run only if it is the one requested.
+    return run?.id === id ? run : undefined;
+  };
+  // Supplies the existing single-read identity and endpoint.
+  return {
+    // Names the single read in errors.
+    element: RUN_ELEMENT,
+    // Records the run asked for.
+    request: { id },
+    // Reads the latest attempt once.
+    *read(session, repository) {
+      // Sends the original request for this run.
+      const { body } = yield* session.get(
+        `${session.endpoint}/repos/${repository}/actions/runs/${id}`,
+      );
+      // Projects and validates the same single run.
+      return validResponse(parse(projectRun(body, repository)), RUN_ELEMENT);
+    },
+    // Checks the same ID during replay.
+    parse,
+  };
+}
+
+// Describes a listing as one retained read, even when it walks pages.
+function listing(request: WorkflowRunsRequest): RunRead<WorkflowRunsResult> {
   // Takes the filters apart once, for the address and the validation.
   const { workflow, branch, event, headSha, page, perPage } = request;
   // Always states the page, so GitHub's own defaults never apply.
@@ -170,74 +196,192 @@ function listing(request: WorkflowRunsRequest): RunRead<WorkflowRunsPage> {
   }
   // Selects the repository's runs, or one workflow's; the name is one encoded segment.
   const scope = workflow === undefined ? "" : `/workflows/${encodeURIComponent(String(workflow))}`;
+  // Keeps the complete Actions path the same across all pages.
+  const resource = `/actions${scope}/runs`;
+  // Bounds filtered walks to pages that can start within GitHub's accessible window.
+  const last =
+    branch !== undefined || event !== undefined || headSha !== undefined
+      ? Math.ceil(FILTERED_RUNS_CEILING / perPage)
+      : Number.MAX_SAFE_INTEGER;
+  // Checks one projected or retained page against the request.
+  function parsePage(value: unknown): WorkflowRunsPage | undefined {
+    // Reads the count.
+    const totalCount = member(value, "totalCount");
+    // Reads the run list.
+    const entries = member(value, "runs");
+    // Refuses a page whose count or size cannot answer this request.
+    if (
+      typeof totalCount !== "number" ||
+      !Number.isSafeInteger(totalCount) ||
+      !Array.isArray(entries) ||
+      entries.length > perPage ||
+      totalCount < entries.length
+    ) {
+      // Reports the page as unusable.
+      return undefined;
+    }
+    // Collects the validated runs in order.
+    const runs: WorkflowRun[] = [];
+    // Checks every run, so one bad entry fails the whole page.
+    for (const entry of entries) {
+      // Reads the run's members.
+      const run = parseRun(entry);
+      // Refuses an unreadable run, or one outside the filters.
+      if (
+        run === undefined ||
+        (typeof workflow === "number" && run.workflowId !== workflow) ||
+        (branch !== undefined && run.headBranch !== branch) ||
+        (event !== undefined && run.event !== event) ||
+        (headSha !== undefined && run.headSha !== headSha)
+      ) {
+        // Reports the page as unusable rather than dropping the run.
+        return undefined;
+      }
+      // Keeps the accepted run.
+      runs.push(run);
+    }
+    // Hands back the validated page.
+    return { totalCount, runs };
+  }
   // Hands back the complete description.
   return {
     // Names the listing in errors.
     element: RUNS_ELEMENT,
-    // Records every filter and the page.
+    // Records filters and pagination mode together.
     request,
-    // Addresses the filtered page.
-    path: `${scope}/runs?${parameters}`,
-    // Maps GitHub's page onto this contract's page.
-    project: (body, repository) => {
-      // Reads the page's run list.
-      const runs = member(body, "workflow_runs");
-      // Produces the page, leaving a missing list to fail validation.
-      return {
-        // Carries GitHub's count across.
-        totalCount: member(body, "total_count"),
-        // Maps each run, preserving order.
-        runs: Array.isArray(runs) ? runs.map((run) => projectRun(run, repository)) : undefined,
-      };
+    // Reads the first page and only walks when requested.
+    *read(session, repository) {
+      // Pins the initial URL for validation of every next link.
+      const first = new URL(`${session.endpoint}/repos/${repository}${resource}?${parameters}`);
+      // Starts at the authored page on the authenticated repository route.
+      let url = first.href;
+      // Keeps the repository ID proved by a response from the admitted route.
+      let repositoryId: number | undefined;
+      // Collects pages in the order requested.
+      const pages: WorkflowRunsPage[] = [];
+      // Advances one page at a time and stops at the filtered limit.
+      for (let current = page; current <= last; current += 1) {
+        // Reads this page with the invocation's credentials.
+        const { body, link } = yield* session.get(url);
+        // Reads the runs before mapping them into the public page.
+        const runs = member(body, "workflow_runs");
+        // Checks the whole page, including every run's repository and filters.
+        const value = validResponse(
+          parsePage({
+            // Binds GitHub's count unchanged.
+            totalCount: member(body, "total_count"),
+            // Preserves run order and refuses a missing list.
+            runs: Array.isArray(runs) ? runs.map((run) => projectRun(run, repository)) : undefined,
+          }),
+          RUNS_ELEMENT,
+        );
+        // Keeps the original result shape and ignores Link in manual mode.
+        if (!request.paginate) {
+          // Binds just the requested page.
+          return value;
+        }
+        // Keeps this page private until the whole walk succeeds.
+        pages.push(value);
+        // Ignores links beyond the accessible window.
+        if (current === last) {
+          // Completes the walk at the limit.
+          break;
+        }
+        // Reads only the next relation under the authorized endpoint.
+        const walk = nextPage(link, session.endpoint);
+        // Stops when GitHub reports no next page.
+        if (walk.kind === "complete") {
+          // Returns the pages already fetched.
+          break;
+        }
+        // Learns the numeric repository spelling from the validated runs.
+        if (Array.isArray(runs)) {
+          // Checks all reported IDs before trusting any numeric route.
+          for (const run of runs) {
+            // Reads the owning repository ID, never the fork's head repository ID.
+            const id = positive(member(member(run, "repository"), "id"));
+            // Refuses conflicting evidence of the repository's identity.
+            if (id !== undefined && repositoryId !== undefined && id !== repositoryId) {
+              // Prevents an ambiguous repository from authorizing a next link.
+              throw invalidNextPage();
+            }
+            // Retains the verified ID across empty pages.
+            repositoryId ??= id;
+          }
+        }
+        // Allows GitHub's numeric route only for the repository proved by the page.
+        const alternatePath =
+          repositoryId === undefined
+            ? undefined
+            : new URL(`${session.endpoint}/repositories/${repositoryId}${resource}`).pathname;
+        // Rejects changed filters, workflow, origin, credentials or page progression.
+        if (
+          walk.kind === "unfollowable" ||
+          !sameNumberedPage(walk.url, first, current + 1, alternatePath)
+        ) {
+          // Leaves the response URL unfetched when it changes the question.
+          throw invalidNextPage();
+        }
+        // Requests the validated next URL in the same session.
+        url = walk.url;
+      }
+      // A walk always binds an array, even if GitHub returned only one page.
+      return pages;
     },
-    // Validates the page and that every run matches the filters.
+    // Validates the original or paginated shape during replay.
     parse: (value) => {
-      // Reads the count.
-      const totalCount = member(value, "totalCount");
-      // Reads the run list.
-      const entries = member(value, "runs");
-      // Refuses a page whose count or size cannot answer this request.
-      if (
-        typeof totalCount !== "number" ||
-        !Number.isSafeInteger(totalCount) ||
-        !Array.isArray(entries) ||
-        entries.length > perPage ||
-        totalCount < entries.length
-      ) {
-        // Reports the page as unusable.
+      // Preserves the earlier retained page format.
+      if (!request.paginate) {
+        // Checks the one stored page.
+        return parsePage(value);
+      }
+      // Rejects storage that cannot answer this start page within the accessible window.
+      if (!Array.isArray(value) || value.length === 0 || value.length > last - page + 1) {
+        // Refuses stale input instead of issuing new requests.
         return undefined;
       }
-      // Collects the validated runs in order.
-      const runs: WorkflowRun[] = [];
-      // Checks every run, so one bad entry fails the whole page.
-      for (const entry of entries) {
-        // Reads the run's members.
-        const run = parseRun(entry);
-        // Refuses an unreadable run, or one outside the filters.
-        if (
-          run === undefined ||
-          (typeof workflow === "number" && run.workflowId !== workflow) ||
-          (branch !== undefined && run.headBranch !== branch) ||
-          (event !== undefined && run.event !== event) ||
-          (headSha !== undefined && run.headSha !== headSha)
-        ) {
-          // Reports the page as unusable rather than dropping the run.
+      // Rebuilds pages in their retained order.
+      const pages: WorkflowRunsPage[] = [];
+      // Requires every retained page to answer the original filters and size.
+      for (const entry of value) {
+        // Checks the same shape used for live pages.
+        const result = parsePage(entry);
+        // Refuses the entire stored walk if one page is invalid.
+        if (result === undefined) {
+          // Reports invalid retained input to the caller.
           return undefined;
         }
-        // Keeps the accepted run.
-        runs.push(run);
+        // Adds the validated page to the ordered result.
+        pages.push(result);
       }
-      // Hands back the validated page.
-      return { totalCount, runs };
+      // Restores the whole walk.
+      return pages;
     },
   };
 }
 
-// Sends one authenticated GET and validates its answer.
+// Reports an unfollowable next link without revealing its contents.
+function invalidNextPage(): Error {
+  // Names the listing and the failed part of the read.
+  return new Error(`${RUNS_ELEMENT}: GitHub returned an invalid next page link.`);
+}
+
+// Preserves the response error for both Actions reads.
+function validResponse<T>(value: T | undefined, element: string): T {
+  // Rejects an invalid page or run as a whole.
+  if (value === undefined) {
+    // Withholds the response body.
+    throw new Error(`${element}: GitHub returned an invalid workflow run response.`);
+  }
+  // Returns the validated observation.
+  return value;
+}
+
+// Opens one authenticated session for the entire read.
 function* observe<T extends Json>(
   source: GitHubSource,
   repository: string,
-  { element, path, project, parse }: RunRead<T>,
+  { element, read }: RunRead<T>,
 ): Operation<T> {
   // Holds the session once it opens.
   let access: GitHubAccess;
@@ -258,7 +402,28 @@ function* observe<T extends Json>(
     // Reports the credential as the problem, distinct from authorization.
     throw new Error(`${element} requires a GitHub credential.`);
   }
-  // Holds the one response.
+  // Captures the proved credential for each request in this session.
+  const authorized = headers;
+  // Hands the reader the authenticated session.
+  return yield* read(
+    {
+      // Gives the reader the authorized API base.
+      endpoint: access.endpoint,
+      // Sends one request at the URL the read selected or validated.
+      get: (url) => readResponse(access, authorized, element, url),
+    },
+    repository,
+  );
+}
+
+// Reads a response without following redirects or revealing transport details.
+function* readResponse(
+  access: GitHubAccess,
+  headers: Record<string, string>,
+  element: string,
+  url: string,
+): Operation<{ body: unknown; link: string | undefined }> {
+  // Holds the next response.
   let response: GitHubHttpResponse;
   // Separates a transport failure from a response GitHub gave.
   try {
@@ -266,8 +431,8 @@ function* observe<T extends Json>(
     response = yield* access.send({
       // Reads without changing anything.
       method: "GET",
-      // Addresses the admitted repository at the configured API base.
-      url: `${access.endpoint}/repos/${repository}/actions${path}`,
+      // Addresses only the selected resource.
+      url,
       // Authenticates the request.
       headers,
       // Fails on a redirect instead of following it.
@@ -282,15 +447,8 @@ function* observe<T extends Json>(
     // Gives the status and withholds the provider's body.
     throw new Error(`${element}: GitHub returned HTTP ${response.status}.`);
   }
-  // Maps and validates the body in one step.
-  const value = parse(project(readJson(response.body), repository));
-  // Catches a malformed body, another repository's run and a filter mismatch.
-  if (value === undefined) {
-    // Fails the whole read, so no partial evidence is bound.
-    throw new Error(`${element}: GitHub returned an invalid workflow run response.`);
-  }
-  // Answers with the validated record.
-  return value;
+  // Returns parsed JSON and the pagination signal to the authenticated reader.
+  return { body: readJson(response.body), link: response.link };
 }
 
 // Maps one GitHub run onto the record's members, for `parseRun` to validate.

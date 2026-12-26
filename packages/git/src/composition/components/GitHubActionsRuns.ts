@@ -33,7 +33,7 @@ export const RUNS_ELEMENT = "<GitHub.Actions.Runs>";
 // Names the single read in every refusal it raises.
 export const RUN_ELEMENT = "<GitHub.Actions.Runs.Get>";
 // Bounds a filtered listing to the results the service makes accessible.
-const FILTERED_RUNS_CEILING = 1000;
+export const FILTERED_RUNS_CEILING = 1000;
 
 /** One workflow run, holding only the members the contract names. */
 export type WorkflowRun = {
@@ -75,6 +75,9 @@ export type WorkflowRunsPage = {
   runs: WorkflowRun[];
 };
 
+// Describes one page by default and an ordered page array for a walk.
+export type WorkflowRunsResult = WorkflowRunsPage | WorkflowRunsPage[];
+
 /** An admitted listing, with its paging made explicit. */
 export type WorkflowRunsRequest = JsonObject & {
   // Limits the listing to one workflow, by ID or filename.
@@ -89,12 +92,17 @@ export type WorkflowRunsRequest = JsonObject & {
   page: number;
   // Sizes the page.
   perPage: number;
+  // Distinguishes a retained walk from the original single-page request.
+  paginate?: true;
 };
 
 /** What a host answers the two reads with. */
 interface GitHubActionsRunsApi {
-  // Reads one page of the selected repository's runs.
-  list(repository: RepositorySelection, request: WorkflowRunsRequest): Operation<WorkflowRunsPage>;
+  // Reads the requested page or page walk of the selected repository's runs.
+  list(
+    repository: RepositorySelection,
+    request: WorkflowRunsRequest,
+  ): Operation<WorkflowRunsResult>;
   // Reads one of the selected repository's runs.
   get(repository: RepositorySelection, id: number): Operation<WorkflowRun>;
 }
@@ -111,7 +119,7 @@ export const GitHubActionsRuns = createApi<GitHubActionsRunsApi>(
   "executablemd.git.github.actions.runs",
   {
     // Refuses a listing on a host that installed no provider.
-    *list(): Operation<WorkflowRunsPage> {
+    *list(): Operation<WorkflowRunsResult> {
       // Ends the read before anything is contacted.
       throw noProvider(RUNS_ELEMENT);
     },
@@ -136,10 +144,10 @@ function* target(element: string): Operation<RepositorySelection> {
   return repository;
 }
 
-// Admits a listing's props and asks the provider for that page.
-function* list(props: Record<string, Json>): Operation<WorkflowRunsPage> {
+// Admits a listing's props and asks the provider for a page or a walk.
+function* list(props: Record<string, Json>): Operation<WorkflowRunsResult> {
   // Applies the paging defaults and leaves absent filters undefined.
-  const { workflow, branch, event, headSha, page = 1, perPage = 20 } = props;
+  const { workflow, branch, event, headSha, page = 1, perPage = 20, paginate } = props;
   // Narrows the paging values the schema has already checked.
   if (typeof page !== "number" || typeof perPage !== "number") {
     // Refuses rather than sending a page nobody asked for.
@@ -169,6 +177,8 @@ function* list(props: Record<string, Json>): Operation<WorkflowRunsPage> {
     page,
     // States the page size explicitly for the same reason.
     perPage,
+    // Leaves the original request identity intact when pagination is off.
+    ...(paginate === true ? { paginate } : {}),
   });
 }
 
@@ -239,6 +249,14 @@ const run: JsonObject = closed({
   updatedAt: TEXT,
 });
 
+// Declares the page bound directly or collected by automatic pagination.
+const runsPage = closed({
+  // Admits a count, including zero.
+  totalCount: { type: "integer", minimum: 0 },
+  // Admits this page's runs.
+  runs: { type: "array", items: run },
+});
+
 // Restricts an element to its self-closing form.
 function selfClosing(element: string, fn: FunctionComponent): FunctionComponent {
   // Dispatches on the form the document wrote.
@@ -281,17 +299,23 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
         page: ID,
         // Accepts a page of up to 100 runs.
         perPage: { type: "integer", minimum: 1, maximum: 100 },
+        // Enables a walk starting from the requested page.
+        paginate: {
+          // Admits the bare boolean prop and explicit boolean values.
+          type: "boolean",
+          // Explains the starting page and resulting array.
+          description:
+            "Follow GitHub's next page links starting at page and bind an ordered array of pages.",
+        },
       },
       // Refuses misspelled props, and `id`, which belongs to the single read.
       additionalProperties: false,
     },
-    // Requires `as`, and holds the binding to one page of closed records.
-    returns: closed({
-      // Admits a count, including zero.
-      totalCount: { type: "integer", minimum: 0 },
-      // Admits this page's runs.
-      runs: { type: "array", items: run },
-    }),
+    // Requires `as` and documents the two pagination modes.
+    returns: {
+      // Admits one page or a nonempty ordered array of pages.
+      oneOf: [runsPage, { type: "array", minItems: 1, items: runsPage }],
+    },
     // Advertises only the form the dispatcher accepts, so `xmd syntax` offers no paired form.
     forms: ["self-closing"],
     // Runs the listing for a self-closing element.
@@ -300,11 +324,11 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
     ...documented({
       // Says what the component is for and shows one use.
       description:
-        "List the selected repository's GitHub Actions workflow runs. " +
-        '`<GitHub.Actions.Runs workflow="ci.yml" branch="main" as="page" />` reads one page of ' +
-        "matching runs. Repeat the read with an explicit `page` for more.",
+        "List GitHub Actions runs for the current repository. " +
+        '`<GitHub.Actions.Runs workflow="ci.yml" branch="main" paginate as="pages" />` ' +
+        "reads all available pages of CI runs on `main`, starting at the first page.",
       // Says what the binding holds.
-      as: "Required. The total count, and each run's ID, attempt, head, status and conclusion.",
+      as: "Required. Binds one page with the total count and runs, or an ordered array of pages with paginate enabled.",
       // Records that the element takes no content.
       context: null,
     }),

@@ -280,6 +280,22 @@ describe("Tier SX — the run profile the command describes", () => {
       // Expects exactly the self-closing form, which is all the dispatcher accepts.
       expect(entries.find((entry) => entry.name === name)?.forms).toEqual(["self-closing"]);
     }
+    // Looks up the listing without changing the separate Get contract.
+    const actionsRuns = entries.find((entry) => entry.name === "GitHub.Actions.Runs");
+    // Preserves the maintainer's approved wording and inline example.
+    expect(actionsRuns?.description).toBe(
+      "List GitHub Actions runs for the current repository. " +
+        '`<GitHub.Actions.Runs workflow="ci.yml" branch="main" paginate as="pages" />` ' +
+        "reads all available pages of CI runs on `main`, starting at the first page.",
+    );
+    // Documents automatic pagination as an optional boolean prop.
+    expect(actionsRuns?.props).toMatchObject({
+      properties: { paginate: { type: "boolean" } },
+    });
+    // Documents both a page object and an array of pages.
+    expect(actionsRuns?.returns).toMatchObject({
+      oneOf: [{ type: "object" }, { type: "array", minItems: 1, items: { type: "object" } }],
+    });
     const projectItems = entries.find((entry) => entry.name === "Project.Items");
     expect(projectItems?.props).toMatchObject({
       properties: {

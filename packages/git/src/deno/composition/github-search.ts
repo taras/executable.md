@@ -20,6 +20,8 @@ import {
   nextPage,
   parseGitHubRepository,
   readJson,
+  // Compares next links with the original numbered request.
+  sameNumberedPage,
 } from "./github.ts";
 import {
   gitHubPullRequestReadResolver,
@@ -144,7 +146,7 @@ function* readSearch(
     if (walk.kind === "complete") {
       break;
     }
-    if (walk.kind === "unfollowable" || !sameSearch(walk.url, first, page + 1)) {
+    if (walk.kind === "unfollowable" || !sameNumberedPage(walk.url, first, page + 1)) {
       throw invalid();
     }
     url = walk.url;
@@ -154,22 +156,6 @@ function* readSearch(
 
 function lastAccessiblePage(request: SearchRequest): number {
   return Math.ceil(SEARCH_CEILING / request.perPage);
-}
-
-function sameSearch(link: string, first: URL, page: number): boolean {
-  const next = new URL(link);
-  const expected = new URLSearchParams(first.searchParams);
-  expected.set("page", String(page));
-  expected.sort();
-  next.searchParams.sort();
-  return (
-    next.origin === first.origin &&
-    next.pathname === first.pathname &&
-    next.username === "" &&
-    next.password === "" &&
-    next.hash === "" &&
-    next.searchParams.toString() === expected.toString()
-  );
 }
 
 function validateSearchResult(
