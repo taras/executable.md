@@ -7,6 +7,7 @@ import {
   PREPARED_MARKER,
   recordedCopy,
 } from "./prepared.ts";
+import { GHOSTTY_VT_OUTPUT, GHOSTTY_VT_RECIPE } from "./ghostty-vt-recipe.ts";
 
 function read(root: URL, path: string): string | undefined {
   try {
@@ -82,6 +83,24 @@ export function unpreparedMarkdownBoundary(root: URL): string | undefined {
   return `${MARKDOWN_BOUNDARY_OUTPUT} does not match the prepared recipe`;
 }
 
+/** The prepared Ghostty module is the recipe's, by its digest. */
+export function unpreparedGhosttyVt(root: URL): string | undefined {
+  const output = read(root, GHOSTTY_VT_OUTPUT);
+  if (output === undefined) {
+    return `${GHOSTTY_VT_OUTPUT} is missing`;
+  }
+  try {
+    const recipe: unknown = JSON.parse(read(root, GHOSTTY_VT_RECIPE) ?? "");
+    const hash: unknown = Reflect.get(Object(recipe), "moduleSha256");
+    if (typeof hash === "string" && sha256(output) === hash) {
+      return undefined;
+    }
+  } catch {
+    return "the Ghostty preparation recipe is invalid";
+  }
+  return `${GHOSTTY_VT_OUTPUT} does not match the prepared recipe`;
+}
+
 export function unprepared(root: URL): string | undefined {
   for (const input of PREPARED_INPUTS) {
     const recorded = read(root, recordedCopy(input));
@@ -113,7 +132,7 @@ export function unprepared(root: URL): string | undefined {
   } catch {
     return "the Claude preparation recipe is invalid";
   }
-  return unpreparedMarkdownBoundary(root) ?? unpreparedTty(root);
+  return unpreparedMarkdownBoundary(root) ?? unpreparedTty(root) ?? unpreparedGhosttyVt(root);
 }
 
 export function assertPrepared(root: URL): void {

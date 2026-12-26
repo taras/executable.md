@@ -53,6 +53,9 @@ export const PREPARED_INPUTS = [
   "packages/cli/vendor/tty/NOTICE.txt",
   "scripts/lib/prepare-tty.ts",
   "scripts/lib/tty-recipe.ts",
+  "packages/cli/vendor/ghostty-vt/recipe.json",
+  "scripts/lib/ghostty-vt-recipe.ts",
+  "scripts/lib/prepare-ghostty-vt.ts",
 ];
 
 /** Where the copy of `input` lives inside the marker directory. */

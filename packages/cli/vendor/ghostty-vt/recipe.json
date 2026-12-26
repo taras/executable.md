@@ -1,0 +1,7 @@
+{
+  "version": "1.1.0",
+  "url": "https://release.files.ghostty.org/libghostty-vt/1.1.0/ghostty-vt-1.1.0-small.wasm",
+  "bytes": 875305,
+  "wasmSha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+  "moduleSha256": "c06d7d5bb7fb2e1e6bbdc7e6cfe2f531ae4bfcd90c1963c42436bf9e4189c3d3"
+}

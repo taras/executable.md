@@ -1,6 +1,7 @@
 import type { ComponentInvocationHooks } from "./component-invocation-hooks.ts";
 import type { InputCommand } from "./secrets/inputs.ts";
 import { createInputOwner, attachInputOwner, inputValues } from "./secrets/inputs.ts";
+import type { InputValues } from "./secrets/inputs.ts";
 import type { SecretInputOwner } from "./secrets/inputs.ts";
 import type { FilesystemHost, FilesystemInstaller } from "./filesystem-host.ts";
 import type { FilesystemExpansion } from "./filesystem-placement.ts";
@@ -122,6 +123,13 @@ import { SourceOwner, sourceOwnerDescription } from "./source-owner.ts";
 import { durablePosition } from "@executablemd/durable-streams";
 import type { DurablePosition } from "@executablemd/durable-streams";
 import { emissions, exactly, renderSegment } from "./render.ts";
+import {
+  passagesWithin,
+  provideTerminalCaptures,
+  terminalCaptures,
+  TerminalCaptures,
+} from "./terminal-captures.ts";
+import type { KeptText, TerminalPassageObserver } from "./terminal-captures.ts";
 import { createExactSource } from "./output/exact-source.ts";
 import type { ExactSource as ExactSourceRecord } from "./output/exact-source.ts";
 import { DocumentOutput } from "./api.ts";
@@ -2209,6 +2217,19 @@ function* runValueRoot(
   };
 }
 
+/** Protected-input display for one text, or nothing where no owner answers. */
+function shownText(
+  inputs: InputValues | undefined,
+): ((text: string) => string | undefined) | undefined {
+  if (inputs === undefined) {
+    return undefined;
+  }
+  return (text) => {
+    const shown = inputs.display(text);
+    return shown.ok && typeof shown.value === "string" ? shown.value : undefined;
+  };
+}
+
 function* documentWorkflow(
   props: Record<string, Json>,
   environment: ExecutionEnvironment,
@@ -2328,6 +2349,7 @@ function* documentWorkflow(
   // this execution built, so the emission paths below reach it without a
   // context — there is nothing here for a document to name.
   const exactRecord = environment.sourceSegments;
+  const captures = yield* ephemeral(terminalCaptures(exactRecord));
 
   // What the document rendered before it stopped, held outside the expansion
   // scope so a failure still leaves it here (§6.9 Partial output). The buffered
@@ -2430,11 +2452,24 @@ function* documentWorkflow(
       );
       // An empty buffered root emits no output event.
       const runs = emissions(exactRecord, selected);
+      const passages = captures?.rendered(selected) ?? [];
+      let at = 0;
       for (const run of runs) {
-        yield* ephemeral(DocumentOutput.operations.output(run.text, run.exact));
+        const output = () => DocumentOutput.operations.output(run.text, run.exact);
+        yield* ephemeral(
+          captures === undefined
+            ? output()
+            : captures.announced(
+                run.text,
+                passagesWithin(passages, at, at + run.text.length),
+                output,
+              ),
+        );
+        at += run.text.length;
       }
       const text = runs.map((run) => run.text).join("");
       yield* refuseCheckedFailure(checkedFailures);
+      captures?.settled(text, passages, shownText(yield* inputValues()));
       return { status: "ok", output: text, value: text, ...carriedBindings(computed) };
     }
 
@@ -2531,6 +2566,13 @@ function* documentWorkflow(
     // streaming loop emitted together with that tail.
     const rendered =
       selected.length > 0 ? selected.map(renderSegment).join("") : streamed.join("") + tail;
+    if (selected.length > 0) {
+      captures?.settled(
+        rendered,
+        captures.rendered(selected),
+        shownText(yield* ephemeral(inputValues())),
+      );
+    }
     yield* ephemeral(rememberLiveFailure(error));
     return {
       status: "err",
@@ -2932,6 +2974,7 @@ function* executeDocument(
    */
   initialBindings: Readonly<JsonObject> = NO_INITIAL_BINDINGS,
   filesystem?: FilesystemExpansion,
+  terminalPassages: readonly TerminalPassageObserver[] = [],
 ): Operation<CanonicalInvocation> {
   const {
     stream,
@@ -2970,6 +3013,8 @@ function* executeDocument(
   // established before there is a live reference for it to release.
   const inputs = yield* inputValues();
   const computed = yield* useComputedBindings(inputs);
+  const captures =
+    terminalPassages.length === 0 ? undefined : new TerminalCaptures(terminalPassages);
 
   const registry = createModifierRegistry();
   // Held by identity as well as by name: a bound block is authorized against
@@ -3022,13 +3067,17 @@ function* executeDocument(
       return;
     }
     closed = true;
-    const tail = documentText?.finish() ?? "";
-    documentText = undefined;
-    if (tail !== "") {
-      emittedText += tail;
-      yield* channel.send(tail);
-    }
-    yield* channel.close(text);
+    yield* scoped(function* () {
+      // Whatever the last piece meets, a reader is always told the output ended.
+      yield* ensure(() => channel.close(text));
+      const tail = documentText?.finish() ?? "";
+      documentText = undefined;
+      if (tail !== "") {
+        emittedText += tail;
+        captures?.live(tail, tail, []);
+        yield* channel.send(tail);
+      }
+    });
   }
   /**
    * This root's own authority to end as cancelled, while it is still open.
@@ -3080,12 +3129,26 @@ function* executeDocument(
       documentText = inputs?.text();
       yield* DocumentOutput.around({
         *output([received]) {
-          const text = restoring ? received : (documentText?.write(received) ?? received);
+          const kept: KeptText[] = [];
+          const text =
+            restoring || documentText === undefined
+              ? received
+              : documentText.write(
+                  received,
+                  captures && ((start, end, at) => void kept.push({ start, end, at })),
+                );
           if (!restoring && !(yield* clearsLiveOutput(text))) {
             return;
           }
           emitted = true;
           emittedText += text;
+          captures?.live(
+            received,
+            text,
+            restoring || documentText === undefined
+              ? [{ start: 0, end: received.length, at: 0 }]
+              : kept,
+          );
           yield* channel.send(text);
         },
       });
@@ -3191,6 +3254,9 @@ function* executeDocument(
         // `<Evaluate>` refuses on that rather than inventing one.
         ...(evaluationProfile === undefined ? {} : { evaluationProfile }),
       };
+      if (captures !== undefined && environment.sourceSegments !== undefined) {
+        yield* provideTerminalCaptures(environment.sourceSegments, captures);
+      }
 
       // Install the document's runtime Component providers before durableRun
       // so the workflow inherits them: component import, modifier execution,
@@ -3531,7 +3597,11 @@ function* executeDocument(
       // it rendered first reaches consumers before its failure does.
       if (!emitted && result.output) {
         restoring = true;
-        yield* DocumentOutput.operations.output(result.output);
+        const { output } = result;
+        const restore = () => DocumentOutput.operations.output(output);
+        yield* captures === undefined
+          ? restore()
+          : captures.announced(output, captures.recorded(output), restore);
         restoring = false;
       }
 
@@ -3694,6 +3764,8 @@ export type JournalAdmission = (retained: readonly DurableEvent[]) => Operation<
 export interface ExecutionInstallation {
   /** Observe only this installation's canonically selected identity components. */
   readonly componentInvocations?: ComponentInvocationHooks;
+  /** Observe where a command's own output lies in what this execution renders. */
+  readonly terminalPassages?: TerminalPassageObserver;
   readonly secretInputs?: SecretInputOwner;
   readonly filesystem?: FilesystemInstaller;
   /**
@@ -4405,6 +4477,22 @@ function* invoke(
     }),
   );
 
+  const terminalPassages = Object.freeze(
+    installations.flatMap((installation) => {
+      const observer = installation.terminalPassages;
+      const live = observer?.live;
+      const settled = observer?.settled;
+      return live === undefined && settled === undefined
+        ? []
+        : [
+            Object.freeze({
+              ...(live === undefined ? {} : { live: live.bind(observer) }),
+              ...(settled === undefined ? {} : { settled: settled.bind(observer) }),
+            }),
+          ];
+    }),
+  );
+
   // Read once and frozen, like the preparations above, and published before any
   // installation runs: a property that answered differently the second time
   // would otherwise let a host be tested for one receiver and deliver to
@@ -4633,6 +4721,7 @@ function* invoke(
     preparations,
     initialBindings,
     filesystem,
+    terminalPassages,
   );
 }
 

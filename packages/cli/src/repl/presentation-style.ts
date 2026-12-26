@@ -11,6 +11,7 @@
  */
 
 import { rgba } from "../../generated/tty/mod.js";
+import type { TerminalColour, TerminalStyle } from "./terminal-passage.ts";
 
 /**
  * What one row is, out of the closed set this screen draws.
@@ -416,6 +417,23 @@ export const REPL_PALETTE = Object.freeze({
   /** The person marker's pale grey at 14% over the Sidekick reading surface. */
   personChipSurface: 0x282b2d,
   personRule: 0x606467,
+  /** The sixteen base colours a command names, readable on this theme's surfaces. */
+  ansiBlack: 0x5f6a73,
+  ansiRed: 0xd07c73,
+  ansiGreen: 0x69b389,
+  ansiYellow: 0xcfa24e,
+  ansiBlue: 0x7aa7d9,
+  ansiMagenta: 0xc49ad8,
+  ansiCyan: 0x74c7d6,
+  ansiWhite: 0xd5dde3,
+  ansiBrightBlack: 0x7f8991,
+  ansiBrightRed: 0xec9a92,
+  ansiBrightGreen: 0x8ed0a8,
+  ansiBrightYellow: 0xe8c67a,
+  ansiBrightBlue: 0xa3c6ee,
+  ansiBrightMagenta: 0xdcb9ec,
+  ansiBrightCyan: 0x9fe0ec,
+  ansiBrightWhite: 0xf4f8fa,
 });
 
 /**
@@ -425,10 +443,12 @@ export const REPL_PALETTE = Object.freeze({
  * stated as that flag rather than as an escape this product writes itself.
  */
 export const BOLD = 1;
+const FAINT = 2;
 const ITALIC = 4;
 const UNDERLINE = 8;
 /** Swaps the terminal's own two colours, for a caret drawn without any other. */
 export const INVERSE = 32;
+const STRUCK = 64;
 
 /** What one row's text is drawn with. */
 export interface ReplTextStyle {
@@ -562,6 +582,77 @@ export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undef
     return REPL_PALETTE.historySurface;
   }
   return undefined;
+}
+
+/** The base sixteen terminal colours, in the order their indexes name them. */
+const ANSI_COLOURS = [
+  "ansiBlack",
+  "ansiRed",
+  "ansiGreen",
+  "ansiYellow",
+  "ansiBlue",
+  "ansiMagenta",
+  "ansiCyan",
+  "ansiWhite",
+  "ansiBrightBlack",
+  "ansiBrightRed",
+  "ansiBrightGreen",
+  "ansiBrightYellow",
+  "ansiBrightBlue",
+  "ansiBrightMagenta",
+  "ansiBrightCyan",
+  "ansiBrightWhite",
+] as const;
+
+/**
+ * A colour a command wrote, as the value the installed engine takes.
+ *
+ * The base sixteen are this theme's. Any other is the exact colour asked for,
+ * marked by an alpha the engine does not draw: the light theme finds palette
+ * colours by value, and one that happens to equal a palette colour is not one.
+ */
+function commandColour(colour: TerminalColour): number {
+  const base = "index" in colour ? ANSI_COLOURS[colour.index] : undefined;
+  if (base !== undefined) {
+    return terminalColour(REPL_PALETTE[base]);
+  }
+  const value = "index" in colour ? indexedColour(colour.index) : colour.rgb;
+  return rgba((value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff, 0xfe);
+}
+
+/** The fixed 6×6×6 cube and the gray ramp above the base sixteen. */
+function indexedColour(index: number): number {
+  if (index >= 232) {
+    return (8 + (index - 232) * 10) * 0x010101;
+  }
+  const level = (step: number): number => (step === 0 ? 0 : 55 + step * 40);
+  const at = index - 16;
+  return (
+    level(Math.floor(at / 36)) * 0x10000 + level(Math.floor(at / 6) % 6) * 0x100 + level(at % 6)
+  );
+}
+
+/** What the engine draws text a command styled with, over its row's own colour. */
+export function terminalInk(
+  style: TerminalStyle,
+  colour: number,
+  attrs: number,
+  fill: number | undefined,
+): { readonly color: number; readonly bg?: number; readonly attrs?: number } {
+  const bg = style.bg === undefined ? fill : commandColour(style.bg);
+  const drawn =
+    attrs |
+    (style.bold ? BOLD : 0) |
+    (style.faint ? FAINT : 0) |
+    (style.italic ? ITALIC : 0) |
+    (style.underline ? UNDERLINE : 0) |
+    (style.inverse ? INVERSE : 0) |
+    (style.struck ? STRUCK : 0);
+  return {
+    color: style.fg === undefined ? terminalColour(colour) : commandColour(style.fg),
+    ...(bg === undefined ? {} : { bg }),
+    ...(drawn === 0 ? {} : { attrs: drawn }),
+  };
 }
 
 /** One palette colour, as the value the installed engine takes. */

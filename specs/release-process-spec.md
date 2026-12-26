@@ -795,7 +795,8 @@ inputs name it. A package that ships its *first* document adds one entry to
 
 ## 10. Canonical compile inputs
 
-The imported prepared Claude module travels through the canonical graph for every target; no whole producer tree or archive is included (§11). The prepared terminal runtime's modules travel the same way, and its notice is one named include (§12).
+The imported prepared Claude module travels through the canonical graph for every target; no whole producer tree or archive is included (§11). The prepared terminal runtime's modules travel the same way, and its notice is one named include (§12). The prepared Ghostty module and
+its notice travel through the same compile inputs (§14).
 
 `deno compile` embeds what `--include` names and nothing else, and reports no
 omission: the binary compiles, runs, and fails at the moment a person asks it
@@ -1394,3 +1395,19 @@ endings unmodified, and neither needs a running workflow.
 A failed candidate is discarded, and the module is never placed in a prepared
 checkout. The hash proves the module's content. That it belongs to `REV` rests on
 these comparisons and on the channel.
+
+## 14. Prepared Ghostty terminal module
+
+Round Output uses the official Ghostty `libghostty-vt` 1.1.0 size-optimized
+WebAssembly release. The recipe pins the upstream URL, module size, SHA-256,
+and generated module digest. The upstream Minisign signature on the checksum
+manifest is verified against Ghostty's published release key before a recipe
+pin is accepted. Changing the version or artifact requires repeating
+verification and recording its provenance beside the recipe.
+
+`deno task deps`, as used by `deno task setup`, obtains the pinned module,
+verifies its bytes, and stages the generated import atomically. A changed
+recipe or altered generated module invalidates preparation. Published packages,
+the standalone binary, and native Bun CI consume the prepared module with its
+MIT notice. Bun verifies the delivered generated module. Builds, checks and
+Round Output need no download or Ghostty installation.

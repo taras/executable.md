@@ -1652,3 +1652,32 @@ normalization and every release packaging job remain unchanged. The native Bun
 builder requires Bun 1.5.0 and refuses a Deno-prepared worktree. Any upgrade to
 `@rjsf/validator-ajv8` or a new upstream `sideEffects` declaration fails the
 build closed before annotation until reviewed.
+
+## DEC-038: Round Output uses the signed upstream Ghostty WASM release
+
+### Context
+
+Round Output needs terminal semantics for captured command text. The
+`libghostty-vt` prototype exercised the same WebAssembly on Bun, Deno and Node,
+including wide-character tabs, carriage-return progress, colour and split
+input. The upstream size-optimized release includes the APIs used by the
+prototype and is independent of the release platform.
+
+### Decision
+
+Pin and prepare the official `libghostty-vt` WebAssembly artifact. Verify the
+publisher's signature on its checksum manifest before accepting a pin. The
+[release process](release-process-spec.md#14-prepared-ghostty-terminal-module)
+owns the preparation and publication contract.
+
+### Alternatives
+
+Building the same module from signed source would add a Zig toolchain to
+the prepared release inputs. Embedding the upstream release gives each host
+the same verified bytes and requires no local Ghostty compiler or installation.
+
+### Consequences
+
+Release preparation verifies the pinned bytes, and compile and runtime consume
+the prepared import offline. An upgrade needs fresh provenance and focused
+terminal behavior evidence.

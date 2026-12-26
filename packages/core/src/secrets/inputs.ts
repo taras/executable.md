@@ -27,7 +27,13 @@ export interface InputCommand {
 }
 export type InputExecOptions = Pick<ProcessExecOptions, "cwd" | "timeout">;
 export interface InputText {
-  write(text: string): string;
+  /**
+   * What may be sent of `text`, and of what an earlier write held back.
+   *
+   * `kept` is told each stretch of `text` sent as it was, and where it starts in
+   * the result. One that starts in held-back text has a negative `start`.
+   */
+  write(text: string, kept?: (start: number, end: number, at: number) => void): string;
   finish(): string;
 }
 export interface InputValues {
@@ -227,14 +233,16 @@ export function* createInputOwner(
       };
       streams.add(release);
       return {
-        write(text) {
+        write(text, kept) {
           alive();
           if (sealed) {
             throw new Error("Protected output channel is finished.");
           }
           if (candidates.length === 0) {
+            kept?.(0, text.length, 0);
             return text;
           }
+          const held = pending.length;
           const received = pending + text;
           let output = "";
           let cursor = 0;
@@ -252,11 +260,13 @@ export function* createInputOwner(
             if (match === undefined) {
               cursor++;
             } else {
+              kept?.(start - held, cursor - held, output.length);
               output += received.slice(start, cursor) + INPUT_REPLACEMENT;
               cursor += match.length;
               start = cursor;
             }
           }
+          kept?.(start - held, cursor - held, output.length);
           output += received.slice(start, cursor);
           pending = received.slice(cursor);
           return output;
