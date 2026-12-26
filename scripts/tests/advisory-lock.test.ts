@@ -27,11 +27,13 @@ import type { Process } from "@effectionx/process";
 import { ensureDir, readTextFile } from "@effectionx/fs";
 import { ensure, resource, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { fstat, fstatSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import { compiledUpgradeComponents } from "../../packages/cli/src/compiled-upgrade.ts";
 import { RELEASE_TARGETS } from "../../packages/cli/src/release-targets.ts";
@@ -486,6 +488,7 @@ describe("advisory locks between processes of this runtime", () => {
 type NativeAnswer = [result: unknown, errno?: number];
 
 const { EBADF, EINTR, EWOULDBLOCK } = constants.errno;
+const fstatDescriptor = promisify(fstat);
 
 /**
  * `bun:ffi` answering from a script, over a real errno cell.
@@ -634,25 +637,70 @@ if (HOST === "bun") {
       });
 
       it("a flush that failed leaves no descriptor open", function* () {
-        const host = createBunAgentSessionHost(yield* useTempDirectory("xmd-lock-"))!;
-        // The system hands out the lowest free number, so a leak moves it.
-        function* lowest(): Operation<number> {
-          const handle = yield* until(open("/dev/null"));
-          const { fd } = handle;
-          yield* until(handle.close());
-          return fd;
+        const dir = yield* useTempDirectory("xmd-lock-");
+        const target = join(dir, "record.json");
+        const identity = yield* scoped(function* () {
+          const created = yield* until(open(target, "wx"));
+          yield* ensure(() => until(created.close()));
+          return yield* until(created.stat());
+        });
+
+        const lower = yield* until(open("/dev/null"));
+        let lowerClosed = false;
+        yield* ensure(function* () {
+          if (!lowerClosed) {
+            yield* until(lower.close());
+          }
+        });
+
+        let opened: number | undefined;
+        let matchedTarget = false;
+        let raised = "";
+        yield* scoped(function* () {
+          const platform = Object.getOwnPropertyDescriptor(process, "platform");
+          yield* ensure(() => {
+            Reflect.deleteProperty(process, "platform");
+            if (platform) {
+              Object.defineProperty(process, "platform", platform);
+            }
+          });
+          Object.defineProperty(process, "platform", { configurable: true, value: "darwin" });
+          yield* useScriptedFlock([], 0, (descriptor) => {
+            opened = descriptor;
+            // Synchronous FFI callback: verify the opened descriptor's file
+            // identity before `flush` closes it on rejection.
+            // oxlint-disable-next-line local/no-sync-filesystem
+            const current = fstatSync(descriptor);
+            matchedTarget = current.dev === identity.dev && current.ino === identity.ino;
+            return -1;
+          });
+          const host = createBunAgentSessionHost(dir)!;
+          try {
+            yield* until(host.flush(target));
+          } catch (error) {
+            raised = String(error);
+          }
+        });
+
+        expect(raised).toContain("advisory lock call");
+        expect(matchedTarget).toBe(true);
+
+        // Unrelated descriptor churn in both directions must not affect the check.
+        const occupant = yield* until(open("/dev/null"));
+        yield* ensure(() => until(occupant.close()));
+        lowerClosed = true;
+        yield* until(lower.close());
+
+        let stillOpen = false;
+        try {
+          const current = yield* until(fstatDescriptor(opened!));
+          stillOpen = current.dev === identity.dev && current.ino === identity.ino;
+        } catch (error) {
+          if (Reflect.get(Object(error), "code") !== "EBADF") {
+            throw error;
+          }
         }
-        const before = yield* lowest();
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const failed = yield* until(
-            host.flush("/dev/null").then(
-              () => false,
-              () => true,
-            ),
-          );
-          expect(failed).toBe(true);
-        }
-        expect(yield* lowest()).toBe(before);
+        expect(stillOpen).toBe(false);
       });
 
       it("a session record is flushed once, out of a macOS drive's own cache", function* () {
