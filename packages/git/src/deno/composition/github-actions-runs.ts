@@ -399,7 +399,7 @@ function* observe<T extends Json>(
     headers = yield* authorizedHeaders(access, false);
   } catch {
     // Withholds the credential source's own text.
-    throw new Error(`${element} could not authenticate with GitHub.`);
+    throw new Error(`${element}: XMD couldn’t load a GitHub credential.`);
   }
   // Stops a read this host has no credential for.
   if (headers === undefined) {
