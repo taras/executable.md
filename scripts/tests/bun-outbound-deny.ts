@@ -13,37 +13,42 @@
  *   restoring the exact original host uid/gid/groups when AppArmor restricts
  *   unprivileged user namespaces
  * - Windows (`win32`): runner-local Windows Defender Firewall outbound block
- *   rule (`New-NetFirewallRule` / `Remove-NetFirewallRule` in `finally`) scoped
- *   exclusively to a private copy of `bun.exe`, allowed only in disposable
- *   Windows runners (`GITHUB_ACTIONS=true` or
+ *   rule (`netsh.exe advfirewall firewall add rule` / `delete rule` in
+ *   `finally`) scoped exclusively to a canonical private copy of `bun.exe`,
+ *   allowed only in disposable Windows runners (`GITHUB_ACTIONS=true` or
  *   `XMD_BUN_DISPOSABLE_WINDOWS_FIREWALL=1`), retaining loopback for
  *   application tests
  */
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
+import { realpath as realpathCallback, rmSync } from "node:fs";
 import { chmod, copyFile, mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, posix, win32 } from "node:path";
 import process from "node:process";
+import { promisify } from "node:util";
 
 export const DEFAULT_WINDOWS_OUTBOUND_PROBE_URL = "https://registry.npmjs.org/-/ping";
 export const OUTBOUND_PROBE_MARKER = "XMD_OUTBOUND_PROBE_OK";
+export const OUTBOUND_PROBE_NETWORK_ERROR_MARKER = "XMD_OUTBOUND_PROBE_FETCH_ERROR";
+export const OUTBOUND_PROBE_NETWORK_ERROR_EXIT_CODE = 43;
 export const MACOS_SANDBOX_PROFILE = "(version 1)(allow default)(deny network-outbound)";
 
-const WINDOWS_FIREWALL_ENV_KEYS = [
-  "PATH",
-  "SYSTEMROOT",
-  "SystemRoot",
-  "SYSTEMDRIVE",
-  "SystemDrive",
-  "WINDIR",
-  "COMSPEC",
-  "PATHEXT",
-  "TEMP",
-  "TMP",
-  "USERPROFILE",
-] as const;
+const WINDOWS_FIREWALL_ENV_KEYS_LOWER = new Set([
+  "path",
+  "systemroot",
+  "systemdrive",
+  "windir",
+  "comspec",
+  "pathext",
+  "temp",
+  "tmp",
+  "userprofile",
+]);
+
+const WINDOWS_RULE_CREATE_TIMEOUT_MS = 30_000;
+const WINDOWS_RULE_CLEANUP_TIMEOUT_MS = 15_000;
+const WINDOWS_EXIT_HOOK_TIMEOUT_MS = 10_000;
 
 export interface CommandExecOptions {
   readonly command: string;
@@ -99,7 +104,7 @@ export interface OutboundDenyOptions {
   readonly gid?: number;
   readonly groups?: readonly number[];
   readonly ruleName?: string;
-  readonly copyPrivateBun?: (source: string, destination: string) => Promise<void>;
+  readonly copyPrivateBun?: (source: string, destination: string) => Promise<string | void>;
   readonly removePrivateBunDir?: (dir: string) => Promise<void>;
   readonly registerProcessCleanup?: (cleanup: () => void) => () => void;
 }
@@ -155,7 +160,13 @@ export function resolveWindowsProbeUrl(env: Readonly<Record<string, string | und
 
 function buildFetchProbeScript(url: string, timeoutMs: number): string {
   return [
-    `const response = await fetch(${JSON.stringify(url)}, { signal: AbortSignal.timeout(${timeoutMs}) });`,
+    "let response;",
+    "try {",
+    `  response = await fetch(${JSON.stringify(url)}, { signal: AbortSignal.timeout(${timeoutMs}) });`,
+    "} catch (error) {",
+    `  console.error(${JSON.stringify(OUTBOUND_PROBE_NETWORK_ERROR_MARKER)} + " " + String(error));`,
+    `  process.exit(${OUTBOUND_PROBE_NETWORK_ERROR_EXIT_CODE});`,
+    "}",
     "const body = await response.text();",
     "if (!response.ok) {",
     "  console.error(`HTTP ${response.status}: ${body.slice(0, 200)}`);",
@@ -163,6 +174,16 @@ function buildFetchProbeScript(url: string, timeoutMs: number): string {
     "}",
     `console.log(${JSON.stringify(OUTBOUND_PROBE_MARKER)} + " " + response.status + " " + body.slice(0, 120));`,
   ].join(" ");
+}
+
+function isFetchNetworkRejectionOutcome(outcome: CommandExecOutcome): boolean {
+  return (
+    !outcome.timedOut &&
+    outcome.signal === null &&
+    outcome.status === OUTBOUND_PROBE_NETWORK_ERROR_EXIT_CODE &&
+    !outcome.stdout.includes(OUTBOUND_PROBE_MARKER) &&
+    outcome.stderr.includes(OUTBOUND_PROBE_NETWORK_ERROR_MARKER)
+  );
 }
 
 function formatOutcome(label: string, hostTarget: string, outcome: CommandExecOutcome): string {
@@ -177,29 +198,50 @@ function formatOutcome(label: string, hostTarget: string, outcome: CommandExecOu
   ].join("\n");
 }
 
-function buildWindowsPowerShellPath(env: Readonly<Record<string, string | undefined>>): string {
-  const sysRoot = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
-  return win32.join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+function lookupEnvCaseInsensitive(
+  env: Readonly<Record<string, string | undefined>>,
+  targetLower: string,
+): string | undefined {
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && key.toLowerCase() === targetLower) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
-function buildWindowsPowerShellEnv(
+function buildWindowsNetshPath(env: Readonly<Record<string, string | undefined>>): string {
+  const sysRoot =
+    lookupEnvCaseInsensitive(env, "systemroot") ??
+    lookupEnvCaseInsensitive(env, "windir") ??
+    "C:\\Windows";
+  return win32.join(sysRoot, "System32", "netsh.exe");
+}
+
+function buildWindowsFirewallEnv(
   hostEnv: Readonly<Record<string, string | undefined>>,
-  extra: Record<string, string>,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   const seen = new Set<string>();
-  for (const key of WINDOWS_FIREWALL_ENV_KEYS) {
-    const lower = key.toLowerCase();
-    if (seen.has(lower)) {
+  for (const [key, value] of Object.entries(hostEnv)) {
+    if (value === undefined) {
       continue;
     }
-    const value = hostEnv[key];
-    if (value !== undefined) {
-      env[key] = value;
-      seen.add(lower);
+    const lower = key.toLowerCase();
+    if (!WINDOWS_FIREWALL_ENV_KEYS_LOWER.has(lower) || seen.has(lower)) {
+      continue;
     }
+    env[key] = value;
+    seen.add(lower);
   }
-  return { ...env, ...extra };
+  return env;
+}
+
+function normalizeWindowsProgramPath(path: string): string {
+  if (/^\\\\\?\\[A-Za-z]:\\/.test(path)) {
+    return path.slice(4);
+  }
+  return path;
 }
 
 function buildWindowsFirewallRuleName(customName: string | undefined): string {
@@ -211,35 +253,50 @@ function buildWindowsFirewallRuleName(customName: string | undefined): string {
   return name;
 }
 
-const CREATE_WINDOWS_RULE_PS =
-  "$ErrorActionPreference = 'Stop'; " +
-  "New-NetFirewallRule -Name $env:XMD_FW_RULE_NAME -DisplayName $env:XMD_FW_RULE_NAME " +
-  "-Direction Outbound -Action Block -Program $env:XMD_FW_PROGRAM -Profile Any -Enabled True | Out-Null";
+function buildWindowsNetshAddRuleArgs(ruleName: string, programPath: string): readonly string[] {
+  return [
+    "advfirewall",
+    "firewall",
+    "add",
+    "rule",
+    `name=${ruleName}`,
+    "dir=out",
+    "action=block",
+    `program=${programPath}`,
+    "profile=any",
+    "enable=yes",
+  ];
+}
 
-const REMOVE_WINDOWS_RULE_PS =
-  "$ErrorActionPreference = 'Stop'; " +
-  "Get-NetFirewallRule -Name $env:XMD_FW_RULE_NAME -ErrorAction SilentlyContinue | " +
-  "Remove-NetFirewallRule -ErrorAction Stop";
+function buildWindowsNetshDeleteRuleArgs(ruleName: string): readonly string[] {
+  return ["advfirewall", "firewall", "delete", "rule", `name=${ruleName}`];
+}
 
-const INSPECT_WINDOWS_PROFILES_PS =
-  "$ErrorActionPreference = 'Stop'; " +
-  "Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultOutboundAction | ConvertTo-Json -Compress";
-
-const POWERSHELL_BASE_ARGS = [
-  "-NoProfile",
-  "-NonInteractive",
-  "-ExecutionPolicy",
-  "Bypass",
-  "-Command",
+const WINDOWS_NETSH_INSPECT_PROFILES_ARGS = [
+  "advfirewall",
+  "show",
+  "allprofiles",
+  "state",
 ] as const;
 
-async function defaultCopyPrivateBun(source: string, destination: string): Promise<void> {
-  const resolvedSource = await realpath(source);
+function isWindowsFirewallRuleAbsentOutcome(outcome: CommandExecOutcome): boolean {
+  if (outcome.timedOut || outcome.signal !== null || outcome.status !== 1) {
+    return false;
+  }
+  return /\bno rules match\b/i.test(`${outcome.stdout}\n${outcome.stderr}`);
+}
+
+const realpathNativeAsync: (path: string) => Promise<string> =
+  typeof realpathCallback.native === "function" ? promisify(realpathCallback.native) : realpath;
+
+async function defaultCopyPrivateBun(source: string, destination: string): Promise<string> {
+  const resolvedSource = await realpathNativeAsync(source);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(resolvedSource, destination);
   if (process.platform !== "win32") {
     await chmod(destination, 0o755);
   }
+  return normalizeWindowsProgramPath(await realpathNativeAsync(destination));
 }
 
 async function defaultRemovePrivateBunDir(dir: string): Promise<void> {
@@ -558,14 +615,18 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
 
   const probeUrl = resolveWindowsProbeUrl(hostEnv);
   const ruleName = buildWindowsFirewallRuleName(options.ruleName);
-  const powershell = buildWindowsPowerShellPath(hostEnv);
-  const privateBunDir = win32.join(options.workRoot, "offline-bun");
-  const privateBunExe = win32.join(privateBunDir, "bun.exe");
+  const netsh = buildWindowsNetshPath(hostEnv);
+  const firewallEnv = buildWindowsFirewallEnv(hostEnv);
+  const initialPrivateBunDir = win32.join(options.workRoot, "offline-bun");
+  const initialPrivateBunExe = win32.join(initialPrivateBunDir, "bun.exe");
   const copyPrivateBun = options.copyPrivateBun ?? defaultCopyPrivateBun;
   const removePrivateBunDir = options.removePrivateBunDir ?? defaultRemovePrivateBunDir;
   const registerProcessCleanup = options.registerProcessCleanup ?? defaultRegisterProcessCleanup;
 
+  let privateBunDir = initialPrivateBunDir;
+  let privateBunExe = initialPrivateBunExe;
   let ruleAttempted = false;
+  let ruleCreated = false;
   let disposed = false;
   let unregisterExitHook: (() => void) | undefined;
 
@@ -579,18 +640,27 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
 
     const errors: string[] = [];
     if (ruleAttempted) {
-      const removeOutcome = await options.runCommand({
-        command: powershell,
-        argv: [...POWERSHELL_BASE_ARGS, REMOVE_WINDOWS_RULE_PS],
-        cwd: options.cwd,
-        env: buildWindowsPowerShellEnv(hostEnv, { XMD_FW_RULE_NAME: ruleName }),
-        timeoutMs: 30_000,
-      });
-      if (removeOutcome.status !== 0 || removeOutcome.timedOut) {
-        errors.push(
-          `failed to remove Windows firewall rule ${ruleName}\n` +
-            formatOutcome("windows-rule-remove", options.hostTarget, removeOutcome),
-        );
+      try {
+        const removeOutcome = await options.runCommand({
+          command: netsh,
+          argv: buildWindowsNetshDeleteRuleArgs(ruleName),
+          cwd: options.cwd,
+          env: firewallEnv,
+          timeoutMs: WINDOWS_RULE_CLEANUP_TIMEOUT_MS,
+        });
+        const cleanRemoval =
+          (removeOutcome.status === 0 &&
+            removeOutcome.signal === null &&
+            !removeOutcome.timedOut) ||
+          (!ruleCreated && isWindowsFirewallRuleAbsentOutcome(removeOutcome));
+        if (!cleanRemoval) {
+          errors.push(
+            `failed to remove Windows firewall rule ${ruleName}\n` +
+              formatOutcome("windows-rule-remove", options.hostTarget, removeOutcome),
+          );
+        }
+      } catch (error) {
+        errors.push(`failed to remove Windows firewall rule ${ruleName}: ${why(error)}`);
       }
     }
     try {
@@ -603,9 +673,19 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     }
   };
 
-  await copyPrivateBun(options.bunExecutable, privateBunExe);
-
   try {
+    const copiedPath = await copyPrivateBun(options.bunExecutable, initialPrivateBunExe);
+    if (typeof copiedPath === "string" && copiedPath.length > 0) {
+      privateBunExe = normalizeWindowsProgramPath(copiedPath);
+      privateBunDir = win32.dirname(privateBunExe);
+    }
+
+    if (/["\r\n]/.test(privateBunExe)) {
+      throw new Error(
+        `Windows private Bun executable path contains unsupported characters (${privateBunExe})`,
+      );
+    }
+
     // 1. Confirm the private Bun copy executes cleanly before touching firewall rules.
     const preLiveness = await options.runCommand({
       command: privateBunExe,
@@ -616,6 +696,7 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     });
     if (
       preLiveness.status !== 0 ||
+      preLiveness.signal !== null ||
       preLiveness.timedOut ||
       preLiveness.stdout.trim() !== options.expectedBunVersion
     ) {
@@ -636,6 +717,7 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     });
     if (
       control.status !== 0 ||
+      control.signal !== null ||
       control.timedOut ||
       !control.stdout.includes(OUTBOUND_PROBE_MARKER)
     ) {
@@ -652,11 +734,12 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
       if (disposed) {
         return;
       }
-      spawnSync(powershell, [...POWERSHELL_BASE_ARGS, REMOVE_WINDOWS_RULE_PS], {
+      spawnSync(netsh, buildWindowsNetshDeleteRuleArgs(ruleName), {
         cwd: options.cwd,
-        env: buildWindowsPowerShellEnv(hostEnv, { XMD_FW_RULE_NAME: ruleName }),
+        env: firewallEnv,
         stdio: "ignore",
-        timeout: 15_000,
+        timeout: WINDOWS_EXIT_HOOK_TIMEOUT_MS,
+        windowsHide: true,
       });
       try {
         // Synchronous exit safety net cleans private Bun copy if teardown was bypassed.
@@ -668,21 +751,19 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     });
 
     const createOutcome = await options.runCommand({
-      command: powershell,
-      argv: [...POWERSHELL_BASE_ARGS, CREATE_WINDOWS_RULE_PS],
+      command: netsh,
+      argv: buildWindowsNetshAddRuleArgs(ruleName, privateBunExe),
       cwd: options.cwd,
-      env: buildWindowsPowerShellEnv(hostEnv, {
-        XMD_FW_RULE_NAME: ruleName,
-        XMD_FW_PROGRAM: privateBunExe,
-      }),
-      timeoutMs: 30_000,
+      env: firewallEnv,
+      timeoutMs: WINDOWS_RULE_CREATE_TIMEOUT_MS,
     });
-    if (createOutcome.status !== 0 || createOutcome.timedOut) {
+    if (createOutcome.status !== 0 || createOutcome.signal !== null || createOutcome.timedOut) {
       throw new Error(
-        `missing OS outbound-deny capability on Windows: New-NetFirewallRule failed for ${privateBunExe}\n` +
+        `missing OS outbound-deny capability on Windows: netsh advfirewall firewall add rule failed for ${privateBunExe}\n` +
           formatOutcome("windows-rule-create", options.hostTarget, createOutcome),
       );
     }
+    ruleCreated = true;
 
     // 4. Verify the private Bun executable still launches under the firewall rule.
     const postLiveness = await options.runCommand({
@@ -694,6 +775,7 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     });
     if (
       postLiveness.status !== 0 ||
+      postLiveness.signal !== null ||
       postLiveness.timedOut ||
       postLiveness.stdout.trim() !== options.expectedBunVersion
     ) {
@@ -714,21 +796,50 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     });
     if (denied.status === 0 || denied.stdout.includes(OUTBOUND_PROBE_MARKER)) {
       const profileOutcome = await options.runCommand({
-        command: powershell,
-        argv: [...POWERSHELL_BASE_ARGS, INSPECT_WINDOWS_PROFILES_PS],
+        command: netsh,
+        argv: WINDOWS_NETSH_INSPECT_PROFILES_ARGS,
         cwd: options.cwd,
-        env: buildWindowsPowerShellEnv(hostEnv, {}),
-        timeoutMs: 15_000,
+        env: firewallEnv,
+        timeoutMs: WINDOWS_RULE_CLEANUP_TIMEOUT_MS,
       });
       throw new Error(
         `missing OS outbound-deny enforcement on Windows: fetch to ${probeUrl} succeeded despite ` +
-          `New-NetFirewallRule (${ruleName}) for ${privateBunExe}\n` +
+          `Windows Defender Firewall rule (${ruleName}) for ${privateBunExe}\n` +
           `firewall profiles: ${profileOutcome.stdout.trim() || profileOutcome.stderr.trim() || "<unavailable>"}\n` +
           formatOutcome("windows-denied", options.hostTarget, denied),
       );
     }
+    if (!isFetchNetworkRejectionOutcome(denied)) {
+      throw new Error(
+        `missing OS outbound-deny enforcement on Windows: denied probe to ${probeUrl} did not fail ` +
+          `with a fetch network rejection (expected exit=${OUTBOUND_PROBE_NETWORK_ERROR_EXIT_CODE}, ` +
+          `signal=null, timedOut=false, marker=${OUTBOUND_PROBE_NETWORK_ERROR_MARKER})\n` +
+          formatOutcome("windows-denied", options.hostTarget, denied),
+      );
+    }
 
-    // 6. Verify loopback remains available for application tests outside the blocked executable.
+    // 6. Confirm the same external URL remains reachable through original Bun while the rule is active.
+    const activeControl = await options.runCommand({
+      command: options.bunExecutable,
+      argv: ["--no-install", "--no-env-file", "-e", externalProbeScript],
+      cwd: options.cwd,
+      env: options.probeEnv,
+      timeoutMs: 20_000,
+    });
+    if (
+      activeControl.status !== 0 ||
+      activeControl.signal !== null ||
+      activeControl.timedOut ||
+      !activeControl.stdout.includes(OUTBOUND_PROBE_MARKER)
+    ) {
+      throw new Error(
+        `active-rule reachable external network control failed via original Bun on Windows (${probeUrl}); ` +
+          "cannot distinguish firewall denial from a transient external outage\n" +
+          formatOutcome("windows-active-control", options.hostTarget, activeControl),
+      );
+    }
+
+    // 7. Verify loopback remains available for application tests outside the blocked executable.
     const loopbackScript = buildFetchProbeScript(options.localLoopbackProbeUrl, 10_000);
     const loopback = await options.runCommand({
       command: options.bunExecutable,
@@ -739,6 +850,7 @@ async function createWindowsSession(options: OutboundDenyOptions): Promise<Outbo
     });
     if (
       loopback.status !== 0 ||
+      loopback.signal !== null ||
       loopback.timedOut ||
       !loopback.stdout.includes(OUTBOUND_PROBE_MARKER) ||
       !loopback.stdout.includes("probe-ok")
