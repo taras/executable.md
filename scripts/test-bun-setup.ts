@@ -15,21 +15,22 @@
 import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  cpSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { readFileSync } from "node:fs";
 import type { Stats } from "node:fs";
+import {
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
@@ -90,17 +91,15 @@ function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function sha256File(path: string): string {
-  // Driver hashes exported artifacts and markers inside disposable trees.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
+async function sha256File(path: string): Promise<string> {
+  return createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
 }
 
-function lstatOrNone(path: string): Stats | undefined {
+async function lstatOrNone(path: string): Promise<Stats | undefined> {
   try {
-    // Bootstrap and disposable-tree assertions inspect links without following them.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    return lstatSync(path);
+    return await lstat(path);
   } catch (error) {
     if (
       error instanceof Error &&
@@ -113,23 +112,19 @@ function lstatOrNone(path: string): Stats | undefined {
   }
 }
 
-function ensureDirSync(path: string): void {
-  // Bootstrap creates private disposable scratch directories before setup.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  mkdirSync(path, { recursive: true });
+async function ensureDir(path: string): Promise<void> {
+  await mkdir(path, { recursive: true });
 }
 
-function listDirSync(path: string): string[] {
-  // Disposable-tree checks inspect cache emptiness and generated entry sets.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  return readdirSync(path).toSorted();
+async function listDir(path: string): Promise<string[]> {
+  return (await readdir(path)).toSorted();
 }
 
-function snapshotGeneratedDirs(repoRoot: string): Record<string, string> {
+async function snapshotGeneratedDirs(repoRoot: string): Promise<Record<string, string>> {
   const entries: Record<string, string> = {};
-  const walk = (relDir: string): void => {
+  const walk = async (relDir: string): Promise<void> => {
     const absDir = join(repoRoot, relDir);
-    const stat = lstatOrNone(absDir);
+    const stat = await lstatOrNone(absDir);
     if (stat === undefined) {
       return;
     }
@@ -137,26 +132,26 @@ function snapshotGeneratedDirs(repoRoot: string): Record<string, string> {
       entries[relDir] = `non-dir:${stat.isSymbolicLink() ? "symlink" : "other"}`;
       return;
     }
-    for (const name of listDirSync(absDir)) {
+    for (const name of await listDir(absDir)) {
       const rel = `${relDir}/${name}`;
       const abs = join(repoRoot, rel);
-      const child = lstatOrNone(abs);
+      const child = await lstatOrNone(abs);
       if (child === undefined) {
         continue;
       }
       if (child.isSymbolicLink()) {
         entries[rel] = "symlink";
       } else if (child.isDirectory()) {
-        walk(rel);
+        await walk(rel);
       } else if (child.isFile()) {
-        entries[rel] = sha256File(abs);
+        entries[rel] = await sha256File(abs);
       } else {
         entries[rel] = "other";
       }
     }
   };
   for (const pkg of ["acp", "core", "cli", "web"]) {
-    walk(`packages/${pkg}/generated`);
+    await walk(`packages/${pkg}/generated`);
   }
   return entries;
 }
@@ -316,14 +311,18 @@ function runGitSync(cwd: string, args: readonly string[]): Buffer {
   return result.stdout ?? Buffer.alloc(0);
 }
 
-function exportTreeToDirectory(sourceRepo: string, tree: string, destDir: string): void {
+async function exportTreeToDirectory(
+  sourceRepo: string,
+  tree: string,
+  destDir: string,
+): Promise<void> {
   const verified = runGitSync(sourceRepo, ["rev-parse", "--verify", `${tree}^{tree}`])
     .toString("utf8")
     .trim();
   if (verified !== tree) {
     throw new Error(`git tree ${tree} resolved to ${verified}`);
   }
-  ensureDirSync(destDir);
+  await ensureDir(destDir);
   const tarBytes = runGitSync(sourceRepo, ["archive", "--format=tar", tree]);
   const untar = spawnSync("tar", ["-xf", "-", "-C", destDir], {
     input: tarBytes,
@@ -475,28 +474,28 @@ function runSubprocess(options: {
   });
 }
 
-function findRustupDir(inheritedPath: string | undefined): string | undefined {
+async function findRustupDir(inheritedPath: string | undefined): Promise<string | undefined> {
   if (!inheritedPath) {
     return undefined;
   }
   const binary = WINDOWS ? "rustup.exe" : "rustup";
   for (const dir of inheritedPath.split(delimiter)) {
-    if (dir !== "" && lstatOrNone(join(dir, binary)) !== undefined) {
+    if (dir !== "" && (await lstatOrNone(join(dir, binary))) !== undefined) {
       return dir;
     }
   }
   const defaultCargoBin = process.env.HOME ? join(process.env.HOME, ".cargo", "bin") : undefined;
-  if (defaultCargoBin && lstatOrNone(join(defaultCargoBin, binary)) !== undefined) {
+  if (defaultCargoBin && (await lstatOrNone(join(defaultCargoBin, binary))) !== undefined) {
     return defaultCargoBin;
   }
   return undefined;
 }
 
-function directoryHasForbiddenJsTool(dir: string): string | undefined {
+async function directoryHasForbiddenJsTool(dir: string): Promise<string | undefined> {
   for (const tool of FORBIDDEN_PATH_TOOLS) {
     const names = WINDOWS ? [`${tool}.exe`, `${tool}.cmd`, `${tool}.bat`] : [tool];
     for (const name of names) {
-      if (lstatOrNone(join(dir, name)) !== undefined) {
+      if ((await lstatOrNone(join(dir, name))) !== undefined) {
         return join(dir, name);
       }
     }
@@ -504,10 +503,10 @@ function directoryHasForbiddenJsTool(dir: string): string | undefined {
   return undefined;
 }
 
-function buildCleanPath(options: {
+async function buildCleanPath(options: {
   readonly includeRustup: boolean;
   readonly inheritedPath: string | undefined;
-}): string {
+}): Promise<string> {
   const dirs: string[] = [];
   if (WINDOWS) {
     const sysRoot = process.env.SystemRoot ?? "C:\\Windows";
@@ -517,18 +516,18 @@ function buildCleanPath(options: {
         if (dir === "" || dirs.includes(dir)) {
           continue;
         }
-        if (directoryHasForbiddenJsTool(dir) === undefined) {
+        if ((await directoryHasForbiddenJsTool(dir)) === undefined) {
           dirs.push(dir);
         }
       }
     }
   } else {
     if (options.includeRustup) {
-      const rustupDir = findRustupDir(options.inheritedPath);
+      const rustupDir = await findRustupDir(options.inheritedPath);
       if (rustupDir === undefined) {
         throw new Error("environment: rustup proxy directory is required for local Rust producers");
       }
-      const forbiddenInRustup = directoryHasForbiddenJsTool(rustupDir);
+      const forbiddenInRustup = await directoryHasForbiddenJsTool(rustupDir);
       if (forbiddenInRustup !== undefined) {
         throw new Error(
           `environment: rustup directory ${rustupDir} contains forbidden JS tool ${forbiddenInRustup}`,
@@ -537,8 +536,8 @@ function buildCleanPath(options: {
       dirs.push(rustupDir);
     }
     for (const sysDir of ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]) {
-      if (lstatOrNone(sysDir)?.isDirectory()) {
-        const forbidden = directoryHasForbiddenJsTool(sysDir);
+      if ((await lstatOrNone(sysDir))?.isDirectory()) {
+        const forbidden = await directoryHasForbiddenJsTool(sysDir);
         if (forbidden !== undefined) {
           throw new Error(
             `environment: system directory ${sysDir} contains forbidden JS tool ${forbidden}`,
@@ -551,12 +550,12 @@ function buildCleanPath(options: {
   return dirs.join(delimiter);
 }
 
-function buildPrivatePhaseEnv(options: {
+async function buildPrivatePhaseEnv(options: {
   readonly phaseRoot: string;
   readonly pathValue: string;
   readonly includeProxies: boolean;
   readonly bunRegistry?: string;
-}): { readonly env: Record<string, string>; readonly bunCacheDir: string } {
+}): Promise<{ readonly env: Record<string, string>; readonly bunCacheDir: string }> {
   const dirs = {
     home: join(options.phaseRoot, "home"),
     xdgConfig: join(options.phaseRoot, "xdg-config"),
@@ -567,7 +566,7 @@ function buildPrivatePhaseEnv(options: {
     cargo: join(options.phaseRoot, "cargo"),
   };
   for (const dir of Object.values(dirs)) {
-    ensureDirSync(dir);
+    await ensureDir(dir);
   }
   const env: Record<string, string> = {
     PATH: options.pathValue,
@@ -874,7 +873,7 @@ function runWebFormProbe(options: {
  */
 export async function runExportedProof(options: ExportedProofOptions): Promise<void> {
   const { checkoutDir, workRoot, bunExecutable, args } = options;
-  const sourceGeneratedBefore = snapshotGeneratedDirs(options.sourceRepo);
+  const sourceGeneratedBefore = await snapshotGeneratedDirs(options.sourceRepo);
 
   // Import built-in-only helpers directly from the exported checkout.
   const bunHostMod = await import(pathToFileURL(join(checkoutDir, "scripts/lib/bun-host.ts")).href);
@@ -915,16 +914,16 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
     "packages/cli/generated",
     "packages/web/generated",
   ]) {
-    if (lstatOrNone(join(checkoutDir, rel)) !== undefined) {
+    if ((await lstatOrNone(join(checkoutDir, rel))) !== undefined) {
       throw new Error(`[cold] fresh checkout unexpectedly contains ${rel}`);
     }
   }
 
-  const setupPath = buildCleanPath({
+  const setupPath = await buildCleanPath({
     includeRustup: needsLocalRust,
     inheritedPath: process.env.PATH,
   });
-  const { env: setupEnv, bunCacheDir: setupCacheDir } = buildPrivatePhaseEnv({
+  const { env: setupEnv, bunCacheDir: setupCacheDir } = await buildPrivatePhaseEnv({
     phaseRoot: join(workRoot, "phase-setup"),
     pathValue: setupPath,
     includeProxies: true,
@@ -1010,10 +1009,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         ),
       );
     }
-    if (lstatOrNone(join(checkoutDir, "node_modules")) !== undefined) {
+    if ((await lstatOrNone(join(checkoutDir, "node_modules"))) !== undefined) {
       throw new Error(`[cold-refusal] ${check.name} created node_modules`);
     }
-    if (listDirSync(setupCacheDir).length !== 0) {
+    if ((await listDir(setupCacheDir)).length !== 0) {
       throw new Error(`[cold-refusal] ${check.name} populated BUN_INSTALL_CACHE_DIR`);
     }
   }
@@ -1021,15 +1020,12 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
   // F1 cold sentinel: damaged effection link/entry must refuse before resolution and never execute sentinel.
   const coldSentinelFile = join(workRoot, "cold-effection-sentinel.txt");
   const coldEffectionDir = join(checkoutDir, "node_modules/effection");
-  ensureDirSync(coldEffectionDir);
-  // Disposable cold-refusal sentinel inside scratch checkout, removed before setup.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
+  await ensureDir(coldEffectionDir);
+  await writeFile(
     join(coldEffectionDir, "package.json"),
     '{"name":"effection","version":"4.1.0","main":"index.js"}\n',
   );
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
+  await writeFile(
     join(coldEffectionDir, "index.js"),
     `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(coldSentinelFile)}, "ran");\n`,
   );
@@ -1046,7 +1042,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       if (
         sentinelRun.status === 0 ||
         !/setup-bun\.ts|\.xmd-bun-prepared\.json/.test(combined) ||
-        lstatOrNone(coldSentinelFile) !== undefined
+        (await lstatOrNone(coldSentinelFile)) !== undefined
       ) {
         throw new Error(
           formatFailureContext(
@@ -1059,8 +1055,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       }
     }
   } finally {
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(join(checkoutDir, "node_modules"), { recursive: true, force: true });
+    await rm(join(checkoutDir, "node_modules"), { recursive: true, force: true });
   }
   console.log(
     `[phase 1/6] passed (${coldCases.length} cold refusals + damaged-Effection sentinel, zero install/cache writes)`,
@@ -1068,7 +1063,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
   // Phase 2: Real full Bun setup from zero.
   console.log("[phase 2/6] running real full Bun setup from zero");
-  const lockBefore = sha256File(join(checkoutDir, "bun.lock"));
+  const lockBefore = await sha256File(join(checkoutDir, "bun.lock"));
   const setupArgv = [
     "--no-install",
     "--no-env-file",
@@ -1093,22 +1088,22 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       ),
     );
   }
-  const lockAfterSetup = sha256File(join(checkoutDir, "bun.lock"));
+  const lockAfterSetup = await sha256File(join(checkoutDir, "bun.lock"));
   if (lockBefore !== lockAfterSetup) {
     throw new Error(
       `[setup-from-zero] bun.lock changed: before=${lockBefore} after=${lockAfterSetup}`,
     );
   }
-  if (lstatOrNone(join(checkoutDir, preparedMod.PREPARED_MARKER)) !== undefined) {
+  if ((await lstatOrNone(join(checkoutDir, preparedMod.PREPARED_MARKER))) !== undefined) {
     throw new Error(`[setup-from-zero] Deno marker ${preparedMod.PREPARED_MARKER} must not exist`);
   }
   const bunMarkerPath = join(checkoutDir, preparedMod.BUN_PREPARED_MARKER);
-  if (!lstatOrNone(bunMarkerPath)?.isFile()) {
+  if (!(await lstatOrNone(bunMarkerPath))?.isFile()) {
     throw new Error(`[setup-from-zero] missing regular file ${preparedMod.BUN_PREPARED_MARKER}`);
   }
   const preparedRecord = preparedBunMod.verifyBunPrepared({ root: checkoutDir });
   const initialWebReceipt = preparedBunMod.verifyBunWebCurrent(checkoutDir);
-  const markerShaAfterSetup = sha256File(bunMarkerPath);
+  const markerShaAfterSetup = await sha256File(bunMarkerPath);
   if (
     args.mode === "revision" &&
     sourceGeneratedBefore["packages/acp/generated/claude-snapshot.ts"] !== undefined &&
@@ -1164,8 +1159,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
   // F1: Warm a cache with setup-bun-deps.ts, replay --offline in another empty tree on that warm cache,
   // and fail --offline in a third empty tree on a cold cache. Neither creates readiness.
   const replayRoot = join(workRoot, "phase-deps-replay");
-  const prepareMinimalReplayTree = (dest: string): void => {
-    ensureDirSync(join(dest, "scripts/lib"));
+  const prepareMinimalReplayTree = async (dest: string): Promise<void> => {
+    await ensureDir(join(dest, "scripts/lib"));
     for (const rel of [
       "package.json",
       "bun.lock",
@@ -1174,16 +1169,13 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       "scripts/setup-bun-deps.ts",
       "scripts/lib/bun-workspace-lock.ts",
     ]) {
-      // Disposable replay fixture files inside private scratch root.
-      // oxlint-disable-next-line local/no-sync-filesystem
-      cpSync(join(checkoutDir, rel), join(dest, rel));
+      await cp(join(checkoutDir, rel), join(dest, rel));
     }
-    for (const member of listDirSync(join(checkoutDir, "packages"))) {
+    for (const member of await listDir(join(checkoutDir, "packages"))) {
       const pkgJson = join(checkoutDir, "packages", member, "package.json");
-      if (lstatOrNone(pkgJson)?.isFile()) {
-        ensureDirSync(join(dest, "packages", member));
-        // oxlint-disable-next-line local/no-sync-filesystem
-        cpSync(pkgJson, join(dest, "packages", member, "package.json"));
+      if ((await lstatOrNone(pkgJson))?.isFile()) {
+        await ensureDir(join(dest, "packages", member));
+        await cp(pkgJson, join(dest, "packages", member, "package.json"));
       }
     }
   };
@@ -1191,17 +1183,17 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
   const seedTree = join(replayRoot, "seed-tree");
   const warmTree = join(replayRoot, "warm-tree");
   const coldTree = join(replayRoot, "cold-tree");
-  const offlinePath = buildCleanPath({
+  const offlinePath = await buildCleanPath({
     includeRustup: false,
     inheritedPath: process.env.PATH,
   });
   let warmedCacheDir: string;
   try {
-    prepareMinimalReplayTree(seedTree);
-    prepareMinimalReplayTree(warmTree);
-    prepareMinimalReplayTree(coldTree);
+    await prepareMinimalReplayTree(seedTree);
+    await prepareMinimalReplayTree(warmTree);
+    await prepareMinimalReplayTree(coldTree);
 
-    const { env: seedEnv, bunCacheDir } = buildPrivatePhaseEnv({
+    const { env: seedEnv, bunCacheDir } = await buildPrivatePhaseEnv({
       phaseRoot: join(replayRoot, "seed-env"),
       pathValue: offlinePath,
       includeProxies: true,
@@ -1224,12 +1216,11 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         ),
       );
     }
-    if (lstatOrNone(join(seedTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
+    if ((await lstatOrNone(join(seedTree, preparedMod.BUN_PREPARED_MARKER))) !== undefined) {
       throw new Error("[deps-replay:seed] unexpectedly created Bun readiness marker");
     }
   } catch (error) {
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(replayRoot, { recursive: true, force: true });
+    await rm(replayRoot, { recursive: true, force: true });
     throw error;
   }
 
@@ -1237,7 +1228,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
   // before warm offline replay and all offline build/verification phases, with guaranteed
   // cleanup in `finally` and loopback retained for actual application tests.
   const probeServer = await startLocalProbeServer();
-  const { env: baseProbeEnv } = buildPrivatePhaseEnv({
+  const { env: baseProbeEnv } = await buildPrivatePhaseEnv({
     phaseRoot: join(workRoot, "phase-outbound-probe"),
     pathValue: offlinePath,
     includeProxies: false,
@@ -1270,7 +1261,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         try {
           // 2. Replay setup-bun-deps.ts --offline on the warmed cache under OS outbound-deny
           // (keep the default registry key so Bun matches the cache entries seeded above; OS isolation blocks outbound traffic).
-          const { env: warmReplayBaseEnv } = buildPrivatePhaseEnv({
+          const { env: warmReplayBaseEnv } = await buildPrivatePhaseEnv({
             phaseRoot: join(replayRoot, "warm-env"),
             pathValue: offlinePath,
             includeProxies: false,
@@ -1297,18 +1288,20 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               ),
             );
           }
-          if (lstatOrNone(join(warmTree, "node_modules/effection/package.json")) === undefined) {
+          if (
+            (await lstatOrNone(join(warmTree, "node_modules/effection/package.json"))) === undefined
+          ) {
             throw new Error("[deps-replay:warm] did not install node_modules/effection");
           }
-          if (lstatOrNone(join(warmTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
+          if ((await lstatOrNone(join(warmTree, preparedMod.BUN_PREPARED_MARKER))) !== undefined) {
             throw new Error("[deps-replay:warm] unexpectedly created Bun readiness marker");
           }
-          if (sha256File(join(warmTree, "bun.lock")) !== lockBefore) {
+          if ((await sha256File(join(warmTree, "bun.lock"))) !== lockBefore) {
             throw new Error("[deps-replay:warm] mutated bun.lock");
           }
 
           // 3. Fail setup-bun-deps.ts --offline on a cold empty cache (no readiness created).
-          const { env: coldReplayEnv } = buildPrivatePhaseEnv({
+          const { env: coldReplayEnv } = await buildPrivatePhaseEnv({
             phaseRoot: join(replayRoot, "cold-env"),
             pathValue: offlinePath,
             includeProxies: false,
@@ -1335,7 +1328,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               ),
             );
           }
-          if (lstatOrNone(join(coldTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
+          if ((await lstatOrNone(join(coldTree, preparedMod.BUN_PREPARED_MARKER))) !== undefined) {
             throw new Error("[deps-replay:cold] unexpectedly created Bun readiness marker");
           }
           console.log(
@@ -1343,14 +1336,13 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           );
         } finally {
           // Keep scratch bounded by removing replay trees immediately.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(replayRoot, { recursive: true, force: true });
+          await rm(replayRoot, { recursive: true, force: true });
         }
 
         // Phase 3: Offline builds with proved OS-level outbound network denial.
         console.log("[phase 3/6] running offline builds under OS-level outbound network denial");
         const registryServer = await startUnreachableRegistryServer();
-        const { env: offlineEnv, bunCacheDir: offlineCacheDir } = buildPrivatePhaseEnv({
+        const { env: offlineEnv, bunCacheDir: offlineCacheDir } = await buildPrivatePhaseEnv({
           phaseRoot: join(workRoot, "phase-offline"),
           pathValue: offlinePath,
           includeProxies: false,
@@ -1418,10 +1410,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             ],
             120_000,
           );
-          const webASha = sha256File(webOutA);
-          const webBSha = sha256File(webOutB);
+          const webASha = await sha256File(webOutA);
+          const webBSha = await sha256File(webOutB);
           const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
-          const canonicalWebSha = sha256File(canonicalWebPath);
+          const canonicalWebSha = await sha256File(canonicalWebPath);
           if (webASha !== webBSha || webASha !== canonicalWebSha) {
             throw new Error(
               `[offline:web-determinism] mismatch: webA=${webASha} webB=${webBSha} canonical=${canonicalWebSha}`,
@@ -1439,9 +1431,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             5 * 60_000,
           );
 
-          if (listDirSync(offlineCacheDir).length !== 0) {
+          const offlineCacheEntries = await listDir(offlineCacheDir);
+          if (offlineCacheEntries.length !== 0) {
             throw new Error(
-              `[offline] offline BUN_INSTALL_CACHE_DIR was written: [${listDirSync(offlineCacheDir).join(", ")}]`,
+              `[offline] offline BUN_INSTALL_CACHE_DIR was written: [${offlineCacheEntries.join(", ")}]`,
             );
           }
           if (registryServer.hits.length !== 0) {
@@ -1449,16 +1442,16 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               `[offline] monitored registry received requests: ${registryServer.hits.join(", ")}`,
             );
           }
-          if (sha256File(join(checkoutDir, "bun.lock")) !== lockBefore) {
+          if ((await sha256File(join(checkoutDir, "bun.lock"))) !== lockBefore) {
             throw new Error("[offline] bun.lock changed during offline builds");
           }
-          if (sha256File(bunMarkerPath) !== markerShaAfterSetup) {
+          if ((await sha256File(bunMarkerPath)) !== markerShaAfterSetup) {
             throw new Error(
               "[offline] node_modules/.xmd-bun-prepared.json changed during offline builds",
             );
           }
-          const fullStat = lstatOrNone(fullBinPath);
-          const compileStat = lstatOrNone(compileBinPath);
+          const fullStat = await lstatOrNone(fullBinPath);
+          const compileStat = await lstatOrNone(compileBinPath);
           if (!fullStat?.isFile() || fullStat.size === 0) {
             throw new Error(`[offline] missing or empty full binary at ${fullBinPath}`);
           }
@@ -1469,8 +1462,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             [
               `[phase 3/6] offline builds succeeded (0 cache files, 0 registry hits)`,
               `  web determinism sha256:  ${webASha}`,
-              `  full binary:             ${fullStat.size} bytes (${sha256File(fullBinPath)})`,
-              `  compile-only binary:     ${compileStat.size} bytes (${sha256File(compileBinPath)})`,
+              `  full binary:             ${fullStat.size} bytes (${await sha256File(fullBinPath)})`,
+              `  compile-only binary:     ${compileStat.size} bytes (${await sha256File(compileBinPath)})`,
             ].join("\n"),
           );
         } finally {
@@ -1481,8 +1474,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         console.log("[phase 4/6] exercising offline-built standalone binary elsewhere");
         const elsewhereDir = join(workRoot, "elsewhere");
         const elsewhereCache = join(workRoot, "elsewhere-cache");
-        ensureDirSync(elsewhereDir);
-        ensureDirSync(elsewhereCache);
+        await ensureDir(elsewhereDir);
+        await ensureDir(elsewhereCache);
         const binEnv = elsewhereEnv(elsewhereDir, elsewhereCache);
 
         const runBin = async (
@@ -1520,9 +1513,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 2. Imported eval block (effection).
-        // Disposable binary fixture files inside private scratch directory.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "host-modules.md"), HOST_MODULES_DOC);
+        await writeFile(join(elsewhereDir, "host-modules.md"), HOST_MODULES_DOC);
         const evalRes = await runBin(
           fullBinPath,
           ["run", "host-modules.md", "--raw"],
@@ -1544,11 +1535,9 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 3. Query / Yaml document from query-distribution.test.ts.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "input.json"), QUERY_INPUT);
+        await writeFile(join(elsewhereDir, "input.json"), QUERY_INPUT);
         // Avoid naming this `query.md`: on case-insensitive filesystems that shadows `<Query />`.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "query-doc.md"), QUERY_DOC);
+        await writeFile(join(elsewhereDir, "query-doc.md"), QUERY_DOC);
         const queryRes = await runBin(fullBinPath, ["run", "query-doc.md"], "query-yaml");
         const queryLines = queryRes.stdout
           .trim()
@@ -1591,8 +1580,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           ["Repository", "packages/git/src/composition/components.md"],
         ]) {
           const syn = await runBin(fullBinPath, ["syntax", name], `syntax-${name}`);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const docText = readFileSync(join(checkoutDir, prose), "utf8");
+          const docText = await readFile(join(checkoutDir, prose), "utf8");
           const passage = docText
             .split(`\n## ${name}\n`)[1]
             ?.split("\n")
@@ -1634,10 +1622,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 6. Config (.env) isolation.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, ".env"), "XMD_DOTENV_PROBE=leaked\n");
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(
+        await writeFile(join(elsewhereDir, ".env"), "XMD_DOTENV_PROBE=leaked\n");
+        await writeFile(
           join(elsewhereDir, "env.md"),
           '```js eval\nconst probe = process.env.XMD_DOTENV_PROBE ?? "absent";\n```\n\n{probe}\n',
         );
@@ -1649,29 +1635,23 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 7. Selected Plugin resolution including #1877 directory-over-sibling.
-        ensureDirSync(join(elsewhereDir, "packages/workflow"));
-        ensureDirSync(join(elsewhereDir, "vacant"));
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "plugin-doc.md"), "root-result\n");
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(
+        await ensureDir(join(elsewhereDir, "packages/workflow"));
+        await ensureDir(join(elsewhereDir, "vacant"));
+        await writeFile(join(elsewhereDir, "plugin-doc.md"), "root-result\n");
+        await writeFile(
           join(elsewhereDir, "packages/workflow/package.json"),
           '{ "type": "module", "main": "./plugin.js" }\n',
         );
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(
+        await writeFile(
           join(elsewhereDir, "packages/workflow/plugin.js"),
           announcingPluginSource("workflow-directory"),
         );
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(
+        await writeFile(
           join(elsewhereDir, "packages/workflow.js"),
           announcingPluginSource("workflow-sibling"),
         );
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "vacant/notes.txt"), "no module here\n");
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "vacant.js"), announcingPluginSource("vacant-sibling"));
+        await writeFile(join(elsewhereDir, "vacant/notes.txt"), "no module here\n");
+        await writeFile(join(elsewhereDir, "vacant.js"), announcingPluginSource("vacant-sibling"));
 
         const pluginPos = await runBin(
           fullBinPath,
@@ -1714,8 +1694,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 8. Worker relaunch (`smoke-test/test-agent`).
-        // oxlint-disable-next-line local/no-sync-filesystem
-        cpSync(join(checkoutDir, "smoke-test/test-agent"), join(elsewhereDir, "test-agent"), {
+        await cp(join(checkoutDir, "smoke-test/test-agent"), join(elsewhereDir, "test-agent"), {
           recursive: true,
         });
         const workerRes = await runBin(
@@ -1730,8 +1709,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 9. Embedded WebForm client.js matches newly generated canonical Web output.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(
+        await writeFile(
           join(elsewhereDir, "form.md"),
           '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
         );
@@ -1754,8 +1732,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 10. Abandoned command cancellation.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(elsewhereDir, "abandoned.md"), ABANDONED_DOC);
+        await writeFile(join(elsewhereDir, "abandoned.md"), ABANDONED_DOC);
         const cancelRes = await runBin(
           fullBinPath,
           ["run", "abandoned.md", "--raw"],
@@ -1767,9 +1744,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           );
         }
 
-        if (listDirSync(elsewhereCache).length !== 0) {
+        const elsewhereCacheEntries = await listDir(elsewhereCache);
+        if (elsewhereCacheEntries.length !== 0) {
           throw new Error(
-            `[binary] elsewhere BUN_INSTALL_CACHE_DIR was populated: [${listDirSync(elsewhereCache).join(", ")}]`,
+            `[binary] elsewhere BUN_INSTALL_CACHE_DIR was populated: [${elsewhereCacheEntries.join(", ")}]`,
           );
         }
 
@@ -1782,7 +1760,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           "[phase 5/6] running real F7 overlapping guarded builds, state comparison and F3 transfer proof",
         );
         const concRegistry = await startUnreachableRegistryServer();
-        const { env: concEnv, bunCacheDir: concCacheDir } = buildPrivatePhaseEnv({
+        const { env: concEnv, bunCacheDir: concCacheDir } = await buildPrivatePhaseEnv({
           phaseRoot: join(workRoot, "phase-concurrency"),
           pathValue: offlinePath,
           includeProxies: false,
@@ -1820,9 +1798,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
           // Negative control: confirm snapshot comparison catches one planted change.
           const plantedProbe = join(concCacheDir, "planted-change-probe");
-          // Disposable negative-control file in private offline cache, removed immediately.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(plantedProbe, "planted\n");
+          await writeFile(plantedProbe, "planted\n");
           try {
             const plantedState = await takeStateSnapshot();
             const plantedDiff: string[] = assertionsMod.compareBunCheckoutSnapshots(
@@ -1835,8 +1811,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               );
             }
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            rmSync(plantedProbe, { force: true });
+            await rm(plantedProbe, { force: true });
           }
 
           // Pre-populate dist/xmd-conc-a with whole known bytes and plant sibling staging sentinels.
@@ -1844,19 +1819,16 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const concBinBRel = WINDOWS ? "dist/xmd-conc-b.exe" : "dist/xmd-conc-b";
           const concBinAPath = join(checkoutDir, concBinARel);
           const concBinBPath = join(checkoutDir, concBinBRel);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          cpSync(fullBinPath, concBinAPath);
-          const oldBinSize = lstatOrNone(concBinAPath)?.size ?? 0;
+          await cp(fullBinPath, concBinAPath);
+          const oldBinSize = (await lstatOrNone(concBinAPath))?.size ?? 0;
 
           const distSentinel = join(checkoutDir, "dist/.xmd-conc-a.sibling-sentinel.staged");
           const webSentinel = join(
             checkoutDir,
             "packages/web/generated/client-bundle.ts.sibling-sentinel.staged",
           );
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(distSentinel, "keep-dist-sentinel\n");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(webSentinel, "keep-web-sentinel\n");
+          await writeFile(distSentinel, "keep-dist-sentinel\n");
+          await writeFile(webSentinel, "keep-web-sentinel\n");
 
           const launchTimedOffline = (
             bunArgv: readonly string[],
@@ -1887,13 +1859,12 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               try {
                 preparedBunMod.verifyBunWebCurrent(checkoutDir);
                 // Independent concurrent reader checking whole Web & binary bytes and member dependencies.
-                // oxlint-disable-next-line local/no-sync-filesystem
-                const webText = readFileSync(canonicalWebFile, "utf8");
+                const webText = await readFile(canonicalWebFile, "utf8");
                 const partial = webModuleMod.incomplete(webText);
                 if (partial !== undefined) {
                   readerErrors.push(`torn Web client read: ${partial}`);
                 }
-                const binStat = lstatOrNone(concBinAPath);
+                const binStat = await lstatOrNone(concBinAPath);
                 if (!binStat?.isFile() || binStat.size <= 0) {
                   readerErrors.push(`torn or missing concurrent binary at ${concBinAPath}`);
                 }
@@ -1902,8 +1873,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                   checkoutDir,
                   "packages/web/node_modules/@rjsf/shadcn/package.json",
                 );
-                // oxlint-disable-next-line local/no-sync-filesystem
-                const webShadcnText = readFileSync(webShadcnPath, "utf8");
+                const webShadcnText = await readFile(webShadcnPath, "utf8");
                 const webShadcnPkg = JSON.parse(webShadcnText);
                 if (webShadcnPkg.version !== "6.7.1") {
                   readerErrors.push(
@@ -1958,8 +1928,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               `[f7:reader] iterations=${readerIterations} errors=${readerErrors.slice(0, 5).join("; ")}`,
             );
           }
-          const newBinAStat = lstatOrNone(concBinAPath);
-          const newBinBStat = lstatOrNone(concBinBPath);
+          const newBinAStat = await lstatOrNone(concBinAPath);
+          const newBinBStat = await lstatOrNone(concBinBPath);
           if (
             !newBinAStat?.isFile() ||
             newBinAStat.size !== oldBinSize ||
@@ -1976,10 +1946,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           if (concVerA.status !== 0 || concVerB.status !== 0) {
             throw new Error("[f7:outputs] concurrent binary --version failed");
           }
-          const strayDist = listDirSync(join(checkoutDir, "dist")).filter(
+          const strayDist = (await listDir(join(checkoutDir, "dist"))).filter(
             (n) => n.includes(".staged") && n !== ".xmd-conc-a.sibling-sentinel.staged",
           );
-          const strayWeb = listDirSync(join(checkoutDir, "packages/web/generated")).filter(
+          const strayWeb = (await listDir(join(checkoutDir, "packages/web/generated"))).filter(
             (n) => n.includes(".staged") && n !== "client-bundle.ts.sibling-sentinel.staged",
           );
           if (strayDist.length > 0 || strayWeb.length > 0) {
@@ -1988,24 +1958,18 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             );
           }
           // Verify sibling staging sentinels survived untouched.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const distSentinelText = readFileSync(distSentinel, "utf8");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const webSentinelText = readFileSync(webSentinel, "utf8");
+          const distSentinelText = await readFile(distSentinel, "utf8");
+          const webSentinelText = await readFile(webSentinel, "utf8");
           if (
             distSentinelText !== "keep-dist-sentinel\n" ||
             webSentinelText !== "keep-web-sentinel\n"
           ) {
             throw new Error("[f7:sentinel] sibling staging sentinel was altered");
           }
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(distSentinel, { force: true });
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(webSentinel, { force: true });
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(concBinAPath, { force: true });
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(concBinBPath, { force: true });
+          await rm(distSentinel, { force: true });
+          await rm(webSentinel, { force: true });
+          await rm(concBinAPath, { force: true });
+          await rm(concBinBPath, { force: true });
 
           const stateAfterSuccess = await takeStateSnapshot();
           const diffAfterSuccess: string[] = assertionsMod.compareBunCheckoutSnapshots(
@@ -2044,7 +2008,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
           // F3: Exercise actual transfer receiver across all 3 target policies on this prepared checkout.
           const f3Dir = join(workRoot, "phase-f3-transfer");
-          ensureDirSync(f3Dir);
+          await ensureDir(f3Dir);
           try {
             const mdPacket = join(f3Dir, "md-packet");
             const winPacket = join(f3Dir, "win-packet");
@@ -2093,12 +2057,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               const senderTarget = host.target;
               const mdSrc = join(checkoutDir, preparedMod.MARKDOWN_BOUNDARY_OUTPUT);
               const ttySrcDir = join(checkoutDir, preparedMod.TTY_GENERATED_OUTPUT);
-              const mdHash = sha256File(mdSrc);
-              ensureDirSync(mdPacket);
-              // oxlint-disable-next-line local/no-sync-filesystem
-              cpSync(mdSrc, join(mdPacket, "markdown-boundary.ts"));
-              // oxlint-disable-next-line local/no-sync-filesystem
-              writeFileSync(
+              const mdHash = await sha256File(mdSrc);
+              await ensureDir(mdPacket);
+              await cp(mdSrc, join(mdPacket, "markdown-boundary.ts"));
+              await writeFile(
                 join(mdPacket, "receipt"),
                 [
                   bunTransferMod.TRANSFER_SCHEMA,
@@ -2111,22 +2073,19 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                 ].join("\n"),
               );
 
-              ensureDirSync(join(winPacket, "tty"));
-              // oxlint-disable-next-line local/no-sync-filesystem
-              cpSync(mdSrc, join(winPacket, "markdown-boundary.ts"));
+              await ensureDir(join(winPacket, "tty"));
+              await cp(mdSrc, join(winPacket, "markdown-boundary.ts"));
               const winEntries = [`${mdHash}  markdown-boundary.ts`];
-              for (const name of listDirSync(ttySrcDir)) {
-                // oxlint-disable-next-line local/no-sync-filesystem
-                cpSync(join(ttySrcDir, name), join(winPacket, "tty", name));
-                winEntries.push(`${sha256File(join(winPacket, "tty", name))}  tty/${name}`);
+              for (const name of await listDir(ttySrcDir)) {
+                await cp(join(ttySrcDir, name), join(winPacket, "tty", name));
+                winEntries.push(`${await sha256File(join(winPacket, "tty", name))}  tty/${name}`);
               }
               winEntries.sort((a, b) => {
                 const pa = a.slice(66);
                 const pb = b.slice(66);
                 return pa < pb ? -1 : pa > pb ? 1 : 0;
               });
-              // oxlint-disable-next-line local/no-sync-filesystem
-              writeFileSync(
+              await writeFile(
                 join(winPacket, "receipt"),
                 [
                   bunTransferMod.TRANSFER_SCHEMA,
@@ -2155,7 +2114,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                     if (mode === "120000") {
                       continue;
                     }
-                    // Compare raw bytes via Git SHA-1 blob OID against staged tree.
+                    // `admitTransferPacket`'s `git.verifyTracked` hook is synchronous, so
+                    // comparing tracked bytes against the staged Git tree cannot await.
                     // oxlint-disable-next-line local/no-sync-filesystem
                     const bytes = readFileSync(join(root, rel));
                     const blobOid = createHash("sha1")
@@ -2171,7 +2131,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               };
             }
 
-            if (lstatOrNone(mdPacket)?.isDirectory() && lstatOrNone(winPacket)?.isDirectory()) {
+            if (
+              (await lstatOrNone(mdPacket))?.isDirectory() &&
+              (await lstatOrNone(winPacket))?.isDirectory()
+            ) {
               // 3 target policies exercised against the actual receiver:
               bunTransferMod.admitTransferPacket({
                 root: checkoutDir,
@@ -2214,10 +2177,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               }
               // Negative check: extra tty file refused.
               const extraPacket = join(f3Dir, "win-extra");
-              // oxlint-disable-next-line local/no-sync-filesystem
-              cpSync(winPacket, extraPacket, { recursive: true });
-              // oxlint-disable-next-line local/no-sync-filesystem
-              writeFileSync(join(extraPacket, "tty/extra.js"), "nope\n");
+              await cp(winPacket, extraPacket, { recursive: true });
+              await writeFile(join(extraPacket, "tty/extra.js"), "nope\n");
               let extraRefused = false;
               try {
                 bunTransferMod.admitTransferPacket({
@@ -2234,8 +2195,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               }
             }
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            rmSync(f3Dir, { recursive: true, force: true });
+            await rm(f3Dir, { recursive: true, force: true });
           }
 
           console.log(
@@ -2250,7 +2210,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           "[phase 6/6] verifying offline damaged-state refusals and repeat-setup invalidation",
         );
         const damagedRegistry = await startUnreachableRegistryServer();
-        const { env: damagedEnv, bunCacheDir: damagedCacheDir } = buildPrivatePhaseEnv({
+        const { env: damagedEnv, bunCacheDir: damagedCacheDir } = await buildPrivatePhaseEnv({
           phaseRoot: join(workRoot, "phase-damaged"),
           pathValue: offlinePath,
           includeProxies: false,
@@ -2311,7 +2271,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           }
           if (
             forbiddenOutputRel !== undefined &&
-            lstatOrNone(join(checkoutDir, forbiddenOutputRel)) !== undefined
+            (await lstatOrNone(join(checkoutDir, forbiddenOutputRel))) !== undefined
           ) {
             throw new Error(`[damaged:${label}] unexpectedly created ${forbiddenOutputRel}`);
           }
@@ -2319,9 +2279,9 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
         const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
         const canonicalWebReceiptPath = join(checkoutDir, preparedMod.WEB_BUN_RECEIPT);
-        let fullBinShaTracked = sha256File(fullBinPath);
+        let fullBinShaTracked = await sha256File(fullBinPath);
         const damagedDir = join(workRoot, "damaged-backups");
-        ensureDirSync(damagedDir);
+        await ensureDir(damagedDir);
 
         const runOfflineChecked = async (
           label: string,
@@ -2342,26 +2302,19 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           mutate: (bytes: Buffer) => Buffer,
           fn: () => Promise<void>,
         ): Promise<void> => {
-          // Disposable checkout mutation inside private scratch tree.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const original = readFileSync(filePath);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const stats = lstatSync(filePath);
+          const original = await readFile(filePath);
+          const stats = await lstat(filePath);
           const mutated = mutate(original);
           if (mutated.byteLength !== original.byteLength || mutated.equals(original)) {
             throw new Error(`[damaged] expected same-length distinct mutation for ${filePath}`);
           }
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(filePath, mutated);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          utimesSync(filePath, stats.atime, stats.mtime);
+          await writeFile(filePath, mutated);
+          await utimes(filePath, stats.atime, stats.mtime);
           try {
             await fn();
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(filePath, original);
-            // oxlint-disable-next-line local/no-sync-filesystem
-            utimesSync(filePath, stats.atime, stats.mtime);
+            await writeFile(filePath, original);
+            await utimes(filePath, stats.atime, stats.mtime);
           }
         };
 
@@ -2380,14 +2333,11 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           // 5a. F5: Missing, truncated, sentinel-bearing and mismatched-receipt Web pairs.
           const savedWebPath = join(damagedDir, "client-bundle.ts");
           const savedWebReceiptPath = join(damagedDir, "bun-client.json");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const originalWebBytes = readFileSync(canonicalWebPath);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const originalWebReceiptBytes = readFileSync(canonicalWebReceiptPath);
+          const originalWebBytes = await readFile(canonicalWebPath);
+          const originalWebReceiptBytes = await readFile(canonicalWebReceiptPath);
 
           // Missing canonical Web -> compile-only refuses before import; --web-only restores byte-identically.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          renameSync(canonicalWebPath, savedWebPath);
+          await rename(canonicalWebPath, savedWebPath);
           try {
             await assertOfflineRefusal(
               "missing-web-compile-only",
@@ -2407,23 +2357,21 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               "scripts/build-bun.ts",
               "--web-only",
             ]);
-            if (sha256File(canonicalWebPath) !== initialWebReceipt.moduleSha256) {
+            if ((await sha256File(canonicalWebPath)) !== initialWebReceipt.moduleSha256) {
               throw new Error("[damaged:web-only-restore] restored Web module SHA mismatch");
             }
             preparedBunMod.verifyBunWebCurrent(checkoutDir);
           } finally {
             if (
-              lstatOrNone(canonicalWebPath) === undefined &&
-              lstatOrNone(savedWebPath) !== undefined
+              (await lstatOrNone(canonicalWebPath)) === undefined &&
+              (await lstatOrNone(savedWebPath)) !== undefined
             ) {
-              // oxlint-disable-next-line local/no-sync-filesystem
-              renameSync(savedWebPath, canonicalWebPath);
+              await rename(savedWebPath, canonicalWebPath);
             }
           }
 
           // Truncated Web module + executable sentinel (must never execute before preflight refusal).
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(canonicalWebPath, 'throw new Error("WEB_SENTINEL_EXECUTED");\n');
+          await writeFile(canonicalWebPath, 'throw new Error("WEB_SENTINEL_EXECUTED");\n');
           try {
             const sentinelRes = await runDamagedOffline([
               "--no-install",
@@ -2455,15 +2403,12 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             ]);
             preparedBunMod.verifyBunWebCurrent(checkoutDir);
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(canonicalWebPath, originalWebBytes);
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(canonicalWebReceiptPath, originalWebReceiptBytes);
+            await writeFile(canonicalWebPath, originalWebBytes);
+            await writeFile(canonicalWebReceiptPath, originalWebReceiptBytes);
           }
 
           // Missing, truncated and wrong-receipt paired with intact module.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          renameSync(canonicalWebReceiptPath, savedWebReceiptPath);
+          await rename(canonicalWebReceiptPath, savedWebReceiptPath);
           try {
             await assertOfflineRefusal(
               "missing-web-receipt",
@@ -2478,8 +2423,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               "dist/xmd-damaged-rcpt",
             );
             // Truncated receipt
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(canonicalWebReceiptPath, originalWebReceiptBytes.subarray(0, 24));
+            await writeFile(canonicalWebReceiptPath, originalWebReceiptBytes.subarray(0, 24));
             await assertOfflineRefusal(
               "truncated-web-receipt",
               [
@@ -2497,8 +2441,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               ...JSON.parse(originalWebReceiptBytes.toString("utf8")),
               moduleSha256: "0".repeat(64),
             };
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(canonicalWebReceiptPath, `${JSON.stringify(wrongReceipt, null, 2)}\n`);
+            await writeFile(canonicalWebReceiptPath, `${JSON.stringify(wrongReceipt, null, 2)}\n`);
             await assertOfflineRefusal(
               "mismatched-web-receipt",
               [
@@ -2520,11 +2463,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             preparedBunMod.verifyBunWebCurrent(checkoutDir);
           } finally {
             if (
-              lstatOrNone(canonicalWebReceiptPath) === undefined &&
-              lstatOrNone(savedWebReceiptPath) !== undefined
+              (await lstatOrNone(canonicalWebReceiptPath)) === undefined &&
+              (await lstatOrNone(savedWebReceiptPath)) !== undefined
             ) {
-              // oxlint-disable-next-line local/no-sync-filesystem
-              renameSync(savedWebReceiptPath, canonicalWebReceiptPath);
+              await rename(savedWebReceiptPath, canonicalWebReceiptPath);
             }
           }
 
@@ -2548,8 +2490,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                 "dist/xmd-f5-helper",
               );
               // Private --out leaves canonical defaults untouched and compares byte-identical.
-              const canonBefore = sha256File(canonicalWebPath);
-              const rcptBefore = sha256File(canonicalWebReceiptPath);
+              const canonBefore = await sha256File(canonicalWebPath);
+              const rcptBefore = await sha256File(canonicalWebReceiptPath);
               await runOfflineChecked("f5-private-out-a", [
                 "--no-install",
                 "--no-env-file",
@@ -2566,12 +2508,12 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                 "--out",
                 f5PrivateB,
               ]);
-              if (sha256File(f5PrivateA) !== sha256File(f5PrivateB)) {
+              if ((await sha256File(f5PrivateA)) !== (await sha256File(f5PrivateB))) {
                 throw new Error("[f5:private-out] repeated independent private outputs differed");
               }
               if (
-                sha256File(canonicalWebPath) !== canonBefore ||
-                sha256File(canonicalWebReceiptPath) !== rcptBefore
+                (await sha256File(canonicalWebPath)) !== canonBefore ||
+                (await sha256File(canonicalWebReceiptPath)) !== rcptBefore
               ) {
                 throw new Error("[f5:private-out] private --out modified canonical Web files");
               }
@@ -2671,9 +2613,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
           // 5c. F5: Invalid output aliases and real SYN45 Git.Push documentation deletion.
           const aliasCheckout = join(workRoot, "alias-to-checkout");
-          // Disposable external symlink alias outside checkout.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          symlinkSync(checkoutDir, aliasCheckout, "dir");
+          await symlink(checkoutDir, aliasCheckout, "dir");
           await assertOfflineRefusal(
             "f5-alias-dist-xmd",
             ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", "dist/xmd"],
@@ -2719,8 +2659,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
           // Real SYN45 Git.Push deletion: remove canonical Web, break docs -> full build refuses BEFORE Web and leaves prior executable intact; restore docs with Web still absent -> full build succeeds!
           const gitDocsPath = join(checkoutDir, "packages/git/src/composition/components.md");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const originalGitDocs = readFileSync(gitDocsPath, "utf8");
+          const originalGitDocs = await readFile(gitDocsPath, "utf8");
           const pushStart = originalGitDocs.indexOf("## Git.Push");
           const pullStart = originalGitDocs.indexOf("## PullRequest\n");
           if (pushStart < 0 || pullStart <= pushStart) {
@@ -2728,12 +2667,9 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               "[f5:syn45] could not locate ## Git.Push section in packages/git/src/composition/components.md",
             );
           }
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(canonicalWebPath, { force: true });
-          // oxlint-disable-next-line local/no-sync-filesystem
-          rmSync(canonicalWebReceiptPath, { force: true });
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(
+          await rm(canonicalWebPath, { force: true });
+          await rm(canonicalWebReceiptPath, { force: true });
+          await writeFile(
             gitDocsPath,
             originalGitDocs.slice(0, pushStart) + originalGitDocs.slice(pullStart),
           );
@@ -2744,21 +2680,20 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               /Git\.Push/,
             );
             if (
-              lstatOrNone(canonicalWebPath) !== undefined ||
-              lstatOrNone(canonicalWebReceiptPath) !== undefined
+              (await lstatOrNone(canonicalWebPath)) !== undefined ||
+              (await lstatOrNone(canonicalWebReceiptPath)) !== undefined
             ) {
               throw new Error(
                 "[f5:syn45] full build wrote Web files despite failing documentation validation",
               );
             }
-            if (sha256File(fullBinPath) !== fullBinShaTracked) {
+            if ((await sha256File(fullBinPath)) !== fullBinShaTracked) {
               throw new Error(
                 "[f5:syn45] full build altered prior executable after documentation failure",
               );
             }
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(gitDocsPath, originalGitDocs);
+            await writeFile(gitDocsPath, originalGitDocs);
           }
           // Restore docs with Web STILL absent -> full build succeeds and regenerates Web + executable!
           await runOfflineChecked(
@@ -2767,31 +2702,28 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             5 * 60_000,
           );
           preparedBunMod.verifyBunWebCurrent(checkoutDir);
-          fullBinShaTracked = sha256File(fullBinPath);
+          fullBinShaTracked = await sha256File(fullBinPath);
 
           // 5d. F4: Fixed readiness refusals across all 3 routes with ancestor modules, resolution sentinel, missing font, fixed sources & payloads.
           // Plant ancestor node_modules outside checkout so missing/redirected links prove no ancestor fallback.
           const ancestorNm = join(workRoot, "node_modules");
-          ensureDirSync(join(ancestorNm, "effection"));
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(
+          await ensureDir(join(ancestorNm, "effection"));
+          await writeFile(
             join(ancestorNm, "effection/package.json"),
             '{"name":"effection","version":"4.1.0"}\n',
           );
-          ensureDirSync(join(ancestorNm, "@rjsf/shadcn/dist"));
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(
+          await ensureDir(join(ancestorNm, "@rjsf/shadcn/dist"));
+          await writeFile(
             join(ancestorNm, "@rjsf/shadcn/package.json"),
             '{"name":"@rjsf/shadcn","version":"6.7.1"}\n',
           );
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(join(ancestorNm, "@rjsf/shadcn/dist/default.css"), ":root {}\n");
+          await writeFile(join(ancestorNm, "@rjsf/shadcn/dist/default.css"), ":root {}\n");
 
           const assertAllThreeRoutesRefuse = async (
             label: string,
             expectPattern: RegExp,
           ): Promise<void> => {
-            const webBefore = sha256File(canonicalWebPath);
+            const webBefore = await sha256File(canonicalWebPath);
             await assertOfflineRefusal(
               `${label}-web-only`,
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
@@ -2821,7 +2753,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               expectPattern,
               `dist/xmd-${label}`,
             );
-            if (sha256File(canonicalWebPath) !== webBefore) {
+            if ((await sha256File(canonicalWebPath)) !== webBefore) {
               throw new Error(`[damaged:${label}] refused route unexpectedly wrote canonical Web`);
             }
           };
@@ -2829,47 +2761,39 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           // Missing direct dependency link (`node_modules/effection`) despite ancestor availability.
           const effectionLink = join(checkoutDir, "node_modules/effection");
           const savedEffection = join(damagedDir, "effection");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          renameSync(effectionLink, savedEffection);
+          await rename(effectionLink, savedEffection);
           try {
             await assertAllThreeRoutesRefuse(
               "missing-effection",
               /effection|layout|setup-bun\.ts|missing/i,
             );
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            renameSync(savedEffection, effectionLink);
+            await rename(savedEffection, effectionLink);
           }
 
           // Redirected Web-local dependency despite ancestor availability.
           const webShadcnLink = join(checkoutDir, "packages/web/node_modules/@rjsf/shadcn");
           const savedWebShadcn = join(damagedDir, "web-shadcn");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          renameSync(webShadcnLink, savedWebShadcn);
+          await rename(webShadcnLink, savedWebShadcn);
           try {
             // Missing Web-local dependency
             await assertAllThreeRoutesRefuse("missing-web-shadcn", /@rjsf\/shadcn|layout|missing/i);
             // Redirected to ancestor outside checkout
-            // oxlint-disable-next-line local/no-sync-filesystem
-            symlinkSync(join(ancestorNm, "@rjsf/shadcn"), webShadcnLink, "dir");
+            await symlink(join(ancestorNm, "@rjsf/shadcn"), webShadcnLink, "dir");
             await assertAllThreeRoutesRefuse(
               "redirected-web-shadcn",
               /resolves outside checkout|@rjsf\/shadcn/i,
             );
           } finally {
-            if (lstatOrNone(webShadcnLink) !== undefined) {
-              // oxlint-disable-next-line local/no-sync-filesystem
-              rmSync(webShadcnLink, { force: true });
+            if ((await lstatOrNone(webShadcnLink)) !== undefined) {
+              await rm(webShadcnLink, { force: true });
             }
-            // oxlint-disable-next-line local/no-sync-filesystem
-            renameSync(savedWebShadcn, webShadcnLink);
+            await rename(savedWebShadcn, webShadcnLink);
           }
 
           // Resolution sentinel inside effection's physical store entry: damaged store entry refused before import, sentinel never runs!
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const effectionRealDir = realpathSync(effectionLink);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const effectionPkgText = readFileSync(join(effectionRealDir, "package.json"), "utf8");
+          const effectionRealDir = await realpath(effectionLink);
+          const effectionPkgText = await readFile(join(effectionRealDir, "package.json"), "utf8");
           const effectionPkg = JSON.parse(effectionPkgText);
           const effectionMainRel =
             typeof effectionPkg.exports?.["."]?.import === "string"
@@ -2879,10 +2803,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                 : "mod.js";
           const effectionMainPath = join(effectionRealDir, effectionMainRel);
           const sentinelMarker = join(workRoot, "effection-sentinel-ran.txt");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const origEffectionMain = readFileSync(effectionMainPath);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(
+          const origEffectionMain = await readFile(effectionMainPath);
+          await writeFile(
             effectionMainPath,
             Buffer.concat([
               Buffer.from(
@@ -2896,50 +2818,43 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               "store-sentinel",
               /executable dependency inputs|setup-bun\.ts/i,
             );
-            if (lstatOrNone(sentinelMarker) !== undefined) {
+            if ((await lstatOrNone(sentinelMarker)) !== undefined) {
               throw new Error(
                 "[damaged:store-sentinel] resolution sentinel executed during preflight refusal",
               );
             }
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(effectionMainPath, origEffectionMain);
+            await writeFile(effectionMainPath, origEffectionMain);
           }
 
           // Missing installed font is fixed damage (all 3 routes including --web-only refuse).
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const fontRealPath = realpathSync(
+          const fontRealPath = await realpath(
             join(
               checkoutDir,
               "packages/web/node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
             ),
           );
           const savedFont = join(damagedDir, "space-mono-latin-700-normal.woff2");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          renameSync(fontRealPath, savedFont);
+          await rename(fontRealPath, savedFont);
           try {
             await assertAllThreeRoutesRefuse(
               "missing-font",
               /space-mono-latin-700-normal\.woff2|missing|setup-bun\.ts/i,
             );
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            renameSync(savedFont, fontRealPath);
+            await rename(savedFont, fontRealPath);
           }
 
           // Corrupted readiness record (`node_modules/.xmd-bun-prepared.json`): all 3 routes refuse.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const originalMarkerBytes = readFileSync(bunMarkerPath);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(bunMarkerPath, "{corrupt");
+          const originalMarkerBytes = await readFile(bunMarkerPath);
+          await writeFile(bunMarkerPath, "{corrupt");
           try {
             await assertAllThreeRoutesRefuse(
               "corrupt-marker",
               /\.xmd-bun-prepared\.json|parse|JSON|setup-bun\.ts/i,
             );
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(bunMarkerPath, originalMarkerBytes);
+            await writeFile(bunMarkerPath, originalMarkerBytes);
           }
 
           // Raw-byte restored-mtime edits to fixed source inputs (`bun.lock`, `indent.rs`, `lib.rs`, `sdk-transform.mjs`, `host.mjs`, Ghostty inputs).
@@ -2969,10 +2884,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
           // Damaged fixed payload & symlinked regular fixed payload (`packages/core/generated/markdown-boundary.ts`).
           const markdownPath = join(checkoutDir, "packages/core/generated/markdown-boundary.ts");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const originalMarkdownBytes = readFileSync(markdownPath);
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(
+          const originalMarkdownBytes = await readFile(markdownPath);
+          await writeFile(
             markdownPath,
             Buffer.concat([originalMarkdownBytes, Buffer.from("\n// damaged\n")]),
           );
@@ -2983,31 +2896,24 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             );
             // Replace regular fixed payload with symlink to identical copy
             const mdCopy = join(damagedDir, "markdown-boundary-copy.ts");
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(mdCopy, originalMarkdownBytes);
-            // oxlint-disable-next-line local/no-sync-filesystem
-            rmSync(markdownPath, { force: true });
-            // oxlint-disable-next-line local/no-sync-filesystem
-            symlinkSync(mdCopy, markdownPath);
+            await writeFile(mdCopy, originalMarkdownBytes);
+            await rm(markdownPath, { force: true });
+            await symlink(mdCopy, markdownPath);
             await assertOfflineRefusal(
               "symlinked-markdown",
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
               /expected a regular file|markdown-boundary\.ts/i,
             );
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            rmSync(markdownPath, { force: true });
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(markdownPath, originalMarkdownBytes);
+            await rm(markdownPath, { force: true });
+            await writeFile(markdownPath, originalMarkdownBytes);
           }
 
           // Damaged, sentinel-bearing, missing and symlinked Ghostty payload (`packages/cli/generated/ghostty-vt.ts`).
           const ghosttyPath = join(checkoutDir, "packages/cli/generated/ghostty-vt.ts");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const originalGhosttyBytes = readFileSync(ghosttyPath);
+          const originalGhosttyBytes = await readFile(ghosttyPath);
           const ghosttySentinelFile = join(workRoot, "ghostty-sentinel-ran.txt");
-          // oxlint-disable-next-line local/no-sync-filesystem
-          writeFileSync(
+          await writeFile(
             ghosttyPath,
             `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(ghosttySentinelFile)}, "ran"); export const ghosttyVtBase64 = "";\n`,
           );
@@ -3016,14 +2922,13 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               "damaged-ghostty",
               /ghostty-vt\.ts|SHA-256|setup-bun\.ts/i,
             );
-            if (lstatOrNone(ghosttySentinelFile) !== undefined) {
+            if ((await lstatOrNone(ghosttySentinelFile)) !== undefined) {
               throw new Error(
                 "[damaged:ghostty] executable sentinel in ghostty-vt.ts ran instead of non-evaluative refusal",
               );
             }
             // Remove Ghostty module completely
-            // oxlint-disable-next-line local/no-sync-filesystem
-            rmSync(ghosttyPath, { force: true });
+            await rm(ghosttyPath, { force: true });
             await assertOfflineRefusal(
               "missing-ghostty",
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
@@ -3031,24 +2936,20 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             );
             // Replace regular Ghostty payload with symlink to identical copy
             const ghosttyCopy = join(damagedDir, "ghostty-vt-copy.ts");
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(ghosttyCopy, originalGhosttyBytes);
-            // oxlint-disable-next-line local/no-sync-filesystem
-            symlinkSync(ghosttyCopy, ghosttyPath);
+            await writeFile(ghosttyCopy, originalGhosttyBytes);
+            await symlink(ghosttyCopy, ghosttyPath);
             await assertOfflineRefusal(
               "symlinked-ghostty",
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
               /expected a regular file|ghostty-vt\.ts/i,
             );
           } finally {
-            // oxlint-disable-next-line local/no-sync-filesystem
-            rmSync(ghosttyPath, { force: true });
-            // oxlint-disable-next-line local/no-sync-filesystem
-            writeFileSync(ghosttyPath, originalGhosttyBytes);
+            await rm(ghosttyPath, { force: true });
+            await writeFile(ghosttyPath, originalGhosttyBytes);
           }
 
           // Readiness record remained untouched across all F4 and F5 trials before repeat-setup invalidation.
-          if (sha256File(bunMarkerPath) !== markerShaAfterSetup) {
+          if ((await sha256File(bunMarkerPath)) !== markerShaAfterSetup) {
             throw new Error(
               "[damaged] node_modules/.xmd-bun-prepared.json mutated during F4/F5 trials",
             );
@@ -3060,7 +2961,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             ["--no-install", "--no-env-file", "scripts/setup-bun.ts"],
             /fresh|clean checkout|already|node_modules/i,
           );
-          if (lstatOrNone(bunMarkerPath) !== undefined) {
+          if ((await lstatOrNone(bunMarkerPath)) !== undefined) {
             throw new Error(
               `[damaged:repeat-setup-invalidation] ${preparedMod.BUN_PREPARED_MARKER} still exists after repeat setup`,
             );
@@ -3071,9 +2972,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             /\.xmd-bun-prepared\.json|setup-bun\.ts|unprepared/i,
           );
 
-          if (listDirSync(damagedCacheDir).length !== 0) {
+          const damagedCacheEntries = await listDir(damagedCacheDir);
+          if (damagedCacheEntries.length !== 0) {
             throw new Error(
-              `[damaged] damaged-state BUN_INSTALL_CACHE_DIR was written: [${listDirSync(damagedCacheDir).join(", ")}]`,
+              `[damaged] damaged-state BUN_INSTALL_CACHE_DIR was written: [${damagedCacheEntries.join(", ")}]`,
             );
           }
           if (damagedRegistry.hits.length !== 0) {
@@ -3081,10 +2983,10 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               `[damaged] monitored registry received requests: ${damagedRegistry.hits.join(", ")}`,
             );
           }
-          if (sha256File(join(checkoutDir, "bun.lock")) !== lockBefore) {
+          if ((await sha256File(join(checkoutDir, "bun.lock"))) !== lockBefore) {
             throw new Error("[damaged] bun.lock changed during damaged-state refusals");
           }
-          if (sha256File(fullBinPath) !== fullBinShaTracked) {
+          if ((await sha256File(fullBinPath)) !== fullBinShaTracked) {
             throw new Error("[damaged] existing full binary changed during damaged-state refusals");
           }
 
@@ -3094,7 +2996,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           assertEqualGeneratedSnapshots(
             "source-repo-generated",
             sourceGeneratedBefore,
-            snapshotGeneratedDirs(options.sourceRepo),
+            await snapshotGeneratedDirs(options.sourceRepo),
           );
         } finally {
           await damagedRegistry.close();
@@ -3111,13 +3013,12 @@ async function runCli(rawArgs: readonly string[]): Promise<void> {
   const parsed = parseDriverArgs(rawArgs);
   const sourceRepo = fileURLToPath(new URL("../", import.meta.url));
   // Create private temp root outside the repository.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  const workRoot = mkdtempSync(join(realpathSync(tmpdir()), "xmd-bun-setup-driver-"));
+  const workRoot = await mkdtemp(join(await realpath(tmpdir()), "xmd-bun-setup-driver-"));
   const checkoutDir = join(workRoot, "checkout");
 
   try {
     if (parsed.mode === "tree") {
-      exportTreeToDirectory(sourceRepo, parsed.tree, checkoutDir);
+      await exportTreeToDirectory(sourceRepo, parsed.tree, checkoutDir);
     } else {
       cloneRevisionToDirectory(sourceRepo, parsed.revision, checkoutDir);
     }
@@ -3133,8 +3034,7 @@ async function runCli(rawArgs: readonly string[]): Promise<void> {
   } finally {
     try {
       // Remove disposable test workspace after all child processes have exited.
-      // oxlint-disable-next-line local/no-sync-filesystem
-      rmSync(workRoot, { recursive: true, force: true });
+      await rm(workRoot, { recursive: true, force: true });
     } catch (cleanupError) {
       console.error(`warning: failed to remove ${workRoot}: ${why(cleanupError)}`);
     }
