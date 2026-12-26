@@ -17,10 +17,8 @@ import type { WorkspaceMountTable } from "./workspace-mounts.ts";
  * derived by the session for the entry it is about to run, and the identity
  * inside the installation is minted by canonical core.
  *
- * Deno and the compiled binary select a value; Node and Bun leave the default
- * absence, which is what makes `<Issue>` and `<Git.Push />` on those runtimes
- * reach their ordinary missing-provider refusals rather than a half-configured
- * host.
+ * Deno selects the repository installation. Bun selects the checks installation,
+ * and Node uses the default absence.
  *
  * It is CLI-private. No package member exports it and no selector names it:
  * this is the host saying what an entry runs with.

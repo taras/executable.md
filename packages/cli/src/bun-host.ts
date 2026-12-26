@@ -101,10 +101,6 @@ export async function runBunHost(host: BunHost): Promise<void> {
       // namespace the Deno hosts use. Where this Bun has no such lock the same
       // names stay advertised with none of the answers, so every advertised
       // operation refuses before provider work.
-      // The same thirteen repository components, and no provider that operates
-      // any of them: a Repository, Worktree, Git, Issue or PullRequest operation
-      // reports an absent provider before a local or remote change could happen.
-      // `xmd syntax` still describes one language everywhere.
       yield* RunTerminal.set(useBunReplTerminal);
       yield* runXmd(
         args,
@@ -113,9 +109,6 @@ export async function runBunHost(host: BunHost): Promise<void> {
         (options) => readInputStream(process.stdin, options),
         importPluginModule,
         useBunMachineSessions(),
-        // A terminal and a history, and no entry capability: this runtime names
-        // no native adapter, so `<Issue>` in an entry reaches its ordinary
-        // missing-provider refusal.
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );
     });

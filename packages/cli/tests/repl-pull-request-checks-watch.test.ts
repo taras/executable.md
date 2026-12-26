@@ -12,6 +12,7 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime, cliShellCommand, shellQuote } from "@executablemd/test-support/launch";
 import {
   each,
   ensure,
@@ -50,10 +51,20 @@ import {
   PULL_REQUEST_CHECKS_WATCH_RESULT,
   PULL_REQUEST_READ,
 } from "@executablemd/git/deno";
+import { bunReplChecks } from "../src/bun-repl-checks.ts";
 import { replRepositoryInstallation } from "../src/repl/repositories/deno/provider.ts";
 import { admitReplRepositoryHistory } from "../src/repl/repositories/admission.ts";
 import { gitHubStore, respond } from "../../git/tests/support/github.ts";
 import type { GitHubStore } from "../../git/tests/support/github.ts";
+
+import {
+  allocate,
+  focusPtyDraft,
+  leaveRepl,
+  replOpened,
+  settledEntry,
+  showing,
+} from "./support/pty.ts";
 
 const REPL_GITHUB_BASE = "XMD_REPL_GITHUB_BASE_URL";
 const OWNER = '["executablemd.repl.issue-owner",1,"execution-checks-watch","1"]';
@@ -478,7 +489,8 @@ function run(
         { at: "min" },
       );
     }
-    const installation = yield* replRepositoryInstallation(
+    const install = cliRuntime() === "bun" ? bunReplChecks : replRepositoryInstallation;
+    const installation = yield* install(
       OWNER,
       options.recordFiles ? { workspace: fixture.root, projectCwd: fixture.root } : {},
     );
@@ -590,6 +602,35 @@ function* nextPoll(fixture: Fixture): Operation<void> {
 }
 
 describe("watching one pull request's checks", () => {
+  if (cliRuntime() === "bun" && process.platform !== "win32") {
+    it("watches checks from the Bun REPL command", function* () {
+      const fixture = yield* useFixture();
+      fixture.ci.runs = [checkRun(31, "build", "completed", "success")];
+      const command = cliShellCommand(["repl", "--deny-all"]);
+      const pty = yield* allocate(
+        "cd " +
+          shellQuote(fixture.root) +
+          " && " +
+          REPL_GITHUB_BASE +
+          "=" +
+          shellQuote(fixture.endpoint) +
+          " GH_TOKEN=" +
+          shellQuote(TOKEN) +
+          " " +
+          command,
+        fixture.root,
+      );
+      yield* replOpened(pty, 15_000);
+      yield* focusPtyDraft(pty, 15_000);
+      yield* pty.type(watching(5, ["Watch outcome: {checkResult.outcome}"]));
+      yield* sleep(500);
+      yield* pty.type("\t\t\r");
+      yield* settledEntry(pty, 1, "ok", 15_000);
+      yield* showing(pty, "Watch outcome: success", 15_000);
+      yield* leaveRepl(pty);
+    });
+  }
+
   it("W1: waits through pending checks and binds a success with every record whole", function* () {
     const fixture = yield* useFixture();
     fixture.ci.runs = [checkRun(31, "build", "in_progress", null)];

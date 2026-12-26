@@ -803,12 +803,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1552",
   },
   {
-    path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
-    reason:
-      "the subject is a REPL entry's checks watch through the production per-entry capability, which only Deno and the compiled binary select, against a GitHub model over a loopback listener. That retained and ordinary runs refuse a watch before any request is proven by packages/workflow/tests/git/pull-request-read.test.ts and packages/git/tests/run-composition-remote.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/cli/tests/retained-repository-history.test.ts",
     reason:
       "continues seven histories the merged implementation wrote through the production per-entry capability, which only Deno and the compiled binary select. The construction those histories are continued through is provider-neutral and is proven on every runtime by packages/git/tests/composition-component-binding.test.ts; the records themselves are proven everywhere by packages/cli/tests/retained-repository-push-records.test.ts and packages/workflow/tests/git/issue-owned.test.ts",
@@ -894,6 +888,12 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
   node: [
     ...DENO_ONLY_TOOLING,
     ...DENO_ONLY_REPOSITORY_PROVIDER,
+    {
+      path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
+      reason:
+        "the suite runs the Deno and Bun REPL checks providers against a loopback GitHub; Node does not install a checks provider",
+      issue: "https://github.com/taras/executable.md/issues/1834",
+    },
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
   ],
