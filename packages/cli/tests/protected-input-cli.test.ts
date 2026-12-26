@@ -134,6 +134,7 @@ describe("BootstrapNpmPackage protected command spellings", () => {
     expect(bootstrap).toContain('<BootstrapNpmPackage.OneTimePassword as="otp" />');
     const commands = bootstrap
       .split("\n")
+      .map((line) => line.trimStart())
       .filter((line) => line.startsWith("npm_config_otp={otp.code}"));
     expect(commands.length).toBe(4);
     const props: Record<string, string> = {
