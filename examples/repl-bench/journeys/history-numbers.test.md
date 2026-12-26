@@ -5,7 +5,9 @@
       <Each in={["amber", "birch", "cedar"]} let="crate">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="New round draft" focused={true} />
         <Terminal.Type text={"<Output>Crate " + crate + " is loaded.</Output>"} />
+        <Terminal.WaitForText text={"Crate " + crate} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text={"Crate " + crate} />
