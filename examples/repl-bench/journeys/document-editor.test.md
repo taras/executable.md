@@ -121,7 +121,8 @@ Tell the channel.
         <Terminal.WaitForText text="Redo" as="redo" />
         <Terminal.Click at={redo} />
         <Terminal.WaitForText text="4 New li~ne" />
-        <Terminal.WaitForText text="Save" row={undo.row} as="save" />
+        <Terminal.WaitForText text="Close" as="docClose" />
+        <Terminal.WaitForText text="Save" row={docClose.row} as="save" />
         <Terminal.Click at={save} />
         <Terminal.WaitForText text="Edited" present={false} />
         <File path="docs/release.md" as="saved" />
@@ -156,13 +157,15 @@ Tell the channel.
         <Terminal.Type text="Then: " />
         <Terminal.WaitForText text=" 1 Then: Bring the ladder." />
         <File path="docs/checklist.md">Newer.</File>
-        <Terminal.Click at={save} />
+        <Terminal.WaitForText text="Close" as="secondClose" />
+        <Terminal.WaitForText text="Save" row={secondClose.row} as="secondSave" />
+        <Terminal.Click at={secondSave} />
         <Terminal.WaitForText text="× Changed on disk since you opened it" />
         <Terminal.WaitForText text="Overwrite" />
         <Terminal.Screenshot name={"changed-" + size.join("x")} />
         <Terminal.WaitForText text="Keep editing" as="keep" />
         <Terminal.Click at={keep} />
-        <Terminal.WaitForText text="Close" row={undo.row} as="close" />
+        <Terminal.WaitForText text="Close" as="close" />
         <Terminal.Click at={close} />
         <Terminal.WaitForText text="Save your changes to" />
         <Terminal.Screenshot name={"closing-" + size.join("x")} />
