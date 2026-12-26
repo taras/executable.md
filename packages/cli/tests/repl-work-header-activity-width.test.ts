@@ -60,10 +60,9 @@ describe("Round activity row: a running tool call's label in whole cells", () =>
     const from = row.indexOf("● Round 1  ") + "● Round 1  ".length;
     const cut = row.slice(from, row.indexOf("…", from));
     expect(COMMAND.startsWith(cut)).toBe(true);
-    // The row uses every cell the pane leaves it: it starts at the divider and
-    // the time ends one cell before the next one.
+    // One empty cell separates the status from each pane divider.
     const start = row.indexOf("● Round 1");
-    expect(start - row.lastIndexOf("│", start)).toBe(1);
+    expect(row.slice(start - 2, start)).toBe("│ ");
     expect(row.slice(start)).toMatch(/^[^│]*\ds │/);
 
     fake.releaseDeltas();
