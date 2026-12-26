@@ -1405,18 +1405,18 @@ const WORKSPACE_CONVERSATION_MAX = 99;
  */
 export const WORKSPACE_DRAFT_GAP = 1;
 
-/**
- * How wide a running Round's activity and action rows are in a pane `pane`
- * cells wide.
- *
- * They start at the pane's left edge and stop one cell short of its right, so
- * **● Running** and **Stop**, each placed at its row's trailing edge, end in
- * the same column with one cell of the pane after them. The body's gutter would
- * leave them four cells in. Declared once, because the row that places Running
- * and the preparation that shortens a tool label beside it need the same answer.
- */
+/** How many cells the running status and the controls share between the footer's gutters. */
 export function roundFooterWidth(pane: number | undefined): number | undefined {
-  return pane === undefined ? undefined : Math.max(0, pane - 1);
+  return pane === undefined ? undefined : Math.max(0, pane - 2 * WORKSPACE_LIST_GUTTER);
+}
+
+export function roundFooterRowProps(width: number | undefined): ReplBoxProps {
+  const props = partsRowProps(
+    1,
+    WORKSPACE_DRAFT_GAP,
+    width === undefined ? undefined : width + WORKSPACE_LIST_GUTTER,
+  );
+  return { ...props, layout: { ...props.layout, padding: { left: WORKSPACE_LIST_GUTTER } } };
 }
 
 /** Bound the queue's viewport in terminal rows. */

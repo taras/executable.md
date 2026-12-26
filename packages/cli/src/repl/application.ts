@@ -122,6 +122,7 @@ import {
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
   roundFooterWidth,
+  roundFooterRowProps,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
   workspaceActivitySpacing,
@@ -9409,7 +9410,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     const editing = roundEditorVisible(view) && !workCovered;
     if (roundPane && !editing) {
       items.push(
-        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action"), {
+        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("button-title"), {
           inline: true,
         }),
       );
@@ -20072,7 +20073,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-editor:actions",
               region,
-              props: partsRowProps(1, 1, footer),
+              props: roundFooterRowProps(footer),
               children: [
                 spacer("box:round-editor:actions:space", region),
                 ...parts(["draft:format", "draft:close", "draft:send"], region),
@@ -20089,7 +20090,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-activity",
               region,
-              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
+              props: roundFooterRowProps(footer),
               children: parts(["draft:running"], region),
             }),
             ...(spaced && notice.length === 0
@@ -20106,7 +20107,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-bar",
               region,
-              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
+              props: roundFooterRowProps(footer),
               children: bar,
             }),
           ]),
