@@ -1,15 +1,36 @@
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, sleep, spawn, until } from "effection";
+import { scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation } from "effection";
-import { lstat, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
+import {
+  copyFile,
+  ensureDir,
+  exists,
+  lstat,
+  readdir,
+  readTextFile,
+  rm,
+  writeTextFile,
+} from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
-import { readlink } from "node:fs/promises";
+import { Buffer } from "node:buffer";
+import {
+  chmod,
+  cp,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import type { BunBundler } from "../build-web-client-bun.ts";
 import {
   type ClientBuildResult,
   buildWebClient,
@@ -17,8 +38,19 @@ import {
   outputModule,
   SIDE_EFFECT_FREE_MANIFESTS,
 } from "../build-web-client.ts";
+import { buildBunWeb } from "../lib/build-bun.ts";
+import { BunCompileBuilds, compileBunStaged } from "../lib/compile-bun.ts";
+import {
+  computeBunWebInputFingerprint,
+  createBunWebReceipt,
+  verifyBunWebCurrent,
+} from "../lib/prepared-bun.ts";
+import { WEB_BUN_RECEIPT, WEB_CLIENT_OUTPUT } from "../lib/prepared.ts";
 import { assertSideEffectFree, normalizeSideEffects } from "../lib/side-effect-free.ts";
+import { FileRenames, FileWrites } from "../lib/staged-write.ts";
+import { FONT_FACES, fontFilePath } from "../lib/web-client-assets.ts";
 import { byteLength, generatedModule, incomplete } from "../lib/web-client-module.ts";
+import { compareBunCheckoutSnapshots, snapshotBunCheckout } from "./bun-setup-assertions.ts";
 import { loadGeneratedModule } from "./generated-module.ts";
 import {
   assertBrutalistPalette,
@@ -756,5 +788,990 @@ describe("deno task failure diagnostics", () => {
 
     expect(forwardedStdout).toBe("");
     expect(forwardedStderr).toBe("");
+  });
+});
+
+interface DisposableBunWebFixture {
+  readonly parent: string;
+  readonly root: string;
+  readonly rootUrl: URL;
+  readonly webModulePath: string;
+  readonly webReceiptPath: string;
+  readonly validatorEntryPath: string;
+  bundler(jsBody?: string): BunBundler;
+}
+
+function* disposableBunWebFixture(): Operation<DisposableBunWebFixture> {
+  const repoDir = fileURLToPath(REPO_ROOT);
+  const parent = yield* until(realpath(yield* scratchDirectory("bun-web-f5-")));
+  const root = path.join(parent, "checkout");
+  yield* ensureDir(root);
+
+  for (const rel of [
+    "package.json",
+    "packages/web/package.json",
+    "bun.lock",
+    "bunfig.toml",
+    ".npmrc",
+    "scripts/build-web-client-bun.ts",
+    "scripts/lib/web-client-assets.ts",
+    "scripts/lib/web-client-module.ts",
+    "scripts/lib/build-bun.ts",
+  ]) {
+    yield* ensureDir(path.dirname(path.join(root, rel)));
+    yield* copyFile(path.join(repoDir, rel), path.join(root, rel));
+  }
+
+  yield* until(
+    cp(path.join(repoDir, "packages/web/client"), path.join(root, "packages/web/client"), {
+      recursive: true,
+    }),
+  );
+
+  // Isolated `.bun` store for Web's browser inputs using real shipped CSS and fonts.
+  const bunStore = path.join(root, "node_modules/.bun");
+  const webNm = path.join(root, "packages/web/node_modules");
+  yield* ensureDir(bunStore);
+  yield* ensureDir(webNm);
+
+  function* installWebPkg(
+    pkgName: string,
+    version: string,
+    copyFromDenoNm: readonly string[],
+    inlineFiles: Record<string, string> = {},
+  ): Operation<string> {
+    const slug = `${pkgName.replace("/", "+")}@${version}`;
+    const pkgDir = path.join(bunStore, slug, "node_modules", pkgName);
+    yield* ensureDir(pkgDir);
+    yield* writeTextFile(
+      path.join(pkgDir, "package.json"),
+      `${JSON.stringify({ name: pkgName, version }, null, 2)}\n`,
+    );
+    for (const relFile of copyFromDenoNm) {
+      const dest = path.join(pkgDir, relFile);
+      yield* ensureDir(path.dirname(dest));
+      yield* copyFile(path.join(repoDir, "node_modules", pkgName, relFile), dest);
+    }
+    for (const [relFile, content] of Object.entries(inlineFiles)) {
+      const dest = path.join(pkgDir, relFile);
+      yield* ensureDir(path.dirname(dest));
+      yield* writeTextFile(dest, content);
+    }
+    const linkDest = path.join(webNm, pkgName);
+    yield* ensureDir(path.dirname(linkDest));
+    yield* until(symlink(pkgDir, linkDest, "dir"));
+    return pkgDir;
+  }
+
+  yield* installWebPkg("@rjsf/shadcn", "6.7.1", ["dist/default.css"]);
+  const validatorDir = yield* installWebPkg("@rjsf/validator-ajv8", "6.7.1", [], {
+    "lib/index.js": "export default {};\n",
+    "lib/createPrecompiledValidator.js": "export default function () {}\n",
+  });
+  const montserratFonts = FONT_FACES.map(fontFilePath)
+    .filter((f) => f.startsWith("@fontsource/montserrat/"))
+    .map((f) => f.slice("@fontsource/montserrat/".length));
+  const spaceMonoFonts = FONT_FACES.map(fontFilePath)
+    .filter((f) => f.startsWith("@fontsource/space-mono/"))
+    .map((f) => f.slice("@fontsource/space-mono/".length));
+  yield* installWebPkg("@fontsource/montserrat", "5.3.0", montserratFonts);
+  yield* installWebPkg("@fontsource/space-mono", "5.3.0", spaceMonoFonts);
+
+  const validatorEntryPath = path.join(validatorDir, "lib/index.js");
+  return {
+    parent,
+    root,
+    rootUrl: pathToFileURL(`${root}/`),
+    webModulePath: path.join(root, WEB_CLIENT_OUTPUT),
+    webReceiptPath: path.join(root, WEB_BUN_RECEIPT),
+    validatorEntryPath,
+    bundler(jsBody = '(() => { window.__XMD_WEB__ = "ok"; })();'): BunBundler {
+      return {
+        resolveSync: () => validatorEntryPath,
+        build: () =>
+          Promise.resolve({
+            success: true,
+            logs: [],
+            outputs: [
+              {
+                kind: "entry-point",
+                path: "main.js",
+                text: () => Promise.resolve(jsBody),
+              },
+            ],
+          }),
+      };
+    },
+  };
+}
+
+function refusalMessage(fn: () => void): string {
+  try {
+    fn();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return "accepted";
+}
+
+function* sameLengthRestoredEdit(
+  filePath: string,
+  mutate: (bytes: Buffer) => Buffer,
+): Operation<() => Operation<void>> {
+  const original = yield* until(readFile(filePath));
+  const stats = yield* lstat(filePath);
+  const mutated = mutate(original);
+  expect(mutated.byteLength).toBe(original.byteLength);
+  expect(mutated.equals(original)).toBe(false);
+  yield* until(writeFile(filePath, mutated));
+  yield* until(utimes(filePath, stats.atime ?? new Date(), stats.mtime ?? new Date()));
+  return function* () {
+    yield* until(writeFile(filePath, original));
+    yield* until(utimes(filePath, stats.atime ?? new Date(), stats.mtime ?? new Date()));
+  };
+}
+
+describe("Bun Web freshness and publication gates (F5)", () => {
+  it("detects helper, theme override, builder and serializer edits including same-length restored-mtime changes", function* () {
+    const fx = yield* disposableBunWebFixture();
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: fx.webModulePath,
+      canonical: true,
+      bundler: fx.bundler(),
+    });
+    const baseline = verifyBunWebCurrent(fx.root);
+
+    const editableTargets = [
+      "packages/web/client/helpers.ts",
+      "packages/web/client/theme/mx-brutalist.css",
+      "scripts/build-web-client-bun.ts",
+      "scripts/lib/web-client-module.ts",
+    ];
+
+    for (const rel of editableTargets) {
+      const target = path.join(fx.root, rel);
+      const restore = yield* sameLengthRestoredEdit(target, (bytes) => {
+        const copy = Buffer.from(bytes);
+        const idx = copy.indexOf(0x20);
+        copy[idx >= 0 ? idx : 0] = copy[idx >= 0 ? idx : 0] === 0x09 ? 0x20 : 0x09;
+        return copy;
+      });
+      const refused = refusalMessage(() => verifyBunWebCurrent(fx.root));
+      expect(`${rel}: ${refused}`).toContain("--web-only");
+
+      // Independent canonical Web rebuild refreshes the receipt without rerunning setup.
+      yield* buildBunWeb({
+        root: fx.rootUrl,
+        bun: "1.5.0",
+        outputPath: fx.webModulePath,
+        canonical: true,
+        bundler: fx.bundler(),
+      });
+      const refreshed = verifyBunWebCurrent(fx.root);
+      expect(refreshed.inputSha256).not.toBe(baseline.inputSha256);
+
+      yield* restore();
+      yield* buildBunWeb({
+        root: fx.rootUrl,
+        bun: "1.5.0",
+        outputPath: fx.webModulePath,
+        canonical: true,
+        bundler: fx.bundler(),
+      });
+      expect(verifyBunWebCurrent(fx.root).inputSha256).toBe(baseline.inputSha256);
+    }
+  });
+
+  it("refuses removed, truncated, symlinked and mismatched-receipt pairs without evaluating the module", function* () {
+    const fx = yield* disposableBunWebFixture();
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: fx.webModulePath,
+      canonical: true,
+      bundler: fx.bundler(),
+    });
+    const origModule = yield* until(readFile(fx.webModulePath));
+    const origReceipt = yield* until(readFile(fx.webReceiptPath));
+    const { inputSha256 } = computeBunWebInputFingerprint(fx.root);
+    verifyBunWebCurrent(fx.root);
+
+    // Removed module
+    yield* rm(fx.webModulePath);
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+
+    // Truncated module
+    yield* until(writeFile(fx.webModulePath, origModule.subarray(0, 128)));
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+
+    // Module with executable sentinel never evaluated during cold check
+    yield* writeTextFile(fx.webModulePath, 'throw new Error("SENTINEL_EVALUATED");\n');
+    const sentinelRefusal = refusalMessage(() => verifyBunWebCurrent(fx.root));
+    expect(sentinelRefusal).toContain("--web-only");
+    expect(sentinelRefusal).not.toContain("SENTINEL_EVALUATED");
+    yield* until(writeFile(fx.webModulePath, origModule));
+
+    // Removed and truncated receipt
+    yield* rm(fx.webReceiptPath);
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+    yield* until(writeFile(fx.webReceiptPath, origReceipt.subarray(0, 32)));
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+
+    // Wrong valid-schema receipt paired with an intact module (both wrong module hash and stale input hash)
+    const wrongModuleReceipt = createBunWebReceipt(
+      inputSha256,
+      generatedModule("const different = 1;", ":root { --x: 1; }"),
+    );
+    yield* writeTextFile(fx.webReceiptPath, `${JSON.stringify(wrongModuleReceipt, null, 2)}\n`);
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+
+    const staleInputReceipt = createBunWebReceipt("0".repeat(64), origModule.toString("utf8"));
+    yield* writeTextFile(fx.webReceiptPath, `${JSON.stringify(staleInputReceipt, null, 2)}\n`);
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+    yield* until(writeFile(fx.webReceiptPath, origReceipt));
+
+    // Symlink replacing module or receipt
+    const extModule = path.join(fx.parent, "ext-module.ts");
+    yield* until(writeFile(extModule, origModule));
+    yield* rm(fx.webModulePath);
+    yield* until(symlink(extModule, fx.webModulePath));
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("expected a regular file");
+    yield* rm(fx.webModulePath);
+    yield* until(writeFile(fx.webModulePath, origModule));
+
+    const extReceipt = path.join(fx.parent, "ext-receipt.json");
+    yield* until(writeFile(extReceipt, origReceipt));
+    yield* rm(fx.webReceiptPath);
+    yield* until(symlink(extReceipt, fx.webReceiptPath));
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("expected a regular file");
+    yield* rm(fx.webReceiptPath);
+    yield* until(writeFile(fx.webReceiptPath, origReceipt));
+    verifyBunWebCurrent(fx.root);
+  });
+
+  it("refuses publication on mid-build edits, settles on halt, and keeps private --out isolated", function* () {
+    const fx = yield* disposableBunWebFixture();
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: fx.webModulePath,
+      canonical: true,
+      bundler: fx.bundler('(() => { window.__XMD_WEB__ = "v1"; })();'),
+    });
+    const moduleBefore = yield* readTextFile(fx.webModulePath);
+    const receiptBefore = yield* readTextFile(fx.webReceiptPath);
+
+    // Mid-build edit must refuse before publishing stale bytes or receipt.
+    const started = withResolvers<void>();
+    let buildGateRelease = (): void => {};
+    const controlledBuildPromise = new Promise<unknown>((resolve) => {
+      buildGateRelease = () =>
+        resolve({
+          success: true,
+          logs: [],
+          outputs: [
+            {
+              kind: "entry-point",
+              path: "main.js",
+              text: () => Promise.resolve('(() => { window.__XMD_WEB__ = "stale"; })();'),
+            },
+          ],
+        });
+    });
+    const midEditBundler: BunBundler = {
+      resolveSync: () => fx.validatorEntryPath,
+      build: () => {
+        started.resolve();
+        return controlledBuildPromise;
+      },
+    };
+
+    const task = yield* spawn(function* () {
+      try {
+        yield* buildBunWeb({
+          root: fx.rootUrl,
+          bun: "1.5.0",
+          outputPath: fx.webModulePath,
+          canonical: true,
+          bundler: midEditBundler,
+        });
+        return "published";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    });
+    yield* started.operation;
+    const restoreHelper = yield* sameLengthRestoredEdit(
+      path.join(fx.root, "packages/web/client/helpers.ts"),
+      (bytes) => {
+        const copy = Buffer.from(bytes);
+        const idx = copy.indexOf(0x20);
+        copy[idx >= 0 ? idx : 0] = 0x09;
+        return copy;
+      },
+    );
+    buildGateRelease();
+    const outcome = yield* task;
+    expect(outcome).toContain("Web client inputs changed while bundling");
+    expect(yield* readTextFile(fx.webModulePath)).toBe(moduleBefore);
+    expect(yield* readTextFile(fx.webReceiptPath)).toBe(receiptBefore);
+    expect(
+      (yield* readdir(path.dirname(fx.webModulePath))).filter((n) => n.includes(".staged")),
+    ).toEqual([]);
+    yield* restoreHelper();
+
+    // Halt settlement: halting while Bun.build is pending waits for settlement and publishes nothing.
+    const haltStarted = withResolvers<void>();
+    let haltSettled = false;
+    let releaseHaltBuild = (): void => {};
+    const haltBuildPromise = new Promise<unknown>((resolve) => {
+      releaseHaltBuild = () => {
+        haltSettled = true;
+        resolve({
+          success: true,
+          logs: [],
+          outputs: [
+            {
+              kind: "entry-point",
+              path: "main.js",
+              text: () => Promise.resolve('(() => { window.__XMD_WEB__ = "halted"; })();'),
+            },
+          ],
+        });
+      };
+    });
+    const haltOwner = yield* spawn(() =>
+      buildBunWeb({
+        root: fx.rootUrl,
+        bun: "1.5.0",
+        outputPath: fx.webModulePath,
+        canonical: true,
+        bundler: {
+          resolveSync: () => fx.validatorEntryPath,
+          build: () => {
+            haltStarted.resolve();
+            return haltBuildPromise;
+          },
+        },
+      }),
+    );
+    yield* haltStarted.operation;
+    let haltComplete = false;
+    const halting = yield* spawn(function* () {
+      yield* haltOwner.halt();
+      haltComplete = true;
+    });
+    yield* sleep(30);
+    expect(haltSettled).toBe(false);
+    expect(haltComplete).toBe(false);
+    releaseHaltBuild();
+    yield* halting;
+    expect(haltSettled).toBe(true);
+    expect(haltComplete).toBe(true);
+    expect(yield* readTextFile(fx.webModulePath)).toBe(moduleBefore);
+    expect(yield* readTextFile(fx.webReceiptPath)).toBe(receiptBefore);
+
+    // Private --out leaves canonical defaults untouched (even when absent) and compares byte-identical.
+    yield* rm(fx.webModulePath);
+    yield* rm(fx.webReceiptPath);
+    const outA = path.join(fx.parent, "private-a.ts");
+    const outB = path.join(fx.parent, "private-b.ts");
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: outA,
+      canonical: false,
+      bundler: fx.bundler(),
+    });
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: outB,
+      canonical: false,
+      bundler: fx.bundler(),
+    });
+    expect(yield* readTextFile(outA)).toBe(yield* readTextFile(outB));
+    expect(yield* exists(fx.webModulePath)).toBe(false);
+    expect(yield* exists(fx.webReceiptPath)).toBe(false);
+  });
+});
+
+describe("Bun publication, concurrency and state invariants (F7)", () => {
+  it("preserves prior executable and sibling staging sentinel on compile/rename failures and settles halts before and during publication", function* () {
+    const dir = yield* until(realpath(yield* scratchDirectory("bun-compile-f7-")));
+    const targetBin = path.join(dir, "xmd-bun");
+    const siblingSentinel = path.join(dir, ".xmd-bun.sibling-sentinel.staged");
+    const priorBytes = Buffer.from("#!/bin/sh\necho prior-binary\n", "utf8");
+    yield* until(writeFile(targetBin, priorBytes));
+    yield* until(chmod(targetBin, 0o755));
+    yield* writeTextFile(siblingSentinel, "other-invocation-staging\n");
+
+    const stagedOutfileOf = (options: Record<string, unknown>): string => {
+      const compile = Reflect.get(options, "compile");
+      const outfile = Reflect.get(Object(compile), "outfile");
+      if (typeof outfile !== "string") {
+        throw new Error("expected compile.outfile string");
+      }
+      return outfile;
+    };
+
+    const assertCleanStaging = function* (): Operation<void> {
+      const entries = yield* readdir(dir);
+      const stray = entries.filter(
+        (name) => name.includes(".staged") && name !== ".xmd-bun.sibling-sentinel.staged",
+      );
+      expect(stray).toEqual([]);
+      expect(yield* readTextFile(siblingSentinel)).toBe("other-invocation-staging\n");
+    };
+
+    // 1. Failing compile after writing partial staged bytes keeps prior target intact and cleans own staging.
+    let failCompileErr = "";
+    yield* scoped(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        const outfile = stagedOutfileOf(options);
+        return writeFile(outfile, Buffer.from("partial-broken-binary")).then(() => ({
+          success: false,
+          logs: ["simulated compile error"],
+        }));
+      });
+      try {
+        yield* compileBunStaged({ output: targetBin, assets: [] });
+      } catch (error) {
+        failCompileErr = error instanceof Error ? error.message : String(error);
+      }
+    });
+    expect(failCompileErr).toContain("simulated compile error");
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    yield* assertCleanStaging();
+
+    // 2. Refused final rename keeps prior target intact (never unlinked first) and cleans own staging.
+    let failRenameErr = "";
+    yield* scoped(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        const outfile = stagedOutfileOf(options);
+        return writeFile(outfile, Buffer.from("#!/bin/sh\necho new-binary\n")).then(() => ({
+          success: true,
+          logs: [],
+        }));
+      });
+      yield* FileRenames.set(() => Promise.reject(new Error("EBUSY: target locked")));
+      try {
+        yield* compileBunStaged({ output: targetBin, assets: [] });
+      } catch (error) {
+        failRenameErr = error instanceof Error ? error.message : String(error);
+      }
+    });
+    expect(failRenameErr).toContain("EBUSY: target locked");
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    yield* assertCleanStaging();
+
+    // 3. Halt BEFORE publication (while Bun.build is pending): waits for build settlement, leaves no late writes or staged files.
+    const compileStarted = withResolvers<void>();
+    let compileSettled = false;
+    let releaseCompile = (): void => {};
+    let capturedStaged = "";
+    const haltCompileOwner = yield* spawn(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        capturedStaged = stagedOutfileOf(options);
+        compileStarted.resolve();
+        return new Promise<{ success: boolean; logs: unknown[] }>((resolve, reject) => {
+          releaseCompile = () => {
+            writeFile(capturedStaged, Buffer.from("#!/bin/sh\necho halted-build\n")).then(() => {
+              compileSettled = true;
+              resolve({ success: true, logs: [] });
+            }, reject);
+          };
+        });
+      });
+      yield* compileBunStaged({ output: targetBin, assets: [] });
+    });
+    yield* compileStarted.operation;
+    let compileHaltDone = false;
+    const haltingCompile = yield* spawn(function* () {
+      yield* haltCompileOwner.halt();
+      compileHaltDone = true;
+    });
+    yield* sleep(30);
+    expect(compileSettled).toBe(false);
+    expect(compileHaltDone).toBe(false);
+    releaseCompile();
+    yield* haltingCompile;
+    expect(compileSettled).toBe(true);
+    expect(compileHaltDone).toBe(true);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(capturedStaged)).toBe(false);
+    yield* assertCleanStaging();
+
+    // 4. Halt DURING publication (while final rename is pending): waits for rename settlement, publishes complete new bytes cleanly.
+    const newBytes = Buffer.from("#!/bin/sh\necho published-v2\n", "utf8");
+    const renameStarted = withResolvers<void>();
+    let renameSettled = false;
+    let releaseRename = (): void => {};
+    const haltRenameOwner = yield* spawn(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        const outfile = stagedOutfileOf(options);
+        return writeFile(outfile, newBytes).then(() => ({ success: true, logs: [] }));
+      });
+      yield* FileRenames.set((from, to) => {
+        renameStarted.resolve();
+        return new Promise<void>((resolve, reject) => {
+          releaseRename = () => {
+            rename(from, to).then(() => {
+              renameSettled = true;
+              resolve();
+            }, reject);
+          };
+        });
+      });
+      yield* compileBunStaged({ output: targetBin, assets: [] });
+    });
+    yield* renameStarted.operation;
+    let renameHaltDone = false;
+    const haltingRename = yield* spawn(function* () {
+      yield* haltRenameOwner.halt();
+      renameHaltDone = true;
+    });
+    yield* sleep(30);
+    expect(renameSettled).toBe(false);
+    expect(renameHaltDone).toBe(false);
+    releaseRename();
+    yield* haltingRename;
+    expect(renameSettled).toBe(true);
+    expect(renameHaltDone).toBe(true);
+    expect((yield* until(readFile(targetBin))).equals(newBytes)).toBe(true);
+    yield* assertCleanStaging();
+  });
+
+  it("runs beforePublish after a held compiler produces the stage and before rename, preserving prior bytes and removing the stage on failure", function* () {
+    const dir = yield* until(realpath(yield* scratchDirectory("bun-compile-before-publish-")));
+    const targetBin = path.join(dir, "xmd-bun");
+    const siblingSentinel = path.join(dir, ".xmd-bun.sibling-sentinel.staged");
+    const priorBytes = Buffer.from("#!/bin/sh\necho prior-binary\n", "utf8");
+    const stagedBytes = Buffer.from("#!/bin/sh\necho staged-v2\n", "utf8");
+    yield* until(writeFile(targetBin, priorBytes));
+    yield* until(chmod(targetBin, 0o755));
+    yield* writeTextFile(siblingSentinel, "other-invocation-staging\n");
+
+    const stagedOutfileOf = (options: Record<string, unknown>): string => {
+      const compile = Reflect.get(options, "compile");
+      const outfile = Reflect.get(Object(compile), "outfile");
+      if (typeof outfile !== "string") {
+        throw new Error("expected compile.outfile string");
+      }
+      return outfile;
+    };
+
+    const assertCleanStaging = function* (): Operation<void> {
+      const entries = yield* readdir(dir);
+      const stray = entries.filter(
+        (name) => name.includes(".staged") && name !== ".xmd-bun.sibling-sentinel.staged",
+      );
+      expect(stray).toEqual([]);
+      expect(yield* readTextFile(siblingSentinel)).toBe("other-invocation-staging\n");
+    };
+
+    // 1. Failing beforePublish runs after the held compiler writes the stage and before rename,
+    // preserving prior bytes and removing the invocation's staged file.
+    const failEvents: string[] = [];
+    let failRenameCalls = 0;
+    let failCapturedStaged = "";
+    const failCompileStarted = withResolvers<void>();
+    let releaseFailCompile = (): void => {};
+
+    const failTask = yield* spawn(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        failCapturedStaged = stagedOutfileOf(options);
+        failEvents.push("compile-started");
+        failCompileStarted.resolve();
+        return new Promise<{ success: boolean; logs: unknown[] }>((resolve, reject) => {
+          releaseFailCompile = () => {
+            writeFile(failCapturedStaged, stagedBytes).then(() => {
+              failEvents.push("compile-wrote-stage");
+              resolve({ success: true, logs: [] });
+            }, reject);
+          };
+        });
+      });
+      yield* FileRenames.set((from, to) => {
+        failRenameCalls += 1;
+        failEvents.push("rename");
+        return rename(from, to);
+      });
+      try {
+        yield* compileBunStaged({
+          output: targetBin,
+          assets: [],
+          *beforePublish() {
+            failEvents.push("before-publish");
+            expect(yield* exists(failCapturedStaged)).toBe(true);
+            expect((yield* until(readFile(failCapturedStaged))).equals(stagedBytes)).toBe(true);
+            expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+            expect(failRenameCalls).toBe(0);
+            throw new Error("stale inputs before publish");
+          },
+        });
+        return "published";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    });
+
+    yield* failCompileStarted.operation;
+    expect(failEvents).toEqual(["compile-started"]);
+    releaseFailCompile();
+    const failOutcome = yield* failTask;
+    expect(failOutcome).toContain("stale inputs before publish");
+    expect(failEvents).toEqual(["compile-started", "compile-wrote-stage", "before-publish"]);
+    expect(failRenameCalls).toBe(0);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(failCapturedStaged)).toBe(false);
+    yield* assertCleanStaging();
+
+    // 2. Passing beforePublish runs strictly between held compile completion and rename.
+    const passEvents: string[] = [];
+    let passRenameCalls = 0;
+    let passCapturedStaged = "";
+    const passCompileStarted = withResolvers<void>();
+    let releasePassCompile = (): void => {};
+
+    const passTask = yield* spawn(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        passCapturedStaged = stagedOutfileOf(options);
+        passEvents.push("compile-started");
+        passCompileStarted.resolve();
+        return new Promise<{ success: boolean; logs: unknown[] }>((resolve, reject) => {
+          releasePassCompile = () => {
+            writeFile(passCapturedStaged, stagedBytes).then(() => {
+              passEvents.push("compile-wrote-stage");
+              resolve({ success: true, logs: [] });
+            }, reject);
+          };
+        });
+      });
+      yield* FileRenames.set((from, to) => {
+        passRenameCalls += 1;
+        passEvents.push("rename");
+        return rename(from, to);
+      });
+      return yield* compileBunStaged({
+        output: targetBin,
+        assets: [],
+        *beforePublish() {
+          passEvents.push("before-publish");
+          expect(yield* exists(passCapturedStaged)).toBe(true);
+          expect((yield* until(readFile(passCapturedStaged))).equals(stagedBytes)).toBe(true);
+          expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+          expect(passRenameCalls).toBe(0);
+        },
+      });
+    });
+
+    yield* passCompileStarted.operation;
+    expect(passEvents).toEqual(["compile-started"]);
+    releasePassCompile();
+    expect(yield* passTask).toBe(targetBin);
+    expect(passEvents).toEqual([
+      "compile-started",
+      "compile-wrote-stage",
+      "before-publish",
+      "rename",
+    ]);
+    expect(passRenameCalls).toBe(1);
+    expect((yield* until(readFile(targetBin))).equals(stagedBytes)).toBe(true);
+    expect(yield* exists(passCapturedStaged)).toBe(false);
+    yield* assertCleanStaging();
+  });
+
+  it("gates Web write and rename failures, prevents stale certification, and preserves whole reads under overlap", function* () {
+    const fx = yield* disposableBunWebFixture();
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: fx.webModulePath,
+      canonical: true,
+      bundler: fx.bundler('(() => { window.__XMD_WEB__ = "v1"; })();'),
+    });
+    const v1Module = yield* readTextFile(fx.webModulePath);
+    const v1Receipt = yield* readTextFile(fx.webReceiptPath);
+    const genDir = path.dirname(fx.webModulePath);
+    const siblingSentinel = path.join(genDir, "client-bundle.ts.sibling-sentinel.staged");
+    yield* writeTextFile(siblingSentinel, "keep-sibling\n");
+
+    const assertCleanWebStaging = function* (): Operation<void> {
+      const stray = (yield* readdir(genDir)).filter(
+        (name) => name.includes(".staged") && name !== "client-bundle.ts.sibling-sentinel.staged",
+      );
+      expect(stray).toEqual([]);
+      expect(yield* readTextFile(siblingSentinel)).toBe("keep-sibling\n");
+    };
+
+    // 1. Failing module write leaves v1 module + receipt intact.
+    let writeErr = "";
+    yield* scoped(function* () {
+      yield* FileWrites.set(() => Promise.reject(new Error("ENOSPC: module write failed")));
+      try {
+        yield* buildBunWeb({
+          root: fx.rootUrl,
+          bun: "1.5.0",
+          outputPath: fx.webModulePath,
+          canonical: true,
+          bundler: fx.bundler('(() => { window.__XMD_WEB__ = "v2"; })();'),
+        });
+      } catch (error) {
+        writeErr = error instanceof Error ? error.message : String(error);
+      }
+    });
+    expect(writeErr).toContain("ENOSPC: module write failed");
+    expect(yield* readTextFile(fx.webModulePath)).toBe(v1Module);
+    expect(yield* readTextFile(fx.webReceiptPath)).toBe(v1Receipt);
+    verifyBunWebCurrent(fx.root);
+    yield* assertCleanWebStaging();
+
+    // 2. Failing receipt rename after module replacement refuses stale certification until rebuilt.
+    let receiptRenameErr = "";
+    yield* scoped(function* () {
+      yield* FileRenames.set((from, to) => {
+        if (fileURLToPath(to) === fx.webReceiptPath) {
+          return Promise.reject(new Error("EIO: receipt rename failed"));
+        }
+        return rename(from, to);
+      });
+      try {
+        yield* buildBunWeb({
+          root: fx.rootUrl,
+          bun: "1.5.0",
+          outputPath: fx.webModulePath,
+          canonical: true,
+          bundler: fx.bundler('(() => { window.__XMD_WEB__ = "v2"; })();'),
+        });
+      } catch (error) {
+        receiptRenameErr = error instanceof Error ? error.message : String(error);
+      }
+    });
+    expect(receiptRenameErr).toContain("EIO: receipt rename failed");
+    expect(refusalMessage(() => verifyBunWebCurrent(fx.root))).toContain("--web-only");
+    yield* assertCleanWebStaging();
+
+    // 3. Halt during receipt write settles before returning and leaves no late writes or leaked staging.
+    const writeStarted = withResolvers<void>();
+    let writeSettled = false;
+    let releaseWrite = (): void => {};
+    const haltWriteOwner = yield* spawn(function* () {
+      yield* FileWrites.set((target, contents) => {
+        if (fileURLToPath(target).includes(".bun-client.json.")) {
+          writeStarted.resolve();
+          return new Promise<void>((resolve, reject) => {
+            releaseWrite = () => {
+              writeFile(target, contents).then(() => {
+                writeSettled = true;
+                resolve();
+              }, reject);
+            };
+          });
+        }
+        return writeFile(target, contents);
+      });
+      yield* buildBunWeb({
+        root: fx.rootUrl,
+        bun: "1.5.0",
+        outputPath: fx.webModulePath,
+        canonical: true,
+        bundler: fx.bundler('(() => { window.__XMD_WEB__ = "v3"; })();'),
+      });
+    });
+    yield* writeStarted.operation;
+    let writeHaltDone = false;
+    const haltingWrite = yield* spawn(function* () {
+      yield* haltWriteOwner.halt();
+      writeHaltDone = true;
+    });
+    yield* sleep(30);
+    expect(writeSettled).toBe(false);
+    expect(writeHaltDone).toBe(false);
+    releaseWrite();
+    yield* haltingWrite;
+    expect(writeSettled).toBe(true);
+    expect(writeHaltDone).toBe(true);
+    yield* assertCleanWebStaging();
+
+    // 4. Overlapping canonical rebuilds with a live concurrent reader see only whole valid modules.
+    yield* buildBunWeb({
+      root: fx.rootUrl,
+      bun: "1.5.0",
+      outputPath: fx.webModulePath,
+      canonical: true,
+      bundler: fx.bundler('(() => { window.__XMD_WEB__ = "stable"; })();'),
+    });
+    const gateA = withResolvers<void>();
+    const gateB = withResolvers<void>();
+    const releaseBoth = withResolvers<void>();
+    const observedWhole: number[] = [];
+    const tornReads: string[] = [];
+
+    const reader = yield* spawn(function* () {
+      while (true) {
+        const text = yield* readTextFile(fx.webModulePath);
+        const partial = incomplete(text);
+        if (partial !== undefined) {
+          tornReads.push(partial);
+        } else {
+          observedWhole.push(text.length);
+        }
+        verifyBunWebCurrent(fx.root);
+        yield* sleep(1);
+      }
+    });
+
+    const overlappingBundler = (gate: { resolve(): void }): BunBundler => ({
+      resolveSync: () => fx.validatorEntryPath,
+      build: () => {
+        gate.resolve();
+        return new Promise((resolve) => {
+          setTimeout(
+            () =>
+              resolve({
+                success: true,
+                logs: [],
+                outputs: [
+                  {
+                    kind: "entry-point",
+                    path: "main.js",
+                    text: () => Promise.resolve('(() => { window.__XMD_WEB__ = "stable"; })();'),
+                  },
+                ],
+              }),
+            25,
+          );
+        });
+      },
+    });
+
+    const buildA = yield* spawn(() =>
+      buildBunWeb({
+        root: fx.rootUrl,
+        bun: "1.5.0",
+        outputPath: fx.webModulePath,
+        canonical: true,
+        bundler: overlappingBundler(gateA),
+      }),
+    );
+    const buildB = yield* spawn(() =>
+      buildBunWeb({
+        root: fx.rootUrl,
+        bun: "1.5.0",
+        outputPath: fx.webModulePath,
+        canonical: true,
+        bundler: overlappingBundler(gateB),
+      }),
+    );
+    yield* gateA.operation;
+    yield* gateB.operation;
+    releaseBoth.resolve();
+    yield* buildA;
+    yield* buildB;
+    yield* reader.halt();
+
+    expect(tornReads).toEqual([]);
+    expect(observedWhole.length).toBeGreaterThan(0);
+    verifyBunWebCurrent(fx.root);
+    yield* assertCleanWebStaging();
+  });
+
+  it("snapshots tracked files, locks, unfollowed stores, fixed outputs and caches and catches planted changes", function* () {
+    const fx = yield* disposableBunWebFixture();
+    const setupCache = path.join(fx.parent, "setup-cache");
+    const offlineCache = path.join(fx.parent, "offline-cache");
+    yield* ensureDir(setupCache);
+    yield* ensureDir(offlineCache);
+    yield* writeTextFile(path.join(fx.root, "deno.lock"), '{"version":"5"}\n');
+    yield* writeTextFile(path.join(fx.root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    yield* writeTextFile(
+      path.join(fx.root, "node_modules/.xmd-bun-prepared.json"),
+      '{"schemaVersion":1}\n',
+    );
+    yield* ensureDir(path.join(fx.root, "packages/core/generated"));
+    yield* writeTextFile(
+      path.join(fx.root, "packages/core/generated/markdown-boundary.ts"),
+      "export const markdownBoundaryBase64 = '';\n",
+    );
+    yield* writeTextFile(
+      path.join(fx.root, ".gitignore"),
+      ["node_modules/", "packages/*/generated/", ""].join("\n"),
+    );
+
+    for (const args of [
+      ["init"],
+      ["config", "user.name", "XMD Test"],
+      ["config", "user.email", "test@example.invalid"],
+      ["add", "."],
+      ["commit", "-m", "snapshot-base"],
+    ]) {
+      const res = yield* exec("git", {
+        arguments: args,
+        cwd: fx.root,
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: fx.parent, LC_ALL: "C" },
+      }).join();
+      expect(res.code).toBe(0);
+    }
+
+    const snap = () =>
+      snapshotBunCheckout({
+        root: fx.root,
+        trackedSource: { kind: "git-checkout" },
+        setupCacheDir: setupCache,
+        offlineCacheDir: offlineCache,
+      });
+
+    const baseline = yield* snap();
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap())).toEqual([]);
+
+    // Negative controls: one planted change in each guarded category must be caught.
+    // 1. Tracked file
+    const helperPath = path.join(fx.root, "packages/web/client/helpers.ts");
+    const origHelper = yield* readTextFile(helperPath);
+    yield* writeTextFile(helperPath, `${origHelper}\n// planted\n`);
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "tracked: packages/web/client/helpers.ts",
+    );
+    yield* writeTextFile(helperPath, origHelper);
+
+    // 2. Member node_modules link / store file mode
+    const storeManifest = path.join(
+      fx.root,
+      "node_modules/.bun/@rjsf+shadcn@6.7.1/node_modules/@rjsf/shadcn/package.json",
+    );
+    yield* until(chmod(storeManifest, 0o755));
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "node_modules:",
+    );
+    yield* until(chmod(storeManifest, 0o644));
+
+    // 3. Readiness record inside node_modules
+    const marker = path.join(fx.root, "node_modules/.xmd-bun-prepared.json");
+    yield* writeTextFile(marker, '{"schemaVersion":2}\n');
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      ".xmd-bun-prepared.json",
+    );
+    yield* writeTextFile(marker, '{"schemaVersion":1}\n');
+
+    // 4. Fixed output
+    const fixedMd = path.join(fx.root, "packages/core/generated/markdown-boundary.ts");
+    yield* writeTextFile(fixedMd, "export const markdownBoundaryBase64 = 'planted';\n");
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "fixedOutputs:",
+    );
+    yield* writeTextFile(fixedMd, "export const markdownBoundaryBase64 = '';\n");
+
+    // 5. Offline cache
+    const plantedCache = path.join(offlineCache, "planted-entry");
+    yield* writeTextFile(plantedCache, "x\n");
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "offlineCache:",
+    );
+    yield* rm(plantedCache);
+
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap())).toEqual([]);
   });
 });

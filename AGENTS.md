@@ -30,16 +30,25 @@ For Effection-based code, consult the
 - `deno task setup` prepares a worktree; nothing else installs into one. Run it
   again after any dependency change, and after changing pinned producer recipe
   inputs — changed recipe inputs require preparation again.
+- `bun --no-install --no-env-file scripts/setup-bun.ts` (with `--from <dir>` on
+  receiving hosts) prepares a separate disposable Bun-only checkout for offline
+  builds through `scripts/build-bun.ts` and `scripts/compile-bun.ts`
+  ([release process §10](specs/release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline)).
+  Never run it in a contributor worktree prepared by `deno task setup`, or from
+  a build, a task or a check of a shared tree.
 - `bun --no-install scripts/setup-bun-deps.ts` is only the dependency phase of
   setup, for a separate fresh checkout that received its generated modules: a
   native `standalone-bun` CI row, or a disposable tree reproducing one. Never run
   it in a worktree, or from a build, a task or a check of a shared tree. Its
   contract is [release process §10](specs/release-process-spec.md#the-native-dependency-phase).
-  `scripts/prepare-claude-bun.ts` belongs to those same trees
-  ([§11](specs/release-process-spec.md#preparing-it-with-bun)).
-  `scripts/prepare-tty-bun.ts` belongs to those same trees
-  ([§12](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun)).
-  `scripts/prepare-markdown-bun.ts` belongs to those same trees
+  The low-level native producer probes belong to those same separate Bun trees:
+  `scripts/build-web-client-bun.ts`
+  ([§8](specs/release-process-spec.md#building-the-browser-client-with-bun)),
+  `scripts/prepare-claude-bun.ts`
+  ([§11](specs/release-process-spec.md#preparing-it-with-bun)),
+  `scripts/prepare-tty-bun.ts`
+  ([§12](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun)),
+  and `scripts/prepare-markdown-bun.ts`
   ([§13](specs/release-process-spec.md#preparing-the-markdown-module-with-bun)).
 - Builds install nothing, and refuse to run on an unprepared worktree.
 - The lockfile is frozen repository-wide. Adding or changing a dependency is an

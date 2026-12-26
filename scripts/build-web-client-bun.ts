@@ -4,9 +4,10 @@
  * Usage:
  *   bun --no-install scripts/build-web-client-bun.ts [--out <path>]
  *
- * This runs in a separate fresh checkout that `scripts/setup-bun-deps.ts`
- * installed: `ci.yml`'s `standalone-bun` rows, or a disposable reproduction of
- * one. `deno task build:web` builds the contributor and release module.
+ * This is a low-level native producer probe for separate Bun checkouts
+ * (`ci.yml`'s `standalone-bun` rows or a disposable reproduction), and is also
+ * invoked by `scripts/setup-bun.ts` and `scripts/build-bun.ts`. `deno task
+ * build:web` builds the contributor and release module.
  *
  * It bundles `packages/web/client/main.tsx` in memory with `Bun.build`, passes
  * the tree-shaking fact for the bare `@rjsf/validator-ajv8` import through a

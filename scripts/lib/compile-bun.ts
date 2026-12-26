@@ -10,14 +10,15 @@
  */
 
 import { readTextFile } from "@effectionx/fs";
-import { until, useScope } from "effection";
-import type { Operation } from "effection";
-import { readdir, stat } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import { createContext, ensure, scoped, until, useScope } from "effection";
+import type { Context, Operation } from "effection";
+import { chmod, lstat, mkdir, readdir, rm, stat } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { EMBEDDED_ASSETS } from "./compile.ts";
+import { FileRenames } from "./staged-write.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -123,14 +124,27 @@ function* located(path: string): Operation<{ contents: string; loader: string } 
 }
 
 export interface BunCompileRequest {
-  /** Where the executable is written, relative to the repository root. */
+  /** Where the executable is written, relative to the repository root or absolute. */
   readonly output: string;
   /** What it carries beside its module graph; every packaged asset by default. */
   readonly assets?: readonly string[];
 }
 
-/** Compile one standalone executable for this platform with the running Bun. */
-export function* compileBun(request: BunCompileRequest): Operation<void> {
+export interface BunStagedCompileRequest extends BunCompileRequest {
+  /**
+   * Optional pre-publication check run after the staged executable is produced
+   * and verified, immediately before renaming it over `output`.
+   */
+  readonly beforePublish?: () => Operation<void>;
+}
+
+export type BunBuildInvoker = (
+  options: Record<string, unknown>,
+) => Promise<{ success: boolean; logs: unknown[] }>;
+
+function invokeBunBuild(
+  options: Record<string, unknown>,
+): Promise<{ success: boolean; logs: unknown[] }> {
   const bun: unknown = Reflect.get(globalThis, "Bun");
   if (
     typeof bun !== "object" ||
@@ -140,10 +154,54 @@ export function* compileBun(request: BunCompileRequest): Operation<void> {
   ) {
     throw new Error("the standalone Bun build runs under Bun");
   }
-  const scope = yield* useScope();
-  const built: { success: boolean; logs: unknown[] } = yield* until(
-    bun.build({
-      entrypoints: [ENTRYPOINT, ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS))],
+  const buildFn = bun.build;
+  return Promise.resolve(buildFn.call(bun, options));
+}
+
+/** Test seam for observing or gating the underlying `Bun.build` call. */
+export const BunCompileBuilds: Context<BunBuildInvoker> = createContext<BunBuildInvoker>(
+  "compile-bun.builds",
+  invokeBunBuild,
+);
+
+function settled(promise: Promise<unknown>): Operation<void> {
+  return until(
+    promise.then(
+      () => {},
+      () => {},
+    ),
+  );
+}
+
+/** Compile one standalone executable for this platform with the running Bun. */
+export function compileBun(request: BunCompileRequest): Operation<void> {
+  return scoped(function* () {
+    const invoke = yield* BunCompileBuilds.expect();
+
+    const entrypoints = [ENTRYPOINT, ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS))];
+    const scope = yield* useScope();
+    let pending: Promise<unknown> = Promise.resolve();
+    let activeCallbacks = new Set<Promise<unknown>>();
+    let settledBuild = false;
+
+    // Hold the scope open until Bun.build and any in-flight onLoad callback settle.
+    yield* ensure(function* () {
+      yield* settled(pending);
+      while (activeCallbacks.size > 0) {
+        const snapshot = [...activeCallbacks];
+        yield* settled(Promise.allSettled(snapshot));
+      }
+    });
+
+    const track = <T>(work: Promise<T>): Promise<T> => {
+      activeCallbacks.add(work);
+      return work.finally(() => {
+        activeCallbacks.delete(work);
+      });
+    };
+
+    const started = invoke({
+      entrypoints,
       files: { [ENTRYPOINT]: 'import "./packages/cli/src/bun-compiled.ts";' },
       root: ROOT,
       naming: { entry: "[dir]/[name].[ext]", asset: "[dir]/[name].[ext]" },
@@ -172,17 +230,83 @@ export function* compileBun(request: BunCompileRequest): Operation<void> {
                 loader: "js",
               }));
             }
-            build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) =>
-              path.startsWith(join(ROOT, "packages") + sep) && !path.includes("node_modules")
-                ? await scope.run(() => located(path))
-                : undefined,
-            );
+            build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
+              if (settledBuild) {
+                return undefined;
+              }
+              if (path.startsWith(join(ROOT, "packages") + sep) && !path.includes("node_modules")) {
+                return await track(scope.run(() => located(path)));
+              }
+              return undefined;
+            });
           },
         },
       ],
-    }),
-  );
-  if (!built.success) {
-    throw new Error(["the standalone Bun build failed", ...built.logs.map(String)].join("\n"));
+    });
+    pending = started;
+    const built = yield* until(started);
+    settledBuild = true;
+    if (!built.success) {
+      throw new Error(["the standalone Bun build failed", ...built.logs.map(String)].join("\n"));
+    }
+  });
+}
+
+function stagedBinaryPath(targetPath: string, platform: string): string {
+  const dir = dirname(targetPath);
+  const name = basename(targetPath);
+  const id = crypto.randomUUID();
+  if (platform === "win32") {
+    const stem = name.toLowerCase().endsWith(".exe") ? name.slice(0, -4) : name;
+    return join(dir, `.${stem}.${id}.staged.exe`);
   }
+  return join(dir, `.${name}.${id}.staged`);
+}
+
+/**
+ * Compile into a unique same-filesystem private sibling, verify the regular
+ * nonempty executable and permissions, run any pre-publication check, then
+ * rename once over `targetPath` without unlinking any existing target first.
+ */
+export function compileBunStaged(
+  request: BunStagedCompileRequest,
+  platform: string = process.platform,
+): Operation<string> {
+  return scoped(function* () {
+    const targetPath = resolve(ROOT, request.output);
+    const parentDir = dirname(targetPath);
+    const staged = stagedBinaryPath(targetPath, platform);
+    const renameFile = yield* FileRenames.expect();
+
+    let pending: Promise<unknown> = Promise.resolve();
+    yield* ensure(function* () {
+      yield* settled(pending);
+      yield* until(rm(staged, { force: true }));
+    });
+
+    pending = mkdir(parentDir, { recursive: true });
+    yield* until(pending);
+
+    yield* compileBun({
+      output: staged,
+      ...(request.assets === undefined ? {} : { assets: request.assets }),
+    });
+
+    const info = yield* until(lstat(staged));
+    if (!info.isFile() || info.size <= 0) {
+      throw new Error(`staged executable ${staged} is missing, linked or empty`);
+    }
+    if (platform !== "win32" && ((info.mode ?? 0) & 0o111) === 0) {
+      pending = chmod(staged, (info.mode ?? 0o644) | 0o755);
+      yield* until(pending);
+    }
+
+    if (request.beforePublish !== undefined) {
+      yield* request.beforePublish();
+    }
+
+    pending = renameFile(pathToFileURL(staged), pathToFileURL(targetPath));
+    yield* until(pending);
+    return targetPath;
+  });
 }

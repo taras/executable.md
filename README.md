@@ -144,17 +144,15 @@ deno task xmd run README.md#Setup
 Select it after changing a dependency, or whenever you want the checkout
 restored on its own without building or testing. It executes `deno task setup`,
 the preamble block above and the only command that installs a contributor
-checkout's dependencies. CI's native Bun rows install into fresh checkouts of
-their own, through [the native dependency
-phase](specs/release-process-spec.md#the-native-dependency-phase), and check there
-that Bun [prepares the same Claude
-adapter](specs/release-process-spec.md#preparing-it-with-bun),
-[prepares the same Markdown
-module](specs/release-process-spec.md#preparing-the-markdown-module-with-bun),
-[prepares the same terminal
-runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun),
-and [builds the browser
-client](specs/release-process-spec.md#building-the-browser-client-with-bun).
+checkout's dependencies. Separate disposable Bun-only checkouts prepare and
+build offline through the [separate Bun checkout
+procedure](specs/release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline),
+while CI's native Bun rows also verify [the native dependency
+phase](specs/release-process-spec.md#the-native-dependency-phase),
+[the Claude adapter](specs/release-process-spec.md#preparing-it-with-bun),
+[the Markdown module](specs/release-process-spec.md#preparing-the-markdown-module-with-bun),
+[the terminal runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun),
+and [the browser client](specs/release-process-spec.md#building-the-browser-client-with-bun).
 Setup owns both dependency layouts — `node_modules/` and Deno's global cache —
 and prepares them in the order their union resolves in: the pinned Markdown
 boundary module, Deno's frozen install
