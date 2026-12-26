@@ -115,7 +115,9 @@ export function useGitHubActionsRuns(
       (configuration.allowed !== undefined && !pullRequestAllowed(configuration.allowed, url))
     ) {
       // Refuses before a credential is read, leaving no record.
-      throw new Error(`${element}: this host has not authorized reads in the selected Repository.`);
+      throw new Error(
+        `${element}: GitHub Actions reads are blocked for this repository. Allow them in XMD’s repository access settings.`,
+      );
     }
     // Defers the request, so restoring a record never opens a session.
     const live = () => observe(resolved.transport(configuration), name, read);
