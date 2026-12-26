@@ -266,4 +266,213 @@ describe("xmd run: a form in the terminal", () => {
     expect(run.stdout).toContain("Written for Ada.");
     expect(run.stdout).toContain("Signed by Grace.");
   });
+
+  it("serializes a concurrent parent question and nested host=run child", function* () {
+    const home = yield* useTempDirectory("xmd-run-form-nested-");
+    const [rootPath, childPath] = [join(home, "root.md"), join(home, "child.md")];
+    yield* writeTextFile(
+      childPath,
+      [
+        '<Elicit as="answer">',
+        "Child question?",
+        "",
+        '<Form.Input name="value" label="Child value" required />',
+        "</Elicit>",
+        "",
+        "Child answered: {answer.value}.",
+        "",
+      ].join("\n"),
+    );
+    yield* writeTextFile(
+      rootPath,
+      [
+        "<Testing>",
+        "<All>",
+        "<Spawn>",
+        '<Test name="nested">',
+        '<Execution host="run" target="./child.md" as="child">',
+        '<CollectOutput as="childOutput" />',
+        "<AssertEquals actual={child.result.ok} expected={true} />",
+        '<AssertStringIncludes actual={childOutput} expected="Child answered: from-child." />',
+        "</Execution>",
+        "</Test>",
+        "</Spawn>",
+        "<Spawn>",
+        '<Elicit as="parent">',
+        "Parent question?",
+        "",
+        '<Form.Input name="value" label="Parent value" required />',
+        "</Elicit>",
+        "",
+        "Parent answered: {parent.value}.",
+        "</Spawn>",
+        "</All>",
+        "</Testing>",
+        "",
+      ].join("\n"),
+    );
+    const pty = yield* allocate(
+      [
+        `cd ${shellQuote(home)}`,
+        `stty -g > ${shellQuote(join(home, "before"))}`,
+        cliShellCommand(["run", rootPath]),
+        "code=$?",
+        `stty -g > ${shellQuote(join(home, "after"))}`,
+        '(exit "$code")',
+      ].join("; "),
+      home,
+      { columns: 100, rows: 40 },
+    );
+
+    yield* showing(pty, "Submit", OPEN_MS);
+    // Give the concurrent branch time to race if serialization is broken.
+    yield* sleep(400);
+    const opened = (yield* pty.shows()).join("\n");
+    const parentFirst = opened.includes("? Parent question?");
+    const childFirst = opened.includes("? Child question?");
+    expect(parentFirst !== childFirst).toBe(true);
+    expect(opened.match(/\? (?:Parent|Child) question\?/g)).toHaveLength(1);
+
+    const firstAnswer = parentFirst ? "from-parent" : "from-child";
+    const secondAnswer = parentFirst ? "from-child" : "from-parent";
+    const secondPrompt = parentFirst ? "? Child question?" : "? Parent question?";
+    const firstSummary = parentFirst ? "✓ Parent question?" : "✓ Child question?";
+
+    yield* pty.type(firstAnswer);
+    yield* focusing(pty, `▎ ${firstAnswer}`, ACT_MS);
+    yield* pty.type(ENTER);
+    yield* focusing(pty, "Submit", ACT_MS);
+    yield* pty.type(ENTER);
+
+    yield* showing(pty, secondPrompt, ACT_MS);
+    const between = yield* pty.shows();
+    expect(at(between, firstSummary)).toBeLessThan(at(between, secondPrompt));
+
+    yield* pty.type(secondAnswer);
+    yield* focusing(pty, `▎ ${secondAnswer}`, ACT_MS);
+    yield* pty.type(ENTER);
+    yield* focusing(pty, "Submit", ACT_MS);
+    yield* pty.type(ENTER);
+
+    expect(yield* ended(pty)).toBe(0);
+    const over = (yield* pty.shows()).join("\n");
+    expect(over).toContain("✓ Parent question?");
+    expect(over).toContain("Parent value from-parent");
+    expect(over).toContain("✓ Child question?");
+    expect(over).toContain("Child value from-child");
+    expect(over).toContain("Parent answered: from-parent.");
+    expect(over).not.toContain("❌");
+    yield* restored(home);
+  });
+
+  it("serializes concurrent sibling host=run children under xmd test", function* () {
+    const home = yield* useTempDirectory("xmd-run-form-siblings-");
+    const [suitePath, leftPath, rightPath] = [
+      join(home, "suite.test.md"),
+      join(home, "left.md"),
+      join(home, "right.md"),
+    ];
+    yield* writeTextFile(
+      leftPath,
+      [
+        '<Elicit as="answer">',
+        "Left child question?",
+        "",
+        '<Form.Input name="value" label="Left value" required />',
+        "</Elicit>",
+        "",
+        "Left answered: {answer.value}.",
+        "",
+      ].join("\n"),
+    );
+    yield* writeTextFile(
+      rightPath,
+      [
+        '<Elicit as="answer">',
+        "Right child question?",
+        "",
+        '<Form.Input name="value" label="Right value" required />',
+        "</Elicit>",
+        "",
+        "Right answered: {answer.value}.",
+        "",
+      ].join("\n"),
+    );
+    yield* writeTextFile(
+      suitePath,
+      [
+        "<All>",
+        "<Spawn>",
+        '<Test name="left">',
+        '<Execution host="run" target="./left.md" as="left">',
+        '<CollectOutput as="leftOutput" />',
+        "<AssertEquals actual={left.result.ok} expected={true} />",
+        '<AssertStringIncludes actual={leftOutput} expected="Left answered: from-left." />',
+        "</Execution>",
+        "</Test>",
+        "</Spawn>",
+        "<Spawn>",
+        '<Test name="right">',
+        '<Execution host="run" target="./right.md" as="right">',
+        '<CollectOutput as="rightOutput" />',
+        "<AssertEquals actual={right.result.ok} expected={true} />",
+        '<AssertStringIncludes actual={rightOutput} expected="Right answered: from-right." />',
+        "</Execution>",
+        "</Test>",
+        "</Spawn>",
+        "</All>",
+        "",
+      ].join("\n"),
+    );
+    const pty = yield* allocate(
+      [
+        `cd ${shellQuote(home)}`,
+        `stty -g > ${shellQuote(join(home, "before"))}`,
+        cliShellCommand(["test", suitePath]),
+        "code=$?",
+        `stty -g > ${shellQuote(join(home, "after"))}`,
+        '(exit "$code")',
+      ].join("; "),
+      home,
+      { columns: 100, rows: 40 },
+    );
+
+    yield* showing(pty, "Submit", OPEN_MS);
+    yield* sleep(400);
+    const opened = (yield* pty.shows()).join("\n");
+    const leftFirst = opened.includes("? Left child question?");
+    const rightFirst = opened.includes("? Right child question?");
+    expect(leftFirst !== rightFirst).toBe(true);
+    expect(opened.match(/\? (?:Left|Right) child question\?/g)).toHaveLength(1);
+
+    const firstAnswer = leftFirst ? "from-left" : "from-right";
+    const secondAnswer = leftFirst ? "from-right" : "from-left";
+    const secondPrompt = leftFirst ? "? Right child question?" : "? Left child question?";
+    const firstSummary = leftFirst ? "✓ Left child question?" : "✓ Right child question?";
+
+    yield* pty.type(firstAnswer);
+    yield* focusing(pty, `▎ ${firstAnswer}`, ACT_MS);
+    yield* pty.type(ENTER);
+    yield* focusing(pty, "Submit", ACT_MS);
+    yield* pty.type(ENTER);
+
+    yield* showing(pty, secondPrompt, ACT_MS);
+    const between = yield* pty.shows();
+    expect(at(between, firstSummary)).toBeLessThan(at(between, secondPrompt));
+
+    yield* pty.type(secondAnswer);
+    yield* focusing(pty, `▎ ${secondAnswer}`, ACT_MS);
+    yield* pty.type(ENTER);
+    yield* focusing(pty, "Submit", ACT_MS);
+    yield* pty.type(ENTER);
+
+    expect(yield* ended(pty)).toBe(0);
+    const over = (yield* pty.shows()).join("\n");
+    expect(over).toContain("✓ Left child question?");
+    expect(over).toContain("Left value from-left");
+    expect(over).toContain("✓ Right child question?");
+    expect(over).toContain("Right value from-right");
+    expect(over).not.toContain("❌");
+    yield* restored(home);
+  });
 });

@@ -60,7 +60,7 @@ import type {
 import { installDocumentComponents } from "./cli.ts";
 import { installPlugins } from "./plugin-host.ts";
 import { nestedRunProfile, RunTerminal } from "./run-profile.ts";
-import { createRunDisplay } from "./run-display.ts";
+import { createRunDisplay, installRunDisplay, type RunDisplay } from "./run-display.ts";
 import { installRunForms } from "./run-form.ts";
 import type { TerminalOutput } from "./repl/terminal-host.ts";
 import type { Plugin } from "@executablemd/core/api";
@@ -176,6 +176,15 @@ export interface TestingHostSettings {
    * child question refuses cleanly instead of touching their screen.
    */
   readonly runTerminal?: (output: TerminalOutput) => Operation<void>;
+  /**
+   * The shared display coordinating terminal output and keyboard ownership
+   * across the parent run and every nested `host="run"` child it launches.
+   *
+   * Passed across the isolated child scope boundary so concurrent questions or
+   * permission prompts in the parent and its children serialize on one lock
+   * instead of drawing over each other or reading the same keyboard at once.
+   */
+  readonly runDisplay?: RunDisplay;
   /** Trusted host evidence after the whole Plan writer frame is installed. */
   observePlanWriter?(observation: PlanWriterObservation): Operation<void>;
 }
@@ -188,9 +197,13 @@ export interface TestingHostSettings {
  * but the closure.
  */
 export function testingExecutionHost(settings: TestingHostSettings): ExecutionHostProvider {
+  // One display shared across every child launched through this provider, even
+  // when the caller did not supply a parent display, so concurrent sibling
+  // children still serialize on the same terminal lock.
+  const display = settings.runDisplay ?? createRunDisplay();
   return {
     runChild(invocation: ChildInvocation): Operation<ChildSettlement> {
-      return runProfileChild(invocation, settings);
+      return runProfileChild(invocation, settings, display);
     },
   };
 }
@@ -299,24 +312,26 @@ function* useChildPlanWriterRoot(): Operation<string> {
 function runProfileChild(
   invocation: ChildInvocation,
   settings: TestingHostSettings,
+  display: RunDisplay,
 ): Operation<ChildSettlement> {
   const request = invocation.request;
   const diagnostics = settings.diagnostics?.execution("child", request.target ?? "<eval>");
   if (diagnostics === undefined) {
-    return assembleChild(invocation, settings, new InMemoryStream(), undefined);
+    return assembleChild(invocation, settings, display, new InMemoryStream(), undefined);
   }
   return withFailureJournal(
     diagnostics.journal(
       (settlement: ChildSettlement) =>
         settlement.outcome.kind === "settled" && !settlement.outcome.result.ok,
     ),
-    (stream) => assembleChild(invocation, settings, stream, diagnostics),
+    (stream) => assembleChild(invocation, settings, display, stream, diagnostics),
   );
 }
 
 function* assembleChild(
   invocation: ChildInvocation,
   settings: TestingHostSettings,
+  display: RunDisplay,
   stream: InMemoryStream,
   observed: ExecutionDiagnostics | undefined,
 ): Operation<ChildSettlement> {
@@ -425,7 +440,9 @@ function* assembleChild(
   // command that started it, so the run profile's provider reaches a child only
   // if the run profile composes it — and a child of `xmd test`, whose command
   // composes none, still gets one because *this* is the run profile.
-  const display = createRunDisplay();
+  // The shared `display` coordinates keyboard ownership and held output with
+  // the parent run and any concurrent sibling children.
+  yield* installRunDisplay(display);
   const terminal = settings.runTerminal ?? (yield* RunTerminal.get());
   yield* installRunForms(display, terminal && (() => terminal("stdout")));
   if (answers !== undefined) {

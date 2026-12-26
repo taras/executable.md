@@ -1667,6 +1667,9 @@ function* runDocument(
     });
 
   const display = mode.display ?? createRunDisplay();
+  if (mode.display === undefined) {
+    yield* installRunDisplay(display);
+  }
   const terminal = yield* RunTerminal.get();
 
   const plan = yield* planDeclaration({
@@ -1776,6 +1779,7 @@ function* runDocument(
     bundledPlugin: yield* BundledRunPlugin.expect(),
     testAgentWorker: yield* readWorkerCommand(),
     ...(terminal === undefined ? {} : { runTerminal: terminal }),
+    runDisplay: display,
     planDeclaration,
   });
 
@@ -2013,12 +2017,13 @@ function* test(
       value: result,
       delivery,
       summary,
-    } = yield* withTestProgress(failuresOnly, (diagnostics) =>
+    } = yield* withTestProgress(failuresOnly, (diagnostics, display) =>
       runTestDocument(
         { ...config, root: { path }, discardOutput: failuresOnly },
         testPlugins,
         installService,
         diagnostics,
+        display,
       ),
     );
     if (!result.ok) {
@@ -2059,11 +2064,11 @@ function* test(
     value: failures,
     delivery,
     summary,
-  } = yield* withTestProgress(failuresOnly, function* (diagnostics) {
+  } = yield* withTestProgress(failuresOnly, function* (diagnostics, display) {
     const failed: string[] = [];
     for (const document of target.documents) {
       if (!failuresOnly) {
-        process.stdout.write(`\n# ${document.relativePath}\n\n`);
+        yield* display.out(`\n# ${document.relativePath}\n\n`);
       }
       const result = yield* runTestDocument(
         {
@@ -2075,6 +2080,7 @@ function* test(
         testPlugins,
         installService,
         diagnostics,
+        display,
       );
       if (!result.ok) {
         reportFailure(result.error, document.relativePath);
@@ -2110,12 +2116,20 @@ function* test(
  */
 function* withTestProgress<T>(
   failuresOnly: boolean,
-  body: (diagnostics: TestDiagnostics) => Operation<T>,
+  body: (diagnostics: TestDiagnostics, display: RunDisplay) => Operation<T>,
 ): Operation<{ value: T; delivery: Result<void>; summary: string }> {
   const started = performance.now();
   const run = yield* scoped(function* () {
-    const diagnostics = yield* useTestDiagnostics(process.stderr, failuresOnly);
-    const value = yield* body(diagnostics);
+    // Shared with every test document and nested `host="run"` child so progress
+    // lines written to stderr are held while an interactive child form is open
+    // instead of overwriting the form on screen.
+    const display = createRunDisplay();
+    yield* installRunDisplay(display);
+    const diagnostics = yield* useTestDiagnostics(
+      (line) => deliverShown(display, line, process.stderr),
+      failuresOnly,
+    );
+    const value = yield* body(diagnostics, display);
     return { value, diagnostics };
   });
   const { pass, fail } = run.diagnostics.results();
@@ -2140,12 +2154,13 @@ function* runTestDocument(
   testPlugins: TestPlugins,
   installService: HostServiceInstaller,
   diagnostics: TestDiagnostics,
+  display: RunDisplay,
 ): Operation<Result<void>> {
   const root = diagnostics.execution("root", rootSourcePath(config.root));
   const run = (document: DocumentConfig) =>
     scoped(function* () {
       const plugins = yield* testPlugins(rootSourcePath(document.root));
-      const mode: DocumentMode = { testing: true, plugins, diagnostics, observed: root };
+      const mode: DocumentMode = { testing: true, display, plugins, diagnostics, observed: root };
       return yield* runScopedDocument(document, mode, installService);
     });
   try {

@@ -237,10 +237,12 @@ describe("xmd run: asking in the terminal", () => {
     // Nothing says which of two siblings asks first.
     const other = host.rows().join("\n").includes("The first question?") ? "second" : "first";
     expect(host.rows().join("\n")).not.toContain(`The ${other} question?`);
+    expect(host.taken()).toBe(1);
     expect(host.terminal.readers).toBe(1);
 
     host.terminal.feed("typed\r\r");
     yield* shows(host, `The ${other} question?`);
+    expect(host.taken()).toBe(2);
     expect(host.terminal.readers).toBe(1);
     host.terminal.feed("typed\r\r");
     yield* run;

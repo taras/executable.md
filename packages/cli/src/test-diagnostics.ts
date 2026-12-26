@@ -146,6 +146,9 @@ function* artifactDirectory(working: string): Operation<string> {
   return join(root, `${stamp}-${randomUUID()}`);
 }
 
+/** Where progress lines are delivered: a raw stream sink or an operation delivering one line. */
+type ProgressTarget = DeliverySink | ((text: string) => Operation<Result<void>>);
+
 /**
  * Open this command's diagnostics, writing progress to `sink`.
  *
@@ -154,7 +157,7 @@ function* artifactDirectory(working: string): Operation<string> {
  * and cancellation alike — and nothing is written after that.
  */
 export function* useTestDiagnostics(
-  sink: DeliverySink,
+  sink: ProgressTarget,
   mode?: JournalCase | boolean,
 ): Operation<TestDiagnostics> {
   const testCase = typeof mode === "boolean" ? undefined : mode;
@@ -163,7 +166,7 @@ export function* useTestDiagnostics(
 
 /** Capture the artifact location before work whose diagnostics open after it joins. */
 export function* prepareTestDiagnostics(
-  sink: DeliverySink,
+  sink: ProgressTarget,
   testCase?: JournalCase,
   failuresOnly = false,
 ): Operation<() => Operation<TestDiagnostics>> {
@@ -175,7 +178,7 @@ export function* prepareTestDiagnostics(
 }
 
 function testDiagnosticsAt(
-  sink: DeliverySink,
+  sink: ProgressTarget,
   directory: string,
   shown: (source: string) => string,
   attribution: JournalCase | undefined,
@@ -192,9 +195,11 @@ function testDiagnosticsAt(
       }
     };
 
+    const deliver = typeof sink === "function" ? sink : (text: string) => deliverWhole(text, sink);
+
     const writer = yield* spawn(function* () {
       for (let next = yield* lines.next(); !next.done; next = yield* lines.next()) {
-        const written = yield* deliverWhole(next.value, sink);
+        const written = yield* deliver(next.value);
         if (!written.ok && delivery.ok) {
           delivery = written;
         }

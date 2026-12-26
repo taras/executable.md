@@ -152,6 +152,9 @@ export function installRunForms(
           if (useTerminal === undefined) {
             throw new ElicitationProviderError(NO_TERMINAL);
           }
+          // Wait for the keyboard before installing the terminal so a queued
+          // question never acquires terminal middleware until its turn arrives.
+          yield* display.turn();
           // Taken here and not when the run starts, so a run that asks nothing
           // never touches the terminal's modes.
           yield* useTerminal();
@@ -186,7 +189,6 @@ function* asked(
   display: RunDisplay,
   heading: string | undefined,
 ): Operation<{ readonly value: Json } | undefined> {
-  yield* display.turn();
   let asks = plain(message);
   if (heading !== undefined && asks.trim().includes("\n")) {
     yield* display.err(`${asks.trim()}\n`);
