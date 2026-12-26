@@ -2532,6 +2532,83 @@ describe("Tier CV — a conversation evaluates a reply it produced", () => {
     }
   });
 
+  it("serializes consultations on the existing session while the opted-in evaluation waits", function* () {
+    const stream = new InMemoryStream();
+    const traffic = fresh();
+    const reached = withResolvers<void>();
+    const releaseRoot = withResolvers<void>();
+    const releaseDecision = withResolvers<void>();
+    const deciding = withResolvers<void>();
+    const outcome = yield* withConversation(
+      stream,
+      stub(traffic, {
+        hold: (text) => (text === "first decision" ? releaseDecision.operation : undefined),
+        started: (text) => {
+          if (text === "first decision") {
+            deciding.resolve();
+          }
+        },
+      }),
+      function* (chat) {
+        expect((yield* chat.prompt("submit the Round")).ok).toBe(true);
+        const evaluation = yield* spawn(() =>
+          chat.evaluateGeneratedXmdRoot(
+            { id: "submitting", source: "<Output>\n<Hold />\n</Output>\n" },
+            { allowConsultation: true },
+          ),
+        );
+        try {
+          yield* reached.operation;
+          expect((yield* chat.consult("different response", "wrong decision")).ok).toBe(false);
+          expect((yield* chat.prompt("ordinary prompt")).ok).toBe(false);
+          const first = yield* spawn(() => chat.consult("submitting", "first decision"));
+          yield* deciding.operation;
+          const second = yield* spawn(() => chat.consult("submitting", "second decision"));
+          expect(traffic.prompts.map((one) => one.content)).toEqual([
+            "submit the Round",
+            "first decision",
+          ]);
+          releaseDecision.resolve();
+          expect((yield* first).ok).toBe(true);
+          expect((yield* second).ok).toBe(true);
+        } finally {
+          releaseDecision.resolve();
+          releaseRoot.resolve();
+        }
+        yield* evaluation.halt();
+        expect((yield* chat.consult("submitting", "late decision")).ok).toBe(false);
+      },
+      "chat-1",
+      [],
+      AGENT,
+      [holdingControl(reached, releaseRoot.operation, [])],
+    );
+    expect(outcome.ok).toBe(true);
+    expect(new Set(traffic.setups).size).toBe(1);
+    expect(turnNames(yield* stream.readAll())).toEqual([
+      "turn:1",
+      "consultation:2",
+      "consultation:3",
+    ]);
+
+    const resumed = yield* withConversation(stream, stub(traffic), (chat) =>
+      chat.prompt("continue"),
+    );
+    expect(resumed.ok && resumed.value.ok).toBe(true);
+    expect(traffic.prompts.map((one) => one.content)).toEqual([
+      "submit the Round",
+      "first decision",
+      "second decision",
+      "continue",
+    ]);
+    expect(turnNames(yield* stream.readAll())).toEqual([
+      "turn:1",
+      "consultation:2",
+      "consultation:3",
+      "turn:4",
+    ]);
+  });
+
   it("CV27: a reply describes the vocabulary it was admitted under", function* () {
     const stream = new InMemoryStream();
     const traffic = fresh();

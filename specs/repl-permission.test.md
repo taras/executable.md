@@ -93,14 +93,9 @@ the choices rather than on one, so a key already in flight decides nothing.
       <File path="permission-peer.log" as="held" />
       <AssertEquals actual={held} expected="" />
       <File path="ask-B">go</File>
-      <Loop max={300}>
-        <File path="sidekick-prompts.jsonl" as="log" />
-        <If condition={log.split("\n").filter(line => line.includes("Permission decision request")).length >= 2}><Break /></If>
-        <Sleep duration="50ms" />
-      </Loop>
-      <File path="sidekick-prompts.jsonl" as="log" />
-      <Let as="calls" value={log.trim().split("\n").map(line => JSON.parse(line)).filter(one => one.prompt?.startsWith("Permission decision request"))} />
-      <AssertEquals actual={calls.length} expected={2} />
+      <ReplBench.WaitForText text="git log -1 --oneline" />
+      <File path="sidekick-prompts.jsonl" as="pending" />
+      <AssertEquals actual={pending.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} />
       <File path="permission-peer.log" as="both" />
       <AssertEquals actual={both} expected="" />
       <Let as="reply" value={JSON.stringify({optionId:"deny-A"})} />
@@ -111,6 +106,15 @@ the choices rather than on one, so a key already in flight decides nothing.
       <AssertEquals actual={byA.column >= narrowPane.column} expected={true} />
       <File path="permission-peer.log" as="first" />
       <AssertEquals actual={first.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"}]} />
+      <Loop max={300}>
+        <File path="sidekick-prompts.jsonl" as="log" />
+        <If condition={log.split("\n").filter(line => line.includes("Permission decision request")).length >= 2}><Break /></If>
+        <Sleep duration="50ms" />
+      </Loop>
+      <File path="sidekick-prompts.jsonl" as="log" />
+      <Let as="records" value={log.trim().split("\n").map(line => JSON.parse(line))} />
+      <Let as="calls" value={records.filter(one => one.prompt?.startsWith("Permission decision request"))} />
+      <AssertEquals actual={calls.map(one => one.session)} expected={[records[0].session,records[0].session]} />
       <Let as="reply" value={JSON.stringify({optionId:"deny-B"})} />
       <File path="release-2">{reply}</File>
       <ReplBench.WaitForText text="Deny log once chosen · decided by Sidekick" as="byB" />

@@ -951,6 +951,7 @@ function canonicalInput(input: unknown): string {
  * The same spelling `useAgentConversation` writes, read rather than guessed at:
  * a name this CLI does not recognize belongs to work it did not do.
  */
+// Consultation turns affect native continuity but belong to no chat request.
 function turnOrder(name: string): number | undefined {
   const match = /^turn:([1-9][0-9]*)$/.exec(name);
   return match === null ? undefined : Number(match[1]);

@@ -475,7 +475,7 @@ function* delegatePermission(
   const task = yield* spawn(function* (): Operation<void> {
     let reply: Result<string>;
     try {
-      reply = yield* owner.consult(intent.prompt);
+      reply = yield* owner.consult(intent.entry, intent.prompt);
     } catch (error) {
       // A consultation that throws fails this attempt and nothing else.
       reply = Err(error instanceof Error ? error : new Error(String(error)));

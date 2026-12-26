@@ -1755,13 +1755,12 @@ export type ReplIntent =
    * Ask the Sidekick to decide one pending request, once.
    *
    * The prompt is assembled from the request and its originating exchange at
-   * the moment of activation; the root opens a separate one-prompt
-   * conversation and delivers an accepted choice only if this exact request is
-   * still the one waiting.
+   * the moment of activation. A decision still has to name the waiting request.
    */
   | {
       readonly kind: "delegate-permission";
       readonly request: string;
+      readonly entry: string;
       readonly prompt: string;
     }
   /**
@@ -4270,7 +4269,12 @@ function reduced(
       }
       return {
         state: Object.freeze({ ...state, refusal: undefined }),
-        intent: { kind: "delegate-permission", request: action.request, prompt: target.prompt },
+        intent: {
+          kind: "delegate-permission",
+          request: action.request,
+          entry: action.entry,
+          prompt: target.prompt,
+        },
       };
     }
     case "deny-permission": {
