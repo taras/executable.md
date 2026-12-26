@@ -66,9 +66,9 @@ You chose to {verdict.decision} the review.
       <AssertStringIncludes actual={nested} expected="You chose to approve the review." />
     </Execution>
 
-  A bound execution keeps its assertion body to itself, so what the child
-  produced is shown here, where the person running this can read it:
+      A bound execution keeps its assertion body to itself, so what the child
+      produced is shown here, where the person running this can read it:
 
-  {run.result.value}
+      {run.result.value}
   </Test>
 </TestAgent>

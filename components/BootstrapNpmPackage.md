@@ -46,17 +46,17 @@ done — better to find out now.
 
 <Let as="npmWhoami">
 
-```bash exec
-npm whoami --registry=https://registry.npmjs.org
-```
+  ```bash exec
+  npm whoami --registry=https://registry.npmjs.org
+  ```
 
 </Let>
 
 <Let as="npmVersionOutput">
 
-```bash exec
-npm --version
-```
+  ```bash exec
+  npm --version
+  ```
 
 </Let>
 
@@ -107,11 +107,11 @@ match. Every package here is published to both: npm from `package.json`, and
 JSR — the Deno registry — from `deno.json`.
 
 <Parse schema={manifestSchema} as="packageManifest">
-<File path={packageManifestPath} />
+  <File path={packageManifestPath} />
 </Parse>
 
 <Parse schema={manifestSchema} as="denoManifest">
-<File path={denoManifestPath} />
+  <File path={denoManifestPath} />
 </Parse>
 
 ```ts eval
@@ -313,30 +313,30 @@ const reservationDetail = indent(reservation.detail);
 
 <If condition={reservation.state === "conflicting"}>
 
-`{packageName}` is already a live package on npm — {reservation.detail}.
+  `{packageName}` is already a live package on npm — {reservation.detail}.
 
-Nothing has been published and no code was requested. If you meant a different
-package, check the directory you passed.
+  Nothing has been published and no code was requested. If you meant a different
+  package, check the directory you passed.
 
-```ts eval
-throw new Error(`${packageName} is already published; refusing to bootstrap it`);
-```
+  ```ts eval
+  throw new Error(`${packageName} is already published; refusing to bootstrap it`);
+  ```
 
 </If>
 
 <If condition={reservation.state === "unreadable"}>
 
-npm did not answer what `{packageName}` has published:
+  npm did not answer what `{packageName}` has published:
 
-{reservationDetail}
+  {reservationDetail}
 
-Nothing has been published and no code was requested. This is npm failing to
-answer rather than an answer this document refuses, so running it again once npm
-responds starts from the same place.
+  Nothing has been published and no code was requested. This is npm failing to
+  answer rather than an answer this document refuses, so running it again once npm
+  responds starts from the same place.
 
-```ts eval
-throw new Error(`${packageName}: ${reservation.detail}`);
-```
+  ```ts eval
+  throw new Error(`${packageName}: ${reservation.detail}`);
+  ```
 
 </If>
 
@@ -354,23 +354,23 @@ throw new Error(`${packageName}: ${reservation.detail}`);
 
 <TempDir>
 
-## Previewing the artifact
+  ## Previewing the artifact
 
-The placeholder declares no dependencies at all, and that is deliberate: a
-package that depends on its siblings cannot be built until those siblings are on
-npm, and they cannot be published until this record exists. An empty artifact
-has no such circle to break.
+  The placeholder declares no dependencies at all, and that is deliberate: a
+  package that depends on its siblings cannot be built until those siblings are on
+  npm, and they cannot be published until this record exists. An empty artifact
+  has no such circle to break.
 
-`npm pack` builds the tarball npm would upload, and `--dry-run` stops it from
-uploading — so this is a look at the exact files that will be published, from
-the exact directory they will be published from.
+  `npm pack` builds the tarball npm would upload, and `--dry-run` stops it from
+  uploading — so this is a look at the exact files that will be published, from
+  the exact directory they will be published from.
 
-The manifest is a value first and text second. `<Json>` is what turns the one
-into the other, at two spaces per level, and it adds nothing around what it
-renders — so the newline every `package.json` ends with is written below, in the
-file, where you can see it.
+  The manifest is a value first and text second. `<Json>` is what turns the one
+  into the other, at two spaces per level, and it adds nothing around what it
+  renders — so the newline every `package.json` ends with is written below, in the
+  file, where you can see it.
 
-<Let as="artifactPackage" value={{
+  <Let as="artifactPackage" value={{
   name: packageName,
   version: bootstrapVersion,
   description: `Placeholder reserving the ${packageName} package name.`,
@@ -383,29 +383,29 @@ file, where you can see it.
   files: ["README.md"],
 }} />
 
-<Let as="artifactManifest"><Json value={artifactPackage} /></Let>
+  <Let as="artifactManifest"><Json value={artifactPackage} /></Let>
 
   ```ts eval
   const artifactDisplay = artifactManifest.split("\n").map((line) => `  ${line}`).join("\n");
   ```
 
-<File path="package.json">{artifactManifest}
-</File>
+  <File path="package.json">{artifactManifest}
+  </File>
 
-<File path="README.md">
-# {packageName}
+  <File path="README.md">
+    # {packageName}
 
-This is a placeholder reserving the package name. It contains no implementation.
-Install a stable release from the `latest` dist-tag once one exists.
-</File>
+    This is a placeholder reserving the package name. It contains no implementation.
+    Install a stable release from the `latest` dist-tag once one exists.
+  </File>
 
-<Let as="packOutput">
+  <Let as="packOutput">
 
-```bash exec
-npm pack --dry-run --json
-```
+    ```bash exec
+    npm pack --dry-run --json
+    ```
 
-</Let>
+  </Let>
 
   ```ts eval
   const packDisplay = (() => {
@@ -430,38 +430,38 @@ npm pack --dry-run --json
 
     {packageName}@{bootstrapVersion}
 
-{artifactDisplay}
+  {artifactDisplay}
 
-{packDisplay}
+  {packDisplay}
 
-## Authenticating
+  ## Authenticating
 
-Everything up to now has only read, and nothing below it has written yet. The
-code comes here because the last question this document asks the registry needs
-it as much as the two writes do: npm answers `npm trust list` only to someone
-who could change what it reports.
+  Everything up to now has only read, and nothing below it has written yet. The
+  code comes here because the last question this document asks the registry needs
+  it as much as the two writes do: npm answers `npm trust list` only to someone
+  who could change what it reports.
 
-Enter a fresh code. Codes expire after about thirty seconds, so one generated a
-minute ago may not survive the steps below. A code that expires partway leaves
-whatever landed before it in place, and running the document again finishes the
-rest.
+  Enter a fresh code. Codes expire after about thirty seconds, so one generated a
+  minute ago may not survive the steps below. A code that expires partway leaves
+  whatever landed before it in place, and running the document again finishes the
+  rest.
 
-The code has to be exactly six digits. Anything else stops the run here: it is
-not sent to npm, nothing is published and nothing is changed. The refusal names
-the rule and never repeats what you entered. Run this again to enter another.
+  The code has to be exactly six digits. Anything else stops the run here: it is
+  not sent to npm, nothing is published and nothing is changed. The refusal names
+  the rule and never repeats what you entered. Run this again to enter another.
 
-<BootstrapNpmPackage.OneTimePassword as="otp" />
+  <BootstrapNpmPackage.OneTimePassword as="otp" />
 
-## Reading the trusted publisher
+  ## Reading the trusted publisher
 
-This is the answer the reads above could not get. npm holds one trusted
-publisher per package and refuses a second, so a configuration that is not the
-one in this document's table means the package has been set up by someone else —
-and that stops the run here, before the placeholder is published. A refusal
-leaves npm exactly as it was.
+  This is the answer the reads above could not get. npm holds one trusted
+  publisher per package and refuses a second, so a configuration that is not the
+  one in this document's table means the package has been set up by someone else —
+  and that stops the run here, before the placeholder is published. A refusal
+  leaves npm exactly as it was.
 
   ```bash exec as="trustList"
-npm_config_otp={otp.code} npm trust list {packageName} --json --registry {registry}
+  npm_config_otp={otp.code} npm trust list {packageName} --json --registry {registry}
   ```
 
   ```ts eval
@@ -473,55 +473,55 @@ npm_config_otp={otp.code} npm trust list {packageName} --json --registry {regist
   const trustDetail = indent(trust.detail);
   ```
 
-<If condition={trust.state === "conflicting"}>
+  <If condition={trust.state === "conflicting"}>
 
-`{packageName}` already trusts a publisher this document did not set up:
+    `{packageName}` already trusts a publisher this document did not set up:
 
-  {trust.summary}
+      {trust.summary}
 
-Nothing was published and nothing was changed. npm refuses a second
-configuration, so replacing this one means revoking it deliberately first:
+    Nothing was published and nothing was changed. npm refuses a second
+    configuration, so replacing this one means revoking it deliberately first:
 
-  npm trust revoke {packageName} --id {trust.id}
+      npm trust revoke {packageName} --id {trust.id}
 
-```ts eval
-throw new Error(`${packageName} already has a trusted publisher; refusing to replace it`);
-```
+    ```ts eval
+    throw new Error(`${packageName} already has a trusted publisher; refusing to replace it`);
+    ```
 
-</If>
+  </If>
 
-<If condition={trust.state === "unreadable"}>
+  <If condition={trust.state === "unreadable"}>
 
-npm did not answer what `{packageName}` trusts:
+    npm did not answer what `{packageName}` trusts:
 
-{trustDetail}
+    {trustDetail}
 
-Nothing was published and nothing was changed. An expired code reads this way
-too, so if that is what happened, generate a fresh one and run this again.
+    Nothing was published and nothing was changed. An expired code reads this way
+    too, so if that is what happened, generate a fresh one and run this again.
 
-```ts eval
-throw new Error(`${packageName}: ${trust.detail}`);
-```
+    ```ts eval
+    throw new Error(`${packageName}: ${trust.detail}`);
+    ```
 
-</If>
+  </If>
 
-<If condition={trust.state === "expected"}>
+  <If condition={trust.state === "expected"}>
 
-  Its trusted publisher already matches — it will be left alone
+      Its trusted publisher already matches — it will be left alone
 
-</If>
+  </If>
 
-<If condition={trust.state === "absent"}>
+  <If condition={trust.state === "absent"}>
 
-  It has no trusted publisher — one will be created for {repository}
+      It has no trusted publisher — one will be created for {repository}
 
-</If>
+  </If>
 
-## Reserving the name
+  ## Reserving the name
 
-The registry is read once more, but only to refuse: you have been away with your
-authenticator, and a package that gained real versions in the meantime is not
-one to publish a placeholder into.
+  The registry is read once more, but only to refuse: you have been away with your
+  authenticator, and a package that gained real versions in the meantime is not
+  one to publish a placeholder into.
 
   ```bash exec as="versionsAfter"
   npm view {packageName} versions --json --registry {registry}
@@ -539,31 +539,31 @@ one to publish a placeholder into.
   );
   ```
 
-<If condition={reservationNow.state === "conflicting" || reservationNow.state === "unreadable"}>
+  <If condition={reservationNow.state === "conflicting" || reservationNow.state === "unreadable"}>
 
-`{packageName}` changed while you were entering your code — {reservationNow.detail}.
+    `{packageName}` changed while you were entering your code — {reservationNow.detail}.
 
-Nothing has been published.
+    Nothing has been published.
 
-```ts eval
-throw new Error(`${packageName} changed during the prompt; refusing to publish over it`);
-```
+    ```ts eval
+    throw new Error(`${packageName} changed during the prompt; refusing to publish over it`);
+    ```
 
-</If>
+  </If>
 
-Nothing above decides whether to publish. A read is a claim about a moment that
-has passed, and npm's package reads lag its writes — a reservation this document
-found missing may have been made since, and one it found may not be visible yet.
-So the publish is attempted either way, and what npm answers is what settles it:
-npm asks the registry for the package's versions before it uploads anything, and
-refuses over one it already carries. That refusal is the same answer a read
-would have given, from the party that decides it.
+  Nothing above decides whether to publish. A read is a claim about a moment that
+  has passed, and npm's package reads lag its writes — a reservation this document
+  found missing may have been made since, and one it found may not be visible yet.
+  So the publish is attempted either way, and what npm answers is what settles it:
+  npm asks the registry for the package's versions before it uploads anything, and
+  refuses over one it already carries. That refusal is the same answer a read
+  would have given, from the party that decides it.
 
-`exec as="…"` keeps a successful publish quiet without discarding what npm said,
-so each of the three answers is reported in npm's own terms.
+  `exec as="…"` keeps a successful publish quiet without discarding what npm said,
+  so each of the three answers is reported in npm's own terms.
 
   ```bash exec as="publishResult"
-npm_config_otp={otp.code} npm publish --access public --tag bootstrap --registry {registry}
+  npm_config_otp={otp.code} npm publish --access public --tag bootstrap --registry {registry}
   ```
 
   ```ts eval
@@ -571,93 +571,93 @@ npm_config_otp={otp.code} npm publish --access public --tag bootstrap --registry
   const publishDetail = indent(publication.detail);
   ```
 
-<If condition={publication.state === "failed"}>
+  <If condition={publication.state === "failed"}>
 
-npm refused to publish `{packageName}@{bootstrapVersion}`:
+    npm refused to publish `{packageName}@{bootstrapVersion}`:
 
-{publishDetail}
+    {publishDetail}
 
-An expired code reads this way. Nothing was configured.
+    An expired code reads this way. Nothing was configured.
 
-```ts eval
-throw new Error(`${packageName}@${bootstrapVersion} was not published: ${publication.detail}`);
-```
+    ```ts eval
+    throw new Error(`${packageName}@${bootstrapVersion} was not published: ${publication.detail}`);
+    ```
 
-</If>
+  </If>
 
-<If condition={publication.state === "reserved"}>
+  <If condition={publication.state === "reserved"}>
 
-  Reserved {packageName}@{bootstrapVersion} under the bootstrap dist-tag
+      Reserved {packageName}@{bootstrapVersion} under the bootstrap dist-tag
 
-</If>
+  </If>
 
-<If condition={publication.state === "already"}>
+  <If condition={publication.state === "already"}>
 
-  {packageName}@{bootstrapVersion} was already reserved — npm refused a second copy, so the reservation stands
+      {packageName}@{bootstrapVersion} was already reserved — npm refused a second copy, so the reservation stands
 
-</If>
+  </If>
 
-## Granting this repository publish rights
+  ## Granting this repository publish rights
 
-The read above already happened after your code, and the only write since was
-the placeholder, so it still describes what npm holds — there is no away-time to
-re-read for. If a publisher is configured in the seconds between, npm refuses
-the second one and the command below fails: the placeholder stands, and running
-the document again reports what it found.
+  The read above already happened after your code, and the only write since was
+  the placeholder, so it still describes what npm holds — there is no away-time to
+  re-read for. If a publisher is configured in the seconds between, npm refuses
+  the second one and the command below fails: the placeholder stands, and running
+  the document again reports what it found.
 
-<If condition={trust.state === "expected"}>
+  <If condition={trust.state === "expected"}>
 
-  {packageName} already trusts this repository — leaving it alone
+      {packageName} already trusts this repository — leaving it alone
 
-</If>
+  </If>
 
-<If condition={trust.state === "absent"}>
+  <If condition={trust.state === "absent"}>
 
-```bash exec as="trustResult"
-npm_config_otp={otp.code} npm trust github {packageName} --file {workflowFile} --repository {repository} --environment {environment} --allow-publish --registry {registry} --yes
-```
+    ```bash exec as="trustResult"
+    npm_config_otp={otp.code} npm trust github {packageName} --file {workflowFile} --repository {repository} --environment {environment} --allow-publish --registry {registry} --yes
+    ```
 
-```ts eval
-const trustResultDetail = indent(
-  trustResult.stderr.trim() || trustResult.stdout.trim(),
-);
-```
+    ```ts eval
+    const trustResultDetail = indent(
+      trustResult.stderr.trim() || trustResult.stdout.trim(),
+    );
+    ```
 
-<If condition={trustResult.exitCode !== 0}>
+    <If condition={trustResult.exitCode !== 0}>
 
-npm refused to trust {repository} with `{packageName}`:
+      npm refused to trust {repository} with `{packageName}`:
 
-{trustResultDetail}
+      {trustResultDetail}
 
-A publisher configured in the seconds since the read above reads this way, and
-so does an expired code. The placeholder stands, so running the document again
-picks up the half that is missing.
+      A publisher configured in the seconds since the read above reads this way, and
+      so does an expired code. The placeholder stands, so running the document again
+      picks up the half that is missing.
 
-```ts eval
-throw new Error(`${packageName} did not gain a trusted publisher: ${trustResult.stderr.trim()}`);
-```
+      ```ts eval
+      throw new Error(`${packageName} did not gain a trusted publisher: ${trustResult.stderr.trim()}`);
+      ```
 
-</If>
+    </If>
 
-  Trusted {repository} via {workflowFile} in {environment}, publish only
+      Trusted {repository} via {workflowFile} in {environment}, publish only
 
-</If>
+  </If>
 
-## Confirming
+  ## Confirming
 
-Both writes have answered, and each answer came from the party that decides it:
-npm settled the reservation by accepting the publish or refusing it over a
-version it already carries, and settled the trust by creating it. Neither needs
-a package read to confirm it, and a package read is the one thing here that can
-disagree with what just happened — npm accepts a write before its reads report
-it.
+  Both writes have answered, and each answer came from the party that decides it:
+  npm settled the reservation by accepting the publish or refusing it over a
+  version it already carries, and settled the trust by creating it. Neither needs
+  a package read to confirm it, and a package read is the one thing here that can
+  disagree with what just happened — npm accepts a write before its reads report
+  it.
 
-So what is read back is the trusted publisher, which is not served from that
-cache and answered truthfully throughout: it carries the id that revokes this
-configuration, which is worth printing while you are here.
+  So what is read back is the trusted publisher, which is not served from that
+  cache and answered truthfully throughout: it carries the id that revokes this
+  configuration, which is worth printing while you are here.
 
   ```bash exec as="finalTrustList"
-npm_config_otp={otp.code} npm trust list {packageName} --json --registry {registry}
+  npm_config_otp={otp.code} npm trust list {packageName} --json --registry {registry}
   ```
 
   ```ts eval
@@ -665,11 +665,11 @@ npm_config_otp={otp.code} npm trust list {packageName} --json --registry {regist
   const finalTrustDetail = indent(finalTrust.detail);
   ```
 
-<If condition={finalTrust.state !== "expected"}>
+  <If condition={finalTrust.state !== "expected"}>
 
-npm does not report the trusted publisher this run left behind:
+    npm does not report the trusted publisher this run left behind:
 
-{finalTrustDetail}
+    {finalTrustDetail}
 
     ```ts eval
     throw new Error(
@@ -679,14 +679,14 @@ npm does not report the trusted publisher this run left behind:
     );
     ```
 
-</If>
+  </If>
 
     {bootstrapVersion} is reserved under the bootstrap dist-tag
     {finalTrust.summary}
 
-If you ever need to undo the trust configuration — the workflow moves, the
-environment is renamed, the package changes hands — revoke it by id and run this
-document again:
+  If you ever need to undo the trust configuration — the workflow moves, the
+  environment is renamed, the package changes hands — revoke it by id and run this
+  document again:
 
     npm trust revoke {packageName} --id {finalTrust.id}
 
