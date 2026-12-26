@@ -997,12 +997,23 @@ applicable corpus — every applicable file runs exactly once per runtime.
 
 ### Execution
 
-`runtime-tests.ts <deno|node|bun> [<index>/<count>]` runs a runtime's tests. With
-no selection it runs the applicable TypeScript files in one native invocation,
-then each applicable Markdown suite through its one-file command, and exits with
-the first failure of either portion. With a selection it resolves that shard and
-invokes its files serially, in sorted order, each through that runtime's
-one-file command:
+`runtime-tests.ts <deno|node|bun> [<index>/<count> | <test file>...]` runs a
+runtime's tests. With no selection it runs the applicable TypeScript files in one
+native invocation, then each applicable Markdown suite through its one-file
+command, and exits with the first failure of either portion.
+
+Test files are named by repository-relative path, optionally prefixed with `./`.
+TypeScript files and Markdown suites can be named together. They run as the whole
+corpus does, once each and in the order named. The runner lists them before it
+starts. It checks every name first and starts nothing if one is not a discovered
+test file or is excluded from that runtime. For an excluded file it prints the
+recorded reason and issue. Directories, partial names and options such as
+`--changed` are refused. Each TypeScript path reaches the native runner with a
+leading `./`, because Bun treats a bare path as a filter that also matches
+nested copies.
+
+With `<index>/<count>` it resolves that shard and invokes its files serially, in
+sorted order, each through that runtime's one-file command:
 
 - Deno — `deno test --allow-all --frozen --reporter=dot <file>`
 - Node — `tsx --tsconfig tsconfig.node.json --test --test-concurrency=1 <file>`
@@ -1099,7 +1110,8 @@ their Deno meaning. Select an applicable Markdown suite by its
 repository-relative path, optionally prefixed with `./`. That selection may
 include native test paths and must contain only paths. Each portion runs only
 when it is nonempty, and the first failure is the status. `pnpm test:node` and
-`bun run test:bun` are the no-selection `runtime-tests.ts` run of their runtime.
+`bun run test:bun` are the `runtime-tests.ts` run of their runtime. Alone they run
+its whole corpus, and `bun run test:bun <test file>...` runs the named files.
 
 ### CI topology
 
