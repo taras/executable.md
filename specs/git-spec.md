@@ -1304,7 +1304,7 @@ before restoring it without a GitHub request.
 
 ### 5.4 GitHub Actions workflow runs
 
-`<GitHub.Actions.Runs>` lists one page of the selected repository's workflow
+`<GitHub.Actions.Runs>` lists pages of the selected repository's workflow
 runs. `<GitHub.Actions.Runs.Get>` reads one run by its ID:
 
 ```xmd
@@ -1325,21 +1325,33 @@ The listing accepts these props, all optional:
 | `headSha` | A full lowercase commit ID of 40 or 64 hexadecimal digits |
 | `page` | A positive integer, 1 by default |
 | `perPage` | An integer from 1 through 100, 20 by default |
+| `paginate` | A boolean that defaults to false |
 
 Without `workflow` the provider sends GET to
 `/repos/OWNER/REPOSITORY/actions/runs`. With it, the provider sends GET to
-`/repos/OWNER/REPOSITORY/actions/workflows/WORKFLOW/runs`. One invocation sends
-one request. GitHub makes 1,000 results accessible when `branch`, `event` or
-`headSha` filters a listing, so a filtered page whose first result would be
-beyond them is refused before authentication.
+`/repos/OWNER/REPOSITORY/actions/workflows/WORKFLOW/runs`. An invocation with
+`paginate` omitted or false sends one request and binds its page.
+
+With `paginate` enabled, the provider starts at `page` and follows GitHub's
+`next` links in order. Each link must advance exactly one page and preserve
+the authorized API endpoint, repository, workflow, filters and page size.
+GitHub can name the same repository by numeric ID in a link. The provider
+accepts that spelling only when validated run data identifies the repository
+by that ID. An invalid link fails the read before it is followed.
+
+GitHub makes 1,000 results accessible when `branch`, `event` or `headSha`
+filters a listing. A filtered starting page whose first result would be
+beyond them is refused before authentication. A walk ends at the last
+accessible page or when GitHub supplies no next link.
 
 The single read requires `id`, a positive safe integer, and sends GET to
 `/repos/OWNER/REPOSITORY/actions/runs/ID`. It answers with the run's latest
 attempt.
 
-The listing binds `{ totalCount, runs }`, with runs in GitHub's order. A complete
-empty page binds an empty `runs`. The single read binds one run. Each run holds
-exactly these members:
+A page holds `{ totalCount, runs }`, with runs in GitHub's order. An empty
+page holds an empty `runs`. Automatic pagination binds an ordered array
+of page results, including when only one page is available. The single read
+binds one run. Each run holds exactly these members:
 
 | Member | Value |
 | --- | --- |
@@ -1371,9 +1383,11 @@ provider's body and the transport's own text.
 
 An ordinary run reads afresh. A REPL entry or a workflow run retains each
 admitted repository, request and result as one `github_actions_runs` read.
-Replay validates the retained result against the request and restores it
-without a credential or a GitHub request. Two elements are two reads, so a
-document that reads one run again observes its new state.
+Pagination mode is part of the listing's request identity. Replay validates the
+retained page or array of pages against the request and restores it without
+a credential or a GitHub request. A later page failure publishes no successful
+partial result. Two elements are two reads, so a document that reads one run
+again observes its new state.
 
 ## 6. Local repository reads
 

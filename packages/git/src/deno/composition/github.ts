@@ -602,6 +602,34 @@ export function nextPage(link: string | undefined, endpoint: string): PageWalk {
   return /rel\s*=\s*"?next"?/.test(link) ? UNFOLLOWABLE : COMPLETE;
 }
 
+// Checks that a next link changes only the page or uses a verified alternate path.
+export function sameNumberedPage(
+  link: string,
+  first: URL,
+  page: number,
+  alternatePath?: string,
+): boolean {
+  // Parses the URL already admitted by the Link reader.
+  const next = new URL(link);
+  // Copies the admitted query before substituting the next page number.
+  const expected = new URLSearchParams(first.searchParams);
+  // Requires an immediately advancing page.
+  expected.set("page", String(page));
+  // Accepts GitHub's query parameter order.
+  expected.sort();
+  // Compares the complete query, including any extra or repeated fields.
+  next.searchParams.sort();
+  // Keeps credentials on the API origin and the same resource.
+  return (
+    next.origin === first.origin &&
+    (next.pathname === first.pathname || next.pathname === alternatePath) &&
+    next.username === "" &&
+    next.password === "" &&
+    next.hash === "" &&
+    next.searchParams.toString() === expected.toString()
+  );
+}
+
 export function member(value: unknown, name: string): unknown {
   try {
     return typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
