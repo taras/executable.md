@@ -377,8 +377,12 @@ describe("GitHub Actions workflow runs", () => {
       const error = yield* raised(
         runOrdinaryDocument(paired, { ...place, gitHubPullRequests: github.options }),
       );
-      // Expects the self-closing refusal message.
-      expect(String(error)).toContain("write it as a self-closing element");
+      // Captures the rendered refusal message for both assertions.
+      const message = String(error);
+      // Expects the approved self-closing refusal sentence with literal backticks.
+      expect(message).toContain("Use a single tag ending in `/>`.");
+      // Confirms the admission formatter does not add a second trailing period.
+      expect(message).not.toContain("Use a single tag ending in `/>`..");
     }
     // Confirms neither paired refusal contacted GitHub.
     expect(github.requests).toHaveLength(requestCount);

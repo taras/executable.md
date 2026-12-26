@@ -227,7 +227,7 @@ function selfClosing(
       return bound ? result : JSON.stringify(result, null, 2);
     },
     // Explains the accepted form when content was written.
-    refuse: () => new GitOperationAdmissionError(element, "write it as a self-closing element"),
+    refuse: () => new GitOperationAdmissionError(element, "Use a single tag ending in `/>`"),
   });
 }
 
