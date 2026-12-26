@@ -13,6 +13,7 @@
  * xmd://repl/<execution>/<surface>[/<entry>][/<scope>]*[/+<drawer>]*
  *   [?at=<marker>][&inspect][&draft=<text>][&session=<session-key>]
  *   [&receipt=<saved-feedback-key>][&view=source|output|sidekick][&right=bindings|sidekick]
+ *   [&sidekick=<conversation-id>][&document=<path>][#L<line>]
  * ```
  *
  * The codec is pure and has no model. `decodeLocation` decides only what the
@@ -163,6 +164,10 @@ export interface ReplRoute {
    * it never changes which conversation Send or Retry may continue.
    */
   readonly sidekick: string | undefined;
+  /** Project-relative path of the document editor target, when this location names one. */
+  readonly document?: string | undefined;
+  /** One-based source line anchor (`#L42`) within {@link document}, when named. */
+  readonly documentLine?: number | undefined;
 }
 
 /**
@@ -283,12 +288,12 @@ export function decodeLocation(location: string): Result<ReplRoute> {
     return refuse(`a REPL location begins with ${PREFIX}`);
   }
   const rest = location.slice(PREFIX.length);
-  if (rest.includes("#")) {
-    return refuse("a REPL location has no fragment");
-  }
-  const split = rest.indexOf("?");
-  const pathText = split === -1 ? rest : rest.slice(0, split);
-  const queryText = split === -1 ? "" : rest.slice(split + 1);
+  const hash = rest.indexOf("#");
+  const beforeFragment = hash === -1 ? rest : rest.slice(0, hash);
+  const fragmentText = hash === -1 ? undefined : rest.slice(hash + 1);
+  const split = beforeFragment.indexOf("?");
+  const pathText = split === -1 ? beforeFragment : beforeFragment.slice(0, split);
+  const queryText = split === -1 ? "" : beforeFragment.slice(split + 1);
 
   const segments = pathText.length === 0 ? [] : pathText.split("/");
   if (segments.length < 2) {
@@ -343,6 +348,22 @@ export function decodeLocation(location: string): Result<ReplRoute> {
   if (query.inspect && query.at === undefined) {
     return refuse("inspecting a history position needs the position");
   }
+  if (fragmentText !== undefined && query.document === undefined) {
+    return refuse("a REPL location has no fragment");
+  }
+  let documentLine: number | undefined;
+  if (fragmentText !== undefined) {
+    documentLine = readDocumentLine(fragmentText);
+    if (documentLine === undefined) {
+      return refuse("a document line anchor must use #L followed by a one-based line number");
+    }
+  }
+  if (query.document !== undefined && surface !== "entries") {
+    return refuse('a document location addresses the "entries" surface');
+  }
+  if (query.document !== undefined && query.at !== undefined) {
+    return refuse("a document location cannot be frozen at a history position");
+  }
 
   return Ok({
     execution,
@@ -359,6 +380,8 @@ export function decodeLocation(location: string): Result<ReplRoute> {
     ...(query.tab === undefined ? {} : { tab: query.tab }),
     right: query.right,
     sidekick: query.sidekick,
+    ...(query.document === undefined ? {} : { document: query.document }),
+    ...(documentLine === undefined ? {} : { documentLine }),
   });
 }
 
@@ -425,6 +448,28 @@ export function locationReader(route: ReplRoute): () => string {
   return () => spellLocation(snapshot);
 }
 
+/**
+ * The canonical deep-link address for one project document and optional
+ * one-based source line. Carries no draft, document text or recovery state.
+ */
+export function documentLocation(execution: string, document: string, line?: number): string {
+  return encodeLocation({
+    execution,
+    surface: "entries",
+    scopes: Object.freeze([]),
+    drawers: Object.freeze([]),
+    at: undefined,
+    inspect: false,
+    draft: undefined,
+    session: undefined,
+    view: undefined,
+    right: undefined,
+    sidekick: undefined,
+    document,
+    ...(line === undefined ? {} : { documentLine: line }),
+  });
+}
+
 function validateEncodableRoute(route: ReplRoute): void {
   if (!isOpaqueExecution(route.execution)) {
     throw new TypeError("a REPL location names an execution by its opaque identifier");
@@ -440,6 +485,23 @@ function validateEncodableRoute(route: ReplRoute): void {
   }
   if (route.sidekick !== undefined && route.sidekick.length === 0) {
     throw new TypeError("a selected chat names one saved Sidekick conversation");
+  }
+  if (route.document !== undefined && route.document.length === 0) {
+    throw new TypeError("a document location names one project path");
+  }
+  if (route.document !== undefined && route.surface !== "entries") {
+    throw new TypeError('a document location addresses the "entries" surface');
+  }
+  if (route.document !== undefined && route.at !== undefined) {
+    throw new TypeError("a document location cannot be frozen at a history position");
+  }
+  if (route.documentLine !== undefined) {
+    if (route.document === undefined) {
+      throw new TypeError("a document line anchor requires a document path");
+    }
+    if (!Number.isSafeInteger(route.documentLine) || route.documentLine < 1) {
+      throw new TypeError("a document line anchor must be a one-based line number");
+    }
   }
   const misplaced = misplacedDrawer(route.surface, route.drawers);
   if (misplaced !== undefined) {
@@ -495,8 +557,12 @@ function spellLocation(route: ReplRoute): string {
   if (route.sidekick !== undefined) {
     query.push(`sidekick=${encodeValue(route.sidekick)}`);
   }
+  if (route.document !== undefined) {
+    query.push(`document=${encodeSegment(route.document)}`);
+  }
   const search = query.length === 0 ? "" : `?${query.join("&")}`;
-  return `${PREFIX}${path.join("/")}${search}`;
+  const fragment = route.documentLine === undefined ? "" : `#L${route.documentLine}`;
+  return `${PREFIX}${path.join("/")}${search}${fragment}`;
 }
 
 /**
@@ -536,6 +602,29 @@ export function resolveLocation(
   const misplaced = misplacedDrawer(route.surface, route.drawers);
   if (misplaced !== undefined) {
     return Err(new ReplRouteError(`${misplaced}.`));
+  }
+  if (route.document !== undefined) {
+    if (route.document.length === 0) {
+      return Err(new ReplRouteError("a document location names one project path."));
+    }
+    if (route.surface !== "entries") {
+      return Err(new ReplRouteError('a document location addresses the "entries" surface.'));
+    }
+    if (route.at !== undefined) {
+      return Err(
+        new ReplRouteError("a document location cannot be frozen at a history position."),
+      );
+    }
+  }
+  if (route.documentLine !== undefined) {
+    if (route.document === undefined) {
+      return Err(new ReplRouteError("a document line anchor requires a document path."));
+    }
+    if (!Number.isSafeInteger(route.documentLine) || route.documentLine < 1) {
+      return Err(
+        new ReplRouteError("a document line anchor must be a one-based line number."),
+      );
+    }
   }
   if (
     route.receipt !== undefined &&
@@ -943,6 +1032,7 @@ function readQuery(text: string):
       step: string | undefined;
       right: ReplPane | undefined;
       sidekick: string | undefined;
+      document: string | undefined;
     }
   | undefined {
   let at: string | undefined;
@@ -955,8 +1045,9 @@ function readQuery(text: string):
   let step: string | undefined;
   let right: ReplPane | undefined;
   let sidekick: string | undefined;
+  let document: string | undefined;
   if (text.length === 0) {
-    return { at, inspect, draft, session, view, tab, step, right, sidekick };
+    return { at, inspect, draft, session, view, tab, step, right, sidekick, document };
   }
   let hasView = false;
   for (const member of text.split("&")) {
@@ -1024,9 +1115,22 @@ function readQuery(text: string):
       sidekick = value;
       continue;
     }
+    if (name === "document" && value !== undefined && value.length > 0 && document === undefined) {
+      document = value;
+      continue;
+    }
     return undefined;
   }
-  return { at, inspect, draft, session, view, receipt, tab, step, right, sidekick };
+  return { at, inspect, draft, session, view, receipt, tab, step, right, sidekick, document };
+}
+
+function readDocumentLine(fragment: string): number | undefined {
+  const match = /^L([1-9][0-9]*)$/.exec(fragment);
+  if (match === null) {
+    return undefined;
+  }
+  const line = Number(match[1]);
+  return Number.isSafeInteger(line) && line >= 1 ? line : undefined;
 }
 
 /**

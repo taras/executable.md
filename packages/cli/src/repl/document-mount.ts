@@ -1,5 +1,5 @@
 import { createContext } from "effection";
-import type { Operation, Stream } from "effection";
+import type { Operation, Result, Stream } from "effection";
 import type { HostFilesAccess } from "@executablemd/runtime";
 import type { ReplCaret, ReplCaretRange } from "./caret.ts";
 import type { PassageProgram } from "./editor/passage.ts";
@@ -56,17 +56,29 @@ export interface ReplDocumentReading {
   readonly edited: boolean;
   /** The live text, and where its caret and selection are. */
   readonly caret: ReplCaret;
+  /** Current one-based source line of the caret, independent of soft wrap. */
+  readonly line: number;
   /** Which text was loaded, so an edit meant for one reaches no later one. */
   readonly loaded: number;
   /** Which opening this is, so a view left behind is told from one asked for again. */
   readonly opening: number;
   readonly controls: readonly ReplDocumentControl[];
+  /** True when the controls represent a prompt or conflict instead of ordinary editor actions. */
+  readonly prompting?: boolean;
   /** Ask Sidekick trigger, inline instruction, status or conflict below the passage. */
   readonly passage?: ReplDocumentPassage;
   /** Why the last control did not do what it says. */
   readonly notice?: string;
   /** A question standing in place of the text until one of the controls answers it. */
   readonly question?: string;
+}
+
+/** Result of opening or revealing a project document by deep-link route. */
+export interface ReplDocumentOpenOutcome {
+  readonly path: string;
+  readonly status: "opened" | "revealed" | "prompted";
+  /** One-based source line navigated to, when requested and available in the document. */
+  readonly line?: number;
 }
 
 /** One edit made in the document's field. */
@@ -93,6 +105,8 @@ export interface ReplDocumentMount {
   connectPassage?(program: PassageProgram): void;
   /** Use one of the reading's controls. */
   use(control: string): Operation<void>;
+  /** Open or reveal a project document from a deep-link route, preserving unsaved edits. */
+  openLocation?(path: string, line?: number): Operation<Result<ReplDocumentOpenOutcome>>;
   /** Flush pending unsaved-document recovery work before leaving the session. */
   flush?(): Operation<void>;
 }

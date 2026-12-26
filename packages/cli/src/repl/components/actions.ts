@@ -52,6 +52,12 @@ export type ReplAction =
   | { readonly kind: "open-document" }
   /** Use one of the open document's own controls, drawn for the text this names. */
   | { readonly kind: "document-control"; readonly control: string; readonly loaded: number }
+  /** Copy the canonical deep link for the open document or its current source line. */
+  | {
+      readonly kind: "copy-document-location";
+      readonly target: "document" | "line";
+      readonly loaded: number;
+    }
   /** Indent the open draft, changing nothing when it is unfinished or already indented. */
   | { readonly kind: "format-draft" }
   /** Put back the draft, caret and window the last Format replaced. */

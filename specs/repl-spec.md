@@ -470,7 +470,7 @@ beside **+ New Round** as **Draft**. Submitting shows the new Round.
   3 Check that every test has passed and
     that the changelog names each change.
 
-            Undo   Redo   Save   Close
+Copy link Copy #L3 Undo Redo Save Close
 ────────────────────────────────────────
 ● Round 2  git status --short        14s
  + New Round  Draft         Pause   Stop
@@ -534,6 +534,52 @@ disk meanwhile, the person's text stays, the editor reports the disk change or
 deletion, and **Save** offers the ordinary conflict choices (**Keep editing**,
 **Reload** and **Overwrite**, or **Keep editing** and **Save anyway**). Leaving
 with a clean document keeps no recovery file and reopening opens no document.
+
+A retained REPL location can directly address a project document on the `entries`
+surface with `?document=<encoded-path>` and an optional `#L<line>` fragment:
+
+```text
+xmd://repl/<execution>/entries?document=docs%2Frelease.md
+xmd://repl/<execution>/entries?document=docs%2Frelease.md#L42
+```
+
+Canonical encoding percent-encodes `/` and reserved characters in `document`
+(such as `docs%2Frelease.md`) and writes `document` after every earlier query
+member so locations without `document` keep their exact canonical spelling.
+Fragments are admitted only when `document` is present and must match `#L`
+followed by a positive one-based decimal source line number with no leading
+zeros. Non-document routes still refuse every fragment, and document routes
+refuse malformed anchors, the `sessions` surface, and frozen history positions
+(`at=` or `inspect`). Opening a document route is a narrowly scoped route
+intent: once applied on open, ordinary navigation, freezing history, and clean
+exit follow their existing route and recovery rules, and `--attach` continues
+to refuse cold locations while attached UIs share the live child's open
+document.
+
+Opening a document route validates the path under the same project access,
+UTF-8, and secret rules as `<Editor.Open>`, opens or reveals the document in
+Rounds (including at 72×20), and places the caret and viewport at the start of
+the requested one-based source line independent of soft wrap. A same-file link
+operates directly on the open live buffer (including recovered unsaved edits)
+without reloading from disk. When another document holds unsaved edits (or a
+queued Ask Sidekick request), a different-file link validates the target first
+and asks in place with **Keep editing** focused beside **Save and open** and
+**Discard and open** (or **Open anyway** when clean with a queued request); a
+save conflict enters the ordinary disk-conflict flow and leaves the requested
+file unopened. An inaccessible file leaves the session and any open dirty
+buffer untouched and reports the refusal reason as a notice. An unavailable
+line number opens or reveals the document non-destructively, leaves existing
+edits and caret intact, and reports the document's line count as a notice.
+
+While the document's ordinary controls are shown, **Copy link** and
+**Copy #L<n>** (naming the caret's current one-based source line independent of
+soft wrap) stand beside **Undo**, **Redo**, **Save**, and **Close** in the
+document control region, reachable by keyboard and pointer. Activating either
+writes the canonical document or line address through the clipboard boundary
+and shows the ordinary confirmed-copy receipt only on a confirmed host write.
+Copied document addresses carry only the execution identifier, `entries`, the
+percent-encoded project path, and optional `#L<n>` — never document text,
+private recovery data, or a Round draft.
 
 While a document is open, each Sidekick turn receives its path and whether it
 holds unsaved edits. A Sidekick reply reads the live buffer with
@@ -3811,7 +3857,9 @@ selected and promises no row of it.
 
 `view` and `right` use their closed location grammar: unknown, empty or
 repeated values refuse before layout interpretation rather than surviving as
-arbitrary strings.
+arbitrary strings. Document deep links extend this grammar with
+`document=<encoded-path>` and optional `#L<line>` fragments on the live
+`entries` surface only; see [Editing a project document](#editing-a-project-document).
 
 ### The files an entry wrote in the checkout you are standing in
 
