@@ -2457,7 +2457,30 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
   });
 });
 
+function joinedInstallDriverCommand(
+  driver: string,
+  args: readonly string[],
+): { command: string; arguments: string[] } {
+  if (process.versions.bun) {
+    return { command: process.execPath, arguments: ["--no-install", driver, ...args] };
+  }
+  if ("Deno" in globalThis) {
+    return {
+      command: process.execPath,
+      arguments: ["run", "--allow-all", "--no-config", driver, ...args],
+    };
+  }
+  // Load tsx directly on Node so SIGTERM reaches the driver process itself rather than
+  // tsx's CLI supervisor, which escalates to SIGKILL after 30ms.
+  return {
+    command: process.execPath,
+    arguments: ["--import", import.meta.resolve("tsx"), driver, ...args],
+  };
+}
+
 describe("native Bun setup lifecycle controls (F1/F2)", () => {
+  const itPosix = process.platform === "win32" ? it.skip : it;
+
   it("invalidates existing Bun readiness before failing fresh-tree checks and refuses symlinked markers", function* () {
     const fx = yield* preparedBunFixture();
     expect(yield* exists(fx.markerPath)).toBe(true);
@@ -2474,104 +2497,88 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     expect(yield* exists(ext)).toBe(true);
   });
 
-  it("joins setup installer, preserves nonzero status with simultaneous lock damage, and stops on SIGTERM", function* () {
-    const base = yield* useTempDirectory("joined-install-");
-    const lockPath = join(base, "bun.lock");
-    const origLock = Buffer.from('{"lockfileVersion":1}\n', "utf8");
-    yield* until(writeFile(lockPath, origLock));
+  itPosix(
+    "joins setup installer, preserves nonzero status with simultaneous lock damage, and stops on SIGTERM",
+    function* () {
+      const base = yield* useTempDirectory("joined-install-");
+      const lockPath = join(base, "bun.lock");
+      const origLock = Buffer.from('{"lockfileVersion":1}\n', "utf8");
+      yield* until(writeFile(lockPath, origLock));
 
-    // Script that mutates bun.lock AND exits 7: primary exit status 7 must be preserved alongside lock damage.
-    const failingScript = join(base, "fail-install.sh");
-    yield* writeTextFile(
-      failingScript,
-      ["#!/bin/sh", `printf 'mutated\\n' >> ${JSON.stringify(lockPath)}`, "exit 7", ""].join("\n"),
-    );
-    yield* until(chmod(failingScript, 0o755));
-
-    let caught: unknown;
-    try {
-      yield* until(
-        runJoinedBunInstall({
-          root: base,
-          executable: failingScript,
-          env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
-          lockBytes: origLock,
-        }),
+      // Script that mutates bun.lock AND exits 7: primary exit status 7 must be preserved alongside lock damage.
+      const failingScript = join(base, "fail-install.sh");
+      yield* writeTextFile(
+        failingScript,
+        ["#!/bin/sh", `printf 'mutated\\n' >> ${JSON.stringify(lockPath)}`, "exit 7", ""].join(
+          "\n",
+        ),
       );
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toMatchObject({ status: 7 });
-    const msg = caught instanceof Error ? caught.message : String(caught);
-    expect(msg).toContain("bun install exited 7");
-    expect(msg).toContain("bun.lock changed during the install");
+      yield* until(chmod(failingScript, 0o755));
 
-    // SIGTERM stops a long-running installer child, waits for close before lock comparison,
-    // exits with 143, and leaves no live child process behind.
-    yield* until(writeFile(lockPath, origLock));
-    const pidFile = join(base, "installer.pid");
-    const sleepingScript = join(base, "sleep-install.sh");
-    yield* writeTextFile(
-      sleepingScript,
-      ["#!/bin/sh", `printf '%s' "$$" > ${JSON.stringify(pidFile)}`, "sleep 30", ""].join("\n"),
-    );
-    yield* until(chmod(sleepingScript, 0o755));
-
-    const driverScript = join(base, "run-joined-driver.ts");
-    const setupDepsUrl = pathToFileURL(
-      join(fileURLToPath(repoRoot), "scripts/setup-bun-deps.ts"),
-    ).href;
-    yield* writeTextFile(
-      driverScript,
-      [
-        'import { readFileSync } from "node:fs";',
-        `import { InstallFailure, runJoinedBunInstall } from ${JSON.stringify(setupDepsUrl)};`,
-        `const lockBytes = readFileSync(${JSON.stringify(lockPath)});`,
-        "try {",
-        "  await runJoinedBunInstall({",
-        `    root: ${JSON.stringify(base)},`,
-        `    executable: ${JSON.stringify(sleepingScript)},`,
-        '    env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },',
-        "    lockBytes,",
-        "  });",
-        "} catch (error) {",
-        "  console.error(error instanceof Error ? error.message : String(error));",
-        "  process.exit(error instanceof InstallFailure ? error.status : 1);",
-        "}",
-        "",
-      ].join("\n"),
-    );
-
-    const proc = yield* exec(Deno.execPath(), {
-      arguments: ["run", "--allow-all", "--no-config", driverScript],
-      cwd: base,
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: base },
-    });
-    let childPid = 0;
-    for (let i = 0; i < 60; i += 1) {
-      if (yield* exists(pidFile)) {
-        const text = (yield* readTextFile(pidFile)).trim();
-        if (/^\d+$/.test(text)) {
-          childPid = Number(text);
-          break;
-        }
+      let caught: unknown;
+      try {
+        yield* until(
+          runJoinedBunInstall({
+            root: base,
+            executable: failingScript,
+            env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+            lockBytes: origLock,
+          }),
+        );
+      } catch (error) {
+        caught = error;
       }
-      yield* sleep(25);
-    }
-    expect(childPid).toBeGreaterThan(0);
-    process.kill(proc.pid, "SIGTERM");
-    const termStatus = yield* proc.join();
-    expect(termStatus.code).toBe(143);
-    // Child process must already be gone once the joined parent returned.
-    let childAlive = false;
-    try {
-      process.kill(childPid, 0);
-      childAlive = true;
-    } catch {
-      childAlive = false;
-    }
-    expect(childAlive).toBe(false);
-  });
+      expect(caught).toMatchObject({ status: 7 });
+      const msg = caught instanceof Error ? caught.message : String(caught);
+      expect(msg).toContain("bun install exited 7");
+      expect(msg).toContain("bun.lock changed during the install");
+
+      // SIGTERM stops a long-running installer child, waits for close before lock comparison,
+      // exits with 143, and leaves no live child process behind.
+      yield* until(writeFile(lockPath, origLock));
+      const pidFile = join(base, "installer.pid");
+      const sleepingScript = join(base, "sleep-install.sh");
+      yield* writeTextFile(
+        sleepingScript,
+        ["#!/bin/sh", `printf '%s' "$$" > ${JSON.stringify(pidFile)}`, "sleep 30", ""].join("\n"),
+      );
+      yield* until(chmod(sleepingScript, 0o755));
+
+      const driver = fileURLToPath(
+        new URL("./fixtures/joined-bun-install-driver.ts", import.meta.url),
+      );
+      const launch = joinedInstallDriverCommand(driver, [base, sleepingScript, lockPath]);
+      const proc = yield* ProcessApi.operations.exec(launch.command, {
+        arguments: launch.arguments,
+        cwd: base,
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: base, TMPDIR: base },
+      });
+      let childPid = 0;
+      for (let i = 0; i < 200; i += 1) {
+        if (yield* exists(pidFile)) {
+          const text = (yield* readTextFile(pidFile)).trim();
+          if (/^\d+$/.test(text)) {
+            childPid = Number(text);
+            break;
+          }
+        }
+        yield* sleep(25);
+      }
+      expect(childPid).toBeGreaterThan(0);
+      process.kill(proc.pid, "SIGTERM");
+      const termStatus = yield* proc.join();
+      expect(termStatus.code).toBe(143);
+      // Child process must already be gone once the joined parent returned.
+      let childAlive = false;
+      try {
+        process.kill(childPid, 0);
+        childAlive = true;
+      } catch {
+        childAlive = false;
+      }
+      expect(childAlive).toBe(false);
+    },
+  );
 
   it("gates producer, Web and final rename on runFullBunSetup with late-rename settlement and no collateral cleanup", function* () {
     const fx = yield* preparedBunFixture();
