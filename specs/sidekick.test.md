@@ -678,8 +678,12 @@
               <Terminal.WaitForText text="[C] Send results later." as="remaining" />
               <Terminal.WaitForText text="X" row={remaining.row} />
               <Terminal.WaitForText text="[U] Check the tax first." count={1} />
-              <Terminal.WaitForText text="[R] Round 1" as="round" />
-              <Terminal.WaitForText text="↳ [X] Round 1 result sent to Sidekick" row={round.row + 1} as="receipt" />
+              <Terminal.WaitForText text="↳ Result sent to Sidekick with 1 waiting" as="receipt" />
+              <Terminal.WaitForText text="↳ Started by Sidekick" row={receipt.row - 1} />
+              <If condition={size[0] !== 72}>
+                <Terminal.WaitForText text="[R] Round 1" as="round" />
+                <AssertEquals actual={round.row < receipt.row} expected={true} />
+              </If>
               <Terminal.WaitForText text="sent with Round 1 result" as="sent" />
               <AssertEquals actual={receipt.row < sent.row && sent.row < remaining.row} expected={true} />
               <Terminal.WaitForText text="Tax check first." present={false} />
@@ -710,16 +714,16 @@
         <Terminal.Scroll at={savedMessage} delta={-1} />
         <Terminal.WaitForText text="Jump to latest" />
         <Terminal.WaitForText text="[C] Send results later." present={false} />
-        <Terminal.WaitForText text="[R] Round 1" row={savedMessage.row} />
         <Terminal.WaitForText text="[U] Check the tax first. · sent with Round 1 result" count={1} />
         <Terminal.WaitForText text="[U] Check the tax first." as="linkedPerson" />
-        <AssertEquals actual={linkedPerson.row} expected={savedMessage.row + 3} />
+        <Terminal.WaitForText text="↳ Result sent to Sidekick with 1 waiting message" as="groupedReceipt" />
+        <AssertEquals actual={linkedPerson.row > groupedReceipt.row} expected={true} />
         <Terminal.Screenshot name="queue-06-reopened" />
         <Terminal.Click at={linkedPerson} />
         <Terminal.WaitForText text="You · Message" />
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="You · Message" present={false} />
-        <Terminal.WaitForText text="↳ [X] Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
+        <Terminal.WaitForText text="↳ Result sent to Sidekick with 1 waiting message" as="savedReceipt" />
         <Terminal.Click at={savedReceipt} />
         <Terminal.WaitForText text="Entry entry-1 completed." />
       </XMD.Repl>
@@ -756,8 +760,8 @@
           <Repl.Focus.Message />
           <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
           <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
-          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+1,column:round.column+4}} />
-          <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+3,column:round.column}} />
+          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+2,column:round.column+4}} />
+          <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+4,column:round.column}} />
           <Terminal.Screenshot name={"late-receipt-"+size[0]} />
         </Each>
         <Terminal.Key key="Ctrl+C" />
@@ -766,8 +770,8 @@
         <Repl.Focus.Message />
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
         <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
-        <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+1,column:round.column+4}} />
-        <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+3,column:round.column}} />
+        <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+2,column:round.column+4}} />
+        <Terminal.WaitForText text="[U] Check the tax first." at={{row:round.row+4,column:round.column}} />
         <Terminal.Screenshot name="late-receipt-reopened" />
       </XMD.Repl>
     </XMD.Build>
@@ -1018,7 +1022,7 @@
         <Terminal.WaitForText text="Queue gate released" row={stdout.row + 2} />
         <File path="acknowledge-request">release</File>
         <Terminal.WaitForText text="[S] Ordinary request received." />
-        <Terminal.WaitForText text="[X] Round 1 result sent to Sidekick" />
+        <Terminal.WaitForText text="↳ Result sent to Sidekick" />
         <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" present={false} />
         <Terminal.Screenshot name="follow-on-completed" />
         <Repl.Focus.Message />
@@ -2491,17 +2495,17 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.WaitForText text=" Stop " present={false} />
           <Terminal.Resize columns={72} rows={20} />
           <Repl.Focus.Message />
-          <Terminal.WaitForText text="↳ [X] Round 12 result sent" as="feedback" />
+          <Terminal.WaitForText text="↳ Result sent to Sidekick" as="feedback" />
           <Repl.Focus.RightReading />
           <Loop max={24}>
             <Terminal.Key key="Alt+ArrowDown" />
             <Try>
-              <Terminal.WaitForText text="↳ [X]" focused={true} row={feedback.row} timeout="200ms" />
+              <Terminal.WaitForText text="↳ Result sent to Sidekick" focused={true} row={feedback.row} timeout="200ms" />
               <Break />
               <Catch></Catch>
             </Try>
           </Loop>
-          <Terminal.WaitForText text="↳ [X]" focused={true} row={feedback.row} />
+          <Terminal.WaitForText text="↳ Result sent to Sidekick" focused={true} row={feedback.row} />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Entry entry-12 completed." />
           <Terminal.Screenshot name="dispatch-output-72" />
@@ -2549,9 +2553,10 @@ the sent draft and show one pending message, with a spinner and elapsed time.
       <Each in={[[160,36],[72,20]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="continuation" />
+        <Terminal.WaitForText text="↳ Ran REPL.Bindings" as="exploration" />
+        <Terminal.WaitForText text="↳ Result sent to Sidekick" row={exploration.row - 3} as="continuation" />
         <Terminal.Click at={continuation} />
-        <Terminal.WaitForText text="Receipt · turn 3" />
+        <Terminal.WaitForText text="Sidekick’s work" />
         <Terminal.WaitForText text="Source" as="source" />
         <Let as="left" value={size[0] === 160 ? 39 : 2} />
         <Terminal.WaitForText text="━━━━━━" row={source.row+1} />
@@ -2561,6 +2566,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="━━━━━━" row={source.row+1} />
         <Terminal.WaitForText text="<Output>Inspecting parcel lines." at={{row:source.row+2,column:left}} />
         <Terminal.WaitForText text="<REPL.Submit />" />
+        <Terminal.WaitForText text="Next link (7/7)" as="wrap" />
+        <Terminal.Click at={wrap} />
         <Terminal.WaitForText text="Next link (1/7)" as="next" />
         <Terminal.Click at={next} />
         <Terminal.WaitForText text="Round 2 ›" as="linked" />
@@ -2591,7 +2598,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
     </XMD.Repl>
     <AssertStringIncludes actual={saved.location} expected=":3&view=output" />
     <XMD.Repl resume={saved.resume}>
-      <Terminal.WaitForText text="Receipt · turn 3" />
+      <Terminal.WaitForText text="Sidekick’s work  Round 1" />
       <Terminal.WaitForText text="Entry entry-1 completed." />
       <Terminal.WaitForText text="Next link (1/7)" />
     </XMD.Repl>
