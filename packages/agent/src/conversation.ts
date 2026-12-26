@@ -1553,6 +1553,10 @@ function evaluated(evaluate: BoundRootEvaluator, live: Live, job: EvaluateJob): 
     ]);
     if (served.kind === "settled") {
       job.answer.resolve(served.settled);
+    } else if (served.kind === "cancelled") {
+      job.answer.resolve({
+        value: Err(new AgentConversationError("The evaluation was cancelled.")),
+      });
     }
   });
 }
