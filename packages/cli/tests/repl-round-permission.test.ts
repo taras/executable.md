@@ -218,7 +218,8 @@ for (const size of SIZES) {
           (one) => second === "question" || size.columns === 72 || one.shows("asks: git push"),
         );
         clock.now = 1010;
-        yield* row(page, `? Round 1  ${words[first]}`, "10s");
+        const waitingLabel = size.columns === 120 ? "Waiting for you" : words[first];
+        yield* row(page, `? Round 1  ${waitingLabel}`, "10s");
         clock.now = 1000 + 24 * 60 + 2;
         yield* row(page, "? Round 1  Waiting for ", "24m 02s");
         clock.now = 1000 + 3600 + 5 * 60;

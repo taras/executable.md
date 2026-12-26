@@ -549,6 +549,13 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
           name.includes(path.join("vendor", "tty")) || producer.includes(path.basename(name)),
       ),
     ).toEqual([]);
+    expect(packed.filter((name) => name.includes("ghostty-vt-NOTICE"))).toEqual([
+      path.join("esm", "ghostty-vt-NOTICE.txt"),
+    ]);
+    expect(yield* readTextFile(path.join(npm, "esm/ghostty-vt-NOTICE.txt"))).toBe(
+      yield* readTextFile(path.join(root, PKG_DIR, "ghostty-vt-NOTICE.txt")),
+    );
+    expect(packed.filter((name) => name.includes(path.join("vendor", "ghostty-vt")))).toEqual([]);
     const names = (yield* readdir(prepared)).sort();
     expect(names.length).toBe(21);
     for (const name of names) {

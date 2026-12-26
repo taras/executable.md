@@ -2589,11 +2589,10 @@ Resizing preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
 admitted work with the heading **Round n · running** before its first Output.
-The bottom of the Round pane keeps **+ New Round** at its left edge while the
-editor is closed, and **Pause** beside **Stop** at its right edge while a Round is
-at work. While the editor is open the draft's actions stay directly below it, and
-the row that names the Round at work and the row that holds Pause and Stop follow
-them in their usual places. With no Round at work the editor takes those rows:
+The bottom of the Round pane keeps the filled **+ New Round** button at the left
+while the editor is closed, and **Pause** beside **Stop** at the right while a
+Round is at work. While the editor is open, its actions stay directly below it.
+The running status and its Pause and Stop controls follow in their usual places. With no Round at work the editor takes those rows:
 
 ```text
 └──────────────────────────────────────────────┘
@@ -2604,10 +2603,11 @@ them in their usual places. With no Round at work the editor takes those rows:
 ```
 
 [One row above](#what-the-screen-says-the-execution-is-doing) names the Round at
-work, what it is doing and how long the Round has taken. Both rows span the pane from
-its left edge to one cell short of its right, so the time and Stop end in the same
-column with exactly one pane cell after them, at every size. A long name shortens
-before it crowds the time. The row, Pause and Stop leave when the Round settles,
+work, what it is doing and how long the Round has taken. Both rows have one
+cell of space at each edge of the pane at every size. The status marker and
+the **+ New Round** button share a starting column, and the time and **Stop**
+end in the same column. A long name shortens before it crowds the time. The
+row, Pause and Stop leave when the Round settles,
 including after a failure. A Round the Sidekick started shows the same rows and
 stays linked from its Sidekick turn. Output appears on the same Round as it
 arrives. A refused submission retains the draft. Sidekick
@@ -3160,13 +3160,13 @@ capture still hides stdout, and `silent exec` displays neither channel.
 Command text is inert before measurement and drawing. LF separates rows; other
 C0 controls, DEL and C1 controls appear as ASCII `\xNN` escapes. Cursor motion,
 clearing, OSC and terminal mode sequences therefore remain readable text. The
-same conversion applies to rendered Output, including explicit interpolation of
-captured diagnostics and saved output. It changes display copies only; captured
-values, retained channel strings and source bytes remain intact.
+same conversion applies to rendered Output outside the terminal passages
+described below. Captured values, retained channel strings and source bytes
+remain intact.
 
 Colour and weight are the exception, because they are how a test run marks what
 failed. Command stdout and stderr, the reason a failed entry ends with, and
-rendered output read each SGR sequence (`ESC [`, digits and semicolons, `m`) as
+rendered output outside terminal passages read each SGR sequence (`ESC [`, digits and semicolons, `m`) as
 a style and leave the sequence out of the text. Rendered output is an entry's
 Output — live, settled and reopened — the prose of a running Round's document
 with what its settled calls returned, the first Output line a Round shows in
@@ -3187,6 +3187,37 @@ command section, each reason and each body starts without one. The styles lie
 over the roles written Markdown gives the same text. Under `NO_COLOR` bold remains and
 the words, counts and times are the same. Copying the reading copies the text
 drawn; the recorded output keeps the sequences.
+
+A line in a Round's authored Output body containing only whitespace and one or
+more direct `{name.stdout}` or `{name.stderr}` references to bound shell results
+from that Round is eligible to render as terminal output. The evaluator
+identifies the references before interpolation. The adjacent captures on
+that line form one terminal passage in authored order. Inline references
+surrounded by prose, references inside code examples, computed strings,
+and values inherited from another Round keep the ordinary Output rules.
+
+Each terminal passage starts at column zero in its own terminal buffer. Tabs
+advance to eight-cell stops. LF and CRLF end a line. A bare carriage return
+moves to its start and successive text can overwrite or erase that line.
+Terminal controls affect only that passage. The renderer consumes logical
+lines without the emulator's soft wraps and fits them to the Round pane.
+It renders terminal text as preformatted runs, separate from Markdown.
+Common ANSI attributes and standard, indexed and RGB colours are preserved.
+The base sixteen colours follow the active theme. Under `NO_COLOR` colours
+are omitted and text and supported attributes remain. The engine registers
+no host effects. Its formatter output is decoded to text and styles before
+drawing.
+
+Live and settled Output use capture boundaries that refer to the displayed
+text after output filtering. When filtering or protected input handling
+rewrites a passage or invalidates its boundary, the affected passage falls
+back to the ordinary reading. The REPL retains optional, validated boundary
+metadata with a settled Round, and reopening uses that metadata. Older
+Rounds with only an Output string keep their existing rendering. When
+resource limits or unsupported formatter output prevent a projection, the
+REPL says so beside the affected passage and shows it under the ordinary
+Output rules. The recorded Output string and raw inspection keep the
+original text under the existing disclosure rules.
 
 Rendered output can also hold a log whose escapes were already spelled out as
 `\x1b[31m`. It reads that spelling as the same style, and the two spellings are
@@ -3413,8 +3444,8 @@ their nonempty values indented below them. Rules separate body rows. A resize
 lays the table out again. Live, settled and reopened Round Output use this
 same layout.
 
-The command-text conversion above makes every displayed run of both bodies inert
-before the Markdown is read, so a carriage return cannot become a line break and
+Outside terminal passages, the command-text conversion above makes displayed
+runs inert before the Markdown is read, so a carriage return cannot become a line break and
 a control sequence stays readable text. The terminal styles a body reads are
 taken out at the same point, so none of their characters is read as Markdown,
 and the bracket of an escape that stays as text opens no link.
@@ -3426,9 +3457,8 @@ terminal escape, a recorded link end that completes no link is not drawn. One
 that completes a link finishes it as usual, one in a code span or fence is text,
 and the record keeps both.
 
-Formatting changes display copies only. It draws exactly the body its owner
-supplies — the selected live or retained Output, the admitted preview, the
-evaluated reply, the saved message — and adds or removes nothing of it. Retained
+Formatting changes display copies only. The selected live or retained Output,
+admitted preview, evaluated reply, and saved message supply their own bodies. Retained
 Output, saved messages and replies, their raw inspection and copy routes, and
 every read keep that body exactly as it was supplied, link targets included.
 Evaluation can make a reply differ from the source the agent wrote, and

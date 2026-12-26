@@ -475,7 +475,6 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   yield* dispatch({ action: "ready" });
   let sidekick: Yielded<ReturnType<typeof attachSidekick>> | undefined;
   if (attachment !== undefined) {
-    yield* dispatch({ action: "attachment-ready", path: attachment });
     sidekick = yield* attachSidekick(attachment, launch.directory);
   }
   active.dispatch = dispatch;

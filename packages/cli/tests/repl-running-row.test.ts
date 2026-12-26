@@ -162,17 +162,20 @@ describe("the running Round's row: its own time, and the time of what it is doin
       page.repl.fake.releaseTurn();
       yield* shows(page, "? Round 1  Waiting for permission", "7s");
       clock.now = 1016;
-      yield* shows(page, "? Round 1  Waiting for permission", "16s");
-      clock.now = 1017;
       const asking = size === MEDIUM ? "Waiting for you" : "Waiting for permission";
+      yield* shows(page, `? Round 1  ${asking}`, "16s");
+      clock.now = 1017;
       yield* shows(page, `? Round 1  ${asking} · 10s`, "17s");
-      // Where both times do not fit, the Round keeps its own.
+      // The short label leaves room for both long times at 160 columns.
+      // At 120 columns the Round keeps its own time.
       clock.now = 1000 + 24 * 60 + 2;
-      yield* shows(
-        page,
-        `? Round 1  ${size === MEDIUM ? asking : `${asking} · 23m 55s`}`,
-        "24m 02s",
-      );
+      const longWait =
+        size === NARROW
+          ? "Waiting for permission · 23m 55s"
+          : size === WIDE
+            ? "Waiting for you · 23m 55s"
+            : "Waiting for you";
+      yield* shows(page, `? Round 1  ${longWait}`, "24m 02s");
     });
 
     it(`gives no time for a Round an earlier process started, at ${at}`, function* () {

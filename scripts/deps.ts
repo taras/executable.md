@@ -12,8 +12,8 @@
  *    follows Core's static import. Then `deno install --frozen` prepares
  *    `node_modules/` and the npm half of the cache.
  * 2. The pinned Claude source/SDK build and the patched tty runtime build, each
- *    in private scratch, before any graph that imports their generated output
- *    is cached.
+ *    in private scratch, then the pinned Ghostty terminal module download,
+ *    before any graph that imports their generated output is cached.
  * 3. `deno install --entrypoint --frozen` over the entry points a build and a
  *    compile walk, so their module graphs are cached and every later phase can
  *    run `--cached-only`.
@@ -36,6 +36,7 @@ import { copyFile, ensureDir, rm } from "@effectionx/fs";
 import { fileURLToPath } from "node:url";
 
 import { prepareClaude } from "./lib/prepare-claude.ts";
+import { prepareGhosttyVt } from "./lib/prepare-ghostty-vt.ts";
 import { prepareMarkdownBoundary } from "./lib/prepare-markdown-boundary.ts";
 import { prepareTty } from "./lib/prepare-tty.ts";
 import { PREPARED_INPUTS, PREPARED_MARKER, recordedCopy } from "./lib/prepared.ts";
@@ -94,6 +95,7 @@ export function* installDependencies(): Operation<void> {
   yield* deno(["install", "--frozen"]);
   yield* prepareClaude(repoRoot);
   yield* prepareTty(repoRoot);
+  yield* prepareGhosttyVt(repoRoot);
   yield* deno(["install", "--entrypoint", "--frozen", ...ENTRYPOINTS]);
 
   yield* recordSideEffectFree();

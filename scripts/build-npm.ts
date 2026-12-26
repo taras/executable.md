@@ -109,6 +109,7 @@ function* packagedDocuments(pkgDir: URL): Operation<string[]> {
 const NOTICES = [
   "generated/tty/NOTICE.txt",
   "markdown-boundary-NOTICE.txt",
+  "ghostty-vt-NOTICE.txt",
   "vendor/cloudflare-computer-dofs/LICENSE",
 ];
 

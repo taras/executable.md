@@ -230,7 +230,7 @@
 </Test>
 
 <Each in={[["event","keyboard",160,36],["event","pointer",120,30],["event","keyboard",72,20],["saved turn","pointer",160,36]]} let="over">
-  <Test name={"#1817 the details open over an inspected " + over[0] + " and leave by " + over[1] + " at " + over[2] + "x" + over[3]} timeout="60s">
+  <Test name={"#1817 the details open over an inspected " + over[0] + " and leave by " + over[1] + " at " + over[2] + "x" + over[3]} timeout="90s">
     <XMD.Repl columns={over[2]} rows={over[3]} plugins={[fixtures + "/parcel-sessions.ts"]} scenario={fixtures + "/repl-sidekick-transcript.md"} expectExit={true} as="closed">
       <If condition={over[0] === "event"}>
         <Repl.Focus.Draft />

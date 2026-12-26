@@ -107,11 +107,6 @@ export function strayMessage(name: string): string {
     : `<${name}> declares a field only directly inside an <Elicit>.`;
 }
 
-/** What an `<Elicit>` with no field of its own says. */
-export function missingQuestionMessage(): string {
-  return '<Elicit> needs fields to ask for: write <Form.Input name="…" label="…" /> directly inside it.';
-}
-
 /** What an `<Elicit>` says when a field's name is some other component. */
 export function replacedMessage(name: string): string {
   return `<Elicit> cannot read its fields: ${name} is another component in this document.`;

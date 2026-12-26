@@ -8,6 +8,11 @@ import type { FunctionComponent } from "../types.ts";
 const FORM_IMPLEMENTATION = Symbol.for("executablemd.core.form-implementation");
 const FIELDS_IMPLEMENTATION = Symbol.for("executablemd.core.fields-implementation");
 
+/** What an `<Elicit>` with no field of its own says. */
+export function missingQuestionMessage(): string {
+  return '<Elicit> needs fields to ask for: write <Form.Input name="…" label="…" /> directly inside it.';
+}
+
 /** Asks a question whose fields were written in its content. */
 export type FieldsImplementation = (
   fields: readonly FormField[],

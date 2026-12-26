@@ -4910,6 +4910,7 @@ function liveOf(
 ): ReplLive {
   return {
     output: session.overlay.output,
+    passages: session.overlay.passages,
     commandOutput: session.commandOutput,
     question: session.overlay.question,
     expansion: session.expansion.state,

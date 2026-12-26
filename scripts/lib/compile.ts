@@ -80,6 +80,7 @@ export const PACKAGED_DOCUMENTATION = [
 export const PREPARED_NOTICES = [
   "packages/cli/generated/tty/NOTICE.txt",
   "packages/core/markdown-boundary-NOTICE.txt",
+  "packages/cli/ghostty-vt-NOTICE.txt",
 ];
 
 /** Everything a compile embeds, in the order the argv names it. */

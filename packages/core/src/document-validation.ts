@@ -89,11 +89,14 @@ import {
   formElementViolation,
   formNames,
   isFormField,
-  missingQuestionMessage,
   replacedMessage,
   strayMessage,
 } from "./components/FormFields.ts";
-import { fieldsImplementation, isFormImplementation } from "./components/form-implementation.ts";
+import {
+  fieldsImplementation,
+  isFormImplementation,
+  missingQuestionMessage,
+} from "./components/form-implementation.ts";
 import type {
   ComponentDefinition,
   ComponentElement,

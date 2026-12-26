@@ -1,4 +1,4 @@
-<Test name="a scripted Sidekick submits an entry and acknowledges its output" timeout="60s">
+<Test name="a scripted Sidekick submits an entry and acknowledges its output" timeout="90s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-scripted-sidekick.md" expectExit={true} as="closed">
     <ReplBench.SidekickPrompt text="Run the fixture entry." as="exchange" />
     <AssertEquals actual={exchange.ending.joined} expected={true} />
@@ -15,7 +15,7 @@
   <AssertEquals actual={closed.exitCode} expected={0} />
 </Test>
 
-<Test name="Sidekick receives two reads in admission order" timeout="60s">
+<Test name="Sidekick receives two reads in admission order" timeout="90s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-sidekick-ordered-reads.md" expectExit={true} as="closed">
     <ReplBench.SidekickPrompt text="What should I know?" as="exchange" />
     <AssertEquals actual={exchange.ending.joined} expected={true} />

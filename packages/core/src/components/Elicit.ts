@@ -57,8 +57,7 @@ import {
 } from "../elicit-journal.ts";
 import { prepareForm, runPreparedElicitation } from "../elicit.ts";
 import type { PreparedElicitation } from "../elicit.ts";
-import { missingQuestionMessage } from "./FormFields.ts";
-import { markFieldsImplementation } from "./form-implementation.ts";
+import { markFieldsImplementation, missingQuestionMessage } from "./form-implementation.ts";
 import type { FormField } from "../elicit-form.ts";
 import type { PropsSchema, ReturnsSchema } from "../types.ts";
 import type { Expansion } from "../expansion.ts";

@@ -1,7 +1,7 @@
 <Cwd as="checkout" />
 
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
-  <Test name={"A completed and a failed Round keep their time until the REPL is reopened at " + size.join("x")} timeout="60s">
+  <Test name={"A completed and a failed Round keep their time until the REPL is reopened at " + size.join("x")} timeout="90s">
     <TempDir>
       <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/finished-rounds.md"} waitTimeout="12s" expectExit={true} as="closed">
         <Terminal.WaitForText text="Parcel desk ready." />

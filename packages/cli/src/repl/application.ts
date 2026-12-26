@@ -122,6 +122,7 @@ import {
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
   roundFooterWidth,
+  roundFooterRowProps,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
   workspaceActivitySpacing,
@@ -343,6 +344,7 @@ import type {
 } from "./question-form.ts";
 import { NO_LIFECYCLE } from "./lifecycle.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
+import type { TerminalPassage } from "@executablemd/core/host";
 
 export type { ReplAction };
 
@@ -352,6 +354,8 @@ export interface ReplLive {
   readonly commandOutput?: readonly ReplCommandOutput[];
   /** Output no recorded outcome has replaced yet. */
   readonly output: string;
+  /** Where command text lies in that output. */
+  readonly passages?: readonly TerminalPassage[];
   /** The question waiting right now, or none. */
   readonly question: ReplQuestion | undefined;
   readonly expansion: ExpansionState;
@@ -6141,7 +6145,8 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
           line.runs.every(
             (run, part) =>
               run.text === current[at].runs[part].text &&
-              run.token === current[at].runs[part].token,
+              run.token === current[at].runs[part].token &&
+              run.terminal === current[at].runs[part].terminal,
           ),
       ))
   );
@@ -9411,7 +9416,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     const editing = roundEditorVisible(view) && !workCovered;
     if (roundPane && !editing) {
       items.push(
-        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action"), {
+        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("button-title"), {
           inline: true,
         }),
       );
@@ -9926,11 +9931,13 @@ export function readingOf(
       selectedStep.step.text,
     );
   }
+  const running = livesHere(view.model, view.selection);
   return entryReading({
     entry,
     lifecycle: view.live.lifecycle,
     liveInstructions: liveInstructionReading(view, entry),
-    live: livesHere(view.model, view.selection) ? view.live.output : "",
+    live: running ? view.live.output : "",
+    livePassages: running ? view.live.passages : undefined,
     commandOutput: view.live.commandOutput?.find((one) => one.entry === entry.key)?.chunks ?? [],
     inspected: view.state.route.at !== undefined,
     formatted,
@@ -16535,7 +16542,7 @@ function workComposed(
     }
     const output = chatBlockBody(withoutStrayLinkEnds(entry.terminal?.output ?? ""));
     if (output !== "") {
-      // The first line in the colours the Round's Output draws it in.
+      // The first line in the colours the ordinary Output rules give it.
       const end = output.indexOf("\n");
       const first = styledOutputText(end < 0 ? output : output.slice(0, end));
       const lead = `${CONTROL_ROOM}${MARKER_ROOM}`;
@@ -20083,7 +20090,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-editor:actions",
               region,
-              props: partsRowProps(1, 1, footer),
+              props: roundFooterRowProps(footer),
               children: [
                 spacer("box:round-editor:actions:space", region),
                 ...parts(["draft:format", "draft:close", "draft:send"], region),
@@ -20100,7 +20107,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-activity",
               region,
-              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
+              props: roundFooterRowProps(footer),
               children: parts(["draft:running"], region),
             }),
             ...(spaced && notice.length === 0
@@ -20117,7 +20124,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-bar",
               region,
-              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
+              props: roundFooterRowProps(footer),
               children: bar,
             }),
           ]),

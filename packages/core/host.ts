@@ -419,6 +419,11 @@ export type {
   ComponentInvocationHooks,
   ComponentInvocationObservation,
 } from "./src/component-invocation-hooks.ts";
+export type {
+  TerminalPassage,
+  TerminalPassageObserver,
+  TerminalPassages,
+} from "./src/terminal-captures.ts";
 export { projectElicitationAnswer } from "./src/secrets/input-schema.ts";
 /**
  * What a host's own `Elicit` needs to ask with fields: core's operation for

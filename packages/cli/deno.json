@@ -16,6 +16,11 @@
     "chokidar": "npm:chokidar@4.0.3"
   },
   "publish": {
-    "exclude": ["!generated/tty/**", "vendor/tty/**"]
+    "exclude": [
+      "!generated/tty/**",
+      "!generated/ghostty-vt.ts",
+      "vendor/tty/**",
+      "vendor/ghostty-vt/**"
+    ]
   }
 }
