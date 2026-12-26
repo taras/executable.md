@@ -712,19 +712,29 @@ jobs:
       - name: Host contract under Bun
         run: bun test --timeout=300000 packages/runtime/tests/host-files.test.ts
 
-  # The generated modules the standalone executable embeds, prepared once.
+  # The generated modules the standalone executable embeds, prepared once on
+  # Linux x64, plus verified transfer packets for the targets that import
+  # Markdown or both Markdown and the terminal runtime.
   #
   # They are the same bytes for every target. Preparing them is not: the Rust
   # toolchain for `x86_64-apple-darwin` compiles the pinned Markdown module to
   # other bytes, which `deno task deps` refuses.
   standalone-bun-inputs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
           deno-version: v2.9.5
+
+      - name: Confirm the pinned Deno and x86_64 glibc host
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)-$(uname -m)" = "Linux-x86_64"
+          ldd --version 2>&1 | grep -qiE 'glibc|gnu libc'
+          test "$(deno --version | awk 'NR == 1 { print $2 }')" = "2.9.5"
 
       - name: Install dependencies
         run: deno task deps
@@ -737,6 +747,32 @@ jobs:
         with:
           name: standalone-bun-inputs
           path: packages/*/generated
+          if-no-files-found: error
+          overwrite: "true"
+          retention-days: "7"
+
+      # Package separate verified transfer packets for receiving hosts from the
+      # same prepared checkout, without executing generated code.
+      - name: Package the verified Markdown transfer packet
+        shell: bash
+        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown "$RUNNER_TEMP/bun-markdown"
+
+      - name: Package the verified Markdown and terminal transfer packet
+        shell: bash
+        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: bun-markdown
+          path: ${{ runner.temp }}/bun-markdown
+          if-no-files-found: error
+          overwrite: "true"
+          retention-days: "7"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: bun-markdown-tty
+          path: ${{ runner.temp }}/bun-markdown-tty
           if-no-files-found: error
           overwrite: "true"
           retention-days: "7"
@@ -839,6 +875,34 @@ jobs:
       - name: One retained Sidekick chat between Deno and the standalone xmd
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}
         run: bun test --timeout=300000 ./scripts/tests/bun-sidekick-sessions.test.ts
+
+      # Receiving targets download only their matching verified transfer packet
+      # into runner temp; self-producing hosts download nothing here.
+      - name: Download verified Bun transfer packet
+        if: ${{ !cancelled() && steps.host.outcome == 'success' && (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-unknown-linux-gnu' || matrix.target == 'x86_64-pc-windows-msvc') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'bun-markdown-tty' || 'bun-markdown' }}
+          path: ${{ runner.temp }}/bun-transfer
+
+      # Exercises separate Bun-only setup, transfer admission and offline
+      # executable build inside a fresh detached checkout of GITHUB_SHA without
+      # modifying this reference checkout's supplied modules.
+      - name: Separate Bun setup and offline executable proof
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 35
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          args=(--revision "$GITHUB_SHA" --target "$TARGET")
+          case "$TARGET" in
+            x86_64-apple-darwin|aarch64-unknown-linux-gnu|x86_64-pc-windows-msvc)
+              args+=(--from "$RUNNER_TEMP/bun-transfer")
+              ;;
+          esac
+          bun --no-install --no-env-file scripts/test-bun-setup.ts "${args[@]}"
 
   # The same chain `deno task verify:clean` runs locally. It is the regression
   # for #279's ownership claim: a build that installs anything moves the

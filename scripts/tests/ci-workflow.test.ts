@@ -157,6 +157,23 @@ const STANDALONE_BUN_TTY =
   "bun --no-install scripts/prepare-tty-bun.ts ${{ " +
   "matrix.target == 'x86_64-pc-windows-msvc' && '--verify' || '--compare' }}";
 
+/** The isolated native setup and offline executable proof step in every `standalone-bun` row. */
+const STANDALONE_BUN_SETUP_PROOF_NAME = "Separate Bun setup and offline executable proof";
+
+/** The verified transfer packet download step for receiving rows of `standalone-bun`. */
+const STANDALONE_BUN_TRANSFER_DOWNLOAD_NAME = "Download verified Bun transfer packet";
+
+/** Exact sender commands in `standalone-bun-inputs`, one per receiving packet shape. */
+const STANDALONE_BUN_SENDER_MARKDOWN =
+  'bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown "$RUNNER_TEMP/bun-markdown"';
+const STANDALONE_BUN_SENDER_MARKDOWN_TTY =
+  'bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"';
+
+/** Exact pinned upload and download actions used by `standalone-bun-inputs` and `standalone-bun`. */
+const UPLOAD_ARTIFACT_ACTION = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a";
+const DOWNLOAD_ARTIFACT_ACTION =
+  "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093";
+
 /** What the `standalone-bun` job runs on each target, and no other Bun job runs. */
 const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-standalone.test.ts",
@@ -815,6 +832,8 @@ describe("the standalone Bun job", () => {
     ).toEqual(["1.5.0"]);
 
     const runs = steps.flatMap((step) => (step.run === undefined ? [] : [step]));
+    const setupProof = runs.at(-1);
+    expect(setupProof?.name).toBe(STANDALONE_BUN_SETUP_PROOF_NAME);
     expect(runs.map((step) => step.run)).toEqual([
       "git config --global core.autocrlf false",
       STANDALONE_BUN_INSTALL,
@@ -823,6 +842,7 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_MARKDOWN,
       STANDALONE_BUN_TTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
+      setupProof?.run,
     ]);
     // Neither a preparation check's failure nor one suite's hides the results after
     // it, and only the suite that needs a POSIX terminal is left out anywhere.
@@ -831,42 +851,146 @@ describe("the standalone Bun job", () => {
       ...Array.from({ length: 4 }, () => undefined),
       ...Array.from({ length: 5 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
+      `\${{ ${reached} }}`,
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
     expect(steps[0]?.run).toBe("git config --global core.autocrlf false");
   });
 
+  function uploadByName(job: Job, artifactName: string): { step: Step; index: number } {
+    const matches = job.steps
+      .map((step, index) => ({ step, index }))
+      .filter(
+        ({ step }) =>
+          step.uses?.startsWith("actions/upload-artifact@") && step.with?.name === artifactName,
+      );
+    if (matches.length !== 1) {
+      throw new Error(`expected 1 upload named ${artifactName}, found ${matches.length}`);
+    }
+    return matches[0]!;
+  }
+
+  /**
+   * Validates `standalone-bun-inputs` as the pinned x86_64 glibc Linux sender
+   * and returns the exact artifacts it uploads.
+   */
+  function validateSenderJob(parsed: Record<string, Job>): {
+    denoVersion: string;
+    uploads: Record<string, { step: Step; index: number }>;
+  } {
+    const inputs = matrixJob(parsed, `${JOB}-inputs`);
+    const linuxRow = rows(matrixJob(parsed, JOB), JOB).find(
+      (row) => row.target === "x86_64-unknown-linux-gnu",
+    );
+    if (!linuxRow) {
+      throw new Error("x86_64-unknown-linux-gnu row missing in standalone-bun");
+    }
+    expect(inputs.if).toBeUndefined();
+    expect(inputs.runsOn).toBe("ubuntu-24.04");
+    expect(inputs.runsOn).toBe(linuxRow.runner);
+
+    const denoPinSteps = inputs.steps.filter((step) =>
+      step.uses?.startsWith("denoland/setup-deno@"),
+    );
+    expect(denoPinSteps).toHaveLength(1);
+    const pinnedDenoWithV = denoPinSteps[0]?.with?.["deno-version"];
+    const denoMatch = /^v(\d+\.\d+\.\d+)$/.exec(pinnedDenoWithV ?? "");
+    if (!denoMatch) {
+      throw new Error(`unrecognized setup-deno version pin: ${String(pinnedDenoWithV)}`);
+    }
+    const denoVersion = denoMatch[1]!;
+
+    const runSteps = inputs.steps.flatMap((step) => (step.run === undefined ? [] : [step]));
+    expect(runSteps).toHaveLength(5);
+    const [confirmDeno, depsStep, webStep, mdSender, mdTtySender] = runSteps;
+    expect(confirmDeno?.shell).toBe("bash");
+    expect(confirmDeno?.run).toContain('test "$(uname -s)-$(uname -m)" = "Linux-x86_64"');
+    expect(confirmDeno?.run).toContain("ldd --version");
+    expect(confirmDeno?.run).toContain(
+      `test "$(deno --version | awk 'NR == 1 { print $2 }')" = "${denoVersion}"`,
+    );
+    expect(depsStep?.run).toBe("deno task deps");
+    expect(webStep?.run).toBe("deno task build:web");
+    expect(mdSender?.shell).toBe("bash");
+    expect(mdSender?.run).toBe(
+      `bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-${denoVersion} markdown "$RUNNER_TEMP/bun-markdown"`,
+    );
+    expect(mdTtySender?.shell).toBe("bash");
+    expect(mdTtySender?.run).toBe(
+      `bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-${denoVersion} markdown+tty "$RUNNER_TEMP/bun-markdown-tty"`,
+    );
+
+    const buildWebIndex = inputs.steps.findIndex((step) => step.run === "deno task build:web");
+    const mdSenderIndex = inputs.steps.indexOf(mdSender!);
+    const mdTtySenderIndex = inputs.steps.indexOf(mdTtySender!);
+    const refUpload = uploadByName(inputs, "standalone-bun-inputs");
+    const mdUpload = uploadByName(inputs, "bun-markdown");
+    const mdTtyUpload = uploadByName(inputs, "bun-markdown-tty");
+
+    expect(refUpload.index).toBeGreaterThan(buildWebIndex);
+    expect(mdSenderIndex).toBeGreaterThan(buildWebIndex);
+    expect(mdTtySenderIndex).toBeGreaterThan(buildWebIndex);
+    expect(mdUpload.index).toBeGreaterThan(mdSenderIndex);
+    expect(mdTtyUpload.index).toBeGreaterThan(mdTtySenderIndex);
+
+    for (const [artifact, path] of [
+      ["standalone-bun-inputs", "packages/*/generated"],
+      ["bun-markdown", "${{ runner.temp }}/bun-markdown"],
+      ["bun-markdown-tty", "${{ runner.temp }}/bun-markdown-tty"],
+    ] as const) {
+      const { step } = uploadByName(inputs, artifact);
+      expect(step.uses).toBe(UPLOAD_ARTIFACT_ACTION);
+      expect(step.with).toEqual({
+        name: artifact,
+        path,
+        "if-no-files-found": "error",
+        overwrite: "true",
+        "retention-days": "7",
+      });
+    }
+    return {
+      denoVersion,
+      uploads: {
+        "standalone-bun-inputs": refUpload,
+        "bun-markdown": mdUpload,
+        "bun-markdown-tty": mdTtyUpload,
+      },
+    };
+  }
+
   /**
    * `deno task deps` refuses on an Intel Mac, so the rows take what it generates
    * from a host where it does not. What crosses is every package's generated
-   * directory and nothing a platform decides.
+   * directory plus verified receipt-bearing transfer packets for receiving hosts.
    */
   it("prepares the generated modules once and hands every row the same ones", function* () {
     const parsed = yield* workflow();
-    const inputs = matrixJob(parsed, `${JOB}-inputs`);
-    expect(inputs.if).toBeUndefined();
-    expect(inputs.steps.flatMap((step) => step.run ?? [])).toEqual([
-      "deno task deps",
-      "deno task build:web",
-    ]);
-    const upload = inputs.steps.at(-1);
-    expect(upload?.uses).toContain("actions/upload-artifact@");
-    expect(upload?.with?.path).toBe("packages/*/generated");
-    expect(upload?.with?.["if-no-files-found"]).toBe("error");
+    const { denoVersion, uploads } = validateSenderJob(parsed);
+    expect(denoVersion).toBe("2.9.5");
+    expect(STANDALONE_BUN_SENDER_MARKDOWN).toContain(`deno-${denoVersion}`);
+    expect(STANDALONE_BUN_SENDER_MARKDOWN_TTY).toContain(`deno-${denoVersion}`);
 
     const standalone = matrixJob(parsed, JOB);
     expect(standalone.needs).toEqual([`${JOB}-inputs`]);
-    const download = standalone.steps.findIndex((step) =>
-      step.uses?.startsWith("actions/download-artifact@"),
+    const downloads = standalone.steps
+      .map((step, index) => ({ step, index }))
+      .filter(({ step }) => step.uses?.startsWith("actions/download-artifact@"));
+    expect(downloads).toHaveLength(2);
+
+    const refDownload = downloads.find(
+      ({ step }) => step.with?.name === uploads["standalone-bun-inputs"]!.step.with?.name,
     );
-    expect(standalone.steps[download]?.with).toEqual({
-      name: upload?.with?.name,
+    expect(refDownload).toBeDefined();
+    expect(refDownload?.step.uses).toBe(DOWNLOAD_ARTIFACT_ACTION);
+    expect(refDownload?.step.with).toEqual({
+      name: "standalone-bun-inputs",
       path: "packages",
     });
+
     const install = standalone.steps.findIndex((step) => step.run === STANDALONE_BUN_INSTALL);
     const host = standalone.steps.findIndex((step) => step.id === "host");
-    expect(download).toBeGreaterThan(-1);
-    expect(install).toBeGreaterThan(download);
+    expect(refDownload!.index).toBeGreaterThan(-1);
+    expect(install).toBeGreaterThan(refDownload!.index);
     expect(host).toBeGreaterThan(install);
     // Both runtimes are pinned before the install either of them could change.
     for (const [action, version] of [
@@ -877,6 +1001,345 @@ describe("the standalone Bun job", () => {
       expect(pin).toBeGreaterThan(-1);
       expect(pin).toBeLessThan(install);
       expect(standalone.steps[pin]?.with).toEqual(version);
+    }
+  });
+
+  /**
+   * Evaluates the transfer download step and separate Bun setup proof step
+   * across every matrix target, returning each target's downloaded artifact
+   * (or `none`) and executing the proof step's shell text with a stub `bun`.
+   */
+  function* evaluateNativeSetupProof(parsed: Record<string, Job>): Operation<
+    Record<
+      string,
+      {
+        downloadArtifact: string | "none";
+        bunArgs: string[];
+      }
+    >
+  > {
+    const standalone = matrixJob(parsed, JOB);
+    const targets = rows(standalone, JOB).map((row) => row.target);
+
+    const downloadMatches = standalone.steps
+      .map((step, index) => ({ step, index }))
+      .filter(
+        ({ step }) =>
+          step.uses?.startsWith("actions/download-artifact@") &&
+          step.with?.name !== "standalone-bun-inputs",
+      );
+    if (downloadMatches.length !== 1) {
+      throw new Error(`expected 1 transfer download step, found ${downloadMatches.length}`);
+    }
+    const transferDownload = downloadMatches[0]!;
+    expect(transferDownload.step.name).toBe(STANDALONE_BUN_TRANSFER_DOWNLOAD_NAME);
+    expect(transferDownload.step.uses).toBe(DOWNLOAD_ARTIFACT_ACTION);
+    expect(transferDownload.step.continueOnError).toBeUndefined();
+    expect(transferDownload.step.with?.path).toBe("${{ runner.temp }}/bun-transfer");
+
+    const downloadIfMatch =
+      /^\$\{\{ !cancelled\(\) && steps\.host\.outcome == 'success' && \((.+)\) \}\}$/.exec(
+        transferDownload.step.if ?? "",
+      );
+    if (!downloadIfMatch) {
+      throw new Error(`unrecognized transfer download condition: ${transferDownload.step.if}`);
+    }
+    const downloadTargets = downloadIfMatch[1]!.split(" || ").map((term) => {
+      const m = /^matrix\.target == '([^']+)'$/.exec(term);
+      if (!m) {
+        throw new Error(`unrecognized transfer download target term: ${term}`);
+      }
+      return m[1]!;
+    });
+
+    const artifactExprMatch =
+      /^\$\{\{ matrix\.target == '([^']+)' && '([^']+)' \|\| '([^']+)' \}\}$/.exec(
+        transferDownload.step.with?.name ?? "",
+      );
+    if (!artifactExprMatch) {
+      throw new Error(
+        `unrecognized transfer download artifact expression: ${transferDownload.step.with?.name}`,
+      );
+    }
+    const [, specialTarget, specialArtifact, defaultArtifact] = artifactExprMatch;
+
+    const proofMatches = standalone.steps
+      .map((step, index) => ({ step, index }))
+      .filter(({ step }) => step.run?.includes("scripts/test-bun-setup.ts"));
+    if (proofMatches.length !== 1) {
+      throw new Error(`expected 1 separate Bun setup proof step, found ${proofMatches.length}`);
+    }
+    const proof = proofMatches[0]!;
+    expect(proof.step.name).toBe(STANDALONE_BUN_SETUP_PROOF_NAME);
+    expect(proof.step.if).toBe("${{ !cancelled() && steps.host.outcome == 'success' }}");
+    expect(proof.step.timeoutMinutes).toBe(35);
+    expect(proof.step.shell).toBe("bash");
+    expect(proof.step.continueOnError).toBeUndefined();
+    expect(proof.step.env).toEqual({ TARGET: "${{ matrix.target }}" });
+
+    const lastSuiteIndex = Math.max(
+      ...STANDALONE_BUN_SUITES.map((suite) =>
+        standalone.steps.findIndex((step) => step.run?.includes(suite)),
+      ),
+    );
+    expect(lastSuiteIndex).toBeGreaterThan(-1);
+    expect(transferDownload.index).toBeGreaterThan(lastSuiteIndex);
+    expect(proof.index).toBe(transferDownload.index + 1);
+
+    const rev = "4df6b6fb7ad7e9a670b293cce78d729d54156f27";
+    const tempRoot = "/runner-temp-probe";
+    const perTarget: Record<string, { downloadArtifact: string | "none"; bunArgs: string[] }> = {};
+
+    for (const target of targets) {
+      const directory = yield* useTempDirectory("ci-bun-setup-proof-");
+      const record = join(directory, ".bun-args");
+      const bin = join(directory, ".stub-bin");
+      yield* ensureDir(bin);
+      yield* writeTextFile(join(bin, "bun"), `#!/bin/sh\nprintf '%s\\0' "$@" >> "$BUN_ARGS"\n`);
+      yield* exec("chmod", { arguments: ["+x", join(bin, "bun")] }).expect();
+
+      const result = yield* scoped(function* () {
+        yield* Stdio.around({ *stdout() {}, *stderr() {} });
+        return yield* exec("/bin/bash", {
+          cwd: directory,
+          arguments: ["--noprofile", "--norc", "-c", proof.step.run ?? ""],
+          env: {
+            PATH: `${bin}:/usr/bin:/bin`,
+            BUN_ARGS: record,
+            GITHUB_SHA: rev,
+            RUNNER_TEMP: tempRoot,
+            TARGET: target,
+          },
+        }).join();
+      });
+      if (result.code !== 0) {
+        throw new Error(`setup proof step exited ${String(result.code)}: ${result.stderr}`);
+      }
+      const bunArgs = (yield* exists(record))
+        ? (yield* readTextFile(record)).split("\0").slice(0, -1)
+        : [];
+
+      // Also verify that a nonzero exit from `bun` fails the step (not masked by `|| true` etc.).
+      yield* writeTextFile(join(bin, "bun"), "#!/bin/sh\nexit 17\n");
+      yield* exec("chmod", { arguments: ["+x", join(bin, "bun")] }).expect();
+      const failing = yield* scoped(function* () {
+        yield* Stdio.around({ *stdout() {}, *stderr() {} });
+        return yield* exec("/bin/bash", {
+          cwd: directory,
+          arguments: ["--noprofile", "--norc", "-c", proof.step.run ?? ""],
+          env: {
+            PATH: `${bin}:/usr/bin:/bin`,
+            BUN_ARGS: record,
+            GITHUB_SHA: rev,
+            RUNNER_TEMP: tempRoot,
+            TARGET: target,
+          },
+        }).join();
+      });
+      if (failing.code === 0) {
+        throw new Error(`setup proof step masked nonzero exit for ${target}`);
+      }
+
+      const downloadArtifact = downloadTargets.includes(target)
+        ? target === specialTarget
+          ? specialArtifact!
+          : defaultArtifact!
+        : "none";
+      perTarget[target] = { downloadArtifact, bunArgs };
+    }
+    return perTarget;
+  }
+
+  const EXPECTED_SETUP_PROOF = {
+    "aarch64-apple-darwin": {
+      downloadArtifact: "none",
+      bunArgs: [
+        "--no-install",
+        "--no-env-file",
+        "scripts/test-bun-setup.ts",
+        "--revision",
+        "4df6b6fb7ad7e9a670b293cce78d729d54156f27",
+        "--target",
+        "aarch64-apple-darwin",
+      ],
+    },
+    "x86_64-apple-darwin": {
+      downloadArtifact: "bun-markdown",
+      bunArgs: [
+        "--no-install",
+        "--no-env-file",
+        "scripts/test-bun-setup.ts",
+        "--revision",
+        "4df6b6fb7ad7e9a670b293cce78d729d54156f27",
+        "--target",
+        "x86_64-apple-darwin",
+        "--from",
+        "/runner-temp-probe/bun-transfer",
+      ],
+    },
+    "x86_64-unknown-linux-gnu": {
+      downloadArtifact: "none",
+      bunArgs: [
+        "--no-install",
+        "--no-env-file",
+        "scripts/test-bun-setup.ts",
+        "--revision",
+        "4df6b6fb7ad7e9a670b293cce78d729d54156f27",
+        "--target",
+        "x86_64-unknown-linux-gnu",
+      ],
+    },
+    "aarch64-unknown-linux-gnu": {
+      downloadArtifact: "bun-markdown",
+      bunArgs: [
+        "--no-install",
+        "--no-env-file",
+        "scripts/test-bun-setup.ts",
+        "--revision",
+        "4df6b6fb7ad7e9a670b293cce78d729d54156f27",
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--from",
+        "/runner-temp-probe/bun-transfer",
+      ],
+    },
+    "x86_64-pc-windows-msvc": {
+      downloadArtifact: "bun-markdown-tty",
+      bunArgs: [
+        "--no-install",
+        "--no-env-file",
+        "scripts/test-bun-setup.ts",
+        "--revision",
+        "4df6b6fb7ad7e9a670b293cce78d729d54156f27",
+        "--target",
+        "x86_64-pc-windows-msvc",
+        "--from",
+        "/runner-temp-probe/bun-transfer",
+      ],
+    },
+  };
+
+  it("wires verified transfer packets and runs the isolated setup proof on every native row", function* () {
+    const parsed = yield* workflow();
+    expect(yield* evaluateNativeSetupProof(parsed)).toEqual(EXPECTED_SETUP_PROOF);
+    expect(matrixJob(parsed, "green").needs).toContain(JOB);
+    expect(matrixJob(parsed, "green").needs).toContain(`${JOB}-inputs`);
+  });
+
+  it("notices swapped transfer targets, missing/unconditional proof, wrong revision, masked failure or sender drift", function* () {
+    const parsed = yield* workflow();
+    const standalone = matrixJob(parsed, JOB);
+    const inputs = matrixJob(parsed, `${JOB}-inputs`);
+    const dlIndex = standalone.steps.findIndex(
+      (step) => step.name === STANDALONE_BUN_TRANSFER_DOWNLOAD_NAME,
+    );
+    const proofIndex = standalone.steps.findIndex(
+      (step) => step.name === STANDALONE_BUN_SETUP_PROOF_NAME,
+    );
+    const dlStep = standalone.steps[dlIndex]!;
+    const proofStep = standalone.steps[proofIndex]!;
+
+    const withStandaloneSteps = (steps: Step[]): Record<string, Job> => ({
+      ...parsed,
+      [JOB]: { ...standalone, steps },
+    });
+    const withProof = (step: Step): Record<string, Job> =>
+      withStandaloneSteps(standalone.steps.toSpliced(proofIndex, 1, step));
+    const withDownload = (step: Step): Record<string, Job> =>
+      withStandaloneSteps(standalone.steps.toSpliced(dlIndex, 1, step));
+
+    // Negative controls that must throw during validation:
+    const rejectedWorkflows: Record<string, Job>[] = [
+      // Missing setup proof
+      withStandaloneSteps(standalone.steps.toSpliced(proofIndex, 1)),
+      // Repeated setup proof
+      withStandaloneSteps([...standalone.steps, proofStep]),
+      // Setup proof moved before suites
+      withStandaloneSteps([proofStep, ...standalone.steps.toSpliced(proofIndex, 1)]),
+      // Unconditional setup proof (would mask earlier host failure or skip condition)
+      withProof({ ...proofStep, if: undefined }),
+      // Setup proof skipping Windows
+      withProof({
+        ...proofStep,
+        if: "${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}",
+      }),
+      // Unbounded timeout
+      withProof({ ...proofStep, timeoutMinutes: undefined }),
+      // Masked failure via continue-on-error
+      withProof({ ...proofStep, continueOnError: true }),
+      // Masked failure via `|| true`
+      withProof({ ...proofStep, run: `${proofStep.run ?? ""}\n|| true` }),
+      // Masked failure inline on bun invocation
+      withProof({
+        ...proofStep,
+        run: (proofStep.run ?? "").replace(
+          'bun --no-install --no-env-file scripts/test-bun-setup.ts "${args[@]}"',
+          'bun --no-install --no-env-file scripts/test-bun-setup.ts "${args[@]}" || true',
+        ),
+      }),
+      // Unconditional transfer download
+      withDownload({ ...dlStep, if: undefined }),
+    ];
+    for (const damaged of rejectedWorkflows) {
+      let failed = false;
+      try {
+        yield* evaluateNativeSetupProof(damaged);
+      } catch {
+        failed = true;
+      }
+      expect(failed).toBe(true);
+    }
+
+    // Negative controls that change per-target behavior away from EXPECTED_SETUP_PROOF:
+    const swappedDownload = withDownload({
+      ...dlStep,
+      with: {
+        ...dlStep.with,
+        name: "${{ matrix.target == 'x86_64-pc-windows-msvc' && 'bun-markdown' || 'bun-markdown-tty' }}",
+      },
+    });
+    expect(yield* evaluateNativeSetupProof(swappedDownload)).not.toEqual(EXPECTED_SETUP_PROOF);
+
+    const swappedFromCase = withProof({
+      ...proofStep,
+      run: (proofStep.run ?? "").replace("x86_64-apple-darwin", "aarch64-apple-darwin"),
+    });
+    expect(yield* evaluateNativeSetupProof(swappedFromCase)).not.toEqual(EXPECTED_SETUP_PROOF);
+
+    const wrongRevision = withProof({
+      ...proofStep,
+      run: (proofStep.run ?? "").replace('"$GITHUB_SHA"', '"HEAD"'),
+    });
+    expect(yield* evaluateNativeSetupProof(wrongRevision)).not.toEqual(EXPECTED_SETUP_PROOF);
+
+    // Sender host/Deno pin/revision drift negative controls:
+    const senderDrifts: Record<string, Job>[] = [
+      { ...parsed, [`${JOB}-inputs`]: { ...inputs, runsOn: "ubuntu-latest" } },
+      {
+        ...parsed,
+        [`${JOB}-inputs`]: {
+          ...inputs,
+          steps: inputs.steps.map((step) =>
+            step.uses?.startsWith("denoland/setup-deno@")
+              ? { ...step, with: { "deno-version": "v2.9.6" } }
+              : step,
+          ),
+        },
+      },
+      {
+        ...parsed,
+        [`${JOB}-inputs`]: {
+          ...inputs,
+          steps: inputs.steps.map((step) =>
+            step.run === STANDALONE_BUN_SENDER_MARKDOWN
+              ? { ...step, run: step.run.replace('"$GITHUB_SHA"', '"HEAD"') }
+              : step,
+          ),
+        },
+      },
+    ];
+    for (const damaged of senderDrifts) {
+      expect(() => validateSenderJob(damaged)).toThrow();
     }
   });
 

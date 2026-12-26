@@ -1652,3 +1652,94 @@ normalization and every release packaging job remain unchanged. The native Bun
 builder requires Bun 1.5.0 and refuses a Deno-prepared worktree. Any upgrade to
 `@rjsf/validator-ajv8` or a new upstream `sideEffects` declaration fails the
 build closed before annotation until reviewed.
+
+## DEC-038: Separate Bun checkouts prepare fresh, verify transfers and build XMD offline
+
+**Status:** Decided
+
+**Date:** 2026-12-25
+
+### Context
+
+The four native Bun producers — workspace lock installation
+([DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install)),
+Claude ([DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives)),
+terminal runtime ([DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses)),
+Markdown ([DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it))
+and the browser client ([DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation))
+— each operated as an isolated probe in CI while contributor checkouts and
+releases remained on Deno. Running a Bun-only checkout from source through a
+standalone `xmd` binary requires one setup entrypoint that can download once, a
+cold readiness record that catches drift before third-party modules load, a
+verified transfer path for hosts that do not build Markdown or the terminal
+runtime locally, and guarded offline build and compile commands.
+
+In addition, `scripts/prepare-markdown-bun.ts` waited on `kill(-pgid, 0)` in an
+unbounded loop after cancellation, which can hang forever on macOS when an
+exited descendant remains unreaped, while `scripts/prepare-tty-bun.ts` already
+implemented bounded escalation with process-table inspection.
+
+### Decision
+
+A separate fresh checkout prepares once with
+`bun --no-install --no-env-file scripts/setup-bun.ts` (adding `--from <dir>`
+on receiving hosts) and builds offline with
+`bun --no-install --no-env-file scripts/build-bun.ts` (`--web-only [--out <path>]`
+or `[--output <path>]`) and
+`bun --no-install --no-env-file scripts/compile-bun.ts [--output <path>]`.
+
+- **Fresh-tree setup with invalidation first.** `scripts/setup-bun.ts` owns an
+  idle disposable checkout and never replaces or repairs an existing
+  `node_modules` tree. After syntax, flag and root validation, its first
+  mutation unlinks `node_modules/.xmd-bun-prepared.json` before checking the
+  fresh tree, host, transfer, lock, install or producers. Repeat setup in an
+  already installed checkout therefore invalidates the prior certificate and
+  refuses, directing the caller to a new clean checkout.
+- **Built-in cold preflight and separated Web freshness.** Cold entries import
+  only built-ins and local neutral modules and check launch flags, native host
+  identity, fixed source, recipes, lock/manifests, isolated store layout,
+  conservative runtime closure inputs and fixed generated outputs against
+  `node_modules/.xmd-bun-prepared.json` before dynamically importing Effection.
+  Browser-client freshness lives separately in
+  `packages/web/generated/.bun-client.json` so Web client source edits remain
+  rebuildable offline without re-running setup.
+- **Verified transfers bound to Git commit and tree.** Receiving hosts
+  (`x86_64-apple-darwin` and `aarch64-unknown-linux-gnu` for Markdown;
+  `x86_64-pc-windows-msvc` for Markdown and tty) admit an external packet
+  created by `scripts/bun-transfer.sh` before installation. Admission verifies
+  the receipt format, trusted sender target and mode, exact Git commit and tree
+  against local tracked bytes, and recipe hashes without executing received
+  TypeScript. Cold preflight re-verifies recorded provenance against local
+  `HEAD` and `HEAD^{tree}`.
+- **Shared POSIX process-group teardown.** The bounded POSIX command owner
+  (`SIGTERM`, two-second wait, `SIGKILL`, five-second settlement bound,
+  `LC_ALL=C ps -A -o pgid= -o stat=` zombie filtering and abandonment on
+  unproved settlement) is extracted to `scripts/lib/bun-producer-process.ts`
+  and shared by `scripts/prepare-tty-bun.ts` and
+  `scripts/prepare-markdown-bun.ts`.
+- **Staged offline compilation and preserved Deno route.** Guarded full builds
+  validate documentation first, regenerate canonical Web, and compile to a
+  unique same-filesystem sibling renamed once over the target.
+  `scripts/compile-bun.ts` preserves the legacy Deno-prepared route only when
+  `node_modules/.xmd-prepared` is present with no Bun layout.
+
+### Alternatives
+
+- Repairing or overwriting an existing Bun `node_modules` tree in place would
+  mix stale links with fresh installs and complicate concurrent reader safety.
+- Embedding Web hashes inside `node_modules/.xmd-bun-prepared.json` would force
+  a full online setup after every browser client edit.
+- Trusting transfer packets by module hash alone would not bind transferred
+  bytes to the agreed revision, tree and trusted sender.
+- Hashing every file in `node_modules` at cold entry (measured at over 24
+  seconds for 78,278 files) would make every offline build slow; entry checks
+  the conservative runtime dependency closure and leaves exhaustive state
+  comparison to verification.
+
+### Consequences
+
+Contributor worktrees prepared with `deno task setup`, `deno task build`,
+`deno task build:web`, lockfiles, JSR/npm packaging and `release.yml` remain
+unchanged. Separate Bun checkouts can set up once and build a verified
+standalone `xmd` binary completely offline, while `ci.yml`'s `standalone-bun`
+rows exercise that full path alongside the existing Linux-reference checks.

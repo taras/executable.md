@@ -630,12 +630,22 @@ without its browser asset and never published while private.
 
 `bun --no-install scripts/build-web-client-bun.ts [--out <path>]` produces the
 same `packages/web/generated/client-bundle.ts` shape offline with Bun 1.5.0 as
-the only JavaScript runtime. It runs only in a separate fresh checkout that
-[the native dependency phase](#the-native-dependency-phase) installed: a
-`standalone-bun` row or a disposable reproduction of one. It installs no
-workspace dependency, rewrites no manifest, records no readiness and is not a
-setup command; `deno task setup` and `deno task build:web` remain the
-contributor and release route.
+the only JavaScript runtime. It is a low-level native producer probe for a
+separate checkout that [the native dependency phase](#the-native-dependency-phase)
+installed, and is also invoked by `scripts/setup-bun.ts` and
+`scripts/build-bun.ts --web-only` (§10). Alone, it installs no workspace
+dependency, rewrites no manifest, records no readiness and is not a setup
+command; `deno task setup` and `deno task build:web` remain the contributor and
+release route.
+
+When invoked through `scripts/setup-bun.ts` or
+`bun --no-install --no-env-file scripts/build-bun.ts --web-only`, canonical
+publication writes `packages/web/generated/client-bundle.ts` and then its
+separate receipt `packages/web/generated/.bun-client.json` through
+`replaceThroughStaging()`, recording the Web input fingerprint plus module byte
+length and SHA-256 without rewriting fixed readiness
+(`node_modules/.xmd-bun-prepared.json`). Explicit `--out <path>` writes only to
+that private destination and leaves both canonical files untouched.
 
 - Without an argument it writes `packages/web/generated/client-bundle.ts`.
 - With one `--out <path>` (a nonempty non-flag path, absolute or relative to the
@@ -850,11 +860,109 @@ whole-package entry that already covers it.
 
 ### The standalone Bun build
 
-`bun scripts/compile-bun.ts [--output <path>]` compiles
-`packages/cli/src/bun-compiled.ts` into an executable that carries Bun, for the
-host it runs on. No release publishes it and no release job runs it; `deno task
-build` and `release.yml` are unaffected. It refuses an unprepared worktree and
-installs nothing, like every other build.
+`scripts/compile-bun.ts` compiles `packages/cli/src/bun-compiled.ts` into an
+executable that carries Bun, for the host it runs on. No release publishes it
+and no release job runs it; `deno task build` and `release.yml` are unaffected.
+It supports two mutually exclusive checkout layouts and refuses mixed state,
+symlinked roots, or unprepared checkouts before importing Effection:
+
+- **Legacy Deno-prepared route** (`bun scripts/compile-bun.ts [--output <path>]`):
+  selected only when `node_modules/.xmd-prepared` exists as a directory with no
+  Bun layout (`node_modules/.bun` or `node_modules/.xmd-bun-prepared.json`).
+  Preserves the Bun 1.5.0 version floor, `assertPrepared` diagnostics and
+  direct `compileBun` invocation.
+- **Separate Bun-prepared route**
+  (`bun --no-install --no-env-file scripts/compile-bun.ts [--output <path>]`):
+  selected on a Bun layout. Requires valid fixed readiness
+  (`node_modules/.xmd-bun-prepared.json`) and a current canonical Web module and
+  receipt (`packages/web/generated/.bun-client.json`), validates documentation,
+  and compiles through staged same-filesystem atomic rename without unlinking
+  any existing target first. An absent or invalid Bun record never falls back to
+  the Deno route.
+
+Default output is `dist/xmd-bun` (`dist/xmd-bun.exe` on Windows, appending
+`.exe` once when absent). Outputs inside the checkout are restricted to `dist/`
+and refuse Deno/release destinations (`dist/xmd`, `dist/xmd.exe`, and release
+artifact names), symlinked `dist/`, and external symlink aliases pointing back
+into protected state.
+
+#### Preparing a separate Bun checkout and building offline
+
+A separate fresh LF checkout needs only Bun 1.5.0 as its JavaScript toolchain
+(plus Git, tar, native compilers, `rustup` and `ps` where local producers run).
+Contributor worktrees remain on `deno task setup`.
+
+```sh
+bun --no-install --no-env-file scripts/setup-bun.ts
+bun --no-install --no-env-file scripts/build-bun.ts --web-only
+bun --no-install --no-env-file scripts/build-bun.ts --web-only --out /tmp/client.ts
+bun --no-install --no-env-file scripts/compile-bun.ts --output dist/existing-web
+bun --no-install --no-env-file scripts/build-bun.ts
+```
+
+On receiving hosts, pass `--from <dir>` to `scripts/setup-bun.ts`. Every new
+guarded Bun command requires `--no-install --no-env-file` on `process.execArgv`,
+refuses conflicting auto-install, preload, config or preboot environment
+overrides, and runs cold built-in preflight before dynamically loading
+Effection.
+
+1. **Fresh-tree setup and invalidation first.** `scripts/setup-bun.ts` owns one
+   idle disposable checkout and never replaces or repairs an existing
+   `node_modules` tree. After argument, launch-flag and checkout-root checks
+   (ruling out Deno's `node_modules/.xmd-prepared` without mutating it), its
+   first mutation unlinks the regular file `node_modules/.xmd-bun-prepared.json`.
+   Repeating setup in an already-installed Bun checkout therefore invalidates
+   the old certificate and refuses, directing the operator to start in another
+   clean checkout. Pre-existing generated directories are also refused.
+2. **Host verification and transfer admission.** `scripts/lib/bun-host.ts`
+   confirms exact Bun 1.5.0, supported native target triple, glibc on Linux, and
+   non-translated hardware execution on macOS and Windows. Producer and receiver
+   roles follow one host table:
+
+   | Native target | Claude | Markdown | tty | Web and executable |
+   | --- | --- | --- | --- | --- |
+   | `aarch64-apple-darwin` | local | local | local | local |
+   | `x86_64-apple-darwin` | local | transfer | local | local |
+   | `x86_64-unknown-linux-gnu` | local | local | local | local |
+   | `aarch64-unknown-linux-gnu` | local | transfer | local | local |
+   | `x86_64-pc-windows-msvc` | local | transfer | transfer | local |
+
+   On receiving hosts, `scripts/lib/bun-transfer.ts` admits `--from <dir>` before
+   installation. Packets are produced on a trusted Linux x64 or Apple silicon
+   checkout by `scripts/bun-transfer.sh <REV> <sender-target> <producer-mode> <markdown|markdown+tty> <OUT>`
+   (`bun-1.5.0` on either self-producing host, or `deno-2.9.5` on Linux x64
+   alone). The packet contains only `receipt` (ASCII LF: `xmd-bun-inputs-1`,
+   full commit, full tree, sender target, producer mode, sorted SHA-256 lines),
+   `markdown-boundary.ts`, and (for Windows) the 21 regular files under `tty/`.
+   Admission verifies receipt format, trusted sender, local Git `HEAD` commit
+   and tree without replacement objects, raw tracked bytes against that tree,
+   and local recipe hashes without evaluating received TypeScript.
+3. **Single workspace install and sequential producers.** After lock, manifest
+   and root config validation (`bunfig.toml`, `.npmrc`, no alternate Bun lock or
+   config), setup runs one `bun install --frozen-lockfile --ignore-scripts --linker isolated`
+   in a clean private environment through a joined child that stops on
+   `SIGINT`/`SIGTERM` before comparing `bun.lock`. It immediately validates the
+   isolated store layout and §10 direct package identities before importing
+   Effection, then runs Claude (§11), Markdown (§13), tty (§12) and initial
+   canonical Web (§8) in order.
+4. **Readiness publication and offline builds.** After rechecking fixed inputs,
+   installed layout, fixed outputs and complete initial Web, setup publishes
+   `node_modules/.xmd-bun-prepared.json` last via `replaceThroughStaging()`.
+   `scripts/build-bun.ts` (`[--output <path>]` or `--web-only [--out <path>]`)
+   and Bun-routed `scripts/compile-bun.ts` run completely offline: full build
+   validates documentation first, regenerates canonical Web and its separate
+   receipt, and compiles to a unique same-filesystem sibling renamed once over
+   the target. On failure or cancellation, prior complete executables remain
+   intact and a failed setup leaves no valid readiness certificate.
+
+`ci.yml`'s `standalone-bun-inputs` job runs on `ubuntu-24.04`, verifies Deno
+2.9.5, and uploads `bun-markdown` and `bun-markdown-tty` alongside
+`standalone-bun-inputs`. After the existing suites, every `standalone-bun` row
+downloads its matching packet (for the three receiving rows) and runs
+`scripts/test-bun-setup.ts` in a separate disposable checkout within 35 minutes,
+proving cold refusal, fresh setup, transfer admission, fixed and Web drift
+refusal, offline builds and binary behavior without mutating the reference row's
+supplied Linux modules.
 
 It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
 module into one, which would give each the same `import.meta.url` and send six
@@ -1048,11 +1156,11 @@ Exact public source and SDK hashes, patch and compiler pins, deterministic file/
 ### Preparing it with Bun
 
 `bun --no-install scripts/prepare-claude-bun.ts` produces the same module with Bun
-1.5.0, Git and the system's tar, and starts no other program. It runs in a separate
-checkout that [the native dependency phase](#the-native-dependency-phase)
-installed: a `standalone-bun` row or a disposable reproduction of one. It installs
-no workspace dependency, records no readiness and is not a setup command; `deno
-task setup` prepares every other checkout.
+1.5.0, Git and the system's tar, and starts no other program. It is a low-level
+native producer probe for separate Bun checkouts (`standalone-bun` rows or a
+disposable reproduction) and is also invoked by `scripts/setup-bun.ts` (§10).
+Alone, it installs no workspace dependency, records no readiness and is not a
+setup command; `deno task setup` prepares contributor worktrees.
 
 - Without an argument it writes the gitignored module, replacing an earlier one
   only when the new one is complete.
@@ -1115,11 +1223,11 @@ Two fresh preparations reproduce the recipe's runtime. Distribution checks inspe
 ### Preparing the terminal runtime with Bun
 
 `scripts/prepare-tty-bun.ts` produces the same 21 files with Bun 1.5.0 as the only
-JavaScript runtime. It runs in a separate checkout that [the native dependency
-phase](#the-native-dependency-phase) installed: a `standalone-bun` row or a
-disposable reproduction of one. It installs no workspace dependency, records no
-readiness and is not a setup command; `deno task setup` prepares every other
-checkout, and one it prepared is refused.
+JavaScript runtime. It is a low-level native producer probe for separate Bun
+checkouts (`standalone-bun` rows or a disposable reproduction) and is also
+invoked by `scripts/setup-bun.ts` (§10). Alone, it installs no workspace
+dependency, records no readiness and is not a setup command; `deno task setup`
+prepares contributor worktrees, and one it prepared is refused.
 
 | Command | Result |
 | --- | --- |
@@ -1284,11 +1392,11 @@ already prepared by `deps`.
 ### Preparing the Markdown module with Bun
 
 `scripts/prepare-markdown-bun.ts` runs the same build with Bun 1.5.0, Rustup and the
-native tools Rust needs, and starts no other program. It runs in a separate checkout
-that [the native dependency phase](#the-native-dependency-phase) installed: a
-`standalone-bun` row or a disposable reproduction of one. It installs no workspace
-dependency, needs no Git, records no readiness and is not a setup command; `deno
-task setup` prepares every other checkout.
+native tools Rust needs, and starts no other program. It is a low-level native
+producer probe for separate Bun checkouts (`standalone-bun` rows or a disposable
+reproduction) and is also invoked by `scripts/setup-bun.ts` (§10). Alone, it
+installs no workspace dependency, needs no Git, records no readiness and is not
+a setup command; `deno task setup` prepares contributor worktrees.
 
 | Command | Result |
 | --- | --- |
@@ -1309,13 +1417,21 @@ The environment is the caller's. `CARGO_HOME` and `RUSTUP_HOME` select where the
 toolchain and crates are kept. Rust flags, wrappers or a Cargo configuration that
 change the output are refused by its hash.
 
-On macOS and Linux, cancellation stops the running tool's whole process group,
-compilers Cargo started included. The build target is removed only when the tool has
-closed and its group is empty, after a failed build as well as a cancelled one. On
-Windows a running tool is left to finish before anything is removed. A write or
-rename that has started is waited for: before the rename the previous module is
-untouched, and a rename that completes leaves the new one. When removing the target
-or stopping a tool fails too, the first failure is reported first.
+On macOS and Linux, Markdown preparation shares the bounded process-group owner
+(`scripts/lib/bun-producer-process.ts`) used by terminal-runtime preparation,
+with a five-minute time limit. On failure, timeout or cancellation it signals
+the running tool's whole process group with SIGTERM, escalates to SIGKILL after
+two seconds, and allows five more seconds to confirm through
+`LC_ALL=C ps -A -o pgid= -o stat=` that only exited zombie members remain after
+direct close. Stopping ends signalling once ESRCH shows the group is gone. A
+program that exits 0 while leaving live writers fails. If settlement cannot be
+proved within that bound, the command exits nonzero immediately without removing
+live scratch or publishing output, naming the first failure, process group and
+scratch path. On Windows a running tool is left to finish before anything is
+removed, and `--verify` starts no program. A write or rename that has started is
+waited for: before the rename the previous module is untouched, and a rename
+that completes leaves the new one. When removing the target or stopping a tool
+fails too, the first failure is reported first.
 
 These native rows check the module Deno prepared on Linux x64, which stays the input
 of every suite and of every release:

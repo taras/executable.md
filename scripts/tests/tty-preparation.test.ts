@@ -1155,8 +1155,18 @@ describe("the programs a Bun preparation starts", () => {
       throw Object.assign(new Error(`kill ${code}`), { code });
     };
     const abandoned: string[] = [];
-    const cases: [string, (host: BunHost) => Partial<BunHost>, string][] = [
+    const cases: [string, (host: BunHost, group: number) => Partial<BunHost>, string][] = [
       ["a live member behind EPERM", () => ({ kill: refuse("EPERM") }), "still running"],
+      [
+        "a live member alongside an exited zombie",
+        (_real, group) => ({
+          kill: refuse("EPERM"),
+          *processes() {
+            return `1 Ss\n${group} Z\n${group} S+\n`;
+          },
+        }),
+        "still running",
+      ],
       [
         "ps failing",
         () => ({
@@ -1213,7 +1223,7 @@ describe("the programs a Bun preparation starts", () => {
               real.kill(-group, "SIGKILL");
               throw new Error(message);
             },
-            ...change(real),
+            ...change(real, group),
           };
           // It exits at once: only the answers about it are in question.
           const refused = yield* refusal(
