@@ -165,18 +165,23 @@ export interface AgentConversation {
    * so the root is evaluated under the documentation and the canonical
    * protected dispatch that conversation's execution captured.
    *
-   * Exclusively admitted with ordinary prompts and options. The host may
-   * opt this evaluation into receiving decision prompts while it waits.
+   * Exclusively admitted with ordinary prompts and options.
    * Evaluating sends no provider prompt and changes no configuration: the
    * conversation's turns and its evaluations are separate durable sequences on
    * one history.
    */
-  evaluateGeneratedXmdRoot(
+  evaluateGeneratedXmdRoot(request: GeneratedXmdRequest): Operation<Result<GeneratedXmdRootResult>>;
+  /** Hold the conversation slot for a consultable evaluation until the caller's scope exits. */
+  useGeneratedXmdEvaluation(
     request: GeneratedXmdRequest,
-    options?: { readonly allowConsultation: true },
-  ): Operation<Result<GeneratedXmdRootResult>>;
-  /** Ask for a text-only decision during this exact, opted-in evaluation. */
-  consult(evaluation: string, input: string): Operation<Result<string>>;
+  ): Operation<Result<GeneratedXmdEvaluation>>;
+}
+
+export interface GeneratedXmdEvaluation {
+  /** Start this evaluation once and return after it and its consultations have joined. */
+  readonly result: Operation<Result<GeneratedXmdRootResult>>;
+  /** Ask for a text-only decision on this evaluation's existing native session. */
+  consult(input: string): Operation<Result<string>>;
 }
 
 /**
@@ -221,7 +226,7 @@ function turnOrder(name: string): number | undefined {
 }
 
 /** One thing the caller asked the conversation's own execution to do. */
-type Job = PromptJob | OptionsJob | EvaluateJob;
+type Job = PromptJob | OptionsJob | EvaluateJob | { readonly kind: "evaluation-done" };
 
 interface PromptJob {
   readonly kind: "prompt";
@@ -245,16 +250,14 @@ interface OptionsJob {
 
 interface EvaluateJob {
   readonly kind: "evaluate";
-  readonly consultations?: Consultations;
+  readonly consultation: Consultation | undefined;
   readonly request: GeneratedXmdRequest;
   readonly answer: Resolvers<Evaluated>;
   readonly cancelled: Resolvers<void>;
   readonly joined: Resolvers<void>;
 }
 
-interface Consultations {
-  readonly id: string;
-  readonly queue: Queue<PromptJob, void>;
+interface Consultation {
   open: boolean;
 }
 
@@ -480,28 +483,25 @@ function handle(
         "stays retained",
     );
 
-  let consultations: Consultations | undefined;
-
   function prompt(
     input: string,
-    configuration?: SessionConfiguration,
-    images?: readonly PromptImage[],
-    evaluation?: string,
+    configuration: SessionConfiguration | undefined,
+    images: readonly PromptImage[] | undefined,
+    consultation: Consultation | undefined,
   ): Operation<Result<string>> {
     return scoped(function* () {
-      const lane = evaluation === undefined ? undefined : consultations;
-      if (evaluation === undefined) {
+      if (consultation === undefined) {
         const admitted = admit();
         if (!admitted.ok) {
           return admitted;
         }
-      } else if (!live.open || lane?.id !== evaluation || !lane.open) {
+      } else if (!live.open || !consultation.open) {
         return consultationClosed();
       }
       const job: PromptJob = {
         kind: "prompt",
         input,
-        consultation: lane !== undefined,
+        consultation: consultation !== undefined,
         withdrawn: false,
         ...(configuration === undefined ? {} : { configuration }),
         ...(images === undefined
@@ -523,23 +523,78 @@ function handle(
             yield* race([job.joined.operation, live.closed.operation, live.ended.operation]);
           }
         } finally {
-          if (lane === undefined) {
+          if (consultation === undefined) {
             live.busy = false;
           }
         }
       });
-      const queue = lane?.queue ?? jobs;
+      // Recheck after installing cleanup. The worker may have enqueued the
+      // evaluation's final marker while the caller was suspended.
+      if (consultation !== undefined && (!live.open || !consultation.open)) {
+        return consultationClosed();
+      }
       sent = true;
-      queue.add(job);
+      jobs.add(job);
       const settled = yield* awaiting(job.answer.operation, () => Err(ended()));
       answered = true;
       return settled;
     });
   }
 
+  function evaluation(generated: GeneratedXmdRequest, consultation: Consultation | undefined) {
+    const job: EvaluateJob = {
+      kind: "evaluate",
+      request: generated,
+      consultation,
+      answer: withResolvers<Evaluated>(),
+      cancelled: withResolvers<void>(),
+      joined: withResolvers<void>(),
+    };
+    let available = true;
+    let started = false;
+    let sent = false;
+    let answered = false;
+    function* stop(): Operation<void> {
+      available = false;
+      if (consultation !== undefined) {
+        consultation.open = false;
+      }
+      if (sent) {
+        if (!answered) {
+          job.cancelled.resolve();
+        }
+        yield* race([job.joined.operation, live.closed.operation, live.ended.operation]);
+      }
+    }
+    const result = scoped(function* (): Operation<Result<GeneratedXmdRootResult>> {
+      if (!available || started || !live.open) {
+        return Err(new AgentConversationError("This evaluation cannot be started again."));
+      }
+      started = true;
+      yield* ensure(stop);
+      if (!available || !live.open) {
+        return Err(new AgentConversationError("This evaluation cannot be started again."));
+      }
+      if (consultation !== undefined) {
+        consultation.open = true;
+      }
+      sent = true;
+      jobs.add(job);
+      const settled = yield* awaiting<Evaluated>(job.answer.operation, () => ({
+        value: Err(ended()),
+      }));
+      answered = true;
+      // The caller observes the authoritative run failure with its original identity.
+      if ("raised" in settled) {
+        throw settled.raised;
+      }
+      return settled.value;
+    });
+    return { result, stop };
+  }
+
   return {
-    prompt,
-    consult: (evaluation, text) => prompt(text, undefined, undefined, evaluation),
+    prompt: (input, configuration, images) => prompt(input, configuration, images, undefined),
     options(inspection?: AgentOptionsRequest): Operation<Result<AgentOptions>> {
       return scoped(function* () {
         const admitted = admit();
@@ -577,61 +632,40 @@ function handle(
         return settled;
       });
     },
-    evaluateGeneratedXmdRoot(
-      generated: GeneratedXmdRequest,
-      options?: { readonly allowConsultation: true },
-    ): Operation<Result<GeneratedXmdRootResult>> {
+    evaluateGeneratedXmdRoot(generated): Operation<Result<GeneratedXmdRootResult>> {
       return scoped(function* () {
-        // The same admission a turn passes, because it is the same mailbox: an
-        // evaluation while a turn is in flight is a second job on a conversation
-        // that runs one, and it refuses here before any component work.
         const admitted = admit();
         if (!admitted.ok) {
           return admitted;
         }
-        const lane: Consultations | undefined = options?.allowConsultation
-          ? { id: generated.id, queue: createQueue<PromptJob, void>(), open: true }
-          : undefined;
-        const answer = withResolvers<Evaluated>();
-        const cancelled = withResolvers<void>();
-        const joined = withResolvers<void>();
-        let answered = false;
-        let sent = false;
+        yield* ensure(() => {
+          live.busy = false;
+        });
+        return yield* evaluation(generated, undefined).result;
+      });
+    },
+    useGeneratedXmdEvaluation(generated): Operation<Result<GeneratedXmdEvaluation>> {
+      return resource(function* (provide) {
+        const admitted = admit();
+        if (!admitted.ok) {
+          yield* provide(admitted);
+          return;
+        }
+        const consultation: Consultation = { open: false };
+        const { result, stop } = evaluation(generated, consultation);
         yield* ensure(function* () {
           try {
-            if (!sent) {
-              return;
-            }
-            if (!answered) {
-              cancelled.resolve();
-            }
-            yield* race([joined.operation, live.closed.operation, live.ended.operation]);
+            yield* stop();
           } finally {
-            consultations = undefined;
             live.busy = false;
           }
         });
-        consultations = lane;
-        sent = true;
-        jobs.add({
-          kind: "evaluate",
-          request: generated,
-          answer,
-          cancelled,
-          joined,
-          ...(lane === undefined ? {} : { consultations: lane }),
-        });
-        const settled = yield* awaiting<Evaluated>(answer.operation, () => ({
-          value: Err<GeneratedXmdRootResult>(ended()),
-        }));
-        answered = true;
-        // Raised in the caller's own frame, as the same object: a failure of the
-        // run is not a response worth correcting, and describing it here would
-        // make it look like one.
-        if ("raised" in settled) {
-          throw settled.raised;
-        }
-        return settled.value;
+        yield* provide(
+          Ok({
+            result,
+            consult: (input) => prompt(input, undefined, undefined, consultation),
+          }),
+        );
       });
     },
   };
@@ -843,9 +877,11 @@ function* held(
     if (job.kind === "options") {
       yield* inspect(provider, request, job);
     } else if (job.kind === "evaluate") {
-      yield* serveEvaluation(evaluate, live, job, servePrompt);
-    } else {
+      yield* serveEvaluation(evaluate, live, job, jobs, servePrompt);
+    } else if (job.kind === "prompt" && !job.consultation) {
       yield* servePrompt(job);
+    } else {
+      throw new AgentConversationError("A consultation job escaped its evaluation.");
     }
   }
   // Nothing closes this queue, and an element that returned would let the root
@@ -1429,14 +1465,15 @@ function serveEvaluation(
   evaluate: BoundRootEvaluator,
   live: Live,
   job: EvaluateJob,
+  jobs: Queue<Job, never>,
   servePrompt: (prompt: PromptJob) => Operation<void>,
 ): Operation<void> {
   return scoped(function* () {
     yield* ensure(() => {
       job.joined.resolve();
     });
-    const lane = job.consultations;
-    if (lane === undefined) {
+    const consultation = job.consultation;
+    if (consultation === undefined) {
       yield* evaluated(evaluate, live, job);
       return;
     }
@@ -1445,18 +1482,21 @@ function serveEvaluation(
       try {
         yield* evaluated(evaluate, live, job);
       } finally {
-        lane.open = false;
+        consultation.open = false;
         active?.cancelled.resolve();
-        lane.queue.close();
+        jobs.add({ kind: "evaluation-done" });
       }
     });
     while (true) {
-      const next = yield* lane.queue.next();
-      if (next.done) {
+      const next = yield* jobs.next();
+      if (next.done || next.value.kind === "evaluation-done") {
         return;
       }
       const prompt = next.value;
-      if (!lane.open || prompt.withdrawn) {
+      if (prompt.kind !== "prompt" || !prompt.consultation) {
+        throw new AgentConversationError("Ordinary work was admitted during an evaluation.");
+      }
+      if (!consultation.open || prompt.withdrawn) {
         prompt.answer.resolve(consultationClosed());
         prompt.joined.resolve();
         continue;
@@ -1464,7 +1504,7 @@ function serveEvaluation(
       active = prompt;
       yield* servePrompt(prompt);
       active = undefined;
-      if (!lane.open) {
+      if (!consultation.open) {
         prompt.answer.resolve(consultationClosed());
       }
     }
