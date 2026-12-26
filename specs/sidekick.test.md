@@ -2921,8 +2921,6 @@ decision prompt while its exchange waits in Submit.
         <AssertEquals actual={watched.includes('"id":"' + decision.id + '","status":"late-delivered"')} expected={false} msg="Cancellation is not yet acknowledged" />
         <ReplBench.WaitForText text="Sidekick is deciding" present={false} />
         <AssertEquals actual={watched.includes('"gate":"submit-B"')} expected={false} msg="The next prompt waits for the cancelled turn to join" />
-        <ReplBench.WaitForText text="∞" as="follow" />
-        <ReplBench.Click at={follow} />
         <Repl.Focus.Message />
         <ReplBench.Type text="still typing" />
         <ReplBench.WaitForText text="still typing" />
@@ -2935,7 +2933,7 @@ decision prompt while its exchange waits in Submit.
           <Sleep duration="50ms" />
         </Loop>
         <File path="sidekick-prompts.jsonl" as="processed" />
-        <AssertEquals actual={processed.includes('"id":"' + decision.id + '","status":"reply-processed"')} expected={true} />
+        <AssertEquals actual={processed.includes('"id":"' + decision.id + '","status":"reply-processed"')} expected={true} msg="The provider consumed the late reply" />
         <AssertEquals actual={JSON.parse(processed.trim().split("\n").find(line => line.includes(decision.id) && line.includes("late-delivered"))).answer} expected={lateChoice} />
         <Loop max={300}>
           <File path="sidekick-prompts.jsonl" as="next" />
@@ -2943,7 +2941,9 @@ decision prompt while its exchange waits in Submit.
           <Sleep duration="50ms" />
         </Loop>
         <File path="sidekick-prompts.jsonl" as="next" />
-        <AssertEquals actual={next.includes('"gate":"submit-B"')} expected={true} />
+        <AssertEquals actual={next.includes('"gate":"submit-B"')} expected={true} msg="The next prompt starts after cancellation joins" />
+        <ReplBench.WaitForText text="∞" as="follow" />
+        <ReplBench.Click at={follow} />
         <File path="submit-B">go</File>
         <ReplBench.WaitForText text="Answer" row={29} endOfLine={true} />
         <ReplBench.WaitForText text="Allow log once" present={false} />
