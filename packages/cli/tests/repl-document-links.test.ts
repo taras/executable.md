@@ -14,6 +14,8 @@ import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { recoveryPath } from "../src/repl/editor/recovery.ts";
 import { useEditor } from "../src/repl/editor/service.ts";
+import { ReplHost } from "../src/repl/host.ts";
+import { useNodeReplPrivateFile } from "../src/node-repl-private-file.ts";
 import { runReplProgram } from "../src/repl/program.ts";
 import { documentLocation } from "../src/repl/route.ts";
 import { PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
@@ -677,6 +679,286 @@ describe("Project document editor deep links (#1869)", () => {
           one.shows("1 # Other") &&
           one.shows("Line 99 is unavailable"),
       );
+    });
+  });
+
+  it("preserves exact one-based source lines and copy anchors across edits, selections, undo/redo, Sidekick patches, recovery, and replacement", function* () {
+    const { project, dataRoot } = yield* setupProject();
+    const workspace = yield* useTemporary("xmd-repl-doclink-workspace-");
+    const execution = "lineacc01";
+    const oracleLine = (text: string, offset: number): number => {
+      let line = 1;
+      const limit = Math.max(0, Math.min(offset, text.length));
+      for (let at = 0; at < limit; at += 1) {
+        if (text.charCodeAt(at) === 0x0a) {
+          line += 1;
+        }
+      }
+      return line;
+    };
+    const assertExactLine = (reading: ReturnType<typeof Object.assign> | undefined) => {
+      expect(reading).toBeDefined();
+      const expected = oracleLine(reading.caret.value, reading.caret.offset);
+      expect(reading.line).toBe(expected);
+      expect(documentLocation(execution, reading.path, reading.line)).toBe(
+        `xmd://repl/${execution}/entries?document=${encodeURIComponent(reading.path)}#L${expected}`,
+      );
+      return expected;
+    };
+
+    const baseText = [
+      "line 1 alpha",
+      "line 2 beta",
+      "line 3 gamma",
+      "line 4 delta",
+      "line 5 epsilon",
+      "line 6 zeta",
+      "line 7 eta",
+      "line 8 theta",
+      "",
+    ].join("\n");
+    yield* writeTextFile(join(project, "docs/lines.md"), baseText);
+
+    yield* useNodeReplPrivateFile();
+    let idCounter = 0;
+    yield* ReplHost.around(
+      {
+        // deno-lint-ignore require-yield
+        *identify() {
+          idCounter += 1;
+          return `tmp-${idCounter}`;
+        },
+      },
+      { at: "min" },
+    );
+
+    const access = yield* captureHostFilesAccess({
+      project,
+      private: dataRoot,
+      assets: join(dataRoot, "assets"),
+      components: join(dataRoot, "components"),
+    });
+    yield* useHostFiles({ access, excludeGitMetadata: true });
+    yield* ReplProjectAccess.set(access);
+
+    let persistedLine = 0;
+    let persistedText = "";
+
+    yield* scoped(function* () {
+      const editor = yield* useEditor(workspace);
+      const opened = yield* editor.openLocation!("docs/lines.md", 4);
+      expect(opened.ok).toBe(true);
+      expect(assertExactLine(editor.current)).toBe(4);
+
+      // Local caret moves (forward across lines, backward, jump to start, jump to end).
+      for (const offset of [
+        editor.current!.caret.offset + 5,
+        editor.current!.caret.value.indexOf("line 6"),
+        0,
+        editor.current!.caret.value.length,
+        editor.current!.caret.value.indexOf("line 4"),
+      ]) {
+        editor.edit({ kind: "move-caret", caret: { value: editor.current!.caret.value, offset } });
+        assertExactLine(editor.current);
+      }
+
+      // Newline insert, multi-line insert, and newline erase.
+      editor.edit({ kind: "type", text: "\n" });
+      expect(assertExactLine(editor.current)).toBe(5);
+      editor.edit({ kind: "type", text: "inserted A\ninserted B\n" });
+      expect(assertExactLine(editor.current)).toBe(7);
+      editor.edit({ kind: "erase" });
+      expect(assertExactLine(editor.current)).toBe(6);
+
+      // Forward multi-line selection replacement (collapsing multiple lines).
+      const beforeForward = editor.current!.caret.value;
+      const forwardFrom = beforeForward.indexOf("line 2");
+      const forwardTo = beforeForward.indexOf("inserted B") + "inserted B".length;
+      editor.edit({
+        kind: "move-caret",
+        caret: { value: beforeForward, anchor: forwardFrom, offset: forwardTo },
+      });
+      assertExactLine(editor.current);
+      editor.edit({ kind: "type", text: "collapsed" });
+      expect(assertExactLine(editor.current)).toBe(2);
+
+      // Backward multi-line selection replacement (offset < anchor, expanding lines).
+      const beforeBackward = editor.current!.caret.value;
+      const backStart = beforeBackward.indexOf("collapsed");
+      const backEnd = beforeBackward.indexOf("line 5") + 4;
+      editor.edit({
+        kind: "move-caret",
+        caret: { value: beforeBackward, anchor: backEnd, offset: backStart },
+      });
+      assertExactLine(editor.current);
+      editor.edit({ kind: "type", text: "one\ntwo\nthree" });
+      expect(assertExactLine(editor.current)).toBe(4);
+
+      // Selection erase.
+      const beforeErase = editor.current!.caret.value;
+      editor.edit({
+        kind: "move-caret",
+        caret: {
+          value: beforeErase,
+          anchor: beforeErase.indexOf("two"),
+          offset: beforeErase.indexOf("three") + 5,
+        },
+      });
+      assertExactLine(editor.current);
+      editor.edit({ kind: "erase" });
+      expect(assertExactLine(editor.current)).toBe(3);
+
+      // Multi-step Undo and Redo stay exact at every step.
+      for (let step = 0; step < 5; step += 1) {
+        yield* editor.use("undo");
+        assertExactLine(editor.current);
+      }
+      for (let step = 0; step < 5; step += 1) {
+        yield* editor.use("redo");
+        assertExactLine(editor.current);
+      }
+
+      // Multi-hunk Sidekick patch with hunks before, straddling, and after the caret,
+      // plus Undo and Redo of the atomic patch batch.
+      const prePatch = editor.current!.caret.value;
+      const patchCaretAt = prePatch.indexOf("line 6") + 3;
+      editor.edit({
+        kind: "move-caret",
+        caret: { value: prePatch, offset: patchCaretAt },
+      });
+      assertExactLine(editor.current);
+      const diff = [
+        "@@ -1,2 +1,3 @@",
+        "-line 1 alpha",
+        "+line 1 alpha-a",
+        "+line 1 alpha-b",
+        " one",
+        "@@ -4,3 +5,2 @@",
+        "-line 6 zeta",
+        "-line 7 eta",
+        "+line 6+7 merged",
+        " line 8 theta",
+      ].join("\n");
+      yield* editor.patch("docs/lines.md", diff);
+      assertExactLine(editor.current);
+      yield* editor.use("undo");
+      assertExactLine(editor.current);
+      yield* editor.use("redo");
+      persistedLine = assertExactLine(editor.current);
+      persistedText = editor.current!.caret.value;
+      yield* editor.flush!();
+    });
+
+    // Recovery restores exact line and copy anchor on reopen, and replacement/reload stay exact.
+    yield* scoped(function* () {
+      const reopened = yield* useEditor(workspace);
+      expect(reopened.current?.path).toBe("docs/lines.md");
+      expect(reopened.current?.caret.value).toBe(persistedText);
+      expect(assertExactLine(reopened.current)).toBe(persistedLine);
+
+      // Same-file openLocation moves to a different line on the live buffer.
+      const jumped = yield* reopened.openLocation!("docs/lines.md", 2);
+      expect(jumped.ok).toBe(true);
+      expect(assertExactLine(reopened.current)).toBe(2);
+
+      // Reload from disk (via Save detecting disk change -> Reload) keeps line accurate to reloaded text.
+      yield* writeTextFile(join(project, "docs/lines.md"), "a\nb\nc\nd\ne\n");
+      yield* reopened.use("save");
+      yield* reopened.use("reload");
+      expect(reopened.current?.edited).toBe(false);
+      assertExactLine(reopened.current);
+
+      // Document replacement via openLocation resets to the new file's requested line.
+      const replaced = yield* reopened.openLocation!("docs/other.md", 3);
+      expect(replaced.ok).toBe(true);
+      expect(reopened.current?.path).toBe("docs/other.md");
+      expect(assertExactLine(reopened.current)).toBe(3);
+    });
+  });
+
+  it("keeps tail navigation and editing incremental without prefix scans on a large document", function* () {
+    const { project, dataRoot } = yield* setupProject();
+    const totalLines = 50_000;
+    const lineTemplate = `${"a".repeat(99)}\n`;
+    const largeText = lineTemplate.repeat(totalLines);
+    yield* writeTextFile(join(project, "docs/large.md"), largeText);
+
+    const access = yield* captureHostFilesAccess({
+      project,
+      private: dataRoot,
+      assets: join(dataRoot, "assets"),
+      components: join(dataRoot, "components"),
+    });
+    yield* useHostFiles({ access, excludeGitMetadata: true });
+    yield* ReplProjectAccess.set(access);
+
+    yield* scoped(function* () {
+      const editor = yield* useEditor();
+      const opened = yield* editor.openLocation!("docs/large.md", 49_995);
+      expect(opened.ok).toBe(true);
+      expect(editor.current?.line).toBe(49_995);
+
+      // Verify exact line tracking through tail navigation, edits, selection replace, undo/redo, and jump to head.
+      const tailStart = editor.current!.caret.offset;
+      editor.edit({
+        kind: "move-caret",
+        caret: { value: editor.current!.caret.value, offset: tailStart + 10 },
+      });
+      expect(editor.current?.line).toBe(49_995);
+      editor.edit({
+        kind: "move-caret",
+        caret: { value: editor.current!.caret.value, offset: tailStart + 205 },
+      });
+      expect(editor.current?.line).toBe(49_997);
+      editor.edit({ kind: "type", text: "tail-edit\nsecond-line" });
+      expect(editor.current?.line).toBe(49_998);
+      editor.edit({ kind: "erase" });
+      expect(editor.current?.line).toBe(49_998);
+      // Erase back across the inserted newline.
+      for (let i = 0; i < "second-lin".length + 1; i += 1) {
+        editor.edit({ kind: "erase" });
+      }
+      expect(editor.current?.line).toBe(49_997);
+      yield* editor.use("undo");
+      expect(editor.current?.line).toBe(49_998);
+      yield* editor.use("undo");
+      expect(editor.current?.line).toBe(49_997);
+      yield* editor.use("redo");
+      expect(editor.current?.line).toBe(49_998);
+
+      // Jump from tail straight to offset 0 (head) and back to tail.
+      editor.edit({ kind: "move-caret", caret: { value: editor.current!.caret.value, offset: 0 } });
+      expect(editor.current?.line).toBe(1);
+      const backToTail = editor.current!.caret.value.length - 2;
+      editor.edit({
+        kind: "move-caret",
+        caret: { value: editor.current!.caret.value, offset: backToTail },
+      });
+      expect(editor.current?.line).toBe(totalLines + 1);
+
+      // Self-calibrating head-vs-tail complexity check on the same 5 MB document:
+      // local caret moves at line 49,995 must stay within a small factor of moves at line 2
+      // (a prefix scan from offset 0 is ~25,000x more work at the tail).
+      const measureLocalMoves = (anchorOffset: number): number => {
+        editor.edit({
+          kind: "move-caret",
+          caret: { value: editor.current!.caret.value, offset: anchorOffset },
+        });
+        const samples: number[] = [];
+        for (let i = 0; i < 60; i += 1) {
+          const text = editor.current!.caret.value;
+          const nextOffset = anchorOffset + (i % 2 === 0 ? 1 : 0);
+          const started = performance.now();
+          editor.edit({ kind: "move-caret", caret: { value: text, offset: nextOffset } });
+          samples.push(performance.now() - started);
+        }
+        samples.sort((a, b) => a - b);
+        return samples[Math.floor(samples.length / 2)];
+      };
+
+      const headMedian = measureLocalMoves(150);
+      const tailMedian = measureLocalMoves(editor.current!.caret.value.length - 150);
+      expect(tailMedian).toBeLessThan(Math.max(headMedian * 25, 1));
     });
   });
 });

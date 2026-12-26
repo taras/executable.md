@@ -106,6 +106,8 @@ interface OpenDocument {
   readonly loaded: number;
   readonly opening: number;
   readonly caret: ReplCaret;
+  /** Exact one-based source line of `caret.offset` in `caret.value`. */
+  readonly line: number;
   readonly history: EditHistory;
   readonly passage?: PassageState;
   readonly asking?: Asking;
@@ -236,25 +238,78 @@ function button(
   return { id, label, role, available };
 }
 
-function sourceLineAt(text: string, offset: number): number {
-  let line = 1;
-  const limit = Math.max(0, Math.min(offset, text.length));
-  for (let at = 0; at < limit; at += 1) {
-    if (text.charCodeAt(at) === 0x0a) {
-      line += 1;
-    }
-  }
-  return line;
-}
-
-function countSourceLines(text: string): number {
-  let total = 1;
-  for (let at = 0; at < text.length; at += 1) {
+function countNewlinesInRange(text: string, from: number, to: number): number {
+  const start = Math.max(0, Math.min(from, text.length));
+  const end = Math.max(start, Math.min(to, text.length));
+  let total = 0;
+  for (let at = start; at < end; at += 1) {
     if (text.charCodeAt(at) === 0x0a) {
       total += 1;
     }
   }
   return total;
+}
+
+function sourceLineAt(text: string, offset: number): number {
+  return 1 + countNewlinesInRange(text, 0, offset);
+}
+
+function moveSourceLine(
+  text: string,
+  fromOffset: number,
+  fromLine: number,
+  toOffset: number,
+): number {
+  const target = Math.max(0, Math.min(toOffset, text.length));
+  if (target === fromOffset) {
+    return fromLine;
+  }
+  const distance = Math.abs(target - fromOffset);
+  if (target < distance) {
+    return 1 + countNewlinesInRange(text, 0, target);
+  }
+  return target > fromOffset
+    ? fromLine + countNewlinesInRange(text, fromOffset, target)
+    : fromLine - countNewlinesInRange(text, target, fromOffset);
+}
+
+function sourceLineAfterSpans(
+  beforeOffset: number,
+  beforeLine: number,
+  spans: readonly SpanChange[],
+  afterText: string,
+  afterOffset: number,
+): number {
+  let offsetDelta = 0;
+  let lineDelta = 0;
+  let anchorAfter: number | undefined;
+  let anchorLine: number | undefined;
+  for (const span of spans) {
+    const spanEnd = span.at + span.removed.length;
+    if (spanEnd <= beforeOffset) {
+      lineDelta +=
+        countNewlinesInRange(span.inserted, 0, span.inserted.length) -
+        countNewlinesInRange(span.removed, 0, span.removed.length);
+      offsetDelta += span.inserted.length - span.removed.length;
+      continue;
+    }
+    if (span.at < beforeOffset) {
+      anchorAfter = span.at + offsetDelta;
+      anchorLine =
+        beforeLine + lineDelta - countNewlinesInRange(span.removed, 0, beforeOffset - span.at);
+    }
+    break;
+  }
+  return moveSourceLine(
+    afterText,
+    anchorAfter ?? beforeOffset + offsetDelta,
+    anchorLine ?? beforeLine + lineDelta,
+    afterOffset,
+  );
+}
+
+function countSourceLines(text: string): number {
+  return 1 + countNewlinesInRange(text, 0, text.length);
 }
 
 function offsetOfSourceLine(text: string, line: number): number | undefined {
@@ -479,7 +534,7 @@ function questionOf(document: OpenDocument): string | undefined {
 }
 
 function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentReading {
-  const { path, loaded, opening, caret, asking } = document;
+  const { path, loaded, opening, caret, line, asking } = document;
   const notice = noticeOf(document);
   const question = questionOf(document);
   const passage = passageReadingOf(document, hasProgram);
@@ -488,7 +543,7 @@ function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentRea
     loaded,
     opening,
     caret,
-    line: sourceLineAt(caret.value, caret.offset),
+    line,
     edited: isEdited(document),
     controls: controlsOf(document),
     ...(asking === undefined ? {} : { prompting: true }),
@@ -722,13 +777,16 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         line: undefined,
       };
     }
+    const nextCaret = caretFor(document.caret.value, { value: document.caret.value, offset });
+    const nextLine = moveSourceLine(document.caret.value, offset, line, nextCaret.offset);
     return {
       document: {
         ...document,
-        caret: caretFor(document.caret.value, { value: document.caret.value, offset }),
+        caret: nextCaret,
+        line: nextLine,
         ...(preserveNotice ? {} : { notice: undefined }),
       },
-      line,
+      line: nextLine,
     };
   }
 
@@ -820,6 +878,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   function load(path: string, content: string, caret?: ReplCaret): OpenDocument {
     const crlf = content.includes("\r\n") && !/(?:^|[^\r])\n/.test(content);
     const text = crlf ? content.replaceAll("\r\n", "\n") : content;
+    const nextCaret = caretFor(text, { value: text, offset: caret?.offset ?? 0 });
     count += 1;
     return {
       path,
@@ -828,7 +887,8 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       crlf,
       loaded: count,
       opening: held?.opening ?? count,
-      caret: caretFor(text, { value: text, offset: caret?.offset ?? 0 }),
+      caret: nextCaret,
+      line: nextCaret.offset === 0 ? 1 : sourceLineAt(text, nextCaret.offset),
       history: NO_HISTORY,
     };
   }
@@ -1078,7 +1138,19 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         ? caretFor(nextText, { value: nextText, offset: anchor.from + result.replacement.length })
         : mapCaretThroughSpans(held.caret, nextText, [span]);
     const edited = applyPatchEdit(held.caret, held.history, nextCaret, [span]);
-    hold({ ...settled(held), caret: edited.caret, history: edited.history, passage: undefined });
+    hold({
+      ...settled(held),
+      caret: edited.caret,
+      line: sourceLineAfterSpans(
+        held.caret.offset,
+        held.line,
+        edited.applied,
+        edited.caret.value,
+        edited.caret.offset,
+      ),
+      history: edited.history,
+      passage: undefined,
+    });
   }
 
   function applyPassageStatus(
@@ -1244,13 +1316,22 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         put({
           ...settled(held),
           caret: edited.caret,
+          line: sourceLineAfterSpans(
+            held.caret.offset,
+            held.line,
+            edited.applied,
+            edited.caret.value,
+            edited.caret.offset,
+          ),
           history: edited.history,
           passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
         });
       } else if (edit.caret.value === held.caret.value) {
+        const nextCaret = caretFor(held.caret.value, edit.caret);
         put({
           ...held,
-          caret: caretFor(held.caret.value, edit.caret),
+          caret: nextCaret,
+          line: moveSourceLine(held.caret.value, held.caret.offset, held.line, nextCaret.offset),
           history: { ...held.history, open: false },
         });
       }
@@ -1372,6 +1453,13 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           hold({
             ...settled(held),
             caret: edited.caret,
+            line: sourceLineAfterSpans(
+              held.caret.offset,
+              held.line,
+              edited.applied,
+              edited.caret.value,
+              edited.caret.offset,
+            ),
             history: edited.history,
             passage: undefined,
           });
@@ -1531,6 +1619,13 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           hold({
             ...settled(held),
             caret: edited.caret,
+            line: sourceLineAfterSpans(
+              held.caret.offset,
+              held.line,
+              edited.applied,
+              edited.caret.value,
+              edited.caret.offset,
+            ),
             history: edited.history,
             passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
           });
@@ -1544,6 +1639,13 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           hold({
             ...settled(held),
             caret: edited.caret,
+            line: sourceLineAfterSpans(
+              held.caret.offset,
+              held.line,
+              edited.applied,
+              edited.caret.value,
+              edited.caret.offset,
+            ),
             history: edited.history,
             passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
           });
@@ -1859,6 +1961,13 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       hold({
         ...settled(before),
         caret: edited.caret,
+        line: sourceLineAfterSpans(
+          before.caret.offset,
+          before.line,
+          edited.applied,
+          edited.caret.value,
+          edited.caret.offset,
+        ),
         history: edited.history,
         passage: shiftDocumentPassage(before.passage, edited.applied, edited.caret.value),
       });
@@ -1922,6 +2031,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           ...(recovered.caret.anchor === undefined ? {} : { anchor: recovered.caret.anchor }),
           ...(recovered.caret.backward ? { backward: true } : {}),
         });
+        const restoredLine = sourceLineAt(recovered.text, restoredCaret.offset);
         if (disk.ok && sha256Text(disk.value) === recovered.baseSha256) {
           const savedText = recovered.crlf ? disk.value.replaceAll("\r\n", "\n") : disk.value;
           if (recovered.text === savedText) {
@@ -1938,6 +2048,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
                 loaded: count,
                 opening: count,
                 caret: restoredCaret,
+                line: restoredLine,
                 history: NO_HISTORY,
               },
               false,
@@ -1956,6 +2067,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               loaded: count,
               opening: count,
               caret: restoredCaret,
+              line: restoredLine,
               history: NO_HISTORY,
               notice: missing
                 ? "Deleted on disk since you opened it"
