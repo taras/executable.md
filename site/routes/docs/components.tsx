@@ -906,9 +906,9 @@ export default define.page(function Components() {
         afterwards with{" "}
         <code>&lt;Parse&gt;</code>. Where the question is actually put to
         someone is the host's decision, installed through the Elicitation Api —
-        a browser form under the CLI today, a terminal or an editor integration
-        later, or answers the document supplies itself. Swapping one for another
-        changes no Markdown.
+        the terminal in a live CLI run, the Sidekick conversation in the REPL,
+        or another presenter installed by the host. A document can also supply
+        answers itself. Swapping one for another changes no Markdown.
       </p>
       <p>
         That is the reason it is contextual rather than an author-facing option.
