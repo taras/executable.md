@@ -120,12 +120,13 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
-        <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 2} />
+        <Terminal.WaitForText text="↳ Started by Sidekick" row={round.row + 2} />
+        <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 3} />
         <Terminal.Screenshot name="round-before-prompt" />
 
         <File path="start">release</File>
         <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
-        <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 3} />
+        <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 4} />
         <Terminal.Screenshot name="round-waiting" />
 
         <File path="stream">release</File>
@@ -158,10 +159,14 @@
 
         <Repl.Focus.RightReading />
         <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
-        <Terminal.Key key="Alt+ArrowDown" />
-        <Terminal.WaitForText text="[U] Review checkout." focused={true} />
-        <Terminal.Key key="Alt+ArrowDown" />
-        <Terminal.Key key="Alt+ArrowDown" />
+        <Terminal.WaitForText text="[U] Review checkout." />
+        <Loop max={8}>
+          <Try>
+            <Terminal.WaitForText text="[R] Round 1 · ● running" focused={true} timeout="200ms" />
+            <Break />
+            <Catch><Terminal.Key key="Alt+ArrowDown" /></Catch>
+          </Try>
+        </Loop>
         <Terminal.WaitForText text="[R] Round 1 · ● running" focused={true} />
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.Key key="Enter" />
