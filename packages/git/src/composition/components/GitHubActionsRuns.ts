@@ -259,8 +259,7 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
           // Admits the bare boolean prop and explicit boolean values.
           type: "boolean",
           // Explains the starting page and resulting array.
-          description:
-            "Follow GitHub's next page links starting at page and return an ordered array of pages.",
+          description: "Return all available pages in order, starting at `page`.",
         },
       },
       // Refuses misspelled props, and `id`, which belongs to the single read.
