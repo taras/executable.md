@@ -833,6 +833,32 @@ and the [authoring conventions](../.agents/executable-style.md#writing-gherkin-s
 BDD syntax such as `describe`, `it`, `beforeEach`, and `beforeAll` is not
 supported.
 
+## Static checks in a separate Bun checkout
+
+After [Bun setup](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline),
+run `bun --no-install --no-env-file scripts/lint-bun.ts`. It checks source and
+prose lint, architecture, formatting, and dead code in that order. It checks
+Bun readiness before launching a tool and returns the first failure's exit
+status. The tools run through the invoking Bun using the checkout's locked
+JavaScript entries. They install nothing and leave checked files unchanged.
+
+Use `--dead-code` to run Knip alone or `--fmt-write` to explicitly rewrite
+formatting under `packages` and `scripts`.
+
+Run `bun --no-install --no-env-file scripts/check-bun.ts` for strict TypeScript
+checking of the Bun CLI and the separate Bun setup, build, and check tools.
+The projects start from those entry points and follow their imports using
+Bun package conditions. The installed TypeScript compiler emits no files.
+The existing checks cover the remaining source, browser, site, and tests.
+The native Bun setup proof runs lint and both type projects before building,
+in the same offline environment.
+
+Run `bun --no-install --no-env-file scripts/verify-cloudflare-dofs.ts` to
+regenerate the vendored Cloudflare DOFS output in scratch with locked
+TypeScript and compare it with the recorded bytes. The ACPX vendor suite
+inspects Bun's bundle metadata for the standalone entry and requires the
+patched runtime, with no published ACPX import.
+
 ## Repository Runtime Suites
 
 The sections above specify the Executable Markdown testing language. This one

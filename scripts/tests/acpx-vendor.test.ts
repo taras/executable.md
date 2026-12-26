@@ -14,6 +14,8 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { writeTextFile } from "@effectionx/fs";
 import type { Operation } from "effection";
 import { scoped, until } from "effection";
 import { createHash } from "node:crypto";
@@ -21,6 +23,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { exec, useQuietProcessOutput } from "@executablemd/runtime";
+import { z } from "zod";
 
 const VENDOR = "packages/acp/vendor/acpx";
 const ACP_SRC = "packages/acp/src";
@@ -160,6 +163,65 @@ function* moduleGraph(flags: string[]): Operation<string> {
     throw new Error(`deno info exited ${info.exitCode}, so its output describes no module graph`);
   }
   return info.stdout;
+}
+
+const bunCompiledEntry = "packages/cli/src/bun-compiled.ts";
+const bunMetafile = z.object({
+  inputs: z.record(
+    z.string(),
+    z.object({
+      imports: z.array(z.object({ path: z.string(), original: z.string().optional() })),
+    }),
+  ),
+  outputs: z.record(z.string(), z.object({ entryPoint: z.string().optional() })),
+});
+
+function* bunModuleGraph(entry: string, flags: readonly string[] = []) {
+  const directory = yield* useTempDirectory("xmd-acpx-bun-graph-");
+  const metafile = join(directory, "graph.json");
+  const result = yield* scoped(function* () {
+    yield* useQuietProcessOutput();
+    return yield* exec({
+      command: [
+        process.execPath,
+        "--no-install",
+        "--no-env-file",
+        "build",
+        "--target=bun",
+        "--outdir",
+        directory,
+        `--metafile=${metafile}`,
+        "--loader",
+        ".md:file",
+        "--loader",
+        ".txt:file",
+        "--loader",
+        ".exe:file",
+        ...flags,
+        entry,
+      ],
+    });
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(`bun build exited ${result.exitCode}\n${result.stderr}`);
+  }
+  const graph = bunMetafile.parse(JSON.parse(yield* until(readFile(metafile, "utf8"))));
+  const inputs = Object.keys(graph.inputs).map((path) => path.replaceAll("\\", "/"));
+  const entries = Object.values(graph.outputs).flatMap(({ entryPoint }) =>
+    entryPoint === undefined ? [] : [entryPoint.replaceAll("\\", "/")],
+  );
+  const references = [
+    ...inputs,
+    ...Object.values(graph.inputs).flatMap(({ imports }) =>
+      imports.flatMap(({ path, original }) => (original === undefined ? [path] : [path, original])),
+    ),
+  ];
+  const published = references.filter((specifier) =>
+    /^(?:npm:)?acpx(?:[/@]|$)|(?:^|\/)node_modules\/acpx(?:\/|$)/u.test(
+      specifier.replaceAll("\\", "/"),
+    ),
+  );
+  return { inputs, entries, published };
 }
 
 describe("Tier AV — vendored ACPX snapshot", () => {
@@ -308,6 +370,13 @@ describe("Tier AV — vendored ACPX snapshot", () => {
   });
 
   it("AV9: the compiled module graph resolves no published ACPX", function* () {
+    if (process.versions.bun !== undefined) {
+      const graph = yield* bunModuleGraph(bunCompiledEntry);
+      expect(graph.entries).toContain(bunCompiledEntry);
+      expect(graph.inputs).toContain(`${VENDOR}/generated/runtime.js`);
+      expect(graph.published).toEqual([]);
+      return;
+    }
     // The decisive proof, and the one the other checks only approximate: what
     // the release binary is built from. `deno compile` runs with no
     // node_modules, which is why the snapshot exists at all — a graph that
@@ -319,6 +388,23 @@ describe("Tier AV — vendored ACPX snapshot", () => {
   });
 
   it("AV10: the graph probe refuses a command that did not run", function* () {
+    if (process.versions.bun !== undefined) {
+      const directory = yield* useTempDirectory("xmd-acpx-unpatched-");
+      let refused: unknown;
+      try {
+        yield* bunModuleGraph(join(directory, "missing.ts"));
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(Error);
+      expect((refused as Error).message).toContain("bun build exited");
+
+      const entry = join(directory, "published.ts");
+      yield* writeTextFile(entry, 'import "acpx";\n');
+      const graph = yield* bunModuleGraph(entry, ["--external=acpx"]);
+      expect(graph.published).toContain("acpx");
+      return;
+    }
     // The regression for how the check above was first written wrong. `deno
     // info` rejects unknown flags, writes nothing to stdout, and exits
     // nonzero; searching that empty output reported "npm:acpx is absent" for a

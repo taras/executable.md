@@ -7,6 +7,7 @@
 
 import { exec } from "@effectionx/process";
 import type { Operation } from "effection";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { RELEASE_ENTRYPOINT, RELEASE_TARGETS } from "./release-targets.ts";
@@ -128,7 +129,10 @@ export function compileArguments(request: CompileRequest): string[] {
 
 /** Compile one binary from the repository root, failing the caller if it does. */
 export function* compile(request: CompileRequest): Operation<void> {
-  yield* exec(Deno.execPath(), {
+  if (!process.versions.deno) {
+    throw new Error("this compile path requires Deno");
+  }
+  yield* exec(process.execPath, {
     arguments: compileArguments(request),
     cwd: fileURLToPath(new URL("../../", import.meta.url)),
   }).expect();

@@ -67,6 +67,7 @@
     "@termless/xtermjs": "0.10.2",
     "@types/node": "^22.0.0",
     "@types/semver": "^7.7.0",
+    "@types/tar-stream": "3.1.5",
     "expect": "^30.0.0",
     "knip": "6.41.0",
     "oxfmt": "^0.41.0",

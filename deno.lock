@@ -76,6 +76,7 @@
     "npm:@types/node@22": "22.19.15",
     "npm:@types/node@^24.5.2": "24.13.3",
     "npm:@types/semver@^7.7.0": "7.7.1",
+    "npm:@types/tar-stream@3.1.5": "3.1.5",
     "npm:acorn@^8.16.0": "8.16.0",
     "npm:acpx@0.27.0": "0.27.0",
     "npm:ajv@^8.17.1": "8.20.0",
@@ -2362,6 +2363,12 @@
     "@types/stack-utils@2.0.3": {
       "integrity": "sha512-9aEbYZ3TbYMznPdcdr3SmIrLXwC/AKZXQeCf9Pgao5CKb8CyHuEX5jzWPTkvregvhRJHcpRO6BFoGW9ycaOkYw=="
     },
+    "@types/tar-stream@3.1.5": {
+      "integrity": "sha512-zCUA6CSDw0t2cpQiZixpyzfubpeuVZmBr5wztvuCG4bhy7reX/9wGXdZxEzz2CjMFLQ32UPR/01jzUUSRJeCeQ==",
+      "dependencies": [
+        "@types/node@24.13.3"
+      ]
+    },
     "@types/unist@3.0.3": {
       "integrity": "sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q=="
     },
@@ -4259,6 +4266,7 @@
         "npm:@termless/xtermjs@0.10.2",
         "npm:@types/node@22",
         "npm:@types/semver@^7.7.0",
+        "npm:@types/tar-stream@3.1.5",
         "npm:acorn@^8.16.0",
         "npm:ajv@^8.17.1",
         "npm:effection@4.1.0",

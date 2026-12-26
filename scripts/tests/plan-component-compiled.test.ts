@@ -19,9 +19,11 @@
 
 import baseline1178 from "../../packages/core/tests/fixtures/syntax-generated-base.json" with { type: "json" };
 import { expectAvailability } from "../../packages/core/tests/support/syntax-availability.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { ended } from "../../packages/cli/tests/support/repl-files-journey.ts";
+import { allocate } from "../../packages/cli/tests/support/pty.ts";
 import { ensure, until } from "effection";
 import { exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
@@ -340,30 +342,30 @@ describe("compiled xmd", { sanitizeOps: false, sanitizeResources: false }, () =>
     const elsewhere = yield* until(mkdtemp(path.join(tmpdir(), "xmd-compiled-plan-cwd-")));
     yield* ensure(() => rm(elsewhere, { recursive: true, force: true }));
 
-    const attempt = yield* timebox<ProcessResult>(JOURNEY_TIMEOUT, function* () {
-      return yield* exec(BINARY, {
-        arguments: ["plan", "write a greeting", "--default-agent", "no-such-agent-here"],
-        cwd: elsewhere,
-        env: { HOME: home },
-      }).join();
-    });
-    if (attempt.timeout) {
-      throw new Error("the compiled binary timed out preparing a Plan");
-    }
-    const run = attempt.value;
+    const stdout = path.join(home, "stdout");
+    const command = [BINARY, "plan", "write a greeting", "--default-agent", "no-such-agent-here"]
+      .map(shellQuote)
+      .join(" ");
+    // Without a terminal on stdin and stderr, Plan refuses before resolving the agent.
+    const pty = yield* allocate(
+      `cd ${shellQuote(elsewhere)} && ${command} > ${shellQuote(stdout)}`,
+      home,
+    );
+    const code = yield* ended(pty);
+    const stderr = yield* pty.finalOutput();
 
     // It got as far as an agent, which means every packaged byte before that
     // resolved: the command document, the `<Plan>` declaration it writes, and
     // the protected tier its catalog phase reaches.
-    expect(run.stderr).toContain("Preparing the Plan");
-    expect(run.stderr).toContain("Getting the available XMD components");
-    expect(run.stderr).toContain("no-such-agent-here");
+    expect(stderr).toContain("Preparing the Plan");
+    expect(stderr).toContain("Getting the available XMD components");
+    expect(stderr).toContain("no-such-agent-here");
     // And it is the agent that was missing, not a program.
-    expect(run.stderr).not.toContain("Cannot resolve component");
-    expect(run.stderr).not.toContain("could not read");
-    expect(run.code).not.toBe(0);
+    expect(stderr).not.toContain("Cannot resolve component");
+    expect(stderr).not.toContain("could not read");
+    expect(code).not.toBe(0);
     // Nothing was delivered and nothing reached the caller's directory.
-    expect(run.stdout).toBe("");
+    expect(yield* readTextFile(stdout)).toBe("");
     expect((yield* until(readdir(elsewhere))).length).toBe(0);
   });
 });

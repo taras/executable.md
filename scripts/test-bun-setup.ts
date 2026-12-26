@@ -1321,6 +1321,17 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           };
 
           await runOfflineBun(
+            "lint",
+            ["--no-install", "--no-env-file", "scripts/lint-bun.ts"],
+            120_000,
+          );
+          await runOfflineBun(
+            "check",
+            ["--no-install", "--no-env-file", "scripts/check-bun.ts"],
+            120_000,
+          );
+
+          await runOfflineBun(
             "build-full",
             ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
             5 * 60_000,

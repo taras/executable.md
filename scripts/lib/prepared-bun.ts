@@ -102,7 +102,7 @@ const RUNTIME_FILE_EXTENSIONS = new Set([
 ]);
 
 /** Root dev packages that belong in the conservative tool/runtime closure. */
-const ROOT_REQUIRED_DEV_TOOLS = new Set(["typescript", "oxlint", "tar-stream"]);
+const ROOT_REQUIRED_DEV_TOOLS = new Set(["typescript", "oxlint", "oxfmt", "knip", "tar-stream"]);
 
 export interface LayoutLinkEntry {
   readonly kind: "symlink" | "dir" | "file";
