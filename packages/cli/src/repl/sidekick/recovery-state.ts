@@ -39,6 +39,7 @@ function completed(
       !parsed.ok ||
       parsed.value.type !== "yield" ||
       parsed.value.description.type !== AGENT_PROMPT ||
+      parsed.value.description.name.startsWith("consultation:") ||
       parsed.value.result.status !== "ok"
     ) {
       continue;

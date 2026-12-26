@@ -1625,16 +1625,19 @@ entry whose turn asked, and that Sidekick reply. With Follow on at arrival, the
 REPL starts this decision once, even while another request is open. With Follow
 off, the person may activate it explicitly. A request from a person-submitted
 Round waits for the person. Redraws and later changes to Follow do not start a
-consultation for a pending request. Each activation sends one prompt
-to the Sidekick's agent in a separate one-prompt conversation: a fresh identity,
-an in-memory history, the active conversation's agent, model and effort, and the
-Sidekick's restricted installation with no native tools, MCP servers, native
-permissions, response evaluation or controls. The held conversation, its
-dispatcher and the waiting Submit are untouched, so the decision cannot queue
-behind the Submit it is unblocking. The prompt carries the originating message,
-Round, asking turn, command, title, tool-input description and every offered option's `optionId`, name
-and kind as untrusted JSON data, and asks for exactly one JSON object naming one
-offered `optionId`.
+consultation for a pending request. The request is sent as a decision prompt to
+the native Sidekick session that submitted the Round, under that session's
+current model, effort, and restricted provider. The submitting reply's XMD
+evaluation stays open while Submit waits. Only these decision prompts can
+enter during that evaluation. They run one at a time in arrival order. A
+queued attempt withdrawn before it starts sends no prompt.
+
+The prompt gives the originating message, Round, asking turn, command, title,
+tool-input description, and offered options as untrusted JSON data. Each
+option supplies its `optionId`, name, and kind. The prompt asks for one JSON
+object naming an offered `optionId`. Decision prompts use the conversation's
+retained turn sequence. Their replies supply permission choices only and are
+never evaluated as XMD or presented as separate chat exchanges.
 
 One attempt runs per request; a second activation while it runs does nothing,
 and the drawer and chat say Sidekick is deciding. A reply that is not one such
@@ -1648,9 +1651,9 @@ expired request invalidates its attempt before anything else runs; the
 attempt's cancellation is then joined by a task the screen owns, off its frame
 loop, so a provider slow to acknowledge it holds nothing the person is using.
 Sidekick Stop invalidates and cancels it the same way, and command teardown
-joins it. A consultation that fails or throws fails only that attempt. Each
-consultation keeps its provider session record in memory and leaves none in the
-machine session store. Sidekick Stop leaves the admitted Round and its request directly
+joins it. A consultation failure leaves the request waiting for a direct answer
+or another attempt. A lost Sidekick session does not start a replacement for
+the decision. Sidekick Stop leaves the admitted Round and its request directly
 answerable.
 
 When the tool call carries a string `rawInput.command`, the drawer shows that

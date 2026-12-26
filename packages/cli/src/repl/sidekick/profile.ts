@@ -260,19 +260,6 @@ function* installPluginSidekicks(extensions: readonly ReplPluginExtension[]): Op
 }
 
 /**
- * The selected Plugins' Sidekick providers, and nothing else.
- *
- * What a one-prompt consultation needs to reach the same agent the Sidekick
- * conversation reaches, without the response ceiling, its controls or any
- * generated evaluation.
- */
-export function sidekickProviderInstallation(
-  extensions: readonly ReplPluginExtension[],
-): ExecutionInstallation {
-  return { install: () => installPluginSidekicks(extensions) };
-}
-
-/**
  * The installation that hands this conversation's controls to its execution.
  *
  * Both halves of one act, and both at setup: each control this CLI defines is

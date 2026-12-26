@@ -2656,9 +2656,8 @@ is copied into each case's temporary directory and started by a relative path,
 as an agent command is split at spaces and a checkout path may contain them. It
 records every prompt with its status, holds a decision until the case writes
 `release-<n>`, and when that decision is cancelled holds the acknowledgement and
-then delivers the late reply. Sidekick's decision runs in a separate one-prompt
-conversation, so it reaches that peer while the submitting exchange is still
-waiting in Submit.
+then delivers the late reply. The submitting Sidekick session receives the
+decision prompt while its exchange waits in Submit.
 
 <Test name="A person answers a Sidekick Round's permission directly" timeout="180s">
   <Cwd as="checkout" />
@@ -2696,7 +2695,7 @@ waiting in Submit.
       <ReplBench.Key key="Enter" />
       <File path="permission-peer.log" as="enter" />
       <AssertEquals actual={enter} expected="" msg="Enter on the opened reading decides nothing" />
-      <ReplBench.Click at={{row:button.row,column:button.column + "Allow once".length}} />
+      <ReplBench.Click at={button} />
       <ReplBench.Resize columns={120} rows={30} />
       <ReplBench.WaitForText text="Round 1 completed · not sent" />
       <ReplBench.WaitForText text="audit A complete" />
@@ -2799,7 +2798,7 @@ waiting in Submit.
       <AssertStringIncludes actual={decision.prompt} expected={'"optionId": "allow-A"'} />
       <AssertStringIncludes actual={decision.prompt} expected={'"name": "Deny once"'} />
       <AssertStringIncludes actual={decision.prompt} expected="Run both audit rounds." />
-      <AssertEquals actual={decision.session !== records[0].session} expected={true} msg="The decision runs outside the held conversation" />
+      <AssertEquals actual={decision.session} expected={records[0].session} msg="The submitting session receives the decision" />
       <File path="permission-peer.log" as="holding" />
       <AssertEquals actual={holding} expected="" msg="The held decision has not reached the peer" />
       <ReplBench.WaitForText text="Round 1 · ? waiting for permission" />
@@ -2921,22 +2920,12 @@ waiting in Submit.
         <AssertEquals actual={watched.includes('"id":"' + decision.id + '","status":"cancel-received"')} expected={true} msg="The held decision was cancelled" />
         <AssertEquals actual={watched.includes('"id":"' + decision.id + '","status":"late-delivered"')} expected={false} msg="Cancellation is not yet acknowledged" />
         <ReplBench.WaitForText text="Sidekick is deciding" present={false} />
-        <Loop max={300}>
-          <File path="sidekick-prompts.jsonl" as="next" />
-          <If condition={next.includes('"gate":"submit-B"')}><Break /></If>
-          <Sleep duration="50ms" />
-        </Loop>
-        <File path="sidekick-prompts.jsonl" as="next" />
-        <AssertEquals actual={next.includes('"gate":"submit-B"')} expected={true} />
+        <AssertEquals actual={watched.includes('"gate":"submit-B"')} expected={false} msg="The next prompt waits for the cancelled turn to join" />
         <ReplBench.WaitForText text="∞" as="follow" />
         <ReplBench.Click at={follow} />
         <Repl.Focus.Message />
         <ReplBench.Type text="still typing" />
         <ReplBench.WaitForText text="still typing" />
-        <File path="submit-B">go</File>
-        <ReplBench.WaitForText text="Answer" row={29} endOfLine={true} />
-        <ReplBench.WaitForText text="Allow log once" present={false} />
-
         <Let as="a" value={ending === "withdrawn" ? [{turn:"audit-A",withdrawn:true},{turn:"audit-A",optionId:"cancelled"}] : [{turn:"audit-A",optionId:ending === "answered" ? "allow-A" : "cancelled"}]} />
         <Let as="lateChoice" value={JSON.stringify({optionId:"deny-with-note"})} />
         <File path="release-1">{lateChoice}</File>
@@ -2948,6 +2937,17 @@ waiting in Submit.
         <File path="sidekick-prompts.jsonl" as="processed" />
         <AssertEquals actual={processed.includes('"id":"' + decision.id + '","status":"reply-processed"')} expected={true} />
         <AssertEquals actual={JSON.parse(processed.trim().split("\n").find(line => line.includes(decision.id) && line.includes("late-delivered"))).answer} expected={lateChoice} />
+        <Loop max={300}>
+          <File path="sidekick-prompts.jsonl" as="next" />
+          <If condition={next.includes('"gate":"submit-B"')}><Break /></If>
+          <Sleep duration="50ms" />
+        </Loop>
+        <File path="sidekick-prompts.jsonl" as="next" />
+        <AssertEquals actual={next.includes('"gate":"submit-B"')} expected={true} />
+        <File path="submit-B">go</File>
+        <ReplBench.WaitForText text="Answer" row={29} endOfLine={true} />
+        <ReplBench.WaitForText text="Allow log once" present={false} />
+
         <File path="permission-peer.log" as="unchanged" />
         <AssertEquals actual={unchanged.trim().split("\n").map(line => JSON.parse(line))} expected={a} />
         <ReplBench.WaitForText text="still typing" />

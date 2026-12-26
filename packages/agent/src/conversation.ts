@@ -165,13 +165,18 @@ export interface AgentConversation {
    * so the root is evaluated under the documentation and the canonical
    * protected dispatch that conversation's execution captured.
    *
-   * It is a job on the same mailbox as `prompt` and `options`, so one of the
-   * three runs at a time and an overlapping call refuses rather than queuing.
+   * Exclusively admitted with ordinary prompts and options. The host may
+   * opt this evaluation into receiving decision prompts while it waits.
    * Evaluating sends no provider prompt and changes no configuration: the
    * conversation's turns and its evaluations are separate durable sequences on
    * one history.
    */
-  evaluateGeneratedXmdRoot(request: GeneratedXmdRequest): Operation<Result<GeneratedXmdRootResult>>;
+  evaluateGeneratedXmdRoot(
+    request: GeneratedXmdRequest,
+    options?: { readonly allowConsultation: true },
+  ): Operation<Result<GeneratedXmdRootResult>>;
+  /** Ask for a text-only decision during this exact, opted-in evaluation. */
+  consult(evaluation: string, input: string): Operation<Result<string>>;
 }
 
 /**
@@ -205,13 +210,13 @@ const CONVERSATION_CONFIGURATION = "agent_conversation_configuration";
 const CONFIGURATION_NAME = "configuration";
 
 /** The durable name of the nth turn of a conversation, counting from one. */
-function turnName(order: number): string {
-  return `turn:${order}`;
+function turnName(order: number, consultation: boolean): string {
+  return `${consultation ? "consultation" : "turn"}:${order}`;
 }
 
 /** Which turn a retained durable name is, or nothing when it is not one. */
 function turnOrder(name: string): number | undefined {
-  const match = /^turn:([1-9][0-9]*)$/.exec(name);
+  const match = /^(?:turn|consultation):([1-9][0-9]*)$/.exec(name);
   return match === null ? undefined : Number(match[1]);
 }
 
@@ -220,6 +225,8 @@ type Job = PromptJob | OptionsJob | EvaluateJob;
 
 interface PromptJob {
   readonly kind: "prompt";
+  readonly consultation: boolean;
+  withdrawn: boolean;
   readonly input: string;
   readonly configuration?: SessionConfiguration;
   readonly images?: readonly PromptImage[];
@@ -238,10 +245,21 @@ interface OptionsJob {
 
 interface EvaluateJob {
   readonly kind: "evaluate";
+  readonly consultations?: Consultations;
   readonly request: GeneratedXmdRequest;
   readonly answer: Resolvers<Evaluated>;
   readonly cancelled: Resolvers<void>;
   readonly joined: Resolvers<void>;
+}
+
+interface Consultations {
+  readonly id: string;
+  readonly queue: Queue<PromptJob, void>;
+  open: boolean;
+}
+
+function consultationClosed(): Result<never> {
+  return Err(new AgentConversationError("The response is no longer waiting for a consultation."));
 }
 
 /**
@@ -462,62 +480,66 @@ function handle(
         "stays retained",
     );
 
-  return {
-    prompt(
-      input: string,
-      configuration?: SessionConfiguration,
-      images?: readonly PromptImage[],
-    ): Operation<Result<string>> {
-      return scoped(function* () {
+  let consultations: Consultations | undefined;
+
+  function prompt(
+    input: string,
+    configuration?: SessionConfiguration,
+    images?: readonly PromptImage[],
+    evaluation?: string,
+  ): Operation<Result<string>> {
+    return scoped(function* () {
+      const lane = evaluation === undefined ? undefined : consultations;
+      if (evaluation === undefined) {
         const admitted = admit();
         if (!admitted.ok) {
           return admitted;
         }
-        const answer = withResolvers<Result<string>>();
-        const cancelled = withResolvers<void>();
-        const joined = withResolvers<void>();
-        // What makes this cancellation rather than an ordinary return: a call
-        // that was answered has nothing to cancel, and signalling one anyway
-        // would make every finished turn look abandoned.
-        let answered = false;
-        let sent = false;
-        // Registered before the send, so a caller halted between the two
-        // leaves no turn running that nothing is waiting for.
-        yield* ensure(function* () {
-          try {
-            if (!sent) {
-              return;
-            }
+      } else if (!live.open || lane?.id !== evaluation || !lane.open) {
+        return consultationClosed();
+      }
+      const job: PromptJob = {
+        kind: "prompt",
+        input,
+        consultation: lane !== undefined,
+        withdrawn: false,
+        ...(configuration === undefined ? {} : { configuration }),
+        ...(images === undefined
+          ? {}
+          : { images: Object.freeze(images.map((one) => Object.freeze({ ...one }))) }),
+        answer: withResolvers<Result<string>>(),
+        cancelled: withResolvers<void>(),
+        joined: withResolvers<void>(),
+      };
+      let answered = false;
+      let sent = false;
+      yield* ensure(function* () {
+        try {
+          if (sent) {
             if (!answered) {
-              cancelled.resolve();
+              job.withdrawn = true;
+              job.cancelled.resolve();
             }
-            // Asking is not stopping. This call does not finish until the turn
-            // it started has finished unwinding — the provider's own cleanup
-            // included — so a caller whose halt has returned knows that work is
-            // over. The conversation closing ends the wait too, because then
-            // there is nothing left to do the joining.
-            yield* race([joined.operation, live.closed.operation]);
-          } finally {
+            yield* race([job.joined.operation, live.closed.operation, live.ended.operation]);
+          }
+        } finally {
+          if (lane === undefined) {
             live.busy = false;
           }
-        });
-        jobs.add({
-          kind: "prompt",
-          input,
-          ...(configuration === undefined ? {} : { configuration }),
-          ...(images === undefined
-            ? {}
-            : { images: Object.freeze(images.map((image) => Object.freeze({ ...image }))) }),
-          answer,
-          cancelled,
-          joined,
-        });
-        sent = true;
-        const settled = yield* awaiting(answer.operation, () => Err(ended()));
-        answered = true;
-        return settled;
+        }
       });
-    },
+      const queue = lane?.queue ?? jobs;
+      sent = true;
+      queue.add(job);
+      const settled = yield* awaiting(job.answer.operation, () => Err(ended()));
+      answered = true;
+      return settled;
+    });
+  }
+
+  return {
+    prompt,
+    consult: (evaluation, text) => prompt(text, undefined, undefined, evaluation),
     options(inspection?: AgentOptionsRequest): Operation<Result<AgentOptions>> {
       return scoped(function* () {
         const admitted = admit();
@@ -556,7 +578,8 @@ function handle(
       });
     },
     evaluateGeneratedXmdRoot(
-      request: GeneratedXmdRequest,
+      generated: GeneratedXmdRequest,
+      options?: { readonly allowConsultation: true },
     ): Operation<Result<GeneratedXmdRootResult>> {
       return scoped(function* () {
         // The same admission a turn passes, because it is the same mailbox: an
@@ -566,6 +589,9 @@ function handle(
         if (!admitted.ok) {
           return admitted;
         }
+        const lane: Consultations | undefined = options?.allowConsultation
+          ? { id: generated.id, queue: createQueue<PromptJob, void>(), open: true }
+          : undefined;
         const answer = withResolvers<Evaluated>();
         const cancelled = withResolvers<void>();
         const joined = withResolvers<void>();
@@ -579,13 +605,22 @@ function handle(
             if (!answered) {
               cancelled.resolve();
             }
-            yield* race([joined.operation, live.closed.operation]);
+            yield* race([joined.operation, live.closed.operation, live.ended.operation]);
           } finally {
+            consultations = undefined;
             live.busy = false;
           }
         });
-        jobs.add({ kind: "evaluate", request, answer, cancelled, joined });
+        consultations = lane;
         sent = true;
+        jobs.add({
+          kind: "evaluate",
+          request: generated,
+          answer,
+          cancelled,
+          joined,
+          ...(lane === undefined ? {} : { consultations: lane }),
+        });
         const settled = yield* awaiting<Evaluated>(answer.operation, () => ({
           value: Err<GeneratedXmdRootResult>(ended()),
         }));
@@ -769,19 +804,13 @@ function* held(
   // refused to evaluate would be ready for two of the three things it offers.
   const evaluate = yield* bridge.operation;
   announce(Ok(undefined));
-  while (true) {
-    const next = yield* jobs.next();
-    if (next.done) {
-      break;
-    }
-    const job = next.value;
-    if (job.kind === "options") {
-      yield* inspect(provider, request, job);
-      continue;
-    }
-    if (job.kind === "evaluate") {
-      yield* evaluated(evaluate, live, job);
-      continue;
+  function* servePrompt(job: PromptJob): Operation<void> {
+    if (job.consultation && !used) {
+      job.answer.resolve(
+        Err(new AgentConversationError("There is no existing provider session to consult.")),
+      );
+      job.joined.resolve();
+      return;
     }
     const observed: Observed = {};
     yield* deliver(
@@ -804,6 +833,20 @@ function* held(
     placement = observed.sessionKey ?? placement;
     model = observed.model ?? model;
     order += 1;
+  }
+  while (true) {
+    const next = yield* jobs.next();
+    if (next.done) {
+      break;
+    }
+    const job = next.value;
+    if (job.kind === "options") {
+      yield* inspect(provider, request, job);
+    } else if (job.kind === "evaluate") {
+      yield* serveEvaluation(evaluate, live, job, servePrompt);
+    } else {
+      yield* servePrompt(job);
+    }
   }
   // Nothing closes this queue, and an element that returned would let the root
   // complete. The halt that ends this resource is what ends this.
@@ -1218,7 +1261,7 @@ function conversationTurn(
         const sequence = yield* AgentInternal.operations.nextPromptSequence();
         const carried: Carried = {};
         const record = yield* persistPrompt(
-          { name: turnName(order), input: job.input },
+          { name: turnName(order, job.consultation), input: job.input },
           // The composition this conversation installed runs above the turn's
           // own terminal, so the text it finally delegates is settled inside
           // the live runner. `retain` is the journal's own; nothing the
@@ -1278,7 +1321,7 @@ function conversationTurn(
         const refusal = eagerRefusal;
         const sequence = yield* AgentInternal.operations.nextPromptSequence();
         const record = yield* persistPrompt(
-          { name: turnName(order), input: job.input },
+          { name: turnName(order, job.consultation), input: job.input },
           function* (): Operation<PromptRecord> {
             return {
               sequence,
@@ -1382,20 +1425,60 @@ function evaluatorOf(execution: HostExecution): BoundRootEvaluator {
   return (request) => execution.evaluateGeneratedXmdRoot(request);
 }
 
-/**
- * Evaluate one generated root, and let the caller cancel it.
- *
- * The same shape as a turn, for the same reasons: the cleanup that reports the
- * work joined is registered before the work starts, so it is the last thing to
- * unwind, and a cancelled call does not finish until the evaluation it asked
- * for has. The evaluation's own sequence belongs to the execution rather than
- * to this element, so what this adds is admission and joining and nothing else.
- */
-function evaluated(evaluate: BoundRootEvaluator, live: Live, job: EvaluateJob): Operation<void> {
+function serveEvaluation(
+  evaluate: BoundRootEvaluator,
+  live: Live,
+  job: EvaluateJob,
+  servePrompt: (prompt: PromptJob) => Operation<void>,
+): Operation<void> {
   return scoped(function* () {
     yield* ensure(() => {
       job.joined.resolve();
     });
+    const lane = job.consultations;
+    if (lane === undefined) {
+      yield* evaluated(evaluate, live, job);
+      return;
+    }
+    let active: PromptJob | undefined;
+    yield* spawn(function* () {
+      try {
+        yield* evaluated(evaluate, live, job);
+      } finally {
+        lane.open = false;
+        active?.cancelled.resolve();
+        lane.queue.close();
+      }
+    });
+    while (true) {
+      const next = yield* lane.queue.next();
+      if (next.done) {
+        return;
+      }
+      const prompt = next.value;
+      if (!lane.open || prompt.withdrawn) {
+        prompt.answer.resolve(consultationClosed());
+        prompt.joined.resolve();
+        continue;
+      }
+      active = prompt;
+      yield* servePrompt(prompt);
+      active = undefined;
+      if (!lane.open) {
+        prompt.answer.resolve(consultationClosed());
+      }
+    }
+  });
+}
+
+/**
+ * Evaluate one generated root, and let the caller cancel it.
+ *
+ * The execution owns the evaluation's durable sequence. The conversation waits
+ * for the evaluation to join before releasing its prompt slot.
+ */
+function evaluated(evaluate: BoundRootEvaluator, live: Live, job: EvaluateJob): Operation<void> {
+  return scoped(function* () {
     const served = yield* race([
       (function* (): Operation<Served> {
         try {

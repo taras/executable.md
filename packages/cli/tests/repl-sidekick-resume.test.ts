@@ -161,13 +161,12 @@ describe("Sidekick resume through a changed adapter command", () => {
   });
 });
 
-describe("Sidekick permission consultation storage", () => {
-  it("a permission consultation completes without saving a machine session record", function* () {
+describe("Sidekick permission consultation ownership", () => {
+  it("a consultation without a waiting Submit cannot start a session", function* () {
     const machine = makeStore();
     const { owner, fake } = yield* useHarness(undefined, { acp: { sessionStore: machine } });
-    const reply = JSON.stringify({ optionId: "deny" });
-    fake.script({ reply });
-    expect(yield* owner.consult("Choose an offered option.")).toEqual(Ok(reply));
+    expect((yield* owner.consult("entry-1", "Choose an offered option.")).ok).toBe(false);
+    expect(fake.created).toHaveLength(0);
     expect(machine.records.size).toBe(0);
   });
 });
