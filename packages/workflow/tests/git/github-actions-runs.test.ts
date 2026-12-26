@@ -543,8 +543,18 @@ describe("GitHub Actions workflow runs", () => {
       [place, "<GitHub.Actions.Runs page={51}", "has not authorized"],
       // Refuses the single read by the same authorization.
       [place, "<GitHub.Actions.Runs.Get id={1}", "has not authorized"],
-      // Refuses an origin outside GitHub.
-      [elsewhere, "<GitHub.Actions.Runs", "does not name a GitHub repository"],
+      // Refuses an origin outside GitHub for the listing with the exact rendered wording.
+      [
+        elsewhere,
+        "<GitHub.Actions.Runs",
+        "<GitHub.Actions.Runs>: GitHub Actions runs require a GitHub repository. Use a GitHub URL in `Repository`.",
+      ],
+      // Refuses an origin outside GitHub for the single read with the exact rendered wording.
+      [
+        elsewhere,
+        "<GitHub.Actions.Runs.Get id={1}",
+        "<GitHub.Actions.Runs.Get>: GitHub Actions runs require a GitHub repository. Use a GitHub URL in `Repository`.",
+      ],
     ] as const) {
       // Runs the one element and keeps its failure.
       const error = yield* raised(
