@@ -6,10 +6,13 @@
 import { scoped } from "effection";
 import type { Operation } from "effection";
 import { copyFile, readTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
+import { ProcessApi } from "@effectionx/process";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import path from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+import { BUN_OXLINT_ENTRY } from "../lib/lint-bun.ts";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -29,8 +32,12 @@ export interface OxlintRun {
 /** One oxlint invocation against `config`, with its report captured rather than printed. */
 export function* runOxlint(config: string, args: string[]): Operation<OxlintRun> {
   return yield* scoped(function* () {
-    const proc = yield* exec("npx", {
-      arguments: ["--yes", "oxlint", "-c", config, ...args],
+    const bun = process.versions.bun !== undefined;
+    const prefix = bun
+      ? ["--no-install", "--no-env-file", path.join(ROOT, BUN_OXLINT_ENTRY)]
+      : ["--yes", "oxlint"];
+    const proc = yield* ProcessApi.operations.exec(bun ? process.execPath : "npx", {
+      arguments: [...prefix, "-c", config, ...args],
       cwd: ROOT,
     });
 
