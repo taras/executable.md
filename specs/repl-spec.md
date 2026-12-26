@@ -1143,11 +1143,24 @@ decoded length or on the decoded length of either file. An entry record longer
 than 536,870,888 UTF-16 code units including its newline refuses with the
 record number and the limit.
 
-An interactive cold reopen identifies the execution and shows its reopen
-command, elapsed time and the status and duration of each restore phase, each
-[written as every elapsed time is](#elapsed-time), so a phase that took less than a
-second reads `<1s`. The clock starts when the attempt begins and stops on failure or
-when the requested reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
+An interactive cold reopen shows an `XMD REPL` top bar and a centered
+56-cell block headed `Opening session`. Session, Rounds and Sidekick each
+have a fixed row. Session covers location resolution and opening the
+store. The total time at the right includes the handoff to the live REPL.
+The active step has a cyan `●`, a completed step has a green `✓`, and a
+step that has not started has a grey `·` and no time. Times align at the
+right edge and follow the [elapsed time rules](#elapsed-time). Retry starts
+a new attempt with fresh timing.
+
+A failed attempt freezes the timers, changes the heading to
+`Session could not be opened` and marks the failed step with a red `×`.
+The reason follows the steps. When the failed round is known, its number
+appears above the reason. `Retry` and `Show details` sit at the left and
+`Quit` at the right. Long reasons wrap and end with an ellipsis if needed
+to keep the buttons visible. Show details presents the execution ID,
+the reopen command and the full diagnostic. Escape returns from details.
+
+Once a frame presents the head,
 the owner asks the session to resume its final entry: on the first frame of a
 location at the head, and otherwise on the first frame after a return to the
 head. A location frozen at an earlier position presents its reading and starts
@@ -1159,8 +1172,9 @@ The entry journal is counted through EOF using the same entry boundaries and rec
 decoder as the paged reader. The total covers the whole journal, including
 entries after the requested history position, and applies to the journal
 version and exact bytes being projected. When counting cannot establish a
-total, the display shows the projected count with the total unknown and
-omits determinate fill. A publication refusal before entry open shows the
+total, the display shows only the projected count. The bar reserves its
+row under Rounds in every phase. It stays empty while Rounds says
+`counting` or the total is unknown. A publication refusal before entry open shows the
 failed stage without a round count.
 
 The bar advances when an entry range projects successfully. An entry with a
@@ -1168,11 +1182,13 @@ recorded failure or cancellation counts, as does the unfinished final entry
 once its retained prefix projects. Viewing a saved range again or continuing
 an unfinished entry adds no round. A refusal preserves the number of
 successfully projected rounds and shows that restore stopped. A changed
-journal invalidates its total.
+journal invalidates its total. The bar is cyan while rounds are being
+restored, red if round restoration fails, and grey once it finishes.
 
 When the rounds are done and saved Sidekick history is still being projected,
-the display shows the completed round count and explains that the retained
-conversation is still opening with an unknown count. The requested route and
+Rounds shows the completed count and Sidekick says `reading messages`.
+If no conversation was saved, Sidekick says `nothing saved` during the
+handoff. The requested route and
 its normal focus appear with the first live presentation. A complete restore
 presents the conversation and Round directly: the live conversation and
 composer show no round count or elapsed time, so the first scroll moves the
@@ -2273,7 +2289,7 @@ control at all and offers Escape besides; and the one shown for a location this
 command cannot show, which does place a control. Before the first frame is
 presented there is no focused Message, and Control-C leaves.
 
-A stopped cold restore offers **Retry**, **Show error details**, and **Quit**
+A stopped cold restore offers **Retry**, **Show details**, and **Quit**
 when the terminal fits the controls. Retry joins the failed passive read and
 starts a fresh attempt for the same location. It resets the count and
 diagnostics and checks the retained history, publication and applicable project
@@ -3141,13 +3157,13 @@ capture still hides stdout, and `silent exec` displays neither channel.
 Command text is inert before measurement and drawing. LF separates rows; other
 C0 controls, DEL and C1 controls appear as ASCII `\xNN` escapes. Cursor motion,
 clearing, OSC and terminal mode sequences therefore remain readable text. The
-same conversion applies to rendered Output, including explicit interpolation of
-captured diagnostics and saved output. It changes display copies only; captured
-values, retained channel strings and source bytes remain intact.
+same conversion applies to rendered Output outside the terminal passages
+described below. Captured values, retained channel strings and source bytes
+remain intact.
 
 Colour and weight are the exception, because they are how a test run marks what
 failed. Command stdout and stderr, the reason a failed entry ends with, and
-rendered output read each SGR sequence (`ESC [`, digits and semicolons, `m`) as
+rendered output outside terminal passages read each SGR sequence (`ESC [`, digits and semicolons, `m`) as
 a style and leave the sequence out of the text. Rendered output is an entry's
 Output — live, settled and reopened — the prose of a running Round's document
 with what its settled calls returned, the first Output line a Round shows in
@@ -3168,6 +3184,37 @@ command section, each reason and each body starts without one. The styles lie
 over the roles written Markdown gives the same text. Under `NO_COLOR` bold remains and
 the words, counts and times are the same. Copying the reading copies the text
 drawn; the recorded output keeps the sequences.
+
+A line in a Round's authored Output body containing only whitespace and one or
+more direct `{name.stdout}` or `{name.stderr}` references to bound shell results
+from that Round is eligible to render as terminal output. The evaluator
+identifies the references before interpolation. The adjacent captures on
+that line form one terminal passage in authored order. Inline references
+surrounded by prose, references inside code examples, computed strings,
+and values inherited from another Round keep the ordinary Output rules.
+
+Each terminal passage starts at column zero in its own terminal buffer. Tabs
+advance to eight-cell stops. LF and CRLF end a line. A bare carriage return
+moves to its start and successive text can overwrite or erase that line.
+Terminal controls affect only that passage. The renderer consumes logical
+lines without the emulator's soft wraps and fits them to the Round pane.
+It renders terminal text as preformatted runs, separate from Markdown.
+Common ANSI attributes and standard, indexed and RGB colours are preserved.
+The base sixteen colours follow the active theme. Under `NO_COLOR` colours
+are omitted and text and supported attributes remain. The engine registers
+no host effects. Its formatter output is decoded to text and styles before
+drawing.
+
+Live and settled Output use capture boundaries that refer to the displayed
+text after output filtering. When filtering or protected input handling
+rewrites a passage or invalidates its boundary, the affected passage falls
+back to the ordinary reading. The REPL retains optional, validated boundary
+metadata with a settled Round, and reopening uses that metadata. Older
+Rounds with only an Output string keep their existing rendering. When
+resource limits or unsupported formatter output prevent a projection, the
+REPL says so beside the affected passage and shows it under the ordinary
+Output rules. The recorded Output string and raw inspection keep the
+original text under the existing disclosure rules.
 
 Rendered output can also hold a log whose escapes were already spelled out as
 `\x1b[31m`. It reads that spelling as the same style, and the two spellings are
@@ -3394,8 +3441,8 @@ their nonempty values indented below them. Rules separate body rows. A resize
 lays the table out again. Live, settled and reopened Round Output use this
 same layout.
 
-The command-text conversion above makes every displayed run of both bodies inert
-before the Markdown is read, so a carriage return cannot become a line break and
+Outside terminal passages, the command-text conversion above makes displayed
+runs inert before the Markdown is read, so a carriage return cannot become a line break and
 a control sequence stays readable text. The terminal styles a body reads are
 taken out at the same point, so none of their characters is read as Markdown,
 and the bracket of an escape that stays as text opens no link.
@@ -3407,9 +3454,8 @@ terminal escape, a recorded link end that completes no link is not drawn. One
 that completes a link finishes it as usual, one in a code span or fence is text,
 and the record keeps both.
 
-Formatting changes display copies only. It draws exactly the body its owner
-supplies — the selected live or retained Output, the admitted preview, the
-evaluated reply, the saved message — and adds or removes nothing of it. Retained
+Formatting changes display copies only. The selected live or retained Output,
+admitted preview, evaluated reply, and saved message supply their own bodies. Retained
 Output, saved messages and replies, their raw inspection and copy routes, and
 every read keep that body exactly as it was supplied, link targets included.
 Evaluation can make a reply differ from the source the agent wrote, and

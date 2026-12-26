@@ -218,8 +218,23 @@ if [ "$ROLES" = "markdown+tty" ]; then
     exit 1
   fi
   cli_gen_entries=$(cd "$ROOT/packages/cli/generated" && ls -A | LC_ALL=C sort | tr '\n' ' ')
-  if [ "$cli_gen_entries" != "tty " ]; then
+  if [ "$cli_gen_entries" != "ghostty-vt.ts tty " ]; then
     echo "transfer sender: unexpected entries in packages/cli/generated: $cli_gen_entries" >&2
+    exit 1
+  fi
+  GHOSTTY_SRC="$ROOT/packages/cli/generated/ghostty-vt.ts"
+  if [ -L "$GHOSTTY_SRC" ] || [ ! -f "$GHOSTTY_SRC" ]; then
+    echo "transfer sender: generated Ghostty module is missing or linked ($GHOSTTY_SRC)" >&2
+    exit 1
+  fi
+  GHOSTTY_HASH=$(sha256_of "$GHOSTTY_SRC")
+  if ! grep -Fq "\"moduleSha256\": \"$GHOSTTY_HASH\"" "$ROOT/packages/cli/vendor/ghostty-vt/recipe.json" && \
+     ! grep -Fq "\"moduleSha256\":\"$GHOSTTY_HASH\"" "$ROOT/packages/cli/vendor/ghostty-vt/recipe.json"; then
+    echo "transfer sender: ghostty-vt.ts hash $GHOSTTY_HASH does not match recipe.json" >&2
+    exit 1
+  fi
+  if [ "$PRODUCER_MODE" = "bun-1.5.0" ] && ! grep -Fq "\"$GHOSTTY_HASH\"" "$ROOT/node_modules/.xmd-bun-prepared.json"; then
+    echo "transfer sender: ghostty-vt.ts hash $GHOSTTY_HASH is not recorded in Bun readiness" >&2
     exit 1
   fi
   mkdir "$STAGED/tty"

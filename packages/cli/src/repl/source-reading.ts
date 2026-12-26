@@ -50,9 +50,11 @@ import { tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
 import { sourceDocumentRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { inertCommandText, styledCommandText, styledParts } from "./command-output.ts";
-import { markdownLines } from "./markdown.ts";
+import { markdownLines, outputLines } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
+import { passageRows } from "./passage-rows.ts";
 import type { ReplCommandChunk } from "./command-output.ts";
+import type { TerminalPassage } from "@executablemd/core/host";
 
 /** What this terminal draws for each phase, glyph and word together. */
 const BADGES: Readonly<
@@ -270,6 +272,8 @@ export interface ReplReadingRequest {
   readonly liveInstructions?: boolean;
   /** Text a run still going has emitted, or empty. */
   readonly live: string;
+  /** Where command text lies in what that run has emitted. */
+  readonly livePassages?: readonly TerminalPassage[];
   /** Whether this reading is a retained position rather than the live head. */
   readonly inspected: boolean;
   /** Where the owner of this reading holds its formatted Output, if anywhere. */
@@ -383,13 +387,13 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
       return Object.freeze({
         caption: "Output · live",
         captionStyle: styleOf("waiting", { inspected }),
-        lines: written(
-          trimLeadingBlankLines(live),
+        lines: output(
+          live,
+          request.livePassages,
           "output:live",
           styleOf("output", { inspected }),
           formatted,
           false,
-          true,
         ),
       });
     }
@@ -403,13 +407,13 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
     return Object.freeze({
       caption: "Output",
       captionStyle: styleOf("pane-heading", { inspected }),
-      lines: written(
-        trimLeadingBlankLines(terminal.output),
+      lines: output(
+        terminal.output,
+        terminal.passages,
         "output",
         styleOf("output", { inspected }),
         formatted,
         request.tab === "output",
-        true,
       ),
     });
   }
@@ -553,6 +557,32 @@ function written(
   return unobserved(
     formatted?.lines(text, style.role, true, undefined, settledDocument, terminalStyles) ??
       markdownLines(text, style.role, true, settledDocument, terminalStyles),
+    prefix,
+    style,
+  );
+}
+
+/** A Round's Output from its first line of text, with its command text as a terminal shows it. */
+function output(
+  text: string,
+  passages: readonly TerminalPassage[] | undefined,
+  prefix: string,
+  style: ReplRowStyle,
+  formatted: ReplMarkdownStore | undefined,
+  settledDocument: boolean,
+): readonly ReplReadingLine[] {
+  const standing = passageRows(text, passages ?? []);
+  const [first] = standing;
+  if (first === undefined) {
+    return written(trimLeadingBlankLines(text), prefix, style, formatted, settledDocument, true);
+  }
+  // The blank lines a command wrote are its own.
+  const from = Math.min(text.length - trimLeadingBlankLines(text).length, first.start);
+  const shown = text.slice(from);
+  const placed = standing.map(({ start, end }) => ({ start: start - from, end: end - from }));
+  return unobserved(
+    formatted?.output(shown, style.role, settledDocument, placed) ??
+      outputLines(shown, style.role, settledDocument, placed),
     prefix,
     style,
   );

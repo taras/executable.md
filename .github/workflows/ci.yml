@@ -858,6 +858,13 @@ jobs:
         timeout-minutes: 10
         run: bun --no-install scripts/prepare-tty-bun.ts ${{ matrix.target == 'x86_64-pc-windows-msvc' && '--verify' || '--compare' }}
 
+      # The Ghostty module is the signed upstream release, not a build, so every
+      # row verifies the delivered bytes against the recipe.
+      - name: Check the prepared Ghostty module with Bun
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 2
+        run: bun --no-install scripts/verify-ghostty-bun.ts
+
       # Whatever the step before it came to, here and below, so one failure does
       # not hide another.
       - name: Standalone xmd away from the checkout

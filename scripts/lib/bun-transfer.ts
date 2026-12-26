@@ -24,14 +24,30 @@ export interface TargetProducerRoles {
   readonly claude: "local";
   readonly markdown: ProducerOrigin;
   readonly tty: ProducerOrigin;
+  readonly ghostty: "local";
 }
 
 export const TARGET_PRODUCER_ROLES: Readonly<Record<string, TargetProducerRoles>> = {
-  "aarch64-apple-darwin": { claude: "local", markdown: "local", tty: "local" },
-  "x86_64-apple-darwin": { claude: "local", markdown: "transfer", tty: "local" },
-  "x86_64-unknown-linux-gnu": { claude: "local", markdown: "local", tty: "local" },
-  "aarch64-unknown-linux-gnu": { claude: "local", markdown: "transfer", tty: "local" },
-  "x86_64-pc-windows-msvc": { claude: "local", markdown: "transfer", tty: "transfer" },
+  "aarch64-apple-darwin": { claude: "local", markdown: "local", tty: "local", ghostty: "local" },
+  "x86_64-apple-darwin": { claude: "local", markdown: "transfer", tty: "local", ghostty: "local" },
+  "x86_64-unknown-linux-gnu": {
+    claude: "local",
+    markdown: "local",
+    tty: "local",
+    ghostty: "local",
+  },
+  "aarch64-unknown-linux-gnu": {
+    claude: "local",
+    markdown: "transfer",
+    tty: "local",
+    ghostty: "local",
+  },
+  "x86_64-pc-windows-msvc": {
+    claude: "local",
+    markdown: "transfer",
+    tty: "transfer",
+    ghostty: "local",
+  },
 };
 
 const TRUSTED_SENDERS: Readonly<Record<string, readonly string[]>> = {

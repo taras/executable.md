@@ -30,6 +30,7 @@ import type { Operation, Result } from "effection";
 
 import type { ReplFocusGroup, ReplPlacement } from "./focus-navigation.ts";
 import type { ReplPresentationRole } from "./presentation-style.ts";
+import type { TerminalStyle } from "./terminal-passage.ts";
 
 /**
  * What a component may be given, and therefore what a tree may hold.
@@ -65,6 +66,8 @@ export type ReplLayout = { readonly [key: string]: string | number | boolean };
 export interface ReplTokenRun {
   readonly text: string;
   readonly token: ReplPresentationRole;
+  /** The colours and attributes a command wrote this text in, over the role's own. */
+  readonly terminal?: TerminalStyle;
 }
 
 /**
@@ -75,22 +78,25 @@ export interface ReplTokenRun {
  * way. Adjacent runs of one role are joined, so what reaches the engine is one
  * operation per change of role rather than one per call that happened to split.
  */
-export function tokenRuns(
-  parts: readonly { readonly text: string; readonly token: ReplPresentationRole }[],
-): readonly ReplTokenRun[] {
+export function tokenRuns(parts: readonly ReplTokenRun[]): readonly ReplTokenRun[] {
   const runs: ReplTokenRun[] = [];
   for (const part of parts) {
     if (part.text.length === 0) {
       continue;
     }
     const last = runs[runs.length - 1];
-    if (last !== undefined && last.token === part.token) {
-      runs[runs.length - 1] = Object.freeze({ text: last.text + part.text, token: last.token });
+    if (last !== undefined && last.token === part.token && last.terminal === part.terminal) {
+      runs[runs.length - 1] = withText(last, last.text + part.text);
       continue;
     }
-    runs.push(Object.freeze({ text: part.text, token: part.token }));
+    runs.push(withText(part, part.text));
   }
   return Object.freeze(runs);
+}
+
+/** Other text drawn the way a run is. */
+function withText({ token, terminal }: ReplTokenRun, text: string): ReplTokenRun {
+  return Object.freeze(terminal === undefined ? { text, token } : { text, token, terminal });
 }
 
 /** What one row's runs say its text is. */

@@ -48,6 +48,7 @@ import {
   runStyleOf,
   surfaceOf,
   terminalColour,
+  terminalInk,
   textStyleOf,
 } from "./presentation-style.ts";
 import type { ReplRowStyle } from "./presentation-style.ts";
@@ -1292,6 +1293,10 @@ function appendWritten(
       );
       continue;
     }
+    if (run.terminal !== undefined) {
+      ops.push(text(run.text, terminalInk(run.terminal, colour, attrs, fill)));
+      continue;
+    }
     appendDrawn(ops, run.text, colour, attrs, padded, fill);
   }
 }
@@ -1347,17 +1352,7 @@ function bounded(runs: readonly ReplTokenRun[], room: number | "whole"): readonl
   if (room === "whole" || runText(runs).length <= room) {
     return runs;
   }
-  const kept: ReplTokenRun[] = [];
-  let used = 0;
-  for (const run of runs) {
-    if (used >= room) {
-      break;
-    }
-    const take = Math.min(run.text.length, room - used);
-    kept.push(Object.freeze({ text: run.text.slice(0, take), token: run.token }));
-    used += take;
-  }
-  return kept;
+  return slicedRuns(runs, 0, room);
 }
 
 function drawn(content: string, colour: number, attrs: number, bg?: number): Op {

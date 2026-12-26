@@ -6,6 +6,7 @@ import { symlink } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MARKDOWN_BOUNDARY_OUTPUT } from "../lib/prepared.ts";
+import { GHOSTTY_VT_OUTPUT } from "../lib/ghostty-vt-recipe.ts";
 
 /** Copy candidate source and prepared assets while keeping build output private. */
 export function* copyPreparedCandidate(destination: string): Operation<void> {
@@ -22,6 +23,7 @@ export function* copyPreparedCandidate(destination: string): Operation<void> {
   for (const path of [
     ...listed.stdout.split("\0").filter(Boolean),
     MARKDOWN_BOUNDARY_OUTPUT,
+    GHOSTTY_VT_OUTPUT,
     "packages/web/generated/client-bundle.ts",
     "packages/acp/generated/claude-snapshot.ts",
     ...runtime.map((name) => `${tty}/${name}`),

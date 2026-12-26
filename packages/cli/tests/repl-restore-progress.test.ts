@@ -14,6 +14,7 @@ import { PagedHistory } from "../src/repl/paged-history.ts";
 import type { EntryRestoreProgress } from "../src/repl/paged-history.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { focusedOn } from "./support/focused-control.ts";
+import { frameOpened } from "./support/repl-frame.ts";
 import { awaited, recordingTerminal, useMountedHost } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
 import { invalidRestoreEntries, savedRestoreFixture } from "./support/restore-progress.ts";
@@ -26,8 +27,8 @@ const WIDE = { columns: 160, rows: 36 };
 const MEDIUM = { columns: 120, rows: 30 };
 const NARROW = { columns: 72, rows: 20 };
 const EARLIER = 2;
-const PARTWAY = "Restoring rounds · 42 / 155";
-const STOPPED = "Restoring rounds · 118 / 155 · stopped";
+const PARTWAY = "Rounds    42 of 155";
+const STOPPED = "×  Rounds    118 of 155";
 const SIDEKICK = WIDE.columns - 70;
 const WHEEL_STEP = 3;
 const DIAGNOSTIC = "the recorded outcome of this entry cannot be read by this version of the REPL.";
@@ -258,32 +259,39 @@ describe("#1037 cold restore progress", () => {
     yield* bounded(command.terminal, "round 42 gate", rounds.reached);
     const reading = yield* shown(terminal, PARTWAY);
     const progress = reading.join("\n");
-    expect(progress).toContain(`resuming ${held.id}`);
-    expect(progress).toContain(`xmd repl 'xmd://repl/${held.id}/entries/entry-155?view=sidekick'`);
-    expect(progress).toMatch(/elapsed \d+s/u);
-    expect(progress).toMatch(/✓  Resolve the location +(?:<1|\d+)s/u);
-    expect(progress).toMatch(/✓  Open the session store +(?:<1|\d+)s/u);
-    expect(progress).toMatch(/—  Restore rounds +\d+s/u);
-    expect(progress).toMatch(/·  Restore the Sidekick conversation/u);
+    expect(reading[0].trim()).toBe("XMD REPL");
+    expect(frameOpened(reading)).toBe(false);
+    expect(progress).not.toContain(held.id);
+    expect(progress).not.toContain("xmd repl");
+    expect(progress).toMatch(/Opening session +\d+s/u);
+    expect(progress).toMatch(/✓  Session +(?:<1|\d+)s/u);
+    expect(progress).toMatch(/●  Rounds +42 of 155 +\d+s/u);
+    expect(progress).toMatch(/·  Sidekick/u);
+    expect(reading.findIndex((line) => line.includes("Opening session"))).toBe(12);
+    expect(reading[12].indexOf("Opening session")).toBe(52);
     bar(reading, 42, 155);
     const before = terminal.drawn;
     terminal.resized(MEDIUM);
-    bar(yield* shown(terminal, PARTWAY, before), 42, 155);
+    const resized = yield* shown(terminal, PARTWAY, before);
+    bar(resized, 42, 155);
+    expect(resized[9].indexOf("Opening session")).toBe(32);
     terminal.resized(WIDE);
     rounds.release();
     yield* bounded(terminal, "Sidekick projection gate", sidekick.reached);
-    const pending = yield* shown(terminal, "Restoring Sidekick history · count not known yet");
-    expect(pending.join("\n")).toContain("Restored rounds · 155 / 155");
-    expect(pending.join("\n")).toContain("Saved messages are being read before the REPL can open.");
-    expect(pending.join("\n")).toMatch(/—  Restore the Sidekick conversation +\d+s/u);
+    const pending = yield* shown(terminal, "Sidekick  reading messages");
+    expect(pending.join("\n")).toContain("✓  Rounds    155");
+    expect(pending.join("\n")).toMatch(/●  Sidekick +reading messages +\d+s/u);
+    expect(pending.findIndex((line) => line.includes("Sidekick  reading messages"))).toBe(19);
     expect(pending.join("\n")).not.toContain(PLACEHOLDER);
-    bar(pending, 155, 155);
+    bar(pending, 0, 155);
     sidekick.release();
 
     yield* shown(terminal, "Round 155");
     yield* shown(terminal, "Saved round 155 witness.");
     const opened = yield* shown(terminal, "Saved Sidekick reply witness.");
-    expect(opened.join("\n")).not.toContain("Restored 155 rounds");
+    expect(frameOpened(opened)).toBe(true);
+    expect(frameOpened(opened.map((row) => row.replace(/\u2500/gu, "\uFFFD")))).toBe(true);
+    expect(opened.join("\n")).not.toContain("Opening session");
     terminal.feed("\x072");
     yield* awaited("New Round focused", () => focusedOn(terminal.screen, "+ New Round"));
     terminal.feed("\r");
@@ -295,7 +303,7 @@ describe("#1037 cold restore progress", () => {
     expect(heading).toBeGreaterThanOrEqual(0);
     expect(draft.slice(heading + 1).some((row) => row.includes("reopened-draft"))).toBe(true);
     expect(live.some((row) => row.slice(90).includes("reopened-draft"))).toBe(false);
-    expect(live.join("\n")).not.toContain("Restored 155 rounds");
+    expect(live.join("\n")).not.toContain("Opening session");
     terminal.end();
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
@@ -308,7 +316,7 @@ describe("#1037 cold restore progress", () => {
     const command = yield* openCold(`xmd://repl/${held.id}/entries/entry-3?view=sidekick`);
     const { terminal } = command;
     const opened = yield* shown(terminal, "Saved Sidekick reply 40 witness.");
-    expect(opened.join("\n")).not.toContain("Restored 3 rounds");
+    expect(opened.join("\n")).not.toContain("Opening session");
     const message = topReply(opened);
     const composer = rowOf(opened, PLACEHOLDER);
     const column = SIDEKICK + 2;
@@ -330,7 +338,7 @@ describe("#1037 cold restore progress", () => {
     );
     expect(rowOf(scrolled, message.text) - message.row).toBe(WHEEL_STEP);
     expect(rowOf(scrolled, PLACEHOLDER)).toBe(composer);
-    expect(scrolled.join("\n")).not.toContain("Restored 3 rounds");
+    expect(scrolled.join("\n")).not.toContain("Opening session");
     terminal.end();
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
@@ -346,15 +354,18 @@ describe("#1037 cold restore progress", () => {
     const command = yield* openCold(`xmd://repl/${held.id}/entries/entry-${EARLIER}`, NARROW);
     const { terminal } = command;
     const partial = yield* shown(terminal, STOPPED);
+    expect(frameOpened(partial)).toBe(false);
     bar(partial, 118, 155);
     const failure = partial.join("\n");
-    expect(failure).toContain("Round 119 of 155 could not be restored");
+    expect(failure).toContain("Round 119 could not be restored");
     expect(failure).not.toContain("Open read-only");
     expect(failure).not.toContain("[exit]");
     expect(failure).not.toContain("+ New Round");
-    for (const action of ["Retry", "Show error details", "Quit"]) {
-      expect(failure).toContain(`[${action}]`);
-    }
+    expect(partial[4].indexOf("Session could not be opened")).toBe(8);
+    expect(failure).not.toContain(held.id);
+    const actions = partial.find((row) => row.includes("Show details")) ?? "";
+    expect(actions).toContain("Retry");
+    expect(actions.indexOf("Quit")).toBe(59);
     const click = (label: string) => {
       const rows = terminal.screen?.rows() ?? [];
       const index = rows.findIndex((row) => row.includes(label));
@@ -363,12 +374,15 @@ describe("#1037 cold restore progress", () => {
       const row = index + 1;
       terminal.feed(`\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
     };
-    click("[Show error details]");
+    click("Show details");
     const details = yield* shown(terminal, "Restore error details");
+    expect(frameOpened(details)).toBe(false);
     expect(details.join("").replace(/\s+/gu, " ")).toContain(DIAGNOSTIC);
+    expect(details.join("\n")).toContain(`Session ${held.id}`);
+    expect(details.join("")).toContain(`xmd repl 'xmd://repl/${held.id}/entries/entry-${EARLIER}'`);
     terminal.feed("\x1b");
     bar(yield* shown(terminal, STOPPED), 118, 155);
-    click("[Quit]");
+    click("Quit");
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
     expect(command.status()).toBe(1);
@@ -392,11 +406,14 @@ describe("#1037 cold restore progress", () => {
     yield* writeTextFile(held.files.entries, held.entries);
     terminal.feed("\r");
     yield* bounded(terminal, "fresh attempt gate", fresh.reached);
-    const reset = yield* shown(terminal, "Restoring rounds · 0 / 155");
-    expect(reset.join("\n")).not.toContain("stopped");
+    const reset = yield* shown(terminal, "Rounds    0 of 155");
+    expect(frameOpened(reset)).toBe(false);
+    expect(reset.join("\n")).toContain("Opening session");
     bar(reset, 0, 155);
     fresh.release();
-    yield* shown(terminal, "Saved round 2 witness.");
+    const reopened = yield* shown(terminal, "Saved round 2 witness.");
+    expect(frameOpened(reopened)).toBe(true);
+    expect(frameOpened(reopened.map((row) => row.replace(/\u2500/gu, "\uFFFD")))).toBe(true);
     terminal.end();
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
@@ -412,15 +429,13 @@ describe("#1037 cold restore progress", () => {
     yield* writeTextFile(held.files.entries, broken);
     const command = yield* openCold(`xmd://repl/${held.id}/entries`, NARROW);
     const { terminal } = command;
-    const partial = yield* shown(terminal, "Restoring rounds · 2 / unknown · stopped");
-    expect(partial.some((row) => /^[━─]+$/u.test(row.trim()))).toBe(false);
+    const partial = yield* shown(terminal, "×  Rounds    2");
+    bar(partial, 0, 1);
     expect(partial.join("\n")).not.toContain("[exit]");
     expect(partial.join("\n")).not.toContain("+ New Round");
-    const diagnostic = partial
-      .filter((row) => row.startsWith("│"))
-      .map((row) => row.slice(1, row.lastIndexOf("│")).trim())
-      .join(" ");
-    expect(diagnostic).toContain("a record that was never finished writing");
+    expect(partial.join(" ").replace(/\s+/gu, " ")).toContain(
+      "a record that was never finished writing",
+    );
     terminal.feed("\x1b");
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
@@ -470,7 +485,7 @@ describe("#1037 cold restore progress", () => {
 
   for (const [label, name] of [
     [
-      "Opening REPL",
+      "✓  Sidekick",
       "joins terminal takeover when Control-C arrives during the final progress write",
     ],
     ["Round 1", "joins the blocked first live write when Control-C arrives"],
@@ -482,7 +497,12 @@ describe("#1037 cold restore progress", () => {
       yield* ReplTerminal.around(
         {
           *write([bytes], next) {
-            if (decoder.decode(bytes).includes(label)) {
+            if (
+              decoder
+                .decode(bytes)
+                .replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, "")
+                .includes(label)
+            ) {
               yield* heldWrite.wait();
             }
             yield* next(bytes);

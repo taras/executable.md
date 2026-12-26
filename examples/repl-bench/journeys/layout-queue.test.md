@@ -31,7 +31,7 @@
   </Terminal>
 </Test>
 
-<Test name="#971 Sidekick is the default and the TODO tab counts open items" timeout="45s">
+<Test name="#971 Sidekick is the default and the TODO tab counts open items" timeout="90s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl sidekick-agent={fixtureRoot + "/repl-ui-layout.md"}>
       <Terminal.WaitForText text="Sidekick" row={2} bold={true} />

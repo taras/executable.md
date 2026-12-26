@@ -103,6 +103,10 @@ describe("the prepared terminal runtime in the JSR package", () => {
     expect(selected.filter((path) => path.startsWith("generated/tty/")).sort()).toEqual(
       runtime.map((name) => `generated/tty/${name}`),
     );
+    expect(selected.filter((path) => path.includes("ghostty-vt")).sort()).toEqual([
+      "generated/ghostty-vt.ts",
+      "ghostty-vt-NOTICE.txt",
+    ]);
     expect(selected.filter((path) => path.startsWith("vendor/"))).toEqual([]);
 
     // Exactly the selected files, outside any workspace, measure the pair the
@@ -159,12 +163,15 @@ describe("the prepared terminal runtime in the canonical host binary", () => {
     expect(PREPARED_NOTICES).toEqual([
       `${RUNTIME}/NOTICE.txt`,
       "packages/core/markdown-boundary-NOTICE.txt",
+      "packages/cli/ghostty-vt-NOTICE.txt",
     ]);
     const bytes = new Uint8Array(yield* until(readFile(binary)));
-    const notice = yield* readTextFile(new URL(`${RUNTIME}/NOTICE.txt`, REPO));
     const contains = (text: string): boolean =>
       Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(text);
-    expect(contains(notice)).toBe(true);
+    for (const path of PREPARED_NOTICES) {
+      const notice = yield* readTextFile(new URL(path, REPO));
+      expect([path, contains(notice)]).toEqual([path, true]);
+    }
     for (const marker of PRODUCER_MARKERS) {
       expect([marker, contains(marker)]).toEqual([marker, false]);
     }

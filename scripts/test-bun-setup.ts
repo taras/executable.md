@@ -904,7 +904,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
     `[host] verified ${host.target} (${host.platform}/${host.architecture}) Bun ${host.bun} at ${bunExecutable}`,
   );
   console.log(
-    `[checkout] fresh export at ${checkoutDir} (mode=${args.mode}, roles=claude:${roles.claude},markdown:${roles.markdown},tty:${roles.tty})`,
+    `[checkout] fresh export at ${checkoutDir} (mode=${args.mode}, roles=claude:${roles.claude},markdown:${roles.markdown},tty:${roles.tty},ghostty:${roles.ghostty})`,
   );
 
   // Confirm starting tree has zero node_modules and zero generated outputs.
@@ -1134,6 +1134,17 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         );
       }
     }
+    const refGhostty = sourceGeneratedBefore["packages/cli/generated/ghostty-vt.ts"];
+    if (refGhostty === undefined) {
+      throw new Error(
+        "[setup-from-zero] missing untouched Linux reference packages/cli/generated/ghostty-vt.ts",
+      );
+    }
+    if (preparedRecord.fixedOutputs.ghosttyVt.sha256 !== refGhostty) {
+      throw new Error(
+        `[setup-from-zero] ghostty-vt.ts (${preparedRecord.fixedOutputs.ghosttyVt.sha256}) differs from untouched Linux reference (${refGhostty})`,
+      );
+    }
     console.log(
       "[phase 2/6] verified fixed outputs match untouched Linux reference modules byte-for-byte",
     );
@@ -1145,6 +1156,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       `  claude snapshot sha256:  ${preparedRecord.fixedOutputs.claudeSnapshot.sha256}`,
       `  markdown module sha256:  ${preparedRecord.fixedOutputs.markdownBoundary.sha256}`,
       `  tty runtime files:       ${Object.keys(preparedRecord.fixedOutputs.tty.files).length}`,
+      `  ghostty module sha256:   ${preparedRecord.fixedOutputs.ghosttyVt.sha256}`,
       `  initial web bundle:      ${initialWebReceipt.moduleBytes} bytes (${initialWebReceipt.moduleSha256})`,
     ].join("\n"),
   );
@@ -2930,13 +2942,17 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             writeFileSync(bunMarkerPath, originalMarkerBytes);
           }
 
-          // Raw-byte restored-mtime edits to fixed source inputs (`bun.lock`, `indent.rs`, `lib.rs`, `sdk-transform.mjs`, `host.mjs`).
+          // Raw-byte restored-mtime edits to fixed source inputs (`bun.lock`, `indent.rs`, `lib.rs`, `sdk-transform.mjs`, `host.mjs`, Ghostty inputs).
           for (const [label, rel] of [
             ["lock-raw", "bun.lock"],
             ["indent-rs", "packages/core/vendor/markdown-boundary/src/indent.rs"],
             ["lib-rs", "packages/core/vendor/markdown-boundary/src/lib.rs"],
             ["claude-transform", "packages/acp/vendor/adapters/claude/sdk-transform.mjs"],
             ["tty-host-mjs", "packages/cli/vendor/tty/host.mjs"],
+            ["ghostty-recipe", "packages/cli/vendor/ghostty-vt/recipe.json"],
+            ["ghostty-recipe-helper", "scripts/lib/ghostty-vt-recipe.ts"],
+            ["ghostty-preparer", "scripts/lib/prepare-ghostty-vt.ts"],
+            ["ghostty-notice", "packages/cli/ghostty-vt-NOTICE.txt"],
           ]) {
             await withSameLengthRestoredEdit(
               join(checkoutDir, rel),
@@ -2945,7 +2961,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                 await assertOfflineRefusal(
                   `fixed-${label}`,
                   ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-                  /changed since Bun setup|setup-bun\.ts|bun\.lock/i,
+                  /changed since Bun setup|setup-bun\.ts|bun\.lock|recipe\.json/i,
                 );
               },
             );
@@ -2983,6 +2999,52 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             rmSync(markdownPath, { force: true });
             // oxlint-disable-next-line local/no-sync-filesystem
             writeFileSync(markdownPath, originalMarkdownBytes);
+          }
+
+          // Damaged, sentinel-bearing, missing and symlinked Ghostty payload (`packages/cli/generated/ghostty-vt.ts`).
+          const ghosttyPath = join(checkoutDir, "packages/cli/generated/ghostty-vt.ts");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const originalGhosttyBytes = readFileSync(ghosttyPath);
+          const ghosttySentinelFile = join(workRoot, "ghostty-sentinel-ran.txt");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(
+            ghosttyPath,
+            `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(ghosttySentinelFile)}, "ran"); export const ghosttyVtBase64 = "";\n`,
+          );
+          try {
+            await assertAllThreeRoutesRefuse(
+              "damaged-ghostty",
+              /ghostty-vt\.ts|SHA-256|setup-bun\.ts/i,
+            );
+            if (lstatOrNone(ghosttySentinelFile) !== undefined) {
+              throw new Error(
+                "[damaged:ghostty] executable sentinel in ghostty-vt.ts ran instead of non-evaluative refusal",
+              );
+            }
+            // Remove Ghostty module completely
+            // oxlint-disable-next-line local/no-sync-filesystem
+            rmSync(ghosttyPath, { force: true });
+            await assertOfflineRefusal(
+              "missing-ghostty",
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              /packages\/cli\/generated: expected \[ghostty-vt\.ts, tty\]/i,
+            );
+            // Replace regular Ghostty payload with symlink to identical copy
+            const ghosttyCopy = join(damagedDir, "ghostty-vt-copy.ts");
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(ghosttyCopy, originalGhosttyBytes);
+            // oxlint-disable-next-line local/no-sync-filesystem
+            symlinkSync(ghosttyCopy, ghosttyPath);
+            await assertOfflineRefusal(
+              "symlinked-ghostty",
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              /expected a regular file|ghostty-vt\.ts/i,
+            );
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            rmSync(ghosttyPath, { force: true });
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(ghosttyPath, originalGhosttyBytes);
           }
 
           // Readiness record remained untouched across all F4 and F5 trials before repeat-setup invalidation.

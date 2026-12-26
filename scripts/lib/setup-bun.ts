@@ -28,6 +28,7 @@ import {
   WEB_CLIENT_OUTPUT,
 } from "./prepared.ts";
 import { ensureDirectory } from "./prepare-claude.ts";
+import { prepareGhosttyVt } from "./prepare-ghostty-vt.ts";
 import { readMarkdownRecipe, verifyMarkdownModule } from "./prepare-markdown-boundary.ts";
 import { publishTty, readTtyRecipe, verifyTtyRuntime } from "./prepare-tty.ts";
 import { replaceThroughStaging } from "./staged-write.ts";
@@ -122,6 +123,7 @@ export interface FullBunSetupOptions {
   readonly prepareClaude?: () => Operation<void>;
   readonly prepareLocalMarkdown?: () => Operation<void>;
   readonly prepareLocalTty?: () => Operation<void>;
+  readonly prepareGhostty?: () => Operation<void>;
 }
 
 function assertFixedSourceUnchanged(
@@ -137,7 +139,7 @@ function assertFixedSourceUnchanged(
 }
 
 /**
- * Run the four Bun producers in order, recheck every fixed input and output
+ * Run the five Bun producers in order, recheck every fixed input and output
  * plus initial Web, settle all owned scratch, and publish
  * `node_modules/.xmd-bun-prepared.json` last through a single atomic rename.
  */
@@ -152,13 +154,14 @@ export function runFullBunSetup({
   prepareClaude,
   prepareLocalMarkdown,
   prepareLocalTty,
+  prepareGhostty,
 }: FullBunSetupOptions): Operation<void> {
   return scoped(function* () {
     const rootPath = fileURLToPath(root);
     const roles = rolesForTarget(host.target);
 
     // 1. Rebuild Claude adapter snapshot locally on every host.
-    console.log("▸ [1/4] preparing Claude adapter snapshot with Bun");
+    console.log("▸ [1/5] preparing Claude adapter snapshot with Bun");
     if (prepareClaude !== undefined) {
       yield* prepareClaude();
     } else {
@@ -176,7 +179,7 @@ export function runFullBunSetup({
     }
 
     // 2. Rebuild Markdown module on the two producers, or verify and publish transferred bytes.
-    console.log(`▸ [2/4] preparing Markdown boundary module (${roles.markdown})`);
+    console.log(`▸ [2/5] preparing Markdown boundary module (${roles.markdown})`);
     if (roles.markdown === "local") {
       if (prepareLocalMarkdown !== undefined) {
         yield* prepareLocalMarkdown();
@@ -221,7 +224,7 @@ export function runFullBunSetup({
     }
 
     // 3. Rebuild tty runtime on four POSIX hosts, or verify and publish transferred files on Windows.
-    console.log(`▸ [3/4] preparing terminal runtime (${roles.tty})`);
+    console.log(`▸ [3/5] preparing terminal runtime (${roles.tty})`);
     if (roles.tty === "local") {
       if (prepareLocalTty !== undefined) {
         yield* prepareLocalTty();
@@ -268,8 +271,16 @@ export function runFullBunSetup({
       });
     }
 
-    // 4. Build initial canonical Web client and its separate receipt.
-    console.log("▸ [4/4] building initial browser client with Bun");
+    // 4. Fetch and verify the pinned Ghostty terminal module locally on every host.
+    console.log(`▸ [4/5] preparing Ghostty terminal module (${roles.ghostty})`);
+    if (prepareGhostty !== undefined) {
+      yield* prepareGhostty();
+    } else {
+      yield* prepareGhosttyVt(root);
+    }
+
+    // 5. Build initial canonical Web client and its separate receipt.
+    console.log("▸ [5/5] building initial browser client with Bun");
     yield* buildBunWeb({
       root,
       bun: host.bun,

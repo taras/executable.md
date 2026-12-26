@@ -1106,7 +1106,11 @@ The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
 `scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
-terminals and signals and runs only on macOS and Linux. The matrix also runs
+terminals and signals and runs only on macOS and Linux; on the Windows x64 row,
+`bun-session-ownership.test.ts` additionally runs its real embedded Claude and
+Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm as
+explicit host prerequisites, covering spaced paths, legacy string-only resume,
+live contention and explicit recovery. The matrix also runs
 `scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
 suite, while the Node and Bun shards exclude it. Within
 `bun-standalone.test.ts`, a dedicated native Bun Web client group invokes
@@ -1122,7 +1126,9 @@ within five minutes. It then checks the Markdown module within five minutes.
 Linux x64 and Apple silicon [rebuild and compare it](release-process-spec.md#preparing-the-markdown-module-with-bun).
 The other three targets verify its bytes. The terminal runtime check follows
 with a ten-minute limit. The four POSIX rows [rebuild and compare it](release-process-spec.md#preparing-the-terminal-runtime-with-bun),
-and Windows verifies its bytes.
+and Windows verifies its bytes. Every row then verifies the delivered Ghostty
+module with `scripts/verify-ghostty-bun.ts` within two minutes
+([release process §14](release-process-spec.md#14-prepared-ghostty-terminal-module)).
 Each row runs its remaining suites and the separate Bun setup proof even when a
 check or an earlier suite fails, gated by
 `!cancelled() && steps.host.outcome == 'success'` so no failure masks another.

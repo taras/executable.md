@@ -157,6 +157,9 @@ const STANDALONE_BUN_TTY =
   "bun --no-install scripts/prepare-tty-bun.ts ${{ " +
   "matrix.target == 'x86_64-pc-windows-msvc' && '--verify' || '--compare' }}";
 
+/** Each `standalone-bun` row verifies the Ghostty module it was given. */
+const STANDALONE_BUN_GHOSTTY = "bun --no-install scripts/verify-ghostty-bun.ts";
+
 /** The isolated native setup and offline executable proof step in every `standalone-bun` row. */
 const STANDALONE_BUN_SETUP_PROOF_NAME = "Separate Bun setup and offline executable proof";
 
@@ -841,6 +844,7 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_CLAUDE,
       STANDALONE_BUN_MARKDOWN,
       STANDALONE_BUN_TTY,
+      STANDALONE_BUN_GHOSTTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
       setupProof?.run,
     ]);
@@ -849,7 +853,7 @@ describe("the standalone Bun job", () => {
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 5 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} }}`,
     ]);
@@ -1486,7 +1490,7 @@ describe("the standalone Bun job", () => {
     });
     const { steps } = matrixJob(parsed, JOB);
     expect(steps[only.at - 1]?.run).toBe(STANDALONE_BUN_MARKDOWN);
-    expect(steps[only.at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
+    expect(steps[only.at + 1]?.run).toBe(STANDALONE_BUN_GHOSTTY);
 
     const [, target, chosen, otherwise] =
       /^bun --no-install scripts\/prepare-tty-bun\.ts \$\{\{ matrix\.target == '(\S+)' && '(--\w+)' \|\| '(--\w+)' \}\}$/.exec(
@@ -1553,6 +1557,26 @@ describe("the standalone Bun job", () => {
       const run = STANDALONE_BUN_TTY.replace(from, to);
       expect(terminalModes(withCheck({ ...check, run }))).not.toEqual(TERMINAL_MODES);
     }
+  });
+
+  it("verifies the delivered Ghostty module on every row, after the terminal runtime", function* () {
+    const parsed = yield* workflow();
+    const found = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps.flatMap((step, at) =>
+        step.run?.includes("verify-ghostty-bun") ? [{ id, step, at }] : [],
+      ),
+    );
+    expect(found.map(({ id }) => id)).toEqual([JOB]);
+    const { step, at } = found[0]!;
+    expect(step).toEqual({
+      name: "Check the prepared Ghostty module with Bun",
+      if: "${{ !cancelled() && steps.host.outcome == 'success' }}",
+      timeoutMinutes: 2,
+      run: STANDALONE_BUN_GHOSTTY,
+    });
+    const { steps } = matrixJob(parsed, JOB);
+    expect(steps[at - 1]?.run).toBe(STANDALONE_BUN_TTY);
+    expect(steps[at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
   });
 
   it("is the only Bun job that runs these suites", function* () {

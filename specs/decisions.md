@@ -1653,7 +1653,36 @@ builder requires Bun 1.5.0 and refuses a Deno-prepared worktree. Any upgrade to
 `@rjsf/validator-ajv8` or a new upstream `sideEffects` declaration fails the
 build closed before annotation until reviewed.
 
-## DEC-038: Separate Bun checkouts prepare fresh, verify transfers and build XMD offline
+## DEC-038: Round Output uses the signed upstream Ghostty WASM release
+
+### Context
+
+Round Output needs terminal semantics for captured command text. The
+`libghostty-vt` prototype exercised the same WebAssembly on Bun, Deno and Node,
+including wide-character tabs, carriage-return progress, colour and split
+input. The upstream size-optimized release includes the APIs used by the
+prototype and is independent of the release platform.
+
+### Decision
+
+Pin and prepare the official `libghostty-vt` WebAssembly artifact. Verify the
+publisher's signature on its checksum manifest before accepting a pin. The
+[release process](release-process-spec.md#14-prepared-ghostty-terminal-module)
+owns the preparation and publication contract.
+
+### Alternatives
+
+Building the same module from signed source would add a Zig toolchain to
+the prepared release inputs. Embedding the upstream release gives each host
+the same verified bytes and requires no local Ghostty compiler or installation.
+
+### Consequences
+
+Release preparation verifies the pinned bytes, and compile and runtime consume
+the prepared import offline. An upgrade needs fresh provenance and focused
+terminal behavior evidence.
+
+## DEC-039: Separate Bun checkouts prepare fresh, verify transfers and build XMD offline
 
 **Status:** Decided
 
@@ -1661,13 +1690,15 @@ build closed before annotation until reviewed.
 
 ### Context
 
-The four native Bun producers — workspace lock installation
+The native Bun producers — workspace lock installation
 ([DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install)),
 Claude ([DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives)),
 terminal runtime ([DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses)),
-Markdown ([DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it))
-and the browser client ([DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation))
-— each operated as an isolated probe in CI while contributor checkouts and
+Markdown ([DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it)),
+the browser client ([DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation))
+and the signed Ghostty terminal module
+([DEC-038](#dec-038-round-output-uses-the-signed-upstream-ghostty-wasm-release))
+— each operated as an isolated check in CI while contributor checkouts and
 releases remained on Deno. Running a Bun-only checkout from source through a
 standalone `xmd` binary requires one setup entrypoint that can download once, a
 cold readiness record that catches drift before third-party modules load, a
@@ -1697,8 +1728,9 @@ or `[--output <path>]`) and
   refuses, directing the caller to a new clean checkout.
 - **Built-in cold preflight and separated Web freshness.** Cold entries import
   only built-ins and local neutral modules and check launch flags, native host
-  identity, fixed source, recipes, lock/manifests, isolated store layout,
-  conservative runtime closure inputs and fixed generated outputs against
+  identity, fixed source, recipes, notices, lock/manifests, isolated store layout,
+  conservative runtime closure inputs and fixed generated outputs (including
+  non-evaluative verification of `packages/cli/generated/ghostty-vt.ts`) against
   `node_modules/.xmd-bun-prepared.json` before dynamically importing Effection.
   Browser-client freshness lives separately in
   `packages/web/generated/.bun-client.json` so Web client source edits remain
@@ -1710,7 +1742,9 @@ or `[--output <path>]`) and
   the receipt format, trusted sender target and mode, exact Git commit and tree
   against local tracked bytes, and recipe hashes without executing received
   TypeScript. Cold preflight re-verifies recorded provenance against local
-  `HEAD` and `HEAD^{tree}`.
+  `HEAD` and `HEAD^{tree}`. Ghostty is never carried in transfer packets: setup
+  reuses `prepareGhosttyVt` after tty on every host to fetch and verify the
+  pinned upstream asset directly.
 - **Shared POSIX process-group teardown.** The bounded POSIX command owner
   (`SIGTERM`, two-second wait, `SIGKILL`, five-second settlement bound,
   `LC_ALL=C ps -A -o pgid= -o stat=` zombie filtering and abandonment on
@@ -1731,6 +1765,9 @@ or `[--output <path>]`) and
   a full online setup after every browser client edit.
 - Trusting transfer packets by module hash alone would not bind transferred
   bytes to the agreed revision, tree and trusted sender.
+- Adding the signed upstream Ghostty asset to transfer packets would widen
+  packet contents unnecessarily when every host can download and verify the
+  identical pinned WASM bytes directly during setup.
 - Hashing every file in `node_modules` at cold entry (measured at over 24
   seconds for 78,278 files) would make every offline build slow; entry checks
   the conservative runtime dependency closure and leaves exhaustive state

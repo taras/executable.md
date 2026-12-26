@@ -86,6 +86,22 @@ const LIGHT_PALETTE = {
   roundChipSurface: 0xfbfcfd,
   personChipSurface: 0xfbfcfd,
   personRule: 0xfbfcfd,
+  ansiBlack: 0x1f272d,
+  ansiRed: 0xb02a22,
+  ansiGreen: 0x1c7040,
+  ansiYellow: 0x7d5200,
+  ansiBlue: 0x1f5fa8,
+  ansiMagenta: 0x7a3f9a,
+  ansiCyan: 0x0a6c7e,
+  ansiWhite: 0x55626b,
+  ansiBrightBlack: 0x5a6770,
+  ansiBrightRed: 0xc0392f,
+  ansiBrightGreen: 0x217a47,
+  ansiBrightYellow: 0x8a5c00,
+  ansiBrightBlue: 0x2a6cb8,
+  ansiBrightMagenta: 0x8a4cab,
+  ansiBrightCyan: 0x0f7688,
+  ansiBrightWhite: 0x2e383f,
 } satisfies Record<keyof typeof REPL_PALETTE, number>;
 
 const colors: Readonly<Partial<Record<number, number>>> = Object.freeze(

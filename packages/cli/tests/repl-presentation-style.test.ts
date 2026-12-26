@@ -40,7 +40,7 @@ import { executeInstalled } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { fileURLToPath } from "node:url";
 import type { DurableEvent, DurableStream, Json } from "@executablemd/durable-streams";
-import { scoped, sleep, spawn } from "effection";
+import { scoped, sleep, spawn, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
@@ -57,6 +57,7 @@ import {
   viewFor,
   withWorkspace,
 } from "../src/repl/application.ts";
+import { ReplClock } from "../src/repl/frame.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import { useReplElicitation } from "../src/repl/elicitation.ts";
 import type { ReplQuestion } from "../src/repl/elicitation.ts";
@@ -6425,6 +6426,24 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
 describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("R2: current chat traversal reads every outcome and keeps its composer", function* () {
+    // The running Round's time stands still until this moves it. The wait for its
+    // next second is held as well: a repaint that changed nothing would read to
+    // the walk as the end of the chat.
+    let time = 10;
+    const nextSecond = withResolvers<void>();
+    yield* ReplClock.around({
+      // deno-lint-ignore require-yield
+      *now() {
+        return time;
+      },
+      *wait([seconds], next) {
+        if (seconds >= 1 && time === 10) {
+          yield* nextSecond.operation;
+        } else {
+          yield* next(seconds);
+        }
+      },
+    });
     const page = yield* reachOutcomes(WIDE);
     // The size whose conversation still holds more than it shows.
     const resized = yield* page.resize(MEDIUM);
@@ -6454,9 +6473,18 @@ describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
     });
 
     // The composer the conversation is answered in is still there afterwards,
-    // and what the Draft holds did not follow the chat's own movement.
+    // and what the Draft holds did not follow the chat's own movement. One second
+    // passes, so the running Round's time is the only thing beside the chat that
+    // differs.
     expect(composerShown(page.screen())).toBe(true);
-    expect(page.screen().rows.map((row) => row.slice(0, sourceColumn))).toEqual(sourceBefore);
+    time = 11;
+    nextSecond.resolve();
+    const later = yield* page.until("the running Round one second on", (one) =>
+      one.rows.some((row) => /● Round 4 .* 1s /.test(row)),
+    );
+    expect(later.rows.map((row) => row.slice(0, sourceColumn))).toEqual(
+      sourceBefore.map((row) => row.replace(/(● Round 4 .*) 0s /, "$1 1s ")),
+    );
   });
 });
 

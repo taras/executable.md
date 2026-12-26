@@ -12,12 +12,20 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
-import { scoped, until } from "effection";
+import { ensure, scoped, until } from "effection";
 import type { Operation } from "effection";
+import { chmod, realpath } from "node:fs/promises";
+import { join } from "node:path";
+import process from "node:process";
 import { Agent } from "@executablemd/agent/api";
 import type { AcpxProvider, AcpxProviderDependencies } from "@executablemd/acp";
-import { embeddedAdapterDependencies } from "@executablemd/acp/embedded-adapters";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import { useAcpxProvider } from "../../acp/src/provider.ts";
 import { createMemorySessionRouteStore } from "../../acp/src/session-route.ts";
 import type { AgentSessionRouteStore } from "../../acp/src/session-route.ts";
@@ -303,5 +311,59 @@ describe("SV — what selection can and cannot decide", () => {
     expect(raised?.message).toContain("CODEX_PATH");
     expect(harness.ensureCalls).toEqual([]);
     expect(harness.turns).toEqual([]);
+  });
+});
+
+describe("SB — host executable selection for carried adapters", () => {
+  it("SB1: selects spaced PATH and explicit overrides, accepts nonzero --version and refuses a bad override", function* () {
+    const base = yield* until(realpath(yield* useTempDirectory("xmd-sb-selection-")));
+    const root = join(base, "User Name & Team");
+    const bin = join(root, "Program Files");
+    yield* ensureDir(bin);
+    const adapters = createEmbeddedAdapters(join(root, "adapter cache"));
+    const deps = embeddedAdapterDependencies(adapters);
+    const savedEnv = Object.fromEntries(
+      ["PATH", "CLAUDE_CODE_EXECUTABLE", "CODEX_PATH"].map((key) => [key, process.env[key]]),
+    );
+    yield* ensure(() => {
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    });
+
+    for (const [agent, { variable }] of Object.entries(PRODUCTS)) {
+      const onPath = join(bin, agent);
+      const explicit = join(bin, `explicit ${agent}`);
+      for (const file of [onPath, explicit]) {
+        yield* writeTextFile(file, '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\nexit 7\n');
+        yield* until(chmod(file, 0o755));
+      }
+      const legacy = adapters.command(agent);
+      expect(yield* deps.agentProcessEnv!(agent, "opaque --custom")).toBe(undefined);
+
+      process.env.PATH = `${bin}:${savedEnv.PATH ?? ""}`;
+      delete process.env[variable];
+      expect(yield* deps.agentProcessEnv!(agent, legacy)).toEqual({ [variable]: onPath });
+      expect(yield* readTextFile(`${onPath}.args`)).toBe("--version\n");
+
+      process.env[variable] = explicit;
+      expect(yield* deps.agentProcessEnv!(agent, legacy)).toEqual({ [variable]: explicit });
+      expect(yield* readTextFile(`${explicit}.args`)).toBe("--version\n");
+
+      // A bad explicit override refuses rather than falling back to the valid PATH executable.
+      process.env[variable] = `${onPath}-missing`;
+      let caught: Error | undefined;
+      try {
+        yield* deps.agentProcessEnv!(agent, legacy);
+      } catch (error) {
+        caught = error instanceof Error ? error : new Error(String(error));
+      }
+      expect(caught?.message).toContain(variable);
+      delete process.env[variable];
+    }
   });
 });

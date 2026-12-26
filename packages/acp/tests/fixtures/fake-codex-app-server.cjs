@@ -122,6 +122,18 @@ if (WRITERS) {
   });
 }
 
+if (process.env.FAKE_CODEX_LAUNCH_LOG) {
+  fs.appendFileSync(
+    process.env.FAKE_CODEX_LAUNCH_LOG,
+    JSON.stringify({
+      execPath: process.execPath,
+      version: process.argv.includes("--version"),
+      appServer: process.argv.includes("app-server"),
+      argv: process.argv.slice(2),
+    }) + "\n",
+  );
+}
+
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.120.0");
   process.exit(0);

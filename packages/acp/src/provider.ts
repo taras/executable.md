@@ -99,6 +99,7 @@ import type {
 import { AgentSessionRouteError } from "./session-route.ts";
 import type { AgentSessionRoute, AgentSessionRouteStore } from "./session-route.ts";
 import {
+  carriedSessionStore,
   createAcpRuntime,
   createAgentRegistry,
   createRuntimeStore,
@@ -1472,7 +1473,15 @@ function* useAcpxProviderState(
       }
       if (build.adapterCommand !== undefined) {
         options.agentRegistry = pinnedRegistry(build.agentName, build.adapterCommand);
+      } else {
+        options.sessionStore = carriedSessionStore(store, registry, build.agentName);
       }
+    } else {
+      options.sessionStore = carriedSessionStore(
+        store,
+        registry,
+        dependencies?.agentProcessEnv === undefined ? undefined : agentName,
+      );
     }
     return options;
   }

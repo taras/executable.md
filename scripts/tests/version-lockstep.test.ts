@@ -39,6 +39,13 @@ import {
 import type { TransferProvenance } from "../lib/bun-transfer.ts";
 import { checkBunWorkspaceLock, parseBunLockText } from "../lib/bun-workspace-lock.ts";
 import {
+  GHOSTTY_VT_OUTPUT,
+  GHOSTTY_VT_RECIPE,
+  parseGhosttyRecipe,
+  verifyGhosttyModule,
+} from "../lib/ghostty-vt-recipe.ts";
+import { GhosttyDownloads } from "../lib/prepare-ghostty-vt.ts";
+import {
   assertBunLaunchFlags,
   assertBunPrepared,
   resolveExecutableOutput,
@@ -790,7 +797,7 @@ function* preparedBunFixture(): Operation<PreparedBunFixture> {
   }
 
   // Real generated fixed outputs from this Deno-prepared worktree.
-  for (const fixedOut of [CLAUDE_SNAPSHOT_OUTPUT, MARKDOWN_BOUNDARY_OUTPUT]) {
+  for (const fixedOut of [CLAUDE_SNAPSHOT_OUTPUT, MARKDOWN_BOUNDARY_OUTPUT, GHOSTTY_VT_OUTPUT]) {
     yield* ensureDir(dirname(join(root, fixedOut)));
     yield* copyFile(join(repoDir, fixedOut), join(root, fixedOut));
   }
@@ -1289,6 +1296,10 @@ describe("native Bun fixed readiness preflight (F4)", () => {
       "packages/core/vendor/markdown-boundary/Cargo.lock",
       "packages/core/vendor/markdown-boundary/src/lib.rs",
       "packages/core/vendor/markdown-boundary/src/indent.rs",
+      "packages/cli/vendor/ghostty-vt/recipe.json",
+      "scripts/lib/ghostty-vt-recipe.ts",
+      "scripts/lib/prepare-ghostty-vt.ts",
+      "packages/cli/ghostty-vt-NOTICE.txt",
     ]) {
       expect(BUN_FIXED_SOURCE_INPUTS).toContain(fixed);
     }
@@ -1374,6 +1385,15 @@ describe("native Bun fixed readiness preflight (F4)", () => {
         "corrupted output origin",
         (r) => {
           Object.assign(Object(Reflect.get(Object(r.fixedOutputs), "markdownBoundary")), {
+            origin: "transfer",
+          });
+        },
+        "does not match recorded Bun readiness",
+      ],
+      [
+        "corrupted ghostty origin",
+        (r) => {
+          Object.assign(Object(Reflect.get(Object(r.fixedOutputs), "ghosttyVt")), {
             origin: "transfer",
           });
         },
@@ -1533,6 +1553,10 @@ describe("native Bun fixed readiness preflight (F4)", () => {
       "packages/core/vendor/markdown-boundary/Cargo.lock",
       "packages/core/vendor/markdown-boundary/src/lib.rs",
       "packages/core/vendor/markdown-boundary/src/indent.rs",
+      "packages/cli/vendor/ghostty-vt/recipe.json",
+      "scripts/lib/ghostty-vt-recipe.ts",
+      "scripts/lib/prepare-ghostty-vt.ts",
+      "packages/cli/ghostty-vt-NOTICE.txt",
     ];
     for (const rel of fixedInputs) {
       const restore = yield* sameLengthRestoredMtimeMutate(join(fx.root, rel), (bytes) =>
@@ -1559,6 +1583,7 @@ describe("native Bun fixed readiness preflight (F4)", () => {
     const payloads = [
       CLAUDE_SNAPSHOT_OUTPUT,
       MARKDOWN_BOUNDARY_OUTPUT,
+      GHOSTTY_VT_OUTPUT,
       `${TTY_GENERATED_OUTPUT}/${ttyNames[0]!}`,
     ];
     for (const rel of payloads) {
@@ -1922,6 +1947,12 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
       fx.root,
     );
     expect(`sendWin: ${sendWin.code} ${sendWin.stderr}`).toBe("sendWin: 0 ");
+    expect((yield* until(readdir(mdPacket))).sort()).toEqual(["markdown-boundary.ts", "receipt"]);
+    expect((yield* until(readdir(winPacket))).sort()).toEqual([
+      "markdown-boundary.ts",
+      "receipt",
+      "tty",
+    ]);
 
     // Also verify the Linux x64 deno-2.9.5 sender mode against a Deno readiness directory.
     const denoPacket = join(packetsDir, "deno-md-tty");
@@ -2005,6 +2036,64 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
     expect(extraGenRes.code).not.toBe(0);
     expect(extraGenRes.stderr).toContain("unexpected entries in packages/core/generated");
     yield* rm(extraGen);
+
+    // Extra, damaged or symlinked Ghostty entry in packages/cli/generated refused by markdown+tty sender.
+    const extraCliGen = join(fx.root, "packages/cli/generated/extra.ts");
+    yield* writeTextFile(extraCliGen, "export {};\n");
+    const extraCliGenRes = yield* runCmd(
+      "bash",
+      [
+        "scripts/bun-transfer.sh",
+        rev,
+        "aarch64-apple-darwin",
+        "bun-1.5.0",
+        "markdown+tty",
+        join(packetsDir, "extra-cli-gen"),
+      ],
+      fx.root,
+    );
+    expect(extraCliGenRes.code).not.toBe(0);
+    expect(extraCliGenRes.stderr).toContain("unexpected entries in packages/cli/generated");
+    yield* rm(extraCliGen);
+
+    const ghosttyFull = join(fx.root, GHOSTTY_VT_OUTPUT);
+    const origGhosttyBytes = yield* until(readFile(ghosttyFull));
+    yield* writeTextFile(ghosttyFull, "export const ghosttyVtBase64 = '';\n");
+    const badGhosttyRes = yield* runCmd(
+      "bash",
+      [
+        "scripts/bun-transfer.sh",
+        rev,
+        "aarch64-apple-darwin",
+        "bun-1.5.0",
+        "markdown+tty",
+        join(packetsDir, "bad-ghostty"),
+      ],
+      fx.root,
+    );
+    expect(badGhosttyRes.code).not.toBe(0);
+    expect(badGhosttyRes.stderr).toContain("ghostty-vt.ts hash");
+
+    const ghosttyCopy = join(packetsDir, "ghostty-copy.ts");
+    yield* until(writeFile(ghosttyCopy, origGhosttyBytes));
+    yield* rm(ghosttyFull);
+    yield* until(symlink(ghosttyCopy, ghosttyFull));
+    const linkGhosttyRes = yield* runCmd(
+      "bash",
+      [
+        "scripts/bun-transfer.sh",
+        rev,
+        "aarch64-apple-darwin",
+        "bun-1.5.0",
+        "markdown+tty",
+        join(packetsDir, "link-ghostty"),
+      ],
+      fx.root,
+    );
+    expect(linkGhosttyRes.code).not.toBe(0);
+    expect(linkGhosttyRes.stderr).toContain("generated Ghostty module is missing or linked");
+    yield* rm(ghosttyFull);
+    yield* until(writeFile(ghosttyFull, origGhosttyBytes));
 
     // Real receiver admission across all three target policies.
     expect(
@@ -2236,6 +2325,12 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
     // Remove existing generated outputs and readiness record to simulate a fresh Windows receiver after install.
     const savedClaude = join(fx.parent, "saved-claude.ts");
     yield* copyFile(join(fx.root, CLAUDE_SNAPSHOT_OUTPUT), savedClaude);
+    const ghosttyRecipe = parseGhosttyRecipe(yield* readTextFile(join(fx.root, GHOSTTY_VT_RECIPE)));
+    const ghosttyWasm = verifyGhosttyModule(
+      GHOSTTY_VT_OUTPUT,
+      yield* until(readFile(join(fx.root, GHOSTTY_VT_OUTPUT))),
+      ghosttyRecipe,
+    );
     yield* rm(join(fx.root, "packages/acp/generated"), { recursive: true });
     yield* rm(join(fx.root, "packages/core/generated"), { recursive: true });
     yield* rm(join(fx.root, "packages/cli/generated"), { recursive: true });
@@ -2249,9 +2344,15 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
     });
     expect(admitted).toBeDefined();
 
-    // Prove ZERO compiler/subprocess calls occur for transferred Markdown & tty roles.
+    // Prove ZERO compiler/subprocess calls occur for transferred Markdown & tty roles,
+    // while Ghostty prepares locally from its pinned recipe via prepareGhosttyVt.
     let spawnedProcesses = 0;
+    const ghosttyDownloads: string[] = [];
     yield* scoped(function* () {
+      yield* GhosttyDownloads.set(function* (url) {
+        ghosttyDownloads.push(url);
+        return ghosttyWasm;
+      });
       yield* ProcessApi.around({
         // deno-lint-ignore require-yield
         *exec([command, options]) {
@@ -2274,6 +2375,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
       });
     });
     expect(spawnedProcesses).toBe(0);
+    expect(ghosttyDownloads).toEqual([ghosttyRecipe.url]);
 
     // Delete the external packet directory completely; offline preflight and Web rebuild still succeed!
     yield* rm(winPacket, { recursive: true });
@@ -2493,6 +2595,7 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
         *prepareClaude() {},
         prepareLocalMarkdown: overrides.prepareLocalMarkdown ?? function* () {},
         *prepareLocalTty() {},
+        *prepareGhostty() {},
       });
 
     // 1. Producer failure leaves readiness absent and preserves primary error.

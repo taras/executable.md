@@ -4,9 +4,10 @@
  * exact patched upstream commits and travel as a generated module so source, npm
  * and compiled distributions execute identical bytes.
  *
- * A snapshot materializes under its SHA-256. Durable identity is provider, package,
- * version and digest; the quoted host-local launch path is never retained in a
- * session or sealed artifact.
+ * A snapshot materializes under its SHA-256. Durable adapter identity is
+ * provider, package, version and digest; the host-local launch path is omitted
+ * from durable adapter identities and sealed artifacts, while ACPX session
+ * records on this host retain the launch command and argument vector.
  *
  * Stage privately, publish by one rename and verify the published tree before
  * use, including when another attempt won. Recovery of an abandoned non-empty
@@ -32,8 +33,8 @@ import {
   hostCodexExecutable,
   useQuietProcessOutput,
 } from "@executablemd/runtime";
-import { createAgentRegistry } from "./acpx-runtime.ts";
-import type { AcpAgentRegistry } from "./acpx-runtime.ts";
+import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
+import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
 import { Buffer } from "node:buffer";
@@ -137,6 +138,25 @@ function parseMarker(raw: string): Published | undefined {
   }
 }
 
+/**
+ * Package-private marker on factory-built {@link EmbeddedAdapters} instances
+ * carrying the structured two-member launch pairs alongside their legacy XMD
+ * command strings. Defined as an own enumerable symbol so object-spread
+ * decorators (such as `{ ...embedded, *materialize() {} }`) preserve it, while
+ * injected command-only test adapters remain unqualified.
+ */
+const CARRIED_EMBEDDED_LAUNCHES = Symbol.for("executablemd.acp.carried-embedded-launches/v1");
+
+function carriedLaunchTable(
+  adapters: EmbeddedAdapters,
+): ReadonlyMap<string, CarriedAgentLaunch> | undefined {
+  const value: unknown = Reflect.get(adapters, CARRIED_EMBEDDED_LAUNCHES);
+  if (!(value instanceof Map)) {
+    return undefined;
+  }
+  return value;
+}
+
 export interface EmbeddedAdapters {
   /** Every provider this host carries an adapter for. */
   readonly providers: readonly string[];
@@ -154,16 +174,18 @@ export interface EmbeddedAdapters {
    *
    * The path on its own, for a caller that needs to inspect or verify it rather
    * than launch it. Host-local like {@link EmbeddedAdapters.command}, and
-   * retained nowhere.
+   * omitted from durable adapter identity and sealed artifacts.
    */
   executablePath(provider: string): string;
   /**
-   * The command that launches one provider's embedded adapter here.
+   * The legacy quoted XMD command coordinate for one provider's embedded
+   * adapter on this host.
    *
-   * The host-local half, and never retained. Answers before the adapter is on
-   * disk, because the path is the snapshot's digest beneath a known root. The
-   * path is quoted: a materialization root may contain a space, and an unquoted
-   * command would split there.
+   * Answers before the adapter is on disk, because the path is the snapshot's
+   * digest beneath a known root. Session keys, ownership tuples, routes and
+   * selector matching compare against this spelling; live execution passes the
+   * structured `["node", executablePath]` vector through the overlay so spaces
+   * and platform path separators survive without command-line splitting.
    */
   command(provider: string): string;
   /**
@@ -207,6 +229,17 @@ function tarballOf(snapshot: EmbeddedAdapterSnapshot): Uint8Array {
 /** Where one snapshot's entry point lands once npm has installed it. */
 function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
   return join(installedPackage(root, snapshot), "dist", "index.js");
+}
+
+/**
+ * The legacy quoted XMD command coordinate for one materialized adapter entry.
+ *
+ * Kept byte-for-byte for XMD session keys, ownership tuples, routes, selector
+ * matching and legacy records. Live execution passes the structured
+ * `["node", entry]` vector instead.
+ */
+function legacyCommandFor(entry: string): string {
+  return `node "${entry.replaceAll('"', '\\"')}"`;
 }
 
 /** The adapter package itself, as npm unpacked it from the snapshot. */
@@ -580,7 +613,17 @@ export function createEmbeddedAdapters(
     }
   }
 
-  return {
+  const carriedLaunches = new Map<string, CarriedAgentLaunch>(
+    EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => {
+      const entry = entryPoint(root, snapshot);
+      const argv = Object.freeze(["node", entry] as const);
+      const legacyCommand = legacyCommandFor(entry);
+      const renderedCommand = agentCommandIdentity(argv);
+      return [snapshot.provider, Object.freeze({ legacyCommand, renderedCommand, argv })];
+    }),
+  );
+
+  const adapters: EmbeddedAdapters = {
     providers: [...byProvider.keys()],
 
     identity(provider: string): string {
@@ -593,11 +636,7 @@ export function createEmbeddedAdapters(
     },
 
     command(provider: string): string {
-      // Quoted, and with any embedded quote escaped: ACPX splits this command
-      // line, and a root holding a space or a quote would otherwise become two
-      // arguments or an unterminated one.
-      const path = entryPoint(root, snapshotFor(provider)).replaceAll('"', '\\"');
-      return `node "${path}"`;
+      return legacyCommandFor(entryPoint(root, snapshotFor(provider)));
     },
 
     *materialize(provider: string): Operation<void> {
@@ -652,6 +691,12 @@ export function createEmbeddedAdapters(
       }
     },
   };
+  return Object.defineProperty(adapters, CARRIED_EMBEDDED_LAUNCHES, {
+    value: carriedLaunches,
+    enumerable: true,
+    configurable: false,
+    writable: false,
+  });
 }
 
 /**
@@ -674,19 +719,47 @@ export function createEmbeddedAdapters(
  * not quietly become the published adapter that names no turn — finding out by
  * retaining nothing is the failure this exists to remove.
  *
- * `resolve` answers without touching the disk on both paths. The embedded
- * command is the snapshot's digest beneath a known root, so it is settled by
- * the bytes this build carries, which is what lets a session key be derived
- * before anything has been materialized.
+ * `resolve` answers without touching the disk on both paths. For factory-built
+ * embedded adapters whose command and entry path remain unchanged, it returns a
+ * fresh `["node", executablePath]` argument vector carrying its released quoted
+ * `command()` coordinate privately on that vector, so delegating registry
+ * decorators (such as the REPL's headless-children wrapper) preserve XMD
+ * session keys, routes, ownership, host selection and store compatibility while
+ * replaced registries receive no conversion. Injected command-only adapters
+ * keep their string command unchanged.
  */
 export function overlaidAdapterRegistry(
   adapters: EmbeddedAdapters,
   baseline: AcpAgentRegistry = createAgentRegistry(),
 ): AcpAgentRegistry {
   const embedded = new Set(adapters.providers);
+  const carried = carriedLaunchTable(adapters);
+
+  function carriedFor(agentName: string): CarriedAgentLaunch | undefined {
+    if (!embedded.has(agentName) || carried === undefined) {
+      return undefined;
+    }
+    const pair = carried.get(agentName);
+    if (pair === undefined) {
+      return undefined;
+    }
+    if (
+      adapters.command(agentName) !== pair.legacyCommand ||
+      adapters.executablePath(agentName) !== pair.argv[1]
+    ) {
+      return undefined;
+    }
+    return pair;
+  }
+
   return {
-    resolve: (agentName: string) =>
-      embedded.has(agentName) ? adapters.command(agentName) : baseline.resolve(agentName),
+    resolve: (agentName: string) => {
+      if (!embedded.has(agentName)) {
+        return baseline.resolve(agentName);
+      }
+      const pair = carriedFor(agentName);
+      return pair === undefined ? adapters.command(agentName) : tagCarriedAgentArgv(pair);
+    },
     // Both, deduplicated: the embedded providers are ACPX names this build
     // resolves differently, not names it adds.
     list: () => [...new Set([...baseline.list(), ...adapters.providers])],

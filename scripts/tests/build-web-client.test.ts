@@ -656,6 +656,8 @@ describe("prepared Claude preflight", () => {
     for (const name of yield* readdir(new URL(tty, REPO_ROOT))) {
       yield* copyFile(new URL(`${tty}${name}`, REPO_ROOT), new URL(`${tty}${name}`, root));
     }
+    const ghostty = "packages/cli/generated/ghostty-vt.ts";
+    yield* copyFile(new URL(ghostty, REPO_ROOT), new URL(ghostty, root));
     const path = "packages/acp/generated/claude-snapshot.ts";
     expect(unprepared(root)).toContain(`${path} is missing`);
     expect(() => assertPrepared(root)).toThrow("deno task setup");

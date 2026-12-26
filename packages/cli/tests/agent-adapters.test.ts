@@ -20,14 +20,23 @@ import { fileURLToPath } from "node:url";
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { API, exec, useQuietProcessOutput } from "@executablemd/runtime";
+import { API, exec, useHostFiles, useQuietProcessOutput } from "@executablemd/runtime";
+import { collect, retainedSource } from "@executablemd/core";
+import { executeInstalled } from "@executablemd/core/host";
+import { agentIdentityComponents } from "@executablemd/agent/host";
+import { InMemoryStream } from "@executablemd/durable-streams";
+import { createAcpxSessionStore, createMemorySessionRouteStore } from "@executablemd/acp";
 import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
 import type { EmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import { agentCommandIdentity, resolveAgentCommand } from "../../acp/src/acpx-runtime.ts";
+import { deriveSessionKey } from "../../acp/src/session-key.ts";
+import { readPeerMethods, writeEmbeddedPeer } from "../../acp/tests/released-peer.ts";
+import { makeCoordinator } from "../../acp/tests/helpers.ts";
 import { useScope, scoped, ensure, lift, until } from "effection";
 import type { Operation } from "effection";
 
@@ -39,6 +48,8 @@ import {
 import type { AgentStack } from "../src/agent-stack.ts";
 import { planWriterDependencies } from "../src/plan-writer-profile.ts";
 import type { PlanWriterProviderInputs } from "../src/plan-writer-profile.ts";
+import { assembleReplProfile } from "../src/repl-profile.ts";
+import { NO_PLUGINS } from "../src/plugin-host.ts";
 import { runPlan } from "../src/plan.ts";
 import { AGENT, createPlanHarness, useWorkingDirectory } from "./support/plan-harness.ts";
 import { ASSEMBLY_PROFILES, ASSEMBLY_SOURCE } from "./support/assembly-profiles.ts";
@@ -104,20 +115,30 @@ function dependenciesFrom(stack: AgentStack): PlanWriterProviderInputs {
 describe("Tier AE — embedded adapters on the run and plan paths", () => {
   it("AE1: the run path resolves an embedded agent to this build's own adapter", function* () {
     const root = adapterRoot();
-    const adapters = createEmbeddedAdapters(root);
-    const registry = hostAcpDependencies(stackWith(adapters)).agentRegistry;
-    if (registry === undefined) {
-      throw new Error("the run path handed its provider no agent registry");
-    }
+    const spacedRoot = join(root, "Application Support", "xmd runs");
+    for (const candidate of [root, spacedRoot]) {
+      const adapters = createEmbeddedAdapters(candidate);
+      const deps = hostAcpDependencies(stackWith(adapters));
+      const registry = deps.agentRegistry;
+      if (registry === undefined) {
+        throw new Error("the run path handed its provider no agent registry");
+      }
 
-    for (const agent of EMBEDDED) {
-      const command = registry.resolve(agent);
-      expect(command).toBe(adapters.command(agent));
-      // The failure this replaces: ACPX's own table resolves both of these to
-      // an `npx` of a published adapter, pinned by the version range that build
-      // recorded rather than by the snapshot this one carries.
-      expect(command).not.toContain("npx");
-      expect(command).toContain(root);
+      for (const agent of EMBEDDED) {
+        const command = registry.resolve(agent);
+        expect(command).toEqual(["node", adapters.executablePath(agent)]);
+        expect(resolveAgentCommand(registry, agent)).toBe(adapters.command(agent));
+        // The failure this replaces: ACPX's own table resolves both of these to
+        // an `npx` of a published adapter, pinned by the version range that build
+        // recorded rather than by the snapshot this one carries.
+        expect(command).not.toContain("npx");
+        expect(Array.isArray(command) ? command[1] : command).toContain(candidate);
+        expect(deps.adapterBuild?.(agent, adapters.command(agent))).toEqual({
+          version: expect.any(String),
+          digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+        });
+      }
+      expect(yield* exists(candidate)).toBe(false);
     }
   });
 
@@ -153,7 +174,8 @@ describe("Tier AE — embedded adapters on the run and plan paths", () => {
     }
 
     for (const agent of EMBEDDED) {
-      expect(registry.resolve(agent)).toBe(adapters.command(agent));
+      expect(registry.resolve(agent)).toEqual(["node", adapters.executablePath(agent)]);
+      expect(resolveAgentCommand(registry, agent)).toBe(adapters.command(agent));
       expect(registry.resolve(agent)).not.toContain("npx");
     }
     // Beside the clauses that make it a ceiling, not instead of them.
@@ -279,14 +301,18 @@ function* assemblyInputs(
   name: string,
   verify = checkEnvironment,
   inspect?: (journals: readonly SubprocessJournal[]) => void,
-  options: { oversizedPlan?: boolean; sink?: Writable } = {},
+  options: { oversizedPlan?: boolean; plain?: boolean; sink?: Writable } = {},
 ): Operation<void> {
-  // The root carries a space and `npx`, so the launcher check below must read
-  // the executable rather than search the whole command line.
-  const prefix = join(tmpdir(), "xmd assemblies npx ");
+  // Spaced root checks quoting/whitespace boundaries; plain root ensures
+  // ACPX's vector spelling differs from the legacy quoted XMD coordinate.
+  const prefix = join(tmpdir(), options.plain ? "xmd-assemblies-npx-" : "xmd assemblies npx ");
   const root = yield* until(realpath(yield* until(mkdtemp(prefix))));
   yield* ensure(() => rm(root, { recursive: true, force: true }));
-  const entry = createEmbeddedAdapters(join(root, "adapters")).executablePath(agent);
+  const adapters = createEmbeddedAdapters(join(root, "adapters"));
+  const entry = adapters.executablePath(agent);
+  if (options.plain) {
+    expect(agentCommandIdentity(["node", entry])).not.toBe(adapters.command(agent));
+  }
   const host = join(root, agent);
   const variable = agent === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
   yield* writeTextFile(host, "#!/bin/sh\nexit 0\n");
@@ -330,7 +356,7 @@ function* assemblyInputs(
             expect(input.environment).toBeUndefined();
           } else {
             expect(input.environment).toEqual({ [variable]: host });
-            expect(input.command).toBe(`node "${entry}"`);
+            expect(input.command).toEqual(["node", entry]);
           }
         }
       }
@@ -340,12 +366,122 @@ function* assemblyInputs(
 }
 
 describe(ASSEMBLY_SUITE, () => {
-  const claude =
-    "HC3/HC4: run, Plan and REPL deliver the host selection to probe and live runtimes";
-  const codex =
-    "H3: run, Plan and REPL deliver the host Codex selection to probe and live runtimes";
-  it(claude, () => assemblyInputs("claude", claude));
-  it(codex, () => assemblyInputs("codex", codex));
+  for (const [agent, prefix] of [
+    ["claude", "HC3/HC4"],
+    ["codex", "H3"],
+  ] as const) {
+    const subject = agent === "codex" ? "host Codex selection" : "host selection";
+    const spaced = `${prefix}: run, Plan and REPL deliver the ${subject} to probe and live runtimes`;
+    const plain = `${prefix} (plain root): run, Plan and REPL deliver the ${subject} when vector and legacy spellings differ`;
+    it(spaced, () => assemblyInputs(agent, spaced));
+    it(plain, () => assemblyInputs(agent, plain, checkEnvironment, undefined, { plain: true }));
+  }
+
+  for (const agent of EMBEDDED) {
+    it(`REPL root provider preserves legacy key, host selection and record command on a plain root (${agent})`, function* () {
+      const root = yield* until(realpath(yield* useTempDirectory(`xmd-repl-plain-${agent}-`)));
+      const workdir = join(root, "workspace");
+      const storeDir = join(root, "store");
+      yield* ensureDir(join(workdir, ".git"));
+      yield* ensureDir(storeDir);
+
+      const embedded = createEmbeddedAdapters(join(root, "adapters"));
+      const legacyCommand = embedded.command(agent);
+      const entry = embedded.executablePath(agent);
+      const argv = ["node", entry];
+      const rendered = agentCommandIdentity(argv);
+      expect(rendered).not.toBe(legacyCommand);
+
+      yield* writeEmbeddedPeer(entry, root);
+      const logPath = join(root, "methods.jsonl");
+      const store = createAcpxSessionStore(storeDir);
+      const routes = createMemorySessionRouteStore();
+      const owner = makeCoordinator();
+      const legacyKey = deriveSessionKey(legacyCommand, workdir, "repl-chat");
+      expect(deriveSessionKey(rendered, workdir, "repl-chat")).not.toBe(legacyKey);
+      const variable = agent === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
+      const selectedCommands: string[] = [];
+
+      function* runReplTurn(promptText: string): Operation<unknown> {
+        return yield* scoped(function* () {
+          yield* useHostFiles();
+          yield* API.Env.around({
+            // deno-lint-ignore require-yield
+            *cwd() {
+              return workdir;
+            },
+          });
+          const stack: AgentStack = {
+            provider: "acpx",
+            defaultAgent: agent,
+            permissionMode: "deny-all",
+            adapters: { ...embedded, *materialize() {} },
+          };
+          yield* assembleReplProfile(stack, NO_PLUGINS, {
+            planWriterRoot: join(root, "plans"),
+            acp: {
+              ...hostAcpDependencies(stack),
+              sessionStore: store,
+              routeStore: routes,
+              coordinator: owner.coordinator,
+              advertiseNativeLaunch: [agent],
+              advertiseClientNativeAttachment: ["claude"],
+              // deno-lint-ignore require-yield
+              *agentProcessEnv(name: string, command: string) {
+                selectedCommands.push(command);
+                return name === agent && command === legacyCommand
+                  ? { [variable]: `/selected/${agent}` }
+                  : undefined;
+              },
+            },
+          });
+          const execution = yield* executeInstalled(
+            {
+              ...retainedSource(
+                join(workdir, "turn.md"),
+                `<Session name="repl-chat"><Prompt text="${promptText}" /></Session>`,
+              ),
+              stream: new InMemoryStream(),
+            },
+            [{ components: agentIdentityComponents() }],
+          );
+          return yield* collect(execution);
+        });
+      }
+
+      const expectedRecord = {
+        agentCommand: legacyCommand,
+        agentArgv: argv,
+        acpSessionId: "fixed-session",
+        agentSessionId: "native-fixed-session",
+      };
+      expect(yield* runReplTurn("marker")).toContain("answer:marker");
+      expect(selectedCommands.length).toBeGreaterThan(0);
+      expect(selectedCommands.every((command) => command === legacyCommand)).toBe(true);
+      expect(yield* until(store.load(legacyKey))).toMatchObject(expectedRecord);
+      expect(yield* until(store.load(deriveSessionKey(rendered, workdir, "repl-chat")))).toBe(
+        undefined,
+      );
+      expect(
+        owner.acquisitions.every(
+          (entry) => entry.key.agent === legacyCommand && entry.key.sessionKey === legacyKey,
+        ),
+      ).toBe(true);
+      const tuple = { provider: "acpx", agent: legacyCommand, sessionKey: legacyKey };
+      const route = yield* routes.read(tuple);
+      expect(route).toMatchObject({ route: "acp-first", ...tuple });
+
+      // A second REPL scope reopens the same legacy record without creating a new session.
+      yield* writeTextFile(logPath, "");
+      expect(yield* runReplTurn("recall")).toContain("answer:recall:marker");
+      const methods = (yield* readPeerMethods(logPath)).map(([method]) => method);
+      expect(methods).not.toContain("session/new");
+      expect(methods).toContain("session/load");
+      expect(methods).toContain("session/prompt");
+      expect(yield* until(store.load(legacyKey))).toMatchObject(expectedRecord);
+      expect(yield* routes.read(tuple)).toEqual(route);
+    });
+  }
 
   for (const oversizedPlan of [false, true]) {
     const witness = oversizedPlan

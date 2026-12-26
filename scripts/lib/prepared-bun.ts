@@ -25,6 +25,12 @@ import {
 import type { GitTransferProbe, ProducerOrigin, TransferProvenance } from "./bun-transfer.ts";
 import { checkBunWorkspaceLock, parseBunLockText } from "./bun-workspace-lock.ts";
 import {
+  GHOSTTY_VT_OUTPUT,
+  GHOSTTY_VT_RECIPE,
+  parseGhosttyRecipe,
+  verifyGhosttyModule,
+} from "./ghostty-vt-recipe.ts";
+import {
   BUN_PREPARED_MARKER,
   CLAUDE_SNAPSHOT_OUTPUT,
   MARKDOWN_BOUNDARY_OUTPUT,
@@ -51,6 +57,7 @@ export const BUN_FIXED_SOURCE_INPUTS: readonly string[] = [
   ...new Set([
     ...PREPARED_INPUTS.filter((input) => input !== "deno.lock"),
     "packages/core/markdown-boundary-NOTICE.txt",
+    "packages/cli/ghostty-vt-NOTICE.txt",
     "packages/cli/vendor/tty/host.mjs",
     "packages/cli/vendor/tty/encoder/Cargo.toml",
     "packages/cli/vendor/tty/encoder/Cargo.lock",
@@ -183,6 +190,11 @@ export interface BunPreparedRecord {
       readonly directory: typeof TTY_GENERATED_OUTPUT;
       readonly origin: ProducerOrigin;
       readonly files: Readonly<Record<string, string>>;
+    };
+    readonly ghosttyVt: {
+      readonly path: typeof GHOSTTY_VT_OUTPUT;
+      readonly sha256: string;
+      readonly origin: "local";
     };
   };
   readonly transfer: TransferProvenance | null;
@@ -901,14 +913,20 @@ function verifyFixedOutputs(
     moduleSha256: mdModuleHash,
   });
 
-  // Terminal runtime (exact 21 regular files)
+  // Terminal runtime (exact 21 regular files) and Ghostty terminal module
   assertNoLinkedParent(root, TTY_GENERATED_OUTPUT);
   const cliGenEntries = readDirSorted(
     join(root, "packages/cli/generated"),
     "packages/cli/generated",
   );
-  if (cliGenEntries.length !== 1 || cliGenEntries[0] !== "tty") {
-    throw new Error(`packages/cli/generated: expected [tty], actual [${cliGenEntries.join(", ")}]`);
+  if (
+    cliGenEntries.length !== 2 ||
+    cliGenEntries[0] !== "ghostty-vt.ts" ||
+    cliGenEntries[1] !== "tty"
+  ) {
+    throw new Error(
+      `packages/cli/generated: expected [ghostty-vt.ts, tty], actual [${cliGenEntries.join(", ")}]`,
+    );
   }
   const ttyRecipe = readJsonRecord(
     join(root, "packages/cli/vendor/tty/recipe.json"),
@@ -954,6 +972,14 @@ function verifyFixedOutputs(
     ttyFiles[name] = actualHash;
   }
 
+  // Ghostty terminal module (non-evaluative verification against pinned recipe)
+  assertNoLinkedParent(root, GHOSTTY_VT_OUTPUT);
+  const ghosttyRecipe = parseGhosttyRecipe(
+    readRegularBytes(join(root, GHOSTTY_VT_RECIPE), GHOSTTY_VT_RECIPE).toString("utf8"),
+  );
+  const ghosttyBytes = readRegularBytes(join(root, GHOSTTY_VT_OUTPUT), GHOSTTY_VT_OUTPUT);
+  verifyGhosttyModule(GHOSTTY_VT_OUTPUT, ghosttyBytes, ghosttyRecipe);
+
   return {
     claudeSnapshot: {
       path: CLAUDE_SNAPSHOT_OUTPUT,
@@ -969,6 +995,11 @@ function verifyFixedOutputs(
       directory: TTY_GENERATED_OUTPUT,
       origin: roles.tty,
       files: ttyFiles,
+    },
+    ghosttyVt: {
+      path: GHOSTTY_VT_OUTPUT,
+      sha256: ghosttyRecipe.moduleSha256,
+      origin: roles.ghostty,
     },
   };
 }
@@ -1157,7 +1188,8 @@ function parsePreparedRecord(bytes: Buffer): BunPreparedRecord {
     !isPlainObject(outputsObj.claudeSnapshot) ||
     !isPlainObject(outputsObj.markdownBoundary) ||
     !isPlainObject(outputsObj.tty) ||
-    !isPlainObject(outputsObj.tty.files)
+    !isPlainObject(outputsObj.tty.files) ||
+    !isPlainObject(outputsObj.ghosttyVt)
   ) {
     throw new Error(`${BUN_PREPARED_MARKER} has malformed nested readiness fields`);
   }
@@ -1324,6 +1356,13 @@ export function verifyBunPrepared({
   );
   if (ttyDiff !== undefined) {
     throw new Error(`${ttyDiff} — prepare a new clean checkout with Bun setup`);
+  }
+  if (
+    recorded.fixedOutputs.ghosttyVt.path !== current.fixedOutputs.ghosttyVt.path ||
+    recorded.fixedOutputs.ghosttyVt.sha256 !== current.fixedOutputs.ghosttyVt.sha256 ||
+    recorded.fixedOutputs.ghosttyVt.origin !== current.fixedOutputs.ghosttyVt.origin
+  ) {
+    throw new Error(`${GHOSTTY_VT_OUTPUT} does not match recorded Bun readiness`);
   }
 
   return recorded;

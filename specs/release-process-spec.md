@@ -805,7 +805,8 @@ inputs name it. A package that ships its *first* document adds one entry to
 
 ## 10. Canonical compile inputs
 
-The imported prepared Claude module travels through the canonical graph for every target; no whole producer tree or archive is included (§11). The prepared terminal runtime's modules travel the same way, and its notice is one named include (§12).
+The imported prepared Claude module travels through the canonical graph for every target; no whole producer tree or archive is included (§11). The prepared terminal runtime's modules travel the same way, and its notice is one named include (§12). The prepared Ghostty module and
+its notice travel through the same compile inputs (§14).
 
 `deno compile` embeds what `--include` names and nothing else, and reports no
 omission: the binary compiles, runs, and fails at the moment a person asks it
@@ -919,13 +920,13 @@ Effection.
    non-translated hardware execution on macOS and Windows. Producer and receiver
    roles follow one host table:
 
-   | Native target | Claude | Markdown | tty | Web and executable |
-   | --- | --- | --- | --- | --- |
-   | `aarch64-apple-darwin` | local | local | local | local |
-   | `x86_64-apple-darwin` | local | transfer | local | local |
-   | `x86_64-unknown-linux-gnu` | local | local | local | local |
-   | `aarch64-unknown-linux-gnu` | local | transfer | local | local |
-   | `x86_64-pc-windows-msvc` | local | transfer | transfer | local |
+   | Native target | Claude | Markdown | tty | Ghostty | Web and executable |
+   | --- | --- | --- | --- | --- | --- |
+   | `aarch64-apple-darwin` | local | local | local | local | local |
+   | `x86_64-apple-darwin` | local | transfer | local | local | local |
+   | `x86_64-unknown-linux-gnu` | local | local | local | local | local |
+   | `aarch64-unknown-linux-gnu` | local | transfer | local | local | local |
+   | `x86_64-pc-windows-msvc` | local | transfer | transfer | local | local |
 
    On receiving hosts, `scripts/lib/bun-transfer.ts` admits `--from <dir>` before
    installation. Packets are produced on a trusted Linux x64 or Apple silicon
@@ -934,6 +935,8 @@ Effection.
    alone). The packet contains only `receipt` (ASCII LF: `xmd-bun-inputs-1`,
    full commit, full tree, sender target, producer mode, sorted SHA-256 lines),
    `markdown-boundary.ts`, and (for Windows) the 21 regular files under `tty/`.
+   Ghostty is never carried in transfer packets: setup fetches and verifies the
+   pinned upstream release directly on every host (§14).
    Admission verifies receipt format, trusted sender, local Git `HEAD` commit
    and tree without replacement objects, raw tracked bytes against that tree,
    and local recipe hashes without evaluating received TypeScript.
@@ -943,8 +946,8 @@ Effection.
    in a clean private environment through a joined child that stops on
    `SIGINT`/`SIGTERM` before comparing `bun.lock`. It immediately validates the
    isolated store layout and §10 direct package identities before importing
-   Effection, then runs Claude (§11), Markdown (§13), tty (§12) and initial
-   canonical Web (§8) in order.
+   Effection, then runs Claude (§11), Markdown (§13), tty (§12), Ghostty (§14)
+   and initial canonical Web (§8) in order.
 4. **Readiness publication and offline builds.** After rechecking fixed inputs,
    installed layout, fixed outputs and complete initial Web, setup publishes
    `node_modules/.xmd-bun-prepared.json` last via `replaceThroughStaging()`.
@@ -1030,7 +1033,15 @@ ownership on every row, with no terminal and no agent. A Deno process and a Bun
 process each own one session in turn. While either does, both the Deno `xmd` and
 the executable inspect the session and neither can recover it. Once the owner is
 killed, the build of the other runtime recovers it. A session's construction route
-is the first one published, whichever runtime reads it.
+is the first one published, whichever runtime reads it. On the Windows x64 row
+the same suite adds a real embedded-adapter group for both `claude` and `codex`
+through `xmd.exe run` with Node and npm on `PATH` and spaced home, adapter,
+workspace and executable directories: it materializes the digest-verified
+adapters, drives Bun-compiled native doubles for the host CLIs (one via `PATH`
+and one via explicit override), verifies first-turn creation, persisted
+two-member `agentArgv`, continuation of a legacy string-only record without
+`agentArgv`, live Deno-owner contention refusal, and explicit current-revision
+recovery after the owner dies.
 
 `scripts/tests/bun-sidekick-sessions.test.ts` moves a real chat on every macOS and
 Linux row. It moves a retained Claude and a retained Codex Sidekick
@@ -1049,8 +1060,8 @@ recipe (§13) refuses.
 Each row checks out the repository, sets up Bun 1.5.0 and the Deno peer, and
 downloads those generated modules. It then runs
 `bun --no-install scripts/setup-bun-deps.ts`, records its host, rebuilds the
-Claude module in scratch to compare it (§11), checks the Markdown module (§13)
-and terminal runtime (§12),
+Claude module in scratch to compare it (§11), checks the Markdown module (§13),
+terminal runtime (§12) and Ghostty module (§14),
 and runs its suites in that order. A failed check fails the row. The remaining
 checks and suites still run after a successful host step unless cancelled.
 The dependency command is the dependency phase of setup alone. It
@@ -1502,3 +1513,22 @@ endings unmodified, and neither needs a running workflow.
 A failed candidate is discarded, and the module is never placed in a prepared
 checkout. The hash proves the module's content. That it belongs to `REV` rests on
 these comparisons and on the channel.
+
+## 14. Prepared Ghostty terminal module
+
+Round Output uses the official Ghostty `libghostty-vt` 1.1.0 size-optimized
+WebAssembly release. The recipe pins the upstream URL, module size, SHA-256,
+and generated module digest. The upstream Minisign signature on the checksum
+manifest is verified against Ghostty's published release key before a recipe
+pin is accepted. Changing the version or artifact requires repeating
+verification and recording its provenance beside the recipe.
+
+`deno task deps`, as used by `deno task setup`, obtains the pinned module,
+verifies its bytes, and stages the generated import atomically. A changed
+recipe or altered generated module invalidates preparation. Published packages,
+the standalone binary, and native Bun CI consume the prepared module with its
+MIT notice. On `standalone-bun` rows, `scripts/verify-ghostty-bun.ts` verifies
+the delivered generated module against the recipe without evaluating it;
+separate Bun checkouts prepare it locally during `scripts/setup-bun.ts` (§10)
+and re-verify it offline before loading third-party modules. Builds, checks and
+Round Output need no download or Ghostty installation.

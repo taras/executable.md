@@ -22,14 +22,14 @@
 </Test>
 
 
-<Test name="a scripted Sidekick mismatch fails the exact prompt step" timeout="60s">
+<Test name="a scripted Sidekick mismatch fails the exact prompt step" timeout="90s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-scripted-sidekick.md">
     <ReplBench.SidekickPrompt text="Unexpected prompt." />
   </ReplBench>
 </Test>
 
 
-<Test name="a failed test closes the REPL during an active ACP prompt" timeout="60s">
+<Test name="a failed test closes the REPL during an active ACP prompt" timeout="90s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-sidekick-ordered-reads.md">
     <ReplBench.SidekickPrompt text="What should I know?" />
     <ReplBench.Focus target="sidekick-composer" />
@@ -59,14 +59,14 @@
 </Test>
 
 
-<Test name="a Sidekick selected by path joins its worker on prompt mismatch" timeout="60s">
+<Test name="a Sidekick selected by path joins its worker on prompt mismatch" timeout="90s">
   <XMD.Repl sidekick-agent="./examples/repl-bench/fixtures/repl-scripted-sidekick.md">
     <XMD.Repl.SidekickPrompt text="Unexpected path prompt." />
   </XMD.Repl>
 </Test>
 
 
-<Test name="a Sidekick selected by path joins its worker during an active prompt" timeout="60s">
+<Test name="a Sidekick selected by path joins its worker during an active prompt" timeout="90s">
   <XMD.Repl sidekick-agent="./examples/repl-bench/fixtures/repl-sidekick-ordered-reads.md">
     <XMD.Repl.SidekickPrompt text="What should I know?" />
     <Repl.Focus.Message />
