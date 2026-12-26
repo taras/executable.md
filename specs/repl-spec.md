@@ -2629,45 +2629,53 @@ Output previews start at the first nonblank line. Entry output and Sidekick
 replies preserve indentation, internal spacing and recorded output.
 
 An addressed Sidekick exchange keeps the person's message and the explicit
-Output from its saved replies. A control result or entry result that reached a
-completed receiving turn appears as a separate `[X]` row, or as a row of the
-group described below when it only reads. The association
-comes from the response and request records. A queued person's message keeps
-its own request even when the same prompt delivers earlier feedback.
-When Follow sends a Round result with a waiting message, the Round shows
-`↳ [X] Round n result sent to Sidekick with 1 waiting message` and the
-delivered message appears once in the Sidekick chat with
-`· sent with Round n result`. Both labels use the admitted Round's number.
-The live association appears when the combined prompt begins and stays
-inspectable after its delivery is recorded. Reopening restores the recorded
-association. Other messages stay in the waiting queue until dispatched, and
-the reply shows the provider's evaluated Output. See the
+Output from its saved replies. A queued person's message keeps its own request
+even when the same prompt delivers earlier feedback. When Follow sends a Round
+result with a waiting message, the Round's receipt reads
+`↳ Result sent to Sidekick with 1 waiting message`. The delivered message
+appears once in chat with `· sent with Round n result`. The association comes
+from response and request records. It appears when the combined prompt begins
+and remains inspectable after delivery. Reopening restores it. Other messages
+stay queued until dispatched. See the
 [combined Round and message journey](./sidekick.test.md#round-result-with-a-waiting-message).
 
-Consecutive control results share one group in the Sidekick chat when every
-command behind them only read something. The group is always open. Its `[S]`
-heading reads **Exploring** in the active lifecycle color while the results of
-such a response are being answered, and **Explored** in the metadata color
-afterwards. The word carries the state without the color. The heading takes no
-focus. Each result adds one row below it, `↳` and a sentence, once its receiving
-turn completes, and that row is the result's own feedback row under the same
-receipt. It leaves out `[X]` and `result sent to Sidekick`. While the next turn
-runs, its `⠋ Sidekick · Automatic feedback · generating` status is the group's last
-line. Where that does not fit beside the turn's time, `Automatic feedback · ` is left
-out before anything is cut.
+### Sidekick's steps under each Round
 
-A group begins with the first such result after a person's message, a Sidekick
-reply with Output or a Round, and the next one of those ends it. A reply that
-says something and then reads begins a group below itself. A turn that ran
-nothing and said nothing neither ends a group nor adds a row. A group never
-crosses into another conversation. These responses also end a group and keep
-their own feedback rows outside it:
+The Sidekick conversation lists automatic work under the Round whose result
+that work answers. It uses the recorded result and response associations, so a
+read of a different Round or a project file belongs to the Round that prompted
+the read. The Round heading, first line, status, agent and permission rows keep
+their order. The following rows come after them, in this order when present.
 
-- one that changes something, waits for a decision or runs a command this build
-  does not know to be a read, even beside reads
-- one whose command has no recorded outcome, or whose packet reports a refusal
-  with no failed command recorded for it
-- one that failed, stopped or was saved without an evaluated reply
+| Row | Admission | Opens |
+| --- | --- | --- |
+| `↳ Started by Sidekick` | A recorded Sidekick submission admitted the Round | The submitting turn's Source |
+| `↳ Result sent to Sidekick` | The Round result reached its receiving turn | Output containing the delivered result |
+| `↳ Explored · Checked Round 186’s history` | Sidekick did automatic work in response to the Round | The operation's Output and its Source |
+
+Only the first exploration row says **Explored**. Later rows use `↳` and a
+sentence. While the automatic work continues, **Exploring** uses the active
+lifecycle color and the action sentence uses metadata color. A silent turn
+that only drafts and starts the next Round is reached through the new Round's
+**Started by Sidekick** row. A person-started Round has no such row. Result
+receipts use their recorded links, including every Round when one packet
+delivers more than one result. Where records establish no single Round for
+subsequent work, the work keeps its conversation position.
+
+A person message, a Sidekick reply with Output, and the next Round each start a
+new group. Read results following a person message or a Sidekick reply keep
+one always-open `[S] Exploring` or `[S] Explored` heading. The heading takes
+no focus. A turn that ran nothing and said nothing adds no row and leaves that
+group open. Results that change something, wait for a decision, or have no
+recorded read outcome keep their own inspectable feedback rows. A group never
+crosses conversations.
+
+When recorded drafting or submission fails before a next Round exists, the
+originating Round shows `↳ × Couldn’t start the next Round` in failure color
+with the recorded reason below it. After a person message or Sidekick reply,
+the same row stays there. It opens the failed turn and remains after a later
+successful attempt. Other failed or stopped automatic turns keep visible rows
+where they happened. The reading uses the same records when reopened.
 
 The rows are fixed sentences filled in from the recorded commands. They say
 what happened and never why, and no agent writes them.
@@ -2694,7 +2702,14 @@ alone. The row then says less: `Searched saved text`, `Read a file` or
 `Read a Round's output`. Terminal control characters in a shown value are drawn
 inert.
 
-Clicking a feedback row or pressing Enter on it opens Output in Selected Work.
+Activating an inspectable row under a Round opens **Sidekick’s work** with
+`Round n` in metadata color beside the heading. The default is Output, except
+**Started by Sidekick**, which opens Source. Both tabs and the underlying
+receipt and turn destinations remain reachable. At 72×20 the inspection opens
+in the Rounds outlet and the Sidekick tab returns to the conversation. Escape
+closes the inspection and restores the originating row and its reading position.
+
+Clicking a feedback row or pressing Enter on it opens Output.
 The receipt URL identifies the conversation, originating response and receiving
 turn. Source shows the saved XMD of that response. A file result shows the path,
 returned text and any refused submission. **Recorded packet** opens its complete
