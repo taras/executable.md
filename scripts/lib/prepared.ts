@@ -24,8 +24,15 @@
 /** Where preparation records what it prepared from. Inside `node_modules/`, which is untracked. */
 export const PREPARED_MARKER = "node_modules/.xmd-prepared";
 
+/** Where a separate Bun checkout records its prepared state. Inside `node_modules/`, untracked. */
+export const BUN_PREPARED_MARKER = "node_modules/.xmd-bun-prepared.json";
+
 export const MARKDOWN_BOUNDARY_SOURCE = "packages/core/vendor/markdown-boundary/";
 export const MARKDOWN_BOUNDARY_OUTPUT = "packages/core/generated/markdown-boundary.ts";
+export const CLAUDE_SNAPSHOT_OUTPUT = "packages/acp/generated/claude-snapshot.ts";
+export const TTY_GENERATED_OUTPUT = "packages/cli/generated/tty";
+export const WEB_CLIENT_OUTPUT = "packages/web/generated/client-bundle.ts";
+export const WEB_BUN_RECEIPT = "packages/web/generated/.bun-client.json";
 
 /** The files whose contents decide whether a preparation is still current. */
 export const PREPARED_INPUTS = [

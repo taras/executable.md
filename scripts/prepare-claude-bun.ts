@@ -4,11 +4,12 @@
  * Usage:
  *   bun --no-install scripts/prepare-claude-bun.ts [--compare]
  *
- * This runs in a separate checkout that `scripts/setup-bun-deps.ts` installed:
- * `ci.yml`'s `standalone-bun` rows, or a disposable reproduction of one. `deno
- * task setup` prepares every other checkout. Without a flag it writes the
- * generated module there. `--compare` leaves the module it was given alone,
- * rebuilds it in scratch and refuses any difference.
+ * This is a low-level native producer probe for separate Bun checkouts
+ * (`ci.yml`'s `standalone-bun` rows or a disposable reproduction), and is also
+ * invoked by `scripts/setup-bun.ts`. `deno task setup` prepares contributor
+ * worktrees. Without a flag it writes the generated module there. `--compare`
+ * leaves the module it was given alone, rebuilds it in scratch and refuses any
+ * difference.
  *
  * It verifies and packs through the builder Deno uses. Only the programs differ:
  * Bun derives a lock from upstream's `package-lock.json`, installs from it and

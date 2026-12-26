@@ -1,20 +1,32 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
+import {
+  all,
+  createSignal,
+  ensure,
+  race,
+  scoped,
+  sleep,
+  spawn,
+  until,
+  withResolvers,
+} from "effection";
 import type { Operation } from "effection";
-import { copyFile, ensureDir, exists, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { ExecError, ProcessApi, Stdio } from "@effectionx/process";
+import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { exec, ExecError, ProcessApi, Stdio } from "@effectionx/process";
 import type { ExecOptions, ExitStatus, Process } from "@effectionx/process";
 import { Buffer } from "node:buffer";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, lstat, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 
+import { bunProcessHost, groupEnded } from "../lib/bun-producer-process.ts";
 import { sha256 } from "../lib/claude-snapshot-module.ts";
 import {
+  BUN_PREPARED_MARKER,
   MARKDOWN_BOUNDARY_OUTPUT,
   MARKDOWN_BOUNDARY_SOURCE,
   PREPARED_MARKER,
@@ -22,6 +34,7 @@ import {
 import { FileRenames, FileWrites } from "../lib/staged-write.ts";
 import { prepareMarkdownWithBun } from "../prepare-markdown-bun.ts";
 import type { ProcessHost } from "../prepare-markdown-bun.ts";
+import { HOLDER } from "./fixtures/tty-bun-fixture.ts";
 
 const REPO = new URL("../../", import.meta.url);
 const CRATE = [
@@ -69,11 +82,14 @@ interface Producer {
   /** The bytes the compiler leaves, or how it runs instead. */
   wasm?: Uint8Array;
   build?: (target: string, start: Start) => Operation<Process>;
+  /** Override any rustup stage with a custom Process. */
+  onStage?: (stage: Stage, args: string[], start: Start) => Operation<Process | undefined>;
   /** Changes to the crate's own files, by name. */
   edit?: (name: string, text: string) => string;
   /** The module already there, or none. */
   module?: Uint8Array | string | null;
   host?: ProcessHost;
+  limit?: number;
 }
 
 const STAGES: Stage[] = ["toolchain list", "target list", "rustc", "fetch", "build"];
@@ -151,6 +167,12 @@ function wasmOf(module: Uint8Array): Uint8Array {
   return Buffer.from(encoded ?? "", "base64");
 }
 
+function* writeBuiltWasm(target: string, wasm: Uint8Array): Operation<void> {
+  const release = join(target, TARGET, "release");
+  yield* ensureDir(release);
+  yield* until(writeFile(join(release, "xmd_markdown_boundary.wasm"), wasm));
+}
+
 /**
  * The real crate and recipe in a directory whose name holds a space, with a
  * double for Rustup. The compiler double leaves the module Deno prepared here, so
@@ -178,21 +200,25 @@ function* useProducer(change: Producer = {}) {
   const calls: Call[] = [];
   const rustup: Parameters<typeof ProcessApi.around>[0] = {
     *exec([command, options], next) {
+      if (command !== "rustup") {
+        return yield* next(command, options);
+      }
       const args = options.arguments ?? [];
       const stage = stageOf(args);
       calls.push({ stage, command, args, cwd: options.cwd, shell: options.shell });
+      const start: Start = (program, given) => next(program, { ...options, arguments: given });
+      if (change.onStage) {
+        const custom = yield* change.onStage(stage, args, start);
+        if (custom !== undefined) {
+          return custom;
+        }
+      }
       if (stage === "build") {
         const target = args[args.indexOf("--target-dir") + 1] ?? "";
         if (change.build) {
-          return yield* change.build(target, (program, given) =>
-            next(program, { ...options, arguments: given }),
-          );
+          return yield* change.build(target, start);
         }
-        const release = join(target, TARGET, "release");
-        yield* ensureDir(release);
-        yield* until(
-          writeFile(join(release, "xmd_markdown_boundary.wasm"), change.wasm ?? wasmOf(reference)),
-        );
+        yield* writeBuiltWasm(target, change.wasm ?? wasmOf(reference));
       }
       return ended(change.answers?.[stage] ?? SUCCESS[stage], command, options);
     },
@@ -201,14 +227,30 @@ function* useProducer(change: Producer = {}) {
   yield* ProcessApi.around(rustup, { at: "min" });
 
   return {
+    base,
+    root,
     calls,
     crate,
     output,
     reference,
     run: (...args: string[]): Operation<void> =>
-      prepareMarkdownWithBun({ root, args, bun: "1.5.0", host: change.host ?? process }),
+      prepareMarkdownWithBun({
+        root,
+        args,
+        bun: "1.5.0",
+        host: change.host ?? bunProcessHost(),
+        limit: change.limit,
+      }),
     attempt: (args: string[], bun: string | undefined): Operation<string> =>
-      refusalOf(prepareMarkdownWithBun({ root, args, bun, host: process })),
+      refusalOf(
+        prepareMarkdownWithBun({
+          root,
+          args,
+          bun,
+          host: change.host ?? bunProcessHost(),
+          limit: change.limit,
+        }),
+      ),
     stages: (): Stage[] => calls.map(({ stage }) => stage),
     target(): string {
       const build = calls.find(({ stage }) => stage === "build");
@@ -228,6 +270,7 @@ function* useProducer(change: Producer = {}) {
       }
       expect(yield* readTextFile(join(dirname(output), SIBLING))).toBe("owned elsewhere");
       expect(yield* exists(join(base, PREPARED_MARKER))).toBe(false);
+      expect(yield* exists(join(base, BUN_PREPARED_MARKER))).toBe(false);
       for (const { args } of calls.filter(({ stage }) => stage === "build")) {
         expect(yield* exists(args[args.indexOf("--target-dir") + 1]!)).toBe(false);
       }
@@ -297,8 +340,73 @@ function alive(pid: number): boolean {
   }
 }
 
+function* stateOf(pid: number): Operation<string> {
+  const listed = yield* exec("ps", { arguments: ["-o", "stat=", "-p", String(pid)] }).join();
+  return listed.stdout.trim();
+}
+
+function* running(pid: number): Operation<boolean> {
+  const state = yield* stateOf(pid);
+  return state !== "" && !state.startsWith("Z");
+}
+
+function* waitUntilReaped(pid: number): Operation<void> {
+  yield* within(`process ${pid} to exit`, {
+    *[Symbol.iterator]() {
+      while (yield* running(pid)) {
+        yield* sleep(10);
+      }
+    },
+  });
+}
+
+function* holderPid(held: string): Operation<number> {
+  const path = join(held, "pid");
+  yield* appears(path);
+  return Number(yield* readTextFile(path));
+}
+
+function* stoppedWriting(held: string, pid: number): Operation<void> {
+  expect([pid, yield* running(pid)]).toEqual([pid, false]);
+  const writes = join(held, "writes");
+  const size = function* (): Operation<number> {
+    return (yield* exists(writes)) ? (yield* until(lstat(writes))).size : 0;
+  };
+  const before = yield* size();
+  yield* sleep(60);
+  expect(yield* size()).toBe(before);
+}
+
 function system(code: string): Error {
   return Object.assign(new Error(`kill ${code}`), { code });
+}
+
+function signalledHost(host: ProcessHost, signals: unknown[]): ProcessHost {
+  return {
+    ...host,
+    kill(pid, signal) {
+      if (signal !== 0) {
+        signals.push(signal);
+      }
+      return host.kill(pid, signal);
+    },
+  };
+}
+
+function driverCommand(driver: string, state: string): { command: string; arguments: string[] } {
+  if (process.versions.bun) {
+    return { command: process.execPath, arguments: ["--no-install", driver, state] };
+  }
+  if ("Deno" in globalThis) {
+    return {
+      command: process.execPath,
+      arguments: ["run", "--allow-all", "--frozen", driver, state],
+    };
+  }
+  return {
+    command: fileURLToPath(new URL("../../node_modules/.bin/tsx", import.meta.url)),
+    arguments: [driver, state],
+  };
 }
 
 describe("Markdown preparation with Bun: entry and tools", () => {
@@ -408,10 +516,14 @@ describe("Markdown preparation with Bun: entry and tools", () => {
     yield* scoped(function* () {
       const missing = yield* useProducer({
         answers: { "target list": { stdout: "x86_64-host\n" }, "target add": { code: 1 } },
+        host: {
+          ...bunProcessHost(),
+          environment: { ...process.env, HTTPS_PROXY: "http://user:secret@proxy.invalid" },
+        },
       });
       const refused = yield* missing.attempt([], "1.5.0");
-      expect(refused).toContain("code: 1");
-      expect(refused).toContain(`rustup target add --toolchain 1.99.1 ${TARGET}`);
+      expect(refused).toBe(`rustup target add --toolchain 1.99.1 ${TARGET} exited 1`);
+      expect(refused).not.toContain("secret");
       expect(missing.stages()).toEqual(["toolchain list", "target list", "target add"]);
       yield* missing.unpublished();
     });
@@ -429,8 +541,13 @@ describe("Markdown preparation with Bun: entry and tools", () => {
 describe("Markdown preparation with Bun: inputs and failure", () => {
   const damaged = Buffer.from("not the pinned WASM");
   const cases: [string, Producer, string, Stage[]][] = [
-    ["a failed fetch", { answers: { fetch: { code: 101 } } }, "code: 101", STAGES.slice(0, 4)],
-    ["a failed build that left output", { answers: { build: { code: 101 } } }, "code: 101", STAGES],
+    ["a failed fetch", { answers: { fetch: { code: 101 } } }, "exited 101", STAGES.slice(0, 4)],
+    [
+      "a failed build that left output",
+      { answers: { build: { code: 101 } } },
+      "exited 101",
+      STAGES,
+    ],
     ["other compiled bytes", { wasm: damaged }, "Markdown boundary WASM: expected SHA-256", STAGES],
     [
       "another module expectation",
@@ -537,20 +654,245 @@ while [ ! -f "$gate/$role.release" ] && [ "$i" -lt 1000 ]; do sleep 0.02; i=$((i
     yield* producer.unpublished();
   });
 
-  it("waits for what a failed build left running", function* () {
-    const program = yield* held();
-    const producer = yield* useProducer({ build: program.build });
+  it("escalates SIGTERM to SIGKILL for a stubborn live descendant writer with closed streams", function* () {
+    const heldDir = yield* useTempDirectory("markdown-stubborn-");
+    const signals: unknown[] = [];
+    const producer = yield* useProducer({
+      host: signalledHost(bunProcessHost(), signals),
+      build: (_target, start) => start("perl", ["-e", HOLDER, heldDir, "stubborn-orphan", "-1"]),
+    });
+    const task = yield* spawn(() => producer.run());
+    const writerPid = yield* holderPid(heldDir);
+
+    let returned = false;
+    const begun = performance.now();
+    const halting = yield* spawn(function* () {
+      yield* task.halt();
+      returned = true;
+    });
+    // Stubborn descendant ignores SIGTERM for the 2-second grace window.
+    yield* race([halting, sleep(300)]);
+    expect({
+      returned,
+      writerRunning: yield* running(writerPid),
+      targetPresent: yield* exists(producer.target()),
+    }).toEqual({
+      returned: false,
+      writerRunning: true,
+      targetPresent: true,
+    });
+
+    yield* within("SIGTERM to SIGKILL escalation", halting);
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(performance.now() - begun).toBeLessThan(5_000);
+    yield* stoppedWriting(heldDir, writerPid);
+    yield* producer.unpublished();
+  });
+
+  it("stops a stubborn descendant writer after leader failure or broken exit 0", function* () {
+    yield* all(
+      (
+        [
+          ["killed leader", "sigkill", "was stopped by SIGKILL"],
+          ["failed leader", 7, "exited 7"],
+          ["broken exit 0", 0, "exited 0 and left a process running"],
+        ] as const
+      ).map(([name, mode, expectedMessage]) =>
+        scoped(function* () {
+          const heldDir = yield* useTempDirectory("markdown-orphan-");
+          const signals: unknown[] = [];
+          let leaderPid = 0;
+          const producer = yield* useProducer({
+            host: signalledHost(bunProcessHost(), signals),
+            *build(_target, start) {
+              const exitArg = mode === "sigkill" ? "-1" : String(mode);
+              const child = yield* start("perl", [
+                "-e",
+                HOLDER,
+                heldDir,
+                "stubborn-orphan",
+                exitArg,
+              ]);
+              leaderPid = child.pid;
+              return child;
+            },
+          });
+          const refused = yield* spawn(() => refusalOf(producer.run()));
+          const writerPid = yield* holderPid(heldDir);
+          if (mode === "sigkill") {
+            process.kill(leaderPid, "SIGKILL");
+          }
+          const message = yield* within(name, refused);
+          expect([name, message]).toEqual([name, expect.stringContaining(expectedMessage)]);
+          expect([name, signals]).toEqual([name, ["SIGTERM", "SIGKILL"]]);
+          yield* stoppedWriting(heldDir, writerPid);
+          yield* producer.unpublished();
+        }),
+      ),
+    );
+  });
+
+  it("completes within the bound when an exited descendant stays unreaped", function* () {
+    for (const [code, outcome] of [
+      [-1, "halted"],
+      [7, "exited 7"],
+      [0, "published"],
+    ] as const) {
+      yield* scoped(function* () {
+        const heldDir = yield* useTempDirectory("markdown-zombie-");
+        let keeper = 0;
+        // Release and reap the keeper outside the build's scope on every exit path.
+        yield* ensure(function* () {
+          yield* writeTextFile(join(heldDir, "release"), "");
+          if (keeper > 0) {
+            yield* waitUntilReaped(keeper);
+          }
+        });
+        const signals: unknown[] = [];
+        const reference = yield* until(readFile(new URL(MARKDOWN_BOUNDARY_OUTPUT, REPO)));
+        const producer = yield* useProducer({
+          host: signalledHost(bunProcessHost(), signals),
+          *build(target, start) {
+            if (code === 0) {
+              yield* writeBuiltWasm(target, wasmOf(reference));
+            }
+            return yield* start("perl", ["-e", HOLDER, heldDir, "zombie", String(code)]);
+          },
+        });
+        const task = yield* spawn(function* () {
+          try {
+            yield* producer.run();
+            return "published";
+          } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+          }
+        });
+        keeper = yield* holderPid(heldDir);
+        const begun = performance.now();
+        if (code === -1) {
+          yield* within("bounded zombie halt", task.halt());
+        } else {
+          expect(yield* within(`bounded zombie ${outcome}`, task)).toContain(outcome);
+        }
+        expect(performance.now() - begun).toBeLessThan(2_000);
+        // The keeper is still alive holding the zombie unreaped after preparation finished.
+        expect(yield* running(keeper)).toBe(true);
+        expect(signals).toEqual(code === -1 ? ["SIGTERM"] : []);
+        expect(yield* exists(producer.target())).toBe(false);
+        if (code === 0) {
+          expect((yield* until(readFile(producer.output))).equals(producer.reference)).toBe(true);
+          expect(yield* exists(join(producer.base, PREPARED_MARKER))).toBe(false);
+          expect(yield* exists(join(producer.base, BUN_PREPARED_MARKER))).toBe(false);
+        } else {
+          yield* producer.unpublished();
+        }
+      });
+    }
+  });
+
+  it("abandons a real entry with retained scratch, diagnostic, first failure, and no marker", function* () {
+    const work = yield* useTempDirectory("markdown-abandon-");
+    const tmpdir = join(work, "tmp");
+    const binDir = join(work, "bin");
+    const heldDir = join(work, "held");
+    const checkout = join(work, "checkout");
+    const crate = join(checkout, MARKDOWN_BOUNDARY_SOURCE);
+    yield* ensureDir(tmpdir);
+    yield* ensureDir(binDir);
+    yield* ensureDir(heldDir);
+    yield* ensureDir(join(crate, "src"));
+    for (const name of CRATE) {
+      const text = yield* readTextFile(new URL(MARKDOWN_BOUNDARY_SOURCE + name, REPO));
+      yield* writeTextFile(join(crate, name), text);
+    }
+    const output = join(checkout, MARKDOWN_BOUNDARY_OUTPUT);
+    yield* ensureDir(dirname(output));
+    yield* writeTextFile(output, PRIOR);
+
+    const holderScript = join(work, "holder.pl");
+    yield* writeTextFile(holderScript, HOLDER);
+    const fakeRustup = join(binDir, "rustup");
+    yield* writeTextFile(
+      fakeRustup,
+      `#!/bin/sh
+case "$*" in
+  "toolchain list") printf '1.99.1-x86_64-host (active)\\n';;
+  "target list"*) printf '${TARGET}\\n';;
+  *" rustc --version --verbose") printf 'rustc 1.99.1\\ncommit-hash: ${COMMIT}\\nrelease: 1.99.1\\n';;
+  *" cargo fetch "*) exit 0;;
+  *" cargo build "*) exec perl '${holderScript}' '${heldDir}' escaped 0;;
+  *) exit 64;;
+esac
+`,
+    );
+    yield* until(chmod(fakeRustup, 0o755));
+
+    const stateFile = join(work, "state.json");
+    yield* writeTextFile(
+      stateFile,
+      JSON.stringify({
+        root: pathToFileURL(`${checkout}/`).href,
+        args: [],
+        limit: 1_500,
+        tmpdir,
+        binDir,
+      }),
+    );
+
+    let escapedPid = 0;
+    yield* ensure(function* () {
+      yield* writeTextFile(join(heldDir, "release"), "");
+      if (escapedPid > 0) {
+        yield* waitUntilReaped(escapedPid);
+      }
+      // Clean up the intentionally retained build scratch once the fixture is reaped.
+      yield* rm(tmpdir, { recursive: true, force: true });
+    });
+
+    const driver = fileURLToPath(
+      new URL("./fixtures/markdown-preparation-driver.ts", import.meta.url),
+    );
+    const launch = driverCommand(driver, stateFile);
+    const child = yield* ProcessApi.operations.exec(launch.command, {
+      arguments: launch.arguments,
+      cwd: fileURLToPath(REPO),
+    });
+    const errors: Uint8Array[] = [];
+    yield* child.around({
+      *stderr([bytes], next) {
+        errors.push(bytes);
+        return yield* next(bytes);
+      },
+    });
+    escapedPid = yield* holderPid(heldDir);
+    const status = yield* within("abandoned Markdown entry to exit", child.join());
+    expect(status.code).toBe(1);
+
+    const report = Buffer.concat(errors).toString();
+    expect(report).toContain("the preparation did not finish within 1.5 seconds\n");
+    expect(report).toMatch(/process group \d+ could not be stopped: it has gone, and a process/);
+    const kept = yield* readdir(tmpdir);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatch(/^xmd-markdown-boundary-/);
+    expect(report).toContain(`Stop it, then remove ${join(tmpdir, kept[0]!)}`);
+    expect(yield* running(escapedPid)).toBe(true);
+    expect(yield* readTextFile(output)).toBe(PRIOR);
+    expect(yield* exists(join(checkout, PREPARED_MARKER))).toBe(false);
+    expect(yield* exists(join(checkout, BUN_PREPARED_MARKER))).toBe(false);
+  });
+
+  it("stops a stubborn build when the preparation time limit expires", function* () {
+    const heldDir = yield* useTempDirectory("markdown-timeout-");
+    const producer = yield* useProducer({
+      limit: 1_500,
+      build: (_target, start) => start("perl", ["-e", HOLDER, heldDir, "stubborn-orphan", "-1"]),
+    });
     const refused = yield* spawn(() => refusalOf(producer.run()));
-    yield* ensure(() => program.release("member"));
-    yield* program.pid("leader");
-    const member = yield* program.pid("member");
-    process.kill(yield* program.pid("leader"), "SIGKILL");
-    yield* program.told("member");
-    expect(yield* exists(producer.target())).toBe(true);
-    yield* program.release("member");
-    expect(yield* within("the failure", refused)).toContain("signal: SIGKILL");
-    expect(alive(member)).toBe(false);
-    expect(yield* program.wrote("member")).toBe(true);
+    const writerPid = yield* holderPid(heldDir);
+    expect(yield* within("timeout refusal", refused)).toBe(
+      "the preparation did not finish within 1.5 seconds",
+    );
+    yield* stoppedWriting(heldDir, writerPid);
     yield* producer.unpublished();
   });
 
@@ -588,11 +930,18 @@ while [ ! -f "$gate/$role.release" ] && [ "$i" -lt 1000 ]; do sleep 0.02; i=$((i
     return { producer, task, close };
   }
 
-  it("waits for a build on Windows without signalling it", function* () {
+  it("waits for a build on Windows without signalling or listing processes", function* () {
     const signals: unknown[] = [];
+    let listed = 0;
     const { producer, task, close } = yield* simulated({
+      ...bunProcessHost(),
       platform: "win32",
+      arch: "x64",
       kill: (...signal) => signals.push(signal),
+      *processes() {
+        listed += 1;
+        return "";
+      },
     });
     let returned = false;
     const halting = yield* spawn(function* () {
@@ -607,40 +956,352 @@ while [ ! -f "$gate/$role.release" ] && [ "$i" -lt 1000 ]; do sleep 0.02; i=$((i
     close.resolve();
     yield* within("the halt to return", halting);
     expect(signals).toEqual([]);
+    expect(listed).toBe(0);
     yield* producer.unpublished();
   });
 
-  it("signals only an unfinished group, and reports a refused signal once the build closed", function* () {
-    const signals: [number, unknown][] = [];
+  it("distinguishes mixed live-and-zombie groups, EPERM, and exact PGIDs", function* () {
+    const group = 4242;
+    const mixedUnderZero = yield* groupEnded(
+      {
+        kill: () => true,
+        *processes() {
+          return `1 Ss\n${group} Z\n${group} S+\n`;
+        },
+      },
+      group,
+    );
+    expect(mixedUnderZero).toEqual({ ok: true, value: false });
+
+    const mixedUnderEperm = yield* groupEnded(
+      {
+        kill() {
+          throw system("EPERM");
+        },
+        *processes() {
+          return `1 Ss\n${group} Z\n${group} R+\n`;
+        },
+      },
+      group,
+    );
+    expect(mixedUnderEperm).toEqual({ ok: true, value: false });
+
+    // Mixed live+zombie during halt must escalate SIGTERM -> SIGKILL until the live member exits,
+    // then settle cleanly while the zombie and another group (`42420 R`) remain listed.
+    const signals: unknown[] = [];
+    let killed = false;
     const { producer, task, close } = yield* simulated({
-      platform: "linux",
+      ...bunProcessHost(),
+      platform: "darwin",
       kill(pid, signal) {
-        signals.push([pid, signal]);
-        throw system(signal === "SIGTERM" ? "EPERM" : "ESRCH");
+        if (pid !== -group) {
+          throw system("ESRCH");
+        }
+        if (signal !== 0) {
+          signals.push(signal);
+        }
+        if (signal === "SIGKILL") {
+          killed = true;
+        }
+        throw system("EPERM");
+      },
+      *processes() {
+        return killed
+          ? `    1 Ss\n${group} Z\n${String(group).padStart(8)} Zs+ \n${group}0 R\n`
+          : `    1 Ss\n${group} Z\n${group} S+\n${group}0 R\n`;
+      },
+      abandon(message) {
+        throw new Error(message);
       },
     });
-    const halting = yield* spawn(() => refusalOf(task.halt()));
-    yield* race([halting, sleep(100)]);
-    expect(yield* exists(producer.target())).toBe(true);
     close.resolve();
-    expect(yield* within("the halt to return", halting)).toBe("kill EPERM");
-    expect(signals.filter(([, signal]) => signal === "SIGTERM")).toEqual([[-4242, "SIGTERM"]]);
-    expect(signals.at(-1)).toEqual([-4242, 0]);
+    const halting = yield* spawn(() => task.halt());
+    yield* race([halting, sleep(300)]);
+    expect(killed).toBe(false);
+    expect(yield* exists(producer.target())).toBe(true);
+    yield* within("mixed live+zombie escalation", halting);
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
     yield* producer.unpublished();
+
+    // Unlisted group that vanished between ps and the follow-up kill(0) check settles cleanly.
+    let checks = 0;
+    const reference = yield* until(readFile(new URL(MARKDOWN_BOUNDARY_OUTPUT, REPO)));
+    const producerRace = yield* useProducer({
+      host: {
+        ...bunProcessHost(),
+        platform: "darwin",
+        kill(pid) {
+          if (pid === -group) {
+            checks += 1;
+            throw system(checks === 1 ? "EPERM" : "ESRCH");
+          }
+          throw system("ESRCH");
+        },
+        *processes() {
+          return "1 Ss\n";
+        },
+      },
+      *build(target) {
+        yield* writeBuiltWasm(target, wasmOf(reference));
+        return ended({}, "rustup", {}, group);
+      },
+    });
+    yield* producerRace.run();
+    expect(checks).toBe(2);
+    expect((yield* until(readFile(producerRace.output))).equals(producerRace.reference)).toBe(true);
   });
 
-  it("reports a tool's failure before the failure to clean up after it", function* () {
-    const producer = yield* useProducer({
-      answers: { fetch: { code: 101 } },
-      host: {
-        platform: "linux",
-        kill() {
-          throw system(producer?.stages().includes("fetch") ? "EPERM" : "ESRCH");
+  it("stops signalling once ESRCH reports the group gone", function* () {
+    const group = 2 ** 31 - 1;
+    yield* all(
+      (
+        [
+          { name: "delayed close after ESRCH", closing: 2_200, abandons: false },
+          { name: "escaped open output after ESRCH", closing: undefined, abandons: true },
+        ] as const
+      ).map(({ name, closing, abandons }) =>
+        scoped(function* () {
+          const sent: unknown[] = [];
+          const left = withResolvers<void>();
+          const closed = withResolvers<ExitStatus>();
+          let output = "open";
+          yield* spawn(function* () {
+            yield* left.operation;
+            if (closing !== undefined) {
+              yield* sleep(closing);
+              output = "closed";
+              closed.resolve({ code: 0 });
+            }
+          });
+          const abandoned: string[] = [];
+          const producer = yield* useProducer({
+            host: {
+              ...bunProcessHost(),
+              platform: "linux",
+              kill(pid, signal) {
+                if (pid === -group) {
+                  sent.push(signal);
+                  left.resolve();
+                }
+                throw system("ESRCH");
+              },
+              *processes() {
+                return `${group} R\n`;
+              },
+              abandon(message) {
+                abandoned.push(message);
+                throw new Error(message);
+              },
+            },
+            *build() {
+              const silent = createSignal<Uint8Array, void>();
+              return {
+                pid: group,
+                stdin: { send() {} },
+                stdout: silent,
+                stderr: silent,
+                *around() {},
+                join: () => closed.operation,
+                expect: () => closed.operation,
+              };
+            },
+          });
+          const task = yield* spawn(() => producer.run());
+          yield* within(name, {
+            *[Symbol.iterator]() {
+              while (!producer.stages().includes("build")) {
+                yield* sleep(5);
+              }
+            },
+          });
+          if (abandons) {
+            const refused = yield* within(name, refusalOf(task.halt()));
+            expect(refused).toContain(
+              "it has gone, and a process that left it holds its output open",
+            );
+            expect(refused).toContain(`then remove ${producer.target()}`);
+          } else {
+            yield* within(name, task.halt());
+          }
+          expect([name, { sent, output, abandoned: abandoned.length }]).toEqual([
+            name,
+            {
+              sent: ["SIGTERM"],
+              output: abandons ? "open" : "closed",
+              abandoned: abandons ? 1 : 0,
+            },
+          ]);
+        }),
+      ),
+    );
+  });
+
+  it("abandons with first failure, group, and scratch path when settlement cannot be proved", function* () {
+    const group = 4242;
+    const cases: [
+      string,
+      {
+        stage: "build" | "fetch";
+        code: number;
+        kill: (pid: number, signal: "SIGTERM" | "SIGKILL" | 0) => unknown;
+        processes: () => Operation<string>;
+      },
+      string,
+      string,
+    ][] = [
+      [
+        "mixed live member alongside zombie behind EPERM",
+        {
+          stage: "build",
+          code: 101,
+          kill: () => {
+            throw system("EPERM");
+          },
+          *processes() {
+            return `1 Ss\n${group} Z\n${group} S+\n`;
+          },
         },
+        "exited 101",
+        "one of its processes is still running",
+      ],
+      [
+        "unlisted group still behind EPERM",
+        {
+          stage: "build",
+          code: 0,
+          kill: () => {
+            throw system("EPERM");
+          },
+          *processes() {
+            return "1 Ss\n";
+          },
+        },
+        "exited 0 and left a process running",
+        "one of its processes is still running",
+      ],
+      [
+        "failed ps",
+        {
+          stage: "build",
+          code: 101,
+          kill: () => {
+            throw system("EPERM");
+          },
+          *processes() {
+            throw new Error("ps: no such thing");
+          },
+        },
+        "exited 101",
+        "ps: no such thing",
+      ],
+      [
+        "unreadable ps",
+        {
+          stage: "build",
+          code: 0,
+          kill: () => {
+            throw system("EPERM");
+          },
+          *processes() {
+            return "PGID STAT\n";
+          },
+        },
+        "exited 0 and left a process running",
+        "unreadable line",
+      ],
+      [
+        "fetch failure before build scratch exists",
+        {
+          stage: "fetch",
+          code: 101,
+          kill: () => {
+            throw system("EPERM");
+          },
+          *processes() {
+            return `1 Ss\n${group} S+\n`;
+          },
+        },
+        "cargo fetch --locked --target wasm32-unknown-unknown exited 101",
+        "one of its processes is still running",
+      ],
+    ];
+
+    yield* all(
+      cases.map(([name, spec, firstFailure, reason]) =>
+        scoped(function* () {
+          const abandoned: string[] = [];
+          const signals: unknown[] = [];
+          const producer = yield* useProducer({
+            host: {
+              ...bunProcessHost(),
+              platform: "linux",
+              kill(pid, signal) {
+                if (pid !== -group) {
+                  throw system("ESRCH");
+                }
+                if (signal !== 0) {
+                  signals.push(signal);
+                }
+                return spec.kill(pid, signal);
+              },
+              processes: spec.processes,
+              abandon(message) {
+                abandoned.push(message);
+                throw new Error(message);
+              },
+            },
+            *onStage(stage) {
+              if (stage === spec.stage) {
+                return ended({ code: spec.code }, "rustup", {}, group);
+              }
+              return undefined;
+            },
+          });
+          const refused = yield* within(name, refusalOf(producer.run()));
+          expect([name, refused]).toEqual([name, expect.stringContaining(firstFailure)]);
+          expect([name, refused]).toEqual([name, expect.stringContaining(reason)]);
+          expect(refused).toContain(`process group ${group} could not be stopped`);
+          expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+          expect(abandoned).toHaveLength(1);
+          if (spec.stage === "build") {
+            expect(refused).toContain(`Stop it, then remove ${producer.target()}`);
+          } else {
+            expect(refused).toContain("Stop it.");
+            expect(refused).not.toContain("markdown-boundary");
+          }
+          expect(yield* exists(join(producer.base, PREPARED_MARKER))).toBe(false);
+          expect(yield* exists(join(producer.base, BUN_PREPARED_MARKER))).toBe(false);
+        }),
+      ),
+    );
+  });
+
+  it("reports a tool's failure before the failure to clean up scratch after it", function* () {
+    const parent = yield* useTempDirectory("markdown-cleanup-fail-");
+    let locked = false;
+    yield* ensure(function* () {
+      if (locked) {
+        yield* until(chmod(parent, 0o755));
+      }
+    });
+    const producer = yield* useProducer({
+      host: {
+        ...bunProcessHost(),
+        environment: { ...process.env, TMPDIR: parent },
+      },
+      *build() {
+        yield* until(chmod(parent, 0o555));
+        locked = true;
+        return ended({ code: 101 }, "rustup", {});
       },
     });
     const refused = yield* refusalOf(producer.run());
-    expect(refused).toMatch(/^code: 101[^]*cargo fetch[^]*\ncleanup failed too: kill EPERM$/);
+    const [first, second] = refused.split("\n");
+    expect(first).toContain("cargo build");
+    expect(first).toContain("exited 101");
+    expect(second).toContain("cleanup failed too:");
+    expect(yield* exists(join(producer.base, PREPARED_MARKER))).toBe(false);
+    expect(yield* exists(join(producer.base, BUN_PREPARED_MARKER))).toBe(false);
   });
 });
 
@@ -776,6 +1437,47 @@ describe("Markdown preparation with Bun: a supplied module", () => {
           expect(producer.calls).toEqual([]);
         });
       }
+    }
+  });
+
+  it("verifies on Windows without starting any program, signal, or process listing", function* () {
+    const reference = yield* until(readFile(new URL(MARKDOWN_BOUNDARY_OUTPUT, REPO)));
+    let killed = 0;
+    let listed = 0;
+    const windowsHost: ProcessHost = {
+      ...bunProcessHost(),
+      platform: "win32",
+      arch: "x64",
+      kill() {
+        killed += 1;
+        throw new Error("Windows --verify must not signal any process");
+      },
+      *processes() {
+        listed += 1;
+        throw new Error("Windows --verify must not list processes");
+      },
+    };
+    yield* scoped(function* () {
+      const producer = yield* useProducer({ module: reference, host: windowsHost });
+      yield* producer.run("--verify");
+      expect(producer.calls).toEqual([]);
+      expect(killed).toBe(0);
+      expect(listed).toBe(0);
+      expect(yield* exists(join(producer.base, PREPARED_MARKER))).toBe(false);
+      expect(yield* exists(join(producer.base, BUN_PREPARED_MARKER))).toBe(false);
+    });
+    for (const [module, message] of [
+      [null, "markdown-boundary.ts is absent"],
+      [Buffer.concat([reference, Buffer.from("x")]), "markdown-boundary.ts: expected SHA-256"],
+    ] as const) {
+      yield* scoped(function* () {
+        const producer = yield* useProducer({ module, host: windowsHost });
+        expect(yield* refusalOf(producer.run("--verify"))).toContain(message);
+        expect(producer.calls).toEqual([]);
+        expect(killed).toBe(0);
+        expect(listed).toBe(0);
+        yield* producer.unpublished();
+      });
     }
   });
 

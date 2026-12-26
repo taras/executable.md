@@ -1126,12 +1126,22 @@ within five minutes. It then checks the Markdown module within five minutes.
 Linux x64 and Apple silicon [rebuild and compare it](release-process-spec.md#preparing-the-markdown-module-with-bun).
 The other three targets verify its bytes. The terminal runtime check follows
 with a ten-minute limit. The four POSIX rows [rebuild and compare it](release-process-spec.md#preparing-the-terminal-runtime-with-bun),
-and Windows verifies its bytes.
-Each row runs its remaining suites even when a check or an earlier
-suite fails. The job
-needs the required `standalone-bun-inputs` job, which prepares
-the generated modules every row embeds. After downloading them, each row installs
-its packages through [the native dependency
+and Windows verifies its bytes. Every row then verifies the delivered Ghostty
+module with `scripts/verify-ghostty-bun.ts` within two minutes
+([release process §14](release-process-spec.md#14-prepared-ghostty-terminal-module)).
+Each row runs its remaining suites and the separate Bun setup proof even when a
+check or an earlier suite fails, gated by
+`!cancelled() && steps.host.outcome == 'success'` so no failure masks another.
+After the four suites, the three receiving targets (`x86_64-apple-darwin`,
+`aarch64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`) download their
+matching verified transfer packet (`bun-markdown` or `bun-markdown-tty`) into
+runner temp, and every row runs `scripts/test-bun-setup.ts` within 35 minutes in
+a fresh detached checkout of `GITHUB_SHA` without mutating the reference row's
+supplied Linux modules. The job needs the required `standalone-bun-inputs` job,
+which runs on `ubuntu-24.04`, verifies Deno 2.9.5, prepares the generated modules
+every row embeds, and packages both transfer packets through
+`scripts/bun-transfer.sh`. After downloading the reference modules, each row
+installs its packages through [the native dependency
 phase](release-process-spec.md#the-native-dependency-phase). The [release process
 spec](release-process-spec.md#the-standalone-bun-build) states what a row proves.
 

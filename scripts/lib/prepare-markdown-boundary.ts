@@ -84,14 +84,34 @@ function* reported<T>(work: () => Operation<T>): Operation<T> {
   }
 }
 
+export interface MarkdownRustupCall {
+  readonly args: readonly string[];
+  readonly cwd: string;
+  /** Present during `cargo build`: the private scratch directory holding build artifacts. */
+  readonly targetDir?: string;
+}
+
+export interface PrepareMarkdownOptions {
+  /** Override how `rustup` runs; defaults to `exec("rustup", ...)`. */
+  readonly runRustup?: (call: MarkdownRustupCall) => Operation<string>;
+  /** Override `CARGO_HOME` for `--remap-path-prefix`. */
+  readonly cargoHome?: string;
+  /** Override parent directory for the private build target directory. */
+  readonly tempDir?: string;
+}
+
 export function prepareMarkdownBoundary(
   root: URL,
   output = new URL(MARKDOWN_BOUNDARY_OUTPUT, root),
+  options: PrepareMarkdownOptions = {},
 ): Operation<void> {
   return reported(function* () {
     const recipe = yield* readMarkdownRecipe(root);
     const cwd = resolve(fileURLToPath(new URL(MARKDOWN_BOUNDARY_SOURCE, root)));
-    function* rustup(args: string[]): Operation<string> {
+    function* rustup(args: string[], targetDir?: string): Operation<string> {
+      if (options.runRustup !== undefined) {
+        return yield* options.runRustup({ args, cwd, targetDir });
+      }
       const result = yield* reported(() => exec("rustup", { cwd, arguments: args }).expect());
       return result.stdout;
     }
@@ -134,28 +154,37 @@ export function prepareMarkdownBoundary(
       "--target",
       recipe.target,
     ]);
-    const targetDir = yield* useTempDirectory("xmd-markdown-boundary-");
-    const cargoHome = resolve(cwd, process.env.CARGO_HOME ?? join(homedir(), ".cargo"));
+    const targetDir = yield* useTempDirectory(
+      "xmd-markdown-boundary-",
+      options.tempDir === undefined ? {} : { dir: options.tempDir },
+    );
+    const cargoHome = resolve(
+      cwd,
+      options.cargoHome ?? process.env.CARGO_HOME ?? join(homedir(), ".cargo"),
+    );
     // Panic locations survive stripping and must not contain host cache paths.
     const rustflags = JSON.stringify([
       `--remap-path-prefix=${join(cargoHome, "registry", "src")}=/cargo-registry`,
       `--remap-path-prefix=${cwd}=/markdown-boundary`,
     ]);
-    yield* rustup([
-      "run",
-      recipe.toolchain,
-      "cargo",
-      "build",
-      "--locked",
-      "--offline",
-      "--release",
-      "--target",
-      recipe.target,
-      "--target-dir",
+    yield* rustup(
+      [
+        "run",
+        recipe.toolchain,
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "--target",
+        recipe.target,
+        "--target-dir",
+        targetDir,
+        "--config",
+        `target.${recipe.target}.rustflags=${rustflags}`,
+      ],
       targetDir,
-      "--config",
-      `target.${recipe.target}.rustflags=${rustflags}`,
-    ]);
+    );
     const wasm = yield* until(
       readFile(join(targetDir, recipe.target, "release", "xmd_markdown_boundary.wasm")),
     );
