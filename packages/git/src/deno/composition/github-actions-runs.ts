@@ -99,7 +99,9 @@ export function useGitHubActionsRuns(
     // Stops a read whose selection is not a GitHub repository.
     if (repository === undefined) {
       // Reports the selection as the problem, before any configuration is read.
-      throw new Error(`${element}: the selected Repository does not name a GitHub repository.`);
+      throw new Error(
+        `${element}: GitHub Actions runs require a GitHub repository. Use a GitHub URL in \`Repository\`.`,
+      );
     }
     // Writes the repository the way the API and `full_name` do.
     const name = `${repository.owner}/${repository.repository}`;
