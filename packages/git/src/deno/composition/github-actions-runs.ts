@@ -403,8 +403,10 @@ function* observe<T extends Json>(
   }
   // Stops a read this host has no credential for.
   if (headers === undefined) {
-    // Reports the credential as the problem, distinct from authorization.
-    throw new Error(`${element} requires a GitHub credential.`);
+    // Tells the author what to configure, distinct from a failed credential lookup.
+    throw new Error(
+      `${element}: XMD has no GitHub credential. Configure one with read access to Actions runs.`,
+    );
   }
   // Captures the proved credential for each request in this session.
   const authorized = headers;
