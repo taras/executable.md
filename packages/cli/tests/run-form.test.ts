@@ -20,7 +20,12 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, type Operation, sleep, spawn, type Task, withResolvers } from "effection";
 import { ReplTerminal, type ReplTerminalSize } from "../src/repl/terminal.ts";
-import { createRunDisplay, installRunDisplay, type RunDisplay } from "../src/run-display.ts";
+import {
+  createRunDisplay,
+  deliverShown,
+  installRunDisplay,
+  type RunDisplay,
+} from "../src/run-display.ts";
 import { installRunForms } from "../src/run-form.ts";
 import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
 
@@ -240,6 +245,29 @@ describe("xmd run: asking in the terminal", () => {
     host.terminal.feed("typed\r\r");
     yield* run;
     expect(host.left().match(/✓/g)).toHaveLength(2);
+  });
+
+  it("fails the caller whose kept-back text the stream refuses", function* () {
+    const display = createRunDisplay();
+    const taken: string[] = [];
+    const sink = {
+      write(text: string, done: (error?: Error | null) => void) {
+        taken.push(text);
+        done(new Error("the pipe closed"));
+      },
+      on() {},
+      off() {},
+    };
+    const asking = yield* spawn(function* () {
+      yield* display.hold();
+      yield* sleep(50);
+      expect(taken).toEqual([]);
+    });
+    yield* sleep(10);
+    const written = yield* deliverShown(display, "## Next", sink);
+    yield* asking;
+    expect(taken).toEqual(["## Next"]);
+    expect(written.ok ? "" : written.error.message).toBe("the pipe closed");
   });
 
   it("makes a permission prompt wait for the question on the screen", function* () {

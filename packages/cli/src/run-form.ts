@@ -85,6 +85,39 @@ const NO_TERMINAL =
   "asked. Run the document in a terminal, or supply the answer with an <Answers> region " +
   "around the question.";
 
+const NO_REVIEW_TERMINAL =
+  "xmd plan asks for your review in the terminal, and needs one as both its standard input and " +
+  "its standard error, so no Plan was written. Run it in a terminal without redirecting either. " +
+  "Standard output can still go to a file or a pipe.";
+
+/** What the form is headed with when a Plan's whole review is printed above it. */
+const REVIEW_HEADING = "Review the draft Plan";
+
+/**
+ * Ask for the review of a Plan in this terminal, or refuse before one is written.
+ *
+ * Installed by the Plan writer frame, inside whatever encloses the Plan, so it
+ * is the nearest provider and an outer `<Answers>` is never asked. Whether there
+ * is a terminal is settled here, before an Agent starts, and not after minutes
+ * of drafting nobody could approve.
+ */
+export function* installPlanReview(
+  display: RunDisplay,
+  useTerminal: (() => Operation<void>) | undefined,
+): Operation<void> {
+  const interactive = yield* scoped(function* () {
+    if (useTerminal === undefined) {
+      return false;
+    }
+    yield* useTerminal();
+    return yield* ReplTerminal.operations.interactive();
+  });
+  if (!interactive) {
+    throw new ElicitationProviderError(NO_REVIEW_TERMINAL);
+  }
+  yield* installRunForms(display, useTerminal, REVIEW_HEADING);
+}
+
 /**
  * Answer questions written with fields in this terminal, or refuse them where
  * the run has none.
@@ -96,6 +129,12 @@ export function installRunForms(
   display: RunDisplay,
   /** Install this host's terminal, or none where the host has none to offer. */
   useTerminal: (() => Operation<void>) | undefined,
+  /**
+   * Heads the form of a message longer than a line, which is printed whole
+   * above it on standard error. The terminal scrolls that text, and the form
+   * only scrolls between its fields. Absent keeps the message in the form.
+   */
+  heading?: string,
 ): Operation<void> {
   return Elicitation.around(
     {
@@ -118,7 +157,7 @@ export function installRunForms(
           if (!(yield* ReplTerminal.operations.interactive())) {
             throw new ElicitationProviderError(NO_TERMINAL);
           }
-          return yield* asked(request.message, form, display);
+          return yield* asked(request.message, form, display, heading);
         });
         if (answer !== undefined) {
           return answer.value;
@@ -144,10 +183,16 @@ function* asked(
   message: string,
   form: ElicitationForm,
   display: RunDisplay,
+  heading: string | undefined,
 ): Operation<{ readonly value: Json } | undefined> {
   yield* display.turn();
+  let asks = plain(message);
+  if (heading !== undefined && asks.trim().includes("\n")) {
+    yield* display.err(`${asks.trim()}\n`);
+    asks = heading;
+  }
   const gap = yield* display.hold();
-  const question = authoredQuestion(plain(message), form);
+  const question = authoredQuestion(asks, form);
   const view = yield* useRunForm(question, gap);
   while (true) {
     const event = yield* view.next();

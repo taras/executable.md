@@ -10594,7 +10594,8 @@ returned answer again, as it does any provider's.
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for a Round's question and for its Sidekick's, in
 [the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` shows them
-[in its terminal](#fields-in-the-terminal-of-a-run) and refuses without one, and the WebForm provider
+[in its terminal](#fields-in-the-terminal-of-a-run) and refuses without one, `xmd plan` asks for
+[its review](plan-command-spec.md#the-authorship-workflow-the-plan-component-owns) the same way on stderr, and the WebForm provider
 shows them [in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
 its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 A workflow run retains the derived schema instead of showing a form.

@@ -39,6 +39,7 @@ import { todoPlugin, todoPluginDeclaresFor } from "./repl/todo/plugin.ts";
 import type { Plugin } from "@executablemd/core/api";
 import { loadPlugins, type PluginModuleLoader } from "./plugin-loader.ts";
 import type { PluginSelection } from "./plugin-selection.ts";
+import type { TerminalOutput } from "./repl/terminal-host.ts";
 
 /**
  * The selector that names the bundled Plugin.
@@ -53,15 +54,17 @@ export const BUNDLED_SELECTOR = "git";
 export const BUNDLED_PLUGIN: Plugin = replRepositoryPlugin(gitPlugin);
 
 /**
- * How this host installs the terminal `xmd run` asks its questions in.
+ * How this host installs the terminal a command asks its questions in.
  *
  * Stated by the runtime entrypoint and called when a question opens, so a run
- * that asks nothing never changes the terminal it runs in. A host that states
- * none refuses a question written with fields.
+ * that asks nothing never changes the terminal it runs in. The command names
+ * the stream: `xmd run` draws on stdout, and `xmd plan` on stderr, because its
+ * stdout is the approved program. A host that states none refuses a question
+ * written with fields.
  */
-export const RunTerminal: Context<() => Operation<void>> = createContext<() => Operation<void>>(
-  "executablemd.cli.runTerminal",
-);
+export const RunTerminal: Context<(output: TerminalOutput) => Operation<void>> = createContext<
+  (output: TerminalOutput) => Operation<void>
+>("executablemd.cli.runTerminal");
 
 /**
  * The bundled Plugin this host runs with.

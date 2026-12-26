@@ -72,6 +72,9 @@ export interface ReplTerminalCapabilities {
   onResize(listener: () => void): () => void;
 }
 
+/** Which of a process's streams a terminal is drawn on. */
+export type TerminalOutput = "stdout" | "stderr";
+
 /** Install one runtime's terminal for the calling scope. */
 export function installReplTerminal(host: ReplTerminalCapabilities): Operation<void> {
   return ReplTerminal.around(

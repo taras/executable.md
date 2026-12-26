@@ -370,6 +370,8 @@ export function* planDeclarationHarness(options: {
   /** Absent leaves the harness with no stack at all, as `xmd test` has none. */
   stack?: PlanWriterStack | null;
   store?: FakeStore;
+  /** Who answers the review, in place of the scripted one. */
+  installElicitation?: () => Operation<void>;
 }): Operation<PlanDeclarationHarness> {
   const fake = createFakeAcp();
   const checked: string[] = [];
@@ -401,17 +403,19 @@ export function* planDeclarationHarness(options: {
     ...(options.explicitSession === undefined ? {} : { explicitSession: options.explicitSession }),
     ...(options.verbose === undefined ? {} : { verbose: options.verbose }),
     host: yield* useScope(),
-    *installElicitation() {
-      yield* Elicitation.around(
-        {
-          // deno-lint-ignore require-yield
-          *elicit([request], _next) {
-            return answerReview(request, reviews, answers);
+    installElicitation:
+      options.installElicitation ??
+      function* () {
+        yield* Elicitation.around(
+          {
+            // deno-lint-ignore require-yield
+            *elicit([request], _next) {
+              return answerReview(request, reviews, answers);
+            },
           },
-        },
-        { at: "min" },
-      );
-    },
+          { at: "min" },
+        );
+      },
     // The deterministic seam standing where production's answer goes, recording
     // every candidate it was asked about — the draft check's and the
     // admission's alike, which is every time these bytes are decided on.

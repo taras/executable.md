@@ -173,8 +173,13 @@ import {
   useCommandSyntax,
 } from "./syntax.ts";
 import { assembleRunProfile, BundledRunPlugin, RunTerminal } from "./run-profile.ts";
-import { createRunDisplay, installRunDisplay, type RunDisplay } from "./run-display.ts";
-import { installRunForms } from "./run-form.ts";
+import {
+  createRunDisplay,
+  deliverShown,
+  installRunDisplay,
+  type RunDisplay,
+} from "./run-display.ts";
+import { installPlanReview, installRunForms } from "./run-form.ts";
 import type { PluginModuleLoader } from "./plugin-loader.ts";
 import { commandOptions, installPlugins, NO_PLUGINS } from "./plugin-host.ts";
 import type { CommandPlugins } from "./plugin-host.ts";
@@ -2765,7 +2770,7 @@ const PLAN_REQUEST_HELP = [
   "",
   "A first-party command document turns the request into an XMD Plan. xmd checks",
   "each draft, and you approve, request changes, or stop before source leaves the",
-  "command.",
+  "command. The review is asked in your terminal, on stderr, so stdout can be piped.",
   "",
   "The approved Plan is the only result. Without --output, stdout contains its",
   "exact source bytes and nothing else. With --output, the path is created",
@@ -3068,7 +3073,8 @@ function* dispatch(
         const display = createRunDisplay();
         yield* installRunDisplay(display);
         yield* installWebElicitation();
-        yield* installRunForms(display, yield* RunTerminal.get());
+        const terminal = yield* RunTerminal.get();
+        yield* installRunForms(display, terminal && (() => terminal("stdout")));
         return yield* runScopedDocument(
           { ...config, root, retainProcessOutput: keepsProcessOutput(config.journal) },
           {
@@ -3118,6 +3124,9 @@ function* dispatch(
         yield* exit(1);
         break;
       }
+      const display = createRunDisplay();
+      yield* installRunDisplay(display);
+      const terminal = yield* RunTerminal.get();
       const exitCode = yield* runPlan(
         {
           request: scan.request,
@@ -3142,16 +3151,15 @@ function* dispatch(
           // `--output`, and progress reaches neither.
           progress: {
             terminal: process.stderr.isTTY === true,
-            write: (chunk) => deliverWhole(chunk, process.stderr),
+            write: (chunk) => deliverShown(display, chunk, process.stderr),
           },
           // And the other one: the approved program's own destination, stated
           // here so nothing downstream has to find a stream for it.
           deliver: (approved) => deliverWhole(approved, process.stdout),
-          // `<Elicit>` reaches a person through the browser form, and the
-          // review question is asked by the command rather than by a document.
-          // A host that answers installs a provider; one that does not installs
-          // none, and nothing downstream reads a profile to find out which.
-          installElicitation: installWebElicitation,
+          // The review is asked in the terminal, on stderr: stdout is the
+          // approved program's, and may be a pipe into `xmd run -`.
+          installElicitation: () =>
+            installPlanReview(display, terminal && (() => terminal("stderr"))),
         },
       );
       if (exitCode !== 0) {

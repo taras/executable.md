@@ -265,7 +265,7 @@ const PLAN_HELP = [
   "",
   "A first-party command document turns the request into an XMD Plan. xmd checks",
   "each draft, and you approve, request changes, or stop before source leaves the",
-  "command.",
+  "command. The review is asked in your terminal, on stderr, so stdout can be piped.",
   "",
   "The approved Plan is the only result. Without --output, stdout contains its",
   "exact source bytes and nothing else. With --output, the path is created",

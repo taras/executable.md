@@ -1,7 +1,7 @@
 /**
- * What one `xmd run` shows, and who has its terminal while it does.
+ * What one `xmd run` or `xmd plan` shows, and who has its terminal while it does.
  *
- * Everything the run writes goes through here, because a question is drawn
+ * Everything the command writes goes through here, because a question is drawn
  * under the output so far and nothing may be written into it. While a question
  * is on the screen the rest of the document may still be running, so what it
  * writes is kept back, in order, and shown when the question is over.
@@ -14,10 +14,11 @@
 
 import { Stdio } from "@effectionx/process";
 import { Agent } from "@executablemd/agent/api";
-import { ensure, type Operation, resource, scoped, withResolvers } from "effection";
+import { ensure, type Operation, resource, type Result, scoped, withResolvers } from "effection";
 import process from "node:process";
 import { stripVTControlCharacters } from "node:util";
 import { writeThrough } from "./repl/terminal-host.ts";
+import { deliverWhole, type DeliverySink } from "./stdout-delivery.ts";
 
 export interface RunDisplay {
   /** Write to standard output, now or once the question on the screen is over. */
@@ -119,6 +120,24 @@ export function createRunDisplay(): RunDisplay {
       });
     },
   };
+}
+
+/**
+ * Deliver text in the display's order, and answer with what its write came to.
+ *
+ * Text kept back by a question has not been taken by anyone yet, so this waits
+ * for it: a stream that refuses it afterwards still fails its caller.
+ */
+export function* deliverShown(
+  display: RunDisplay,
+  text: string,
+  sink: DeliverySink,
+): Operation<Result<void>> {
+  const written = withResolvers<Result<void>>();
+  yield* display.show(text, function* () {
+    written.resolve(yield* deliverWhole(text, sink));
+  });
+  return yield* written.operation;
 }
 
 /** Send what commands print through this display, and permission prompts to its keyboard. */

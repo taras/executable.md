@@ -14,10 +14,11 @@
  */
 
 import { ensure, type Operation, resource, type Stream, type Subscription, until } from "effection";
+import type { TerminalOutput } from "./repl/terminal-host.ts";
 
 /** What a Deno host offers a terminal. */
 export interface DenoTerminalSurface {
-  /** Whether both of this host's standard streams are a terminal. */
+  /** Whether standard input and the stream drawn on are both a terminal. */
   interactive(): boolean;
   consoleSize(): { readonly columns: number; readonly rows: number };
   /**
@@ -64,7 +65,9 @@ function numeric(value: unknown): number | undefined {
  * with an answer, and the caller is the one that knows whether an absent
  * terminal is a problem.
  */
-export function denoTerminalSurface(): DenoTerminalSurface | undefined {
+export function denoTerminalSurface(
+  output: TerminalOutput = "stdout",
+): DenoTerminalSurface | undefined {
   const host: unknown = Reflect.get(globalThis, "Deno");
   if (typeof host !== "object" || host === null) {
     return undefined;
@@ -72,25 +75,25 @@ export function denoTerminalSurface(): DenoTerminalSurface | undefined {
   const consoleSize = callable(host, "consoleSize");
   const addSignalListener = callable(host, "addSignalListener");
   const removeSignalListener = callable(host, "removeSignalListener");
-  const stdout: unknown = Reflect.get(host, "stdout");
+  const drawn: unknown = Reflect.get(host, output);
   const stdin: unknown = Reflect.get(host, "stdin");
   if (
     consoleSize === undefined ||
     addSignalListener === undefined ||
     removeSignalListener === undefined ||
-    typeof stdout !== "object" ||
-    stdout === null ||
+    typeof drawn !== "object" ||
+    drawn === null ||
     typeof stdin !== "object" ||
     stdin === null
   ) {
     return undefined;
   }
 
-  const write = callable(stdout, "write");
-  const writeSync = callable(stdout, "writeSync");
+  const write = callable(drawn, "write");
+  const writeSync = callable(drawn, "writeSync");
   const setRaw = callable(stdin, "setRaw");
   const readingTerminal = callable(stdin, "isTerminal");
-  const writingTerminal = callable(stdout, "isTerminal");
+  const writingTerminal = callable(drawn, "isTerminal");
   const readable: unknown = Reflect.get(stdin, "readable");
   if (
     write === undefined ||
