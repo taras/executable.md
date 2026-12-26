@@ -2647,7 +2647,8 @@ export function stateFor(location: string): Result<ReplState> {
       draftOpen:
         decoded.value.draft !== undefined &&
         decoded.value.tab === undefined &&
-        decoded.value.step === undefined,
+        decoded.value.step === undefined &&
+        decoded.value.document === undefined,
       form: EMPTY_FORM,
       asking: undefined,
       configuring: NOT_CONFIGURING,
@@ -3319,6 +3320,7 @@ function reduced(
     }
     case "sidekick-tab-input":
     case "document-control":
+    case "copy-document-location":
       return settled(given);
     case "select-sidekick-tab":
     case "select-pane": {
@@ -4350,11 +4352,17 @@ function reduced(
       // the file, and this model is the one the view being left was built from.
       // The root reprojects at the named position and verifies there, which is
       // the only place the answer exists.
+      const { document: _doc, documentLine: _line, ...withoutDocument } = state.route;
       return settled({
         ...state,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
-        route: Object.freeze({ ...state.route, step: undefined, at: action.marker, inspect: true }),
+        route: Object.freeze({
+          ...withoutDocument,
+          step: undefined,
+          at: action.marker,
+          inspect: true,
+        }),
         historyPage: action.marker === state.route.at ? state.historyPage : undefined,
         refusal: undefined,
       });
@@ -7577,6 +7585,15 @@ export function documentControlled(
       restore: Object.freeze({
         kind: "reveal" as const,
         key: document === undefined ? "draft:new" : DOCUMENT_INPUT,
+      }),
+    });
+  }
+  if ((control === "save-open" || control === "drop-open") && document !== undefined && !document.prompting) {
+    return Object.freeze({
+      ...state,
+      restore: Object.freeze({
+        kind: "reveal" as const,
+        key: DOCUMENT_INPUT,
       }),
     });
   }
@@ -19048,6 +19065,24 @@ function documentAnswers(
 ): readonly Described[] {
   const { notice, loaded } = document;
   const inset = " ".repeat(BODY_GUTTER);
+  const copyControls: readonly Described[] = document.prompting
+    ? []
+    : [
+        row(
+          `${DOCUMENT_CONTROL}copy-link`,
+          "Copy link",
+          { select: "copy-document-location", target: "document", loaded },
+          styleOf("button-title"),
+          { inline: true },
+        ),
+        row(
+          `${DOCUMENT_CONTROL}copy-line`,
+          `Copy #L${document.line}`,
+          { select: "copy-document-location", target: "line", loaded },
+          styleOf("button-title"),
+          { inline: true },
+        ),
+      ];
   return [
     ...question.map((own, at) =>
       line(`document:question:${at}`, inset + own, styleOf("pane-heading")),
@@ -19062,6 +19097,7 @@ function documentAnswers(
             styleOf("failed-outcome"),
           ),
         ]),
+    ...copyControls,
     ...document.controls.map(({ id, label, role, available }) =>
       available
         ? row(

@@ -625,6 +625,12 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "document-control", control, loaded }
       : undefined;
   }
+  if (select === "copy-document-location") {
+    const { target, loaded } = named;
+    return (target === "document" || target === "line") && typeof loaded === "number"
+      ? { kind: "copy-document-location", target, loaded }
+      : undefined;
+  }
   if (select === "submit-draft") {
     return { kind: "submit" };
   }

@@ -4,6 +4,8 @@ import {
   createContext,
   createSignal,
   ensure,
+  Err,
+  Ok,
   race,
   resource,
   scoped,
@@ -15,7 +17,8 @@ import {
 import type { Operation, Result, Stream, Subscription, Task } from "effection";
 import { Agent } from "@executablemd/agent/api";
 import type { AgentPromptEvent } from "@executablemd/agent/api";
-import { Elicitation } from "@executablemd/core";
+import { createSecretScanner, Elicitation, secretPolicy } from "@executablemd/core";
+import type { SecretScanner } from "@executablemd/core";
 import { retainsOptionalText } from "@executablemd/core/host";
 import { API, parseFilesFailure, parseFileWriteFailure, useHostFiles } from "@executablemd/runtime";
 import type { FilesReason } from "@executablemd/runtime";
@@ -25,6 +28,7 @@ import { ReplDocument, ReplProjectAccess } from "../document-mount.ts";
 import type {
   ReplDocumentControl,
   ReplDocumentMount,
+  ReplDocumentOpenOutcome,
   ReplDocumentPassage,
   ReplDocumentReading,
 } from "../document-mount.ts";
@@ -49,7 +53,12 @@ import { readRecovery, removeRecovery, sha256Text, writeRecovery } from "./recov
 import type { EditorRecoverySnapshot } from "./recovery.ts";
 
 /** What the person is choosing between, in place of the editor's ordinary controls. */
-type Asking = "close" | "changed" | "deleted";
+type Asking = "close" | "changed" | "deleted" | "switch";
+
+interface PendingSwitch {
+  readonly path: string;
+  readonly line?: number;
+}
 
 type PassageState =
   | {
@@ -100,6 +109,7 @@ interface OpenDocument {
   readonly history: EditHistory;
   readonly passage?: PassageState;
   readonly asking?: Asking;
+  readonly pendingSwitch?: PendingSwitch;
   readonly notice?: string;
 }
 
@@ -226,6 +236,69 @@ function button(
   return { id, label, role, available };
 }
 
+function sourceLineAt(text: string, offset: number): number {
+  let line = 1;
+  const limit = Math.max(0, Math.min(offset, text.length));
+  for (let at = 0; at < limit; at += 1) {
+    if (text.charCodeAt(at) === 0x0a) {
+      line += 1;
+    }
+  }
+  return line;
+}
+
+function countSourceLines(text: string): number {
+  let total = 1;
+  for (let at = 0; at < text.length; at += 1) {
+    if (text.charCodeAt(at) === 0x0a) {
+      total += 1;
+    }
+  }
+  return total;
+}
+
+function offsetOfSourceLine(text: string, line: number): number | undefined {
+  if (!Number.isSafeInteger(line) || line < 1) {
+    return undefined;
+  }
+  if (line === 1) {
+    return 0;
+  }
+  let current = 1;
+  for (let at = 0; at < text.length; at += 1) {
+    if (text.charCodeAt(at) === 0x0a) {
+      current += 1;
+      if (current === line) {
+        return at + 1;
+      }
+    }
+  }
+  return undefined;
+}
+
+function unavailableLineNotice(path: string, line: number, text: string): string {
+  const total = countSourceLines(text);
+  return `Line ${line} is unavailable (${path} has ${total} ${total === 1 ? "line" : "lines"})`;
+}
+
+function normalizedSamePath(authored: string): string | undefined {
+  if (
+    authored.length === 0 ||
+    authored.includes("\0") ||
+    authored.includes("\\") ||
+    authored.startsWith("/")
+  ) {
+    return undefined;
+  }
+  if (authored.split("/").some((part) => part === "..")) {
+    return undefined;
+  }
+  const normalized = posix.normalize(authored);
+  return normalized === "." || normalized === ".." || normalized.startsWith("../")
+    ? undefined
+    : normalized;
+}
+
 function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
   switch (document.asking) {
     case "close":
@@ -234,6 +307,17 @@ function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
         button("save-close", "Save and close", "commit"),
         button("drop", "Close without saving", "discard"),
       ];
+    case "switch":
+      return isEdited(document)
+        ? [
+            button("keep", "Keep editing"),
+            button("save-open", "Save and open", "commit"),
+            button("drop-open", "Discard and open", "discard"),
+          ]
+        : [
+            button("keep", "Keep editing"),
+            button("drop-open", "Open anyway", "discard"),
+          ];
     case "changed":
       return [
         button("keep", "Keep editing"),
@@ -374,20 +458,43 @@ function passageReadingOf(
   }
 }
 
+function questionOf(document: OpenDocument): string | undefined {
+  if (document.asking === "close") {
+    return `Save your changes to ${document.path}?`;
+  }
+  if (document.asking === "switch" && document.pendingSwitch !== undefined) {
+    const edited = isEdited(document);
+    const queued =
+      document.passage?.kind === "running" &&
+      (document.passage.status.state === "queued" || document.passage.status.state === "held");
+    if (edited && queued) {
+      return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits and a queued Ask Sidekick request, and opening drops the request.`;
+    }
+    if (queued) {
+      return `Open ${document.pendingSwitch.path} instead? ${document.path} has a queued Ask Sidekick request, and opening drops it.`;
+    }
+    return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits.`;
+  }
+  return undefined;
+}
+
 function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentReading {
   const { path, loaded, opening, caret, asking } = document;
   const notice = noticeOf(document);
+  const question = questionOf(document);
   const passage = passageReadingOf(document, hasProgram);
   return Object.freeze({
     path,
     loaded,
     opening,
     caret,
+    line: sourceLineAt(caret.value, caret.offset),
     edited: isEdited(document),
     controls: controlsOf(document),
+    ...(asking === undefined ? {} : { prompting: true }),
     ...(passage === undefined ? {} : { passage }),
     ...(notice === undefined ? {} : { notice }),
-    ...(asking === "close" ? { question: `Save your changes to ${path}?` } : {}),
+    ...(question === undefined ? {} : { question }),
   });
 }
 
@@ -411,6 +518,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   const access = yield* ReplProjectAccess.get();
   const changes = createSignal<void, never>();
   let passageProgram: PassageProgram | undefined;
+  let fallbackScanner: SecretScanner | undefined;
   let passageSequence = 0;
   let passageObserver: Task<void> | undefined;
   let held: OpenDocument | undefined;
@@ -590,7 +698,68 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
 
   /** The document with its own controls back, whatever it was asking or saying. */
   function settled(document: OpenDocument): OpenDocument {
-    return { ...document, asking: undefined, notice: undefined };
+    return { ...document, asking: undefined, pendingSwitch: undefined, notice: undefined };
+  }
+
+  function applyLinePosition(
+    document: OpenDocument,
+    line: number | undefined,
+    preserveNotice: boolean,
+  ): { readonly document: OpenDocument; readonly line: number | undefined } {
+    if (line === undefined) {
+      return {
+        document: preserveNotice ? document : { ...document, notice: undefined },
+        line: undefined,
+      };
+    }
+    const offset = offsetOfSourceLine(document.caret.value, line);
+    if (offset === undefined) {
+      return {
+        document: {
+          ...document,
+          notice: unavailableLineNotice(document.path, line, document.caret.value),
+        },
+        line: undefined,
+      };
+    }
+    return {
+      document: {
+        ...document,
+        caret: caretFor(document.caret.value, { value: document.caret.value, offset }),
+        ...(preserveNotice ? {} : { notice: undefined }),
+      },
+      line,
+    };
+  }
+
+  function* completeSwitch(target: PendingSwitch): Operation<void> {
+    if (held === undefined) {
+      return;
+    }
+    const prior = held;
+    let text: string;
+    try {
+      text = yield* readFor(target.path);
+    } catch (error) {
+      if (held?.loaded === prior.loaded && held.opening === prior.opening) {
+        const message =
+          error instanceof Error ? error.message : `${target.path} could not be read, so it was not opened.`;
+        hold({ ...settled(held), notice: message });
+      }
+      return;
+    }
+    if (held === undefined || held.loaded !== prior.loaded || held.opening !== prior.opening) {
+      return;
+    }
+    yield* cancelActivePassage(held);
+    if (held === undefined || held.loaded !== prior.loaded || held.opening !== prior.opening) {
+      return;
+    }
+    const fresh = load(target.path, text);
+    const positioned = applyLinePosition(fresh, target.line, false);
+    count += 1;
+    hold({ ...positioned.document, opening: count });
+    yield* flushRecovery();
   }
 
   /** Run file work under the access a Sidekick reply reads the project with. */
@@ -608,6 +777,28 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     return within((cwd) => API.Files.operations.readTextFile({ cwd, path }));
   }
 
+  function* allowsDocumentText(text: string): Operation<boolean> {
+    let hasExecutionPolicy = false;
+    try {
+      yield* secretPolicy();
+      hasExecutionPolicy = true;
+    } catch (error) {
+      if (error instanceof Error && error.name !== "SecretPolicyUnavailableError") {
+        return false;
+      }
+      hasExecutionPolicy = false;
+    }
+    if (hasExecutionPolicy) {
+      return yield* retainsOptionalText(text);
+    }
+    try {
+      fallbackScanner ??= createSecretScanner("/editor-document.txt");
+      return (yield* fallbackScanner.scan(text)).length === 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** The text a reply may open, or a refusal the reply can act on. */
   function* readFor(path: string): Operation<string> {
     const read = yield* readText(path);
@@ -620,7 +811,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     if (/[\0\uFFFD]/.test(read.value)) {
       throw new EditorError(`${path} is not a UTF-8 text file, so it was not opened.`);
     }
-    if (!(yield* retainsOptionalText(read.value))) {
+    if (!(yield* allowsDocumentText(read.value))) {
       throw new EditorError(`${path} holds text that looks like a secret, so it was not opened.`);
     }
     return read.value;
@@ -1044,7 +1235,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       }
     },
     edit(edit) {
-      if (held === undefined || held.asking === "close") {
+      if (held === undefined || held.asking === "close" || held.asking === "switch") {
         return;
       }
       if (edit.kind !== "move-caret") {
@@ -1398,7 +1589,106 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           }
           return;
         }
+        case "save-open": {
+          if (held.asking !== "switch" || held.pendingSwitch === undefined) {
+            return;
+          }
+          const target = held.pendingSwitch;
+          const { loaded, opening } = held;
+          if (
+            (yield* save()) === undefined &&
+            held !== undefined &&
+            held.loaded === loaded &&
+            held.opening === opening &&
+            !isEdited(held)
+          ) {
+            yield* completeSwitch(target);
+          }
+          return;
+        }
+        case "drop-open": {
+          if (held.asking !== "switch" || held.pendingSwitch === undefined) {
+            return;
+          }
+          yield* completeSwitch(held.pendingSwitch);
+          return;
+        }
       }
+    },
+    *openLocation(authored, line): Operation<Result<ReplDocumentOpenOutcome>> {
+      const candidateSame = normalizedSamePath(authored);
+      if (held !== undefined && candidateSame !== undefined && held.path === candidateSame) {
+        const positioned = applyLinePosition(
+          { ...held, asking: undefined, pendingSwitch: undefined },
+          line,
+          true,
+        );
+        count += 1;
+        hold({ ...positioned.document, opening: count });
+        return Ok({
+          path: held.path,
+          status: "revealed",
+          ...(positioned.line === undefined ? {} : { line: positioned.line }),
+        });
+      }
+      const targetPath = candidateSame ?? authored;
+      let text: string;
+      try {
+        text = yield* readFor(targetPath);
+      } catch (error) {
+        const failure =
+          error instanceof EditorError
+            ? error
+            : new EditorError(error instanceof Error ? error.message : String(error));
+        if (held !== undefined) {
+          hold({ ...held, notice: failure.message });
+        }
+        return Err(failure);
+      }
+      const normalized = candidateSame ?? posix.normalize(targetPath);
+      const kept = held;
+      if (kept !== undefined && kept.path === normalized) {
+        const positioned = applyLinePosition(
+          { ...kept, asking: undefined, pendingSwitch: undefined },
+          line,
+          true,
+        );
+        count += 1;
+        hold({ ...positioned.document, opening: count });
+        return Ok({
+          path: kept.path,
+          status: "revealed",
+          ...(positioned.line === undefined ? {} : { line: positioned.line }),
+        });
+      }
+      const queuedPassage =
+        kept?.passage?.kind === "running" &&
+        (kept.passage.status.state === "queued" || kept.passage.status.state === "held")
+          ? kept.passage
+          : undefined;
+      if (kept !== undefined && (isEdited(kept) || queuedPassage !== undefined)) {
+        count += 1;
+        hold({
+          ...kept,
+          opening: count,
+          asking: "switch",
+          pendingSwitch: { path: normalized, ...(line === undefined ? {} : { line }) },
+          notice: undefined,
+        });
+        return Ok({ path: normalized, status: "prompted" });
+      }
+      if (kept !== undefined) {
+        yield* cancelActivePassage(kept);
+      }
+      const fresh = load(normalized, text);
+      const positioned = applyLinePosition(fresh, line, false);
+      count += 1;
+      hold({ ...positioned.document, opening: count });
+      return Ok({
+        path: normalized,
+        status: "opened",
+        ...(positioned.line === undefined ? {} : { line: positioned.line }),
+      });
     },
     *flush() {
       yield* flushRecovery();

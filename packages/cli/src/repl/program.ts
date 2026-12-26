@@ -204,7 +204,13 @@ import type {
   ReplState,
   ReplView,
 } from "./application.ts";
-import { decodeLocation, encodeLocation, NO_LIVE, resolveLocation } from "./route.ts";
+import {
+  decodeLocation,
+  documentLocation,
+  encodeLocation,
+  NO_LIVE,
+  resolveLocation,
+} from "./route.ts";
 import type { ReplSidekickAvailability } from "./route.ts";
 import { entryKey } from "./entries.ts";
 // The one gate, shared with the reduction. A pure decision module: the root
@@ -1720,6 +1726,72 @@ function* drive(
     window: documentWindow,
     proposal: documentProposal,
   };
+  const documentTarget =
+    state.route.document === undefined
+      ? undefined
+      : { path: state.route.document, line: state.route.documentLine };
+  if (documentTarget !== undefined) {
+    const { document: _doc, documentLine: _line, ...baseRoute } = state.route;
+    const revealedRoute = Object.freeze({
+      ...baseRoute,
+      surface: "entries" as const,
+      view: undefined,
+      drawers: Object.freeze([]),
+    });
+    if (documents?.openLocation === undefined) {
+      state = Object.freeze({
+        ...state,
+        route: revealedRoute,
+        refusal: "The project document editor is unavailable in this session.",
+        refusalOwner: "round",
+      });
+    } else {
+      const openedDocument = yield* documents.openLocation(
+        documentTarget.path,
+        documentTarget.line,
+      );
+      if (!openedDocument.ok) {
+        if (documents.current === undefined) {
+          state = Object.freeze({
+            ...state,
+            route: revealedRoute,
+            draftOpen: false,
+            refusal: openedDocument.error.message,
+            refusalOwner: "round",
+          });
+        } else {
+          state = Object.freeze({
+            ...state,
+            route: revealedRoute,
+            draftOpen: false,
+            documentLeft: undefined,
+            restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_INPUT }),
+          });
+        }
+      } else {
+        if (openedDocument.value.line !== undefined) {
+          documentWindow.first = {
+            line: Math.max(0, openedDocument.value.line - 1),
+            row: 0,
+          };
+          documentWindow.manual = false;
+        }
+        state = Object.freeze({
+          ...state,
+          route: revealedRoute,
+          draftOpen: false,
+          documentLeft: undefined,
+          restore: Object.freeze({
+            kind: "reveal" as const,
+            key:
+              openedDocument.value.status === "prompted"
+                ? "document:control:keep"
+                : DOCUMENT_INPUT,
+          }),
+        });
+      }
+    }
+  }
   const tabFits = new Map(
     tabs.map((tab) => [
       tab.id,
@@ -3189,6 +3261,18 @@ function* drive(
         }
         return false;
       }
+      if (documents !== undefined && action?.kind === "copy-document-location") {
+        const active = documents.current;
+        if (active !== undefined && action.loaded === active.loaded) {
+          const address = documentLocation(
+            state.route.execution,
+            active.path,
+            action.target === "line" ? active.line : undefined,
+          );
+          yield* requestClipboardCopy(address);
+        }
+        return false;
+      }
       if (documents !== undefined && action?.kind === "document-control") {
         if (action.loaded === documents.current?.loaded) {
           const { control } = action;
@@ -3209,6 +3293,17 @@ function* drive(
             }
           } else {
             yield* documents.use(control);
+            if (
+              (control === "save-open" || control === "drop-open") &&
+              documents.current !== undefined &&
+              !documents.current.prompting
+            ) {
+              documentWindow.first = {
+                line: Math.max(0, documents.current.line - 1),
+                row: 0,
+              };
+              documentWindow.manual = false;
+            }
             state = documentControlled(state, documents.current, control);
             yield* remount();
           }
@@ -4173,7 +4268,7 @@ function* drive(
       observedPass++;
       observePass("start");
     }
-    if (liveScreen === undefined) {
+    if (liveScreen === undefined && documentTarget === undefined) {
       let focusMessage = options.location === undefined;
       if (
         !focusMessage &&

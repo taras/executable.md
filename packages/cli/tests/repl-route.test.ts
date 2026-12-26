@@ -16,7 +16,13 @@ import type { DurableEvent, Json } from "@executablemd/durable-streams";
 
 import { projectRepl } from "../src/repl/model.ts";
 import type { ReplModel } from "../src/repl/model.ts";
-import { decodeLocation, encodeLocation, NO_LIVE, resolveLocation } from "../src/repl/route.ts";
+import {
+  decodeLocation,
+  documentLocation,
+  encodeLocation,
+  NO_LIVE,
+  resolveLocation,
+} from "../src/repl/route.ts";
 import type {
   ReplDrawerRef,
   ReplLiveAvailability,
@@ -1270,5 +1276,153 @@ describe("REPL route: an entry's Input and Output values (#982)", () => {
     expect(unresolved(failed, location("entry-2", "output:config"))).toContain(
       "no successful Output",
     );
+  });
+});
+
+describe("REPL route: project document deep links (#1869)", () => {
+  it("decodes and canonically percent-encodes document paths with optional #L<line>", function* () {
+    const bare = `xmd://repl/${EXECUTION}/entries?document=docs%2Frelease.md`;
+    const anchored = `xmd://repl/${EXECUTION}/entries?document=docs%2Frelease.md#L42`;
+    const unencodedSlash = `xmd://repl/${EXECUTION}/entries?document=docs/release.md#L42`;
+    const specialPath = "docs/release notes 100% #1?a=b&c=d.md";
+    const special =
+      `xmd://repl/${EXECUTION}/entries?document=` +
+      "docs%2Frelease%20notes%20100%25%20%231%3Fa%3Db%26c%3Dd.md#L7";
+
+    expect(decoded(bare)).toMatchObject({
+      execution: EXECUTION,
+      surface: "entries",
+      document: "docs/release.md",
+    });
+    expect(decoded(bare).documentLine).toBeUndefined();
+    expect(encodeLocation(decoded(bare))).toBe(bare);
+
+    expect(decoded(anchored)).toEqual(decoded(unencodedSlash));
+    expect(decoded(anchored).document).toBe("docs/release.md");
+    expect(decoded(anchored).documentLine).toBe(42);
+    expect(encodeLocation(decoded(unencodedSlash))).toBe(anchored);
+
+    expect(decoded(special).document).toBe(specialPath);
+    expect(decoded(special).documentLine).toBe(7);
+    expect(encodeLocation(decoded(special))).toBe(special);
+
+    expect(documentLocation(EXECUTION, "docs/release.md")).toBe(bare);
+    expect(documentLocation(EXECUTION, "docs/release.md", 42)).toBe(anchored);
+    expect(documentLocation(EXECUTION, specialPath, 7)).toBe(special);
+
+    // Existing routes without document keep their exact canonical spelling,
+    // and document encodes after every earlier query member.
+    const withSidekick = `xmd://repl/${EXECUTION}/entries?right=bindings&sidekick=chat-1&document=docs%2Frelease.md#L3`;
+    expect(encodeLocation(decoded(withSidekick))).toBe(withSidekick);
+    expect(
+      encodeLocation(
+        decoded(`xmd://repl/${EXECUTION}/entries?document=docs%2Frelease.md&right=bindings&sidekick=chat-1#L3`),
+      ),
+    ).toBe(withSidekick);
+  });
+
+  it("extends fragment grammar only for document targets and refuses malformed anchors", function* () {
+    // Non-document routes still reject every fragment, including #L<n>.
+    for (const bad of [
+      `xmd://repl/${EXECUTION}/entries#L42`,
+      `xmd://repl/${EXECUTION}/entries#L1`,
+      `xmd://repl/${EXECUTION}/entries#`,
+      `xmd://repl/${EXECUTION}/entries/entry-1#L3`,
+      `xmd://repl/${EXECUTION}/sessions#L1`,
+      `xmd://repl/${EXECUTION}/entries?draft=hello#L1`,
+    ]) {
+      expect(refused(bad)).toContain("no fragment");
+    }
+
+    // Malformed document anchors refuse cleanly.
+    const base = `xmd://repl/${EXECUTION}/entries?document=docs%2Frelease.md`;
+    for (const anchor of [
+      "#",
+      "#top",
+      "#42",
+      "#L",
+      "#l42",
+      "#L0",
+      "#L01",
+      "#L-1",
+      "#L42-L50",
+      "#L42:3",
+      "#L42#L43",
+      "#L%2042",
+      "#L99999999999999999999999",
+    ]) {
+      expect(refused(base + anchor)).toContain("#L");
+    }
+  });
+
+  it("refuses invalid document query forms, sessions targets, and frozen history combinations", function* () {
+    expect(refused(`xmd://repl/${EXECUTION}/entries?document=`)).toContain("query");
+    expect(refused(`xmd://repl/${EXECUTION}/entries?document`)).toContain("query");
+    expect(
+      refused(`xmd://repl/${EXECUTION}/entries?document=a.md&document=b.md`),
+    ).toContain("query");
+    expect(refused(`xmd://repl/${EXECUTION}/entries?document=docs%ZZ.md`)).toContain("query");
+    expect(refused(`xmd://repl/${EXECUTION}/sessions?document=docs%2Frelease.md`)).toContain(
+      '"entries" surface',
+    );
+    expect(
+      refused(`xmd://repl/${EXECUTION}/entries?at=yield:root:1&document=docs%2Frelease.md`),
+    ).toContain("frozen");
+    expect(
+      refused(
+        `xmd://repl/${EXECUTION}/entries?at=yield:root:1&inspect&document=docs%2Frelease.md#L5`,
+      ),
+    ).toContain("frozen");
+
+    const base = decoded(`xmd://repl/${EXECUTION}/entries`);
+    expect(() => encodeLocation({ ...base, document: "" })).toThrow();
+    expect(() => encodeLocation({ ...base, documentLine: 1 })).toThrow();
+    expect(() =>
+      encodeLocation({ ...base, document: "docs/release.md", documentLine: 0 }),
+    ).toThrow();
+    expect(() =>
+      encodeLocation({ ...base, document: "docs/release.md", documentLine: -3 }),
+    ).toThrow();
+    expect(() =>
+      encodeLocation({ ...base, document: "docs/release.md", documentLine: 1.5 }),
+    ).toThrow();
+    expect(() =>
+      encodeLocation({ ...base, surface: "sessions", document: "docs/release.md" }),
+    ).toThrow();
+    expect(() =>
+      encodeLocation({ ...base, at: "yield:root:1", document: "docs/release.md" }),
+    ).toThrow();
+    expect(() => documentLocation(EXECUTION, "", 1)).toThrow();
+    expect(() => documentLocation(EXECUTION, "docs/release.md", 0)).toThrow();
+
+    const model = projected([]);
+    const onSessions = resolveLocation(model, {
+      ...base,
+      surface: "sessions",
+      document: "docs/release.md",
+    });
+    expect(onSessions.ok).toBe(false);
+    const missingDoc = resolveLocation(model, { ...base, documentLine: 2 });
+    expect(missingDoc.ok).toBe(false);
+
+    // State constructed from a document location does not cover the document with a draft,
+    // and freezing history clears document target fields.
+    const withDraft = stateFor(
+      `xmd://repl/${EXECUTION}/entries?draft=hello&document=docs%2Frelease.md#L2`,
+    );
+    expect(withDraft.ok).toBe(true);
+    if (withDraft.ok) {
+      expect(withDraft.value.draftOpen).toBe(false);
+      expect(withDraft.value.draft).toBe("hello");
+      const frozen = reduceRepl(
+        withDraft.value,
+        { kind: "select-marker", marker: "yield:root:1" },
+        model,
+        QUIET,
+      );
+      expect(frozen.state.route.at).toBe("yield:root:1");
+      expect(frozen.state.route.document).toBeUndefined();
+      expect(frozen.state.route.documentLine).toBeUndefined();
+    }
   });
 });
