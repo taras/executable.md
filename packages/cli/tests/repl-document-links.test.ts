@@ -232,11 +232,7 @@ describe("Project document editor deep links (#1869)", () => {
       // Place caret on a wrapped continuation visual row of source line 3.
       const line3 = shown.locate("3 Check that every");
       const wrapRow = line3.row + 1;
-      const wrappedWord = page
-        .screen()
-        .rows[wrapRow].slice(line3.column)
-        .trim()
-        .split(" ")[0];
+      const wrappedWord = page.screen().rows[wrapRow].slice(line3.column).trim().split(" ")[0];
       const wrappedCell = page.screen().locate(wrappedWord, {
         within: {
           top: wrapRow,
@@ -355,9 +351,7 @@ describe("Project document editor deep links (#1869)", () => {
           one.shows("Copy #L5"),
       );
       yield* page.type("@");
-      yield* page.until("typed at start of live line 5", (one) =>
-        one.shows("5 @Check that every"),
-      );
+      yield* page.until("typed at start of live line 5", (one) => one.shows("5 @Check that every"));
     });
 
     // Service-level check: same-file openLocation on an in-memory live buffer works even
@@ -515,9 +509,7 @@ describe("Project document editor deep links (#1869)", () => {
       yield* page.until(
         "saved release.md and opened other.md at line 3",
         (one) =>
-          one.shows("docs/other.md") &&
-          one.shows("3 Target third line.") &&
-          one.shows("Copy #L3"),
+          one.shows("docs/other.md") && one.shows("3 Target third line.") && one.shows("Copy #L3"),
       );
       yield* page.type("!");
       yield* page.until("caret at line 3", (one) => one.shows("3 !Target third line."));

@@ -79,16 +79,9 @@ describe("Document history", () => {
   it("records a multi-hunk patch as one non-coalescing undo step and restores caret on undo and redo", function* () {
     const start: ReplCaret = { value: "one\ntwo\nthree\nfour\n", offset: 8 };
     const typed = applyEdit(start, NO_HISTORY, type("!"));
-    const diff = [
-      "@@ -1,4 +1,4 @@",
-      "-one",
-      "+ONE",
-      " two",
-      " !three",
-      "-four",
-      "+FOUR",
-      "",
-    ].join("\n");
+    const diff = ["@@ -1,4 +1,4 @@", "-one", "+ONE", " two", " !three", "-four", "+FOUR", ""].join(
+      "\n",
+    );
     const applied = applyDocumentPatch(typed.caret.value, diff, "docs/note.md");
     const nextCaret = mapCaretThroughSpans(typed.caret, applied.text, applied.spans);
     const patched = applyPatchEdit(typed.caret, typed.history, nextCaret, applied.spans);
@@ -177,9 +170,9 @@ describe("Document history", () => {
 describe("Document patch helpers", () => {
   // deno-lint-ignore require-yield
   it("extracts one fenced unified diff including inner fences and refuses malformed wrappers", function* () {
-    expect(
-      extractFencedDiff("\n```diff\n@@ -1 +1 @@\n-old\n+new\n```\n"),
-    ).toBe("@@ -1 +1 @@\n-old\n+new\n");
+    expect(extractFencedDiff("\n```diff\n@@ -1 +1 @@\n-old\n+new\n```\n")).toBe(
+      "@@ -1 +1 @@\n-old\n+new\n",
+    );
 
     const nested = [
       "````diff",
@@ -190,13 +183,9 @@ describe("Document patch helpers", () => {
       " ```",
       "````",
     ].join("\n");
-    expect(extractFencedDiff(nested)).toBe(
-      "@@ -1,3 +1,3 @@\n ```sh\n-echo old\n+echo new\n ```\n",
-    );
+    expect(extractFencedDiff(nested)).toBe("@@ -1,3 +1,3 @@\n ```sh\n-echo old\n+echo new\n ```\n");
 
-    expect(extractFencedDiff("~~~patch\n@@ -1 +1 @@\n-a\n+b\n~~~")).toBe(
-      "@@ -1 +1 @@\n-a\n+b\n",
-    );
+    expect(extractFencedDiff("~~~patch\n@@ -1 +1 @@\n-a\n+b\n~~~")).toBe("@@ -1 +1 @@\n-a\n+b\n");
 
     for (const bad of [
       "",

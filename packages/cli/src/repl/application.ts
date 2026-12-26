@@ -7592,7 +7592,11 @@ export function documentControlled(
       }),
     });
   }
-  if ((control === "save-open" || control === "drop-open") && document !== undefined && !document.prompting) {
+  if (
+    (control === "save-open" || control === "drop-open") &&
+    document !== undefined &&
+    !document.prompting
+  ) {
     return Object.freeze({
       ...state,
       restore: Object.freeze({

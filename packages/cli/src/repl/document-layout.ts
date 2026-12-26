@@ -919,22 +919,20 @@ export function createDocumentLayout(): ReplDocumentLayout {
     return settled;
   }
 
+  interface MeasuredCaretRow {
+    readonly from: number;
+    readonly text: string;
+    readonly indent: number;
+    readonly caret: ReplCaretRow;
+  }
+
   /** One visible row's stops, at offsets into the document. */
   function* rowsAt(
     renderer: ReplRenderer,
     index: SourceIndex,
     positions: readonly RowPosition[],
-  ): Operation<
-    Result<
-      readonly {
-        readonly from: number;
-        readonly text: string;
-        readonly indent: number;
-        readonly caret: ReplCaretRow;
-      }[]
-    >
-  > {
-    const rows = [];
+  ): Operation<Result<readonly MeasuredCaretRow[]>> {
+    const rows: MeasuredCaretRow[] = [];
     for (const { line, row } of positions) {
       const own = yield* ensureLineRows(renderer, index, line, row + 1);
       if (!own.ok) {

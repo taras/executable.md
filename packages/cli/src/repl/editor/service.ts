@@ -369,10 +369,7 @@ function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
             button("save-open", "Save and open", "commit"),
             button("drop-open", "Discard and open", "discard"),
           ]
-        : [
-            button("keep", "Keep editing"),
-            button("drop-open", "Open anyway", "discard"),
-          ];
+        : [button("keep", "Keep editing"), button("drop-open", "Open anyway", "discard")];
     case "changed":
       return [
         button("keep", "Keep editing"),
@@ -801,7 +798,9 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     } catch (error) {
       if (held?.loaded === prior.loaded && held.opening === prior.opening) {
         const message =
-          error instanceof Error ? error.message : `${target.path} could not be read, so it was not opened.`;
+          error instanceof Error
+            ? error.message
+            : `${target.path} could not be read, so it was not opened.`;
         hold({ ...settled(held), notice: message });
       }
       return;

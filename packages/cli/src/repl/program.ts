@@ -1784,9 +1784,7 @@ function* drive(
           restore: Object.freeze({
             kind: "reveal" as const,
             key:
-              openedDocument.value.status === "prompted"
-                ? "document:control:keep"
-                : DOCUMENT_INPUT,
+              openedDocument.value.status === "prompted" ? "document:control:keep" : DOCUMENT_INPUT,
           }),
         });
       }
