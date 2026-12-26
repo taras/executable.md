@@ -1003,8 +1003,9 @@ native invocation, then each applicable Markdown suite through its one-file
 command, and exits with the first failure of either portion.
 
 Test files are named by repository-relative path, optionally prefixed with `./`.
-TypeScript files and Markdown suites can be named together. They run as the whole
-corpus does, once each and in the order named. The runner lists them before it
+TypeScript files and Markdown suites can be named together. Each runs once: the
+TypeScript files in one native invocation, then each Markdown suite in the order
+named, even when a suite is named first. The runner lists them before it
 starts. It checks every name first and starts nothing if one is not a discovered
 test file or is excluded from that runtime. For an excluded file it prints the
 recorded reason and issue. Directories, partial names and options such as
