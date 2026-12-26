@@ -3376,6 +3376,38 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
     expect(renderer.last()).toBeUndefined();
   });
 
+  it("keeps both paths for reported IDs when a repeated subtree exceeds the limit", function* () {
+    const size = { columns: 80, rows: 24 };
+    const renderer = yield* useReplRenderer(size);
+    const children = Array.from({ length: 65 }, (_, index) => [
+      open(`repeat-${index}`),
+      close(),
+    ]).flat();
+    const result = yield* renderer.measure(
+      [
+        open("root"),
+        open("first"),
+        ...children,
+        close(),
+        open("second"),
+        ...children,
+        close(),
+        close(),
+      ],
+      size,
+    );
+    if (result.ok) {
+      throw new Error("the layout engine accepted the repeated subtree");
+    }
+    const paths = result.error.message.split("\n").filter((line) => line.startsWith("    Op "));
+    expect(paths).toHaveLength(64);
+    for (let index = 0; index < 32; index++) {
+      expect(paths[index]).toContain(`"root" > "first" > "repeat-${index}"`);
+      expect(paths[index + 32]).toContain(`"root" > "second" > "repeat-${index}"`);
+    }
+    expect(result.error.message).toContain("… 66 more opens");
+  });
+
   it("samples distinct opens when two IDs collide inside the engine", function* () {
     const size = { columns: 80, rows: 24 };
     const renderer = yield* useReplRenderer(size);

@@ -649,25 +649,41 @@ function refusalReason(
       ? "  No explicit ID repeats in the frame. Layout ID sample:"
       : "  Repeated explicit IDs and their enclosing layout:",
   ];
+  // Reserve two lines per reported ID so a repeated subtree shows both paths.
+  const remaining = new Map([...repeated].slice(0, REFUSED_ELEMENT_LIMIT / 2).map((id) => [id, 2]));
   const ancestors: string[] = [];
-  let matches = 0;
+  let omitted = 0;
+  let shown = 0;
+  let snapshots = 0;
   for (const [index, op] of ops.entries()) {
     if ("id" in op) {
       if (repeated.size === 0 || repeated.has(op.id)) {
-        if (matches < REFUSED_ELEMENT_LIMIT) {
-          const path = [...ancestors.slice(1 - ANCESTRY_LIMIT), op.id].map(displayLayoutId);
-          const elision = ancestors.length >= ANCESTRY_LIMIT ? "… > " : "";
+        const left = remaining.get(op.id) ?? 0;
+        if (repeated.size === 0 ? shown < REFUSED_ELEMENT_LIMIT : left > 0) {
+          const start = Math.max(0, ancestors.length - ANCESTRY_LIMIT + 1);
+          const path = [...ancestors.slice(start), op.id].map(displayLayoutId);
+          const elision = start > 0 ? "… > " : "";
           lines.push(`    Op ${index + 1}: ${elision}${path.join(" > ")}`);
+          if (left > 0) {
+            remaining.set(op.id, left - 1);
+          }
+          shown++;
+        } else {
+          omitted++;
         }
-        matches++;
       }
       ancestors.push(op.id);
-    } else if (!("content" in op) && !("data" in op)) {
+    } else if ("data" in op) {
+      snapshots++;
+    } else if (!("content" in op)) {
       ancestors.pop();
     }
   }
-  if (matches > REFUSED_ELEMENT_LIMIT) {
-    lines.push(`    … ${matches - REFUSED_ELEMENT_LIMIT} more opens`);
+  if (omitted > 0) {
+    lines.push(`    … ${omitted} more opens`);
+  }
+  if (snapshots > 0) {
+    lines.push(`  Packed snapshots excluded from the ID listing: ${snapshots}`);
   }
   return lines.join("\n");
 }
