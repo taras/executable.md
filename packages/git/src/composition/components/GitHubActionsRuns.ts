@@ -166,7 +166,7 @@ function* list(props: Record<string, Json>): Operation<WorkflowRunsResult> {
     // Refuses, because an empty answer there would look like the end of the list.
     throw new GitOperationAdmissionError(
       RUNS_ELEMENT,
-      "a page filtered by branch, event or headSha must start within the first 1,000 results",
+      "GitHub limits runs filtered by `branch`, `event`, or `headSha` to the first 1,000 results. Choose an earlier `page`",
     );
   }
   // Asks the provider about the selected repository, with only the filters written.
