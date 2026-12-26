@@ -160,8 +160,8 @@ function* removed(path: string): Operation<void> {
 }
 
 /** Wait for the command to end, and answer with its status. */
-export function* ended(pty: Pty): Operation<number> {
-  const deadline = Date.now() + ACT_MS;
+export function* ended(pty: Pty, within = ACT_MS): Operation<number> {
+  const deadline = Date.now() + within;
   while (true) {
     const status = yield* pty.status();
     if (status !== undefined) {

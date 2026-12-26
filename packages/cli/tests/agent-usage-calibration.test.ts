@@ -10,7 +10,8 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { shellQuote } from "@executablemd/test-support/launch";
+import { runShell, shellQuote } from "@executablemd/test-support/launch";
+import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensure, scoped } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, exists, readTextFile, rm } from "@effectionx/fs";
@@ -254,7 +255,19 @@ describe("Tier UC — usage calibration driver", () => {
 
   it("UC11: Plan retains its writer's usage only in the journal it was asked to keep", function* () {
     const root = yield* useRoot();
-    const home = yield* useRoot();
+    const home = yield* useTempDirectory("xmd-uc-home-");
+    const cacheResult = yield* runShell("deno info --json").join();
+    expect(cacheResult.code).toBe(0);
+    const cacheInfo: unknown = JSON.parse(cacheResult.stdout);
+    if (
+      typeof cacheInfo !== "object" ||
+      cacheInfo === null ||
+      !("denoDir" in cacheInfo) ||
+      typeof cacheInfo.denoDir !== "string"
+    ) {
+      throw new Error("deno info supplied no prepared cache path");
+    }
+    const denoDir = cacheInfo.denoDir;
     const cli = [
       process.execPath,
       "run",
@@ -275,10 +288,10 @@ describe("Tier UC — usage calibration driver", () => {
           .map(shellQuote)
           .join(" ");
         const pty = yield* allocate(
-          `cd ${shellQuote(root)} && CLAUDE_CODE_EXECUTABLE=${shellQuote(FAKE_CLAUDE)} ${command}`,
+          `cd ${shellQuote(root)} && DENO_DIR=${shellQuote(denoDir)} CLAUDE_CODE_EXECUTABLE=${shellQuote(FAKE_CLAUDE)} ${command}`,
           home,
         );
-        return yield* ended(pty);
+        return yield* ended(pty, 180_000);
       });
     // The controlled writer cannot produce a valid program, so Plan ends
     // unsuccessfully either way; what is asserted is where its turns went.
