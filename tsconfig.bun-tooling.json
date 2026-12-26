@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.bun-base.json",
+  "files": [
+    "scripts/build-bun.ts",
+    "scripts/build-web-client-bun.ts",
+    "scripts/check-bun.ts",
+    "scripts/compile-bun.ts",
+    "scripts/lint-bun.ts",
+    "scripts/prepare-claude-bun.ts",
+    "scripts/prepare-markdown-bun.ts",
+    "scripts/prepare-tty-bun.ts",
+    "scripts/record-bun-host.ts",
+    "scripts/setup-bun-deps.ts",
+    "scripts/setup-bun.ts",
+    "scripts/test-bun-setup.ts",
+    "scripts/validate-documentation.ts",
+    "scripts/verify-cloudflare-dofs.ts",
+    "scripts/verify-ghostty-bun.ts"
+  ]
+}

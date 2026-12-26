@@ -1414,6 +1414,17 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           };
 
           await runOfflineBun(
+            "lint",
+            ["--no-install", "--no-env-file", "scripts/lint-bun.ts"],
+            120_000,
+          );
+          await runOfflineBun(
+            "check",
+            ["--no-install", "--no-env-file", "scripts/check-bun.ts"],
+            120_000,
+          );
+
+          await runOfflineBun(
             "web-only-a",
             [
               "--no-install",
