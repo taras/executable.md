@@ -1753,10 +1753,13 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const readerLoop = (async () => {
             while (readerActive) {
               try {
-                // Independent concurrent reader checking whole binary bytes and member dependencies.
+                // The old and new executables are the same size, so any other size is a torn one.
+                // Reading the bytes would hold the file open, which can block its rename on Windows.
                 const binStat = await lstatOrNone(concBinAPath);
-                if (!binStat?.isFile() || binStat.size <= 0) {
-                  readerErrors.push(`torn or missing concurrent binary at ${concBinAPath}`);
+                if (!binStat?.isFile() || binStat.size !== oldBinSize) {
+                  readerErrors.push(
+                    `torn or missing concurrent binary at ${concBinAPath}: ${String(binStat?.size)} of ${oldBinSize} bytes`,
+                  );
                 }
                 // Resolve member dependencies directly during overlap.
                 const webRemarkPath = join(
