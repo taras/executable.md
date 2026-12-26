@@ -2711,6 +2711,43 @@ describe("Tier CV — a conversation evaluates a reply it produced", () => {
     ]);
   });
 
+  it("releasing the evaluation scope settles a result awaited in a different scope", function* () {
+    const reached = withResolvers<void>();
+    const leave = withResolvers<void>();
+    const ready = withResolvers<Operation<Result<GeneratedXmdRootResult>>>();
+    const outcome = yield* withConversation(
+      new InMemoryStream(),
+      stub(fresh()),
+      function* (chat) {
+        const owner = yield* spawn(function* () {
+          const opened = yield* chat.useGeneratedXmdEvaluation({
+            id: "sibling",
+            source: "<Output>\n<Hold />\n</Output>\n",
+          });
+          if (!opened.ok) {
+            throw opened.error;
+          }
+          ready.resolve(opened.value.result);
+          yield* leave.operation;
+        });
+        const result = yield* ready.operation;
+        const caller = yield* spawn(() => result);
+        yield* reached.operation;
+        leave.resolve();
+        yield* owner;
+        const stopped = yield* caller;
+        expect(stopped.ok).toBe(false);
+        expect(!stopped.ok && stopped.error.message).toContain("cancelled");
+        expect((yield* chat.prompt("after cancellation")).ok).toBe(true);
+      },
+      "chat-1",
+      [],
+      AGENT,
+      [holdingControl(reached, sleep(0), [])],
+    );
+    expect(outcome.ok).toBe(true);
+  });
+
   it("CV27: a reply describes the vocabulary it was admitted under", function* () {
     const stream = new InMemoryStream();
     const traffic = fresh();
