@@ -138,7 +138,10 @@ function* target(element: string): Operation<RepositorySelection> {
   // Stops a read that has no repository to ask about.
   if (repository === undefined) {
     // Tells the author what to add.
-    throw new GitOperationAdmissionError(element, "select a Repository before reading runs");
+    throw new GitOperationAdmissionError(
+      element,
+      "Place this component inside a `Repository` block",
+    );
   }
   // Hands back the selection for the provider to authenticate.
   return repository;
