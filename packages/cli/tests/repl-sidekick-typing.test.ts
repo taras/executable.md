@@ -435,10 +435,15 @@ describe("1048 — selected chat preparation", () => {
     expect(yield* prepare(draft)).toBe(first);
     expect(serializations).toBe(afterWarmup);
 
+    // A recorded fact the Sidekick rows draw: a start failure replaces the Round result row.
     const label = "Updated feedback";
     const changed = withWorkspace(draft, {
       ...workspace,
-      feedback: workspace.feedback.map((packet) => ({ ...packet, label })),
+      feedback: workspace.feedback.map((packet) => ({
+        ...packet,
+        entries: [],
+        startFailure: label,
+      })),
     });
     const updated = yield* prepare(changed);
     expect(updated).not.toBe(first);

@@ -200,6 +200,7 @@ import {
 import { roundDocument, roundSources, scopeOccurrence } from "./round-document.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
 import { replyFailureText } from "./sidekick/model.ts";
+import { DRAFT_FILLED } from "./sidekick/controls.ts";
 import type { SidekickRoundDelivery } from "./sidekick/history.ts";
 import { inertCommandText, styledParts } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
@@ -1926,9 +1927,24 @@ interface ReplAssociatedWork {
   readonly entry: string;
 }
 
+/** A Round, by its catalog key and its number. */
+interface ReplRoundRef {
+  readonly key: string;
+  readonly round: number;
+}
+
 interface ReplRecordedFeedback extends SidekickFeedback {
   readonly key: string;
   readonly label: string;
+  /**
+   * The one Round this receipt's row is listed under, where the recorded result
+   * and response associations establish exactly one.
+   */
+  readonly round?: ReplRoundRef;
+  /** The one Round whose result the receiving turn's own work answers. */
+  readonly answers?: ReplRoundRef;
+  /** The recorded reason a draft or Submit of this response failed before any Round existed. */
+  readonly startFailure?: string;
   /** What the response did to find something out, where that is all it did. */
   readonly exploration?: ReplExploration;
   readonly fileOutput?: string;
@@ -2089,11 +2105,45 @@ function recordedFeedback(
       linked.push({ key: item.entry, round });
     }
   }
+  const submitted = new Set(work.map((item) => item.message));
+  const unadmitted = new Set(
+    (reading.submits ?? []).flatMap((one) =>
+      one.settled && !one.admitted ? [`${one.conversation}:${one.response}`] : [],
+    ),
+  );
+  // The Round each saved turn's own work answers, carried from the receipt that
+  // turn received. Null where what it received establishes no single Round.
+  const carried = new Map<string, ReplRoundRef | null>();
+  const carry = (at: string, round: ReplRoundRef | null): void => {
+    const prior = carried.get(at);
+    carried.set(at, prior === undefined || prior?.key === round?.key ? round : null);
+  };
   return reading.feedback.map((packet) => {
     const id = `${packet.conversation}:${packet.response}`;
     const origin = turns.get(`sidekick:${id}`);
     const controls = origin?.controls ?? [];
     const linked = links.get(`chat:${id}`) ?? [];
+    const containingSource = origin?.turn === packet.source ? origin.source : undefined;
+    const exploration =
+      linked.length > 0
+        ? undefined
+        : explorationOf(origin?.operations, { source: containingSource, packet: packet.text });
+    const startFailure = submitted.has(`chat:${id}`)
+      ? undefined
+      : failedStart(origin?.operations, packet.text, unadmitted.has(id));
+    // Only a silent automatic step continues the Round it answers. A reply
+    // that said something starts a group of its own.
+    const silent = origin !== undefined && origin.text === "" && !origin.failed;
+    const round =
+      linked.length === 1
+        ? linked[0]
+        : linked.length === 0 &&
+            silent &&
+            (exploration !== undefined || startFailure !== undefined)
+          ? (carried.get(`${packet.conversation}:${packet.source}`) ?? undefined)
+          : undefined;
+    const answers = packet.roundDelivery === undefined ? round : undefined;
+    carry(`${packet.conversation}:${packet.turn}`, answers ?? null);
     const label =
       linked.length > 0
         ? `${linked.map((entry) => `Round ${entry.round}`).join(", ")} result sent to Sidekick`
@@ -2102,15 +2152,14 @@ function recordedFeedback(
           : controls.length > 0
             ? "Control result sent to Sidekick"
             : "Feedback sent to Sidekick";
-    const containingSource = origin?.turn === packet.source ? origin.source : undefined;
     return Object.freeze({
       ...packet,
       key: receiptKey(packet),
       containingSource,
-      exploration:
-        linked.length > 0
-          ? undefined
-          : explorationOf(origin?.operations, { source: containingSource, packet: packet.text }),
+      exploration,
+      ...(round === undefined ? {} : { round }),
+      ...(answers === undefined ? {} : { answers }),
+      ...(startFailure === undefined ? {} : { startFailure }),
       fileOutput: controls.includes("REPL.File.Read") ? fileReceiptOutput(packet.text) : undefined,
       label,
       controls,
@@ -2118,6 +2167,60 @@ function recordedFeedback(
       usageLine: used.get(`${packet.conversation}:${packet.turn}`),
     });
   });
+}
+
+/**
+ * Why a response's draft or Submit failed before any Round existed, where its
+ * records establish that one did.
+ *
+ * The packet can carry any text a read returned, so a line in it proves
+ * nothing alone. A recorded failed draft or Submit is the witness, and so is a
+ * Submit whose recorded outcome admitted nothing. A Submit refused before it
+ * reserved anything writes no record, so its refusal is read from the packet
+ * only where the response recorded nothing that could have put text there: no
+ * Submit, and only drafts, whose answer is fixed. The packet must then be
+ * exactly what those answers and that one refusal compose to.
+ */
+function failedStart(
+  operations: readonly ReplResponseOperation[] | undefined,
+  packet: string,
+  unadmitted: boolean,
+): string | undefined {
+  if (operations === undefined) {
+    return undefined;
+  }
+  const failed = operations.find(
+    (one) =>
+      (one.component === "REPL.EntryInput" || one.component === "REPL.Submit") &&
+      one.status === "failed",
+  );
+  if (failed !== undefined) {
+    return inertCommandText(failed.failure ?? `${failed.component} failed`);
+  }
+  const sections = packet.split("\n\n## ").map((one, at) => (at === 0 ? one : `## ${one}`));
+  const whole = /^REPL\.Submit refused: ([^\n]+)$/.exec(packet)?.[1];
+  const refusals = sections.flatMap((one) => {
+    const said = /^## REPL\.Submit\n\nREPL\.Submit refused: ([^\n]+)$/.exec(one)?.[1];
+    return said === undefined ? [] : [said];
+  });
+  const [only] = refusals;
+  const reason = whole ?? (refusals.length === 1 ? only : undefined);
+  if (unadmitted) {
+    return inertCommandText(reason ?? "No Round was admitted.");
+  }
+  if (
+    reason === undefined ||
+    operations.some((one) => one.component !== "REPL.EntryInput" || one.status !== "ok")
+  ) {
+    return undefined;
+  }
+  const drafted = `## REPL.EntryInput\n\n${DRAFT_FILLED}`;
+  const composed =
+    operations.length === 0
+      ? whole !== undefined
+      : sections.length === operations.length + 1 &&
+        sections.filter((one) => one === drafted).length === operations.length;
+  return composed ? inertCommandText(reason) : undefined;
 }
 
 /**
@@ -3621,15 +3724,16 @@ function reduced(
     }
     case "inspect-sidekick": {
       if (action.target === "feedback") {
+        const tab = action.tab ?? "output";
         return navigate(
           {
             ...state,
             ...showingRound(live.document),
             inspection: undefined,
             packetOpen: undefined,
-            linkedEntry: undefined,
+            linkedEntry: action.entry,
             receiptReturn: undefined,
-            restore: { kind: "reveal", key: "round-tab:output" },
+            restore: { kind: "reveal", key: `round-tab:${tab}` },
           },
           model,
           {
@@ -3640,7 +3744,7 @@ function reduced(
             drawers: [],
             view: undefined,
             step: undefined,
-            tab: "output",
+            tab,
           },
           live,
         );
@@ -6762,6 +6866,8 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     staging?.inspection?.kind,
     staging?.inspection?.key,
     view.state.route.receipt,
+    view.state.route.receipt === undefined ? undefined : view.state.route.tab,
+    view.state.route.receipt === undefined ? undefined : view.state.linkedEntry,
   ];
   facts.push(undefined);
   for (const packet of staging?.feedback ?? []) {
@@ -6772,6 +6878,10 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
         packet.exploration?.text,
         packet.roundDelivery?.entry,
         packet.roundDelivery?.message,
+        packet.round?.key,
+        packet.answers?.key,
+        packet.startFailure,
+        packet.entries.length,
       );
     }
   }
@@ -6965,7 +7075,13 @@ export function createChatPreparationStore(
             };
           }
           statusFits.set(one.key, retained);
-          fittedChat.push({ ...one, text: retained.fitted, short: undefined });
+          fittedChat.push({
+            ...one,
+            text: retained.fitted,
+            short: undefined,
+            // Runs describe the whole text, never the shorter one.
+            lines: retained.fitted === one.text ? one.lines : undefined,
+          });
         } else if (one.kind === "text" && one.tail !== undefined) {
           let retained = previous?.statusFits.get(one.key);
           if (retained?.text !== one.text || retained.tail !== one.tail) {
@@ -11868,8 +11984,12 @@ function drawerFor(
   return { drawer, rows: [...rows, ...(details?.rows ?? [])] };
 }
 
-function inspectionAction(target: "feedback" | ReplInspection["kind"], key: string) {
-  return { select: "inspect-sidekick", target, key };
+function inspectionAction(
+  target: "feedback" | ReplInspection["kind"],
+  key: string,
+  receipt: { readonly tab?: "source"; readonly entry?: string } = {},
+) {
+  return { select: "inspect-sidekick", target, key, ...receipt };
 }
 
 function exchangeOf(reading: ReplSidekickReading | undefined, key: string) {
@@ -16463,6 +16583,10 @@ interface ReplChatStaging {
   readonly live: ReplLive;
   readonly work: readonly ReplAssociatedWork[];
   readonly receipt?: string;
+  /** The open receipt's tab, which tells the row that opens Source from the one that opens Output. */
+  readonly receiptTab?: ReplRoundTab;
+  /** The linked Round the open receipt is on. */
+  readonly linkedEntry?: string;
   readonly feedback: readonly ReplRecordedFeedback[];
   readonly inspection?: ReplInspection;
   readonly notice?: ReplSidekickNotice;
@@ -16624,6 +16748,8 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     feedback: workspace.feedback ?? [],
     inspection: presentedInspection(view),
     receipt: view.state.route.receipt,
+    receiptTab: view.state.route.tab,
+    linkedEntry: view.state.linkedEntry,
     notice: view.state.sidekickNotice,
     // A live chat's usage is in the Transcript. A saved chat being read is where
     // its token sources and limitations are inspected.
@@ -16793,20 +16919,64 @@ function workComposed(
         style: styleOf("output"),
       });
     }
-    if (delivered) {
-      const packet = delivery.packet;
-      found.push({
-        kind: "text",
-        key: `sidekick:round-delivery:${entry.key}`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}↳ [X] Round ${entry.order} result sent to Sidekick with 1 waiting message`,
-        style: styleOf("feedback-receipt", {
-          selected: packet !== undefined && staging.receipt === packet.key,
-        }),
-        action: packet === undefined ? undefined : inspectionAction("feedback", packet.key),
-      });
-    }
+    found.push(...roundStartRows(staging, entry.key, one.message, delivered ? delivery : undefined));
   }
   return found;
+}
+
+const STEP = `${CONTROL_ROOM}${MARKER_ROOM}↳ `;
+
+/**
+ * The rows a Round's own rows end with: what started it and the receipt that
+ * delivered its result.
+ *
+ * Both open the submitting response's receipt, whose Source is what the
+ * Sidekick wrote to start the Round and whose Output is what it received.
+ */
+function roundStartRows(
+  staging: ReplChatStaging,
+  entry: string,
+  message: string,
+  delivery: { readonly entry: string; readonly packet?: ReplRecordedFeedback } | undefined,
+): readonly ReplChatComposed[] {
+  const packet =
+    delivery?.packet ??
+    staging.feedback.find((one) => `chat:${one.conversation}:${one.response}` === message);
+  const several = packet !== undefined && packet.entries.length > 1;
+  const on = several ? { entry } : {};
+  const open = packet !== undefined && staging.receipt === packet.key;
+  const linked = staging.linkedEntry ?? packet?.entries[0]?.key;
+  const rows: ReplChatComposed[] = [
+    {
+      kind: "text",
+      key: `sidekick:work:${entry}:started`,
+      text: `${STEP}Started by Sidekick`,
+      style: styleOf("feedback-receipt", {
+        selected: open && staging.receiptTab === "source" && (!several || linked === entry),
+      }),
+      ...(packet === undefined
+        ? {}
+        : { action: inspectionAction("feedback", packet.key, { tab: "source", ...on }) }),
+    },
+  ];
+  const result = delivery !== undefined || packet?.entries.some((one) => one.key === entry);
+  if (result) {
+    rows.push({
+      kind: "text",
+      key:
+        delivery !== undefined
+          ? `sidekick:round-delivery:${entry}`
+          : several
+            ? `sidekick:feedback:${packet.key}:${entry}`
+            : `sidekick:feedback:${packet!.key}`,
+      text: `${STEP}Result sent to Sidekick${delivery === undefined ? "" : " with 1 waiting message"}`,
+      style: styleOf("feedback-receipt", {
+        selected: open && staging.receiptTab !== "source" && (!several || linked === entry),
+      }),
+      ...(packet === undefined ? {} : { action: inspectionAction("feedback", packet.key, on) }),
+    });
+  }
+  return rows;
 }
 
 /** The blank row that ends a Round's pending requests, where another row follows. */
@@ -17141,6 +17311,57 @@ function workspaceChatComposed(
       });
     }
   };
+  // The Round whose rows end the chat so far, and where they end. Work that
+  // answers it is listed there only while nothing else has been drawn since.
+  let under: { entry: string; end: number; first?: number } | undefined;
+  // The first exploration row under that Round, while the Sidekick is still exploring.
+  let exploringStep: number | undefined;
+  /** The one Round the records say this turn's own work answers. */
+  const answering = (item: ReplSidekickChatRow): string | undefined => {
+    const rounds = new Set(
+      staging.feedback
+        .filter((one) => one.conversation === item.conversation && one.turn === item.turn)
+        .map((one) => one.answers?.key),
+    );
+    const [round] = rounds;
+    return rounds.size === 1 ? round : undefined;
+  };
+  const stepsUnder = (
+    item: ReplSidekickChatRow,
+    packets: readonly ReplRecordedFeedback[],
+    round: NonNullable<typeof under>,
+  ): void => {
+    for (const packet of packets) {
+      const reason = packet.startFailure;
+      if (reason !== undefined) {
+        items.push(...failedStartRows(packet, reason, staging.receipt === packet.key));
+        continue;
+      }
+      const said = packet.exploration;
+      const label = round.first === undefined ? "Explored · " : "";
+      round.first ??= items.length;
+      items.push({
+        kind: "text",
+        key: `sidekick:feedback:${packet.key}`,
+        text: `${STEP}${label}${said?.text ?? packet.label}`,
+        ...(said?.short === undefined ? {} : { short: `${STEP}${label}${said.short}` }),
+        action: inspectionAction("feedback", packet.key),
+        style: styleOf("feedback-receipt", { selected: staging.receipt === packet.key }),
+      });
+    }
+    if (item === exploring && round.first === undefined) {
+      round.first = items.length;
+      items.push({
+        kind: "text",
+        key: `sidekick:explored:${item.key}`,
+        text: `${STEP}Explored`,
+        style: styleOf("metadata"),
+      });
+    }
+    if (item === exploring) {
+      exploringStep = round.first;
+    }
+  };
   for (const item of shownChat) {
     for (let index = 0; index < (item.contextCompactions ?? 0); index++) {
       items.push({
@@ -17162,11 +17383,46 @@ function workspaceChatComposed(
     const silent =
       answered && !item.hasOutput && packets.length === 0 && (operations ?? []).length === 0;
     const attempt = item.kind === "preview" && !item.hasOutput && work.length === 0;
-    if (!attempt && !silent && (!reads || item.hasOutput)) {
+    // Listed under the Round whose result it answers: a silent step that only
+    // read, or one whose draft or Submit failed, where the records name that
+    // Round and nothing has been drawn since its rows.
+    const round = under !== undefined && items.length === under.end ? under : undefined;
+    const owned =
+      round !== undefined &&
+      answered &&
+      !item.hasOutput &&
+      (reads || (packets.length > 0 && packets.every((one) => one.startFailure !== undefined))) &&
+      (packets.length > 0
+        ? packets.every((one) => one.round?.key === round.entry)
+        : item === exploring && answering(item) === round.entry);
+    // A silent turn that only drafted and submitted is read through the
+    // Started by Sidekick row of the Round it admitted.
+    const starts =
+      item.kind === "reply" &&
+      item.automatic === true &&
+      item.failure === undefined &&
+      !item.hasOutput &&
+      work.length > 0 &&
+      operations !== undefined &&
+      operations.length > 0 &&
+      operations.every(
+        (one) =>
+          (one.component === "REPL.EntryInput" && one.status === "ok") ||
+          (one.component === "REPL.Submit" && one.status !== "failed"),
+      ) &&
+      packets.every((one) => one.entries.length > 0) &&
+      !(staging.showUsage && item.usageLine !== undefined) &&
+      staging.componentActivity?.reply !== item.key;
+    if (owned) {
       group = undefined;
-    }
-    if (reads && !item.hasOutput) {
-      explored(item, packets);
+      stepsUnder(item, packets, round);
+    } else {
+      if (!attempt && !silent && (!reads || item.hasOutput)) {
+        group = undefined;
+      }
+      if (reads && !item.hasOutput) {
+        explored(item, packets);
+      }
     }
     if (item.kind === "person") {
       const round = messageRounds.get(item.key);
@@ -17312,7 +17568,9 @@ function workspaceChatComposed(
       item.kind === "reply" &&
       item.automatic === true &&
       !item.hasOutput &&
-      group === undefined
+      group === undefined &&
+      !owned &&
+      !starts
     ) {
       items.push(text(key, "Automatic feedback", styleOf("metadata"), SIDEKICK_MARK));
     }
@@ -17338,7 +17596,17 @@ function workspaceChatComposed(
     if (activity?.reply === item.key) {
       items.push(componentActivityRow(key, activity));
     }
+    if (owned) {
+      round.end = items.length;
+    }
     items.push(...work);
+    const admitted = staging.work.findLast(
+      (one) =>
+        one.message === item.key && staging.model.entries.some((entry) => entry.key === one.entry),
+    );
+    if (admitted !== undefined) {
+      under = { entry: admitted.entry, end: items.length };
+    }
     const told = answersOf(item.key);
     if (told.length > 0) {
       group = undefined;
@@ -17347,7 +17615,15 @@ function workspaceChatComposed(
     if (reads && item.hasOutput) {
       explored(item, packets);
     }
-    for (const packet of reads ? [] : packets) {
+    // A Round's own result is listed under each Round it covers.
+    for (const packet of reads || owned ? [] : packets) {
+      if (packet.entries.length > 0) {
+        continue;
+      }
+      if (packet.startFailure !== undefined) {
+        items.push(...failedStartRows(packet, packet.startFailure, staging.receipt === packet.key));
+        continue;
+      }
       items.push({
         kind: "text",
         key: `sidekick:feedback:${packet.key}`,
@@ -17380,6 +17656,10 @@ function workspaceChatComposed(
   if (group !== undefined && heading !== undefined) {
     items[group] = text(heading.key, "Exploring", styleOf("lifecycle-active"), SIDEKICK_MARK);
   }
+  const step = exploringStep === undefined ? undefined : items[exploringStep];
+  if (exploringStep !== undefined && step?.kind === "text") {
+    items[exploringStep] = exploringRow(step);
+  }
   if (reading.savedRecovery !== undefined) {
     const saved = reading.savedRecovery;
     items.push(
@@ -17403,6 +17683,7 @@ function workspaceChatComposed(
     const grouped =
       preview ||
       heading !== undefined ||
+      step !== undefined ||
       staging.work.some(
         (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
       );
@@ -17433,6 +17714,52 @@ function workspaceChatComposed(
     spaced.pop();
   }
   return spaced;
+}
+
+/** The first exploration row under a Round, said while the Sidekick is still at it. */
+function exploringRow(row: Extract<ReplChatComposed, { kind: "text" }>): ReplChatComposed {
+  const said = row.text.slice(`${STEP}Explored`.length);
+  const text = `${STEP}Exploring${said}`;
+  return Object.freeze({
+    ...row,
+    text,
+    ...(row.short === undefined
+      ? {}
+      : { short: `${STEP}Exploring${row.short.slice(`${STEP}Explored`.length)}` }),
+    lines: [
+      {
+        text,
+        runs: tokenRuns([
+          { text: STEP, token: row.style.role },
+          { text: "Exploring", token: "lifecycle-active" },
+          { text: said, token: row.style.role },
+        ]),
+      },
+    ],
+  });
+}
+
+/** A draft or Submit that failed before any Round existed, and the reason recorded for it. */
+function failedStartRows(
+  packet: ReplRecordedFeedback,
+  reason: string,
+  selected: boolean,
+): readonly ReplChatComposed[] {
+  return [
+    {
+      kind: "text",
+      key: `sidekick:feedback:${packet.key}`,
+      text: `${STEP}× Couldn’t start the next Round`,
+      action: inspectionAction("feedback", packet.key),
+      style: styleOf("failed-outcome", { selected }),
+    },
+    {
+      kind: "text",
+      key: `sidekick:feedback:${packet.key}:reason`,
+      text: `${CONTROL_ROOM}${MARKER_ROOM}  ${reason.replaceAll("\n", " ")}`,
+      style: styleOf("output"),
+    },
+  ];
 }
 
 function selectedReceipt(view: ReplView) {
@@ -17591,7 +17918,7 @@ function workspaceHeadings(
   }
   const receipt = selectedReceipt(view);
   if (receipt !== undefined) {
-    items.push(line("work:crumbs", `Receipt · turn ${receipt.turn}`, styleOf("pane-heading")));
+    items.push(receiptHeading(view, receipt, shown.width));
     if (
       receipt.fileOutput !== undefined &&
       (view.state.route.tab !== "source" || sidesShown(view))
@@ -17797,6 +18124,44 @@ function workspaceHeadings(
     items.push(line("work:state", position, state.style));
   }
   return items;
+}
+
+const SIDEKICK_WORK = "Sidekick’s work";
+
+/**
+ * The title of an open receipt: the Round it is listed under, where it has
+ * one, and otherwise the turn it was delivered into.
+ *
+ * A receipt covering several Rounds names the one its linked Round is.
+ */
+function receiptHeading(
+  view: ReplView,
+  receipt: ReplRecordedFeedback,
+  width: number | undefined,
+): Described {
+  const round =
+    receipt.entries.length > 0
+      ? (receipt.entries.find((one) => one.key === view.state.linkedEntry) ?? receipt.entries[0])
+          ?.round
+      : receipt.round?.round;
+  if (round === undefined) {
+    return line("work:crumbs", `Receipt · turn ${receipt.turn}`, styleOf("pane-heading"));
+  }
+  const which = `  Round ${round}`;
+  const beside = roundTabsShown(view) && !sidesShown(view) ? width : undefined;
+  const said =
+    beside === undefined || SIDEKICK_WORK.length + which.length + 2 + ROUND_TABS_CELLS <= beside
+      ? which
+      : "";
+  return line(
+    "work:crumbs",
+    SIDEKICK_WORK + said,
+    styleOf("pane-heading"),
+    tokenRuns([
+      { text: SIDEKICK_WORK, token: "pane-heading" },
+      { text: said, token: "metadata" },
+    ]),
+  );
 }
 
 /** Whether the Round pane's title row offers the reading's Source and Output. */

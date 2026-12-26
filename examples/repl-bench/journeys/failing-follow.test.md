@@ -27,7 +27,8 @@
       <Terminal.WaitForText text="Transcript" row={2} />
       <Terminal.WaitForText text="component MissingParcelFeedback" />
       <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="origin" />
-      <Terminal.WaitForText text="Feedback receipt unknown." at={{row:origin.row+1,column:origin.column+4}} />
+      <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:origin.row+1,column:origin.column+4}} />
+      <Terminal.WaitForText text="Feedback receipt unknown." at={{row:origin.row+2,column:origin.column+4}} />
       <Terminal.WaitForText text="Click X or press Esc" present={false} />
       <Terminal.Screenshot name="dismissed-follow-origin" />
       <Terminal.Key key="Ctrl+C" />
@@ -35,7 +36,8 @@
     <XMD.Repl columns={160} rows={36} resume={closed.resume}>
       <Repl.Focus.Message />
       <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="saved" />
-      <Terminal.WaitForText text="Feedback receipt unknown." at={{row:saved.row+1,column:saved.column+4}} />
+      <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:saved.row+1,column:saved.column+4}} />
+      <Terminal.WaitForText text="Feedback receipt unknown." at={{row:saved.row+2,column:saved.column+4}} />
       <Terminal.WaitForText text="component MissingParcelFeedback" />
       <Terminal.WaitForText text="Click X or press Esc" present={false} />
       <Terminal.Screenshot name="reopened-follow-origin" />

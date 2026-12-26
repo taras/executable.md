@@ -64,7 +64,7 @@
         </If>
       </Each>
 
-      {/* A person's message, a reply and a Round each end the group before them */}
+      {/* A person's message and a reply each end the group before them; what answers a Round goes under it */}
       <Terminal.Resize columns={160} rows={36} />
       <Repl.Focus.Message />
       <Terminal.Type text="Count the parcels." />
@@ -72,17 +72,18 @@
       <Terminal.WaitForText text="[S] Twelve parcels counted." />
       <Terminal.WaitForText text="Stop" present={false} />
       <Terminal.WaitForText text="[S] Twelve parcels counted." as="last" />
-      <Terminal.WaitForText text="↳ Read Round 1's output" row={last.row - 2} />
-      <Terminal.WaitForText text="[S] Explored" row={last.row - 3} />
-      <Terminal.WaitForText text="↳ [X] Round 1 result sent to Sidekick" row={last.row - 5} />
-      <Terminal.WaitForText text="[R] Round 1" as="round" />
+      <Terminal.WaitForText text="↳ Explored · Read Round 1's output" row={last.row - 2} />
+      <Terminal.WaitForText text="↳ Result sent to Sidekick" row={last.row - 3} />
+      <Terminal.WaitForText text="↳ Started by Sidekick" row={last.row - 4} />
+      <Terminal.WaitForText text="[R] Round 1" row={last.row - 6} as="round" />
+      <Terminal.WaitForText text="[S] Automatic feedback" present={false} />
       <Terminal.WaitForText text="[S] Checking the desk first." as="reply" />
       <Terminal.WaitForText text="[S] Explored" row={reply.row + 2} />
       <Terminal.WaitForText text="↳ Ran REPL.Bindings" row={reply.row + 3} />
-      <AssertEquals actual={round.row > reply.row + 3} expected={true} />
-      {/* One tick up reaches the start of the chat, where all three headings are in view */}
+      <AssertEquals actual={round.row} expected={reply.row + 5} />
+      {/* One tick up reaches the start of the chat, where both headings are in view */}
       <Terminal.Scroll at={reply} delta={-1} />
-      <Terminal.WaitForText text="[S] Explored" count={3} />
+      <Terminal.WaitForText text="[S] Explored" count={2} />
       <Terminal.WaitForText text={'↳ Searched files for "Count zero"'} as="searched" />
       <Terminal.WaitForText text="[S] Explored" row={searched.row - 1} />
       <Terminal.Screenshot name="explored-boundaries-160x36" />
