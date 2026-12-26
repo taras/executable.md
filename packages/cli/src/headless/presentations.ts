@@ -3,6 +3,8 @@ import { ensure, spawn, until } from "effection";
 import type { Operation, Task } from "effection";
 import { z } from "zod";
 import { XmdResponse, XMD_RESPONSE } from "@executablemd/acp";
+import type { FormField } from "@executablemd/core";
+import { formFields } from "@executablemd/core/host";
 import { readQuestionForm } from "../repl/elicitation.ts";
 import { requestAttachment } from "../sidekick-acp/client.ts";
 import type { Descriptor } from "../sidekick-acp/protocol.ts";
@@ -14,6 +16,30 @@ export function standardQuestion(
   sessionId: string,
   presentationId: string,
 ): acp.CreateElicitationRequest {
+  const meta = {
+    "executablemd.xmd-question/v1": {
+      requestId: input.requestId,
+      presentationId,
+      schema: input.schema,
+    },
+  };
+  const fields = formFields(input.schema);
+  if (fields !== undefined) {
+    return {
+      sessionId,
+      mode: "form",
+      message: input.message.trimEnd(),
+      requestedSchema: {
+        type: "object",
+        properties: Object.fromEntries(fields.map((field) => [field.name, authored(field)])),
+        // An unchecked box is an answer, so a client need not send one.
+        required: fields
+          .filter((field) => field.kind !== "checkbox" && field.required === true)
+          .map(({ name }) => name),
+      },
+      _meta: meta,
+    };
+  }
   const form = readQuestionForm(input.schema);
   const condition = form.condition;
   const rule =
@@ -44,14 +70,47 @@ export function standardQuestion(
       properties,
       required: form.fields.filter((one) => one.required).map((one) => one.name),
     },
-    _meta: {
-      "executablemd.xmd-question/v1": {
-        requestId: input.requestId,
-        presentationId,
-        schema: input.schema,
-      },
-    },
+    _meta: meta,
   };
+}
+
+/** One authored field in the types a standard form request has for it. */
+function authored(field: FormField): acp.ElicitationPropertySchema {
+  const about = {
+    title: field.label,
+    ...(field.help === undefined ? {} : { description: field.help }),
+  };
+  switch (field.kind) {
+    case "checkbox":
+      return { type: "boolean", ...about, default: false };
+    case "number":
+      return { type: "number", ...about };
+    case "choice":
+      return {
+        type: "string",
+        ...about,
+        oneOf: field.options.map(({ label, value }) => ({ const: value, title: label })),
+      };
+    case "text":
+    case "password":
+      return {
+        type: "string",
+        ...about,
+        ...(field.kind === "password" ? { writeOnly: true } : {}),
+        ...(field.required === true ? { minLength: 1 } : {}),
+      };
+  }
+}
+
+/** Whether a question asks for something its records may not hold. */
+function asksProtected(input: ChildInput): boolean {
+  if (input.kind !== "question") {
+    return false;
+  }
+  const fields = formFields(input.schema);
+  return fields === undefined
+    ? readQuestionForm(input.schema).fields.some((field) => field.secret)
+    : fields.some(({ kind }) => kind === "password");
 }
 
 function outcomeText(result: XmdResponse): string {
@@ -203,9 +262,7 @@ export function* useChildPresentations(
                       cancellationSignal: controller.signal,
                     }),
                   )
-                : readQuestionForm(original.kind === "question" ? original.schema : {}).fields.some(
-                      (field) => field.secret,
-                    )
+                : asksProtected(original)
                   ? { action: "refuse", reason: "live-input-required" }
                   : { action: "cancel" };
             } else if (original.kind === "permission") {
@@ -239,8 +296,7 @@ export function* useChildPresentations(
             yield* notify(
               result,
               question !== undefined && !formCapable
-                ? original.kind === "question" &&
-                  readQuestionForm(original.schema).fields.some((field) => field.secret)
+                ? asksProtected(original)
                   ? "Protected input requires a live form-capable responder. The question was refused and withdrawn."
                   : "This ACP client does not advertise form elicitation. The original child question remains pending; use a capable ACP client or xmd repl --attach with the saved sessionId."
                 : undefined,

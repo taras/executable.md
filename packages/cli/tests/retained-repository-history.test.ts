@@ -43,7 +43,18 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { all, Err, ensure, Ok, resource, scoped, until } from "effection";
+import {
+  all,
+  Err,
+  ensure,
+  Ok,
+  resource,
+  scoped,
+  spawn,
+  suspend,
+  until,
+  withResolvers,
+} from "effection";
 import type { Operation, Result } from "effection";
 import { readTextFile } from "@effectionx/fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -561,6 +572,55 @@ function useScratch(): Operation<string> {
   });
 }
 
+/** One captured document, with its question stated as a field. */
+function asksWithField(text: string): string {
+  const at = text.indexOf("<Elicit");
+  expect(at).toBeGreaterThan(0);
+  return `${text.slice(0, at)}<Elicit as="answer"><Form.Select1 name="choice" label="Choice" required><Form.Item label="continue" value="continue" /></Form.Select1>
+Continue?
+</Elicit>
+<File path="after.md">continued</File>
+`;
+}
+
+/** Run a document until it asks, stop it there, and return what it recorded. */
+function* heldAtQuestion(
+  scenario: Recorded,
+  text: string,
+  endpoint: string,
+): Operation<readonly DurableEvent[]> {
+  const stream = new InMemoryStream();
+  const asked = withResolvers<void>();
+  const running = yield* spawn(function* () {
+    const ended = yield* continueHistory(scenario, text, stream, {
+      issues: { endpoint },
+      *between() {
+        yield* Elicitation.around({
+          *elicit(): Operation<void> {
+            asked.resolve();
+            yield* suspend();
+          },
+        });
+      },
+    });
+    asked.reject(new Error(`the document ended before it asked: ${ended.refusal}`));
+  });
+  yield* asked.operation;
+  // Read before the halt, which records a close an interrupted process never
+  // gets to write.
+  const events = yield* stream.readAll();
+  yield* running.halt();
+  return [...events];
+}
+
+/**
+ * What every one of these histories meets when it is continued to its question.
+ *
+ * Their retained sources ask with the `schema` prop `<Elicit>` no longer takes.
+ * What they recorded before the question still restores, and nobody is asked.
+ */
+const REMOVED_SCHEMA = '"/schema" must NOT have additional properties';
+
 describe("histories the merged implementation wrote, held to their bytes and continued", () => {
   it("A3: all seven fixtures are the ones old main emitted, and verification rewrites none", function* (): Operation<void> {
     // Every captured history, including the three this suite no longer
@@ -629,7 +689,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
     expect(failed[0]?.type === "yield" ? failed[0].result.status : undefined).toBe("err");
   });
 
-  it("H5: restores the exact composed answer and URL, and enters neither chain", function* (): Operation<void> {
+  it("H5: restores the exact composed answer and URL, then refuses the removed prop", function* (): Operation<void> {
     const scenario = yield* recorded("h5-issue-completed");
     const text = yield* source("h5-issue-completed");
     const inherited = yield* journal("h5-issue-completed");
@@ -646,7 +706,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
       between: () => refusingChains(entered),
     });
 
-    expect(again.refusal).toBe(undefined);
+    expect(again.refusal).toContain(REMOVED_SCHEMA);
     expect(prefix(again.events, inherited.length)).toEqual(inherited);
     expect(entered).toEqual({ operations: 0, api: 0 });
 
@@ -688,33 +748,47 @@ describe("histories the merged implementation wrote, held to their bytes and con
   });
 
   it("A3: two continuations at once own separate state and share none of it", function* (): Operation<void> {
+    // The captured histories stop at the removed prop, so the two continued
+    // here are recorded now: the same documents and logical paths, with a
+    // question that states a field.
     const completed = yield* recorded("h5-issue-completed");
     const unacknowledged = yield* recorded("h6-issue-unacknowledged");
-    const server = yield* useIssueTrackerServer({
-      issues: seededIssues(unacknowledged).map((issue) => ({ ...issue })),
-    });
+    const filed = yield* useIssueTrackerServer({ issues: [] });
+    const server = yield* useIssueTrackerServer({ issues: [] });
+    const completedText = asksWithField(yield* source(completed.fixture));
+    const unacknowledgedText = asksWithField(yield* source(unacknowledged.fixture));
+    const completedPrefix = yield* heldAtQuestion(completed, completedText, filed.url);
+    const asked = yield* heldAtQuestion(unacknowledged, unacknowledgedText, server.url);
+    // Cut before its outcome, which is what an unacknowledged upsert leaves:
+    // the tracker holds the issue and the history does not say so.
+    const unacknowledgedPrefix = asked.slice(0, asked.indexOf(issues(asked)[0]));
+    expect(issues(completedPrefix)).toHaveLength(2);
+    expect(issues(unacknowledgedPrefix)).toHaveLength(0);
+    expect(server.issues).toHaveLength(1);
 
     // Two histories continued at the same time. Each writes its suffix at the
     // logical path its own record addresses, into its own filesystem, so what
     // either one did is invisible to the other and neither needs a path the
     // other owns.
     const [one, two] = yield* all([
-      continueHistory(
-        completed,
-        yield* source(completed.fixture),
-        new InMemoryStream([...(yield* journal(completed.fixture))]),
-        { issues: {}, answer: { choice: "continue" } },
-      ),
+      continueHistory(completed, completedText, new InMemoryStream([...completedPrefix]), {
+        issues: {},
+        answer: { choice: "continue" },
+      }),
       continueHistory(
         unacknowledged,
-        yield* source(unacknowledged.fixture),
-        new InMemoryStream([...(yield* journal(unacknowledged.fixture))]),
+        unacknowledgedText,
+        new InMemoryStream([...unacknowledgedPrefix]),
         { issues: { endpoint: server.url }, answer: { choice: "continue" } },
       ),
     ]);
 
     expect(one?.refusal).toBe(undefined);
     expect(two?.refusal).toBe(undefined);
+    expect(one?.events.slice(0, completedPrefix.length)).toEqual(completedPrefix);
+    expect(two?.events.slice(0, unacknowledgedPrefix.length)).toEqual(unacknowledgedPrefix);
+    // One issue still: the continuation adopted what the first run filed.
+    expect(server.issues).toHaveLength(1);
     const wrote = (continued: Continued | undefined): string[] => [
       ...(continued?.files.written.keys() ?? []),
     ];
@@ -727,7 +801,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
     }
   });
 
-  it("H6: an unacknowledged upsert presents its original key and adopts one issue", function* (): Operation<void> {
+  it("H6: an unacknowledged upsert adopts one issue, then the removed prop is refused", function* (): Operation<void> {
     const scenario = yield* recorded("h6-issue-unacknowledged");
     const text = yield* source("h6-issue-unacknowledged");
     const inherited = yield* journal("h6-issue-unacknowledged");
@@ -745,7 +819,7 @@ describe("histories the merged implementation wrote, held to their bytes and con
       answer: { choice: "continue" },
     });
 
-    expect(again.refusal).toBe(undefined);
+    expect(again.refusal).toContain(REMOVED_SCHEMA);
     expect(prefix(again.events, inherited.length)).toEqual(inherited);
     // One issue at the tracker, not two: the continuation presented the key the
     // interrupted attempt presented, and the adapter found its own mark.

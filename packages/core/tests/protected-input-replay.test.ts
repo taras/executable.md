@@ -17,17 +17,12 @@ import { registerComponents } from "../src/components/registration.ts";
 import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
 import { useNormalizedOutput } from "../src/output/normalize.ts";
 
-const schema = {
-  type: "object",
-  properties: { code: { type: "string", writeOnly: true }, public: { type: "string" } },
-  required: ["code", "public"],
-  additionalProperties: false,
-};
+/** The question these rows ask: one protected field beside a public one. */
+const QUESTION =
+  '<Elicit as="answer">Code. <Form.Secret name="code" label="Code" required /> ' +
+  '<Form.Input name="public" label="Public" required /></Elicit>';
 const source = [
-  "```ts eval",
-  `const schema = ${JSON.stringify(schema)};`,
-  "```",
-  '<Elicit schema={schema} as="answer">Enter code.</Elicit>',
+  QUESTION,
   "```ts eval",
   "const alias = answer.code; const copied = { codes: [alias] }; const selected = copied.codes[0];",
   "```",
@@ -187,11 +182,9 @@ describe("equal inputs retain distinct occurrence identities", () => {
         return { code: value };
       },
     });
-    const declaration =
-      '{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}';
     const document = [
-      `<Elicit schema={${declaration}} as="first">First</Elicit>`,
-      `<Elicit schema={${declaration}} as="second">Second</Elicit>`,
+      '<Elicit as="first">First <Form.Secret name="code" label="Code" required /></Elicit>',
+      '<Elicit as="second">Second <Form.Secret name="code" label="Code" required /></Elicit>',
       "```ts eval",
       "const aliases = [first.code, second.code]; const left = aliases[0]; const right = aliases[1];",
       "```",
@@ -296,10 +289,7 @@ describe("conversion failure preserves earlier acknowledgements", () => {
     });
     yield* useStubFs({
       "doc.md": [
-        "```ts eval",
-        `const schema = ${JSON.stringify(schema)};`,
-        "```",
-        '<Elicit schema={schema} as="answer">Code.</Elicit>',
+        QUESTION,
         "```bash exec",
         "printf A",
         "```",
@@ -369,15 +359,9 @@ describe("protected input preserves durable protocol identity", () => {
         return { exitCode: 0, stdout: undefined, stderr: undefined };
       },
     });
-    const declaration = {
-      type: "object",
-      properties: { exec: { type: "string", writeOnly: true } },
-      required: ["exec"],
-      additionalProperties: false,
-    };
     yield* useStubFs({
       "exec.md": [
-        `<Elicit schema={${JSON.stringify(declaration)}} as="answer">Enter input.</Elicit>`,
+        '<Elicit as="answer">Enter input. <Form.Secret name="exec" label="Input" required /></Elicit>',
         "```ts eval",
         "const exec = answer.exec;",
         "```",
@@ -459,7 +443,7 @@ describe("Try protected capture", () => {
       },
     });
     yield* useStubFs({
-      "doc.md": `<Elicit schema={${JSON.stringify(schema)}} as="answer">Enter.</Elicit><Let as="recovery"><Try><Fail message="ordinary" /><Catch>{answer.code}</Catch><Finally>finished</Finally></Try></Let>{recovery}`,
+      "doc.md": `${QUESTION}<Let as="recovery"><Try><Fail message="ordinary" /><Catch>{answer.code}</Catch><Finally>finished</Finally></Try></Let>{recovery}`,
     });
     const stream = new InMemoryStream();
     const execution = yield* execute({ path: "doc.md", stream, secretDetection: false });

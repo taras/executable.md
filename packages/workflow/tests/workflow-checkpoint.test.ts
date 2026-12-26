@@ -16,13 +16,12 @@
 
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { call, Err, race, scoped } from "effection";
+import { call, race, scoped } from "effection";
 import type { Operation } from "effection";
 import { DatabaseSync } from "node:sqlite";
 import {
   collect,
   Elicitation,
-  ElicitationProviderError,
   execute,
   inlineSource,
   isJsonObject,
@@ -54,12 +53,19 @@ const ASSESSMENT_SCHEMA =
   `{"type":"object","properties":{"requiresUser":{"type":"boolean"},"question":{"type":"string"}},` +
   `"required":["requiresUser","question"],"additionalProperties":false}`;
 
+/** The same shape as fields, which is how a person is asked for it. */
+const DECISION_FIELDS = `<Form.Input name="proceed" label="Proceed" type="boolean" />
+<Form.Input name="response" label="Response" required />
+<Form.Input name="rationale" label="Rationale" required />`;
+
 /** One `<Elicit>`, answered in the document so nobody is asked. */
 const ANSWERED = `<Answers>
 <Answer value={{proceed: true, response: "go", rationale: "because"}} />
 
-<Elicit schema={${DECISION_SCHEMA}} as="decision">
+<Elicit as="decision">
 Proceed with the change?
+
+${DECISION_FIELDS}
 </Elicit>
 </Answers>
 
@@ -67,8 +73,10 @@ decision: {decision.proceed}
 `;
 
 /** The same question with nothing to answer it. */
-const UNANSWERED = `<Elicit schema={${DECISION_SCHEMA}} as="decision">
+const UNANSWERED = `<Elicit as="decision">
 Proceed with the change?
+
+${DECISION_FIELDS}
 </Elicit>
 
 decision: {decision.proceed}
@@ -87,8 +95,10 @@ const NO_MATERIAL_CHOICE = `<Parse schema={${ASSESSMENT_SCHEMA}} as="assessment"
 </Parse>
 
 <If condition={assessment.requiresUser}>
-  <Elicit schema={${DECISION_SCHEMA}} as="decision">
+  <Elicit as="decision">
   {assessment.question}
+
+  ${DECISION_FIELDS}
   </Elicit>
   <Else>
     <Parse schema={${DECISION_SCHEMA}} as="decision">
@@ -212,57 +222,93 @@ describe("Tier CK — the durable checkpoint", () => {
     });
   });
 
-  it("CK2c: a question asked with fields is refused before anything is published", function* () {
+  it("CK2c: a question asked with fields publishes the request its derived schema makes", function* () {
     yield* withRun(function* (database) {
+      const notice = yield* suspending(
+        database,
+        '<Elicit as="release">\nWhich version?\n\n<Form.Input name="version" label="Version" required />\n</Elicit>\n',
+      );
+
+      expect(notice).toBeDefined();
+      const published = yield* requests(database);
+      expect(published).toHaveLength(1);
+      const { description } = published[0];
+      expect(description.request).toEqual({
+        kind: "elicitation",
+        message: expect.stringContaining("Which version?"),
+      });
+      expect(JSON.stringify(description.request)).not.toContain("Form.Input");
+      expect(description.responseSchema).toEqual({
+        type: "object",
+        properties: {
+          version: { type: "string", title: "Version", pattern: "^[^\\r\\n]*$", minLength: 1 },
+        },
+        required: ["version"],
+        additionalProperties: false,
+      });
+      expect(yield* yields(database)).not.toContain(ELICIT);
+    });
+  });
+
+  it("CK2d: unusable fields refuse before the content runs or anything is published", function* () {
+    yield* withRun(function* (database) {
+      let ran = 0;
       let failure = "";
       try {
         yield* runWorkflowDocument(
           database,
-          '<Elicit as="release">\nWhich version?\n\n<Form.Input name="version" label="Version" />\n</Elicit>\n',
+          '<Elicit as="release">\n<Effect />\n<Form.Input name="a" label="A" />\n<Form.Input name="a" label="B" />\n</Elicit>\n',
+          {},
+          function* (execute) {
+            yield* registerComponents([
+              {
+                name: "Effect",
+                origin: "test://effect",
+                props: { type: "object", additionalProperties: false },
+                // deno-lint-ignore require-yield
+                *fn() {
+                  ran += 1;
+                  return "";
+                },
+              },
+            ]);
+            return yield* execute();
+          },
         );
       } catch (error) {
         failure = error instanceof Error ? error.message : String(error);
       }
-
-      expect(failure).toContain("<Elicit> in a workflow run needs schema={…}");
+      expect(failure).toContain('repeats the field name "a"');
+      expect(ran).toBe(0);
       expect(yield* requests(database)).toHaveLength(0);
     });
   });
 
-  it("CK2d: a request carrying a form is refused by the provider before it suspends", function* () {
+  it("CK2e: a protected field asks in the foreground, and no wait or record holds it", function* () {
     yield* withRun(function* (database) {
-      const refused: unknown[] = [];
-      const notice = yield* suspending(database, "<Ask />\n", function* (execute) {
-        yield* registerComponents([
-          {
-            name: "Ask",
-            origin: "test://ask",
-            props: { type: "object", additionalProperties: false },
-            *fn() {
-              try {
-                yield* Elicitation.operations.elicit({
-                  message: "Which version?",
-                  schema: { type: "object", properties: { version: { type: "string" } } },
-                  form: {
-                    fields: [{ kind: "text", name: "version", label: "Version" }],
-                    accept: () => Err(new Error("no draft is submitted here")),
-                  },
-                });
-              } catch (error) {
-                refused.push(error);
-              }
-              return "";
-            },
+      const token = `tk-${Math.floor(100000 + Math.random() * 900000)}`;
+      const asked: (readonly string[])[] = [];
+      yield* Elicitation.around(
+        {
+          // deno-lint-ignore require-yield
+          *elicit([request]) {
+            asked.push(request.form?.fields.map(({ kind }) => kind) ?? []);
+            return { version: "2.4.0", token };
           },
-        ]);
-        return yield* execute();
-      });
+        },
+        { at: "min" },
+      );
+      const output = yield* runWorkflowDocument(
+        database,
+        '<Elicit as="release">\nRelease?\n\n<Form.Input name="version" label="Version" />\n<Form.Secret name="token" label="Token" required />\n</Elicit>\n\n<Json value={release} />\n',
+      );
 
-      expect(notice).toBe(undefined);
+      expect(asked).toEqual([["text", "password"]]);
+      expect(String(output)).toContain("2.4.0");
       expect(yield* requests(database)).toHaveLength(0);
-      expect(refused).toHaveLength(1);
-      expect(refused[0]).toBeInstanceOf(ElicitationProviderError);
-      expect(String(refused[0])).toContain("cannot hold fields written in its content");
+      expect((yield* yields(database)).filter((type) => type === ELICIT)).toHaveLength(1);
+      const retained = JSON.stringify(yield* database.journal.readAll());
+      expect(retained.includes(token) || String(output).includes(token)).toBe(false);
     });
   });
 

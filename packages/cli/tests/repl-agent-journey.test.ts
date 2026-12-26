@@ -89,14 +89,12 @@ const STORY = [
   "</Evaluate>",
 ].join("\n");
 
-const DETAILS_SCHEMA =
-  '{ type: "object", properties: { project: { type: "string", title: "Project name", ' +
-  'minLength: 1 }, summary: { type: "string", title: "One-sentence description", ' +
-  'minLength: 1 } }, required: ["project", "summary"], additionalProperties: false }';
+const DETAILS =
+  '<Form.Input name="project" label="Project name" required />' +
+  '<Form.Input name="summary" label="One-sentence description" required />';
 
-const CONFIRM_SCHEMA =
-  '{ type: "object", properties: { decision: { type: "string", enum: ["Approve", "Decline"] } }, ' +
-  'required: ["decision"], additionalProperties: false }';
+const CONFIRM =
+  '<Form.Select1 name="decision" label="decision" required><Form.Item label="Approve" value="Approve" /><Form.Item label="Decline" value="Decline" /></Form.Select1>';
 
 const README = ["# The project", "", "<Json value={answers} />", ""].join("\n");
 
@@ -105,13 +103,12 @@ const DRAFT = ["# A first draft", "", "Ask for a name. Write a file.", ""].join(
 const REVISED = [
   "# Create a README from a project name and description",
   "",
-  `<Elicit schema={${DETAILS_SCHEMA}} as="answers">Name the project and describe it in one ` +
-    "sentence.</Elicit>",
+  `<Elicit as="answers">${DETAILS}Name the project and describe it in one ` + "sentence.</Elicit>",
   "",
   "Proposed README.md:",
   "",
   README,
-  `<Elicit schema={${CONFIRM_SCHEMA}} as="confirmation">Write this README?`,
+  `<Elicit as="confirmation">${CONFIRM}Write this README?`,
   "",
   README,
   "</Elicit>",
@@ -211,12 +208,15 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(page.screen().shows("A first draft")).toBe(true);
 
       yield* submitOption(page, "Request changes");
-      yield* page.until("the review refusing the missing feedback", (frame) =>
-        entryDrawerShows(frame, "required property"),
+      // The review took the choice, and what to change is a question of its own.
+      yield* openQuestion(page);
+      yield* page.until("the review asking what to change", (frame) =>
+        entryDrawerShows(frame, "What should change"),
       );
-      expect(entryDrawerShows(page.screen(), "Request changes")).toBe(true);
       expect(fake.prompts).toHaveLength(1);
-      expect(recorded(yield* journal(hostRoot)).filter((kind) => kind === "elicit")).toEqual([]);
+      expect(recorded(yield* journal(hostRoot)).filter((kind) => kind === "elicit")).toEqual([
+        "elicit",
+      ]);
 
       yield* answerField(page, "feedback", FEEDBACK);
       yield* submitForm(page);
@@ -279,7 +279,8 @@ describe("J1 — the Story, from one entry to one README", () => {
       ]);
       yield* readPlanTurns(page);
       const plan = yield* reopenedUnder(page, host, "Plan");
-      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(2);
+      // Request changes, what to change, and Approve.
+      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(3);
 
       expect(fake.prompts).toHaveLength(2);
       yield* leave(plan);
@@ -301,8 +302,10 @@ describe("J1 — the Story, from one entry to one README", () => {
         entryDrawerShows(frame, "Request changes"),
       );
       yield* submitOption(page, "Request changes");
-      yield* page.until("the review refusing the missing feedback", (frame) =>
-        entryDrawerShows(frame, "required property"),
+      // The review took the choice, and what to change is a question of its own.
+      yield* openQuestion(page);
+      yield* page.until("the review asking what to change", (frame) =>
+        entryDrawerShows(frame, "What should change"),
       );
       yield* answerField(page, "feedback", FEEDBACK);
       yield* submitForm(page);
@@ -335,7 +338,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       });
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
       expect(recorded(yield* journal(hostRoot)).filter((kind) => kind === "elicit")).toHaveLength(
-        4,
+        5,
       );
       yield* leave(page);
     });
@@ -391,7 +394,7 @@ describe("C1 — the command line this REPL runs under", () => {
       "File.Delete": ["self-closing"],
       Glob: ["self-closing"],
       Syntax: ["self-closing"],
-      Elicit: ["paired"],
+      Elicit: ["paired", "fields"],
     });
     expect(Object.keys(settled.generated ?? {})).not.toContain("Sidekick.Todo");
     expect(Object.isFrozen(settled)).toBe(true);
@@ -789,7 +792,8 @@ describe("J3 — durable truth, and a cold process over it", () => {
       }
       yield* readPlanTurns(page);
       const plan = yield* reopenedUnder(page, host, "Plan");
-      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(2);
+      // Request changes, what to change, and Approve.
+      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(3);
       const generated = yield* reopenedUnder(plan, host, "generated");
       const fragment = yield* generated.until(
         "the fragment's retained questions",
@@ -1556,8 +1560,10 @@ function* takeTheJourney(
     entryDrawerShows(frame, "Request changes"),
   );
   yield* submitOption(page, "Request changes");
-  yield* page.until("the review refusing the missing feedback", (frame) =>
-    entryDrawerShows(frame, "required property"),
+  // The review took the choice, and what to change is a question of its own.
+  yield* openQuestion(page);
+  yield* page.until("the review asking what to change", (frame) =>
+    entryDrawerShows(frame, "What should change"),
   );
   yield* answerField(page, "feedback", FEEDBACK);
   yield* submitForm(page);
@@ -1999,7 +2005,7 @@ function* answerField(page: ReplPage, name: string, value: string): Operation<vo
       ? "Project name"
       : name === "summary"
         ? "One-sentence description"
-        : "feedback";
+        : "Changes";
   if (name === "feedback") {
     yield* intoSecondField(page);
   } else if (name === "summary") {

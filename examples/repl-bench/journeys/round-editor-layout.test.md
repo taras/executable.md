@@ -105,7 +105,7 @@
       <XMD.Repl columns={size[0]} rows={size[1]}>
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+        <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="Answer" row={size[1] - 1} />

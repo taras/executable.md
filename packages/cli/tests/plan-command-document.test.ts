@@ -40,8 +40,9 @@ import type {
 import { executeInstalled } from "@executablemd/core/host";
 import type { ComponentAnswerInstallation } from "@executablemd/core/host";
 import {
+  fieldsGeneratedSelection,
   ordinaryGeneratedSelection,
-  useOrdinaryGeneratedSelection,
+  useRunGeneratedSelection,
 } from "../src/evaluation-profile.ts";
 import { useSyntax } from "@executablemd/core/host";
 import { Elicitation } from "@executablemd/core";
@@ -231,7 +232,7 @@ function* runDocument(
       // narrows the selection offers its own instead, which is how a row shows
       // a name withheld rather than a table edited.
       if (options.generated === undefined) {
-        yield* useOrdinaryGeneratedSelection();
+        yield* useRunGeneratedSelection();
       } else {
         const stated = options.generated;
         yield* Component.around({ generated: () => stated });
@@ -378,27 +379,27 @@ describe("the packaged plan command document", () => {
     expect(run.value).toBe(CANDIDATE);
   });
 
-  /**
-   * The review this document asks has to be servable as a browser form, which
-   * is how `xmd plan` asks it: `installWebElicitation` compiles the request's
-   * schema before a port exists.
-   *
-   * Compiling for the browser extracts each conditional branch and compiles it
-   * as a schema of its own, so a branch that reached `required` through its
-   * parent's type is refused there while the server accepts it
-   * (`packages/web/tests/compile.test.ts`, and specs/web-form-spec.md
-   * §The preflight boundary). Until both branches said `object`, a real
-   * `xmd plan` completed its turn and then ended at the review with
-   * `<WebForm> schema could not be compiled for the browser`.
-   */
-  it("C9: every conditional branch of the review schema declares its own type", function* () {
-    const run = yield* useWorkingDirectory(function* () {
-      return yield* runDocument();
+  it("C9: feedback is a required question of its own, asked only for a revision", function* () {
+    const revised = yield* useWorkingDirectory(function* () {
+      return yield* runDocument({
+        turns: [{ reply: CANDIDATE }, { reply: CANDIDATE }],
+        reviews: [{ decision: "Request changes", feedback: "" }],
+      });
     });
 
-    const schema = Object(run.reviews[0]?.schema);
-    expect(Reflect.get(Object(Reflect.get(schema, "if")), "type")).toBe("object");
-    expect(Reflect.get(Object(Reflect.get(schema, "then")), "type")).toBe("object");
+    // The review itself has no feedback to leave out, and an empty answer to
+    // the question that follows it reaches no agent.
+    expect(Object.keys(Object(revised.reviews[0]?.schema.properties))).toEqual(["decision"]);
+    expect(revised.value).toBe(undefined);
+    expect(revised.failure).toContain("feedback");
+    expect(revised.prompts).toHaveLength(1);
+
+    // The harness refuses a feedback question no case scripted, so an approval
+    // that completes was never asked for any.
+    const approved = yield* useWorkingDirectory(function* () {
+      return yield* runDocument();
+    });
+    expect(approved.value).toBe(CANDIDATE);
   });
 
   it("PO1: every phase precedes the work it announces, and arrives while it runs", function* () {
@@ -1360,14 +1361,15 @@ describe("Tier PI — read-only information requests", () => {
  * the case that under-scripted is identifiable from the message alone.
  */
 describe("Tier PI — the ordinary selection offers the question with the write", () => {
-  it("EL1: the ordinary selection offers `<Elicit>` paired, and in no other form", function* () {
-    const selection = ordinaryGeneratedSelection();
+  it("EL1: a host that shows fields offers `<Elicit>` paired with them, and another offers none", function* () {
+    const selection = fieldsGeneratedSelection();
 
     // The paired spelling and only that one. Which table it lands in is not
     // this command's to say: core reads the effect off core's own `<Elicit>`
     // declaration, which offers that form as a write — so `allow={["read"]}`
     // promises nobody will be interrupted without this file deciding it.
-    expect(selection.Elicit).toEqual(["paired"]);
+    expect(selection.Elicit).toEqual(["paired", "fields"]);
+    expect(Object.keys(ordinaryGeneratedSelection())).not.toContain("Elicit");
     expect(Object.keys(selection).sort()).toEqual([
       "Cwd",
       "Elicit",
@@ -1398,7 +1400,10 @@ describe("Tier PI — the ordinary selection offers the question with the write"
         // returned program may write is not one the writer may ask while it is
         // still deciding what to propose.
         turns: [
-          { reply: '<Elicit schema={{ type: "object" }}>Which file?</Elicit>\n' },
+          {
+            reply:
+              '<Elicit as="answer"><Form.Input name="path" label="Path" />Which file?</Elicit>\n',
+          },
           { reply: CANDIDATE },
         ],
         generated: { File: ["self-closing"], Glob: ["self-closing"], Syntax: ["self-closing"] },

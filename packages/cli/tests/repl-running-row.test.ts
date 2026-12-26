@@ -19,8 +19,7 @@ const NARROW: ReplTerminalSize = { columns: 72, rows: 20 };
 
 const COMMAND = "deno test --allow-all --filter repl packages/cli/tests/repl-running-row.test.ts";
 const QUESTION =
-  '<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},' +
-  'required:["decision"],additionalProperties:false}} as="answer">Go?</Elicit>';
+  '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Go?</Elicit>';
 
 /** A clock that stands still until a row moves it. */
 function* stoppedClock(): Operation<{ now: number }> {

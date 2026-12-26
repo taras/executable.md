@@ -924,6 +924,30 @@ describe("Tier R3 — each control asks once, and records before and after", () 
     expect(bare.began[0]).toEqual({ component: "REPL.Syntax", arguments: {} });
   });
 
+  it("R3f: malformed fields refuse the reply before any control is entered", function* () {
+    const asked = fresh();
+    for (const field of [
+      '<Form.Input name="version" />',
+      '<Form.Secret name="token" label="Token" other="x" />',
+      '<Form.Input name="a" label="A" /><Form.Input name="a" label="B" />',
+    ]) {
+      const answer = yield* reply(
+        "<REPL.Bindings />\n\n<REPL.EntryInput>\nhello\n</REPL.EntryInput>\n\n" +
+          `<Elicit as="release">\nWhich?\n\n${field}\n</Elicit>\n`,
+        asked,
+      );
+      expect(refusal(answer)).not.toBe("");
+    }
+    expect(asked.began).toEqual([]);
+    expect(asked.settled).toEqual([]);
+    expect(asked.requests).toEqual([]);
+
+    const vocabulary = rendered(yield* reply("<Output>\n<Syntax />\n</Output>\n", asked));
+    expect(vocabulary).toContain("Elicit");
+    expect(vocabulary).toContain("Form.Input");
+    expect(vocabulary).toContain("Form.Secret");
+  });
+
   it("R3g: all six guide chapters are readable, and return literal Markdown", function* () {
     const asked = fresh();
     const source = GUIDE_CHAPTERS.map((chapter) => `<Guide.${chapter} />`).join("\n");
@@ -1831,16 +1855,7 @@ describe("Tier R3 — a reply reads the history, not the screen", () => {
   const CAPTURES_THEN_ASKS = [
     '<Let as="live" value="running" />',
     "",
-    "```js eval",
-    "const schema = {",
-    '  type: "object",',
-    '  properties: { decision: { type: "string" } },',
-    '  required: ["decision"],',
-    "  additionalProperties: false,",
-    "};",
-    "```",
-    "",
-    '<Elicit schema={schema} as="answer">Go on?</Elicit>',
+    '<Elicit as="answer"><Form.Input name="decision" label="decision" required />Go on?</Elicit>',
     "",
     "Answered: {answer.decision}",
     "",

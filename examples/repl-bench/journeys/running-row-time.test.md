@@ -6,7 +6,7 @@
       <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="20s">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text={'\x60\x60\x60sh exec\nwhile [ ! -f loaded ]; do sleep 0.05; done\n\x60\x60\x60\n\n<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},required:["decision"],additionalProperties:false}} as="answer">Send the van?</Elicit>\n\nDecision: {answer.decision}'} />
+        <Terminal.Type text={'\x60\x60\x60sh exec\nwhile [ ! -f loaded ]; do sleep 0.05; done\n\x60\x60\x60\n\n<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Send the van?</Elicit>\n\nDecision: {answer.decision}'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="● Round 1  Shell" row={status} as="title" />

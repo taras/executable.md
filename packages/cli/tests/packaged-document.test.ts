@@ -120,7 +120,8 @@ describe("packaged documents", () => {
     // And it holds the authorship rule that makes what the coding agent returns
     // a Plan rather than a script — stated once per turn that asks for a Plan,
     // which is the initial draft, the repair and the revision.
-    expect(source.split(PLAN_REQUIREMENTS).length - 1).toBe(3);
+    const unindented = source.replace(/^ +/gm, "");
+    expect(unindented.split(PLAN_REQUIREMENTS.replace(/^ +/gm, "")).length - 1).toBe(3);
     // A replacement writes the title the Plan needs; it is not told to keep one.
     expect(
       source.split("Write the title the Plan needs rather than the one the last draft had").length -
@@ -130,7 +131,7 @@ describe("packaged documents", () => {
     expect(source).toContain("# Ask for and save your age");
     // A last draft that could not be repaired is not a review at all, and the
     // prose says why: there is no decision left to offer.
-    expect(source).toContain(
+    expect(unindented).toContain(
       "there is no decision\nleft for you to make, and this workflow does not ask you to make one.",
     );
     // Both bounds are bound once and every loop, condition and sentence is
@@ -181,7 +182,9 @@ describe("packaged documents", () => {
     expect(source).toContain("<Fail message={unresolved} />");
     // The choices are the words a person reads, with no internal spelling
     // behind them.
-    expect(source).toContain('["Approve", "Request changes", "Stop"]');
+    for (const choice of ["Approve", "Request changes", "Stop"]) {
+      expect(source).toContain(`<Form.Item label="${choice}" value="${choice}" />`);
+    }
     // A tenth draft that could not be repaired is explained automatically, so
     // there is no decision to offer and no question naming one.
     expect(source).not.toContain('"Explain what went wrong"');

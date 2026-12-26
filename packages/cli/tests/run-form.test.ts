@@ -57,13 +57,13 @@ const APART = [
   "</All>",
 ].join("\n");
 
-const SCHEMA = [
-  '<Elicit schema={{ type: "object", properties: { version: { type: "string" } } }} as="release">',
-  "Which version ships?",
-  "</Elicit>",
-  "",
-  "Ship {release.version}.",
-].join("\n");
+/** What a host asks with a schema, which a document cannot state. */
+function askSchema() {
+  return Elicitation.operations.elicit({
+    message: "Which version ships?",
+    schema: { type: "object", properties: { version: { type: "string" } } },
+  });
+}
 
 const PERMISSION: PermissionRequest = {
   session: { sessionKey: "session", cwd: "/" },
@@ -84,7 +84,11 @@ interface Host {
 }
 
 /** What `xmd run` installs, over a recorded terminal. */
-function* useHost(size?: ReplTerminalSize, browser?: () => Operation<void>): Operation<Host> {
+function* useHost(
+  size?: ReplTerminalSize,
+  browser?: () => Operation<void>,
+  terminal: "person" | "piped" | "none" = "person",
+): Operation<Host> {
   const recording = recordingTerminal(size);
   const beneath: string[] = [];
   const display = createRunDisplay();
@@ -110,18 +114,29 @@ function* useHost(size?: ReplTerminalSize, browser?: () => Operation<void>): Ope
     },
     { at: "min" },
   );
-  // deno-lint-ignore require-yield
-  yield* installRunForms(display, function* () {
-    taken += 1;
-  });
-  const { terminal } = recording;
+  yield* installRunForms(
+    display,
+    terminal === "none"
+      ? undefined
+      : function* () {
+          taken += 1;
+          if (terminal === "piped") {
+            // deno-lint-ignore require-yield
+            yield* ReplTerminal.around({
+              *interactive() {
+                return false;
+              },
+            });
+          }
+        },
+  );
   return {
-    terminal,
+    terminal: recording.terminal,
     display,
     beneath,
     taken: () => taken,
     left: () => left,
-    rows: () => terminal.screen?.rows() ?? [],
+    rows: () => recording.terminal.screen?.rows() ?? [],
   };
 }
 
@@ -258,10 +273,22 @@ describe("xmd run: asking in the terminal", () => {
 
   it("leaves a question with a schema to the provider beneath, and the terminal alone", function* () {
     const host = yield* useHost();
-    expect(yield* ran(SCHEMA)).toContain("Ship 3.0.0.");
+    expect(yield* askSchema()).toEqual({ version: "3.0.0" });
     expect(host.beneath).toEqual(["Which version ships?"]);
     expect(host.taken()).toBe(0);
     expect(host.terminal.raw).toEqual([]);
+  });
+
+  it("asks with fields beneath when the run has no terminal, or one that is not a person's", function* () {
+    for (const installs of [false, true]) {
+      const host = yield* useHost(undefined, undefined, installs ? "piped" : "none");
+      expect(yield* ran(VERSION)).toContain("Ship 3.0.0.");
+      expect(host.beneath).toEqual([
+        "Which version ships to the people who asked to have it before anyone else does?",
+      ]);
+      expect(host.terminal.raw).toEqual([]);
+      expect(host.rows().join("")).not.toContain("Submit");
+    }
   });
 
   for (const queued of [false, true]) {
@@ -296,7 +323,7 @@ describe("xmd run: asking in the terminal", () => {
       if (first) {
         yield* shows(host, "Submit");
       }
-      const schema = yield* running(SCHEMA);
+      const schema = yield* spawn(askSchema);
       yield* awaited("the schema requesting its turn", () => attempts === (queued ? 2 : 1));
       const last = yield* running(VERSION);
       yield* awaited("the last form requesting its turn", () => attempts === (queued ? 3 : 2));
@@ -309,7 +336,7 @@ describe("xmd run: asking in the terminal", () => {
       announce.resolve();
       yield* awaited("the browser URL", () => readers.length === 1);
       warn.resolve();
-      expect(yield* schema).toContain("Ship 3.0.0.");
+      expect(yield* schema).toEqual({ version: "3.0.0" });
       expect(readers).toEqual([0, 0, 0]);
 
       yield* shows(host, "Submit");

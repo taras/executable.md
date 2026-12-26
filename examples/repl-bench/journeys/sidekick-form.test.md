@@ -32,15 +32,17 @@
       {/* Nothing is answered: the first field in error has the keys and its error, and the row of the buttons counts them */}
       <Terminal.Type text="Ada 7" />
       <Terminal.WaitForText text="▎ Ada 7" at={line} focused={true} />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text="Submit to Sidekick" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="× 2 to fix" as="count" />
       <Terminal.WaitForText text="Submit to Sidekick" row={count.row} />
       <Terminal.WaitForText text="▎" focused={true} as="code" />
       <Terminal.WaitForText text="Door code  Required" at={{row:code.row - 1,column:heading.column}} />
-      <Terminal.WaitForText text="× does not satisfy this field" at={{row:code.row + 1,column:heading.column}} />
+      <Terminal.WaitForText text="× Enter a value." at={{row:code.row + 1,column:heading.column}} />
       <Terminal.Screenshot name={"sidekick-form-invalid-" + size.join("x")} />
       <Terminal.Type text="7319" />
-      <Terminal.WaitForText text="▎ ********" focused={true} />
+      <Terminal.WaitForText text="▎ ••••" focused={true} />
       <Terminal.WaitForText text="× 1 to fix" />
       <Terminal.WaitForText text="7319" present={false} />
       <Terminal.Screenshot name={"sidekick-form-password-" + size.join("x")} />
@@ -55,24 +57,23 @@
       <Terminal.WaitForText text="kept-message" />
       <Terminal.Screenshot name={"sidekick-form-closed-" + size.join("x")} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="▎ Ada 7" focused={true} />
+      <Terminal.WaitForText text="▎ Ada 7" focused={true} as="driver" />
       <Terminal.WaitForText text="× 1 to fix" />
-      <Terminal.WaitForText text="********" present={false} />
+      <Terminal.WaitForText text="•" present={false} />
 
       {/* Every field and both buttons are in reach of the keys, however short the chat is */}
       <Terminal.Key key="Alt+ArrowDown" />
-      <Terminal.WaitForText text="Door code  Required" focused={true} />
-      <Terminal.Key key="Alt+ArrowDown" />
+      <Terminal.WaitForText text="▎ Ada 7" at={driver} focused={true} present={false} />
       <Terminal.WaitForText text="▎" focused={true} />
       <Terminal.Type text="7319" />
-      <Terminal.WaitForText text="▎ ********" focused={true} />
+      <Terminal.WaitForText text="▎ ••••" focused={true} />
       <Terminal.Key key="Alt+ArrowDown" />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="○ west" focused={true} />
       <Terminal.WaitForText text="Submit to Sidekick" />
       <Terminal.Screenshot name={"sidekick-form-fields-" + size.join("x")} />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ west" focused={true} />
       <Terminal.WaitForText text="to fix" present={false} />
       <Terminal.Key key="Tab" />
@@ -93,7 +94,7 @@
       <Terminal.WaitForText text="? Sidekick asks" present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="7319" present={false} />
-      <Terminal.WaitForText text="****" present={false} />
+      <Terminal.WaitForText text="•" present={false} />
       <Terminal.Type text="-after" />
       <Terminal.WaitForText text="kept-message-after" />
       <Terminal.Screenshot name={"sidekick-form-answered-" + size.join("x")} />

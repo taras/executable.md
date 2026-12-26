@@ -5,8 +5,10 @@
  * A document writes the same `<Elicit>` it writes anywhere:
  *
  * ```md
- * <Elicit schema={decisionSchema} as="decision">
+ * <Elicit as="decision">
  *   {assessment.question}
+ *
+ *   <Form.Input name="reason" label="Reason" required />
  * </Elicit>
  * ```
  *
@@ -66,13 +68,18 @@ import type { Operation } from "effection";
 import {
   content,
   Elicitation,
-  ElicitationProviderError,
   prepareElicitation,
   registerComponents,
   runPreparedElicitation,
 } from "@executablemd/core";
-import type { ElicitationRequest, Json } from "@executablemd/core";
-import { elicitProps, elicitReturns, elicitComponent } from "@executablemd/core/host";
+import type { ElicitationRequest, Json, PreparedElicitation } from "@executablemd/core";
+import {
+  elicitFields,
+  elicitProps,
+  elicitReturns,
+  markFieldsImplementation,
+  prepareForm,
+} from "@executablemd/core/host";
 import { suspendFor } from "./suspend.ts";
 
 /** How this registration names itself, in a refusal and in the registry. */
@@ -82,19 +89,11 @@ export const SUSPENSION_ORIGIN = "@executablemd/workflow/suspension";
 export const ELICITATION_REQUEST_KIND = "elicitation";
 
 /**
- * The retained request carries a message and a schema and is presented from
- * those, so fields have nowhere to wait.
- */
-const FIELDS_REFUSED =
-  "<Elicit> in a workflow run needs schema={…}: a waiting question is retained with its " +
-  "schema and cannot hold fields written in its content.";
-
-/**
  * Core's `<Elicit>`, without the journal wrapper.
  *
  * The three steps and their order are core's, and they matter for the same
- * reasons: the schema compiles first, so an unusable one fails before anybody
- * is asked; the content expands next, because the rendered message is what the
+ * reasons: the schema the fields derive compiles first, so an unusable one fails
+ * before anybody is asked; the content expands next, because the rendered message is what the
  * person is shown and what the retained request carries; the asking is last.
  *
  * What is missing is deliberate. Core also fingerprints the question and
@@ -102,15 +101,23 @@ const FIELDS_REFUSED =
  * `elicit` record. There is no such record here, so there is nothing to guard:
  * the answer is consumed at the durable position that published the request,
  * and two questions in one procedure sit at two positions.
+ *
+ * A question with a protected answer is core's whole component instead: the
+ * answer may not be retained, so nothing waits durably for it.
  */
-export function* Elicit(props: Record<string, Json>): Operation<unknown> {
-  if (props.schema === undefined) {
-    throw new Error(FIELDS_REFUSED);
-  }
-  const prepared = yield* prepareElicitation(props.schema);
-  if (prepared.secretFields.length > 0) {
-    return yield* elicitComponent(props);
-  }
+// deno-lint-ignore require-yield
+export function* Elicit(): Operation<never> {
+  throw new Error("<Elicit> asks only with the fields written directly inside it.");
+}
+
+// Expansion calls this with the fields it read. What the request retains is the
+// schema they derive, with each label in it as a title.
+markFieldsImplementation(Elicit, function* (fields) {
+  const prepared = yield* prepareForm(fields);
+  return yield* prepared.secretFields.length > 0 ? elicitFields(fields) : ask(prepared);
+});
+
+function* ask(prepared: PreparedElicitation): Operation<Json> {
   const message = yield* content();
   return yield* runPreparedElicitation(prepared, message);
 }
@@ -140,9 +147,6 @@ export function* useWorkflowElicitation(): Operation<void> {
   yield* Elicitation.around(
     {
       *elicit([request]: [ElicitationRequest], next): Operation<unknown> {
-        if (request.form !== undefined) {
-          throw new ElicitationProviderError(FIELDS_REFUSED);
-        }
         const prepared = yield* prepareElicitation(request.schema);
         if (prepared.secretFields.length > 0) {
           return yield* next(request);

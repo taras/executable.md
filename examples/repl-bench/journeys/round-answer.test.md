@@ -5,7 +5,7 @@
     <XMD.Repl columns={size[0]} rows={size[1]}>
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",title:"Loading decision",description:"Say go when the van is ready to be loaded at bay six.",enum:["go","wait"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="Loading decision" help="Say go when the van is ready to be loaded at bay six." required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
 
@@ -44,7 +44,7 @@
       <Terminal.WaitForText text="○ go" focused={true} />
       <Terminal.WaitForText text="Submit" as="send" />
       <Terminal.Click at={send} />
-      <Terminal.WaitForText text="must have required property" />
+      <Terminal.WaitForText text="Choose one of: go, wait." />
       <Terminal.WaitForText text="Load the van?" />
       <Terminal.WaitForText text="◉" present={false} />
       <Terminal.WaitForText text="Answer" row={numbers} present={false} />
@@ -75,7 +75,7 @@
       {/* An answer it takes settles the Round and leaves the draft as it was */}
       <Terminal.Click at={place} />
       <Terminal.WaitForText text="Load the van?" />
-      <Terminal.Key key="Enter" />
+      <Terminal.Type text=" " />
       <Terminal.WaitForText text="◉ go" focused={true} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Submit" focused={true} />
@@ -100,7 +100,7 @@
     <Let as="place" value={{row:19,column:64}} />
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
-    <Terminal.Type text={'<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["go"]}},required:["decision"],additionalProperties:false}} as="answer">Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+    <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
     <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />

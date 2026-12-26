@@ -837,7 +837,7 @@ function* phases(): Operation<unknown> {
           '<File path="note.md" as="historical" />',
           "<Dir path=" + JSON.stringify(filesDirectory) + '><Dir path="nested">ensured</Dir></Dir>',
           '<File.Delete path="obsolete.md" />',
-          '<Elicit schema={{ type: "object", properties: { go: { type: "string" } }, required: ["go"], additionalProperties: false }} as="answer">Continue?</Elicit>',
+          '<Elicit as="answer"><Form.Input name="go" label="go" required />Continue?</Elicit>',
           "{historical}",
           '<File path="suffix.md">once</File>',
           '<File path="note.md" />',

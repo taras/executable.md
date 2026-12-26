@@ -136,20 +136,6 @@ different text, or chooses components the admission was not granted under.
 Asks a person a structured question and returns their answer.
 
 ```xmd
-<Elicit schema={decision} as="answer">
-  Which release should ship first?
-</Elicit>
-```
-
-The content is the request shown to the person. `schema` is a JSON Schema the
-answer is validated against, so what comes back is the shape the document said
-it needed rather than free text a later step has to interpret. The answer binds
-through `as`.
-
-To ask with fields instead, leave `schema` out and write each field directly in
-the content:
-
-```xmd
 <Elicit as="release">
   Which version ships, and to how many people?
 
@@ -158,8 +144,24 @@ the content:
 </Elicit>
 ```
 
-Here `{release.version}` is text and `{release.rollout}` is a number. The host
-has to be able to show fields; one that cannot refuses before anyone is asked.
+The content is the request shown to the person, and each field written directly in
+it is one property of the answer, which binds through `as`. Here
+`{release.version}` is text and `{release.rollout}` is a number. The host has to
+be able to show fields; one that cannot refuses before anyone is asked.
+
+A field says what kind of value it holds. For a stricter rule, such as a pattern
+or a range, check the answer after it arrives with `<Parse>`:
+
+```xmd
+<Parse schema={{ type: "object", properties: { rollout: { type: "number", maximum: 100 } } }} as="checked">
+  <Json value={release} />
+</Parse>
+```
+
+A `<Form.Secret>` cannot be checked that way, because `<Json>` shows `[redacted]`
+in its place. Ask for it in a component whose `returns` declares the stricter
+rule, and `<Return>` the answer from there. It is checked without being shown,
+and before any command can receive it.
 
 The question is asked once and retained. A run that resumes after the answer was
 given restores it rather than asking again, which is what makes a document with
@@ -177,8 +179,8 @@ Adds a field to the form an `<Elicit>` asks with.
 <Form.Input name="rollout" label="Rollout" type="number" required />
 ```
 
-Write it directly in the content of an `<Elicit>` that has no `schema`. `name` is
-the property the answer holds it under, and `label` is what the person reads.
+Write it directly in the content of an `<Elicit>`. `name` is the property
+the answer holds it under, and `label` is what the person reads.
 `type` is `text`, a single line, `number`, or `boolean`, a checkbox; without it
 the field is text. `help` is a sentence shown with the field.
 

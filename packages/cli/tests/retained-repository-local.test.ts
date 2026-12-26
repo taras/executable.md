@@ -511,7 +511,7 @@ describe("one entry's local file work", () => {
       '<File path="note.md" as="historical" />',
       `<Dir path=${JSON.stringify(workspace)}><Dir path="nested">ensured</Dir></Dir>`,
       '<File.Delete path="obsolete.md" />',
-      '<Elicit schema={{ type: "object" }} as="answer">Continue?</Elicit>',
+      '<Elicit as="answer"><Form.Input name="note" label="Note" />Continue?</Elicit>',
       "{historical}",
       '<File path="suffix.md">suffix</File>',
       '<File path="note.md" />',
@@ -875,7 +875,8 @@ describe("one entry's local file work", () => {
     const fixture = yield* useFixture();
     const counted = counters();
     const stream = new InMemoryStream();
-    const question = '<Elicit schema={{ type: "object" }} as="answer">Continue?</Elicit>';
+    const question =
+      '<Elicit as="answer"><Form.Input name="note" label="Note" />Continue?</Elicit>';
     // Both branches mutate, so both save where they are working — each at its
     // own position in its own coroutine. One of them reads a file first, so the
     // two do not reach their first write in lockstep. Then both stop at a

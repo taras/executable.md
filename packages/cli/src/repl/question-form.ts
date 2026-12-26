@@ -62,6 +62,9 @@ export type ReplFormPlace = "drawer" | "asking";
 /** The button that submits a form in a drawer. */
 export const FORM_SUBMIT = "drawer:form:submit";
 
+/** The control that submits the Sidekick's form. */
+export const ASKING_SUBMIT = "asking:form:submit";
+
 /** A form nobody has touched. */
 export const EMPTY_FORM: ReplFormState = Object.freeze({
   values: Object.freeze({}),
@@ -195,7 +198,7 @@ export function formRows(
   const errors = held.messages.map((message, offset) => ({ message, offset }));
   for (const [at, one] of form.fields.entries()) {
     const entered = held.values[one.name] ?? "";
-    const next = form.authored === true ? nextControl(form, held.values, at) : undefined;
+    const next = form.authored === true ? nextControl(form, held.values, at, place) : undefined;
     // A schema's protected value says only that there is one. An authored
     // password shows a dot for each character, so its caret has a place to be.
     const hidden =
@@ -211,7 +214,7 @@ export function formRows(
       content.push(blankRow(`${fieldKey(one.name, place)}:above`, width));
     }
     if (one.checkbox === true) {
-      content.push(checkboxRow(one, held, width, next));
+      content.push(checkboxRow(one, held, width, asking, next));
       if (one.description !== undefined) {
         const help = fieldAboutKey(one.name, place);
         content.push(
@@ -328,9 +331,14 @@ function nextControl(
   form: ReplQuestionForm,
   values: Readonly<Record<string, string>>,
   at: number,
+  place: ReplFormPlace,
 ): string {
   const next = form.fields[at + 1];
-  return next === undefined ? FORM_SUBMIT : controlKey(next, values);
+  return next === undefined
+    ? place === "asking"
+      ? ASKING_SUBMIT
+      : FORM_SUBMIT
+    : controlKey(next, values, place);
 }
 
 /** Whether a message is about a field this form shows. */
@@ -457,6 +465,7 @@ function checkboxRow(
   one: ReplFormField,
   held: ReplFormState,
   width: number,
+  asking: string | undefined,
   next: string | undefined,
 ): DrawerRow {
   const checked = held.values[one.name] === CHECKED;
@@ -470,10 +479,12 @@ function checkboxRow(
   );
   return {
     described: row(
-      formOptionKey(one.name, CHECKED),
+      formOptionKey(one.name, CHECKED, asking === undefined ? "drawer" : "asking"),
       runText(runs),
       {
-        select: "form-choice",
+        ...(asking === undefined
+          ? { select: "form-choice" }
+          : { select: "sidekick-form-choice", question: asking }),
         field: one.name,
         option: CHECKED,
         checkbox: true,

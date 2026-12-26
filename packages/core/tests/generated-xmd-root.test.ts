@@ -39,6 +39,7 @@ import { durableRun, InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
 
 import { Component, content } from "../src/component-api.ts";
+import type { GeneratedSelection } from "../src/component-api.ts";
 import { Elicitation } from "../src/elicitation-api.ts";
 import type { ElicitationRequest } from "../src/elicitation-api.ts";
 import baseline1178 from "./fixtures/syntax-generated-base.json" with { type: "json" };
@@ -200,7 +201,7 @@ interface Ceilings {
    * the capture retains that exact implementation. A provider published beside
    * it would be a second definition for one name.
    */
-  readonly protectedNames?: Readonly<Record<string, readonly InvocationForm[]>>;
+  readonly protectedNames?: GeneratedSelection;
 }
 
 /**
@@ -1574,21 +1575,27 @@ describe("Tier GR — a root asks the canonical question", () => {
   /** The answer shape these rows ask for, written the way a reply writes one. */
   const DECISION = {
     type: "object",
-    properties: { decision: { type: "string", enum: ["approve", "reject"] } },
+    properties: {
+      decision: {
+        type: "string",
+        title: "Decision",
+        oneOf: [
+          { const: "approve", title: "Approve" },
+          { const: "reject", title: "Reject" },
+        ],
+      },
+    },
     required: ["decision"],
     additionalProperties: false,
   } as const;
 
-  /**
-   * One question element, with its schema as the declarative data a generated
-   * root may write.
-   *
-   * An object literal and nothing else: §5.3.3 admits JSON literals, arrays,
-   * objects and the source's own bindings, so a schema a reply states is a
-   * value it wrote rather than one it computed.
-   */
+  /** One question element, with the choice that derives that shape. */
   function asking(body: string): string {
-    return `<Elicit schema={${JSON.stringify(DECISION)}} as="answer">${body}</Elicit>`;
+    return (
+      `<Elicit as="answer">${body}\n\n<Form.Select1 name="decision" label="Decision" required>\n` +
+      `<Form.Item label="Approve" value="approve" />\n<Form.Item label="Reject" value="reject" />\n` +
+      `</Form.Select1>\n</Elicit>`
+    );
   }
 
   /**
@@ -1683,7 +1690,7 @@ describe("Tier GR — a root asks the canonical question", () => {
           // declaration offers only the paired spelling, and offers it as a
           // write, so the form and the class are the owner's statement rather
           // than this row's.
-          protectedNames: { Elicit: ["paired"] },
+          protectedNames: { Elicit: ["paired", "fields"] },
           allow: ["read", "write"],
         }),
       );
@@ -1731,9 +1738,33 @@ describe("Tier GR — a root asks the canonical question", () => {
     expect(failure.partial?.output).toContain("asking");
   });
 
+  it("GR30c: a root asks with fields, and a misplaced one is not unknown syntax", function* () {
+    const field = '<Form.Input name="version" label="Version" required />';
+    // deno-lint-ignore require-yield
+    const answer = function* () {
+      return { version: "1.2.0" };
+    };
+    const outcome = yield* ask(
+      `<Elicit as="answer">Which?\n\n${field}\n</Elicit>\n\n<Output>\n<Json value={answer} />\n</Output>\n`,
+      answer,
+    );
+    expect(outcome.asked[0]?.form?.fields.map(({ name }) => name)).toEqual(["version"]);
+    expect(JSON.parse(rendered(outcome.attempt).output)).toEqual({ version: "1.2.0" });
+
+    const stray = yield* ask(`<Probe />\n\n${field}\n\n<Unknown />\n`, answer);
+    expect(failed(stray.attempt).message).toContain("does not allow where it was written");
+    const unknown = yield* ask(
+      `<Probe />\n\n<Unknown />\n\n<Elicit as="answer">${field}</Elicit>\n`,
+      answer,
+    );
+    expect(failed(unknown.attempt).unknownSyntax).toEqual(["Unknown"]);
+    expect([...stray.performed, ...unknown.performed]).toEqual([]);
+    expect([...stray.asked, ...unknown.asked]).toEqual([]);
+  });
+
   it("GR31: a self-closing question is refused before anything runs or anyone is asked", function* () {
     const outcome = yield* ask(
-      `<Probe />\n\n<Elicit schema={${JSON.stringify(DECISION)}} />\n`,
+      `<Probe />\n\n<Elicit as="answer" />\n`,
       // deno-lint-ignore require-yield
       function* () {
         return { decision: "approve" };

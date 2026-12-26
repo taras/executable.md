@@ -1475,7 +1475,7 @@ describe("Tier DV: the no-execution boundary", () => {
     "",
     '<File path="written.txt">contents</File>',
     "",
-    '<Elicit schema={{ type: "object" }} as="answer" />',
+    '<Elicit as="answer"><Form.Input name="note" label="Note" /></Elicit>',
     "",
     "```sh exec",
     "rm -rf /",

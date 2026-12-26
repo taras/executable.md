@@ -89,11 +89,14 @@ import {
   formElementViolation,
   formNames,
   isFormField,
-  missingQuestionMessage,
   replacedMessage,
   strayMessage,
 } from "./components/FormFields.ts";
-import { isFormImplementation } from "./components/form-implementation.ts";
+import {
+  fieldsImplementation,
+  isFormImplementation,
+  missingQuestionMessage,
+} from "./components/form-implementation.ts";
 import type {
   ComponentDefinition,
   ComponentElement,
@@ -1181,7 +1184,7 @@ class ValidationState {
       const read = name === FORM_ITEM ? context.underChoice : context.underFields;
       return read ? formElementViolation(segment) : refuse(strayMessage(name));
     }
-    if (!asksWithFields(segment, selected)) {
+    if (!asksWithFields(selected)) {
       return undefined;
     }
     const fields = segment.children.filter(isFormField);
@@ -1448,22 +1451,19 @@ function hasDynamicOperand(segment: ComponentElement): boolean {
   return "value" in segment.expressions;
 }
 
-/** Whether a name selected this implementation, whatever the name is. */
-function selectsFormImplementation(selected: ComponentSelection, name: string): boolean {
-  return selected.kind === "registered" && isFormImplementation(selected.definition.fn, name);
-}
-
 /** Whether a name selected core's own form element of that name. */
 function isFormElement(selected: ComponentSelection, name: string): boolean {
-  return FORM_ELEMENTS.has(name) && selectsFormImplementation(selected, name);
+  return (
+    FORM_ELEMENTS.has(name) &&
+    selected.kind === "registered" &&
+    isFormImplementation(selected.definition.fn, name)
+  );
 }
 
-/** Whether this is core's own `<Elicit>`, written without a schema. */
-function asksWithFields(segment: ComponentElement, selected: ComponentSelection): boolean {
+/** Whether this selected an `<Elicit>` that reads fields. */
+function asksWithFields(selected: ComponentSelection): boolean {
   return (
-    selectsFormImplementation(selected, "Elicit") &&
-    !("schema" in segment.props) &&
-    !("schema" in segment.expressions)
+    selected.kind === "registered" && fieldsImplementation(selected.definition.fn) !== undefined
   );
 }
 
@@ -1489,7 +1489,7 @@ function childContext(
     insideAll: context.insideAll || segment.name === "All",
     insideSpawn: context.insideSpawn || spawned,
     underAnswers: segment.name === "Answers",
-    underFields: asksWithFields(segment, selected),
+    underFields: asksWithFields(selected),
     underChoice: isFormElement(selected, FORM_SELECT1),
     enclosing: segment.name,
   };

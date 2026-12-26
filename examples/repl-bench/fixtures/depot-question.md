@@ -11,7 +11,7 @@
 
 <Let as="asked" select="code">
   ```xmd
-  <Elicit as="opening" schema={{type:"object",title:"Depot opening",properties:{driver:{type:"string",title:"Driver",description:"Who takes the first van out, written the way the depot board has it, with the van's own number after it."},code:{type:"string",title:"Door code",writeOnly:true},gate:{type:"string",title:"Gate",enum:["east","west"]}},required:["driver","code","gate"],additionalProperties:false}}>Who opens the depot?</Elicit>
+  <Elicit as="opening"><Form.Input name="driver" label="Driver" help="Who takes the first van out, written the way the depot board has it, with the van's own number after it." required /><Form.Secret name="code" label="Door code" required /><Form.Select1 name="gate" label="Gate" required><Form.Item label="east" value="east" /><Form.Item label="west" value="west" /></Form.Select1>Who opens the depot?</Elicit>
   ```
 </Let>
 {asked}

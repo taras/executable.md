@@ -210,21 +210,12 @@ const PARSE_MD: Tok[][] = [
 ];
 
 const ELICIT_MD: Tok[][] = [
-  [
-    key("<Elicit"),
-    " as",
-    dim("="),
-    str('"release"'),
-    " schema",
-    dim("="),
-    mod("{{"),
-  ],
-  ["  ", "type", dim(": "), str('"object"'), dim(",")],
-  ["  ", "required", dim(": ["), str('"confirmed"'), dim("],")],
-  ["  ", "properties", dim(": { "), "confirmed", dim(": {")],
-  ["    ", "type", dim(": "), str('"boolean"'), dim(" } }")],
-  [mod("}}"), key(">")],
+  [key("<Elicit"), " as", dim("="), str('"release"'), key(">")],
   ["  Publish this release?"],
+  [],
+  ["  ", key("<Form.Input"), " name", dim("="), str('"confirmed"')],
+  ["    type", dim("="), str('"boolean"')],
+  ["    label", dim("="), str('"Publish now"'), " ", key("/>")],
   [key("</Elicit>")],
 ];
 

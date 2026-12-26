@@ -392,19 +392,10 @@ function identity(key: string): string {
 export interface SidekickControl {
   readonly name: string;
   readonly form: InvocationForm;
+  /** Whether the question may be asked with fields, which the chat's form shows. */
+  readonly fields?: true;
   readonly effect: "read" | "write";
   readonly definition?: FunctionComponentDefinition;
-  /**
-   * The props the compact surface states for a control with no definition here.
-   *
-   * Only for a selected protected name: this module has no schema of its own to
-   * read for one, and a reply still has to be told what the control takes. It
-   * is the authored contract of a published language feature rather than a copy
-   * of an internal — and the controls tier compares it against the canonical
-   * definition's own schema, so a core component that gained a prop fails the
-   * row rather than quietly leaving a reply under-told.
-   */
-  readonly props?: readonly string[];
 }
 
 /**
@@ -1027,7 +1018,7 @@ export function sidekickMutations(
     //
     // Its answer still becomes feedback. The pair is written by the provider
     // the owner installs rather than by `performed()` here; see `questions.ts`.
-    { name: ELICIT_CONTROL, form: "paired", effect: "write", props: ["schema"] },
+    { name: ELICIT_CONTROL, form: "paired", fields: true, effect: "write" },
   ];
 }
 

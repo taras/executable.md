@@ -77,18 +77,14 @@ import { promptModes, useReplScreen } from "./repl/screen.ts";
 import { ReplTerminal, type ReplTerminalSize } from "./repl/terminal.ts";
 import type { RunDisplay } from "./run-display.ts";
 
-const NO_TERMINAL =
-  "This run has to ask a question and has no terminal to ask it in, so nobody was asked. " +
-  "Run it with a terminal as both its input and its output, or answer the question in the " +
-  "document with <Answers>.";
-
 /** What a run stopped with Ctrl+C exits with, as every interrupted command does. */
 const INTERRUPTED = 130;
 
 /**
  * Answer questions written with fields in this terminal.
  *
- * Any other question goes on to the provider already installed here.
+ * Any other question, and every question of a run without a terminal, goes on
+ * to the provider already installed here.
  */
 export function installRunForms(
   display: RunDisplay,
@@ -99,22 +95,24 @@ export function installRunForms(
     {
       *elicit([request], next) {
         const { form } = request;
-        if (form === undefined) {
+        const answer = yield* scoped(function* () {
+          if (form === undefined || useTerminal === undefined) {
+            return "elsewhere";
+          }
+          // Taken here and not when the run starts, so a run that asks nothing
+          // never touches the terminal's modes.
+          yield* useTerminal();
+          return (yield* ReplTerminal.operations.interactive())
+            ? yield* asked(request.message, form, display)
+            : "elsewhere";
+        });
+        if (answer === "elsewhere") {
           // The browser prints its URL and can warn about a failed launch later.
           return yield* scoped(function* () {
             yield* display.turn();
             return yield* next(request);
           });
         }
-        const answer = yield* scoped(function* () {
-          // Taken here and not when the run starts, so a run that asks nothing
-          // never touches the terminal's modes.
-          yield* useTerminal?.() ?? noTerminal();
-          if (!(yield* ReplTerminal.operations.interactive())) {
-            throw new ElicitationProviderError(NO_TERMINAL);
-          }
-          return yield* asked(request.message, form, display);
-        });
         if (answer !== undefined) {
           return answer.value;
         }
@@ -124,11 +122,6 @@ export function installRunForms(
     },
     { at: "min" },
   );
-}
-
-// deno-lint-ignore require-yield
-function* noTerminal(): Operation<never> {
-  throw new ElicitationProviderError(NO_TERMINAL);
 }
 
 /** What a layout or a fit came to. One that failed ends the question. */

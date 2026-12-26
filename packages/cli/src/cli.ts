@@ -159,7 +159,7 @@ import {
   scanPlanArgs,
 } from "./plan-args.ts";
 import type { PlanScan } from "./plan-args.ts";
-import { useOrdinaryGeneratedSelection } from "./evaluation-profile.ts";
+import { useOrdinaryGeneratedSelection, useRunGeneratedSelection } from "./evaluation-profile.ts";
 import { runPlan } from "./plan.ts";
 import { runUpgrade } from "./upgrade.ts";
 import type { UpgradeAssembly } from "./upgrade.ts";
@@ -1775,8 +1775,9 @@ function* runDocument(
   // What a generated fragment may write here, offered in the scope this
   // execution runs in. It delegates first, so a host that attached its own
   // selection keeps it, and this
-  // command's ordinary selection answers only where nothing else did.
-  yield* useOrdinaryGeneratedSelection();
+  // command's selection answers only where nothing else did. A test document has
+  // no provider to ask a person with, so a fragment there is offered no question.
+  yield* mode.testing ? useOrdinaryGeneratedSelection() : useRunGeneratedSelection();
 
   // One authoritative execution, and only one. What a host attaches travels as
   // values canonical core captures before anything else exists — never as a

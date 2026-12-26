@@ -711,7 +711,7 @@ describe("Nested Round components by their saved addresses (#1781)", () => {
           expect(back.route.scopes).toEqual([round.key]);
         }
         // Two calls to one component open their own saved readings.
-        expect(readings).toEqual([["first"], ["second"]]);
+        expect(readings).toEqual([[{ value: "first" }], [{ value: "second" }]]);
       });
     }
   }
@@ -799,8 +799,8 @@ describe("Saved addresses at a frozen position (#1781)", () => {
         const presenter = yield* usePresenter(size);
         const base = initialState("frozen-addresses").route;
         for (const [marker, answers] of [
-          [outcome.marker, ["first", "second"]],
-          [between.marker, ["first"]],
+          [outcome.marker, [{ value: "first" }, { value: "second" }]],
+          [between.marker, [{ value: "first" }]],
         ] as const) {
           const prefix = prefixAt(run.events, marker);
           const scene = sceneOf(presenter, prefix, size, LIVE_SETTLED, navigation);

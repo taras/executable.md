@@ -102,7 +102,7 @@
 <Test name="A long model name gives way to the other controls on their one row" timeout="90s">
   <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <Let as="model" value="Balanced reasoning for parcel routes, manifests and every depot in the northern region" />
-  <Let as="holding" value={'      if (JSON.stringify(params.prompt).includes("Hold the parcel.")) {\n        held = reply;\n        break;\n      }\n      if (JSON.stringify(params.prompt).includes("Ask about the depot.")) {\n        setTimeout(() => {\n        send({ method: "session/update", params: { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<Elicit schema={{type:\\"object\\",properties:{depot:{type:\\"string\\",enum:[\\"north\\",\\"south\\"]}},required:[\\"depot\\"],additionalProperties:false}} as=\\"depot\\">Which depot opens first?</Elicit>" } } } });\n        reply({ stopReason: "end_turn" });\n        }, 3000);\n        break;\n      }\n'} />
+  <Let as="holding" value={'      if (JSON.stringify(params.prompt).includes("Hold the parcel.")) {\n        held = reply;\n        break;\n      }\n      if (JSON.stringify(params.prompt).includes("Ask about the depot.")) {\n        setTimeout(() => {\n        send({ method: "session/update", params: { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<Elicit as=\\"depot\\"><Form.Select1 name=\\"depot\\" label=\\"depot\\" required><Form.Item label=\\"north\\" value=\\"north\\" /><Form.Item label=\\"south\\" value=\\"south\\" /></Form.Select1>Which depot opens first?</Elicit>" } } } });\n        reply({ stopReason: "end_turn" });\n        }, 3000);\n        break;\n      }\n'} />
   <Let as="agent" value={peer.replaceAll("fixture-balanced", "balanced-reasoning-for-parcel-routes-and-northern-depots-20261223").replace('name: "Balanced"', "name: " + JSON.stringify(model)).replace("let mode;", "let mode;\nlet held;").replace("  if (id === undefined) {", '  if (method === "session/cancel") {\n    held?.({ stopReason: "cancelled" });\n  }\n  if (id === undefined) {').replace('    case "session/prompt":\n', '    case "session/prompt":\n' + holding)} />
   <TempDir>
     <File path="peer.cjs">{agent}</File>
@@ -196,7 +196,7 @@
         <Repl.Focus.Message />
         <Terminal.Click at={{row:loop.row,column:loop.column + 5}} />
         <Terminal.WaitForText text="○ north" focused={true} />
-        <Terminal.Key key="Enter" />
+        <Terminal.Type text=" " />
         <Terminal.Key key="Tab" />
         <Terminal.WaitForText text="Submit" focused={true} />
         <Terminal.Key key="Enter" />

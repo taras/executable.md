@@ -9,25 +9,16 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { scoped } from "effection";
 import { join } from "node:path";
 import { useProtectedInputObserver } from "../../core/tests/support/protected-input.ts";
 import { protectedInputPlugin, protectedInputChild } from "./support/protected-input.ts";
 
 function document(marked: boolean): string {
-  const field = { type: "string", ...(marked ? { writeOnly: true } : {}) };
-  const schema = {
-    type: "object",
-    properties: { code: field, public: { type: "string" } },
-    required: ["code", "public"],
-    additionalProperties: false,
-  };
+  const code = marked ? "Form.Secret" : "Form.Input";
   return [
-    "```ts eval",
-    `const schema = ${JSON.stringify(schema)};`,
-    "```",
-    '<Elicit schema={schema} as="otp">Enter a code.</Elicit>',
+    `<Elicit as="otp"><${code} name="code" label="Code" required /><Form.Input name="public" label="public" required />Enter a code.</Elicit>`,
     "```ts eval",
     "const alias = otp.code; const copy = { values: [alias] };",
     "```",
@@ -132,14 +123,18 @@ describe("BootstrapNpmPackage protected command spellings", () => {
     const bootstrap = yield* readTextFile(
       fileURLToPath(new URL("../../../components/BootstrapNpmPackage.md", import.meta.url)),
     );
-    const declaration = bootstrap
-      .slice(bootstrap.indexOf('<Let as="otpSchema"'))
-      .match(/```json\n([\s\S]*?)```/);
-    if (declaration === null) {
-      throw new Error("No Bootstrap OTP schema.");
-    }
+    const question = "BootstrapNpmPackage/OneTimePassword.md";
+    yield* ensureDir(join(root, "components/BootstrapNpmPackage"));
+    yield* writeTextFile(
+      join(root, "components", question),
+      yield* readTextFile(
+        fileURLToPath(new URL(`../../../components/${question}`, import.meta.url)),
+      ),
+    );
+    expect(bootstrap).toContain('<BootstrapNpmPackage.OneTimePassword as="otp" />');
     const commands = bootstrap
       .split("\n")
+      .map((line) => line.trimStart())
       .filter((line) => line.startsWith("npm_config_otp={otp.code}"));
     expect(commands.length).toBe(4);
     const props: Record<string, string> = {
@@ -162,10 +157,7 @@ describe("BootstrapNpmPackage protected command spellings", () => {
     yield* writeTextFile(
       join(root, "doc.md"),
       [
-        "```ts eval",
-        `const schema = ${declaration[1]};`,
-        "```",
-        '<Elicit schema={schema} as="otp">Code.</Elicit>',
+        '<BootstrapNpmPackage.OneTimePassword as="otp" />',
         ...filled.flatMap((command) => ["```bash exec", command, "```"]),
       ].join("\n\n"),
     );

@@ -2036,17 +2036,9 @@ describe("minimal live Sidekick ACP attachment", () => {
     const attached = attachResult.parse(
       yield* requestAttachment(one.path, { method: "attach", cwd: one.descriptor.cwd }),
     );
-    const shape = {
-      type: "object",
-      properties: { decision: { type: "string", enum: ["approve", "reject"] } },
-      required: ["decision"],
-      additionalProperties: false,
-    };
     one.held.fake.script({
       reply:
-        "<Elicit schema={" +
-        JSON.stringify(shape) +
-        '} as="answer">Approve this fixture?</Elicit>\n<Output><Json value={answer}/></Output>',
+        '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="approve" value="approve" /><Form.Item label="reject" value="reject" /></Form.Select1>Approve this fixture?</Elicit>\n<Output><Json value={answer}/></Output>',
     });
     one.held.fake.script({ reply: "<Output>Human answer retained.</Output>" });
     const changes = yield* one.held.owner.questions.changes;
@@ -2074,6 +2066,17 @@ describe("minimal live Sidekick ACP attachment", () => {
         JSON.parse('{"method":"answer","key":"not-authority","value":{"decision":"approve"}}'),
       ),
     );
+    yield* refused(requestAttachment(one.path, { method: "child-offer", requestId: "question-1" }));
+    yield* refused(
+      requestAttachment(one.path, {
+        method: "child-response",
+        kind: "question",
+        requestId: "question-1",
+        presentationId: "not-authority",
+        value: { action: "accept", content: { decision: "approve" } },
+      }),
+    );
+    expect(one.held.owner.questions.pending).toBe(question);
     expect(yield* records(one.held.execution)).toEqual(before);
     expect(one.held.owner.questions.pending).toBe(question);
     expect(question.submit({ decision: "approve" }).kind).toBe("answered");
@@ -4625,7 +4628,7 @@ describe("Passive workflow supervision", () => {
       );
       const reference = settled.message;
       const admitted = yield* one.held.session.submit(
-        '<Elicit schema={{type:"object",properties:{ok:{type:"string"}},required:["ok"],additionalProperties:false}} as="answer">Independent entry.</Elicit>',
+        '<Elicit as="answer"><Form.Input name="ok" label="ok" required />Independent entry.</Elicit>',
       );
       if (!admitted.ok || reference === null) {
         throw new Error("Missing independent entry or selected message");

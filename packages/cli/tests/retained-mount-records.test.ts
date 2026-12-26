@@ -90,7 +90,7 @@ describe("mount record consistency", () => {
   it("rejects changed authorship before any live read or ensure", function* () {
     const stream = new InMemoryStream();
     const source =
-      '<Dir path="/reference"><File path="first.md" /><Elicit schema={{ type: "object" }} as="answer">wait</Elicit></Dir>';
+      '<Dir path="/reference"><File path="first.md" /><Elicit as="answer"><Form.Input name="note" label="Note" />wait</Elicit></Dir>';
     yield* mountedRun(
       source,
       stream,
@@ -155,7 +155,7 @@ import type { MountRecord } from "../src/repl/mount-records.ts";
 import type { DurableEvent } from "@executablemd/durable-streams";
 import { REPL_REPOSITORY_LOCAL, replLocalRecordName } from "../src/repl/repositories/records.ts";
 const pausedSource =
-  '<Dir path="/reference"><File path="first.md" /><Elicit schema={{ type: "object" }} as="answer">wait</Elicit></Dir>';
+  '<Dir path="/reference"><File path="first.md" /><Elicit as="answer"><Form.Input name="note" label="Note" />wait</Elicit></Dir>';
 function* fixture() {
   const stream = new InMemoryStream();
   yield* mountedRun(

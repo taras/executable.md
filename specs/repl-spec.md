@@ -659,9 +659,10 @@ has not settled uses the recorded answer and does not ask that question again. A
 password was never recorded, so a question that held one is asked again for the
 passwords alone, with the recorded answers shown above them.
 
-Authored fields are shown only for a Round's question on this screen. One a Sidekick reply
-asks, and one asked in a [child REPL](#submit-one-complete-program-to-a-live-child), is refused before
-anybody is asked.
+A question a Sidekick reply asks with fields has the same controls and keys in
+[its form in the chat](#the-sidekicks-question). One a child REPL's Round or Sidekick
+asks is shown in the attached UI, and to an ACP client
+[as a typed form](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 
 The drawer takes the Round pane from its heading down to the row that names the
 Round at work, so that row, Pause, Stop and the other panes stay in view. At
@@ -2204,7 +2205,9 @@ process opening the same URL opens each reading at its start.
 
 A top-level string field marked writeOnly is presented as a password. Its entered text is absent from validation diagnostics and submit observations. The live resolver still supplies the original answer to Core. A correlated marked question with no capable ACP presenter is refused and withdrawn; closing or cancelling an unmarked presentation retains its existing pending behavior.
 
-The child ACP path delivers the actual message and complete normalized schema.
+The child ACP path delivers the actual message and complete normalized schema. A
+question asked with fields is offered with each field in its own type, and is
+answered with typed values.
 Standard requestedSchema preserves original field names and unconditional rules;
 visible text explains conditional requirements. Namespaced optional metadata
 retains the complete if/then schema for capable clients. Original Core validation
@@ -3800,7 +3803,13 @@ standing in:
   <Dir path={worktree}>
     <File path="note.md">first</File>
     <File path="note.md" as="held" />
-    <Elicit schema={{ type: "string", enum: ["continue"] }} as="answer">Recorded value: {held}</Elicit>
+    <Elicit as="answer">
+      Recorded value: {held}
+
+      <Form.Select1 name="next" label="Next step" required>
+        <Form.Item label="Continue" value="continue" />
+      </Form.Select1>
+    </Elicit>
     <File path="after.md">continued</File>
   </Dir>
 </Repository>
@@ -3954,7 +3963,13 @@ Inside a Git checkout with a commit in it, type this:
 <Git.Commit message="Record experiment" as="commit">
   <Git.Add paths="note.md" />
 </Git.Commit>
-<Elicit schema={{ type: "string", enum: ["continue"] }} as="answer">Recorded commit: {commit}</Elicit>
+<Elicit as="answer">
+Recorded commit: {commit}
+
+<Form.Select1 name="next" label="Next step" required>
+  <Form.Item label="Continue" value="continue" />
+</Form.Select1>
+</Elicit>
 <File path="after.md">continued</File>
 ```
 
@@ -4111,8 +4126,12 @@ self-closing Worktree's captured path entered through `<Dir>` — type this:
   <Git.Add paths="notes.md" />
   <Git.Commit message="Prepare notes" as="commit" />
   <Git.Push />
-  <Elicit schema={{ type: "string", enum: ["continue"] }} as="answer">
+  <Elicit as="answer">
     The branch containing {commit} was published. Continue?
+
+    <Form.Select1 name="next" label="Next step" required>
+      <Form.Item label="Continue" value="continue" />
+    </Form.Select1>
   </Elicit>
   <File path="after.md">Continued.</File>
 </Repository>
@@ -5221,7 +5240,8 @@ focus. A saved earlier chat has neither the button nor the form.
 
 The form is the same bounded form an entry's question is asked through: the
 complete message, the fields in their declared order, the values they offer,
-the conditional **Required** and what the last attempt was told was wrong. It
+the conditional **Required** and what the last attempt was told was wrong. A reply
+asks with [fields](#a-question-asked-with-fields), and Enter goes from each control to the next and on to **Submit to Sidekick**. It
 looks like this at 120×30:
 
 ```text

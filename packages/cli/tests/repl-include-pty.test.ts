@@ -371,6 +371,8 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* activateLabel(pty, "Bindings");
       yield* activateLabel(pty, "answered");
       yield* showing(pty, "[close]", ACT_MS);
+      // The answer follows the question's schema, which fills the drawer.
+      yield* pty.type("\x1b[F");
       yield* showing(pty, JSON.stringify(expected), ACT_MS);
       yield* pty.type("\x1b");
       yield* sleep(150);

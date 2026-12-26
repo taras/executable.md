@@ -314,6 +314,7 @@ import {
   type Described,
 } from "./described-row.ts";
 import {
+  ASKING_SUBMIT,
   blankRow,
   chosenForm,
   controlKey,
@@ -337,6 +338,7 @@ import type {
   DrawerRow,
   ReplDrawerNotice,
   ReplFormMessage,
+  ReplFormPlace,
   ReplFormState,
   ReplPreparedNotices,
 } from "./question-form.ts";
@@ -4486,7 +4488,7 @@ function reduced(
         }),
         restore: Object.freeze({
           kind: "reveal",
-          key: formOptionKey(action.field, action.option, "asking"),
+          key: action.next ?? formOptionKey(action.field, action.option, "asking"),
         }),
         refusal: undefined,
       });
@@ -8360,10 +8362,11 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   if (focused?.startsWith("asking:choice:") || focused?.startsWith("drawer:choice:")) {
     // One offered value. Taking it fills the field rather than answering the
     // question, which still needs submitting.
-    const form = focused.startsWith("drawer:") ? presentedForm(view) : undefined;
+    const place = focused.startsWith("asking:") ? "asking" : "drawer";
+    const form = shownForm(view, place);
     if (form?.form.authored === true) {
       const box = form.form.fields.find(
-        (one) => one.checkbox === true && focused === controlKey(one, form.held.values),
+        (one) => one.checkbox === true && focused === controlKey(one, form.held.values, place),
       );
       return box === undefined
         ? "Enter chooses"
@@ -8373,7 +8376,10 @@ function primaryAction(view: ReplView, narrow: boolean): string {
     }
     return letsGo(view, focused) ? "Enter clears" : "Enter chooses";
   }
-  if (focused?.startsWith("drawer:value:") === true && presentedForm(view)?.form.authored) {
+  if (
+    (focused?.startsWith("drawer:value:") && shownForm(view, "drawer")?.form.authored) ||
+    (focused?.startsWith("asking:value:") && shownForm(view, "asking")?.form.authored)
+  ) {
     return "Enter goes on";
   }
   if (
@@ -11282,6 +11288,18 @@ function presentedForm(
     : undefined;
 }
 
+/** The form a question is answered in at one of its two places, and what it holds. */
+function shownForm(
+  view: ReplView,
+  place: ReplFormPlace,
+): { readonly form: ReplQuestionForm; readonly held: ReplFormState } | undefined {
+  if (place === "drawer") {
+    return presentedForm(view);
+  }
+  const asking = askingShown(view);
+  return asking === undefined ? undefined : { form: asking.question.form, held: asking.held.form };
+}
+
 /** Who is asking the Round's question, as its heading and its button name them. */
 function askerOf(view: ReplView): string | undefined {
   const round = view.model.entries.at(-1);
@@ -13386,7 +13404,6 @@ const ASKING_ANCHOR = "asking:reading:anchor";
 const ASKING_MORE = "asking:form:more";
 const ASKING_COUNT = "asking:form:count";
 const ASKING_CLOSE = "asking:form:close";
-const ASKING_SUBMIT = "asking:form:submit";
 const ASKING_ACTIONS: ReadonlySet<string> = new Set([
   ASKING_MORE,
   ASKING_COUNT,

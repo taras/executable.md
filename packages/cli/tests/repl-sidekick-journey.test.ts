@@ -3982,7 +3982,7 @@ describe("975 — entry cwd ends with its actual owner", () => {
       },
     });
     const source =
-      '<Dir path="inner"><Elicit schema={{ type: "object", properties: { go: { type: "string" } }, required: ["go"], additionalProperties: false }} as="answer">wait</Elicit></Dir>\n<File path="settled.md">settled</File>';
+      '<Dir path="inner"><Elicit as="answer"><Form.Input name="go" label="go" required />wait</Elicit></Dir>\n<File path="settled.md">settled</File>';
     yield* captureReplEntry(
       { owner: "packages/cli/tests/repl-sidekick-journey.test.ts", name: entryLifetime },
       "failed",
@@ -4248,7 +4248,7 @@ describe("Joined output API", () => {
     });
     const changes = yield* held.session.outputs;
     const submitted = yield* held.session.submit(
-      'INTERRUPTED-API-PREFIX\n\n<Elicit schema={{type:"object",properties:{ok:{type:"string"}},required:["ok"],additionalProperties:false}} as="answer">Wait for Entry Stop.</Elicit>',
+      'INTERRUPTED-API-PREFIX\n\n<Elicit as="answer"><Form.Input name="ok" label="ok" required />Wait for Entry Stop.</Elicit>',
     );
     if (!submitted.ok) {
       throw submitted.error;
@@ -4291,8 +4291,7 @@ describe("Joined output API", () => {
     const held = yield* useHarness();
     const text = "🟢".repeat(4100) + "INTERRUPTED-API-PREFIX";
     const source =
-      text +
-      '\n\n<Elicit schema={{type:"object",properties:{ok:{type:"string"}},required:["ok"],additionalProperties:false}} as="answer">Wait.</Elicit>';
+      text + '\n\n<Elicit as="answer"><Form.Input name="ok" label="ok" required />Wait.</Elicit>';
     held.fake.script({
       reply: [
         '<Let as="code" select="code">',
@@ -4366,7 +4365,7 @@ describe("Joined output API", () => {
   it("withdraws a stopped Send's output access before late entry settlement", function* () {
     const held = yield* useHarness();
     const source =
-      'LATE-INTERRUPTED-PREFIX\n\n<Elicit schema={{type:"object",properties:{ok:{type:"string"}},required:["ok"],additionalProperties:false}} as="answer">Wait.</Elicit>';
+      'LATE-INTERRUPTED-PREFIX\n\n<Elicit as="answer"><Form.Input name="ok" label="ok" required />Wait.</Elicit>';
     held.fake.script({
       reply: [
         '<Let as="code" select="code">',
@@ -4496,7 +4495,7 @@ describe("Follow: submitted rounds in the running command", () => {
     page.repl.fake.script({
       reply:
         followSubmission(
-          'INTERRUPTED-PREFIX\n\n<Elicit schema={{type:"object",properties:{ok:{type:"string"}},required:["ok"],additionalProperties:false}} as="said">Hold this entry.</Elicit>',
+          'INTERRUPTED-PREFIX\n\n<Elicit as="said"><Form.Input name="ok" label="ok" required />Hold this entry.</Elicit>',
         ) + "\n<REPL.Entry.Output entry={3} offset={0} />",
     });
     page.repl.fake.script({ reply: "<REPL.Entry.Output entry={2} offset={0} limit={4096} />" });
@@ -5435,7 +5434,7 @@ describe("Contributed Sidekick controls", () => {
     const held = yield* useHarness(undefined, { plugins: [plugin] });
     held.fake.script({
       reply:
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true},public:{type:"string"}},required:["code","public"],additionalProperties:false}} as="answer">Enter a code.</Elicit><ProtectedReturn as="returned" />',
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required /><Form.Input name="public" label="public" required />Enter a code.</Elicit><ProtectedReturn as="returned" />',
     });
     held.fake.script({ reply: "<Output>Protected return received.</Output>" });
     const running = yield* spawn(() => held.owner.message("Use a protected contributed return"));
@@ -5616,7 +5615,7 @@ describe("protected Sidekick question feedback", () => {
     const held = yield* useHarness();
     held.fake.script({
       reply:
-        '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true},public:{type:"string"}},required:["code","public"],additionalProperties:false}} as="answer">Enter a code.</Elicit>',
+        '<Elicit as="answer"><Form.Secret name="code" label="code" required /><Form.Input name="public" label="public" required />Enter a code.</Elicit>',
     });
     held.fake.script({ reply: "<Output>Safe answer received.</Output>" });
     const running = yield* spawn(() => held.owner.message("Ask for the controlled input."));
@@ -5639,6 +5638,55 @@ describe("protected Sidekick question feedback", () => {
     expect(JSON.stringify(saved).includes(value)).toBe(false);
     expect(held.fake.prompts.some((prompt) => prompt.includes(value))).toBe(false);
     expect(held.fake.prompts.some((prompt) => prompt.includes("useful"))).toBe(true);
+  });
+
+  it("asks with the fields a reply wrote, and keeps the password out of its records", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: [
+        '<Elicit as="answer">',
+        "Who opens the depot?",
+        "",
+        '<Form.Input name="vans" label="Vans" type="number" required />',
+        '<Form.Input name="announce" label="Announce it" type="boolean" />',
+        '<Form.Input name="note" label="Note" />',
+        '<Form.Secret name="code" label="Door code" required />',
+        "</Elicit>",
+      ].join("\n"),
+    });
+    held.fake.script({ reply: "<Output>Depot noted.</Output>" });
+    const running = yield* spawn(() => held.owner.message("Open the depot."));
+    yield* awaitedFact("the Sidekick question", function* () {
+      return held.owner.questions.pending !== undefined;
+    });
+    const question = held.owner.questions.pending;
+    if (question === undefined) {
+      throw new Error("No pending Sidekick question.");
+    }
+    expect(question.form.fields.map(({ title }) => title)).toEqual([
+      "Vans",
+      "Announce it",
+      "Note",
+      "Door code",
+    ]);
+    const value = String(Math.floor(100000 + Math.random() * 900000));
+    expect(question.submit({ vans: "three", code: value })).toEqual({
+      kind: "invalid",
+      issues: [],
+      fields: [{ name: "vans", message: "Enter a number, such as 42 or 3.5." }],
+    });
+    expect(held.owner.questions.pending).toBe(question);
+    expect(question.submit({ vans: "3", code: value })).toEqual({
+      kind: "answered",
+      answer: { vans: 3, announce: false, code: "[redacted]" },
+    });
+    expect((yield* running).ok).toBe(true);
+    const saved = yield* records(held.execution);
+    expect(JSON.stringify(saved).includes(value)).toBe(false);
+    expect(saved.flatMap((one) => ("observed" in one ? [one.observed] : []))).toEqual([
+      { vans: 3, announce: false, code: "[redacted]" },
+    ]);
+    expect(held.fake.prompts.some((prompt) => prompt.includes(value))).toBe(false);
   });
 });
 
@@ -6614,7 +6662,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
     const output = markdown + "\n\n";
     const source =
       output +
-      '<Elicit schema={{type:"object",properties:{ready:{type:"boolean"}},required:["ready"]}} as="answer">Hold the round.</Elicit>';
+      '<Elicit as="answer"><Form.Input name="ready" label="ready" type="boolean" />Hold the round.</Elicit>';
 
     function* columns(page: ReplPage) {
       yield* page.until("Round Output table grid", (one) =>

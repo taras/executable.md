@@ -251,6 +251,8 @@ export type ReplAction =
       readonly question: string;
       readonly field: string;
       readonly option: string;
+      /** The control to go on to, in an authored form. */
+      readonly next?: string;
     }
   /** Answer the Sidekick's own question this key names, from its form. */
   | { readonly kind: "answer-sidekick"; readonly question: string }

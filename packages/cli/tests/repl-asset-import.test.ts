@@ -780,7 +780,7 @@ describe("asset import acknowledgement and independent owners", () => {
     const page = yield* useReplPage();
     yield* pasteDraft(
       page,
-      '<Elicit schema={{type:"object",properties:{ok:{type:"string"}},required:["ok"],additionalProperties:false}} as="answer">The entry is asking.</Elicit>',
+      '<Elicit as="answer"><Form.Input name="ok" label="ok" required />The entry is asking.</Elicit>',
     );
     yield* page.key("Tab");
     yield* page.key("Tab");

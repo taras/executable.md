@@ -1001,16 +1001,12 @@ describe(
       });
     }
 
-    const ELICIT_SCHEMA =
-      '{"type":"object","properties":{"decision":{"type":"string"}},' +
-      '"required":["decision"],"additionalProperties":false}';
-
     const CHILD = [
       '<Session name="review">',
       '<Prompt text="Review the plan" as="reply" />',
       "</Session>",
       "",
-      `<Elicit schema='${ELICIT_SCHEMA}' as="verdict">Approve the review?</Elicit>`,
+      '<Elicit as="verdict"><Form.Input name="decision" label="Decision" required />Approve the review?</Elicit>',
       "",
       "reply: {reply} decision: {verdict.decision}",
       "",

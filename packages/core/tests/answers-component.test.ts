@@ -33,15 +33,14 @@ import { installAnswerProvider } from "../src/answers.ts";
 import type { AnswerConfiguration } from "../src/answers.ts";
 import { DeclarationScan } from "../src/declaration-scan.ts";
 import type { AnswersState } from "../src/declaration-scan.ts";
+import { elicit } from "../src/elicit.ts";
 import { Elicitation } from "../src/elicitation-api.ts";
 import type { ElicitationRequest } from "../src/elicitation-api.ts";
 import { execute } from "../src/execute.ts";
 import { ComponentRegistrationError, registerComponents } from "../src/components/registration.ts";
 import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
 
-const SCHEMA =
-  '{"type":"object","properties":{"decision":{"type":"string"}},"required":["decision"],' +
-  '"additionalProperties":false}';
+const DECISION = '<Form.Input name="decision" label="Decision" required />';
 
 const OWNER = "packages/core/tests/answers-component.test.ts";
 
@@ -148,28 +147,12 @@ function* writeGate(workspace: string): Operation<void> {
   yield* ensureDir(workspace);
   yield* writeTextFile(
     join(workspace, "ReviewGate.md"),
-    [
-      "```js eval",
-      `const gateSchema = JSON.parse(${JSON.stringify(SCHEMA)});`,
-      "```",
-      "",
-      '<Elicit schema={gateSchema} as="verdict">Approve the plan?</Elicit>',
-      "",
-      "gate saw: {verdict.decision}",
-      "",
-    ].join("\n"),
+    [elicits("verdict", "Approve the plan?"), "", "gate saw: {verdict.decision}", ""].join("\n"),
   );
 }
 
-const SCHEMA_BLOCK = [
-  "```js eval",
-  `const s = JSON.parse(${JSON.stringify(SCHEMA)});`,
-  "```",
-  "",
-].join("\n");
-
 function elicits(as: string, message: string): string {
-  return `<Elicit schema={s} as="${as}">${message}</Elicit>`;
+  return `<Elicit as="${as}">${DECISION}${message}</Elicit>`;
 }
 
 /**
@@ -210,17 +193,16 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer value={{ decision: "catch-all" }} />',
-          "",
-          elicits("v", "Anything at all"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer value={{ decision: "catch-all" }} />',
+        "",
+        elicits("v", "Anything at all"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -232,19 +214,18 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer value={{ decision: "deployed" }}>',
-          "Deploy {?service} to production?",
-          "</Answer>",
-          "",
-          elicits("v", "Deploy api to production?"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer value={{ decision: "deployed" }}>',
+        "Deploy {?service} to production?",
+        "</Answer>",
+        "",
+        elicits("v", "Deploy api to production?"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -257,17 +238,16 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Deploy {?service} to production?" value={{ decision: "yes" }} />',
-          "",
-          elicits("a", "Deploy api to production?"),
-          "",
-          "Got: {a.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Deploy {?service} to production?" value={{ decision: "yes" }} />',
+        "",
+        elicits("a", "Deploy api to production?"),
+        "",
+        "Got: {a.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -279,15 +259,14 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Deploy {?service} to production?" value={{ decision: "yes" }} />',
-          "",
-          elicits("a", "Deploy api to staging?"),
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Deploy {?service} to production?" value={{ decision: "yes" }} />',
+        "",
+        elicits("a", "Deploy api to staging?"),
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -300,21 +279,20 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "```js eval",
-          'const service = "api";',
-          "```",
-          "",
-          "<Answers>",
-          '<Answer template="Deploy {service} to production?" value={{ decision: "bound" }} />',
-          "",
-          elicits("a", "Deploy api to production?"),
-          "",
-          "Got: {a.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "```js eval",
+        'const service = "api";',
+        "```",
+        "",
+        "<Answers>",
+        '<Answer template="Deploy {service} to production?" value={{ decision: "bound" }} />',
+        "",
+        elicits("a", "Deploy api to production?"),
+        "",
+        "Got: {a.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -326,19 +304,18 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "```js eval",
-          'const service = "worker";',
-          "```",
-          "",
-          "<Answers>",
-          '<Answer template="Deploy {service} to production?" value={{ decision: "bound" }} />',
-          "",
-          elicits("a", "Deploy api to production?"),
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "```js eval",
+        'const service = "worker";',
+        "```",
+        "",
+        "<Answers>",
+        '<Answer template="Deploy {service} to production?" value={{ decision: "bound" }} />',
+        "",
+        elicits("a", "Deploy api to production?"),
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -349,25 +326,33 @@ describe("Answers: choosing by template", () => {
   it("round-trips a string answer written as quoted JSON", function* () {
     const workspace = yield* useWorkspace();
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
-    const stringSchema = '{"type":"string"}';
 
     const result = yield* run(
       workspace,
       [
-        "```js eval",
-        `const str = JSON.parse(${JSON.stringify(stringSchema)});`,
-        "```",
-        "",
         "<Answers>",
         `<Answer template="Approve?" value='"approve"' />`,
         "",
-        '<Elicit schema={str} as="v">Approve?</Elicit>',
+        '<HostQuestion as="v" />',
         "",
         "Got: {v}",
         "</Answers>",
         "",
       ].join("\n"),
-      { stream },
+      {
+        stream,
+        // Fields answer with an object, so a string is a host's own question.
+        nearer: () =>
+          registerComponents([
+            {
+              name: "HostQuestion",
+              origin: "a-host",
+              props: { type: "object", properties: {}, additionalProperties: false },
+              returns: { type: "string" },
+              fn: () => elicit({ message: "Approve?", schema: { type: "string" } }),
+            },
+          ]),
+      },
     );
 
     expect(result.failure).toBe(undefined);
@@ -379,17 +364,16 @@ describe("Answers: choosing by template", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          `<Answer template="Approve?" value='{"decision":"from-text"}' />`,
-          "",
-          elicits("v", "Approve?"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        `<Answer template="Approve?" value='{"decision":"from-text"}' />`,
+        "",
+        elicits("v", "Approve?"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -408,18 +392,17 @@ describe("Answers: selection", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="{?anything}" value={{ decision: "broad" }} />',
-          '<Answer template="Approve the plan?" value={{ decision: "narrow" }} />',
-          "",
-          elicits("v", "Approve the plan?"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="{?anything}" value={{ decision: "broad" }} />',
+        '<Answer template="Approve the plan?" value={{ decision: "narrow" }} />',
+        "",
+        elicits("v", "Approve the plan?"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -431,19 +414,18 @@ describe("Answers: selection", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve the plan?" value={{ decision: "narrow" }} />',
-          '<Answer template="{?anything}" value={{ decision: "broad" }} />',
-          "",
-          elicits("a", "Approve the plan?"),
-          elicits("b", "Something else"),
-          "",
-          "Got: {a.decision} then {b.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve the plan?" value={{ decision: "narrow" }} />',
+        '<Answer template="{?anything}" value={{ decision: "broad" }} />',
+        "",
+        elicits("a", "Approve the plan?"),
+        elicits("b", "Something else"),
+        "",
+        "Got: {a.decision} then {b.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -456,19 +438,18 @@ describe("Answers: selection", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Step {?n}?" value={{ decision: "same" }} />',
-          "",
-          elicits("a", "Step one?"),
-          elicits("b", "Step two?"),
-          elicits("c", "Step three?"),
-          "",
-          "Got: {a.decision} {b.decision} {c.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Step {?n}?" value={{ decision: "same" }} />',
+        "",
+        elicits("a", "Step one?"),
+        elicits("b", "Step two?"),
+        elicits("c", "Step three?"),
+        "",
+        "Got: {a.decision} {b.decision} {c.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -481,18 +462,17 @@ describe("Answers: selection", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "used" }} />',
-          '<Answer template="Never asked" value={{ decision: "unused" }} />',
-          "",
-          elicits("v", "Approve?"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "used" }} />',
+        '<Answer template="Never asked" value={{ decision: "unused" }} />',
+        "",
+        elicits("v", "Approve?"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -505,15 +485,14 @@ describe("Answers: selection", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve?" value={{ wrong: true }} />',
-          "",
-          elicits("v", "Approve?"),
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve?" value={{ wrong: true }} />',
+        "",
+        elicits("v", "Approve?"),
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -529,16 +508,15 @@ describe("Answers: unmatched elicitations", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "a" }} />',
-          '<Answer template="Reject?" value={{ decision: "b" }} />',
-          "",
-          elicits("v", "Something nobody wrote a matcher for"),
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "a" }} />',
+        '<Answer template="Reject?" value={{ decision: "b" }} />',
+        "",
+        elicits("v", "Something nobody wrote a matcher for"),
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -552,18 +530,17 @@ describe("Answers: unmatched elicitations", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers delegate={true}>",
-          '<Answer template="Approve?" value={{ decision: "scripted" }} />',
-          "",
-          elicits("a", "Approve?"),
-          elicits("b", "The one a person answers"),
-          "",
-          "Got: {a.decision} then {b.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers delegate={true}>",
+        '<Answer template="Approve?" value={{ decision: "scripted" }} />',
+        "",
+        elicits("a", "Approve?"),
+        elicits("b", "The one a person answers"),
+        "",
+        "Got: {a.decision} then {b.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       {
         stream,
         outer: function* () {
@@ -579,7 +556,14 @@ describe("Answers: unmatched elicitations", () => {
     // forwards it rather than re-describing it.
     expect(result.delegated).toHaveLength(1);
     expect(result.delegated[0].message).toContain("The one a person answers");
-    expect(result.delegated[0].schema).toEqual(JSON.parse(SCHEMA));
+    expect(result.delegated[0].schema).toEqual({
+      type: "object",
+      properties: {
+        decision: { type: "string", title: "Decision", pattern: "^[^\\r\\n]*$", minLength: 1 },
+      },
+      required: ["decision"],
+      additionalProperties: false,
+    });
   });
 
   it("does not reach the outer provider without delegate", function* () {
@@ -587,15 +571,14 @@ describe("Answers: unmatched elicitations", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "a" }} />',
-          "",
-          elicits("v", "Not this one"),
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "a" }} />',
+        "",
+        elicits("v", "Not this one"),
+        "</Answers>",
+        "",
+      ].join("\n"),
       {
         stream,
         outer: function* () {
@@ -616,21 +599,20 @@ describe("Answers: nesting", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "outer" }} />',
-          "",
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "inner" }} />',
-          "",
-          elicits("v", "Approve?"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "outer" }} />',
+        "",
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "inner" }} />',
+        "",
+        elicits("v", "Approve?"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -642,22 +624,21 @@ describe("Answers: nesting", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Outer question?" value={{ decision: "from-outer" }} />',
-          "",
-          "<Answers delegate={true}>",
-          '<Answer template="Inner question?" value={{ decision: "from-inner" }} />',
-          "",
-          elicits("a", "Inner question?"),
-          elicits("b", "Outer question?"),
-          "",
-          "Got: {a.decision} then {b.decision}",
-          "</Answers>",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Outer question?" value={{ decision: "from-outer" }} />',
+        "",
+        "<Answers delegate={true}>",
+        '<Answer template="Inner question?" value={{ decision: "from-inner" }} />',
+        "",
+        elicits("a", "Inner question?"),
+        elicits("b", "Outer question?"),
+        "",
+        "Got: {a.decision} then {b.decision}",
+        "</Answers>",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -670,19 +651,18 @@ describe("Answers: nesting", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="{?anything}" value={{ decision: "outer" }} />',
-          "",
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "inner" }} />',
-          "",
-          elicits("v", "A question the inner region does not match"),
-          "</Answers>",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="{?anything}" value={{ decision: "outer" }} />',
+        "",
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "inner" }} />',
+        "",
+        elicits("v", "A question the inner region does not match"),
+        "</Answers>",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -695,17 +675,16 @@ describe("Answers: nesting", () => {
     const stream = yield* useJournalStream(join(workspace, "doc.md"));
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="{?anything}" value={{ decision: "inside" }} />',
-          "",
-          elicits("a", "Inside?"),
-          "</Answers>",
-          "",
-          elicits("b", "Outside?"),
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="{?anything}" value={{ decision: "inside" }} />',
+        "",
+        elicits("a", "Inside?"),
+        "</Answers>",
+        "",
+        elicits("b", "Outside?"),
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -919,17 +898,16 @@ describe("Answers: reservation", () => {
 
     const result = yield* run(
       workspace,
-      SCHEMA_BLOCK +
-        [
-          "<Answers>",
-          '<Answer template="Approve?" value={{ decision: "supplied" }} />',
-          "",
-          elicits("v", "Approve?"),
-          "",
-          "Got: {v.decision}",
-          "</Answers>",
-          "",
-        ].join("\n"),
+      [
+        "<Answers>",
+        '<Answer template="Approve?" value={{ decision: "supplied" }} />',
+        "",
+        elicits("v", "Approve?"),
+        "",
+        "Got: {v.decision}",
+        "</Answers>",
+        "",
+      ].join("\n"),
       { stream },
     );
 
@@ -1003,18 +981,16 @@ describe("Answers: durability", () => {
   it("restores the recorded answer rather than matching again", function* () {
     const workspace = yield* useWorkspace();
     const stream = new InMemoryStream();
-    const source =
-      SCHEMA_BLOCK +
-      [
-        "<Answers>",
-        '<Answer template="Approve?" value={{ decision: "supplied" }} />',
-        "",
-        elicits("v", "Approve?"),
-        "",
-        "Got: {v.decision}",
-        "</Answers>",
-        "",
-      ].join("\n");
+    const source = [
+      "<Answers>",
+      '<Answer template="Approve?" value={{ decision: "supplied" }} />',
+      "",
+      elicits("v", "Approve?"),
+      "",
+      "Got: {v.decision}",
+      "</Answers>",
+      "",
+    ].join("\n");
 
     const live = yield* run(workspace, source, { stream });
     expect(live.output).toContain("Got: supplied");
@@ -1248,9 +1224,7 @@ describe("Answers: child configuration", () => {
     }
 
     function asks(message: string): string {
-      return [SCHEMA_BLOCK, elicits("verdict", message), "", "saw: {verdict.decision}", ""].join(
-        "\n",
-      );
+      return [elicits("verdict", message), "", "saw: {verdict.decision}", ""].join("\n");
     }
 
     const answered = yield* installed(asks("Approve the plan?"), { configured: true });

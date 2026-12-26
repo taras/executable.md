@@ -14,7 +14,7 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 
 import { collect } from "../src/collect.ts";
-import { FormDraftError } from "../src/elicit-form.ts";
+import { FormDraftError, formFields, formSchema } from "../src/elicit-form.ts";
 import type { ElicitationForm, FormDraft, FormField } from "../src/elicit-form.ts";
 import { ElicitValidationError, prepareForm, runPreparedElicitation } from "../src/elicit.ts";
 import type { PreparedElicitation } from "../src/elicit.ts";
@@ -192,6 +192,29 @@ describe("form declarations", () => {
   });
 });
 
+describe("fields read back from their schema", () => {
+  it("returns exactly the fields a derived schema came from, also after transport", function* () {
+    const schema = formSchema(FIELDS);
+    expect(formFields(schema)).toEqual(FIELDS);
+    expect(formFields(JSON.parse(JSON.stringify(schema)))).toEqual(FIELDS);
+  });
+
+  it("returns nothing for a schema no fields derive", function* () {
+    const schema = formSchema(FIELDS);
+    const untitled = { type: "object", properties: { a: { type: "string" } }, required: ["a"] };
+    for (const other of [
+      {},
+      untitled,
+      { ...untitled, additionalProperties: false },
+      { ...schema, minProperties: 1 },
+      { ...schema, additionalProperties: true },
+      { ...schema, required: [] },
+    ]) {
+      expect(formFields(other)).toBeUndefined();
+    }
+  });
+});
+
 describe("typed form answers", () => {
   beforeAll(() => useTempFileCompiler());
 
@@ -230,7 +253,7 @@ describe("typed form answers", () => {
       throw accepted.error;
     }
     yield* answering(accepted.value);
-    const run = yield* runDocument(prepared, elicitElement);
+    const run = yield* runDocument(elicitElement);
 
     expect(run.output).toContain("42 false high");
     expect(run.output).toContain("[redacted]");
@@ -239,37 +262,48 @@ describe("typed form answers", () => {
   });
 
   it("takes a typed value from <Answers> and refuses an untyped one", function* () {
-    const prepared = yield* prepareForm(FIELDS);
-    expect((yield* runDocument(prepared, answered(ANSWER))).output).toContain("42 false high");
+    expect((yield* runDocument(answered(ANSWER))).output).toContain("42 false high");
 
-    const { failure } = yield* runDocument(prepared, answered({ ...ANSWER, count: "42" }));
-    expect(failure).toContain('"/count" must be number');
+    const { failure } = yield* runDocument(answered({ ...ANSWER, count: "42" }));
+    expect(failure).toContain('"/count" Enter a number, such as 42 or 3.5.');
     expect(failure).not.toContain(PASSWORD);
   });
 
   it("refuses a password with a line break, withholding it from the failure and the journal", function* () {
-    const prepared = yield* prepareForm(FIELDS);
     for (const lineBreak of LINE_BREAKS) {
       const answer = { ...ANSWER, token: `${PASSWORD}${lineBreak}${PASSWORD}` };
 
-      const answers = yield* runDocument(prepared, answered(answer));
-      expect(answers.failure).toContain('"/token" must match pattern');
+      const answers = yield* runDocument(answered(answer));
+      expect(answers.failure).toContain('"/token" Must be a single line.');
       expect(answers.output + answers.failure).not.toContain(PASSWORD);
 
       // The matcher above is authored source, which the journal retains, so what
       // a refusal records is read from a run whose source holds no password.
       const supplied = yield* scoped(function* () {
         yield* answering(answer);
-        return yield* runDocument(prepared, elicitElement);
+        return yield* runDocument(elicitElement);
       });
-      expect(supplied.failure).toContain('"/token" must match pattern');
+      expect(supplied.failure).toContain('"/token" Must be a single line.');
       expect(supplied.output + supplied.failure + supplied.journal).not.toContain(PASSWORD);
     }
   });
 });
 
 const elicitElement = [
-  '<Elicit schema={schema} as="answer">Fill this in.</Elicit>',
+  '<Elicit as="answer">',
+  "Fill this in.",
+  "",
+  '<Form.Input name="title" label="Title" help="Shown in the list." required />',
+  '<Form.Input name="note" label="Note" />',
+  '<Form.Input name="count" label="Count" type="number" required />',
+  '<Form.Input name="limit" label="Limit" type="number" />',
+  '<Form.Input name="notify" label="Notify me" type="boolean" />',
+  '<Form.Select1 name="priority" label="Priority" required>',
+  '<Form.Item label="Can wait" value="low" />',
+  '<Form.Item label="Right now" value="high" />',
+  "</Form.Select1>",
+  '<Form.Secret name="token" label="Token" required />',
+  "</Elicit>",
   "",
   "{answer.count} {answer.notify} {answer.priority}",
   "",
@@ -287,19 +321,11 @@ function answered(answer: Json): string {
 }
 
 function runDocument(
-  prepared: PreparedElicitation,
   body: string,
 ): Operation<{ output: string; failure: string; journal: string }> {
   return scoped(function* () {
     yield* useStubFs({
-      "doc.md": [
-        "```js eval",
-        `const schema = ${JSON.stringify(prepared.schema)};`,
-        "```",
-        "",
-        body,
-        "",
-      ].join("\n"),
+      "doc.md": [body, ""].join("\n"),
     });
     const stream = new InMemoryStream();
     let output = "";

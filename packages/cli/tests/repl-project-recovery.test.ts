@@ -106,7 +106,7 @@ function* saved(sidekick = false) {
     const page = yield* useReplPage({ host });
     id = yield* mountedExecution(page.repl);
     const source =
-      '<File path="acknowledged">one write</File><Elicit schema={{type:"object",properties:{answer:{type:"string",enum:["continue"]}},required:["answer"],additionalProperties:false}} as="answer">Wait here.</Elicit><Cwd />';
+      '<File path="acknowledged">one write</File><Elicit as="answer"><Form.Select1 name="answer" label="answer" required><Form.Item label="continue" value="continue" /></Form.Select1>Wait here.</Elicit><Cwd />';
     if (sidekick) {
       page.repl.fake.script({
         reply: `<Let as="code" value={${JSON.stringify(source)}} /><REPL.EntryInput>{code}</REPL.EntryInput><REPL.Submit />`,
