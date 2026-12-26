@@ -154,7 +154,10 @@ function* list(props: Record<string, Json>): Operation<WorkflowRunsResult> {
   // Narrows the paging values the schema has already checked.
   if (typeof page !== "number" || typeof perPage !== "number") {
     // Refuses rather than sending a page nobody asked for.
-    throw new GitOperationAdmissionError(RUNS_ELEMENT, "the page arguments are invalid");
+    throw new GitOperationAdmissionError(
+      RUNS_ELEMENT,
+      "Use a positive integer for `page` and an integer from 1 to 100 for `perPage`",
+    );
   }
   // Detects the filters that limit how many results are accessible.
   const filtered = branch !== undefined || event !== undefined || headSha !== undefined;
