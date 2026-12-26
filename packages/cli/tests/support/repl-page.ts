@@ -122,7 +122,7 @@ export interface ScreenReading {
  * Whether the Round pane says a frozen position is being read rather than the head.
  */
 export function readsHistoryPosition(one: ScreenReading): boolean {
-  return one.rows.some((row) => /(?:^|│)Reading history\b/.test(row));
+  return one.rows.some((row) => /(?:^|│) ?Reading history\b/.test(row));
 }
 
 /** The row History is drawn on, which is the last one the application draws. */
