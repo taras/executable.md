@@ -1,10 +1,10 @@
 /**
- * The body boundary: a document's Markdown as HTML the form page can hold.
+ * The body boundary: Markdown rendered as sanitized HTML a browser page can hold.
  *
- * A WebForm's body is written by whoever wrote the document, and a document may
- * have generated it — from an agent's answer, a file it read, a command's output.
- * So the body is treated as untrusted input to the page, and two independent
- * things stand between it and the DOM.
+ * Markdown rendered into a caller-supplied page may have been generated from an
+ * agent's answer, a file it read, or a command's output. So the body is treated
+ * as untrusted input to the page, and two independent things stand between it
+ * and the DOM.
  *
  * The first is the conversion itself. `remark-rehype` does not carry raw HTML
  * across from Markdown unless it is asked to, and it is not asked to here: no
@@ -47,11 +47,8 @@
  * an empty list would not do, because `hast-util-sanitize` reads an empty
  * allowlist as no constraint at all.
  *
- * Even a surviving source resolves only if a route serves it, and the fixed route
- * table serves the shell, the client, the stylesheet, the configuration, the
- * validator, and the submission — nothing else. There is no asset route, so in
- * practice an author's image does not load. That is the intended state, not an
- * omission.
+ * Even a surviving source resolves only if the page server declares an asset at
+ * that key beneath `/f/<token>/`. Everything else gets the closed 404.
  */
 
 import { remark } from "remark";

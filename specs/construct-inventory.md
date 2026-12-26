@@ -111,12 +111,6 @@ A non-normative table of the selected public vocabulary. In props, `?` marks an 
 | <code>Then</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
 | <code>When</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
 
-### @executablemd/web
-
-| Construct | Kind | Declared origin | Declared props summary | Returns summary |
-| --- | --- | --- | --- | --- |
-| <code>WebForm</code> | <code>default component</code> | <code>@executablemd/web</code> | <code>schema: schema; uiSchema?: schema</code> | <code>value: schema</code> |
-
 ### @executablemd/workflow/composition
 
 | Construct | Kind | Declared origin | Declared props summary | Returns summary |

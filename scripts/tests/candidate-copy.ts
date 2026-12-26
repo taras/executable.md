@@ -24,7 +24,6 @@ export function* copyPreparedCandidate(destination: string): Operation<void> {
     ...listed.stdout.split("\0").filter(Boolean),
     MARKDOWN_BOUNDARY_OUTPUT,
     GHOSTTY_VT_OUTPUT,
-    "packages/web/generated/client-bundle.ts",
     "packages/acp/generated/claude-snapshot.ts",
     ...runtime.map((name) => `${tty}/${name}`),
   ]) {

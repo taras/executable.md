@@ -36,7 +36,6 @@ import { inspectSyntax, renderSyntaxMarkdown } from "@executablemd/core";
 import { agentIdentityComponents, useAgentComponents } from "@executablemd/agent/host";
 import type { SyntaxSymbols } from "@executablemd/core";
 import { useTestingComponents } from "@executablemd/testing";
-import { useWebComponents } from "@executablemd/web";
 import { useVerboseComponent } from "./verbose-component.ts";
 import type { IdentityComponent } from "@executablemd/core/host";
 import type { ExecutionDeclaration } from "@executablemd/core/host";
@@ -50,7 +49,7 @@ export { renderSyntaxMarkdown };
  * directory.
  *
  * The declarations are the ones `installTestingComponents()`,
- * `installWebComponents()`, `installAgentComponents()` and the
+ * `installAgentComponents()` and the
  * repository-composition installer each delegate to, entered here directly so
  * this cannot drift from what a run installs. What those installers *also* do —
  * testing activation and its execution middleware, the elicitation provider,
@@ -178,7 +177,6 @@ export function* useCommandComponents(): Operation<void> {
   yield* useVerboseComponent();
   yield* useAgentComponents();
   yield* useTestingComponents();
-  yield* useWebComponents();
   // No package-specific vocabulary is bootstrapped here — not the review
   // graph's six reserved registrations, and not the repository-composition
   // vocabulary either. What a Plugin registers it registers in the command

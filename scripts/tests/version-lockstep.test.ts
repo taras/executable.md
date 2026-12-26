@@ -1,7 +1,7 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import type { Operation } from "effection";
-import { scoped, sleep, spawn, until, withResolvers } from "effection";
+import { ensure, scoped, sleep, spawn, until, withResolvers } from "effection";
 import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec, ProcessApi } from "@effectionx/process";
 import { useTempDirectory } from "@executablemd/test-support/temp";
@@ -24,9 +24,8 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseBuildBunArgs } from "../build-bun.ts";
-import type { BunBundler } from "../build-web-client-bun.ts";
 import { parseCompileBunArgs } from "../compile-bun.ts";
-import { buildBunFull, buildBunWeb, compileBunGuarded } from "../lib/build-bun.ts";
+import { buildBunFull, compileBunGuarded } from "../lib/build-bun.ts";
 import { verifyBunHost } from "../lib/bun-host.ts";
 import type { BunHostProbe } from "../lib/bun-host.ts";
 import { parseBunLockfile } from "../lib/bun-lockfile.ts";
@@ -50,7 +49,6 @@ import {
   assertBunLaunchFlags,
   assertBunPrepared,
   resolveExecutableOutput,
-  resolveWebOutput,
   selectCompileRoute,
 } from "../lib/preflight-bun.ts";
 import {
@@ -60,7 +58,6 @@ import {
   sha256Bytes,
   snapshotFixedSource,
   verifyBunPrepared,
-  verifyBunWebCurrent,
 } from "../lib/prepared-bun.ts";
 import {
   BUN_PREPARED_MARKER,
@@ -68,8 +65,6 @@ import {
   MARKDOWN_BOUNDARY_OUTPUT,
   PREPARED_MARKER,
   TTY_GENERATED_OUTPUT,
-  WEB_BUN_RECEIPT,
-  WEB_CLIENT_OUTPUT,
 } from "../lib/prepared.ts";
 import { publishableMembers, publishedName } from "../lib/publishable-members.ts";
 import { runFullBunSetup } from "../lib/setup-bun.ts";
@@ -83,6 +78,7 @@ import {
   runJoinedBunInstall,
   setupBunDependencies,
 } from "../setup-bun-deps.ts";
+import { compareBunCheckoutSnapshots, snapshotBunCheckout } from "./bun-setup-assertions.ts";
 
 const repoRoot = new URL("../../", import.meta.url);
 
@@ -427,11 +423,11 @@ describe("checkBunWorkspaceLock", () => {
         'package.json devDependencies.knip is absent, bun.lock workspaces[""].devDependencies.knip is "6.41.0"',
       ],
       [
-        "packages/web",
+        "packages/workflow",
         ["devDependencies"],
         undefined,
-        "packages/web/package.json devDependencies is absent, " +
-          'bun.lock workspaces["packages/web"].devDependencies is {',
+        "packages/workflow/package.json devDependencies is absent, " +
+          'bun.lock workspaces["packages/workflow"].devDependencies is {',
       ],
       [
         "packages/cli",
@@ -542,9 +538,9 @@ describe("checkBunWorkspaceLock", () => {
         'bun.lock workspaces["packages/web"].dependencies is [], not an object',
       ],
       [
-        ["workspaces", "packages/web", "dependencies", "ajv"],
+        ["workspaces", "packages/web", "dependencies", "remark"],
         8,
-        'bun.lock workspaces["packages/web"].dependencies.ajv is 8, not a string',
+        'bun.lock workspaces["packages/web"].dependencies.remark is 8, not a string',
       ],
       [["packages", "zod", 1], "https://npm.jsr.io", "is not a registry package record"],
       [["packages", "zod", 3], "sha1-abc", "is not a registry package record"],
@@ -707,15 +703,6 @@ const MAC_INTEL_PROBE: BunHostProbe = {
   }),
 };
 
-const REQUIRED_WEB_FONT_PATHS = [
-  "@fontsource/montserrat/files/montserrat-latin-400-normal.woff2",
-  "@fontsource/montserrat/files/montserrat-latin-500-normal.woff2",
-  "@fontsource/montserrat/files/montserrat-latin-600-normal.woff2",
-  "@fontsource/montserrat/files/montserrat-latin-700-normal.woff2",
-  "@fontsource/space-mono/files/space-mono-latin-400-normal.woff2",
-  "@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
-];
-
 function manifestFieldEntries(manifest: unknown, field: string): [string, string][] {
   const value: unknown = Reflect.get(Object(manifest), field);
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -755,8 +742,7 @@ interface PreparedBunFixture {
   readonly hostProbe: BunHostProbe;
   readonly effectionEntry: string;
   readonly oxlintBindingNode: string;
-  readonly shadcnManifest: string;
-  readonly fontFile: string;
+  readonly remarkManifest: string;
   readonly markerPath: string;
 }
 
@@ -863,38 +849,22 @@ function* preparedBunFixture(): Operation<PreparedBunFixture> {
   yield* ensureDir(oxlintStoreNm);
   yield* until(symlink(oxlintBindingDir, join(oxlintStoreNm, "binding-darwin-arm64"), "dir"));
 
-  const fontBytes = Buffer.from("wOF2-fixture-font-bytes");
-  const montserratFiles: Record<string, Buffer> = {};
-  const spaceMonoFiles: Record<string, Buffer> = {};
-  for (const fontRel of REQUIRED_WEB_FONT_PATHS) {
-    if (fontRel.startsWith("@fontsource/montserrat/")) {
-      montserratFiles[fontRel.slice("@fontsource/montserrat/".length)] = fontBytes;
-    } else if (fontRel.startsWith("@fontsource/space-mono/")) {
-      spaceMonoFiles[fontRel.slice("@fontsource/space-mono/".length)] = fontBytes;
-    }
-  }
-
   const pinnedVersions = new Map<string, string>([
     ["packages/acp:@agentclientprotocol/sdk", "2.15.0"],
     ["packages/cli:@agentclientprotocol/sdk", "1.3.0"],
     ["packages/test-agent:@agentclientprotocol/sdk", "1.3.0"],
     ["effection", "4.1.0"],
-    ["@rjsf/shadcn", "6.7.1"],
-    ["@rjsf/validator-ajv8", "6.7.1"],
-    ["@fontsource/montserrat", "5.3.0"],
-    ["@fontsource/space-mono", "5.3.0"],
+    ["remark", "15.0.1"],
+    ["remark-rehype", "11.1.2"],
+    ["rehype-sanitize", "6.0.0"],
+    ["rehype-stringify", "10.0.1"],
     ["oxlint", "1.0.0"],
   ]);
 
-  const shadcnDir = yield* ensureStorePackage("@rjsf/shadcn", "6.7.1", {
-    "dist/default.css": ":root { color: black; }\n",
-  });
-  yield* ensureStorePackage("@rjsf/validator-ajv8", "6.7.1", {
-    "lib/index.js": "export default {};\n",
-    "lib/createPrecompiledValidator.js": "export default function () {}\n",
-  });
-  yield* ensureStorePackage("@fontsource/montserrat", "5.3.0", montserratFiles);
-  const spaceMonoDir = yield* ensureStorePackage("@fontsource/space-mono", "5.3.0", spaceMonoFiles);
+  const remarkDir = yield* ensureStorePackage("remark", "15.0.1");
+  yield* ensureStorePackage("remark-rehype", "11.1.2");
+  yield* ensureStorePackage("rehype-sanitize", "6.0.0");
+  yield* ensureStorePackage("rehype-stringify", "10.0.1");
   const effectionDir = yield* ensureStorePackage("effection", "4.1.0");
 
   for (const [dir, manifest] of manifests) {
@@ -931,12 +901,11 @@ function* preparedBunFixture(): Operation<PreparedBunFixture> {
     join(ancestorNm, "effection/package.json"),
     `${JSON.stringify({ name: "effection", version: "4.1.0" }, null, 2)}\n`,
   );
-  yield* ensureDir(join(ancestorNm, "@rjsf/shadcn/dist"));
+  yield* ensureDir(join(ancestorNm, "remark"));
   yield* writeTextFile(
-    join(ancestorNm, "@rjsf/shadcn/package.json"),
-    `${JSON.stringify({ name: "@rjsf/shadcn", version: "6.7.1" }, null, 2)}\n`,
+    join(ancestorNm, "remark/package.json"),
+    `${JSON.stringify({ name: "remark", version: "15.0.1" }, null, 2)}\n`,
   );
-  yield* writeTextFile(join(ancestorNm, "@rjsf/shadcn/dist/default.css"), ":root {}\n");
 
   const host = verifyBunHost({ probe: MAC_ARM_PROBE });
   const record = buildBunPreparedRecord({ root, host, transfer: undefined });
@@ -949,8 +918,7 @@ function* preparedBunFixture(): Operation<PreparedBunFixture> {
     hostProbe: MAC_ARM_PROBE,
     effectionEntry: join(effectionDir, "index.js"),
     oxlintBindingNode: join(oxlintBindingDir, "oxlint.darwin-arm64.node"),
-    shadcnManifest: join(shadcnDir, "package.json"),
-    fontFile: join(spaceMonoDir, "files/space-mono-latin-700-normal.woff2"),
+    remarkManifest: join(remarkDir, "package.json"),
     markerPath,
   };
 }
@@ -991,11 +959,6 @@ describe("native Bun launch, host, route, config and output invariants", () => {
   it("rejects malformed, duplicate, flag-like and mixed CLI operands before work", function* () {
     expect(parseSetupBunArgs([])).toEqual({});
     expect(parseBuildBunArgs([])).toEqual({ mode: "full" });
-    expect(parseBuildBunArgs(["--web-only"])).toEqual({ mode: "web-only" });
-    expect(parseBuildBunArgs(["--web-only", "--out", "/tmp/c.ts"])).toEqual({
-      mode: "web-only",
-      rawOut: "/tmp/c.ts",
-    });
     expect(parseBuildBunArgs(["--output", "dist/xmd-bun"])).toEqual({
       mode: "full",
       rawOutput: "dist/xmd-bun",
@@ -1016,11 +979,9 @@ describe("native Bun launch, host, route, config and output invariants", () => {
     for (const bad of [
       ["--output"],
       ["--output", ""],
-      ["--output", "--web-only"],
+      ["--output", "--flag"],
+      ["--web-only"],
       ["--web-only", "--output", "dist/xmd-bun"],
-      ["--web-only", "--out"],
-      ["--web-only", "--out", ""],
-      ["--web-only", "--out", "-x"],
       ["--out", "/tmp/c.ts"],
       ["--output", "dist/a", "--output", "dist/b"],
     ]) {
@@ -1210,45 +1171,13 @@ describe("native Bun launch, host, route, config and output invariants", () => {
         }),
       ),
     ).toContain("aliases into checkout");
-    expect(
-      refusal(() =>
-        resolveWebOutput({
-          root,
-          cwd: external,
-          rawOut: join(evilAlias, "packages/web/generated/client-bundle.ts"),
-        }),
-      ),
-    ).toContain("aliases into checkout");
 
-    // Private --out must lie outside the checkout
-    for (const insideOut of [WEB_CLIENT_OUTPUT, "bunfig.toml", "dist/client.ts", "README.md"]) {
-      expect(refusal(() => resolveWebOutput({ root, cwd: root, rawOut: insideOut }))).toContain(
-        "private --out must lie outside the checkout",
-      );
-    }
-    expect(resolveWebOutput({ root, cwd: external, rawOut: "private-client.ts" })).toEqual({
-      targetPath: join(external, "private-client.ts"),
-      canonical: false,
-    });
-
-    // Symlinked dist/ and symlinked packages/web/generated/
+    // Symlinked dist/
     yield* until(symlink(external, join(root, "dist"), "dir"));
     expect(refusal(() => resolveExecutableOutput({ root, rawOutput: "dist/xmd-bun" }))).toContain(
       "dist/ is a symbolic link",
     );
     yield* rm(join(root, "dist"));
-
-    yield* ensureDir(join(root, "packages/web"));
-    yield* until(symlink(external, join(root, "packages/web/generated"), "dir"));
-    expect(refusal(() => resolveWebOutput({ root, cwd: root, rawOut: undefined }))).toContain(
-      "symbolic link",
-    );
-    yield* rm(join(root, "packages/web/generated"));
-    yield* ensureDir(join(root, "packages/web/generated"));
-    yield* until(symlink(join(external, "r.json"), join(root, WEB_BUN_RECEIPT)));
-    expect(refusal(() => resolveWebOutput({ root, cwd: root, rawOut: undefined }))).toContain(
-      "symbolic link",
-    );
   });
 
   it("refuses conflicting root lockfiles, bunfig.toml overrides and unsupported .npmrc lines", function* () {
@@ -1275,14 +1204,11 @@ describe("native Bun launch, host, route, config and output invariants", () => {
 });
 
 describe("native Bun fixed readiness preflight (F4)", () => {
-  it("excludes editable Web scripts and docs from BUN_FIXED_SOURCE_INPUTS", function* () {
+  it("excludes editable build scripts, product source and docs from BUN_FIXED_SOURCE_INPUTS", function* () {
     for (const editable of [
-      "scripts/build-web-client-bun.ts",
-      "scripts/lib/web-client-assets.ts",
-      "scripts/lib/web-client-module.ts",
       "scripts/lib/build-bun.ts",
       "packages/git/src/composition/components.md",
-      "packages/web/client/helpers.ts",
+      "packages/web/mod.ts",
     ]) {
       expect(BUN_FIXED_SOURCE_INPUTS).not.toContain(editable);
     }
@@ -1421,7 +1347,7 @@ describe("native Bun fixed readiness preflight (F4)", () => {
     check();
   });
 
-  it("refuses mutated lock, settings, raw-byte manifests, membership, links, Web-local deps, store, native binding and missing font", function* () {
+  it("refuses mutated lock, settings, raw-byte manifests, membership, links, Web-local deps, store and native binding", function* () {
     const fx = yield* preparedBunFixture();
     const check = () => verifyBunPrepared({ root: fx.root, hostProbe: fx.hostProbe });
     check();
@@ -1480,14 +1406,14 @@ describe("native Bun fixed readiness preflight (F4)", () => {
     check();
 
     // Remove and redirect Web-local dependency despite ancestor availability in fx.parent/node_modules
-    const webShadcnLink = join(fx.root, "packages/web/node_modules/@rjsf/shadcn");
-    const webShadcnTarget = yield* until(realpath(webShadcnLink));
-    yield* rm(webShadcnLink);
-    expect(refusal(check)).toContain("@rjsf/shadcn is missing");
-    yield* until(symlink(join(fx.parent, "node_modules/@rjsf/shadcn"), webShadcnLink, "dir"));
+    const webRemarkLink = join(fx.root, "packages/web/node_modules/remark");
+    const webRemarkTarget = yield* until(realpath(webRemarkLink));
+    yield* rm(webRemarkLink);
+    expect(refusal(check)).toContain("remark is missing");
+    yield* until(symlink(join(fx.parent, "node_modules/remark"), webRemarkLink, "dir"));
     expect(refusal(check)).toContain("resolves outside checkout");
-    yield* rm(webShadcnLink);
-    yield* until(symlink(webShadcnTarget, webShadcnLink, "dir"));
+    yield* rm(webRemarkLink);
+    yield* until(symlink(webRemarkTarget, webRemarkLink, "dir"));
     check();
 
     // Remove root effection despite ancestor availability in fx.parent/node_modules
@@ -1503,7 +1429,7 @@ describe("native Bun fixed readiness preflight (F4)", () => {
       ["store entry", fx.effectionEntry, (bytes) => flipOneByte(bytes, 1)],
       [
         "store manifest",
-        fx.shadcnManifest,
+        fx.remarkManifest,
         (bytes) => {
           const idx = bytes.indexOf(0x20);
           const out = Buffer.from(bytes);
@@ -1528,13 +1454,6 @@ describe("native Bun fixed readiness preflight (F4)", () => {
     expect(refusal(check)).toContain("executable dependency inputs");
     yield* rm(fx.effectionEntry);
     yield* until(writeFile(fx.effectionEntry, origEffectionEntry));
-    check();
-
-    // Missing installed font is fixed damage (refused before Web-only can even run)
-    const savedFont = join(fx.parent, "saved-font.woff2");
-    yield* until(rename(fx.fontFile, savedFont));
-    expect(refusal(check)).toContain("space-mono-latin-700-normal.woff2");
-    yield* until(rename(savedFont, fx.fontFile));
     check();
   });
 
@@ -1762,25 +1681,12 @@ function* runCmd(
 function* initGitFixture(fx: PreparedBunFixture): Operation<{
   readonly rev: string;
   readonly tree: string;
-  readonly validatorEntry: string;
-  readonly bundler: BunBundler;
 }> {
   const repoDir = fileURLToPath(repoRoot);
-  for (const rel of [
-    "scripts/bun-transfer.sh",
-    "scripts/build-web-client-bun.ts",
-    "scripts/lib/web-client-assets.ts",
-    "scripts/lib/web-client-module.ts",
-    "scripts/lib/build-bun.ts",
-  ]) {
+  for (const rel of ["scripts/bun-transfer.sh", "scripts/lib/build-bun.ts"]) {
     yield* ensureDir(dirname(join(fx.root, rel)));
     yield* copyFile(join(repoDir, rel), join(fx.root, rel));
   }
-  yield* until(
-    cp(join(repoDir, "packages/web/client"), join(fx.root, "packages/web/client"), {
-      recursive: true,
-    }),
-  );
   yield* writeTextFile(
     join(fx.root, ".gitignore"),
     ["node_modules/", "packages/*/generated/", "dist/", ""].join("\n"),
@@ -1837,26 +1743,7 @@ function* initGitFixture(fx: PreparedBunFixture): Operation<{
     expect(`git ${args.join(" ")}: ${res.code} ${res.stderr}`).toBe(`git ${args.join(" ")}: 0 `);
   }
   const head = readGitHeadIdentity(fx.root);
-  const validatorEntry = join(
-    fx.root,
-    "node_modules/.bun/@rjsf+validator-ajv8@6.7.1/node_modules/@rjsf/validator-ajv8/lib/index.js",
-  );
-  const bundler: BunBundler = {
-    resolveSync: () => validatorEntry,
-    build: () =>
-      Promise.resolve({
-        success: true,
-        logs: [],
-        outputs: [
-          {
-            kind: "entry-point",
-            path: "main.js",
-            text: () => Promise.resolve('(() => { window.__XMD_TRANSFER__ = "ok"; })();'),
-          },
-        ],
-      }),
-  };
-  return { rev: head.commit, tree: head.tree, validatorEntry, bundler };
+  return { rev: head.commit, tree: head.tree };
 }
 
 describe("native Bun trusted transfer sender and receiver (F3)", () => {
@@ -2304,7 +2191,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
 
   it("prepares receiving checkouts with zero compiler calls, survives packet removal, invalidates on HEAD switch, and refuses verify fallback on local failure", function* () {
     const fx = yield* preparedBunFixture();
-    const { rev, bundler } = yield* initGitFixture(fx);
+    const { rev } = yield* initGitFixture(fx);
     const packetsDir = join(fx.parent, "recv-packets");
     yield* ensureDir(packetsDir);
     const winPacket = join(packetsDir, "win-packet");
@@ -2368,7 +2255,6 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
         host: winHost,
         transfer: admitted,
         fixedSourceBeforeInstall: snapshotFixedSource(fx.root),
-        bundler,
         *prepareClaude() {
           yield* ensureDir(join(fx.root, "packages/acp/generated"));
           yield* copyFile(savedClaude, join(fx.root, CLAUDE_SNAPSHOT_OUTPUT));
@@ -2378,24 +2264,15 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
     expect(spawnedProcesses).toBe(0);
     expect(ghosttyDownloads).toEqual([ghosttyRecipe.url]);
 
-    // Delete the external packet directory completely; offline preflight and Web rebuild still succeed!
+    // Delete the external packet directory completely; offline preflight still succeeds!
     yield* rm(winPacket, { recursive: true });
     expect(yield* exists(winPacket)).toBe(false);
     assertBunPrepared({
       root: fx.root,
-      requireCurrentWeb: true,
       execArgv: ["--no-install", "--no-env-file"],
       env: {},
       hostProbe: WIN_X64_PROBE,
     });
-    yield* buildBunWeb({
-      root: pathToFileURL(`${fx.root}/`),
-      bun: "1.5.0",
-      outputPath: join(fx.root, WEB_CLIENT_OUTPUT),
-      canonical: true,
-      bundler,
-    });
-    verifyBunWebCurrent(fx.root);
 
     // Real receiver Git HEAD switch immediately invalidates imported state.
     const switched = yield* runCmd(
@@ -2580,9 +2457,9 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     },
   );
 
-  it("gates producer, Web and final rename on runFullBunSetup with late-rename settlement and no collateral cleanup", function* () {
+  it("gates producers and final rename on runFullBunSetup with late-rename settlement and no collateral cleanup", function* () {
     const fx = yield* preparedBunFixture();
-    const { bundler } = yield* initGitFixture(fx);
+    yield* initGitFixture(fx);
     const localHost = verifyBunHost({ probe: MAC_ARM_PROBE });
     const rootUrl = pathToFileURL(`${fx.root}/`);
     const fixedBefore = snapshotFixedSource(fx.root);
@@ -2592,18 +2469,17 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
 
     const runWithGates = (overrides: {
       prepareLocalMarkdown?: () => Operation<void>;
-      bundler?: BunBundler;
+      prepareGhostty?: () => Operation<void>;
     }) =>
       runFullBunSetup({
         root: rootUrl,
         host: localHost,
         transfer: undefined,
         fixedSourceBeforeInstall: fixedBefore,
-        bundler: overrides.bundler ?? bundler,
         *prepareClaude() {},
         prepareLocalMarkdown: overrides.prepareLocalMarkdown ?? function* () {},
         *prepareLocalTty() {},
-        *prepareGhostty() {},
+        prepareGhostty: overrides.prepareGhostty ?? function* () {},
       });
 
     // 1. Producer failure leaves readiness absent and preserves primary error.
@@ -2622,19 +2498,19 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     expect(prodErr).toContain("primary-markdown-failure");
     expect(yield* exists(fx.markerPath)).toBe(false);
 
-    // 2. Web failure leaves readiness absent and preserves primary error.
-    let webErr = "";
+    // 2. Final producer failure leaves readiness absent and preserves primary error.
+    let ghosttyErr = "";
     try {
       yield* runWithGates({
-        bundler: {
-          resolveSync: bundler.resolveSync,
-          build: () => Promise.reject(new Error("primary-web-failure")),
+        // deno-lint-ignore require-yield
+        *prepareGhostty() {
+          throw new Error("primary-ghostty-failure");
         },
       });
     } catch (error) {
-      webErr = error instanceof Error ? error.message : String(error);
+      ghosttyErr = error instanceof Error ? error.message : String(error);
     }
-    expect(webErr).toContain("primary-web-failure");
+    expect(ghosttyErr).toContain("primary-ghostty-failure");
     expect(yield* exists(fx.markerPath)).toBe(false);
 
     // 3. Final rename failure leaves readiness absent, cleans own staging, keeps sibling sentinel intact.
@@ -2662,32 +2538,26 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     );
     expect(leakedAfterRenameFail).toEqual([]);
 
-    // 4. Halt BEFORE commit (during Web build) leaves readiness absent and waits for settlement.
-    const webStarted = withResolvers<void>();
-    let webSettled = false;
-    let releaseWeb = (): void => {};
-    const heldWeb = new Promise<unknown>((resolve) => {
-      releaseWeb = () => {
-        webSettled = true;
-        resolve({
-          success: true,
-          logs: [],
-          outputs: [{ kind: "entry-point", path: "main.js", text: () => Promise.resolve("1;") }],
-        });
+    // 4. Halt BEFORE commit (during Ghostty step) leaves readiness absent and waits for settlement.
+    const producerStarted = withResolvers<void>();
+    let producerSettled = false;
+    let releaseProducer = (): void => {};
+    const heldProducer = new Promise<void>((resolve) => {
+      releaseProducer = () => {
+        producerSettled = true;
+        resolve();
       };
     });
     const preCommitTask = yield* spawn(() =>
       runWithGates({
-        bundler: {
-          resolveSync: bundler.resolveSync,
-          build: () => {
-            webStarted.resolve();
-            return heldWeb;
-          },
+        *prepareGhostty() {
+          yield* ensure(() => until(heldProducer));
+          producerStarted.resolve();
+          yield* until(heldProducer);
         },
       }),
     );
-    yield* webStarted.operation;
+    yield* producerStarted.operation;
     expect(yield* exists(fx.markerPath)).toBe(false);
     let preHaltDone = false;
     const preHalting = yield* spawn(function* () {
@@ -2695,11 +2565,11 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
       preHaltDone = true;
     });
     yield* sleep(30);
-    expect(webSettled).toBe(false);
+    expect(producerSettled).toBe(false);
     expect(preHaltDone).toBe(false);
-    releaseWeb();
+    releaseProducer();
     yield* preHalting;
-    expect(webSettled).toBe(true);
+    expect(producerSettled).toBe(true);
     expect(yield* exists(fx.markerPath)).toBe(false);
 
     // 5. Late-rename settlement: halting while final readiness rename is in flight waits for rename
@@ -2749,29 +2619,20 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     expect(leakedAfterLate).toEqual([]);
   });
 
-  it("rechecks fixed readiness and Web currency before publishing in guarded full and compile-only builds", function* () {
+  it("rechecks fixed readiness before publishing in guarded full and compile-only builds", function* () {
     const fx = yield* preparedBunFixture();
-    const { bundler } = yield* initGitFixture(fx);
+    yield* initGitFixture(fx);
     const localHost = verifyBunHost({ probe: fx.hostProbe });
     const rootUrl = pathToFileURL(`${fx.root}/`);
-    const canonicalWebPath = join(fx.root, WEB_CLIENT_OUTPUT);
 
-    // Refresh readiness record after initGitFixture added Web files and extra bindings.
+    // Refresh readiness record after initGitFixture added extra bindings.
     const refreshedRecord = buildBunPreparedRecord({
       root: fx.root,
       host: localHost,
       transfer: undefined,
     });
     yield* writeTextFile(fx.markerPath, `${JSON.stringify(refreshedRecord, null, 2)}\n`);
-    yield* buildBunWeb({
-      root: rootUrl,
-      bun: "1.5.0",
-      outputPath: canonicalWebPath,
-      canonical: true,
-      bundler,
-    });
     verifyBunPrepared({ root: fx.root, hostProbe: fx.hostProbe });
-    verifyBunWebCurrent(fx.root);
 
     const distDir = join(fx.root, "dist");
     yield* ensureDir(distDir);
@@ -2800,8 +2661,6 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
       expect(yield* readTextFile(siblingSentinel)).toBe("keep-guarded-sibling\n");
     };
 
-    const webHelperPath = join(fx.root, "packages/web/client/helpers.ts");
-    const originalWebHelper = yield* until(readFile(webHelperPath));
     const originalEffection = yield* until(readFile(fx.effectionEntry));
 
     const runHeldMidCompileDrift = function* (options: {
@@ -2849,52 +2708,7 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
       return { outcome, renameCalls, stagedPath };
     };
 
-    // 1. compileBunGuarded refuses stale Web inputs before rename, keeping prior bytes and cleaning stage.
-    const compileWebDrift = yield* runHeldMidCompileDrift({
-      *mutateDuringCompile() {
-        yield* until(writeFile(webHelperPath, flipOneByte(originalWebHelper, 0)));
-      },
-      run: () =>
-        compileBunGuarded({
-          root: rootUrl,
-          outputPath: targetBin,
-          displayPath: "dist/xmd-bun",
-          hostProbe: fx.hostProbe,
-          assets: [],
-        }),
-    });
-    expect(compileWebDrift.outcome).toContain("--web-only");
-    expect(compileWebDrift.renameCalls).toBe(0);
-    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
-    expect(yield* exists(compileWebDrift.stagedPath)).toBe(false);
-    yield* assertCleanDistStaging();
-    yield* until(writeFile(webHelperPath, originalWebHelper));
-
-    // 2. buildBunFull refuses mid-compile Web drift before rename, keeping prior bytes and cleaning stage.
-    const fullWebDrift = yield* runHeldMidCompileDrift({
-      *mutateDuringCompile() {
-        yield* until(writeFile(webHelperPath, flipOneByte(originalWebHelper, 0)));
-      },
-      run: () =>
-        buildBunFull({
-          root: rootUrl,
-          bun: "1.5.0",
-          outputPath: targetBin,
-          displayPath: "dist/xmd-bun",
-          canonicalWebPath,
-          bundler,
-          hostProbe: fx.hostProbe,
-          assets: [],
-        }),
-    });
-    expect(fullWebDrift.outcome).toContain("--web-only");
-    expect(fullWebDrift.renameCalls).toBe(0);
-    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
-    expect(yield* exists(fullWebDrift.stagedPath)).toBe(false);
-    yield* assertCleanDistStaging();
-    yield* until(writeFile(webHelperPath, originalWebHelper));
-
-    // 3. compileBunGuarded refuses mid-compile fixed readiness drift before rename.
+    // 1. compileBunGuarded refuses mid-compile fixed readiness drift before rename.
     const compileFixedDrift = yield* runHeldMidCompileDrift({
       *mutateDuringCompile() {
         yield* until(writeFile(fx.effectionEntry, flipOneByte(originalEffection, 0)));
@@ -2915,7 +2729,28 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     yield* assertCleanDistStaging();
     yield* until(writeFile(fx.effectionEntry, originalEffection));
 
-    // 4. Clean guarded compile-only and full builds pass pre-publish checks and publish new bytes.
+    // 2. buildBunFull refuses mid-compile fixed readiness drift before rename.
+    const fullFixedDrift = yield* runHeldMidCompileDrift({
+      *mutateDuringCompile() {
+        yield* until(writeFile(fx.effectionEntry, flipOneByte(originalEffection, 0)));
+      },
+      run: () =>
+        buildBunFull({
+          root: rootUrl,
+          outputPath: targetBin,
+          displayPath: "dist/xmd-bun",
+          hostProbe: fx.hostProbe,
+          assets: [],
+        }),
+    });
+    expect(fullFixedDrift.outcome).not.toBe(targetBin);
+    expect(fullFixedDrift.renameCalls).toBe(0);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(fullFixedDrift.stagedPath)).toBe(false);
+    yield* assertCleanDistStaging();
+    yield* until(writeFile(fx.effectionEntry, originalEffection));
+
+    // 3. Clean guarded compile-only and full builds pass pre-publish checks and publish new bytes.
     const cleanCompile = yield* runHeldMidCompileDrift({
       *mutateDuringCompile() {},
       run: () =>
@@ -2939,11 +2774,8 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
       run: () =>
         buildBunFull({
           root: rootUrl,
-          bun: "1.5.0",
           outputPath: targetBin,
           displayPath: "dist/xmd-bun",
-          canonicalWebPath,
-          bundler,
           hostProbe: fx.hostProbe,
           assets: [],
         }),
@@ -2953,5 +2785,70 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
     expect((yield* until(readFile(targetBin))).equals(stagedBytes)).toBe(true);
     expect(yield* exists(cleanFull.stagedPath)).toBe(false);
     yield* assertCleanDistStaging();
+  });
+
+  it("snapshots tracked files, locks, unfollowed stores, fixed outputs and caches and catches planted changes", function* () {
+    const fx = yield* preparedBunFixture();
+    const setupCache = join(fx.parent, "setup-cache");
+    const offlineCache = join(fx.parent, "offline-cache");
+    yield* ensureDir(setupCache);
+    yield* ensureDir(offlineCache);
+    yield* writeTextFile(join(fx.root, "deno.lock"), '{"version":"5"}\n');
+    yield* writeTextFile(join(fx.root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    yield* initGitFixture(fx);
+
+    const snap = () =>
+      snapshotBunCheckout({
+        root: fx.root,
+        trackedSource: { kind: "git-checkout" },
+        setupCacheDir: setupCache,
+        offlineCacheDir: offlineCache,
+      });
+
+    const baseline = yield* snap();
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap())).toEqual([]);
+
+    // 1. Tracked file
+    const trackedPath = join(fx.root, "packages/web/mod.ts");
+    const origTracked = yield* readTextFile(trackedPath);
+    yield* writeTextFile(trackedPath, `${origTracked}\n// planted\n`);
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "tracked: packages/web/mod.ts",
+    );
+    yield* writeTextFile(trackedPath, origTracked);
+
+    // 2. Member node_modules link / store file mode
+    yield* until(chmod(fx.remarkManifest, 0o755));
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "node_modules:",
+    );
+    yield* until(chmod(fx.remarkManifest, 0o644));
+
+    // 3. Readiness record inside node_modules
+    const origMarker = yield* readTextFile(fx.markerPath);
+    yield* writeTextFile(fx.markerPath, '{"schemaVersion":2}\n');
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      ".xmd-bun-prepared.json",
+    );
+    yield* writeTextFile(fx.markerPath, origMarker);
+
+    // 4. Fixed output
+    const fixedMd = join(fx.root, MARKDOWN_BOUNDARY_OUTPUT);
+    const origFixedMd = yield* readTextFile(fixedMd);
+    yield* writeTextFile(fixedMd, "export const markdownBoundaryBase64 = 'planted';\n");
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "fixedOutputs:",
+    );
+    yield* writeTextFile(fixedMd, origFixedMd);
+
+    // 5. Offline cache
+    const plantedCache = join(offlineCache, "planted-entry");
+    yield* writeTextFile(plantedCache, "x\n");
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap()).join("\n")).toContain(
+      "offlineCache:",
+    );
+    yield* rm(plantedCache);
+
+    expect(compareBunCheckoutSnapshots(baseline, yield* snap())).toEqual([]);
   });
 });

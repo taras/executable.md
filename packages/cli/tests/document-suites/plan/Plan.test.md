@@ -2,7 +2,7 @@
 
 `<Plan>` asks a coding agent to write a program and asks a person to approve it.
 Both of those are reasons a test could not run one: an agent is slow and
-different every time, and a review opens a browser form somebody has to click.
+different every time, and a review asks a person to approve it in a terminal.
 
 A nested `<Execution host="run">` answers both. Declaring `<TestAgent>` inside it
 gives that child a scripted agent, and declaring `<Answers>` gives it the review

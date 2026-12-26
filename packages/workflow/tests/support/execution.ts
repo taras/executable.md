@@ -14,10 +14,12 @@ import type { Plugin } from "@executablemd/core/api";
 import { executeInstalled, useSecretInputs } from "@executablemd/core/host";
 import { gitPlugin } from "@executablemd/git";
 import { testHarnessInstallation } from "@executablemd/testing";
-import { installWebElicitation } from "@executablemd/web";
 import { installDocumentComponents } from "../../../cli/src/cli.ts";
 import { installPlugins } from "../../../cli/src/plugin-host.ts";
 import type { CommandPlugins } from "../../../cli/src/plugin-host.ts";
+import { createRunDisplay } from "../../../cli/src/run-display.ts";
+import { installRunForms } from "../../../cli/src/run-form.ts";
+import { RunTerminal } from "../../../cli/src/run-profile.ts";
 import { useWorkflowServiceDenial } from "../../mod.ts";
 import { gitHostIdentityAdmission, issueIdentityAdmission } from "../../src/git/identities.ts";
 import type { WorkflowExecution } from "../../src/host/workflow.ts";
@@ -45,8 +47,11 @@ export function* executeRun(
     return yield* scoped(function* () {
       const privacy = yield* useSecretInputs();
       // Outside the run's suspending adapter: a question that asks for a secret
-      // delegates outward to a person, and every other one suspends the run.
-      yield* installWebElicitation();
+      // delegates outward to the foreground terminal form, and every other one
+      // suspends the run.
+      const display = createRunDisplay();
+      const terminal = yield* RunTerminal.get();
+      yield* installRunForms(display, terminal && (() => terminal("stdout")));
       return yield* execution.around(
         scoped(function* (): Operation<Result<void>> {
           yield* installDocumentComponents({ testing: false }, false);

@@ -1,27 +1,37 @@
 /**
  * @module
- * Schema-backed local web form input for executable.md documents.
+ * Loopback browser page hosting and single-submission wait for executable.md.
  *
- * `installWebComponents()` makes `<WebForm>` resolvable for the installing scope
- * and its descendants. `installWebElicitation()` answers that scope's
- * elicitations with the same form, which is how `<Elicit>` reaches a person
- * under the CLI. `liveForm()` is the browser interaction on its own, for a host
- * that wants an answer without either component.
+ * `livePage()` serves a caller-supplied HTML page and optional same-origin
+ * assets on `127.0.0.1` behind an unguessable per-run token, opens it through
+ * `FormOpener`, waits for one validated JSON submission to `POST /f/<token>/submit`,
+ * and tears down in one scope. `usePageServer()` exposes the underlying server
+ * resource directly when a caller manages announcing or responding itself.
  *
- * `FormOpener` is how any of them asks for the URL to be opened. A host composes
- * around it to say where that act belongs — a profile that refuses the document a
- * command still opens its own form — and a failed open is a warning: the URL is
- * printed first and the form keeps waiting either way.
+ * `FormOpener` is how a live page asks for its URL to be opened; a failed open
+ * is a warning because the URL is printed first and the server keeps waiting.
+ * `FormResponder` and `submitForm()` let tests and harnesses submit through the
+ * real HTTP protocol without bypassing headers, size limits, validation, or
+ * single-submission reservation. `renderBody()` turns untrusted Markdown into
+ * sanitized HTML safe to embed in a caller-supplied page.
  */
 
-export {
-  installWebComponents,
-  useWebComponents,
-  WEB_REGISTRATIONS,
-  webDocumentation,
-} from "./src/components.ts";
-export { installWebElicitation } from "./src/elicitation.ts";
-export { liveForm } from "./src/live-form.ts";
-export type { LiveFormInput } from "./src/live-form.ts";
+export { livePage } from "./src/live-page.ts";
+export type { LivePageInput } from "./src/live-page.ts";
+export { usePageServer } from "./src/server.ts";
+export type {
+  PageAsset,
+  PageServer,
+  PageServerInput,
+  PageServerSeams,
+  SubmissionIssue,
+} from "./src/server.ts";
+export type { ResponseChannel } from "./src/response-channel.ts";
 export { FormOpener } from "./src/opener.ts";
 export type { FormOpenerApi } from "./src/opener.ts";
+export { FormResponder, submitForm } from "./src/responder.ts";
+export type { FormResponderApi, FormResponse } from "./src/responder.ts";
+export { renderBody } from "./src/markdown.ts";
+export { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from "./src/page.ts";
+export { JsonParseError, parseJson, parseJsonObject } from "./src/json.ts";
+export type { Json, JsonObject } from "./src/json.ts";

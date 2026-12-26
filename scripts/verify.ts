@@ -58,12 +58,25 @@ import type { ReadFile } from "./lib/prepared-state.ts";
 import { isNotFound, trackedState } from "./lib/tracked-fingerprint.ts";
 import { UnsupportedEntryError } from "./lib/tracked.ts";
 import { useTempDirectory } from "./lib/temp-directory.ts";
-import { sideEffectFreeManifests } from "./lib/side-effect-free.ts";
-import { incomplete } from "./lib/web-client-module.ts";
-import { cyclesOf, GENERATED, readyPath, signalPath } from "./lib/consumer-cycle.ts";
+import {
+  cyclesOf,
+  GENERATED,
+  incompleteGenerated,
+  readyPath,
+  signalPath,
+} from "./lib/consumer-cycle.ts";
 import type { CycleReport, Runtime } from "./lib/consumer-cycle.ts";
-import { UNREADABLE, verify } from "./lib/verify.ts";
+import { PRODUCER, UNREADABLE, verify } from "./lib/verify.ts";
 import type { OwnedState, Sensitive, Settled, VerifyHost } from "./lib/verify.ts";
+
+/**
+ * Prepared files the producer must leave untouched in both bytes and disk
+ * identity while it runs.
+ */
+export const OBSERVED_MANIFESTS: readonly string[] = [
+  "node_modules/rehype-sanitize/package.json",
+  "node_modules/.xmd-prepared/deno.lock",
+];
 
 const repoRoot = new URL("../", import.meta.url);
 const root = fileURLToPath(repoRoot);
@@ -106,16 +119,16 @@ export function consumerCommand(runtime: Runtime, at: string, control: string): 
 }
 
 /**
- * The producer. The inner `build:web` already runs under modes that cannot
+ * The producer. The inner `build` already runs under modes that cannot
  * create, relink, or fetch; `--node-modules-dir=manual` extends that to the
  * task runner itself, whose own startup would otherwise re-create the
  * workspace links the consumers are resolving through.
  */
 export function producerCommand(): CommandSpec {
   return {
-    id: "build:web",
+    id: PRODUCER,
     program: "deno",
-    args: ["task", "--node-modules-dir=manual", "build:web"],
+    args: ["task", "--node-modules-dir=manual", PRODUCER],
   };
 }
 
@@ -352,7 +365,7 @@ export function* useVerifyHost(options: HostOptions): Operation<AdapterHost> {
 export function host(options: HostOptions): AdapterHost {
   const { spools, control, root: at, log } = options;
   const paths = new Map<string, string>();
-  const manifests = sideEffectFreeManifests(pathToFileURL(`${at}/`));
+  const baseUrl = pathToFileURL(at.endsWith("/") ? at : `${at}/`);
   let observation = 0;
 
   function* start(command: CommandSpec): Operation<Settled> {
@@ -413,16 +426,16 @@ export function host(options: HostOptions): AdapterHost {
      * Read the state a producer must not disturb, the way a reader would.
      *
      * The generated module is parsed rather than imported. This runs every few
-     * milliseconds for the producer's whole lifetime, and evaluating 800 KB of
-     * module text at that rate would retain a module instance per reading; the
-     * three consumers do the importing, once per cycle, and check the assets
-     * against their own recorded byte counts.
+     * milliseconds for the producer's whole lifetime, and evaluating the module
+     * text at that rate would retain a module instance per reading; the three
+     * consumers do the importing, once per cycle, and validate the decoded WASM
+     * export.
      */
     *sensitive(): Operation<Sensitive> {
       const read = yield* FileReads.expect();
       const found: Record<string, string> = {};
-      for (const path of manifests) {
-        found[fileURLToPath(path).slice(at.length + 1)] = yield* manifestState(path, read);
+      for (const relativePath of OBSERVED_MANIFESTS) {
+        found[relativePath] = yield* manifestState(new URL(relativePath, baseUrl), read);
       }
 
       observation++;
@@ -437,7 +450,7 @@ export function host(options: HostOptions): AdapterHost {
           generated: `${UNREADABLE}${GENERATED} could not be read — ${why}`,
         };
       }
-      const wrong = incomplete(text);
+      const wrong = incompleteGenerated(text);
       return {
         manifests: found,
         generated:

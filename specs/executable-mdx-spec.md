@@ -4775,7 +4775,7 @@ implementation, however many spellings are selected for it.
 `File` in both spellings, self-closing `File.Delete`, self-closing `Glob`,
 self-closing `Syntax` and paired `Elicit` with [fields](#generated-fields), which
 both of their providers show. A REPL entry offers the same, and so does the Plan
-writer, whose browser provider shows them. `xmd test` installs no provider, so it
+writer, whose terminal provider shows them. `xmd test` installs no provider, so it
 offers that map without `Elicit`; an authored `<Elicit>` in a test document, and
 the `<Answers>` that answer it, are unaffected. Which class each of those reaches
 is the owner's answer, so a `read` selection reaches the reading spellings alone.
@@ -10336,48 +10336,15 @@ nothing to restore, and the search runs again against whatever is on disk now.
 
 ---
 
-### 6.15 Asking a person: `<WebForm>`
-
-Not every decision in a document is one a machine should make. `<WebForm>` stops
-the run, asks a person a structured question in their browser, binds the answer,
-and continues:
-
-```md
-<WebForm schema={reviewSchema} as="review">
-# Review required
-
-Read the plan above and decide.
-</WebForm>
-```
-
-It ships in `@executablemd/web` rather than core, and is registered rather than
-reserved (§5.3) — a repository's own `WebForm.md` or `WebForm.ts` outranks it.
-The component declares `returns`, so it renders nothing and requires `as` like
-any other value component (§6.10); what it produces is the answer, validated
-against the author's schema by the server that received it.
-
-Everything that can be judged without opening a port is judged first: the content
-is projected, the declaration is normalized, the body is sanitized, and the schema
-is compiled. Only then is anything served. A document whose content failed, or
-whose schema cannot be used, binds no port, prints no URL, opens no browser, and
-leaves no journal entry.
-
-Only the validated answer is journaled, keyed by a fingerprint of the question, so
-a resumed document restores the answer without asking anyone twice.
-
-`specs/web-form-spec.md` is the full specification: the props, the preflight
-boundary, the loopback protocol and its fixed security policy, the durability
-fingerprint, and the provider-neutral `liveForm()` operation that `<Elicit>`
-shares.
-
 ### 6.16 Asking without choosing how: `<Elicit>`
 
 Write a [`<Form.Secret>`](#asking-with-fields) to bind a protected live field. A host that asks with a schema of its own marks a top-level string property with `writeOnly: true` instead; there, nested, conditional and referenced secret declarations are outside this bounded surface and refuse before interaction, and false or absent markers preserve ordinary behavior. Pass a field directly through `{answer.code}` in built-in exec, or render its safe view with `<Json value={answer} />`. JavaScript string operations and primitive/JSON conversions refuse actionably. Public sibling fields remain useful.
 
 Marked records contain receipts and field identities. Reached partial continuation asks for missing secret fields, shows recorded public fields as context, and validates the merged original answer. An omitted optional field remains absent. Original schema/message fingerprints still refuse changed questions. Completed roots ask nothing, and completed effects are not repeated.
 
-`<WebForm>` is a browser form by construction. `<Elicit>` asks the same kind of
-question without saying where the asking happens:
+Not every decision in a document is one a machine should make. `<Elicit>` stops
+the run and asks a person a structured question without saying where the asking
+happens:
 
 ```md
 <Elicit as="response">
@@ -10397,9 +10364,7 @@ and `uiSchema` are refused as any undeclared prop is, before the content expands
 and before a provider is contacted. There is no built-in approve, decline, or
 cancel: the fields define every response available. A document that needs a
 stricter rule than a field states judges the answer with
-[`<Parse>`](#parsing-text-parse-and-safeparse). An author who wants a browser form
-specifically, a schema of their own, or RJSF presentation options, writes
-`<WebForm>`.
+[`<Parse>`](#parsing-text-parse-and-safeparse).
 
 Where the asking happens is the host's decision, made through the **Elicitation
 Api** (§6.16.1). Documents do not select a provider, and changing the provider
@@ -10600,9 +10565,11 @@ returned answer again, as it does any provider's.
 
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for a Round's question and for its Sidekick's, in
-[the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` shows them
-[in its terminal](#fields-in-the-terminal-of-a-run), and the WebForm provider
-shows them [in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
+[the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` and nested
+`host="run"` children show them [in the terminal](#fields-in-the-terminal-of-a-run)
+and refuse without one, and `xmd plan` and an embedded `<Plan>` ask for
+[their review](plan-command-spec.md#the-authorship-workflow-the-plan-component-owns)
+the same way on stderr. A child REPL offers them to
 its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 A workflow run retains the derived schema instead of showing a form.
 
@@ -10626,9 +10593,9 @@ When no provider is installed, `<Elicit>` fails immediately with a
 interaction and no silent skip.
 
 Provider selection happens only through this Api. `xmd run` asks a question with
-fields in its terminal and composes the WebForm implementation for every other,
-and for every question where the run has no terminal. A host's own schema
-opens the same loopback form `<WebForm>` serves.
+fields in its terminal, and refuses it where the run has none; it installs no
+browser fallback, so a schema-only request with no other provider reaches core's
+missing-provider refusal.
 An embedding application installs the
 provider it wants. A document says what an answer is with an `<Answers>` region
 (§6.16.2), which is a provider like any other and needs no host; a test that
@@ -10641,17 +10608,17 @@ those: it answers rather than asks, so a document that writes one has said what
 the answer is, not where the asking would have happened.
 
 `xmd test` deliberately installs no provider. A test document that elicits
-without saying what the answer is would otherwise open a browser and wait for
-somebody who is not coming; with none installed it fails immediately, and an
-`<Answers>` region (§6.16.2) is how a test says what the answer is.
+without saying what the answer is fails immediately, and an `<Answers>` region
+(§6.16.2) is how a test says what the answer is.
 
 A nested `host="run"` child is a run profile, so without explicit child
-configuration it retains that profile's WebForm provider, which also asks its
-questions with fields: the terminal is its parent's. One `<Answers>` in the
-declaration prefix of the owning `<Execution>` instead supplies a
-non-delegating matcher provider for that child alone. An unmatched request fails
-there and never opens the form; a sibling execution receives a fresh matcher
-set.
+configuration it installs that profile's terminal provider: it asks in the
+terminal when stdin and stdout are interactive, and refuses with the
+terminal-required error when they are not (such as under `xmd test` or pipes),
+never opening a browser. One `<Answers>` in the declaration prefix of the owning
+`<Execution>` instead supplies a non-delegating matcher provider for that child
+alone. An unmatched request fails there and never reaches the terminal; a
+sibling execution receives a fresh matcher set.
 
 The elicitation path is also callable by a host directly — `elicit({ message,
 schema })`, or the `prepareElicitation`/`runPreparedElicitation` split when the
@@ -10690,8 +10657,9 @@ print is shown in order when the question is over. Questions asked together are
 shown one after another, and an Agent's permission prompt waits for the form too.
 
 The form needs a terminal as both the run's input and its output. Without one the
-question opens [in the browser](web-form-spec.md#the-live-form), as one asked with
-a schema does. An `<Answers>` region needs neither. A run that asks nothing with fields never
+question is refused before anyone is asked and before the terminal's modes change.
+The error says to run the document in a terminal or to supply the answer with an
+`<Answers>` region, which needs neither. A run that asks nothing with fields never
 changes the terminal's modes, and one that did restores them however it ends.
 
 A terminal wraps what is already on it when its window is made narrower. Some
@@ -10711,7 +10679,7 @@ other position is as a direct declaration in an `<Execution host="run">`
 declaration prefix (`testing-spec.md`). There it contains only one or more
 `<Answer>` matchers, configures the isolated child rather than the assertion
 body, and may appear once. `delegate` must be absent or `false`: child
-configuration never falls through to the run profile's live WebForm.
+configuration never falls through to the run profile's terminal provider.
 
 A component that elicits internally asks whoever the host's provider reaches.
 Sometimes the surrounding document already knows the answer — a document

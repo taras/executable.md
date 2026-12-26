@@ -4,7 +4,7 @@
  * Imports only Node built-ins and neutral local modules so every guarded Bun
  * command can prove host identity, lock/manifest membership, isolated store
  * layout, runtime dependency closure inputs, fixed source, recipes, generated
- * outputs, transfer provenance and Web freshness before importing Effection or
+ * outputs, and transfer provenance before importing Effection or
  * any third-party module.
  */
 
@@ -37,21 +37,17 @@ import {
   MARKDOWN_BOUNDARY_SOURCE,
   PREPARED_INPUTS,
   TTY_GENERATED_OUTPUT,
-  WEB_BUN_RECEIPT,
-  WEB_CLIENT_OUTPUT,
 } from "./prepared.ts";
-import { incomplete as incompleteWebModule } from "./web-client-module.ts";
 import { checkRootResolutionConfig, readWorkspaceManifests } from "../setup-bun-deps.ts";
 
 export const BUN_PREPARED_SCHEMA_VERSION = 1;
-export const WEB_BUN_RECEIPT_SCHEMA_VERSION = 1;
 
 const HEX_64 = /^[0-9a-f]{64}$/;
 
 /**
  * Fixed source and recipe files whose bytes must remain unchanged between Bun
- * setup and every guarded offline build or compile. Editable product source,
- * `packages/web/client/**`, and component docs are intentionally excluded.
+ * setup and every guarded offline build or compile. Editable product source
+ * and component docs are intentionally excluded.
  */
 export const BUN_FIXED_SOURCE_INPUTS: readonly string[] = [
   ...new Set([
@@ -82,27 +78,6 @@ export const BUN_FIXED_SOURCE_INPUTS: readonly string[] = [
   ]),
 ].sort();
 
-const WEB_FIXED_SCRIPTS: readonly string[] = [
-  "scripts/build-web-client-bun.ts",
-  "scripts/lib/web-client-assets.ts",
-  "scripts/lib/web-client-module.ts",
-  "scripts/lib/build-bun.ts",
-];
-
-/** Exact Bun.build settings that govern browser-client output determinism. */
-export const BUN_WEB_BUNDLER_SETTINGS = JSON.stringify({
-  entrypoint: "packages/web/client/main.tsx",
-  target: "browser",
-  format: "iife",
-  packages: "bundle",
-  minify: true,
-  splitting: false,
-  sourcemap: "none",
-  env: "disable",
-  define: { "process.env.NODE_ENV": '"production"' },
-  validatorPlugin: "@rjsf/validator-ajv8:sideEffects=false",
-});
-
 const RUNTIME_FILE_EXTENSIONS = new Set([
   ".js",
   ".mjs",
@@ -128,15 +103,6 @@ const RUNTIME_FILE_EXTENSIONS = new Set([
 
 /** Root dev packages that belong in the conservative tool/runtime closure. */
 const ROOT_REQUIRED_DEV_TOOLS = new Set(["typescript", "oxlint", "oxfmt", "knip", "tar-stream"]);
-
-const REQUIRED_WEB_FONTS = [
-  "@fontsource/montserrat/files/montserrat-latin-400-normal.woff2",
-  "@fontsource/montserrat/files/montserrat-latin-500-normal.woff2",
-  "@fontsource/montserrat/files/montserrat-latin-600-normal.woff2",
-  "@fontsource/montserrat/files/montserrat-latin-700-normal.woff2",
-  "@fontsource/space-mono/files/space-mono-latin-400-normal.woff2",
-  "@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
-];
 
 export interface LayoutLinkEntry {
   readonly kind: "symlink" | "dir" | "file";
@@ -198,14 +164,6 @@ export interface BunPreparedRecord {
     };
   };
   readonly transfer: TransferProvenance | null;
-}
-
-export interface BunWebReceipt {
-  readonly schemaVersion: typeof WEB_BUN_RECEIPT_SCHEMA_VERSION;
-  readonly bunVersion: typeof PINNED_BUN_VERSION;
-  readonly inputSha256: string;
-  readonly moduleBytes: number;
-  readonly moduleSha256: string;
 }
 
 function why(error: unknown): string {
@@ -681,48 +639,14 @@ export function inspectInstalledBunLayout(
     readRegularBytes(join(root, requiredFile), requiredFile);
   }
 
-  // Web-local packages and font assets.
+  // Web-local Markdown rendering packages.
   if (members[""]?.["@executablemd/web"] !== undefined) {
     throw new Error("installed layout check: @executablemd/web must not be linked at root");
   }
-  const webShadcn = verifyDirect("packages/web", "@rjsf/shadcn", "6.7.1");
-  readRegularBytes(
-    join(rootReal, webShadcn.canonicalTarget, "dist/default.css"),
-    "@rjsf/shadcn/dist/default.css",
-  );
-  const webValidator = verifyDirect("packages/web", "@rjsf/validator-ajv8", "6.7.1");
-  if (
-    "sideEffects" in webValidator.manifest &&
-    webValidator.manifest.sideEffects !== undefined &&
-    webValidator.manifest.sideEffects !== false
-  ) {
-    throw new Error(
-      `installed layout check: @rjsf/validator-ajv8 has conflicting sideEffects ${JSON.stringify(webValidator.manifest.sideEffects)}`,
-    );
-  }
-  readRegularBytes(
-    join(rootReal, webValidator.canonicalTarget, "lib/index.js"),
-    "@rjsf/validator-ajv8/lib/index.js",
-  );
-  readRegularBytes(
-    join(rootReal, webValidator.canonicalTarget, "lib/createPrecompiledValidator.js"),
-    "@rjsf/validator-ajv8/lib/createPrecompiledValidator.js",
-  );
-  verifyDirect("packages/web", "@fontsource/montserrat", "5.3.0");
-  verifyDirect("packages/web", "@fontsource/space-mono", "5.3.0");
-  verifyDirect("packages/web", "react");
-  verifyDirect("packages/web", "react-dom");
-  verifyDirect("packages/web", "ajv");
-  verifyDirect("packages/web", "@rjsf/core");
-  for (const fontRel of REQUIRED_WEB_FONTS) {
-    const fontFull = join(root, "packages/web/node_modules", fontRel);
-    const fontReal = realPathOf(fontFull, `packages/web/node_modules/${fontRel}`);
-    relativeInsideRoot(rootReal, fontReal, `packages/web/node_modules/${fontRel}`);
-    const fontBytes = readRegularBytes(fontReal, `packages/web/node_modules/${fontRel}`);
-    if (fontBytes.byteLength === 0) {
-      throw new Error(`installed layout check: font file ${fontRel} is empty`);
-    }
-  }
+  verifyDirect("packages/web", "remark", "15.0.1");
+  verifyDirect("packages/web", "remark-rehype", "11.1.2");
+  verifyDirect("packages/web", "rehype-sanitize", "6.0.0");
+  verifyDirect("packages/web", "rehype-stringify", "10.0.1");
 
   // Development tools and native Oxc binding.
   verifyDirect("", "typescript");
@@ -1366,235 +1290,4 @@ export function verifyBunPrepared({
   }
 
   return recorded;
-}
-
-/**
- * Fingerprint every input that governs `packages/web/generated/client-bundle.ts`:
- * sorted regular files under `packages/web/client/`, Bun Web builder/assembly/serializer
- * sources, effective bundler settings, resolution config, and Web's installed
- * dependency closure.
- */
-export function computeBunWebInputFingerprint(root: string): {
-  readonly inputSha256: string;
-  readonly clientFiles: Record<string, string>;
-} {
-  const rootReal = realPathOf(root, root);
-  assertNoLinkedParent(root, "packages/web/client");
-  const clientDir = join(root, "packages/web/client");
-  const clientFiles: Record<string, string> = {};
-
-  function walkClient(dir: string, relPrefix: string): void {
-    const names = readDirSorted(dir, relPrefix);
-    for (const name of names) {
-      const full = join(dir, name);
-      const rel = `${relPrefix}/${name}`;
-      const stats = requireLstat(full, rel);
-      if (stats.isSymbolicLink()) {
-        throw new Error(`Web client input ${rel} is a symbolic link`);
-      }
-      if (stats.isDirectory()) {
-        walkClient(full, rel);
-        continue;
-      }
-      if (!stats.isFile()) {
-        throw new Error(`Web client input ${rel} is not a regular file`);
-      }
-      clientFiles[rel] = sha256Bytes(readRegularBytes(full, rel));
-    }
-  }
-  walkClient(clientDir, "packages/web/client");
-
-  const scripts: Record<string, string> = {};
-  for (const rel of WEB_FIXED_SCRIPTS) {
-    assertNoLinkedParent(root, rel);
-    scripts[rel] = sha256Bytes(readRegularBytes(join(root, rel), rel));
-  }
-
-  const config: Record<string, string | null> = {
-    "package.json": sha256Bytes(readRegularBytes(join(root, "package.json"), "package.json")),
-    "packages/web/package.json": sha256Bytes(
-      readRegularBytes(join(root, "packages/web/package.json"), "packages/web/package.json"),
-    ),
-    "bun.lock": sha256Bytes(readRegularBytes(join(root, "bun.lock"), "bun.lock")),
-    "bunfig.toml":
-      lstatUnfollowed(join(root, "bunfig.toml")) === undefined
-        ? null
-        : sha256Bytes(readRegularBytes(join(root, "bunfig.toml"), "bunfig.toml")),
-    ".npmrc":
-      lstatUnfollowed(join(root, ".npmrc")) === undefined
-        ? null
-        : sha256Bytes(readRegularBytes(join(root, ".npmrc"), ".npmrc")),
-  };
-
-  // Web-local installed dependency closure from packages/web/node_modules.
-  const webNm = join(root, "packages/web/node_modules");
-  const webEntries = collectNodeModulesEntries(rootReal, webNm, "packages/web/node_modules", true);
-  const visitedStores = new Set<string>();
-  const queue: string[] = [];
-  for (const entry of Object.values(webEntries)) {
-    const storeEntry = storeEntryNameFor(entry.canonicalTarget);
-    if (storeEntry !== undefined) {
-      queue.push(storeEntry);
-    }
-  }
-  queue.sort();
-  const webDeps: Record<string, string> = {};
-  const bunStoreDir = join(root, "node_modules/.bun");
-  while (queue.length > 0) {
-    const storeEntry = queue.shift()!;
-    if (visitedStores.has(storeEntry)) {
-      continue;
-    }
-    visitedStores.add(storeEntry);
-    const storeNmDir = join(bunStoreDir, storeEntry, "node_modules");
-    const links = collectNodeModulesEntries(
-      rootReal,
-      storeNmDir,
-      `node_modules/.bun/${storeEntry}/node_modules`,
-      true,
-    );
-    for (const entry of Object.values(links)) {
-      const pkgReal = join(rootReal, entry.canonicalTarget);
-      if (entry.kind === "dir") {
-        collectPackageRuntimeFiles(rootReal, pkgReal, webDeps);
-      } else {
-        const nextStore = storeEntryNameFor(entry.canonicalTarget);
-        if (nextStore !== undefined && !visitedStores.has(nextStore)) {
-          queue.push(nextStore);
-        }
-      }
-    }
-  }
-  const sortedWebDeps = Object.fromEntries(
-    Object.entries(webDeps).sort(([a], [b]) => a.localeCompare(b)),
-  );
-
-  const payload = JSON.stringify({
-    bundler: BUN_WEB_BUNDLER_SETTINGS,
-    clientFiles,
-    scripts,
-    config,
-    webDeps: sortedWebDeps,
-  });
-  return {
-    inputSha256: sha256Bytes(Buffer.from(payload, "utf8")),
-    clientFiles,
-  };
-}
-
-/** Build the Web receipt JSON payload for a newly published canonical Web module. */
-export function createBunWebReceipt(inputSha256: string, moduleText: string): BunWebReceipt {
-  const bytes = Buffer.from(moduleText, "utf8");
-  return {
-    schemaVersion: WEB_BUN_RECEIPT_SCHEMA_VERSION,
-    bunVersion: PINNED_BUN_VERSION,
-    inputSha256,
-    moduleBytes: bytes.byteLength,
-    moduleSha256: sha256Bytes(bytes),
-  };
-}
-
-function parseWebReceipt(bytes: Buffer): BunWebReceipt {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bytes.toString("utf8"));
-  } catch (error) {
-    throw new Error(`${WEB_BUN_RECEIPT} is malformed JSON: ${why(error)}`, { cause: error });
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${WEB_BUN_RECEIPT} is not a JSON object`);
-  }
-  const obj = Object.fromEntries(Object.entries(parsed));
-  const allowed = ["schemaVersion", "bunVersion", "inputSha256", "moduleBytes", "moduleSha256"];
-  for (const key of Object.keys(obj)) {
-    if (!allowed.includes(key)) {
-      throw new Error(`${WEB_BUN_RECEIPT} contains unexpected field ${key}`);
-    }
-  }
-  if (
-    obj.schemaVersion !== WEB_BUN_RECEIPT_SCHEMA_VERSION ||
-    obj.bunVersion !== PINNED_BUN_VERSION ||
-    typeof obj.inputSha256 !== "string" ||
-    !HEX_64.test(obj.inputSha256) ||
-    typeof obj.moduleBytes !== "number" ||
-    !Number.isSafeInteger(obj.moduleBytes) ||
-    obj.moduleBytes <= 0 ||
-    typeof obj.moduleSha256 !== "string" ||
-    !HEX_64.test(obj.moduleSha256)
-  ) {
-    throw new Error(`${WEB_BUN_RECEIPT} has invalid receipt fields`);
-  }
-  return {
-    schemaVersion: WEB_BUN_RECEIPT_SCHEMA_VERSION,
-    bunVersion: PINNED_BUN_VERSION,
-    inputSha256: obj.inputSha256,
-    moduleBytes: obj.moduleBytes,
-    moduleSha256: obj.moduleSha256,
-  };
-}
-
-const WEB_REBUILD_GUIDANCE =
-  "run `bun --no-install --no-env-file scripts/build-bun.ts --web-only` to regenerate the browser client";
-
-/**
- * Verify that `packages/web/generated/client-bundle.ts` and its receipt
- * `packages/web/generated/.bun-client.json` form a stable, complete pair
- * matching the current Web inputs without evaluating the module.
- */
-export function verifyBunWebCurrent(root: string): BunWebReceipt {
-  assertNoLinkedParent(root, WEB_CLIENT_OUTPUT);
-  const receiptPath = join(root, WEB_BUN_RECEIPT);
-  const modulePath = join(root, WEB_CLIENT_OUTPUT);
-
-  if (lstatUnfollowed(receiptPath) === undefined) {
-    throw new Error(`${WEB_BUN_RECEIPT} is missing — ${WEB_REBUILD_GUIDANCE}`);
-  }
-  if (lstatUnfollowed(modulePath) === undefined) {
-    throw new Error(`${WEB_CLIENT_OUTPUT} is missing — ${WEB_REBUILD_GUIDANCE}`);
-  }
-
-  // Read receipt -> module -> receipt to detect a concurrent rebuild crossing the read.
-  const receiptBefore = readRegularBytes(receiptPath, WEB_BUN_RECEIPT);
-  const moduleBytes = readRegularBytes(modulePath, WEB_CLIENT_OUTPUT);
-  const receiptAfter = readRegularBytes(receiptPath, WEB_BUN_RECEIPT);
-  if (!receiptBefore.equals(receiptAfter)) {
-    throw new Error(
-      `${WEB_BUN_RECEIPT} changed while reading ${WEB_CLIENT_OUTPUT} — retry or ${WEB_REBUILD_GUIDANCE}`,
-    );
-  }
-
-  let receipt: BunWebReceipt;
-  try {
-    receipt = parseWebReceipt(receiptBefore);
-  } catch (error) {
-    throw new Error(`${why(error)} — ${WEB_REBUILD_GUIDANCE}`, { cause: error });
-  }
-
-  const moduleText = moduleBytes.toString("utf8");
-  const partial = incompleteWebModule(moduleText);
-  if (partial !== undefined) {
-    throw new Error(`${WEB_CLIENT_OUTPUT} is incomplete (${partial}) — ${WEB_REBUILD_GUIDANCE}`);
-  }
-  if (moduleBytes.byteLength !== receipt.moduleBytes) {
-    throw new Error(
-      `${WEB_CLIENT_OUTPUT} byte length (${moduleBytes.byteLength}) does not match ${WEB_BUN_RECEIPT} ` +
-        `(${receipt.moduleBytes}) — ${WEB_REBUILD_GUIDANCE}`,
-    );
-  }
-  const actualModuleHash = sha256Bytes(moduleBytes);
-  if (actualModuleHash !== receipt.moduleSha256) {
-    throw new Error(
-      `${WEB_CLIENT_OUTPUT} SHA-256 (${actualModuleHash}) does not match ${WEB_BUN_RECEIPT} ` +
-        `(${receipt.moduleSha256}) — ${WEB_REBUILD_GUIDANCE}`,
-    );
-  }
-
-  const { inputSha256 } = computeBunWebInputFingerprint(root);
-  if (inputSha256 !== receipt.inputSha256) {
-    throw new Error(
-      `Web client inputs changed since ${WEB_CLIENT_OUTPUT} was built — ${WEB_REBUILD_GUIDANCE}`,
-    );
-  }
-
-  return receipt;
 }

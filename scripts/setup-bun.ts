@@ -9,7 +9,7 @@
  * (`node_modules/.xmd-bun-prepared.json`), validates the fresh tree, host,
  * transfer packet (on receiving hosts), lock and manifests, runs one workspace
  * install, validates installed layout before any third-party import, then runs
- * all five producers in order and publishes readiness last.
+ * all four producers in order and publishes readiness last.
  */
 
 import { lstatSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
@@ -37,7 +37,6 @@ const GENERATED_DIRS = [
   "packages/acp/generated",
   "packages/core/generated",
   "packages/cli/generated",
-  "packages/web/generated",
 ];
 
 function why(error: unknown): string {

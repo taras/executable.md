@@ -12,15 +12,15 @@ import type { Socket } from "node:net";
 
 import { nodeResponseChannel, ResponseClosedError } from "../src/response-channel.ts";
 import type { ResponseChannel } from "../src/response-channel.ts";
-import { useFormServer } from "../src/server.ts";
-import type { FormServer } from "../src/server.ts";
-import { addressOf, formInput, portRefuses, watchSubmission } from "./server-support.ts";
+import { usePageServer } from "../src/server.ts";
+import type { PageServer } from "../src/server.ts";
+import { addressOf, pageInput, portRefuses, watchSubmission } from "./server-support.ts";
 import { requestText, useConnection } from "./http-client.ts";
 import type { HttpConnection } from "./http-client.ts";
 
 /** A channel whose completion the test releases, so ordering is observable. */
 interface HeldChannel {
-  ends: () => { status: number; body: string | undefined }[];
+  ends: () => { status: number; body: string | Uint8Array | undefined }[];
   /** Fires when a response has been handed over but not yet completed. */
   ended: Operation<void>;
   finish: () => void;
@@ -28,7 +28,7 @@ interface HeldChannel {
 }
 
 function heldChannel(): { seam: () => Operation<ResponseChannel>; held: HeldChannel } {
-  const ends: { status: number; body: string | undefined }[] = [];
+  const ends: { status: number; body: string | Uint8Array | undefined }[] = [];
   const releases: { finish: () => void; fail: (error: Error) => void }[] = [];
   const firstEnd = withResolvers<void>();
 
@@ -45,7 +45,7 @@ function heldChannel(): { seam: () => Operation<ResponseChannel>; held: HeldChan
           head(next: number): void {
             status = next;
           },
-          end(body?: string): void {
+          end(body?: string | Uint8Array): void {
             ends.push({ status, body });
             firstEnd.resolve();
           },
@@ -69,7 +69,7 @@ function heldChannel(): { seam: () => Operation<ResponseChannel>; held: HeldChan
  * would race the server reading the body, and with a held channel there is no
  * response to wait for. The caller's scope owns it, so it closes with the test.
  */
-function* submitValid(server: FormServer): Operation<void> {
+function* submitValid(server: PageServer): Operation<void> {
   const { port, origin, prefix } = addressOf(server.url);
   const connection = yield* useConnection(port);
   connection.write(
@@ -92,7 +92,7 @@ describe("form server: the submission resolves only after its response is sent",
    */
   it("stays pending until the response finishes, then resolves", function* () {
     const { seam, held } = heldChannel();
-    const server = yield* useFormServer(formInput(), { responseChannel: seam });
+    const server = yield* usePageServer(pageInput(), { responseChannel: seam });
     const state = yield* watchSubmission(server);
 
     yield* submitValid(server);
@@ -118,7 +118,7 @@ describe("form server: the submission resolves only after its response is sent",
 
     yield* scoped(function* () {
       const { seam, held } = heldChannel();
-      const server = yield* useFormServer(formInput(), { responseChannel: seam });
+      const server = yield* usePageServer(pageInput(), { responseChannel: seam });
       const state = yield* watchSubmission(server);
       refusedPort = addressOf(server.url).port;
 
@@ -158,7 +158,7 @@ describe("form server: failure reaches the caller", () => {
 
     yield* scoped(function* () {
       try {
-        yield* useFormServer(formInput(), {
+        yield* usePageServer(pageInput(), {
           *afterListen(address) {
             recordedPort = address.port;
             keepAlive = yield* keepAlives.open(address.port);
@@ -194,7 +194,7 @@ describe("form server: failure reaches the caller", () => {
     let recordedPort = 0;
 
     yield* scoped(function* () {
-      const server = yield* useFormServer(formInput(), {
+      const server = yield* usePageServer(pageInput(), {
         // deno-lint-ignore require-yield
         *beforeDispatch() {
           throw new Error("the request handler failed");
@@ -218,7 +218,7 @@ describe("form server: teardown", () => {
     const keepAlives = yield* useKeepAlives();
 
     yield* scoped(function* () {
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       port = addressOf(server.url).port;
       keepAlive = yield* keepAlives.open(port);
       yield* submitValid(server);
@@ -247,7 +247,7 @@ describe("form server: teardown", () => {
     const keepAlives = yield* useKeepAlives();
 
     const owner = yield* spawn(function* () {
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       const port = addressOf(server.url).port;
       ready.resolve({ port, keepAlive: yield* keepAlives.open(port) });
       // Still waiting for a submission that never comes when the halt lands.
@@ -410,7 +410,7 @@ describe("form server: a response channel belongs to its request task", () => {
 });
 
 /** The message `submission` fails with; throws if it succeeds instead. */
-function* failureOf(server: FormServer): Operation<string> {
+function* failureOf(server: PageServer): Operation<string> {
   try {
     yield* server.submission;
   } catch (error) {
@@ -536,7 +536,7 @@ describe("form server: accepted sockets and raw clients", () => {
     const exchanged = withResolvers<void>();
 
     const owner = yield* spawn(function* () {
-      const server = yield* useFormServer(formInput(), {
+      const server = yield* usePageServer(pageInput(), {
         observeSocket: (socket) => accepted.push({ socket, before: socket.listenerCount("close") }),
       });
       const { port } = addressOf(server.url);

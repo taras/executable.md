@@ -151,13 +151,11 @@ while CI's native Bun rows also verify [the native dependency
 phase](specs/release-process-spec.md#the-native-dependency-phase),
 [the Claude adapter](specs/release-process-spec.md#preparing-it-with-bun),
 [the Markdown module](specs/release-process-spec.md#preparing-the-markdown-module-with-bun),
-[the terminal runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun),
-and [the browser client](specs/release-process-spec.md#building-the-browser-client-with-bun).
+and [the terminal runtime](specs/release-process-spec.md#preparing-the-terminal-runtime-with-bun).
 Setup owns both dependency layouts — `node_modules/` and Deno's global cache —
 and prepares them in the order their union resolves in: the pinned Markdown
 boundary module, Deno's frozen install
-and cached module graphs first, then pnpm's store beside it, then the browser
-bundle.
+and cached module graphs first, then pnpm's store beside it.
 
 The prepared layouts resolve for Deno, `tsc`, Bun, oxlint and the site. Builds
 and checks read what setup prepared and leave tracked files, `node_modules` and

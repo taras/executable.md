@@ -113,8 +113,8 @@ export function useOrdinaryGeneratedSelection(): Operation<void> {
 /**
  * The ordinary selection, and `<Elicit>` with its fields.
  *
- * For a host whose provider shows them: a run's terminal or browser, the Plan
- * writer's browser, and a REPL entry's drawer or the client of a child.
+ * For a host whose provider shows them: a run's terminal, the Plan writer's
+ * terminal, and a REPL entry's drawer or the client of a child.
  */
 export function fieldsGeneratedSelection(): GeneratedSelection {
   return { ...ordinaryGeneratedSelection(), Elicit: ["paired", "fields"] };

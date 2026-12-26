@@ -147,7 +147,9 @@ if (isReplSubmit(process.argv.slice(2))) {
     yield* BundledRunPlugin.set(denoRunRepositories(HELPER));
     // One run can ask more than one question, and the stream Deno offers over
     // its own standard input cannot be read again once a reader let it go.
-    yield* RunTerminal.set(() => useCompiledReplTerminal(() => nodeInputStream(process.stdin)));
+    yield* RunTerminal.set((output) =>
+      useCompiledReplTerminal(() => nodeInputStream(process.stdin), output),
+    );
     yield* runXmd(
       args,
       useCompiledService,

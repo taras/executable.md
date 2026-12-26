@@ -388,16 +388,11 @@ describe(
       yield* ensureDir(consumer);
       yield* writeTextFile(
         path.join(consumer, "package.json"),
-        // React is the peer `@executablemd/web`'s form surface reaches through
-        // `@rjsf`, and the CLI's module graph loads that surface at startup. An
-        // ordinary consumer receives it as a resolved peer; this one declares
-        // it, because the install below is told to resolve none.
         `${JSON.stringify(
           {
             name: "query-consumer",
             private: true,
             type: "module",
-            dependencies: { react: "19.2.0", "react-dom": "19.2.0" },
           },
           null,
           2,
@@ -447,8 +442,6 @@ describe(
           "--no-fund",
           "--legacy-peer-deps",
           ...artifacts.map((name) => path.join(tarballs, name)),
-          "react@19.2.0",
-          "react-dom@19.2.0",
         ],
         consumer,
       );

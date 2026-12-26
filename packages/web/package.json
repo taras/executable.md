@@ -1,32 +1,19 @@
 {
   "name": "@executablemd/web",
   "version": "0.15.0",
-  "description": "Schema-backed local web form input for executable.md documents.",
+  "description": "Loopback browser page hosting and single-submission wait for executable.md.",
   "type": "module",
   "exports": {
     ".": "./mod.ts"
   },
   "dependencies": {
+    "@effectionx/context-api": "0.6.0",
     "@effectionx/node": "0.2.5",
-    "@executablemd/core": "workspace:*",
-    "@executablemd/durable-streams": "workspace:*",
     "@executablemd/runtime": "workspace:*",
-    "@rjsf/utils": "6.7.1",
-    "@rjsf/validator-ajv8": "6.7.1",
-    "ajv": "8.20.0",
     "effection": "4.1.0",
     "rehype-sanitize": "6.0.0",
     "rehype-stringify": "10.0.1",
     "remark": "15.0.1",
     "remark-rehype": "11.1.2"
-  },
-  "devDependencies": {
-    "@effectionx/fs": "0.3.0",
-    "@fontsource/montserrat": "5.3.0",
-    "@fontsource/space-mono": "5.3.0",
-    "@rjsf/core": "6.7.1",
-    "@rjsf/shadcn": "6.7.1",
-    "react": "19.2.0",
-    "react-dom": "19.2.0"
   }
 }

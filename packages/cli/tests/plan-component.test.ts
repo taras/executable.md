@@ -44,6 +44,9 @@ import {
   planDeclarationHarness,
   useWorkingDirectory,
 } from "./support/plan-harness.ts";
+import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
+import { createRunDisplay } from "../src/run-display.ts";
+import { installPlanReview } from "../src/run-form.ts";
 import type { PlanDeclarationHarness } from "./support/plan-harness.ts";
 import {
   PLAN_ORIGIN,
@@ -1407,6 +1410,52 @@ describe("Tier PC — <Plan> in an ordinary document", () => {
       // Nothing was bound, and the conversation's directory went back.
       expect(run.output).not.toContain("# Say hello");
       expect(run.leftover).toEqual([]);
+    });
+  });
+
+  it("PC13b: an authored answer does not stand in for the terminal's review", function* () {
+    yield* useWorkingDirectory(function* () {
+      const recording = recordingTerminal({ columns: 100, rows: 40 });
+      yield* recording.install();
+      const display = createRunDisplay();
+      const root = yield* planWriterRoot();
+      const harness = yield* planDeclarationHarness({
+        surface: "component",
+        planWriterRoot: root,
+        installElicitation: () => installPlanReview(display, function* () {}),
+      });
+      const running = yield* spawn(() =>
+        runDocument({
+          source: [
+            "<Answers>",
+            '<Answer value={{ decision: "Approve" }} />',
+            "",
+            '<Plan as="approved">Write a program.</Plan>',
+            "",
+            "got: {approved}",
+            "</Answers>",
+            "",
+          ].join("\n"),
+          root,
+          harness,
+          reply: PLAN,
+          stream: new InMemoryStream(),
+        }),
+      );
+      const { terminal } = recording;
+      const shows = (text: string) =>
+        awaited(`the screen showing ${text}`, () =>
+          (terminal.screen?.rows() ?? []).some((line) => line.includes(text)),
+        );
+      yield* shows("? Review the draft Plan");
+      // Down past Approve and Request changes, then choose Stop and submit it.
+      terminal.feed("\x1b[B\x1b[B\r");
+      yield* shows("◉ Stop");
+      terminal.feed("\r");
+
+      const run = yield* running;
+      expect(run.failure).toBe("Plan authorship stopped at your request. No Plan was returned.");
+      expect(run.output).not.toContain("# Say hello");
     });
   });
 

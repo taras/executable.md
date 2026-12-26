@@ -3,23 +3,11 @@ import { expect } from "@executablemd/test-support/expect";
 import { scoped, spawn, suspend, withResolvers } from "effection";
 import type { Operation } from "effection";
 
-import { FormAssets } from "../src/assets.ts";
 import type { Json } from "../src/json.ts";
-import { liveForm } from "../src/live-form.ts";
+import { livePage } from "../src/live-page.ts";
 import { FormOpener } from "../src/opener.ts";
 import { FormResponder, submitForm } from "../src/responder.ts";
-import { portRefuses, REVIEW_SCHEMA } from "./server-support.ts";
-
-const CONTENT = "<p>Decide.</p>";
-
-function fixtureAssets(): Operation<void> {
-  return FormAssets.around({
-    // deno-lint-ignore require-yield
-    *assets() {
-      return { clientJs: "/* fixture */", themeCss: "/* fixture */" };
-    },
-  });
-}
+import { PAGE_HTML, pageInput, portRefuses } from "./server-support.ts";
 
 function silentOpener(): Operation<void> {
   return FormOpener.around({
@@ -32,12 +20,10 @@ function portOf(url: string): number {
   return Number(new URL(url).port);
 }
 
-describe("liveForm: the assembled scope", () => {
+describe("livePage: the assembled scope", () => {
   /**
-   * The lower-level PRs proved each resource cleans up on its own. What this
-   * proves is that the operation assembling them owns them — and it holds the
-   * opener open until the answer arrives, so "the scope halted it" is something
-   * the test observes rather than assumes.
+   * Holds the opener open until the answer arrives, so "the scope halted it"
+   * is something the test observes rather than assumes.
    */
   it("halts an active opener and releases its listener before returning", function* () {
     const serving = withResolvers<string>();
@@ -45,7 +31,6 @@ describe("liveForm: the assembled scope", () => {
     let cleanedBeforeReturn = false;
 
     const answer = yield* scoped(function* (): Operation<Json> {
-      yield* fixtureAssets();
       yield* FormOpener.around({
         *open([url]) {
           try {
@@ -64,7 +49,7 @@ describe("liveForm: the assembled scope", () => {
         },
       });
 
-      return yield* liveForm({ schema: REVIEW_SCHEMA, content: CONTENT });
+      return yield* livePage(pageInput());
     });
 
     const url = yield* serving.operation;
@@ -77,9 +62,10 @@ describe("liveForm: the assembled scope", () => {
   });
 
   /**
-   * A responder that throws is the form failing. The failure must reach the
-   * caller only after everything the form started has been dismantled — a
-   * failure that outran its own teardown would leave a port bound behind it.
+   * A responder that throws is the page interaction failing. The failure must
+   * reach the caller only after everything the page started has been
+   * dismantled — a failure that outran its own teardown would leave a port
+   * bound behind it.
    */
   it("dismantles opener, responder, and listener before the failure propagates", function* () {
     const serving = withResolvers<string>();
@@ -90,7 +76,6 @@ describe("liveForm: the assembled scope", () => {
     let raised = "";
 
     yield* scoped(function* () {
-      yield* fixtureAssets();
       yield* FormOpener.around({
         *open([url]) {
           try {
@@ -115,7 +100,7 @@ describe("liveForm: the assembled scope", () => {
       });
 
       try {
-        yield* liveForm({ schema: REVIEW_SCHEMA, content: CONTENT });
+        yield* livePage(pageInput());
       } catch (error) {
         raised = error instanceof Error ? error.message : String(error);
       }
@@ -124,7 +109,6 @@ describe("liveForm: the assembled scope", () => {
     const url = yield* serving.operation;
 
     expect(raised).toContain("the responder failed");
-    // Both cleanups had already run by the time the failure was caught.
     expect({ openerCleanedFirst, responderCleanedFirst }).toEqual({
       openerCleanedFirst: true,
       responderCleanedFirst: true,
@@ -136,9 +120,9 @@ describe("liveForm: the assembled scope", () => {
 
   /**
    * Interruption, not completion. Both halves are synchronized on separately:
-   * waiting only for the opener would leave whether the responder had started at
-   * the mercy of the scheduler, and a halt that happened to land first would
-   * prove nothing about responder teardown.
+   * waiting only for the opener would leave whether the responder had started
+   * at the mercy of the scheduler, and a halt that happened to land first
+   * would prove nothing about responder teardown.
    */
   it("releases everything when the owning task is halted mid-wait", function* () {
     const serving = withResolvers<string>();
@@ -147,7 +131,6 @@ describe("liveForm: the assembled scope", () => {
     const responderCleaned = withResolvers<void>();
 
     const owner = yield* spawn(function* () {
-      yield* fixtureAssets();
       yield* FormOpener.around({
         *open([url]) {
           try {
@@ -162,7 +145,6 @@ describe("liveForm: the assembled scope", () => {
         *respond() {
           try {
             responderActive.resolve();
-            // A person who never answers.
             yield* suspend();
           } finally {
             responderCleaned.resolve();
@@ -170,10 +152,9 @@ describe("liveForm: the assembled scope", () => {
         },
       });
 
-      yield* liveForm({ schema: REVIEW_SCHEMA, content: CONTENT });
+      yield* livePage(pageInput());
     });
 
-    // Both are genuinely running before anything is halted.
     const url = yield* serving.operation;
     yield* responderActive.operation;
     expect(yield* portRefuses(portOf(url))).toBe(false);
@@ -185,25 +166,31 @@ describe("liveForm: the assembled scope", () => {
     expect(yield* portRefuses(portOf(url))).toBe(true);
   });
 
-  it("compiles before it serves anything", function* () {
-    let served = 0;
+  it("validates asset keys before opening a port or invoking opener or responder", function* () {
+    let opened = 0;
+    let responded = 0;
 
     yield* scoped(function* () {
-      yield* FormAssets.around({
+      yield* FormOpener.around({
         // deno-lint-ignore require-yield
-        *assets() {
-          served += 1;
-          return { clientJs: "", themeCss: "" };
+        *open() {
+          opened += 1;
         },
       });
-      yield* silentOpener();
+      yield* FormResponder.around({
+        // deno-lint-ignore require-yield
+        *respond() {
+          responded += 1;
+        },
+      });
 
       let failed = false;
       try {
-        // Valid draft-07, unresolvable pointer: only compilation catches it.
-        yield* liveForm({
-          schema: { type: "object", properties: { a: { $ref: "#/definitions/missing" } } },
-          content: CONTENT,
+        yield* livePage({
+          html: PAGE_HTML,
+          assets: {
+            "../escape.js": { body: "", contentType: "text/javascript" },
+          },
         });
       } catch {
         failed = true;
@@ -211,6 +198,25 @@ describe("liveForm: the assembled scope", () => {
       expect(failed).toBe(true);
     });
 
-    expect(served).toBe(0);
+    expect({ opened, responded }).toEqual({ opened: 0, responded: 0 });
+  });
+
+  it("rejects invalid submissions and resolves on the first valid one", function* () {
+    let refusedStatus = 0;
+
+    const answer = yield* scoped(function* (): Operation<Json> {
+      yield* silentOpener();
+      yield* FormResponder.around({
+        *respond([url]) {
+          refusedStatus = (yield* submitForm(url, { decision: "maybe" })).status;
+          yield* submitForm(url, { decision: "reject", note: "retry" });
+        },
+      });
+
+      return yield* livePage(pageInput());
+    });
+
+    expect(refusedStatus).toBe(422);
+    expect(answer).toEqual({ decision: "reject", note: "retry" });
   });
 });

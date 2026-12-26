@@ -42,8 +42,6 @@ For Effection-based code, consult the
   it in a worktree, or from a build, a task or a check of a shared tree. Its
   contract is [release process §10](specs/release-process-spec.md#the-native-dependency-phase).
   The low-level native producer probes belong to those same separate Bun trees:
-  `scripts/build-web-client-bun.ts`
-  ([§8](specs/release-process-spec.md#building-the-browser-client-with-bun)),
   `scripts/prepare-claude-bun.ts`
   ([§11](specs/release-process-spec.md#preparing-it-with-bun)),
   `scripts/prepare-tty-bun.ts`

@@ -20,7 +20,12 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, type Operation, sleep, spawn, type Task, withResolvers } from "effection";
 import { ReplTerminal, type ReplTerminalSize } from "../src/repl/terminal.ts";
-import { createRunDisplay, installRunDisplay, type RunDisplay } from "../src/run-display.ts";
+import {
+  createRunDisplay,
+  deliverShown,
+  installRunDisplay,
+  type RunDisplay,
+} from "../src/run-display.ts";
 import { installRunForms } from "../src/run-form.ts";
 import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
 
@@ -86,7 +91,7 @@ interface Host {
 /** What `xmd run` installs, over a recorded terminal. */
 function* useHost(
   size?: ReplTerminalSize,
-  browser?: () => Operation<void>,
+  beneathHandler?: () => Operation<void>,
   terminal: "person" | "piped" | "none" = "person",
 ): Operation<Host> {
   const recording = recordingTerminal(size);
@@ -106,8 +111,8 @@ function* useHost(
     {
       *elicit([request]) {
         beneath.push(request.message.trim());
-        if (browser) {
-          yield* browser();
+        if (beneathHandler) {
+          yield* beneathHandler();
         }
         return { version: "3.0.0" };
       },
@@ -232,14 +237,39 @@ describe("xmd run: asking in the terminal", () => {
     // Nothing says which of two siblings asks first.
     const other = host.rows().join("\n").includes("The first question?") ? "second" : "first";
     expect(host.rows().join("\n")).not.toContain(`The ${other} question?`);
+    expect(host.taken()).toBe(1);
     expect(host.terminal.readers).toBe(1);
 
     host.terminal.feed("typed\r\r");
     yield* shows(host, `The ${other} question?`);
+    expect(host.taken()).toBe(2);
     expect(host.terminal.readers).toBe(1);
     host.terminal.feed("typed\r\r");
     yield* run;
     expect(host.left().match(/✓/g)).toHaveLength(2);
+  });
+
+  it("fails the caller whose kept-back text the stream refuses", function* () {
+    const display = createRunDisplay();
+    const taken: string[] = [];
+    const sink = {
+      write(text: string, done: (error?: Error | null) => void) {
+        taken.push(text);
+        done(new Error("the pipe closed"));
+      },
+      on() {},
+      off() {},
+    };
+    const asking = yield* spawn(function* () {
+      yield* display.hold();
+      yield* sleep(50);
+      expect(taken).toEqual([]);
+    });
+    yield* sleep(10);
+    const written = yield* deliverShown(display, "## Next", sink);
+    yield* asking;
+    expect(taken).toEqual(["## Next"]);
+    expect(written.ok ? "" : written.error.message).toBe("the pipe closed");
   });
 
   it("makes a permission prompt wait for the question on the screen", function* () {
@@ -279,38 +309,56 @@ describe("xmd run: asking in the terminal", () => {
     expect(host.terminal.raw).toEqual([]);
   });
 
-  it("asks with fields beneath when the run has no terminal, or one that is not a person's", function* () {
+  it("refuses fields when the run has no terminal, or one that is not a person's", function* () {
     for (const installs of [false, true]) {
       const host = yield* useHost(undefined, undefined, installs ? "piped" : "none");
-      expect(yield* ran(VERSION)).toContain("Ship 3.0.0.");
-      expect(host.beneath).toEqual([
-        "Which version ships to the people who asked to have it before anyone else does?",
-      ]);
+      const refused = yield* spawn(function* () {
+        try {
+          return yield* ran(VERSION);
+        } catch (error) {
+          return String(error);
+        }
+      });
+      expect(yield* refused).toContain("Run the document in a terminal, or supply the answer");
+      expect(host.beneath).toEqual([]);
       expect(host.terminal.raw).toEqual([]);
       expect(host.rows().join("")).not.toContain("Submit");
     }
   });
 
+  it("reaches core's missing-provider refusal for schema-only requests when no provider is beneath", function* () {
+    const display = createRunDisplay();
+    yield* installRunDisplay(display);
+    yield* installRunForms(display, undefined);
+    const failed = yield* spawn(function* () {
+      try {
+        yield* askSchema();
+        return "answered";
+      } catch (error) {
+        return String(error);
+      }
+    });
+    expect(yield* failed).toContain("no elicitation provider configured");
+  });
+
   for (const queued of [false, true]) {
     const when = queued ? "queued behind a form" : "asked first";
-    it(`keeps the keyboard free through browser cleanup when the schema is ${when}`, function* () {
+    it(`keeps the keyboard free through delegated schema cleanup when the schema is ${when}`, function* () {
       const announce = withResolvers<void>();
       const warn = withResolvers<void>();
       const readers: number[] = [];
       const host = yield* useHost(undefined, function* () {
         yield* announce.operation;
-        console.error("http://localhost/example");
         readers.push(host.terminal.readers);
         yield* spawn(function* () {
           yield* warn.operation;
-          console.error("could not open a browser automatically");
           readers.push(host.terminal.readers);
         });
         yield* ensure(function* () {
           yield* sleep(0);
           readers.push(host.terminal.readers);
         });
-        yield* awaited("the browser warning", () => readers.length === 2);
+        yield* awaited("the delegated warning", () => readers.length === 2);
       });
       let attempts = 0;
       const { turn } = host.display;
@@ -332,9 +380,9 @@ describe("xmd run: asking in the terminal", () => {
         host.terminal.feed("1.0.0\r\r");
         yield* first;
       }
-      yield* awaited("the browser provider", () => host.beneath.length === 1);
+      yield* awaited("the delegated provider", () => host.beneath.length === 1);
       announce.resolve();
-      yield* awaited("the browser URL", () => readers.length === 1);
+      yield* awaited("the delegated announcement", () => readers.length === 1);
       warn.resolve();
       expect(yield* schema).toEqual({ version: "3.0.0" });
       expect(readers).toEqual([0, 0, 0]);

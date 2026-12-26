@@ -14,6 +14,7 @@ import {
   descendants,
   emitAll,
   host,
+  OBSERVED_MANIFESTS,
   openSpool,
   producerCommand,
   SpoolSinks,
@@ -23,6 +24,7 @@ import type { AdapterHost, CommandSpec, OpenSpool, Spool, WriteBytes } from "../
 import { SETTLED } from "../lib/consumer-cycle.ts";
 import { compareTracked, UnsupportedEntryError } from "../lib/tracked.ts";
 import type { TrackedEntry, TrackedState } from "../lib/tracked.ts";
+import { UNREADABLE } from "../lib/verify.ts";
 import type { VerifyHost } from "../lib/verify.ts";
 
 /** A directory of this test's own. */
@@ -727,7 +729,11 @@ describe("participant launches", () => {
     expect(consumerCommand("deno", "/tree", "/control").args).toContain(
       "--node-modules-dir=manual",
     );
-    expect(producerCommand().args).toContain("--node-modules-dir=manual");
+    expect(producerCommand()).toEqual({
+      id: "build",
+      program: "deno",
+      args: ["task", "--node-modules-dir=manual", "build"],
+    });
   });
 
   it("consumes the prepared layout through the unmanaged deno launch", function* () {
@@ -741,5 +747,20 @@ describe("participant launches", () => {
 
     expect(settled.code).toEqual(0);
     expect((yield* owned.cycles("deno"))?.after).toEqual(1);
+  });
+
+  it("observes the real prepared manifests and generated module as whole", function* () {
+    const spools = yield* scratch("verify-sensitive-spools");
+    const control = yield* scratch("verify-sensitive-control");
+    const workspace = fileURLToPath(new URL("../../", import.meta.url));
+    const owned = yield* useVerifyHost({ spools, control, root: workspace, log() {} });
+
+    const observed = yield* owned.sensitive();
+
+    expect(Object.keys(observed.manifests)).toEqual([...OBSERVED_MANIFESTS]);
+    for (const manifest of OBSERVED_MANIFESTS) {
+      expect(observed.manifests[manifest]).not.toEqual("absent");
+    }
+    expect(observed.generated.startsWith(UNREADABLE)).toBe(false);
   });
 });

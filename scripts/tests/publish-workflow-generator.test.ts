@@ -88,40 +88,19 @@ function commandLines(workflow: string): string[] {
 
 describe("publish-packages.yml generation", () => {
   /**
-   * `@executablemd/web` carries a generated browser bundle that is not
-   * committed, and a negated `publish.exclude` glob is what puts it in the
-   * package. On a fresh checkout that glob matches nothing and `deno publish`
-   * says so quietly, so a job that published before building would upload a
-   * package whose asset loader can only fail at runtime. The order is asserted
-   * because neither command fails when it is wrong.
+   * A build or publish installs nothing (AGENTS.md), so a fresh checkout
+   * prepares dependencies before publishing the workspace to JSR.
    */
-  it("builds the browser bundle before publishing to JSR", function* () {
-    const workflow = yield* generate([ALPHA]);
-
+  it("prepares dependencies before publishing to JSR", function* () {
     // Executable lines only: the comments beside these steps name the commands
     // too, and matching prose would compare the wrong positions.
-    const steps = commandLines(workflow);
-    const build = steps.findIndex((line) => line.includes("deno task build:web"));
-    const publish = steps.findIndex((line) => line.includes("deno publish"));
-
-    expect(build).toBeGreaterThan(-1);
-    expect(publish).toBeGreaterThan(-1);
-    expect(build).toBeLessThan(publish);
-  });
-
-  /**
-   * A build installs nothing (AGENTS.md), so a fresh checkout has neither the
-   * `node_modules` the bundler reads nor the cached graph it walks. Without a
-   * preparation step the job fails at the preflight — and a job that published
-   * the bundle-less package instead would not fail at all.
-   */
-  it("prepares dependencies before building the bundle", function* () {
     const steps = commandLines(yield* generate([ALPHA]));
     const deps = steps.findIndex((line) => line.includes("deno task deps"));
-    const build = steps.findIndex((line) => line.includes("deno task build:web"));
+    const publish = steps.findIndex((line) => line.includes("deno publish"));
 
     expect(deps).toBeGreaterThan(-1);
-    expect(deps).toBeLessThan(build);
+    expect(publish).toBeGreaterThan(-1);
+    expect(deps).toBeLessThan(publish);
   });
 
   it("withholds a member that carries a JSR identity and declares private", function* () {

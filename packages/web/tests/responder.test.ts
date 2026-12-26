@@ -7,10 +7,10 @@ import { createServer } from "node:http";
 import type { ClientRequest } from "node:http";
 import { FormResponder, respond, submitForm } from "../src/responder.ts";
 import type { FormResponse } from "../src/responder.ts";
-import { useFormServer } from "../src/server.ts";
+import { usePageServer } from "../src/server.ts";
 import type { Json } from "../src/json.ts";
 import { parseJson } from "../src/json.ts";
-import { formInput, NOTE_SCHEMA, noteBodyOfBytes, watchSubmission } from "./server-support.ts";
+import { noteBodyOfBytes, pageInput, validateNote, watchSubmission } from "./server-support.ts";
 
 /**
  * A responder holding its answer.
@@ -48,7 +48,7 @@ describe("responder seam: what it is handed", () => {
         },
       });
 
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       yield* respond(server.url);
 
       expect(received.length).toBe(1);
@@ -59,7 +59,7 @@ describe("responder seam: what it is handed", () => {
 
   /** A default that quietly submitted would look identical until you asked. */
   it("submits nothing by default and leaves the form pending", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const state = yield* watchSubmission(server);
 
     yield* respond(server.url);
@@ -75,7 +75,7 @@ describe("responder seam: an installed answer", () => {
   it("reaches the real server and becomes the recorded result", function* () {
     yield* responderAnswering({ decision: "approve", note: "installed" });
 
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const state = yield* watchSubmission(server);
 
     yield* respond(server.url);
@@ -95,7 +95,7 @@ describe("responder seam: an installed answer", () => {
       yield* scoped(function* () {
         yield* responderAnswering({ decision });
 
-        const server = yield* useFormServer(formInput());
+        const server = yield* usePageServer(pageInput());
         const state = yield* watchSubmission(server);
         yield* respond(server.url);
 
@@ -120,7 +120,7 @@ describe("responder seam: an installed answer", () => {
       yield* spawn(function* () {
         yield* scoped(function* () {
           yield* responderAnswering({ decision });
-          const server = yield* useFormServer(formInput());
+          const server = yield* usePageServer(pageInput());
           const state = yield* watchSubmission(server);
           yield* respond(server.url);
           const result = state();
@@ -149,7 +149,7 @@ describe("responder seam: an installed answer", () => {
         },
       });
 
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       yield* spawn(function* () {
         yield* respond(server.url);
       });
@@ -162,7 +162,7 @@ describe("responder seam: an installed answer", () => {
 
 describe("responder: subject to the protocol, not exempt from it", () => {
   it("is refused exactly as a browser would be, and leaves the form open", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const state = yield* watchSubmission(server);
 
     const refusals: [string, unknown, number][] = [
@@ -181,19 +181,14 @@ describe("responder: subject to the protocol, not exempt from it", () => {
 
     const invalid = yield* submitForm(server.url, { decision: "maybe" });
     const payload = JSON.parse(invalid.body);
-    expect(Object.keys(payload.issues[0]).sort()).toEqual([
-      "instancePath",
-      "keyword",
-      "message",
-      "schemaPath",
-    ]);
+    expect(Object.keys(payload.issues[0]).sort()).toEqual(["message", "path"]);
 
     expect((yield* submitForm(server.url, { decision: "reject" })).status).toBe(204);
     expect(state().kind).toBe("resolved");
   });
 
   it("cannot exceed the size ceiling any more than a browser can", function* () {
-    const server = yield* useFormServer(formInput(NOTE_SCHEMA));
+    const server = yield* usePageServer(pageInput({ validate: validateNote }));
     const state = yield* watchSubmission(server);
 
     const oversized = readJson(JSON.parse(noteBodyOfBytes(1024 * 1024 + 1, "é")));
@@ -205,8 +200,8 @@ describe("responder: subject to the protocol, not exempt from it", () => {
   });
 
   it("is refused when it carries another form's token", function* () {
-    const first = yield* useFormServer(formInput());
-    const second = yield* useFormServer(formInput());
+    const first = yield* usePageServer(pageInput());
+    const second = yield* usePageServer(pageInput());
     const state = yield* watchSubmission(first);
 
     // The first server's address with the second server's token path — the shape
@@ -224,7 +219,7 @@ describe("responder: subject to the protocol, not exempt from it", () => {
   });
 
   it("gives exactly one winner when two submissions race", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const state = yield* watchSubmission(server);
 
     const first = withResolvers<FormResponse>();
@@ -251,7 +246,7 @@ describe("responder: subject to the protocol, not exempt from it", () => {
   });
 
   it("409s a later submission once the form is spoken for", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
 
     expect((yield* submitForm(server.url, { decision: "approve" })).status).toBe(204);
 
@@ -351,7 +346,7 @@ describe("responder: the request it opens is its own", () => {
    * action released.
    */
   it("releases the outgoing request's error handler when the submission settles", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     let outgoing: ClientRequest | undefined;
     let before = 0;
 

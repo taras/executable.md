@@ -46,9 +46,9 @@ export function* validateDocumentation(): Operation<number> {
   // contribution alone would satisfy them for a profile that bootstrapped no
   // package at all.
   read(index, "Syntax", { kind: "protected", origin: "@executablemd/core" });
-  read(index, "WebForm", {
+  read(index, "Prompt", {
     kind: "registered",
-    origin: "@executablemd/web",
+    origin: "@executablemd/core",
     reserved: false,
   });
   // And one from the bundled Plugin, so an index assembled without it cannot

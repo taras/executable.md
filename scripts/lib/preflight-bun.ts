@@ -14,14 +14,9 @@ import process from "node:process";
 import { RELEASE_TARGETS } from "../../packages/cli/src/release-targets.ts";
 import type { BunHostProbe } from "./bun-host.ts";
 import type { GitTransferProbe } from "./bun-transfer.ts";
-import { verifyBunPrepared, verifyBunWebCurrent } from "./prepared-bun.ts";
-import type { BunPreparedRecord, BunWebReceipt } from "./prepared-bun.ts";
-import {
-  BUN_PREPARED_MARKER,
-  PREPARED_MARKER,
-  WEB_BUN_RECEIPT,
-  WEB_CLIENT_OUTPUT,
-} from "./prepared.ts";
+import { verifyBunPrepared } from "./prepared-bun.ts";
+import type { BunPreparedRecord } from "./prepared-bun.ts";
+import { BUN_PREPARED_MARKER, PREPARED_MARKER } from "./prepared.ts";
 
 const FORBIDDEN_EXEC_FLAGS = [
   "--install",
@@ -294,48 +289,8 @@ export function resolveExecutableOutput(options: {
   return { targetPath: canonical, displayPath: requested };
 }
 
-/** Validate explicit `--out <path>` for `--web-only` (caller-relative as in §8). */
-export function resolveWebOutput(options: {
-  readonly root: string;
-  readonly cwd: string;
-  readonly rawOut: string | undefined;
-}): { readonly targetPath: string; readonly canonical: boolean } {
-  const rootResolved = resolve(options.root);
-  const rootReal = realpathOf(options.root);
-  const canonicalWebPath = join(rootReal, WEB_CLIENT_OUTPUT);
-  if (options.rawOut === undefined) {
-    assertNoInternalSymlinks(rootReal, canonicalWebPath, "canonical Web output");
-    if (lstatOrNone(join(rootReal, WEB_CLIENT_OUTPUT))?.isSymbolicLink()) {
-      throw new Error(`output check: ${WEB_CLIENT_OUTPUT} is a symbolic link`);
-    }
-    if (lstatOrNone(join(rootReal, WEB_BUN_RECEIPT))?.isSymbolicLink()) {
-      throw new Error(`output check: ${WEB_BUN_RECEIPT} is a symbolic link`);
-    }
-    return { targetPath: canonicalWebPath, canonical: true };
-  }
-
-  const absolute = resolve(options.cwd, options.rawOut);
-  const { canonical, aliasedIntoCheckout } = resolveTargetSafely(
-    rootResolved,
-    rootReal,
-    absolute,
-    "Web --out",
-  );
-  if (aliasedIntoCheckout) {
-    throw new Error(`output check: external --out path aliases into checkout (${canonical})`);
-  }
-  if (isInside(rootReal, canonical)) {
-    const rel = toPosix(relative(rootReal, canonical));
-    throw new Error(
-      `output check: private --out must lie outside the checkout (got ${rel}); omit --out for the canonical Web module`,
-    );
-  }
-  return { targetPath: canonical, canonical: false };
-}
-
 export interface BunPreflightOptions {
   readonly root: string;
-  readonly requireCurrentWeb?: boolean;
   readonly execArgv?: readonly string[];
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly hostProbe?: BunHostProbe;
@@ -344,7 +299,6 @@ export interface BunPreflightOptions {
 
 export interface BunPreflightResult {
   readonly record: BunPreparedRecord;
-  readonly webReceipt?: BunWebReceipt;
 }
 
 /**
@@ -358,11 +312,7 @@ export function assertBunPrepared(options: BunPreflightOptions): BunPreflightRes
     hostProbe: options.hostProbe,
     git: options.git,
   });
-  let webReceipt: BunWebReceipt | undefined;
-  if (options.requireCurrentWeb) {
-    webReceipt = verifyBunWebCurrent(options.root);
-  }
-  return { record, webReceipt };
+  return { record };
 }
 
 /**

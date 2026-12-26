@@ -1,13 +1,12 @@
 /**
  * One conflict topology, and the proof it changed nothing.
  *
- * `deno task build:web` is the producer: the one path that reads the two
- * `@rjsf/validator-ajv8` manifests, resolves through the installed tree, and
- * republishes the generated browser module. Around it stand three consumers —
- * Deno, Node and Bun, all running `lib/consumer-cycle.ts` — and an observer
- * watching the manifests and the generated output from this process. What they
- * prove together is narrower than correctness, which belongs to the dedicated
- * runtime jobs:
+ * `deno task build` is the producer: the path that validates documentation,
+ * resolves through the installed tree, and compiles the executable. Around it
+ * stand three consumers — Deno, Node and Bun, all running
+ * `lib/consumer-cycle.ts` — and an observer watching the prepared state and
+ * generated module from this process. What they prove together is narrower than
+ * correctness, which belongs to the dedicated runtime jobs:
  *
  *     after preparation, build and verification operations do not corrupt or
  *     replace shared repository-owned state while supported runtimes consume it
@@ -40,7 +39,7 @@ export { PRODUCING, RUNTIMES, SETTLED };
 export type { CycleReport, Runtime };
 
 /** The producer's id, which is also the command a reader would type. */
-export const PRODUCER = "build:web";
+export const PRODUCER = "build";
 
 export const OBSERVER = "observer";
 
@@ -93,7 +92,7 @@ export interface OwnedState {
 }
 
 export interface VerifyHost {
-  /** Run the real `deno task build:web`, spooling its output. */
+  /** Run the real `deno task build`, spooling its output. */
   produce(): Operation<Settled>;
   /** Run one consumer process to settlement, spooling its output. */
   consume(runtime: Runtime): Operation<Settled>;
@@ -131,10 +130,9 @@ function minutes(milliseconds: number): string {
 /**
  * What changed between two readings of the sensitive state.
  *
- * The two halves are held to different rules on purpose. A manifest that moved
- * at all is a violation, whether or not it moved back. The generated module is
- * *expected* to move — that is what the producer publishes — so the only thing
- * asked of it is that every reading is a whole one.
+ * The two halves are held to different rules on purpose. A watched file that
+ * moved at all is a violation, whether or not it moved back. The generated
+ * module is checked for wholeness on every reading.
  */
 export function movedSensitive(before: Sensitive, after: Sensitive): string[] {
   const moved: string[] = [];
@@ -301,12 +299,12 @@ export function* verify(host: VerifyHost, options: VerifyOptions = {}): Operatio
 
   host.log(
     `proving ${RUNTIMES.join(", ")} consume the dependency layout and the generated ` +
-      `bundle while \`${PRODUCER}\` republishes it (${minutes(deadline)} deadline)`,
+      `module while \`${PRODUCER}\` runs (${minutes(deadline)} deadline)`,
   );
   if (baseline.generated.startsWith(UNREADABLE)) {
     host.log(`\n✗ the generated module is not whole before the probe starts:`);
     host.log(`  ${baseline.generated.slice(UNREADABLE.length)}`);
-    host.log(`\nrun \`deno task build:web\` first.`);
+    host.log(`\nrun \`deno task setup\` first.`);
     return 1;
   }
 

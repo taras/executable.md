@@ -5,8 +5,8 @@ import { API } from "@executablemd/runtime";
 
 import { announceForm, FormOpener } from "../src/opener.ts";
 import type { OpenerOutput } from "../src/opener.ts";
-import { useFormServer } from "../src/server.ts";
-import { addressOf, formInput, portRefuses } from "./server-support.ts";
+import { usePageServer } from "../src/server.ts";
+import { addressOf, pageInput, portRefuses } from "./server-support.ts";
 
 /** What a person would have been shown, without capturing process stderr. */
 function recorder(): { output: OpenerOutput; urls: string[]; warnings: string[] } {
@@ -41,7 +41,7 @@ describe("opener: what the person is told", () => {
         },
       });
 
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       yield* announceForm(server.url, shown.output);
       yield* seen.operation;
 
@@ -71,7 +71,7 @@ describe("opener: what the person is told", () => {
         },
       });
 
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       yield* announceForm(server.url, shown.output);
       yield* attempted.operation;
 
@@ -93,7 +93,7 @@ describe("opener: failure is a warning, not an ending", () => {
         },
       });
 
-      const server = yield* useFormServer(formInput());
+      const server = yield* usePageServer(pageInput());
       const launch = yield* announceForm(server.url, shown.output);
       // The task settles rather than failing: a rejected task would take the
       // enclosing scope, and the form, down with it.

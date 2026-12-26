@@ -85,38 +85,6 @@ const FILE_CAPTURE = `<File path="prompts/review.md" as="instructions" />
 
 <Prompt>{instructions}</Prompt>`;
 
-const WEBFORM = `\`\`\`js eval
-const reviewSchema = {
-  type: "object",
-  properties: {
-    decision: { type: "string", enum: ["approve", "reject"] },
-    note: { type: "string" },
-  },
-  required: ["decision"],
-  additionalProperties: false,
-};
-\`\`\`
-
-<WebForm schema={reviewSchema} as="review">
-# Review required
-
-Read the plan above and decide.
-</WebForm>
-
-\`\`\`js eval
-if (review.decision === "reject") {
-  output(\`Stopping: \${review.note ?? "no reason given"}\`);
-}
-\`\`\``;
-
-const WEBFORM_UI = `<WebForm
-  schema={reviewSchema}
-  uiSchema={{ note: { "ui:widget": "textarea" } }}
-  as="review"
->
-Read the plan above and decide.
-</WebForm>`;
-
 const ELICIT = `<Elicit as="response">
 Review the implementation plan and provide your decision.
 
@@ -857,44 +825,10 @@ export default define.page(function Components() {
 
       <h2>Asking a person</h2>
       <p>
-        <code>&lt;WebForm&gt;</code>{" "}
-        stops the workflow and asks someone a question. It opens a form in the
-        browser, waits for one answer, binds it, and carries on — so a document
-        can put a human decision in the middle of an otherwise automatic run.
-      </p>
-      <CodeBlock>{WEBFORM}</CodeBlock>
-      <p>
-        The form is generated from{" "}
-        <code>schema</code>, a draft-07 JSON Schema, and the children become the
-        page's own content above it. The component renders nothing: what it
-        produces is the validated answer, so <code>as</code> is required.
-      </p>
-      <p>
-        <code>uiSchema</code>{" "}
-        is optional and controls presentation only — it is RJSF configuration
-        rather than a schema, and is never validated as one.
-      </p>
-      <CodeBlock>{WEBFORM_UI}</CodeBlock>
-      <p>
-        The server runs on <code>127.0.0.1</code>{" "}
-        behind a single-use, unguessable URL, which is printed as well as opened
-        — so a workflow over SSH, or on a machine with no browser, still gives
-        you a link that works. The page is entirely self-contained: it makes no
-        request off the machine, and the answer is validated again on the server
-        before the document ever sees it.
-      </p>
-      <p>
-        Only the answer is journaled. Resuming a document that already has one
-        binds the recorded value without starting a server or asking anyone
-        twice.
-      </p>
-
-      <h2>Asking without choosing how</h2>
-      <p>
-        <code>&lt;WebForm&gt;</code>{" "}
-        is a browser form by construction — a document that writes it has picked
-        a transport. <code>&lt;Elicit&gt;</code>{" "}
-        asks the same kind of question without saying where the asking happens.
+        <code>&lt;Elicit&gt;</code>{" "}
+        stops the workflow and asks someone a structured question without naming
+        the transport — so a document can put a human decision in the middle of
+        an otherwise automatic run.
       </p>
       <CodeBlock>{ELICIT}</CodeBlock>
       <p>
@@ -906,15 +840,15 @@ export default define.page(function Components() {
         afterwards with{" "}
         <code>&lt;Parse&gt;</code>. Where the question is actually put to
         someone is the host's decision, installed through the Elicitation Api —
-        a browser form under the CLI today, a terminal or an editor integration
-        later, or answers the document supplies itself. Swapping one for another
-        changes no Markdown.
+        the terminal in a live CLI run, the Sidekick conversation in the REPL,
+        or another presenter installed by the host. A document can also supply
+        answers itself. Swapping one for another changes no Markdown.
       </p>
       <p>
         That is the reason it is contextual rather than an author-facing option.
         A <code>mode</code>{" "}
         prop would make every document that used it a document about its own
-        transport, and a workflow written for a browser could not then run
+        transport, and a workflow written for one host could not then run
         anywhere else.
       </p>
       <p>
@@ -925,12 +859,6 @@ export default define.page(function Components() {
         the provider, and retry belongs in visible <code>&lt;If&gt;</code>{" "}
         control flow rather than in a hidden loop. Resuming restores the
         recorded answer without asking again.
-      </p>
-      <p>
-        Reach for <code>&lt;WebForm&gt;</code>{" "}
-        when the browser form itself is the point and you want RJSF presentation
-        control; reach for <code>&lt;Elicit&gt;</code>{" "}
-        when what matters is the question.
       </p>
 
       <h2>Answering from the document</h2>

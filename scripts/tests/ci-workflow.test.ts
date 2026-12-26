@@ -595,18 +595,8 @@ describe("the sharded runtime jobs", () => {
   it("keeps each runtime's own preparation, in order", function* () {
     const parsed = yield* workflow();
     const required: Record<string, string[]> = {
-      "test-deno": [
-        "deno task deps",
-        "deno task build:web",
-        "deno task check",
-        "deno task gen:publish-workflow",
-      ],
-      "test-node": [
-        "deno task deps",
-        "deno task build:web",
-        "pnpm install",
-        "pnpm exec tsc --project tsconfig.node.json",
-      ],
+      "test-deno": ["deno task deps", "deno task check", "deno task gen:publish-workflow"],
+      "test-node": ["deno task deps", "pnpm install", "pnpm exec tsc --project tsconfig.node.json"],
       "test-bun": ["deno task deps", "bun install"],
     };
 
@@ -910,8 +900,8 @@ describe("the standalone Bun job", () => {
     const denoVersion = denoMatch[1]!;
 
     const runSteps = inputs.steps.flatMap((step) => (step.run === undefined ? [] : [step]));
-    expect(runSteps).toHaveLength(5);
-    const [confirmDeno, depsStep, webStep, mdSender, mdTtySender] = runSteps;
+    expect(runSteps).toHaveLength(4);
+    const [confirmDeno, depsStep, mdSender, mdTtySender] = runSteps;
     expect(confirmDeno?.shell).toBe("bash");
     expect(confirmDeno?.run).toContain('test "$(uname -s)-$(uname -m)" = "Linux-x86_64"');
     expect(confirmDeno?.run).toContain("ldd --version");
@@ -919,7 +909,6 @@ describe("the standalone Bun job", () => {
       `test "$(deno --version | awk 'NR == 1 { print $2 }')" = "${denoVersion}"`,
     );
     expect(depsStep?.run).toBe("deno task deps");
-    expect(webStep?.run).toBe("deno task build:web");
     expect(mdSender?.shell).toBe("bash");
     expect(mdSender?.run).toBe(
       `bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-${denoVersion} markdown "$RUNNER_TEMP/bun-markdown"`,
@@ -929,16 +918,16 @@ describe("the standalone Bun job", () => {
       `bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-${denoVersion} markdown+tty "$RUNNER_TEMP/bun-markdown-tty"`,
     );
 
-    const buildWebIndex = inputs.steps.findIndex((step) => step.run === "deno task build:web");
+    const depsIndex = inputs.steps.findIndex((step) => step.run === "deno task deps");
     const mdSenderIndex = inputs.steps.indexOf(mdSender!);
     const mdTtySenderIndex = inputs.steps.indexOf(mdTtySender!);
     const refUpload = uploadByName(inputs, "standalone-bun-inputs");
     const mdUpload = uploadByName(inputs, "bun-markdown");
     const mdTtyUpload = uploadByName(inputs, "bun-markdown-tty");
 
-    expect(refUpload.index).toBeGreaterThan(buildWebIndex);
-    expect(mdSenderIndex).toBeGreaterThan(buildWebIndex);
-    expect(mdTtySenderIndex).toBeGreaterThan(buildWebIndex);
+    expect(refUpload.index).toBeGreaterThan(depsIndex);
+    expect(mdSenderIndex).toBeGreaterThan(depsIndex);
+    expect(mdTtySenderIndex).toBeGreaterThan(depsIndex);
     expect(mdUpload.index).toBeGreaterThan(mdSenderIndex);
     expect(mdTtyUpload.index).toBeGreaterThan(mdTtySenderIndex);
 

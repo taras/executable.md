@@ -453,7 +453,7 @@ export function* runPlanCommandDocument(profile: PlanWriterProfile): Operation<R
         // The ordinary run's generated selection, so an information request this
         // authorship evaluates reads through exactly what `xmd run` offers —
         // File, Glob and canonical Syntax, with the write spellings offered and
-        // never selected. The browser provider installed for the review shows
+        // never selected. The terminal provider installed for the review shows
         // fields, so the question is offered with them. The selection is stated
         // in the bounded writer scope this execution runs in, by the host rather
         // than by `<Plan>`: a component that offered its own would be choosing

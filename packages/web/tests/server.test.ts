@@ -3,18 +3,18 @@ import { expect } from "@executablemd/test-support/expect";
 import { scoped, spawn } from "effection";
 import type { Operation } from "effection";
 
-import { PAGE_SHELL, SECURITY_HEADERS } from "../src/page.ts";
-import { useFormServer } from "../src/server.ts";
-import type { FormServer } from "../src/server.ts";
+import { SECURITY_HEADERS } from "../src/page.ts";
+import { usePageServer } from "../src/server.ts";
+import type { PageAsset, PageServer } from "../src/server.ts";
 import {
   addressOf,
-  BODY_HTML,
-  CLIENT_JS,
-  formInput,
-  NOTE_SCHEMA,
+  APP_CSS,
+  APP_JS,
+  BINARY_ASSET,
   noteBodyOfBytes,
-  portRefuses,
-  THEME_CSS,
+  PAGE_HTML,
+  pageInput,
+  validateNote,
   watchSubmission,
 } from "./server-support.ts";
 import { chunk, chunkedHead, requestBytes, requestText, useConnection } from "./http-client.ts";
@@ -24,10 +24,10 @@ const LIMIT = 1024 * 1024;
 
 /** One request on its own connection, answered. */
 function* fetchOnce(
-  server: FormServer,
+  server: PageServer,
   init: { method: string; path?: string; headers?: Record<string, string>; body?: string },
 ): Operation<HttpResponse> {
-  const { port, origin, prefix } = addressOf(server.url);
+  const { port, prefix } = addressOf(server.url);
   return yield* scoped(function* () {
     const connection = yield* useConnection(port);
     connection.write(
@@ -39,7 +39,6 @@ function* fetchOnce(
         body: init.body,
       }),
     );
-    void origin;
     return yield* connection.response();
   });
 }
@@ -60,7 +59,7 @@ function decodeBase64Url(token: string): Uint8Array {
 }
 
 /** A valid submission, with everything the protocol requires. */
-function* submit(server: FormServer, body: string): Operation<HttpResponse> {
+function* submit(server: PageServer, body: string): Operation<HttpResponse> {
   const { origin } = addressOf(server.url);
   return yield* fetchOnce(server, {
     method: "POST",
@@ -70,51 +69,198 @@ function* submit(server: FormServer, body: string): Operation<HttpResponse> {
   });
 }
 
-describe("form server: the route table", () => {
-  it("serves each route's exact bytes and media type", function* () {
-    const input = formInput();
-    const server = yield* useFormServer(input);
-
-    const cases: Array<[string, string, string]> = [
-      ["", PAGE_SHELL, "text/html; charset=utf-8"],
-      ["client.js", CLIENT_JS, "text/javascript; charset=utf-8"],
-      ["theme.css", THEME_CSS, "text/css; charset=utf-8"],
-      ["validator.js", input.compiled.validatorScript, "text/javascript; charset=utf-8"],
+describe("page server: asset key validation", () => {
+  it("refuses invalid asset keys before listening on any port", function* () {
+    const invalidKeys = [
+      "",
+      "submit",
+      ".",
+      "..",
+      "dir/app.js",
+      "dir\\app.js",
+      "../escape.js",
+      "a..b.js",
+      "app.js?v=1",
+      "app.js#frag",
+      "my%20app.js",
+      "caf%C3%A9.js",
+      "bad\u0000key",
+      "bad\nkey",
+      "bad\u007fkey",
+      "   ",
+      " . ",
+      " submit ",
+      "foo:bar",
     ];
 
-    for (const [path, body, media] of cases) {
-      const response = yield* fetchOnce(server, { method: "GET", path });
+    for (const key of invalidKeys) {
+      let listened = false;
+      let failure: unknown;
+      try {
+        yield* scoped(function* () {
+          yield* usePageServer(
+            {
+              html: PAGE_HTML,
+              assets: { [key]: { body: "x", contentType: "text/plain" } },
+            },
+            {
+              // deno-lint-ignore require-yield
+              *afterListen() {
+                listened = true;
+              },
+            },
+          );
+        });
+      } catch (error) {
+        failure = error;
+      }
 
-      expect({ path, status: response.status }).toEqual({ path, status: 200 });
-      expect(response.body).toBe(body);
-      expect(response.headers.get("content-type")).toBe(media);
+      expect({ key, listened }).toEqual({ key, listened: false });
+      expect(failure).toBeInstanceOf(Error);
     }
   });
 
-  it("serves a config carrying the body and nothing else", function* () {
-    const server = yield* useFormServer(formInput());
-    const response = yield* fetchOnce(server, { method: "GET", path: "config.json" });
+  it("refuses colliding normalized asset keys before listening on any port", function* () {
+    const collisions: Array<Readonly<Record<string, PageAsset>>> = [
+      {
+        " a.js": { body: "first", contentType: "text/javascript; charset=utf-8" },
+        "a.js": { body: "second", contentType: "text/javascript; charset=utf-8" },
+      },
+      {
+        "app.js": { body: "first", contentType: "text/javascript; charset=utf-8" },
+        "app.js ": { body: "second", contentType: "text/javascript; charset=utf-8" },
+      },
+      {
+        "http:app.js": { body: "first", contentType: "text/javascript; charset=utf-8" },
+        "app.js": { body: "second", contentType: "text/javascript; charset=utf-8" },
+      },
+    ];
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(JSON.parse(response.body)).toEqual({ bodyHtml: BODY_HTML });
-    // The schema reaches the page through validator.js, never through config.
-    expect(Object.keys(JSON.parse(response.body))).toEqual(["bodyHtml"]);
-    expect(response.body.includes("decision")).toBe(false);
-    expect(response.body.includes("uiSchema")).toBe(false);
+    for (const assets of collisions) {
+      let listened = false;
+      let failure: unknown;
+      try {
+        yield* scoped(function* () {
+          yield* usePageServer(
+            { html: PAGE_HTML, assets },
+            {
+              // deno-lint-ignore require-yield
+              *afterListen() {
+                listened = true;
+              },
+            },
+          );
+        });
+      } catch (error) {
+        failure = error;
+      }
+
+      expect({ keys: Object.keys(assets), listened }).toEqual({
+        keys: Object.keys(assets),
+        listened: false,
+      });
+      expect(failure).toBeInstanceOf(Error);
+    }
+  });
+});
+
+describe("page server: the route table", () => {
+  it("serves caller-supplied HTML and declared text and binary assets", function* () {
+    const server = yield* usePageServer(pageInput());
+
+    const htmlResponse = yield* fetchOnce(server, { method: "GET", path: "" });
+    expect(htmlResponse.status).toBe(200);
+    expect(htmlResponse.body).toBe(PAGE_HTML);
+    expect(htmlResponse.headers.get("content-type")).toBe("text/html; charset=utf-8");
+
+    const jsResponse = yield* fetchOnce(server, { method: "GET", path: "app.js" });
+    expect(jsResponse.status).toBe(200);
+    expect(jsResponse.body).toBe(APP_JS);
+    expect(jsResponse.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+
+    const cssResponse = yield* fetchOnce(server, { method: "GET", path: "app.css" });
+    expect(cssResponse.status).toBe(200);
+    expect(cssResponse.body).toBe(APP_CSS);
+    expect(cssResponse.headers.get("content-type")).toBe("text/css; charset=utf-8");
+
+    const pngResponse = yield* fetchOnce(server, { method: "GET", path: "logo.png" });
+    expect(pngResponse.status).toBe(200);
+    expect(pngResponse.headers.get("content-type")).toBe("image/png");
+    expect(Array.from(pngResponse.bodyBytes)).toEqual(Array.from(BINARY_ASSET));
   });
 
-  it("has no route beyond the six", function* () {
-    const server = yield* useFormServer(formInput());
+  it("serves accepted Unicode and space-bearing asset names at their browser-normalized URLs", function* () {
+    const cafeBytes = new TextEncoder().encode("export const label = 'café';\n");
+    const spacedBody = "console.log('my app');\n";
+    const server = yield* usePageServer({
+      html: PAGE_HTML,
+      assets: {
+        "café.js": { body: cafeBytes, contentType: "text/javascript; charset=utf-8" },
+        "my app.js": { body: spacedBody, contentType: "text/javascript; charset=utf-8" },
+      },
+    });
+    const { port } = addressOf(server.url);
+
+    const cafeUrl = new URL("café.js", server.url);
+    expect(cafeUrl.pathname.endsWith("/caf%C3%A9.js")).toBe(true);
+    const cafeResponse = yield* scoped(function* () {
+      const connection = yield* useConnection(port);
+      connection.write(requestText({ method: "GET", path: cafeUrl.pathname, host: cafeUrl.host }));
+      return yield* connection.response();
+    });
+    expect(cafeResponse.status).toBe(200);
+    expect(cafeResponse.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect(Array.from(cafeResponse.bodyBytes)).toEqual(Array.from(cafeBytes));
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      expect(cafeResponse.headers.get(name.toLowerCase())).toBe(value);
+    }
+
+    const spacedUrl = new URL("my app.js", server.url);
+    expect(spacedUrl.pathname.endsWith("/my%20app.js")).toBe(true);
+    const spacedResponse = yield* scoped(function* () {
+      const connection = yield* useConnection(port);
+      connection.write(
+        requestText({ method: "GET", path: spacedUrl.pathname, host: spacedUrl.host }),
+      );
+      return yield* connection.response();
+    });
+    expect(spacedResponse.status).toBe(200);
+    expect(spacedResponse.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect(spacedResponse.body).toBe(spacedBody);
+    expect(Array.from(spacedResponse.bodyBytes)).toEqual(
+      Array.from(new TextEncoder().encode(spacedBody)),
+    );
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      expect(spacedResponse.headers.get(name.toLowerCase())).toBe(value);
+    }
+  });
+
+  it("serves only the page and submit when no assets are declared", function* () {
+    const server = yield* usePageServer({ html: "<p>minimal</p>" });
+
+    const page = yield* fetchOnce(server, { method: "GET", path: "" });
+    expect(page.status).toBe(200);
+    expect(page.body).toBe("<p>minimal</p>");
+
+    const missing = yield* fetchOnce(server, { method: "GET", path: "app.js" });
+    expect(missing.status).toBe(404);
+  });
+
+  it("serves no undeclared routes or prototype keys", function* () {
+    const server = yield* usePageServer(pageInput());
 
     for (const path of [
-      "logo.png",
+      "other.png",
       "assets/logo.png",
       "../server.ts",
       "index.html",
-      "config.json/",
+      "app.js/",
+      "submit",
       "submit/",
       "..%2Fserver.ts",
+      "toString",
+      "constructor",
+      "__proto__",
     ]) {
       const response = yield* fetchOnce(server, { method: "GET", path });
 
@@ -123,13 +269,12 @@ describe("form server: the route table", () => {
   });
 });
 
-describe("form server: the same bare 404", () => {
+describe("page server: the same bare 404", () => {
   it("answers a wrong token, route, method, and Host identically", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { port, prefix } = addressOf(server.url);
 
     const responses: HttpResponse[] = [];
-    // Wrong token.
     responses.push(
       yield* scoped(function* () {
         const connection = yield* useConnection(port);
@@ -139,10 +284,8 @@ describe("form server: the same bare 404", () => {
         return yield* connection.response();
       }),
     );
-    // Unknown route, and a wrong method on a real one.
     responses.push(yield* fetchOnce(server, { method: "GET", path: "nope" }));
-    responses.push(yield* fetchOnce(server, { method: "POST", path: "config.json" }));
-    // Foreign Host.
+    responses.push(yield* fetchOnce(server, { method: "POST", path: "app.js" }));
     responses.push(
       yield* scoped(function* () {
         const connection = yield* useConnection(port);
@@ -151,8 +294,6 @@ describe("form server: the same bare 404", () => {
       }),
     );
 
-    // Compared on status, empty body, and the headers this server sets — not on
-    // Date or connection bookkeeping, which the runtime writes and varies.
     for (const response of responses) {
       expect(response.status).toBe(404);
       expect(response.body).toBe("");
@@ -163,13 +304,14 @@ describe("form server: the same bare 404", () => {
   });
 });
 
-describe("form server: fixed headers", () => {
+describe("page server: fixed headers", () => {
   it("sets every security header on success and on error, and no CORS", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { origin } = addressOf(server.url);
 
     const responses = [
       yield* fetchOnce(server, { method: "GET", path: "" }),
+      yield* fetchOnce(server, { method: "GET", path: "app.js" }),
       yield* fetchOnce(server, { method: "GET", path: "missing" }),
       yield* fetchOnce(server, {
         method: "POST",
@@ -196,9 +338,9 @@ describe("form server: fixed headers", () => {
   });
 });
 
-describe("form server: Origin", () => {
+describe("page server: Origin", () => {
   it("accepts the exact loopback origin and refuses anything else", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { origin } = addressOf(server.url);
     const state = yield* watchSubmission(server);
 
@@ -222,18 +364,18 @@ describe("form server: Origin", () => {
     expect((yield* submit(server, JSON.stringify({ decision: "approve" }))).status).toBe(204);
   });
 
-  it("does not require an Origin on the asset routes", function* () {
-    const server = yield* useFormServer(formInput());
+  it("does not require an Origin on the page or asset routes", function* () {
+    const server = yield* usePageServer(pageInput());
 
-    for (const path of ["", "client.js", "theme.css", "validator.js", "config.json"]) {
+    for (const path of ["", "app.js", "app.css", "logo.png"]) {
       expect((yield* fetchOnce(server, { method: "GET", path })).status).toBe(200);
     }
   });
 });
 
-describe("form server: the submission body", () => {
+describe("page server: the submission body", () => {
   it("refuses a non-JSON media type", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { origin } = addressOf(server.url);
     const state = yield* watchSubmission(server);
 
@@ -251,7 +393,7 @@ describe("form server: the submission body", () => {
   });
 
   it("accepts a body of exactly the limit", function* () {
-    const server = yield* useFormServer(formInput(NOTE_SCHEMA));
+    const server = yield* usePageServer(pageInput({ validate: validateNote }));
     const body = noteBodyOfBytes(LIMIT);
 
     expect(new TextEncoder().encode(body).byteLength).toBe(LIMIT);
@@ -263,7 +405,7 @@ describe("form server: the submission body", () => {
    * is well under, so a server measuring `text.length` would accept it.
    */
   it("counts bytes, not JavaScript string length", function* () {
-    const server = yield* useFormServer(formInput(NOTE_SCHEMA));
+    const server = yield* usePageServer(pageInput({ validate: validateNote }));
     const body = noteBodyOfBytes(LIMIT + 1, "é");
     const state = yield* watchSubmission(server);
 
@@ -274,15 +416,15 @@ describe("form server: the submission body", () => {
     expect(state().kind).toBe("pending");
   });
 
-  it("leaves the form open after every refusal, then accepts a valid submission", function* () {
-    const server = yield* useFormServer(formInput());
+  it("leaves the page open after every refusal, then accepts a valid submission", function* () {
+    const server = yield* usePageServer(pageInput());
     const { origin } = addressOf(server.url);
     const state = yield* watchSubmission(server);
 
     const refusals: Array<[string, string, number]> = [
       ["malformed JSON", "{ not json", 422],
       ["not an object", '"text"', 422],
-      ["schema-invalid", JSON.stringify({ decision: "maybe" }), 422],
+      ["validator-rejected", JSON.stringify({ decision: "maybe" }), 422],
       ["unexpected property", JSON.stringify({ decision: "approve", extra: 1 }), 422],
     ];
 
@@ -308,28 +450,36 @@ describe("form server: the submission body", () => {
     }
   });
 
-  it("reports schema failures as normalized issues", function* () {
-    const server = yield* useFormServer(formInput());
+  it("reports validation failures as { issues } with path and message", function* () {
+    const server = yield* usePageServer(pageInput());
     const response = yield* submit(server, JSON.stringify({ decision: "maybe" }));
 
     expect(response.status).toBe(422);
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
 
     const payload = JSON.parse(response.body);
-    expect(Array.isArray(payload.issues)).toBe(true);
-    expect(payload.issues.length).toBeGreaterThan(0);
-    for (const issue of payload.issues) {
-      expect(Object.keys(issue).sort()).toEqual([
-        "instancePath",
-        "keyword",
-        "message",
-        "schemaPath",
-      ]);
-    }
+    expect(payload).toEqual({
+      issues: [{ path: "/decision", message: 'must be "approve" or "reject"' }],
+    });
+  });
+
+  it("accepts any valid JSON when validate is omitted or returns undefined", function* () {
+    const withoutValidate = yield* usePageServer({ html: "<p>any json</p>" });
+    const first = yield* submit(withoutValidate, JSON.stringify(["ok", 42, true, null]));
+    expect(first.status).toBe(204);
+    expect(yield* withoutValidate.submission).toEqual(["ok", 42, true, null]);
+
+    const returningUndefined = yield* usePageServer({
+      html: "<p>undefined ok</p>",
+      validate: () => undefined,
+    });
+    const second = yield* submit(returningUndefined, JSON.stringify("accepted"));
+    expect(second.status).toBe(204);
+    expect(yield* returningUndefined.submission).toBe("accepted");
   });
 });
 
-describe("form server: the streaming limit", () => {
+describe("page server: the streaming limit", () => {
   /**
    * The discriminating one. The request is chunked, so it carries no length to
    * check up front, and it is never terminated — no zero-length chunk, no end.
@@ -337,7 +487,7 @@ describe("form server: the streaming limit", () => {
    * waiting; this one answers while the client is still sending.
    */
   it("refuses mid-send, closes that connection, and keeps serving", function* () {
-    const server = yield* useFormServer(formInput(NOTE_SCHEMA));
+    const server = yield* usePageServer(pageInput({ validate: validateNote }));
     const { port, origin, prefix } = addressOf(server.url);
     const state = yield* watchSubmission(server);
 
@@ -352,7 +502,6 @@ describe("form server: the streaming limit", () => {
         }),
       );
 
-      // Past the ceiling by one byte, in pieces, and never terminated.
       yield* spawn(function* () {
         const piece = "x".repeat(64 * 1024);
         let sent = 0;
@@ -365,8 +514,6 @@ describe("form server: the streaming limit", () => {
       });
 
       const response = yield* connection.response();
-      // The peer hangs up on this connection, which is the point: the refusal
-      // is not a polite end-of-request, it is a stop.
       const ending = yield* connection.ended;
       return { response, ending };
     });
@@ -375,21 +522,15 @@ describe("form server: the streaming limit", () => {
     expect(refusal.ending.length).toBeGreaterThan(0);
     expect(state().kind).toBe("pending");
 
-    // The listener survived: a fresh connection still gets the one submission.
     const accepted = yield* submit(server, noteBodyOfBytes(64));
     expect(accepted.status).toBe(204);
     expect(state().kind).toBe("resolved");
   });
 });
 
-describe("form server: bytes that are not text", () => {
-  /**
-   * A body that is not valid UTF-8 has no string form, so it is sent as octets.
-   * `0xff` cannot begin a UTF-8 sequence, which is what makes this decodable only
-   * by a decoder that does not care — and the server's is `fatal`, so it does.
-   */
+describe("page server: bytes that are not text", () => {
   it("refuses malformed UTF-8, names the encoding, and stays open", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { port, origin, prefix } = addressOf(server.url);
     const state = yield* watchSubmission(server);
 
@@ -412,25 +553,20 @@ describe("form server: bytes that are not text", () => {
 
     expect(response.status).toBe(422);
     const payload = JSON.parse(response.body);
-    expect(payload.issues.map((issue: { keyword: string }) => issue.keyword)).toContain("encoding");
-    expect(JSON.stringify(payload.issues)).toContain("UTF-8");
+    expect(payload).toEqual({
+      issues: [{ path: "", message: "the request body is not valid UTF-8" }],
+    });
     expect(state().kind).toBe("pending");
 
-    // Still the sole result afterwards.
     expect((yield* submit(server, JSON.stringify({ decision: "approve" }))).status).toBe(204);
     expect(state().kind).toBe("resolved");
   });
 });
 
-describe("form server: the token", () => {
-  /**
-   * 32 bytes of randomness, base64url, unpadded — 43 characters. The encoding is
-   * asserted rather than the length alone, because a shorter alphabet or a
-   * padded encoding would still be 43-ish and far less unguessable.
-   */
+describe("page server: the token", () => {
   it("is 32 random bytes as unpadded base64url, and differs per server", function* () {
-    const first = yield* useFormServer(formInput());
-    const second = yield* useFormServer(formInput());
+    const first = yield* usePageServer(pageInput());
+    const second = yield* usePageServer(pageInput());
 
     const tokens = [first, second].map((server) => tokenOf(server.url));
 
@@ -438,15 +574,14 @@ describe("form server: the token", () => {
       expect(token.length).toBe(43);
       expect(/^[A-Za-z0-9_-]{43}$/.test(token)).toBe(true);
       expect(token.includes("=")).toBe(false);
-      // 43 unpadded base64url characters decode to exactly 32 bytes.
       expect(decodeBase64Url(token).byteLength).toBe(32);
     }
     expect(tokens[0]).not.toBe(tokens[1]);
   });
 
   it("is not accepted by another server", function* () {
-    const first = yield* useFormServer(formInput());
-    const second = yield* useFormServer(formInput());
+    const first = yield* usePageServer(pageInput());
+    const second = yield* usePageServer(pageInput());
 
     const foreign = addressOf(second.url).prefix;
     const { port } = addressOf(first.url);
@@ -462,17 +597,12 @@ describe("form server: the token", () => {
   });
 });
 
-describe("form server: where it listens", () => {
-  /**
-   * Read from the listener rather than from the constant the server was given or
-   * the URL it produced: those would agree with each other even if the socket
-   * were bound somewhere else entirely.
-   */
+describe("page server: where it listens", () => {
   it("binds the loopback address, as the listener reports it", function* () {
     let bound: string | undefined;
 
     yield* scoped(function* () {
-      yield* useFormServer(formInput(), {
+      yield* usePageServer(pageInput(), {
         // deno-lint-ignore require-yield
         *afterListen(address) {
           bound = address.host;
@@ -484,9 +614,9 @@ describe("form server: where it listens", () => {
   });
 });
 
-describe("form server: one submission only", () => {
+describe("page server: one submission only", () => {
   it("gives exactly one winner when two valid submissions race", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { port, origin, prefix } = addressOf(server.url);
     const state = yield* watchSubmission(server);
 
@@ -518,18 +648,12 @@ describe("form server: one submission only", () => {
     const settled = state();
     expect(settled.kind).toBe("resolved");
     if (settled.kind === "resolved") {
-      // Exactly one value, and it is one of the two that were sent.
       expect([{ decision: "approve" }, { decision: "reject" }]).toContainEqual(settled.value);
     }
   });
 
-  /**
-   * Reservation is checked before the media type, so a later submission is
-   * refused without the server inspecting its headers or reading its body. A
-   * server that checked the media type first would answer 415 here.
-   */
   it("refuses a later submission before looking at its content type", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
     const { origin } = addressOf(server.url);
 
     expect((yield* submit(server, JSON.stringify({ decision: "approve" }))).status).toBe(204);
@@ -546,7 +670,7 @@ describe("form server: one submission only", () => {
   });
 
   it("still refuses a foreign origin after reservation", function* () {
-    const server = yield* useFormServer(formInput());
+    const server = yield* usePageServer(pageInput());
 
     expect((yield* submit(server, JSON.stringify({ decision: "approve" }))).status).toBe(204);
 

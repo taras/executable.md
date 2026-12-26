@@ -120,7 +120,6 @@ import {
   runTestAgentWorker,
   testAgentChildDeclaration,
 } from "@executablemd/test-agent";
-import { installWebComponents, installWebElicitation } from "@executablemd/web";
 import { timebox } from "@effectionx/timebox";
 import { timeout as runTimeout } from "@executablemd/runtime";
 import {
@@ -173,8 +172,13 @@ import {
   useCommandSyntax,
 } from "./syntax.ts";
 import { assembleRunProfile, BundledRunPlugin, RunTerminal } from "./run-profile.ts";
-import { createRunDisplay, installRunDisplay, type RunDisplay } from "./run-display.ts";
-import { installRunForms } from "./run-form.ts";
+import {
+  createRunDisplay,
+  deliverShown,
+  installRunDisplay,
+  type RunDisplay,
+} from "./run-display.ts";
+import { installPlanReview, installRunForms } from "./run-form.ts";
 import type { PluginModuleLoader } from "./plugin-loader.ts";
 import { commandOptions, installPlugins, NO_PLUGINS } from "./plugin-host.ts";
 import type { CommandPlugins } from "./plugin-host.ts";
@@ -1563,15 +1567,11 @@ export function* installDocumentComponents(mode: DocumentMode, verbose: boolean)
     // command `run`.
   }
 
-  // `<WebForm>` for both commands. Registered rather than reserved, so a
-  // repository's own WebForm.md or WebForm.ts still wins.
-  yield* installWebComponents();
-
   // No elicitation provider is assembled here, for any command. Who answers
   // `<Elicit>` is not a property of the components a document runs with: it is
   // whichever host attached this run, and a host says so by installing its own
   // provider in the scope it composes around this one. `xmd run` and the nested
-  // run profile install the browser form there; `xmd test` installs nothing.
+  // run profile install the terminal form there; `xmd test` installs nothing.
   //
   // Deciding it here instead would put the answer in the one assembly every
   // profile shares, where a provider is only ever a scope away from the wrong
@@ -1660,15 +1660,19 @@ function* runDocument(
       installElicitation: request.installElicitation,
     });
 
+  const display = mode.display ?? createRunDisplay();
+  if (mode.display === undefined) {
+    yield* installRunDisplay(display);
+  }
+  const terminal = yield* RunTerminal.get();
+
   const plan = yield* planDeclaration({
     context: planAgentContext(mode.agent),
     host: yield* useScope(),
-    // This command's own root: the browser form is how a person reviews a Plan
-    // written by an ordinary run.
-    installElicitation: installWebElicitation,
+    // This command's own root: a person reviews a Plan in the terminal, on
+    // stderr, so stdout holds only what the enclosing document renders.
+    installElicitation: () => installPlanReview(display, terminal && (() => terminal("stderr"))),
   });
-
-  const display = mode.display ?? createRunDisplay();
 
   // Wire --verbose observability via Signal.
   // FileStream.onAppend fires after each persist; the signal fans out
@@ -1768,6 +1772,8 @@ function* runDocument(
     // selection, lease, Git session or publication evidence crosses.
     bundledPlugin: yield* BundledRunPlugin.expect(),
     testAgentWorker: yield* readWorkerCommand(),
+    ...(terminal === undefined ? {} : { runTerminal: terminal }),
+    runDisplay: display,
     planDeclaration,
   });
 
@@ -2005,12 +2011,13 @@ function* test(
       value: result,
       delivery,
       summary,
-    } = yield* withTestProgress(failuresOnly, (diagnostics) =>
+    } = yield* withTestProgress(failuresOnly, (diagnostics, display) =>
       runTestDocument(
         { ...config, root: { path }, discardOutput: failuresOnly },
         testPlugins,
         installService,
         diagnostics,
+        display,
       ),
     );
     if (!result.ok) {
@@ -2051,11 +2058,11 @@ function* test(
     value: failures,
     delivery,
     summary,
-  } = yield* withTestProgress(failuresOnly, function* (diagnostics) {
+  } = yield* withTestProgress(failuresOnly, function* (diagnostics, display) {
     const failed: string[] = [];
     for (const document of target.documents) {
       if (!failuresOnly) {
-        process.stdout.write(`\n# ${document.relativePath}\n\n`);
+        yield* display.out(`\n# ${document.relativePath}\n\n`);
       }
       const result = yield* runTestDocument(
         {
@@ -2067,6 +2074,7 @@ function* test(
         testPlugins,
         installService,
         diagnostics,
+        display,
       );
       if (!result.ok) {
         reportFailure(result.error, document.relativePath);
@@ -2102,12 +2110,20 @@ function* test(
  */
 function* withTestProgress<T>(
   failuresOnly: boolean,
-  body: (diagnostics: TestDiagnostics) => Operation<T>,
+  body: (diagnostics: TestDiagnostics, display: RunDisplay) => Operation<T>,
 ): Operation<{ value: T; delivery: Result<void>; summary: string }> {
   const started = performance.now();
   const run = yield* scoped(function* () {
-    const diagnostics = yield* useTestDiagnostics(process.stderr, failuresOnly);
-    const value = yield* body(diagnostics);
+    // Shared with every test document and nested `host="run"` child so progress
+    // lines written to stderr are held while an interactive child form is open
+    // instead of overwriting the form on screen.
+    const display = createRunDisplay();
+    yield* installRunDisplay(display);
+    const diagnostics = yield* useTestDiagnostics(
+      (line) => deliverShown(display, line, process.stderr),
+      failuresOnly,
+    );
+    const value = yield* body(diagnostics, display);
     return { value, diagnostics };
   });
   const { pass, fail } = run.diagnostics.results();
@@ -2132,12 +2148,13 @@ function* runTestDocument(
   testPlugins: TestPlugins,
   installService: HostServiceInstaller,
   diagnostics: TestDiagnostics,
+  display: RunDisplay,
 ): Operation<Result<void>> {
   const root = diagnostics.execution("root", rootSourcePath(config.root));
   const run = (document: DocumentConfig) =>
     scoped(function* () {
       const plugins = yield* testPlugins(rootSourcePath(document.root));
-      const mode: DocumentMode = { testing: true, plugins, diagnostics, observed: root };
+      const mode: DocumentMode = { testing: true, display, plugins, diagnostics, observed: root };
       return yield* runScopedDocument(document, mode, installService);
     });
   try {
@@ -2764,7 +2781,7 @@ const PLAN_REQUEST_HELP = [
   "",
   "A first-party command document turns the request into an XMD Plan. xmd checks",
   "each draft, and you approve, request changes, or stop before source leaves the",
-  "command.",
+  "command. The review is asked in your terminal, on stderr, so stdout can be piped.",
   "",
   "The approved Plan is the only result. Without --output, stdout contains its",
   "exact source bytes and nothing else. With --output, the path is created",
@@ -3057,16 +3074,16 @@ function* dispatch(
       const result = yield* scoped(function* (): Operation<Result<void>> {
         yield* useAbsolutePermission(config.allowAbsolute);
         // `<Elicit>` reaches a person, and `xmd run` is the command a person is
-        // sitting in front of: a question written with fields in the terminal,
-        // and one asked with a schema in a browser form. Composed here, in the
-        // scope this profile assembles around its own document, because that is
-        // what owning the question *is*: a host that answers installs a
-        // provider, and one that does not installs none. Nothing downstream
-        // reads a profile, so nothing downstream can read one wrong.
+        // sitting in front of: a question written with fields is asked in the
+        // terminal or refused without one. Composed here, in the scope this
+        // profile assembles around its own document, because that is what
+        // owning the question *is*: a host that answers installs a provider,
+        // and one that does not installs none. Nothing downstream reads a
+        // profile, so nothing downstream can read one wrong.
         const display = createRunDisplay();
         yield* installRunDisplay(display);
-        yield* installWebElicitation();
-        yield* installRunForms(display, yield* RunTerminal.get());
+        const terminal = yield* RunTerminal.get();
+        yield* installRunForms(display, terminal && (() => terminal("stdout")));
         return yield* runScopedDocument(
           { ...config, root, retainProcessOutput: keepsProcessOutput(config.journal) },
           {
@@ -3116,6 +3133,9 @@ function* dispatch(
         yield* exit(1);
         break;
       }
+      const display = createRunDisplay();
+      yield* installRunDisplay(display);
+      const terminal = yield* RunTerminal.get();
       const exitCode = yield* runPlan(
         {
           request: scan.request,
@@ -3140,16 +3160,15 @@ function* dispatch(
           // `--output`, and progress reaches neither.
           progress: {
             terminal: process.stderr.isTTY === true,
-            write: (chunk) => deliverWhole(chunk, process.stderr),
+            write: (chunk) => deliverShown(display, chunk, process.stderr),
           },
           // And the other one: the approved program's own destination, stated
           // here so nothing downstream has to find a stream for it.
           deliver: (approved) => deliverWhole(approved, process.stdout),
-          // `<Elicit>` reaches a person through the browser form, and the
-          // review question is asked by the command rather than by a document.
-          // A host that answers installs a provider; one that does not installs
-          // none, and nothing downstream reads a profile to find out which.
-          installElicitation: installWebElicitation,
+          // The review is asked in the terminal, on stderr: stdout is the
+          // approved program's, and may be a pipe into `xmd run -`.
+          installElicitation: () =>
+            installPlanReview(display, terminal && (() => terminal("stderr"))),
         },
       );
       if (exitCode !== 0) {
