@@ -242,7 +242,7 @@ export const githubActionsRunsRegistrations: readonly ComponentRegistration[] = 
           // Accepts an ID or a filename; a path or a numeric string is neither.
           anyOf: [ID, { type: "string", pattern: "^[^/\\\\]+\\.ya?ml$" }],
           // Explains the two spellings to a document's author.
-          description: "A workflow's numeric ID, or its filename such as `ci.yml`.",
+          description: "Filter by workflow ID or filename, such as `ci.yml`.",
         },
         // Accepts a head branch name.
         branch: TEXT,
