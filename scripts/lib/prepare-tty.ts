@@ -18,6 +18,7 @@ import { readTextFile, readdir } from "@effectionx/fs";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { TtyRecipe } from "./tty-recipe.ts";
 import {
@@ -63,7 +64,10 @@ export interface TtyTools {
 
 /** The recipe key of the WASI SDK archive this host runs. */
 export function compilerHost(): string {
-  return `${Deno.build.arch}-${Deno.build.os}`;
+  const arch =
+    process.arch === "x64" ? "x86_64" : process.arch === "arm64" ? "aarch64" : process.arch;
+  const platform = process.platform === "win32" ? "windows" : process.platform;
+  return `${arch}-${platform}`;
 }
 
 export function* readTtyRecipe(repoRoot: URL): Operation<TtyRecipe> {
@@ -77,11 +81,14 @@ function* run(cwd: string, executable: string, args: string[]): Operation<string
 }
 
 function denoTools(): TtyTools {
+  if (!process.versions.deno) {
+    throw new Error("the default tty producer requires Deno");
+  }
   return {
     host: compilerHost(),
     command: run,
     *generate({ path, source }) {
-      yield* run(source, Deno.execPath(), [
+      yield* run(source, process.execPath, [
         "run",
         "--no-config",
         "--no-lock",

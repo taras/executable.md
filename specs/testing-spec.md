@@ -843,6 +843,14 @@ JavaScript entries. They install nothing and leave checked files unchanged.
 Use `--dead-code` to run Knip alone or `--fmt-write` to explicitly rewrite
 formatting under `packages` and `scripts`.
 
+Run `bun --no-install --no-env-file scripts/check-bun.ts` for strict TypeScript
+checking of the Bun CLI and the separate Bun setup, build, and check tools.
+The projects start from those entry points and follow their imports using
+Bun package conditions. The installed TypeScript compiler emits no files.
+The existing checks cover the remaining source, browser, site, and tests.
+The native Bun setup proof runs lint and both type projects before building,
+in the same offline environment.
+
 Run `bun --no-install --no-env-file scripts/verify-cloudflare-dofs.ts` to
 regenerate the vendored Cloudflare DOFS output in scratch with locked
 TypeScript and compare it with the recorded bytes. The ACPX vendor suite
