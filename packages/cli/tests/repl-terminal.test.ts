@@ -3330,6 +3330,77 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
     expect(renderer.last()).toBeUndefined();
   });
 
+  it("reports both opens when the layout engine rejects a duplicate ID", function* () {
+    const size = { columns: 80, rows: 24 };
+    const renderer = yield* useReplRenderer(size);
+    const ops = [
+      open("root"),
+      open("left"),
+      open("repeated"),
+      text(TYPED),
+      close(),
+      close(),
+      open("right"),
+      open("repeated"),
+      close(),
+      close(),
+      close(),
+    ];
+    const measured = yield* renderer.measure(ops, size);
+    const drawn = yield* renderer.draw({
+      ops,
+      scrolls: [],
+      boxes: [],
+      regions: [],
+      tree: 42,
+      size,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    for (const [result, pass] of [
+      [measured, "measure"],
+      [drawn, "draw (tree revision 42)"],
+    ] as const) {
+      if (result.ok) {
+        throw new Error(`the layout engine accepted a duplicate ID during ${pass}`);
+      }
+      expect(result.error.name).toBe("ReplRenderError");
+      expect(result.error.message).toContain("DUPLICATE_ID");
+      expect(result.error.message).toContain(`Pass: ${pass}`);
+      expect(result.error.message).toContain("Viewport: 80x24 (requested)");
+      expect(result.error.message).toContain("5 explicit opens, 4 distinct IDs");
+      expect(result.error.message).toContain('Op 3: "root" > "left" > "repeated"');
+      expect(result.error.message).toContain('Op 8: "root" > "right" > "repeated"');
+      expect(result.error.message).not.toContain(TYPED);
+    }
+    expect(renderer.last()).toBeUndefined();
+  });
+
+  it("samples distinct opens when two IDs collide inside the engine", function* () {
+    const size = { columns: 80, rows: 24 };
+    const renderer = yield* useReplRenderer(size);
+    // These distinct strings have the same ID in the pinned layout engine.
+    const result = yield* renderer.measure(
+      [
+        open("root"),
+        open("box:325b7c88efadd4b5"),
+        close(),
+        open("box:355af95bd5d757e7"),
+        close(),
+        close(),
+      ],
+      size,
+    );
+    if (result.ok) {
+      throw new Error("the layout engine accepted the colliding IDs");
+    }
+    expect(result.error.message).toContain("DUPLICATE_ID");
+    expect(result.error.message).toContain("3 explicit opens, 3 distinct IDs");
+    expect(result.error.message).toContain("No explicit ID repeats in the frame.");
+    expect(result.error.message).toContain('Op 2: "root" > "box:325b7c88efadd4b5"');
+    expect(result.error.message).toContain('Op 4: "root" > "box:355af95bd5d757e7"');
+  });
+
   it("TL8: a refused element inside a snapshot has no enclosing layout to name", function* () {
     // A snapshot carries its ops packed, so the element the engine measured
     // inside one is not opened by any op this frame can walk.
