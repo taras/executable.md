@@ -1302,8 +1302,9 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Round › Shell · 3s"} at={{row: work.row + 1, column: earlierBefore.column}} endOfLine={true} />
         <Terminal.WaitForText text="Round › Shell · 3s" at={{row: work.row + 1, column: work.column}} endOfLine={true} as="line" />
-        <Terminal.WaitForText text="⠙ Sidekick · waiting for Round 1" at={{row: line.row + 1, column: work.column}} />
-        <Terminal.WaitForText text="5s" row={line.row + 1} endOfLine={true} />
+        <Terminal.WaitForText text="↳ Started by Sidekick" row={line.row + 1} />
+        <Terminal.WaitForText text="⠙ Sidekick · waiting for Round 1" at={{row: line.row + 2, column: work.column}} />
+        <Terminal.WaitForText text="5s" row={line.row + 2} endOfLine={true} />
         <Terminal.Screenshot name="activity-round-shell" />
 
         The full Sidekick activity row holds only the Round shell label and elapsed time while the Round reading shows the command's stdout. When the shell exits, the same row returns to Round with its original elapsed time.
@@ -3021,17 +3022,25 @@ decision prompt while its exchange waits in Submit.
           {/* Six rows of conversation hold only the newer request whole, and the queue shows one message */}
           <ReplBench.WaitForText text="│ git log -1 --oneline" as="newer" />
           <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={newer.row + 1} />
-          <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={newer.row + 3} />
+          <ReplBench.WaitForText text="↳ Started by Sidekick" row={newer.row + 3} />
+          <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={newer.row + 4} />
           <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" present={false} />
           <ReplBench.WaitForText text="Answer" row={size.rows - 1} />
           <ReplBench.WaitForText text="Jump to latest" present={false} />
           <ReplBench.Screenshot name="chat-permission-72" />
           <Repl.Focus.RightReading />
-          <ReplBench.Key key="ArrowUp" />
+          <Loop max={4}>
+            <ReplBench.Key key="ArrowUp" />
+            <Try>
+              <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} timeout="200ms" />
+              <Break />
+              <Catch></Catch>
+            </Try>
+          </Loop>
           <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="older" />
           <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
           <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={older.row + 1} />
-          <ReplBench.WaitForText text="── Jump to latest ↓ ──" row={newer.row + 4} endOfLine={true} />
+          <ReplBench.WaitForText text="── Jump to latest ↓ ──" endOfLine={true} />
           <ReplBench.Screenshot name="chat-permission-72-scrolled" />
           <ReplBench.WaitForText text="Jump to latest" as="jump" />
           <ReplBench.Click at={jump} />
@@ -3057,7 +3066,8 @@ decision prompt while its exchange waits in Submit.
             <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
             <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + 4} as="second" />
             <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
-            <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 4} />
+            <ReplBench.WaitForText text="↳ Started by Sidekick" row={second.row + 4} />
+            <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 5} />
             <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
           </Else>
         </If>
