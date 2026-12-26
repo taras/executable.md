@@ -80,9 +80,9 @@ import type { ReplTesting } from "./testing.ts";
  *
  * ## One at a time, and canonical facts only
  *
- * `prompt`, `options` and `evaluateGeneratedXmdRoot` share one mailbox inside
- * the conversation, so an overlapping call refuses rather than queueing. Above
- * that, this owner runs one message at a time for the same reason the entry
+ * Ordinary prompts, options, and evaluations share one conversation mailbox.
+ * A waiting Submit holds its evaluation's consultation handle. Above that,
+ * this owner runs one message at a time for the same reason the entry
  * slot is one: two cycles writing one chat history is two accounts of one
  * conversation.
  *
@@ -124,7 +124,7 @@ import { serializeError } from "@executablemd/durable-streams";
 import { ReplClock } from "../frame.ts";
 import { AgentPromptError } from "@executablemd/agent/api";
 import { useAgentConversation } from "@executablemd/agent/host";
-import type { AgentConversation } from "@executablemd/agent/host";
+import type { AgentConversation, GeneratedXmdEvaluation } from "@executablemd/agent/host";
 import type {
   AgentOptions,
   AgentOptionsRequest,
@@ -854,7 +854,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
      * leaves behind for the next one it opens.
      */
     let chosen = assembly.agent;
-    let waitingSubmit: { readonly at: ResponseAt; readonly entry: string } | undefined;
+    let waitingSubmit:
+      | {
+          readonly at: ResponseAt;
+          readonly entry: string;
+          readonly consult: GeneratedXmdEvaluation["consult"];
+        }
+      | undefined;
     /** The conversation handle being held open, and the task holding it. */
     let held:
       | {
@@ -1271,10 +1277,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
 
     function* consult(entry: string, text: string): Operation<Result<string>> {
       const submit = waitingSubmit;
-      if (submit?.entry !== entry || submit.at.conversation !== held?.conversation) {
+      if (submit?.entry !== entry) {
         return Err(new Error("The Sidekick reply is no longer waiting on this Round."));
       }
-      return yield* held.handle.consult(submit.at.response, text);
+      return yield* submit.consult(text);
     }
 
     /**
@@ -2572,6 +2578,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       /** The controls of this response that raised rather than answered. */
       const raised = new Set<number>();
       let submitOrder: number | undefined;
+      let consult: GeneratedXmdEvaluation["consult"] | undefined;
       const journal: ControlJournal = {
         *began(occurrence, reserved): Operation<number> {
           pairs += 1;
@@ -2580,7 +2587,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             order = yield* written.began(occurrence, reserved);
             if (reserved !== undefined) {
               submitOrder = order;
-              waitingSubmit = { at, entry: reserved.entry };
+              if (consult !== undefined) {
+                waitingSubmit = { at, entry: reserved.entry, consult };
+              }
               yield* refresh();
             }
           } catch (error) {
@@ -3115,10 +3124,16 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         servingThrough(responding, function* () {
           yield* ensure(() => responseLifecycle.close(response));
           yield* responseLifecycle.open(response, "response");
-          return yield* handle.evaluateGeneratedXmdRoot(
-            { id: response, source: replied.value, allow: [...ceiling.allow] },
-            { allowConsultation: true },
-          );
+          const opened = yield* handle.useGeneratedXmdEvaluation({
+            id: response,
+            source: replied.value,
+            allow: [...ceiling.allow],
+          });
+          if (!opened.ok) {
+            return opened;
+          }
+          consult = opened.value.consult;
+          return yield* opened.value.result;
         }),
       );
       if (contributedFailure !== undefined) {

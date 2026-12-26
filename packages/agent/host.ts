@@ -74,7 +74,11 @@ export {
   AgentReplyWithheldError,
   useAgentConversation,
 } from "./src/conversation.ts";
-export type { AgentConversation, AgentConversationRequest } from "./src/conversation.ts";
+export type {
+  AgentConversation,
+  AgentConversationRequest,
+  GeneratedXmdEvaluation,
+} from "./src/conversation.ts";
 
 /**
  * Where a completed Prompt publishes, for a host that retains something beside

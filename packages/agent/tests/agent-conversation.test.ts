@@ -2551,19 +2551,20 @@ describe("Tier CV — a conversation evaluates a reply it produced", () => {
       }),
       function* (chat) {
         expect((yield* chat.prompt("submit the Round")).ok).toBe(true);
-        const evaluation = yield* spawn(() =>
-          chat.evaluateGeneratedXmdRoot(
-            { id: "submitting", source: "<Output>\n<Hold />\n</Output>\n" },
-            { allowConsultation: true },
-          ),
-        );
+        const opened = yield* chat.useGeneratedXmdEvaluation({
+          id: "submitting",
+          source: "<Output>\n<Hold />\n</Output>\n",
+        });
+        if (!opened.ok) {
+          throw opened.error;
+        }
+        const evaluation = yield* spawn(() => opened.value.result);
         try {
           yield* reached.operation;
-          expect((yield* chat.consult("different response", "wrong decision")).ok).toBe(false);
           expect((yield* chat.prompt("ordinary prompt")).ok).toBe(false);
-          const first = yield* spawn(() => chat.consult("submitting", "first decision"));
+          const first = yield* spawn(() => opened.value.consult("first decision"));
           yield* deciding.operation;
-          const second = yield* spawn(() => chat.consult("submitting", "second decision"));
+          const second = yield* spawn(() => opened.value.consult("second decision"));
           expect(traffic.prompts.map((one) => one.content)).toEqual([
             "submit the Round",
             "first decision",
@@ -2576,7 +2577,7 @@ describe("Tier CV — a conversation evaluates a reply it produced", () => {
           releaseRoot.resolve();
         }
         yield* evaluation.halt();
-        expect((yield* chat.consult("submitting", "late decision")).ok).toBe(false);
+        expect((yield* opened.value.consult("late decision")).ok).toBe(false);
       },
       "chat-1",
       [],
@@ -2606,6 +2607,107 @@ describe("Tier CV — a conversation evaluates a reply it produced", () => {
       "consultation:2",
       "consultation:3",
       "turn:4",
+    ]);
+  });
+
+  it("joins cancelled consultation work and rejects an older handle even when the ID is reused", function* () {
+    const traffic = fresh();
+    const stream = new InMemoryStream();
+    const firstRoot = { reached: withResolvers<void>(), release: withResolvers<void>() };
+    const secondRoot = { reached: withResolvers<void>(), release: withResolvers<void>() };
+    const deciding = withResolvers<void>();
+    const joining = withResolvers<void>();
+    const releaseCleanup = withResolvers<void>();
+    let invocations = 0;
+    const control = pinnedComponent(
+      "Hold",
+      definitionOf("Hold", "read", ["self-closing"], function* (): Operation<Json> {
+        const gate = invocations++ === 0 ? firstRoot : secondRoot;
+        gate.reached.resolve();
+        yield* gate.release.operation;
+        return "done";
+      }),
+      "component-answer",
+    );
+    const generated = { id: "same-id", source: "<Output>\n<Hold />\n</Output>\n" };
+    const outcome = yield* withConversation(
+      stream,
+      stub(traffic, {
+        hold: (text) => (text === "cancel this decision" ? suspend() : undefined),
+        started: () => deciding.resolve(),
+        *holdsTeardown() {
+          if (traffic.prompts.at(-1)?.content === "cancel this decision") {
+            joining.resolve();
+            yield* releaseCleanup.operation;
+          }
+        },
+      }),
+      function* (chat) {
+        expect((yield* chat.prompt("submit")).ok).toBe(true);
+        const previous = yield* scoped(function* () {
+          const opened = yield* chat.useGeneratedXmdEvaluation(generated);
+          if (!opened.ok) {
+            throw opened.error;
+          }
+          const evaluation = opened.value;
+          expect((yield* evaluation.consult("before start")).ok).toBe(false);
+
+          let finished = false;
+          const result = yield* spawn(function* () {
+            const answer = yield* evaluation.result;
+            finished = true;
+            return answer;
+          });
+          try {
+            yield* firstRoot.reached.operation;
+            expect((yield* evaluation.result).ok).toBe(false);
+            const decision = yield* spawn(() => evaluation.consult("cancel this decision"));
+            yield* deciding.operation;
+            const queued = yield* spawn(() => evaluation.consult("queued decision"));
+            // Let the second caller submit its work before the root closes.
+            yield* sleep(0);
+            firstRoot.release.resolve();
+            yield* joining.operation;
+            expect(finished).toBe(false);
+            expect((yield* chat.prompt("ordinary prompt while joining")).ok).toBe(false);
+            releaseCleanup.resolve();
+            expect((yield* decision).ok).toBe(false);
+            expect((yield* queued).ok).toBe(false);
+            expect((yield* result).ok).toBe(true);
+          } finally {
+            firstRoot.release.resolve();
+            releaseCleanup.resolve();
+          }
+          return evaluation;
+        });
+
+        yield* scoped(function* () {
+          const opened = yield* chat.useGeneratedXmdEvaluation(generated);
+          if (!opened.ok) {
+            throw opened.error;
+          }
+          const result = yield* spawn(() => opened.value.result);
+          try {
+            yield* secondRoot.reached.operation;
+            expect((yield* previous.consult("stale decision")).ok).toBe(false);
+            expect((yield* opened.value.consult("fresh decision")).ok).toBe(true);
+          } finally {
+            secondRoot.release.resolve();
+          }
+          expect((yield* result).ok).toBe(true);
+        });
+      },
+      "chat-1",
+      [],
+      AGENT,
+      [control],
+    );
+    expect(outcome.ok).toBe(true);
+    expect(new Set(traffic.setups).size).toBe(1);
+    expect(traffic.prompts.map((one) => one.content)).toEqual([
+      "submit",
+      "cancel this decision",
+      "fresh decision",
     ]);
   });
 
