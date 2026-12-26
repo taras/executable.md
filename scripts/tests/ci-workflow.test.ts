@@ -162,6 +162,11 @@ const STANDALONE_BUN_GHOSTTY = "bun --no-install scripts/verify-ghostty-bun.ts";
 
 /** The isolated native setup and offline executable proof step in every `standalone-bun` row. */
 const STANDALONE_BUN_SETUP_PROOF_NAME = "Separate Bun setup and offline executable proof";
+const WINDOWS_BUN_SETUP_PROOF = [
+  "$packet = Join-Path $env:RUNNER_TEMP 'bun-transfer'",
+  "bun --no-install --no-env-file scripts/test-bun-setup.ts --revision $env:GITHUB_SHA --target $env:TARGET --from $packet",
+  "exit $LASTEXITCODE",
+].join("\n");
 
 /** The verified transfer packet download step for receiving rows of `standalone-bun`. */
 const STANDALONE_BUN_TRANSFER_DOWNLOAD_NAME = "Download verified Bun transfer packet";
@@ -835,8 +840,7 @@ describe("the standalone Bun job", () => {
     ).toEqual(["1.5.0"]);
 
     const runs = steps.flatMap((step) => (step.run === undefined ? [] : [step]));
-    const setupProof = runs.at(-1);
-    expect(setupProof?.name).toBe(STANDALONE_BUN_SETUP_PROOF_NAME);
+    const setupProofs = runs.slice(-2);
     expect(runs.map((step) => step.run)).toEqual([
       "git config --global core.autocrlf false",
       STANDALONE_BUN_INSTALL,
@@ -846,7 +850,7 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_TTY,
       STANDALONE_BUN_GHOSTTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
-      setupProof?.run,
+      ...setupProofs.map((step) => step.run),
     ]);
     // Neither a preparation check's failure nor one suite's hides the results after
     // it, and only the suite that needs a POSIX terminal is left out anywhere.
@@ -855,7 +859,8 @@ describe("the standalone Bun job", () => {
       ...Array.from({ length: 4 }, () => undefined),
       ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
-      `\${{ ${reached} }}`,
+      `\${{ ${reached} && runner.os != 'Windows' }}`,
+      `\${{ ${reached} && runner.os == 'Windows' }}`,
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
     expect(steps[0]?.run).toBe("git config --global core.autocrlf false");
@@ -1018,7 +1023,7 @@ describe("the standalone Bun job", () => {
       string,
       {
         downloadArtifact: string | "none";
-        bunArgs: string[];
+        bunArgs?: string[];
       }
     >
   > {
@@ -1070,16 +1075,29 @@ describe("the standalone Bun job", () => {
     const proofMatches = standalone.steps
       .map((step, index) => ({ step, index }))
       .filter(({ step }) => step.run?.includes("scripts/test-bun-setup.ts"));
-    if (proofMatches.length !== 1) {
-      throw new Error(`expected 1 separate Bun setup proof step, found ${proofMatches.length}`);
+    if (proofMatches.length !== 2) {
+      throw new Error(
+        `expected separate POSIX and Windows proof steps, found ${proofMatches.length}`,
+      );
     }
     const proof = proofMatches[0]!;
+    const windowsProof = proofMatches[1]!;
+    for (const { step } of [proof, windowsProof]) {
+      expect(step.timeoutMinutes).toBe(35);
+      expect(step.continueOnError).toBeUndefined();
+      expect(step.env).toEqual({ TARGET: "${{ matrix.target }}" });
+    }
     expect(proof.step.name).toBe(STANDALONE_BUN_SETUP_PROOF_NAME);
-    expect(proof.step.if).toBe("${{ !cancelled() && steps.host.outcome == 'success' }}");
-    expect(proof.step.timeoutMinutes).toBe(35);
+    expect(proof.step.if).toBe(
+      "${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}",
+    );
     expect(proof.step.shell).toBe("bash");
-    expect(proof.step.continueOnError).toBeUndefined();
-    expect(proof.step.env).toEqual({ TARGET: "${{ matrix.target }}" });
+    expect(windowsProof.step.name).toBe(`${STANDALONE_BUN_SETUP_PROOF_NAME} on Windows`);
+    expect(windowsProof.step.if).toBe(
+      "${{ !cancelled() && steps.host.outcome == 'success' && runner.os == 'Windows' }}",
+    );
+    expect(windowsProof.step.shell).toBe("pwsh");
+    expect(windowsProof.step.run?.trim()).toBe(WINDOWS_BUN_SETUP_PROOF);
 
     const lastSuiteIndex = Math.max(
       ...STANDALONE_BUN_SUITES.map((suite) =>
@@ -1089,12 +1107,22 @@ describe("the standalone Bun job", () => {
     expect(lastSuiteIndex).toBeGreaterThan(-1);
     expect(transferDownload.index).toBeGreaterThan(lastSuiteIndex);
     expect(proof.index).toBe(transferDownload.index + 1);
+    expect(windowsProof.index).toBe(proof.index + 1);
 
     const rev = "4df6b6fb7ad7e9a670b293cce78d729d54156f27";
     const tempRoot = "/runner-temp-probe";
-    const perTarget: Record<string, { downloadArtifact: string | "none"; bunArgs: string[] }> = {};
+    const perTarget: Record<string, { downloadArtifact: string; bunArgs?: string[] }> = {};
 
     for (const target of targets) {
+      const downloadArtifact = downloadTargets.includes(target)
+        ? target === specialTarget
+          ? specialArtifact!
+          : defaultArtifact!
+        : "none";
+      if (target === "x86_64-pc-windows-msvc") {
+        perTarget[target] = { downloadArtifact };
+        continue;
+      }
       const directory = yield* useTempDirectory("ci-bun-setup-proof-");
       const record = join(directory, ".bun-args");
       const bin = join(directory, ".stub-bin");
@@ -1144,11 +1172,6 @@ describe("the standalone Bun job", () => {
         throw new Error(`setup proof step masked nonzero exit for ${target}`);
       }
 
-      const downloadArtifact = downloadTargets.includes(target)
-        ? target === specialTarget
-          ? specialArtifact!
-          : defaultArtifact!
-        : "none";
       perTarget[target] = { downloadArtifact, bunArgs };
     }
     return perTarget;
@@ -1207,20 +1230,7 @@ describe("the standalone Bun job", () => {
         "/runner-temp-probe/bun-transfer",
       ],
     },
-    "x86_64-pc-windows-msvc": {
-      downloadArtifact: "bun-markdown-tty",
-      bunArgs: [
-        "--no-install",
-        "--no-env-file",
-        "scripts/test-bun-setup.ts",
-        "--revision",
-        "4df6b6fb7ad7e9a670b293cce78d729d54156f27",
-        "--target",
-        "x86_64-pc-windows-msvc",
-        "--from",
-        "/runner-temp-probe/bun-transfer",
-      ],
-    },
+    "x86_64-pc-windows-msvc": { downloadArtifact: "bun-markdown-tty" },
   };
 
   it("wires verified transfer packets and runs the isolated setup proof on every native row", function* () {
@@ -1262,11 +1272,14 @@ describe("the standalone Bun job", () => {
       withStandaloneSteps([proofStep, ...standalone.steps.toSpliced(proofIndex, 1)]),
       // Unconditional setup proof (would mask earlier host failure or skip condition)
       withProof({ ...proofStep, if: undefined }),
-      // Setup proof skipping Windows
-      withProof({
-        ...proofStep,
-        if: "${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}",
-      }),
+      // Missing Windows proof or the wrong launcher
+      withStandaloneSteps(standalone.steps.toSpliced(proofIndex + 1, 1)),
+      withStandaloneSteps(
+        standalone.steps.toSpliced(proofIndex + 1, 1, {
+          ...standalone.steps[proofIndex + 1]!,
+          shell: "bash",
+        }),
+      ),
       // Unbounded timeout
       withProof({ ...proofStep, timeoutMinutes: undefined }),
       // Masked failure via continue-on-error

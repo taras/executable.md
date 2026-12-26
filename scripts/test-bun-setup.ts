@@ -392,6 +392,7 @@ function runSubprocess(options: {
   readonly env: Record<string, string>;
   readonly timeoutMs: number;
   readonly streamOutput?: boolean;
+  readonly windowsConsole?: boolean;
 }): Promise<SubprocessOutcome> {
   return new Promise((resolvePromise, rejectPromise) => {
     const started = Date.now();
@@ -400,11 +401,13 @@ function runSubprocess(options: {
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
 
+    const windowsConsole = WINDOWS && options.windowsConsole === true;
     const child = spawn(options.command, [...options.argv], {
       cwd: options.cwd,
       env: options.env,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [windowsConsole ? "pipe" : "ignore", "pipe", "pipe"],
       detached: !WINDOWS,
+      ...(windowsConsole ? { windowsHide: true } : {}),
     });
 
     const signalTree = (sig: NodeJS.Signals): void => {
@@ -1760,14 +1763,30 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
 
         // 10. Abandoned command cancellation.
         await writeFile(join(elsewhereDir, "abandoned.md"), ABANDONED_DOC);
-        const cancelRes = await runBin(
-          fullBinPath,
-          ["run", "abandoned.md", "--raw"],
-          "command-cancel",
-        );
-        if (cancelRes.status !== 0 || !cancelRes.stdout.includes("timed out")) {
+        const cancelRes = await runSubprocess({
+          command: fullBinPath,
+          argv: ["run", "abandoned.md", "--raw"],
+          cwd: elsewhereDir,
+          env: binEnv,
+          timeoutMs: 60_000,
+          windowsConsole: true,
+        });
+        const helpers = WINDOWS
+          ? (await listDir(elsewhereDir)).filter((name) => name.startsWith("xmd-ctrlc-"))
+          : [];
+        if (
+          cancelRes.timedOut ||
+          cancelRes.status !== 0 ||
+          !cancelRes.stdout.includes("timed out") ||
+          helpers.length !== 0
+        ) {
           throw new Error(
-            formatFailureContext("binary:cancel", host.target, cancelRes, "command timeout failed"),
+            formatFailureContext(
+              "binary:command-cancel",
+              host.target,
+              cancelRes,
+              `command cancellation or helper cleanup failed (remaining helpers: ${JSON.stringify(helpers)})`,
+            ),
           );
         }
 

@@ -896,7 +896,7 @@ jobs:
       # executable build inside a fresh detached checkout of GITHUB_SHA without
       # modifying this reference checkout's supplied modules.
       - name: Separate Bun setup and offline executable proof
-        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}
         timeout-minutes: 35
         shell: bash
         env:
@@ -905,11 +905,23 @@ jobs:
           set -euo pipefail
           args=(--revision "$GITHUB_SHA" --target "$TARGET")
           case "$TARGET" in
-            x86_64-apple-darwin|aarch64-unknown-linux-gnu|x86_64-pc-windows-msvc)
+            x86_64-apple-darwin|aarch64-unknown-linux-gnu)
               args+=(--from "$RUNNER_TEMP/bun-transfer")
               ;;
           esac
           bun --no-install --no-env-file scripts/test-bun-setup.ts "${args[@]}"
+
+      # Use the native console launcher used by the Windows cancellation suite.
+      - name: Separate Bun setup and offline executable proof on Windows
+        if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os == 'Windows' }}
+        timeout-minutes: 35
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $packet = Join-Path $env:RUNNER_TEMP 'bun-transfer'
+          bun --no-install --no-env-file scripts/test-bun-setup.ts --revision $env:GITHUB_SHA --target $env:TARGET --from $packet
+          exit $LASTEXITCODE
 
   # The same chain `deno task verify:clean` runs locally. It is the regression
   # for #279's ownership claim: a build that installs anything moves the

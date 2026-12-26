@@ -966,6 +966,9 @@ downloads its matching packet (for the three receiving rows) and runs
 proving cold refusal, fresh setup, transfer admission, fixed and Web drift
 refusal, offline builds and binary behavior without mutating the reference row's
 supplied Linux modules.
+The Windows row launches the proof from PowerShell, as it does the standalone
+cancellation suite. The cancellation check requires the temporary
+process-control helper directory to be removed.
 
 It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
 module into one, which would give each the same `import.meta.url` and send six
