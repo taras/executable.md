@@ -1,23 +1,26 @@
 import { lstat, readdir, readTextFile } from "@effectionx/fs";
-import { main, until } from "effection";
+import { main, scoped, until } from "effection";
+import { exec, useQuietProcessOutput } from "@executablemd/runtime";
 import type { Operation } from "effection";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, posix, relative, resolve, sep } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { useTempDirectory } from "./lib/temp-directory.ts";
 import { z } from "zod";
 
-const repositoryRoot = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
+const bun = process.versions.bun !== undefined;
+const snapshot = process.argv[2];
 const root =
-  Deno.args[0] === undefined
-    ? join(repositoryRoot, "../packages/workflow/vendor/cloudflare-computer-dofs")
-    : resolve(Deno.args[0]);
+  snapshot === undefined
+    ? join(repositoryRoot, "packages/workflow/vendor/cloudflare-computer-dofs")
+    : resolve(snapshot);
 const manifestPath = join(root, "MANIFEST.json");
 
 const expectedRepository = "https://github.com/cloudflare/computer";
 const expectedCommit = "63d363632e558f7e077794988d36ed75017c2a62";
-const decoder = new TextDecoder();
 
 const manifestSchema = z.object({
   format: z.literal(1),
@@ -47,7 +50,7 @@ function* walk(directory: string): Operation<string[]> {
     if (info.isDirectory()) {
       files.push(...(yield* walk(path)));
     } else if (info.isFile()) {
-      files.push(relative(root, path));
+      files.push(relative(root, path).split(sep).join("/"));
     } else {
       throw new Error(`vendored entry is not a regular file: ${relative(root, path)}`);
     }
@@ -103,20 +106,32 @@ function generatedFiles(manifest: Manifest): string[] {
     .sort();
 }
 
-function compilerVersion(tsc: string): string {
-  const command = new Deno.Command(Deno.execPath(), {
-    cwd: join(repositoryRoot, ".."),
-    args: ["run", "--allow-read", "--allow-env", tsc, "--version"],
-    stdout: "piped",
-    stderr: "piped",
+function* runCompiler(tsc: string, args: string[], output?: string) {
+  return yield* scoped(function* () {
+    yield* useQuietProcessOutput();
+    const flags = bun
+      ? ["--no-install", "--no-env-file"]
+      : [
+          "run",
+          "--allow-read",
+          "--allow-env",
+          ...(output === undefined ? [] : [`--allow-write=${output}`]),
+        ];
+    return yield* exec({
+      command: [process.execPath, ...flags, tsc, ...args],
+      cwd: repositoryRoot,
+    });
   });
-  const result = command.outputSync();
-  if (!result.success) {
+}
+
+function* compilerVersion(tsc: string): Operation<string> {
+  const result = yield* runCompiler(tsc, ["--version"]);
+  if (result.exitCode !== 0) {
     throw new Error(
-      `installed TypeScript compiler did not report its version\n${decoder.decode(result.stderr)}`,
+      `installed TypeScript compiler did not report its version\n${result.stderr}${result.stdout}`,
     );
   }
-  const output = decoder.decode(result.stdout).trim();
+  const output = result.stdout.trim();
   const match = /^Version (\S+)$/.exec(output);
   if (match === null) {
     throw new Error(`installed TypeScript compiler reported an unrecognized version: ${output}`);
@@ -124,9 +139,9 @@ function compilerVersion(tsc: string): string {
   return match[1];
 }
 
-function verifiedCompiler(manifest: Manifest): string {
-  const tsc = join(repositoryRoot, "../node_modules/typescript/bin/tsc");
-  const installed = compilerVersion(tsc);
+function* verifiedCompiler(manifest: Manifest): Operation<string> {
+  const tsc = join(repositoryRoot, "node_modules/typescript/bin/tsc");
+  const installed = yield* compilerVersion(tsc);
   if (installed !== manifest.compiler) {
     throw new Error(
       `TypeScript compiler provenance mismatch\nmanifest:  ${manifest.compiler}\ninstalled: ${installed}`,
@@ -135,15 +150,12 @@ function verifiedCompiler(manifest: Manifest): string {
   return tsc;
 }
 
-function emit(manifest: Manifest, output: string, tsc: string): void {
-  const command = new Deno.Command(Deno.execPath(), {
-    cwd: join(repositoryRoot, ".."),
-    args: [
-      "run",
-      "--allow-read",
-      `--allow-write=${output}`,
-      "--allow-env",
-      tsc,
+function* emit(manifest: Manifest, output: string, tsc: string): Operation<void> {
+  const result = yield* runCompiler(
+    tsc,
+    [
+      "--newLine",
+      "lf",
       "--target",
       "ES2022",
       "--module",
@@ -164,21 +176,18 @@ function emit(manifest: Manifest, output: string, tsc: string): void {
       output,
       ...sourceFiles(manifest),
     ],
-    stdout: "piped",
-    stderr: "piped",
-  });
-  const result = command.outputSync();
-  if (!result.success) {
-    const message = decoder.decode(result.stderr);
-    throw new Error(`vendored generated output did not compile\n${message}`);
+    output,
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(`vendored generated output did not compile\n${result.stderr}${result.stdout}`);
   }
 }
 
 function* verifyGenerated(manifest: Manifest, tsc: string): Operation<void> {
   // Under /tmp, because the task grants write to that path alone.
-  const temporary = yield* useTempDirectory("xmd-dofs-vendor-", { dir: "/tmp" });
+  const temporary = yield* useTempDirectory("xmd-dofs-vendor-", bun ? {} : { dir: "/tmp" });
 
-  emit(manifest, temporary, tsc);
+  yield* emit(manifest, temporary, tsc);
   const actual = yield* walkGenerated(temporary);
   const expected = generatedFiles(manifest);
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -202,7 +211,7 @@ function* walkGenerated(directory: string): Operation<string[]> {
     const info = yield* lstat(path);
     if (info.isDirectory()) {
       for (const child of yield* walkGenerated(path)) {
-        files.push(join(name, child));
+        files.push(posix.join(name, child));
       }
     } else if (info.isFile()) {
       files.push(name);
@@ -214,7 +223,7 @@ function* walkGenerated(directory: string): Operation<string[]> {
 await main(function* () {
   const manifest = yield* loadManifest();
   yield* verifyInventory(manifest);
-  const tsc = verifiedCompiler(manifest);
+  const tsc = yield* verifiedCompiler(manifest);
   yield* verifyGenerated(manifest, tsc);
   console.log(
     `verified Cloudflare Computer DOFS ${expectedCommit}: ${manifest.files.length} recorded files; regenerated with TypeScript ${manifest.compiler}`,

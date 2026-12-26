@@ -17,19 +17,20 @@ const COMMIT = "63d363632e558f7e077794988d36ed75017c2a62";
 const COMPILER = "5.9.3";
 
 function verify(snapshot: string) {
+  const flags =
+    process.versions.bun !== undefined
+      ? ["--no-install", "--no-env-file"]
+      : [
+          "run",
+          "--allow-read",
+          "--allow-write=/tmp",
+          "--allow-env",
+          "--allow-run",
+          "--cached-only",
+          "--frozen",
+        ];
   return exec({
-    command: [
-      process.execPath,
-      "run",
-      "--allow-read",
-      "--allow-write=/tmp",
-      "--allow-env",
-      "--allow-run",
-      "--cached-only",
-      "--frozen",
-      VERIFY,
-      snapshot,
-    ],
+    command: [process.execPath, ...flags, VERIFY, snapshot],
     cwd: REPOSITORY,
   });
 }
