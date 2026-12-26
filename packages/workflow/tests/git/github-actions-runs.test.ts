@@ -13,6 +13,10 @@ import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 // Supplies directories that are removed with the test.
 import { useTempDirectory } from "@executablemd/test-support/temp";
+// Supplies the admission error raised when no repository is selected.
+import { GitOperationAdmissionError } from "@executablemd/git";
+// Supplies the Repository API seam to simulate an invocation without an ambient checkout.
+import { Repository } from "@executablemd/git/api";
 // Types the fixture as an Effection operation.
 import type { Operation } from "effection";
 // Builds the GitHub double at the existing transport boundary.
@@ -23,6 +27,7 @@ import {
 } from "../../../git/src/deno/composition/github.ts";
 // Runs ordinary documents over real checkouts.
 import {
+  causedBy,
   raised,
   rewritingHost,
   runOrdinaryDocument,
@@ -87,6 +92,12 @@ const RUN = {
 function ok(body: unknown): GitHubHttpResponse {
   // Serializes it the way the transport delivers it.
   return { status: 200, body: JSON.stringify(body) };
+}
+
+// Narrows a failure chain to the admission error raised by missing repository selection.
+function isAdmissionFailure(value: unknown): value is GitOperationAdmissionError {
+  // Matches the exact admission error class preserved by both components.
+  return value instanceof GitOperationAdmissionError;
 }
 
 // Wraps runs as one GitHub listing page.
@@ -519,6 +530,55 @@ describe("GitHub Actions workflow runs", () => {
       );
       // Expects the refusal that case is about.
       expect(String(error)).toContain(diagnostic);
+    }
+    // Expects no credential to have been read.
+    expect(github.credentials).toEqual([]);
+    // Expects no request to have been sent.
+    expect(github.requests).toEqual([]);
+  });
+
+  // Proves both self-closing reads refuse outside a Repository before credentials or requests.
+  it("refuses both self-closing reads when no Repository is selected", function* () {
+    // Records any accidental credential read or HTTP request.
+    const github = provider(() => pageOf(PAYLOAD));
+    // Supplies an ordinary working directory and managed root.
+    const place = yield* checkoutOf(REPOSITORY);
+    // Checks both self-closing reads outside any Repository block.
+    for (const [source, element] of [
+      // Exercises the listing read without an enclosing or ambient Repository.
+      ["<GitHub.Actions.Runs />", "<GitHub.Actions.Runs>"],
+      // Exercises the single-run read without an enclosing or ambient Repository.
+      ["<GitHub.Actions.Runs.Get id={30433642} />", "<GitHub.Actions.Runs.Get>"],
+    ] as const) {
+      // Captures the refusal through the ordinary document execution path.
+      const error = yield* raised(
+        runOrdinaryDocument(source, {
+          ...place,
+          gitHubPullRequests: github.options,
+          // Overrides ambient lookup so the component itself refuses the missing Repository.
+          around: () =>
+            Repository.around(
+              {
+                // deno-lint-ignore require-yield
+                *ambient() {
+                  // Reports no ambient checkout so `selectedRepository()` returns undefined.
+                  return undefined;
+                },
+              },
+              { at: "min" },
+            ),
+        }),
+      );
+      // Extracts the preserved admission error from the thrown failure.
+      const refusal = causedBy(error, isAdmissionFailure);
+      // Expects the admission error type to be preserved.
+      expect(refusal).toBeInstanceOf(GitOperationAdmissionError);
+      // Expects each component to refuse under its own element name.
+      expect(refusal?.operation).toBe(element);
+      // Expects the complete rendered diagnostic with literal backticks and a single period.
+      expect(refusal?.message).toBe(
+        `${element} is not admitted against this run's retained state: Place this component inside a \`Repository\` block. The run is left exactly as it was found; no Git ran and no result was recorded for it.`,
+      );
     }
     // Expects no credential to have been read.
     expect(github.credentials).toEqual([]);
