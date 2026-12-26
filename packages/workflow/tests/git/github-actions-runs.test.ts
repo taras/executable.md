@@ -539,10 +539,18 @@ describe("GitHub Actions workflow runs", () => {
         '<GitHub.Actions.Runs branch="main" page={51}',
         "<GitHub.Actions.Runs> is not admitted against this run's retained state: GitHub limits runs filtered by `branch`, `event`, or `headSha` to the first 1,000 results. Choose an earlier `page`. The run is left exactly as it was found; no Git ran and no result was recorded for it.",
       ],
-      // Admits the same page unfiltered, so only authorization refuses it.
-      [place, "<GitHub.Actions.Runs page={51}", "has not authorized"],
-      // Refuses the single read by the same authorization.
-      [place, "<GitHub.Actions.Runs.Get id={1}", "has not authorized"],
+      // Admits the same page unfiltered, so only authorization refuses it with the exact rendered wording.
+      [
+        place,
+        "<GitHub.Actions.Runs page={51}",
+        "<GitHub.Actions.Runs>: GitHub Actions reads are blocked for this repository. Allow them in XMD’s repository access settings.",
+      ],
+      // Refuses the single read by the same authorization with the exact rendered wording.
+      [
+        place,
+        "<GitHub.Actions.Runs.Get id={1}",
+        "<GitHub.Actions.Runs.Get>: GitHub Actions reads are blocked for this repository. Allow them in XMD’s repository access settings.",
+      ],
       // Refuses an origin outside GitHub for the listing with the exact rendered wording.
       [
         elsewhere,
@@ -1044,8 +1052,10 @@ describe("GitHub Actions workflow runs", () => {
           },
         ),
       );
-      // Expects the authorization refusal.
-      expect(String(refused)).toContain("has not authorized");
+      // Expects the exact authorization refusal with the component prefix.
+      expect(String(refused)).toContain(
+        "<GitHub.Actions.Runs>: GitHub Actions reads are blocked for this repository. Allow them in XMD’s repository access settings.",
+      );
       // Expects no retained read in the run's history.
       expect(JSON.stringify(yield* database.journal.readAll())).not.toContain(
         "github_actions_runs",
