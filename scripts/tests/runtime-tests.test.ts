@@ -13,7 +13,9 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, sleep, suspend, until } from "effection";
 import type { Operation } from "effection";
-import { ensureDir, rm } from "@effectionx/fs";
+import { ensureDir, exists, rm, writeTextFile } from "@effectionx/fs";
+import { exec, Stdio } from "@effectionx/process";
+import { cliBase, cliRuntime, launchEnvironment } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { readlink, symlink } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -22,20 +24,23 @@ import {
   describeShard,
   localDenoTests,
   MARKDOWN_DEADLINES,
+  namedTestFiles,
   oneFileCommand,
   parseShardSelection,
   PREPARED_LINK,
   RUNNERS,
+  runNamedFiles,
   runOneFile,
   runShardFiles,
   runSuite,
+  spawnLaunch,
   TestRuns,
   withDeadline,
 } from "../lib/runtime-tests.ts";
 import type { RunLaunch } from "../lib/runtime-tests.ts";
 import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
-import { RUNTIMES } from "../runtime-test-exclusions.ts";
+import { exclusions, RUNTIMES } from "../runtime-test-exclusions.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -297,6 +302,130 @@ describe("the whole suite", () => {
     expect(yield* TestRuns.with(statuses(5, 3), () => runSuite("node", ROOT))).toEqual(5);
     expect(yield* TestRuns.with(statuses(0, 3), () => runSuite("node", ROOT))).toEqual(3);
     expect(yield* TestRuns.with(statuses(0, 0), () => runSuite("node", ROOT))).toEqual(0);
+  });
+});
+
+describe("named test files", () => {
+  const TRACKED = "scripts/tests/tracked.test.ts";
+  const WORKSPACE = "scripts/tests/workspace.test.ts";
+  const DOCUMENT = "packages/cli/tests/document-suites/props/Props.test.md";
+
+  function* refusal(paths: string[]): Operation<string> {
+    try {
+      yield* namedTestFiles("bun", paths, ROOT);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    throw new Error(`accepted ${paths.join(" ")}`);
+  }
+
+  it("resolves each name once, in order, with or without a leading ./", function* () {
+    for (const runtime of RUNTIMES) {
+      expect(
+        yield* namedTestFiles(
+          runtime,
+          [WORKSPACE, `./${DOCUMENT}`, `./${TRACKED}`, `./${WORKSPACE}`],
+          ROOT,
+        ),
+      ).toEqual([WORKSPACE, DOCUMENT, TRACKED]);
+    }
+  });
+
+  it("refuses anything that does not name one discovered file", function* () {
+    for (const path of [
+      "",
+      "scripts/tests/absent.test.ts",
+      "scripts/tests/tracked",
+      "scripts/tests",
+      "tracked.test.ts",
+      "../scripts/tests/tracked.test.ts",
+      "scripts/lib/tracked.ts",
+      "examples/adversarial-implementation/tests/preparation-cases.md",
+      "--changed",
+      "1/14",
+    ]) {
+      expect(yield* refusal([TRACKED, path])).toEqual(`not a repository test file: ${path}`);
+    }
+  });
+
+  it("refuses a file the runtime excludes with the recorded reason", function* () {
+    const [excluded] = exclusions.bun;
+    const message = yield* refusal([TRACKED, excluded.path]);
+    expect(message).toContain(`excluded from bun: ${excluded.path}`);
+    expect(message).toContain(excluded.reason);
+    expect(message).toContain(excluded.issue);
+  });
+
+  it("runs the TypeScript files in one native invocation, then each Markdown suite alone", function* () {
+    for (const runtime of RUNTIMES) {
+      const runs = recorder(DOCUMENT);
+      const status = yield* TestRuns.with(runs.run, () =>
+        runNamedFiles(runtime, [ONE, DOCUMENT, TWO, SUITE], ROOT),
+      );
+      const runner = RUNNERS[runtime];
+      expect(runs.launches).toEqual([
+        line({
+          command: runner.command,
+          arguments: [...runner.prefix, `./${ONE}`, `./${TWO}`],
+        }),
+        line(oneFileCommand(runtime, DOCUMENT, ROOT)),
+        line(oneFileCommand(runtime, SUITE, ROOT)),
+      ]);
+      expect(status).toEqual(7);
+      expect(runs.peak).toEqual(1);
+    }
+  });
+
+  it("starts no native runner when only Markdown is named", function* () {
+    const runs = recorder();
+    yield* TestRuns.with(runs.run, () => runNamedFiles("bun", [DOCUMENT], ROOT));
+    expect(runs.launches).toEqual([line(oneFileCommand("bun", DOCUMENT, ROOT))]);
+  });
+
+  it("runs the named file and not a nested copy of it", function* () {
+    const root = pathToFileURL(`${yield* useTempDirectory("named-tests-")}/`);
+    yield* writeTextFile(new URL("tsconfig.node.json", root), "{}\n");
+    for (const directory of ["tests/", "nested/tests/"]) {
+      yield* ensureDir(new URL(directory, root));
+      yield* writeTextFile(
+        new URL(`${directory}one.test.ts`, root),
+        `import { writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("marks", () => writeFileSync(new URL("ran", import.meta.url), ""));
+`,
+      );
+    }
+    yield* Stdio.around({ *stdout() {}, *stderr() {} }, { at: "min" });
+
+    // Node skips every test, and passes, in a runner that inherits its own test context.
+    const status = yield* TestRuns.with(
+      (launch) => spawnLaunch({ ...launch, env: launchEnvironment() }),
+      () => runNamedFiles(cliRuntime(), ["tests/one.test.ts"], root),
+    );
+    expect(status).toEqual(0);
+    expect(yield* exists(new URL("tests/ran", root))).toBe(true);
+    expect(yield* exists(new URL("nested/tests/ran", root))).toBe(false);
+  });
+
+  it("exits 1 from the entrypoint when one of several names is missing", function* () {
+    const [command, ...prefix] = cliBase(true).slice(0, -1);
+    const missing = "scripts/tests/absent.test.ts";
+    yield* Stdio.around({ *stdout() {}, *stderr() {} }, { at: "min" });
+    const run = (paths: string[]) =>
+      exec(command, {
+        arguments: [...prefix, "scripts/runtime-tests.ts", cliRuntime(), ...paths],
+        cwd: fileURLToPath(ROOT),
+        env: launchEnvironment(),
+      }).join();
+
+    const refused = yield* run([WORKSPACE, missing]);
+    expect(refused.code).toEqual(1);
+    expect(refused.stderr).toContain(`not a repository test file: ${missing}\nusage:`);
+    expect(refused.stderr).not.toContain("named for");
+
+    const accepted = yield* run([`./${WORKSPACE}`]);
+    expect(accepted.code).toEqual(0);
+    expect(accepted.stderr).toContain(`named for ${cliRuntime()}:\n  ${WORKSPACE}\n`);
   });
 });
 

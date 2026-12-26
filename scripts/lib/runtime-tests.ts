@@ -27,7 +27,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
-import { applicableTestFiles, isMarkdownSuite } from "./test-files.ts";
+import { applicableTestFiles, isMarkdownSuite, listTestFiles } from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
 import { parseTestWeights, weightsFile } from "./test-weights.ts";
@@ -345,13 +345,15 @@ function firstFailure(current: number, next: number): number {
 }
 
 /**
- * The whole applicable corpus under `runtime`: every TypeScript file in one
- * native invocation, then each Markdown suite alone. The first failure is the
- * status; a failure in one portion does not skip the other.
+ * `typescript` in one native invocation, then each Markdown suite alone. The
+ * first failure is the status; a failure in one portion does not skip the other.
  */
-export function* runSuite(runtime: Runtime, root: URL): Operation<number> {
-  const files = yield* applicableTestFiles(runtime, root);
-  const typescript = files.filter((file) => !isMarkdownSuite(file));
+function* runBatch(
+  runtime: Runtime,
+  typescript: string[],
+  markdown: string[],
+  root: URL,
+): Operation<number> {
   const run = yield* TestRuns.expect();
   const runner = RUNNERS[runtime];
   let status =
@@ -362,10 +364,67 @@ export function* runSuite(runtime: Runtime, root: URL): Operation<number> {
           arguments: [...runner.prefix, ...typescript],
           cwd: fileURLToPath(root),
         });
-  for (const file of files.filter(isMarkdownSuite)) {
+  for (const file of markdown) {
     status = firstFailure(status, yield* runOneFile(runtime, file, root));
   }
   return status;
+}
+
+/** The whole applicable corpus under `runtime`. */
+export function* runSuite(runtime: Runtime, root: URL): Operation<number> {
+  const files = yield* applicableTestFiles(runtime, root);
+  return yield* runBatch(
+    runtime,
+    files.filter((file) => !isMarkdownSuite(file)),
+    files.filter(isMarkdownSuite),
+    root,
+  );
+}
+
+/**
+ * Exactly the test files `paths` name, as discovery spells them and once each.
+ *
+ * Every name is checked before anything starts, because a runner does not: Bun
+ * passes when one of several named files is missing, and a file this runtime
+ * excludes would report failures its manifest entry already explains.
+ */
+export function* namedTestFiles(runtime: Runtime, paths: string[], root: URL): Operation<string[]> {
+  const discovered = new Set(yield* listTestFiles(root));
+  const excluded = new Map(exclusions[runtime].map((entry) => [entry.path, entry]));
+  const files = new Set<string>();
+  const refusals: string[] = [];
+  for (const path of paths) {
+    const file = path.replace(/^\.\//, "");
+    const exclusion = excluded.get(file);
+    if (!discovered.has(file)) {
+      refusals.push(`not a repository test file: ${path}`);
+    } else if (exclusion !== undefined) {
+      refusals.push(
+        `excluded from ${runtime}: ${file}\n  ${exclusion.reason}\n  ${exclusion.issue}`,
+      );
+    } else {
+      files.add(file);
+    }
+  }
+  if (refusals.length > 0) {
+    throw new Error(refusals.join("\n"));
+  }
+  return [...files];
+}
+
+/**
+ * Run `files`, which `namedTestFiles` resolved, under `runtime`.
+ *
+ * The leading `./` makes each TypeScript path a file to Bun. A bare path is a
+ * substring filter there and also selects any nested copy that ends with it.
+ */
+export function runNamedFiles(runtime: Runtime, files: string[], root: URL): Operation<number> {
+  return runBatch(
+    runtime,
+    files.filter((file) => !isMarkdownSuite(file)).map((file) => `./${file}`),
+    files.filter(isMarkdownSuite),
+    root,
+  );
 }
 
 // These Deno test options consume the next token when written without "=".
@@ -543,7 +602,7 @@ export function describeShard(runtime: Runtime, shard: Shard): string {
   ].join("\n");
 }
 
-const USAGE = `usage: runtime-tests.ts <${RUNTIMES.join("|")}> [<index>/<count>]`;
+const USAGE = `usage: runtime-tests.ts <${RUNTIMES.join("|")}> [<index>/<count> | <test file>...]`;
 
 /** The applicable corpus and the recorded weights, resolved into one shard. */
 function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): Operation<Shard> {
@@ -568,14 +627,11 @@ function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): O
  *
  * With no selection this is the whole applicable corpus — its TypeScript in one
  * native invocation, which is what a human debugging the suite wants and what
- * `test:node` and `test:bun` have always done, then each Markdown suite. With
- * one, it is that shard, file by file.
+ * `test:node` and `test:bun` have always done, then each Markdown suite. One
+ * `<index>/<count>` is that shard, file by file. Anything else names test files,
+ * which run as the whole corpus does.
  */
-export function* runtimeTests(
-  runtime: string,
-  selection: string | undefined,
-  root: URL,
-): Operation<void> {
+export function* runtimeTests(runtime: string, selection: string[], root: URL): Operation<void> {
   const selected = parseRuntime(runtime);
   if (selected === undefined) {
     console.error(USAGE);
@@ -583,7 +639,7 @@ export function* runtimeTests(
     return;
   }
 
-  if (selection === undefined) {
+  if (selection.length === 0) {
     const files = yield* applicableTestFiles(selected, root);
 
     // The gap belongs in the log: a silent exclusion reads as full coverage.
@@ -598,10 +654,18 @@ export function* runtimeTests(
     return;
   }
 
-  const parsed = parseShardSelection(selection);
+  const parsed = selection.length === 1 ? parseShardSelection(selection[0]) : undefined;
   if (parsed === undefined) {
-    console.error(USAGE);
-    yield* exit(1);
+    let files: string[];
+    try {
+      files = yield* namedTestFiles(selected, selection, root);
+    } catch (error) {
+      console.error(`${error instanceof Error ? error.message : error}\n${USAGE}`);
+      yield* exit(1);
+      return;
+    }
+    console.error([`named for ${selected}:`, ...files.map((file) => `  ${file}`)].join("\n"));
+    yield* exit(yield* runNamedFiles(selected, files, root));
     return;
   }
 
