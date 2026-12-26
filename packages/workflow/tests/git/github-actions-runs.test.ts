@@ -512,8 +512,12 @@ describe("GitHub Actions workflow runs", () => {
       [place, '<GitHub.Actions.Runs headSha="abc1234"', "/headSha"],
       // Refuses a page larger than GitHub serves.
       [place, "<GitHub.Actions.Runs perPage={101}", "/perPage"],
-      // Refuses a filtered page beyond the accessible results.
-      [place, '<GitHub.Actions.Runs branch="main" page={51}', "first 1,000"],
+      // Refuses a filtered page beyond the accessible results with the exact rendered wording.
+      [
+        place,
+        '<GitHub.Actions.Runs branch="main" page={51}',
+        "<GitHub.Actions.Runs> is not admitted against this run's retained state: GitHub limits runs filtered by `branch`, `event`, or `headSha` to the first 1,000 results. Choose an earlier `page`. The run is left exactly as it was found; no Git ran and no result was recorded for it.",
+      ],
       // Admits the same page unfiltered, so only authorization refuses it.
       [place, "<GitHub.Actions.Runs page={51}", "has not authorized"],
       // Refuses the single read by the same authorization.
