@@ -54,13 +54,21 @@
         <Terminal.WaitForText text="[R] Round 2" as="second" />
         <Let as="preview" value={"Parcel contents " + "界".repeat(size[0] === 160 ? 22 : 23) + "…"} />
         <Terminal.WaitForText text={preview} at={{row:second.row+1,column:second.column+4}} endOfLine={true} />
-        <Terminal.WaitForText text="↳ [X] Round 1, Round 2" at={{row:second.row+2,column:second.column+4}} />
-        <Terminal.WaitForText text={edge+"[S] Parcel packed."} row={second.row+4} />
-        <Terminal.WaitForText text={blank} at={{row:second.row+3,column:left}} />
+        <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:second.row+2,column:second.column+4}} />
+        <Terminal.WaitForText text="↳ Result sent to Sidekick" at={{row:second.row+3,column:second.column+4}} />
+        <Terminal.WaitForText text={edge+"[S] Parcel packed."} row={second.row+5} />
+        <Terminal.WaitForText text={blank} at={{row:second.row+4,column:left}} />
+        {/* Each Round's own rows push the first one above the narrow chat */}
+        <If condition={size[0] === 72}>
+          <Terminal.Scroll at={second} delta={-1} />
+          <Terminal.WaitForText text="Jump to latest" />
+        </If>
         <Terminal.WaitForText text="[R] Round 1" as="first" />
         <Terminal.WaitForText text="Small parcel." at={{row:first.row+1,column:first.column+4}} endOfLine={true} />
-        <Terminal.WaitForText text={blank} at={{row:first.row+2,column:left}} />
-        <Terminal.WaitForText text="[R] Round 2" at={{row:first.row+3,column:first.column}} as="second" />
+        <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:first.row+2,column:first.column+4}} />
+        <Terminal.WaitForText text="↳ Result sent to Sidekick" at={{row:first.row+3,column:first.column+4}} />
+        <Terminal.WaitForText text={blank} at={{row:first.row+4,column:left}} />
+        <Terminal.WaitForText text="[R] Round 2" at={{row:first.row+5,column:first.column}} as="second" />
         <XMD.Repl.EntryOutput entry={2} as="recorded" />
         <AssertStringIncludes actual={recorded.text} expected={"Parcel contents "+"界".repeat(32)+"。"} />
         <AssertStringIncludes actual={recorded.text} expected="Retain this packing slip." />

@@ -383,9 +383,17 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "inspect-sidekick") {
     const target = named["target"];
     const key = named["key"];
+    const tab = named["tab"];
+    const entry = named["entry"];
     return (target === "feedback" || target === "exchange" || target === "person") &&
       typeof key === "string"
-      ? { kind: "inspect-sidekick", target, key }
+      ? {
+          kind: "inspect-sidekick",
+          target,
+          key,
+          ...(target === "feedback" && tab === "source" ? { tab } : {}),
+          ...(target === "feedback" && typeof entry === "string" ? { entry } : {}),
+        }
       : undefined;
   }
   if (select === "inspect-saved-turn") {

@@ -34,7 +34,8 @@
           <Terminal.WaitForText text="Stop Sidekick" as="stop" />
           <Terminal.Click at={stop} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="failed" />
-          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:failed.row+1,column:failed.column+4}} />
+          <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:failed.row+1,column:failed.column+4}} />
+          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:failed.row+2,column:failed.column+4}} />
           <Terminal.WaitForText text="Answer saved. Feedback" present={false} />
           <Terminal.Screenshot name="earlier-round-235" />
           <Each in={Array.from({length:14}, (_, i) => i+236)} let="n">
@@ -52,7 +53,8 @@
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="[R] Round 250 · ● running" as="running" />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="prior" />
-          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:prior.row+1,column:prior.column+4}} />
+          <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:prior.row+1,column:prior.column+4}} />
+          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:prior.row+2,column:prior.column+4}} />
           <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
           <AssertEquals actual={prior.row < running.row} expected={true} />
           <Terminal.Screenshot name="earlier-round-while-running-wide" />
@@ -62,7 +64,8 @@
           <Terminal.Screenshot name="later-round-narrow" />
           <Terminal.Scroll at={tail} delta={-2} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="older" />
-          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:older.row+1,column:older.column+4}} />
+          <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:older.row+1,column:older.column+4}} />
+          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:older.row+2,column:older.column+4}} />
           <Terminal.Screenshot name="earlier-round-narrow" />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
@@ -76,7 +79,8 @@
           <Repl.Focus.Message />
           <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="retained" />
-          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:retained.row+1,column:retained.column+4}} />
+          <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:retained.row+1,column:retained.column+4}} />
+          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:retained.row+2,column:retained.column+4}} />
           <Terminal.Screenshot name="redelivered-receipt-reopened" />
         </XMD.Repl>
       </Terminal>

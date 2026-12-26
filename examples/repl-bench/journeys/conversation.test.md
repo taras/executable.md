@@ -69,7 +69,7 @@
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="1 ✓" row={19} />
       <Repl.Focus.Message />
-      <Terminal.WaitForText text="↳ [X] Round 1 result sent" as="narrowFeedback" />
+      <Terminal.WaitForText text="↳ Result sent to Sidekick" as="narrowFeedback" />
       <Terminal.Click at={narrowFeedback} />
       <Terminal.WaitForText text="Entry entry-1 completed." />
       <Terminal.Screenshot name="narrow-feedback" />

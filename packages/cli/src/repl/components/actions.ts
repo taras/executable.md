@@ -204,6 +204,10 @@ export type ReplAction =
       readonly kind: "inspect-sidekick";
       readonly target: "feedback" | "exchange" | "person";
       readonly key: string;
+      /** The receipt tab a row under a Round opens on, where it is not Output. */
+      readonly tab?: "source";
+      /** The Round, among the receipt's linked ones, whose row opened it. */
+      readonly entry?: string;
     }
   | { readonly kind: "inspect-saved-turn"; readonly turn: number | null }
   | { readonly kind: "read-receipt"; readonly tab: "source" | "output" }
