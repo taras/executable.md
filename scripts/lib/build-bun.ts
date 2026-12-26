@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildWebClientWithBun } from "../build-web-client-bun.ts";
 import type { BunBundler } from "../build-web-client-bun.ts";
+import type { BunHostProbe } from "./bun-host.ts";
 import { compileBunStaged } from "./compile-bun.ts";
 import {
   computeBunWebInputFingerprint,
@@ -83,11 +84,20 @@ export interface BuildBunFullOptions {
   readonly outputPath: string;
   readonly displayPath: string;
   readonly canonicalWebPath: string;
+  readonly bundler?: BunBundler;
+  readonly hostProbe?: BunHostProbe;
+  readonly assets?: readonly string[];
+}
+
+// deno-lint-ignore require-yield
+function* verifyCompilePreflight(rootPath: string, hostProbe?: BunHostProbe): Operation<void> {
+  verifyBunPrepared({ root: rootPath, hostProbe });
+  verifyBunWebCurrent(rootPath);
 }
 
 /**
  * Run documentation validation, regenerate canonical Web, recheck fixed and Web
- * currency, then compile the standalone executable via staged rename.
+ * currency before compilation and again before publishing the staged executable.
  */
 export function* buildBunFull(options: BuildBunFullOptions): Operation<string> {
   const rootPath = fileURLToPath(options.root);
@@ -97,34 +107,39 @@ export function* buildBunFull(options: BuildBunFullOptions): Operation<string> {
     bun: options.bun,
     outputPath: options.canonicalWebPath,
     canonical: true,
+    bundler: options.bundler,
   });
   console.log(`generated ${options.canonicalWebPath} (${byteLength(result.module)} bytes)`);
-  // Recheck fixed readiness and Web currency before compilation.
-  verifyBunPrepared({ root: rootPath });
-  verifyBunWebCurrent(rootPath);
+  yield* verifyCompilePreflight(rootPath, options.hostProbe);
   console.log(`▸ compiling ${options.displayPath}`);
-  const written = yield* compileBunStaged({ output: options.outputPath });
-  verifyBunWebCurrent(rootPath);
-  return written;
+  return yield* compileBunStaged({
+    output: options.outputPath,
+    ...(options.assets === undefined ? {} : { assets: options.assets }),
+    beforePublish: () => verifyCompilePreflight(rootPath, options.hostProbe),
+  });
 }
 
 export interface CompileBunGuardedOptions {
   readonly root: URL;
   readonly outputPath: string;
   readonly displayPath: string;
+  readonly hostProbe?: BunHostProbe;
+  readonly assets?: readonly string[];
 }
 
 /**
  * Compile using the already-current canonical Web module after validating
- * documentation and rechecking fixed readiness and Web currency.
+ * documentation and rechecking fixed readiness and Web currency before
+ * compilation and again before publishing the staged executable.
  */
 export function* compileBunGuarded(options: CompileBunGuardedOptions): Operation<string> {
   const rootPath = fileURLToPath(options.root);
   yield* runValidateDocumentation();
-  verifyBunPrepared({ root: rootPath });
-  verifyBunWebCurrent(rootPath);
+  yield* verifyCompilePreflight(rootPath, options.hostProbe);
   console.log(`▸ compiling ${options.displayPath}`);
-  const written = yield* compileBunStaged({ output: options.outputPath });
-  verifyBunWebCurrent(rootPath);
-  return written;
+  return yield* compileBunStaged({
+    output: options.outputPath,
+    ...(options.assets === undefined ? {} : { assets: options.assets }),
+    beforePublish: () => verifyCompilePreflight(rootPath, options.hostProbe),
+  });
 }

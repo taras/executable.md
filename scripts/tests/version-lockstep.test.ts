@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseBuildBunArgs } from "../build-bun.ts";
 import type { BunBundler } from "../build-web-client-bun.ts";
 import { parseCompileBunArgs } from "../compile-bun.ts";
-import { buildBunWeb } from "../lib/build-bun.ts";
+import { buildBunFull, buildBunWeb, compileBunGuarded } from "../lib/build-bun.ts";
 import { verifyBunHost } from "../lib/bun-host.ts";
 import type { BunHostProbe } from "../lib/bun-host.ts";
 import { parseBunLockfile } from "../lib/bun-lockfile.ts";
@@ -38,6 +38,7 @@ import {
 } from "../lib/bun-transfer.ts";
 import type { TransferProvenance } from "../lib/bun-transfer.ts";
 import { checkBunWorkspaceLock, parseBunLockText } from "../lib/bun-workspace-lock.ts";
+import { BunCompileBuilds } from "../lib/compile-bun.ts";
 import {
   GHOSTTY_VT_OUTPUT,
   GHOSTTY_VT_RECIPE,
@@ -2739,5 +2740,211 @@ describe("native Bun setup lifecycle controls (F1/F2)", () => {
         name !== ".xmd-bun-prepared.json.sibling-sentinel.staged",
     );
     expect(leakedAfterLate).toEqual([]);
+  });
+
+  it("rechecks fixed readiness and Web currency before publishing in guarded full and compile-only builds", function* () {
+    const fx = yield* preparedBunFixture();
+    const { bundler } = yield* initGitFixture(fx);
+    const localHost = verifyBunHost({ probe: fx.hostProbe });
+    const rootUrl = pathToFileURL(`${fx.root}/`);
+    const canonicalWebPath = join(fx.root, WEB_CLIENT_OUTPUT);
+
+    // Refresh readiness record after initGitFixture added Web files and extra bindings.
+    const refreshedRecord = buildBunPreparedRecord({
+      root: fx.root,
+      host: localHost,
+      transfer: undefined,
+    });
+    yield* writeTextFile(fx.markerPath, `${JSON.stringify(refreshedRecord, null, 2)}\n`);
+    yield* buildBunWeb({
+      root: rootUrl,
+      bun: "1.5.0",
+      outputPath: canonicalWebPath,
+      canonical: true,
+      bundler,
+    });
+    verifyBunPrepared({ root: fx.root, hostProbe: fx.hostProbe });
+    verifyBunWebCurrent(fx.root);
+
+    const distDir = join(fx.root, "dist");
+    yield* ensureDir(distDir);
+    const targetBin = join(distDir, "xmd-bun");
+    const siblingSentinel = join(distDir, ".xmd-bun.sibling-sentinel.staged");
+    const priorBytes = Buffer.from("#!/bin/sh\necho prior-guarded\n", "utf8");
+    const stagedBytes = Buffer.from("#!/bin/sh\necho new-guarded\n", "utf8");
+    yield* until(writeFile(targetBin, priorBytes));
+    yield* until(chmod(targetBin, 0o755));
+    yield* writeTextFile(siblingSentinel, "keep-guarded-sibling\n");
+
+    const stagedOutfileOf = (options: Record<string, unknown>): string => {
+      const compile = Reflect.get(options, "compile");
+      const outfile = Reflect.get(Object(compile), "outfile");
+      if (typeof outfile !== "string") {
+        throw new Error("expected compile.outfile string");
+      }
+      return outfile;
+    };
+
+    const assertCleanDistStaging = function* (): Operation<void> {
+      const stray = (yield* until(readdir(distDir))).filter(
+        (name) => name.includes(".staged") && name !== ".xmd-bun.sibling-sentinel.staged",
+      );
+      expect(stray).toEqual([]);
+      expect(yield* readTextFile(siblingSentinel)).toBe("keep-guarded-sibling\n");
+    };
+
+    const webHelperPath = join(fx.root, "packages/web/client/helpers.ts");
+    const originalWebHelper = yield* until(readFile(webHelperPath));
+    const originalEffection = yield* until(readFile(fx.effectionEntry));
+
+    const runHeldMidCompileDrift = function* (options: {
+      readonly mutateDuringCompile: () => Operation<void>;
+      readonly run: () => Operation<string>;
+    }): Operation<{
+      readonly outcome: string;
+      readonly renameCalls: number;
+      readonly stagedPath: string;
+    }> {
+      const compileStarted = withResolvers<void>();
+      let releaseCompile = (): void => {};
+      let stagedPath = "";
+      let renameCalls = 0;
+
+      const task = yield* spawn(function* () {
+        yield* BunCompileBuilds.set((compileOptions) => {
+          stagedPath = stagedOutfileOf(compileOptions);
+          compileStarted.resolve();
+          return new Promise<{ success: boolean; logs: unknown[] }>((resolve, reject) => {
+            releaseCompile = () => {
+              writeFile(stagedPath, stagedBytes).then(() => {
+                resolve({ success: true, logs: [] });
+              }, reject);
+            };
+          });
+        });
+        yield* FileRenames.set((from, to) => {
+          if (fileURLToPath(to) === targetBin) {
+            renameCalls += 1;
+          }
+          return rename(from, to);
+        });
+        try {
+          return yield* options.run();
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      });
+
+      yield* compileStarted.operation;
+      yield* options.mutateDuringCompile();
+      releaseCompile();
+      const outcome = yield* task;
+      return { outcome, renameCalls, stagedPath };
+    };
+
+    // 1. compileBunGuarded refuses stale Web inputs before rename, keeping prior bytes and cleaning stage.
+    const compileWebDrift = yield* runHeldMidCompileDrift({
+      *mutateDuringCompile() {
+        yield* until(writeFile(webHelperPath, flipOneByte(originalWebHelper, 0)));
+      },
+      run: () =>
+        compileBunGuarded({
+          root: rootUrl,
+          outputPath: targetBin,
+          displayPath: "dist/xmd-bun",
+          hostProbe: fx.hostProbe,
+          assets: [],
+        }),
+    });
+    expect(compileWebDrift.outcome).toContain("--web-only");
+    expect(compileWebDrift.renameCalls).toBe(0);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(compileWebDrift.stagedPath)).toBe(false);
+    yield* assertCleanDistStaging();
+    yield* until(writeFile(webHelperPath, originalWebHelper));
+
+    // 2. buildBunFull refuses mid-compile Web drift before rename, keeping prior bytes and cleaning stage.
+    const fullWebDrift = yield* runHeldMidCompileDrift({
+      *mutateDuringCompile() {
+        yield* until(writeFile(webHelperPath, flipOneByte(originalWebHelper, 0)));
+      },
+      run: () =>
+        buildBunFull({
+          root: rootUrl,
+          bun: "1.5.0",
+          outputPath: targetBin,
+          displayPath: "dist/xmd-bun",
+          canonicalWebPath,
+          bundler,
+          hostProbe: fx.hostProbe,
+          assets: [],
+        }),
+    });
+    expect(fullWebDrift.outcome).toContain("--web-only");
+    expect(fullWebDrift.renameCalls).toBe(0);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(fullWebDrift.stagedPath)).toBe(false);
+    yield* assertCleanDistStaging();
+    yield* until(writeFile(webHelperPath, originalWebHelper));
+
+    // 3. compileBunGuarded refuses mid-compile fixed readiness drift before rename.
+    const compileFixedDrift = yield* runHeldMidCompileDrift({
+      *mutateDuringCompile() {
+        yield* until(writeFile(fx.effectionEntry, flipOneByte(originalEffection, 0)));
+      },
+      run: () =>
+        compileBunGuarded({
+          root: rootUrl,
+          outputPath: targetBin,
+          displayPath: "dist/xmd-bun",
+          hostProbe: fx.hostProbe,
+          assets: [],
+        }),
+    });
+    expect(compileFixedDrift.outcome).not.toBe(targetBin);
+    expect(compileFixedDrift.renameCalls).toBe(0);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(compileFixedDrift.stagedPath)).toBe(false);
+    yield* assertCleanDistStaging();
+    yield* until(writeFile(fx.effectionEntry, originalEffection));
+
+    // 4. Clean guarded compile-only and full builds pass pre-publish checks and publish new bytes.
+    const cleanCompile = yield* runHeldMidCompileDrift({
+      *mutateDuringCompile() {},
+      run: () =>
+        compileBunGuarded({
+          root: rootUrl,
+          outputPath: targetBin,
+          displayPath: "dist/xmd-bun",
+          hostProbe: fx.hostProbe,
+          assets: [],
+        }),
+    });
+    expect(cleanCompile.outcome).toBe(targetBin);
+    expect(cleanCompile.renameCalls).toBe(1);
+    expect((yield* until(readFile(targetBin))).equals(stagedBytes)).toBe(true);
+    expect(yield* exists(cleanCompile.stagedPath)).toBe(false);
+    yield* assertCleanDistStaging();
+
+    yield* until(writeFile(targetBin, priorBytes));
+    const cleanFull = yield* runHeldMidCompileDrift({
+      *mutateDuringCompile() {},
+      run: () =>
+        buildBunFull({
+          root: rootUrl,
+          bun: "1.5.0",
+          outputPath: targetBin,
+          displayPath: "dist/xmd-bun",
+          canonicalWebPath,
+          bundler,
+          hostProbe: fx.hostProbe,
+          assets: [],
+        }),
+    });
+    expect(cleanFull.outcome).toBe(targetBin);
+    expect(cleanFull.renameCalls).toBe(1);
+    expect((yield* until(readFile(targetBin))).equals(stagedBytes)).toBe(true);
+    expect(yield* exists(cleanFull.stagedPath)).toBe(false);
+    yield* assertCleanDistStaging();
   });
 });

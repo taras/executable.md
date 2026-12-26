@@ -130,6 +130,14 @@ export interface BunCompileRequest {
   readonly assets?: readonly string[];
 }
 
+export interface BunStagedCompileRequest extends BunCompileRequest {
+  /**
+   * Optional pre-publication check run after the staged executable is produced
+   * and verified, immediately before renaming it over `output`.
+   */
+  readonly beforePublish?: () => Operation<void>;
+}
+
 export type BunBuildInvoker = (
   options: Record<string, unknown>,
 ) => Promise<{ success: boolean; logs: unknown[] }>;
@@ -257,11 +265,11 @@ function stagedBinaryPath(targetPath: string, platform: string): string {
 
 /**
  * Compile into a unique same-filesystem private sibling, verify the regular
- * nonempty executable and permissions, then rename once over `targetPath`
- * without unlinking any existing target first.
+ * nonempty executable and permissions, run any pre-publication check, then
+ * rename once over `targetPath` without unlinking any existing target first.
  */
 export function compileBunStaged(
-  request: BunCompileRequest,
+  request: BunStagedCompileRequest,
   platform: string = process.platform,
 ): Operation<string> {
   return scoped(function* () {
@@ -291,6 +299,10 @@ export function compileBunStaged(
     if (platform !== "win32" && ((info.mode ?? 0) & 0o111) === 0) {
       pending = chmod(staged, (info.mode ?? 0o644) | 0o755);
       yield* until(pending);
+    }
+
+    if (request.beforePublish !== undefined) {
+      yield* request.beforePublish();
     }
 
     pending = renameFile(pathToFileURL(staged), pathToFileURL(targetPath));

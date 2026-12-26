@@ -1344,6 +1344,146 @@ describe("Bun publication, concurrency and state invariants (F7)", () => {
     yield* assertCleanStaging();
   });
 
+  it("runs beforePublish after a held compiler produces the stage and before rename, preserving prior bytes and removing the stage on failure", function* () {
+    const dir = yield* until(realpath(yield* scratchDirectory("bun-compile-before-publish-")));
+    const targetBin = path.join(dir, "xmd-bun");
+    const siblingSentinel = path.join(dir, ".xmd-bun.sibling-sentinel.staged");
+    const priorBytes = Buffer.from("#!/bin/sh\necho prior-binary\n", "utf8");
+    const stagedBytes = Buffer.from("#!/bin/sh\necho staged-v2\n", "utf8");
+    yield* until(writeFile(targetBin, priorBytes));
+    yield* until(chmod(targetBin, 0o755));
+    yield* writeTextFile(siblingSentinel, "other-invocation-staging\n");
+
+    const stagedOutfileOf = (options: Record<string, unknown>): string => {
+      const compile = Reflect.get(options, "compile");
+      const outfile = Reflect.get(Object(compile), "outfile");
+      if (typeof outfile !== "string") {
+        throw new Error("expected compile.outfile string");
+      }
+      return outfile;
+    };
+
+    const assertCleanStaging = function* (): Operation<void> {
+      const entries = yield* readdir(dir);
+      const stray = entries.filter(
+        (name) => name.includes(".staged") && name !== ".xmd-bun.sibling-sentinel.staged",
+      );
+      expect(stray).toEqual([]);
+      expect(yield* readTextFile(siblingSentinel)).toBe("other-invocation-staging\n");
+    };
+
+    // 1. Failing beforePublish runs after the held compiler writes the stage and before rename,
+    // preserving prior bytes and removing the invocation's staged file.
+    const failEvents: string[] = [];
+    let failRenameCalls = 0;
+    let failCapturedStaged = "";
+    const failCompileStarted = withResolvers<void>();
+    let releaseFailCompile = (): void => {};
+
+    const failTask = yield* spawn(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        failCapturedStaged = stagedOutfileOf(options);
+        failEvents.push("compile-started");
+        failCompileStarted.resolve();
+        return new Promise<{ success: boolean; logs: unknown[] }>((resolve, reject) => {
+          releaseFailCompile = () => {
+            writeFile(failCapturedStaged, stagedBytes).then(() => {
+              failEvents.push("compile-wrote-stage");
+              resolve({ success: true, logs: [] });
+            }, reject);
+          };
+        });
+      });
+      yield* FileRenames.set((from, to) => {
+        failRenameCalls += 1;
+        failEvents.push("rename");
+        return rename(from, to);
+      });
+      try {
+        yield* compileBunStaged({
+          output: targetBin,
+          assets: [],
+          *beforePublish() {
+            failEvents.push("before-publish");
+            expect(yield* exists(failCapturedStaged)).toBe(true);
+            expect((yield* until(readFile(failCapturedStaged))).equals(stagedBytes)).toBe(true);
+            expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+            expect(failRenameCalls).toBe(0);
+            throw new Error("stale inputs before publish");
+          },
+        });
+        return "published";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    });
+
+    yield* failCompileStarted.operation;
+    expect(failEvents).toEqual(["compile-started"]);
+    releaseFailCompile();
+    const failOutcome = yield* failTask;
+    expect(failOutcome).toContain("stale inputs before publish");
+    expect(failEvents).toEqual(["compile-started", "compile-wrote-stage", "before-publish"]);
+    expect(failRenameCalls).toBe(0);
+    expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+    expect(yield* exists(failCapturedStaged)).toBe(false);
+    yield* assertCleanStaging();
+
+    // 2. Passing beforePublish runs strictly between held compile completion and rename.
+    const passEvents: string[] = [];
+    let passRenameCalls = 0;
+    let passCapturedStaged = "";
+    const passCompileStarted = withResolvers<void>();
+    let releasePassCompile = (): void => {};
+
+    const passTask = yield* spawn(function* () {
+      yield* BunCompileBuilds.set((options) => {
+        passCapturedStaged = stagedOutfileOf(options);
+        passEvents.push("compile-started");
+        passCompileStarted.resolve();
+        return new Promise<{ success: boolean; logs: unknown[] }>((resolve, reject) => {
+          releasePassCompile = () => {
+            writeFile(passCapturedStaged, stagedBytes).then(() => {
+              passEvents.push("compile-wrote-stage");
+              resolve({ success: true, logs: [] });
+            }, reject);
+          };
+        });
+      });
+      yield* FileRenames.set((from, to) => {
+        passRenameCalls += 1;
+        passEvents.push("rename");
+        return rename(from, to);
+      });
+      return yield* compileBunStaged({
+        output: targetBin,
+        assets: [],
+        *beforePublish() {
+          passEvents.push("before-publish");
+          expect(yield* exists(passCapturedStaged)).toBe(true);
+          expect((yield* until(readFile(passCapturedStaged))).equals(stagedBytes)).toBe(true);
+          expect((yield* until(readFile(targetBin))).equals(priorBytes)).toBe(true);
+          expect(passRenameCalls).toBe(0);
+        },
+      });
+    });
+
+    yield* passCompileStarted.operation;
+    expect(passEvents).toEqual(["compile-started"]);
+    releasePassCompile();
+    expect(yield* passTask).toBe(targetBin);
+    expect(passEvents).toEqual([
+      "compile-started",
+      "compile-wrote-stage",
+      "before-publish",
+      "rename",
+    ]);
+    expect(passRenameCalls).toBe(1);
+    expect((yield* until(readFile(targetBin))).equals(stagedBytes)).toBe(true);
+    expect(yield* exists(passCapturedStaged)).toBe(false);
+    yield* assertCleanStaging();
+  });
+
   it("gates Web write and rename failures, prevents stale certification, and preserves whole reads under overlap", function* () {
     const fx = yield* disposableBunWebFixture();
     yield* buildBunWeb({
