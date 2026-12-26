@@ -68,21 +68,14 @@
     "scripts/lib/tracked.ts",
     "scripts/lib/verify.ts",
     "scripts/verify-consumer.ts",
-    "scripts/lib/web-client-module.ts",
     "scripts/lib/workspace.ts"
   ],
-  // `packages/web/client` runs in a browser, not under Node: these two reach for
-  // XMLHttpRequest and the DOM, which this project's `lib` deliberately omits.
-  // The rest of that directory is pure and stays in scope, because the Node
-  // suite exercises it.
   "exclude": [
     "packages/durable-streams/demo/**",
     // This proof creates and imports a physical package copy through Deno's
     // temporary-directory and module-loader APIs; the runtime exclusions keep
     // the same file out of the Node and Bun execution suites.
     "packages/workflow/tests/workspace-effect-loaded-copy.test.ts",
-    "packages/web/client/main.tsx",
-    "packages/web/client/request.ts",
     // The Deno agent-session coordinator's proof and the child it spawns reach
     // for `Deno` directly — the advisory lock and the killed owner are Deno's.
     // The runtime exclusions keep the same test out of the Node and Bun

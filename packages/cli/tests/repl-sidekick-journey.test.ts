@@ -4885,7 +4885,7 @@ describe("REPL syntax matches ordinary entry execution (#1053)", () => {
     for (const name of ["Assert", "AssertEquals"]) {
       expect(listing).toContain(`- \`<${name}>\` —`);
     }
-    for (const name of ["Testing", "Verbose", "WebForm"]) {
+    for (const name of ["Testing", "Verbose"]) {
       expect(listing).not.toContain(`- \`<${name}>\` —`);
     }
     expect(documented(discovery, 1)).toContain("**Available in this evaluation:** yes");

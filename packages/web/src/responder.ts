@@ -1,17 +1,17 @@
 /**
- * Answering a form without a person.
+ * Answering a live page without a person.
  *
  * Two pieces, deliberately separate. `FormResponder.respond` receives only the
- * form's URL: whoever installs it has already closed over the answer, so nothing
- * downstream ever carries predetermined data — not a component prop, not a
- * live-form input, not the authoring contract. Production answers nothing.
+ * page's URL: whoever installs it has already closed over the answer, so
+ * nothing downstream ever carries predetermined data — not a live-page input,
+ * not the caller contract. Production answers nothing.
  *
  * `submitForm` is the submission itself, and it speaks the same HTTP a browser
- * speaks to the same token-scoped URL. An injected responder goes through it, so
- * the token, the exact `Host`, the loopback `Origin`, the media type, the 1 MiB
- * ceiling, schema validation, the single reservation, the 409, and the wait for
- * the 204 all still apply. A responder able to skip any of those would make a
- * green test say nothing about whether a browser could submit.
+ * speaks to the same token-scoped URL. An injected responder goes through it,
+ * so the token, the exact `Host`, the loopback `Origin`, the media type, the
+ * 1 MiB ceiling, caller validation, the single reservation, the 409, and the
+ * wait for the 204 all still apply. A responder able to skip any of those would
+ * make a green test say nothing about whether a browser could submit.
  */
 
 import { type Api, createApi, type Operations } from "@effectionx/context-api";

@@ -8,8 +8,8 @@
  * Parses arguments and runs cold preflight using built-ins before importing
  * Effection or the compiler. In a Deno-prepared worktree it preserves the
  * existing legacy route; in a Bun-prepared checkout it requires valid fixed
- * readiness and a current canonical Web client, validates documentation, and
- * compiles through staged atomic replacement.
+ * readiness, validates documentation, and compiles through staged atomic
+ * replacement.
  */
 
 import { lstatSync } from "node:fs";
@@ -83,7 +83,7 @@ async function runCli(args: readonly string[]): Promise<void> {
     return;
   }
 
-  assertBunPrepared({ root, requireCurrentWeb: true });
+  assertBunPrepared({ root });
   const execOut = resolveExecutableOutput({ root, rawOutput });
   assertHelperPresent(root, "scripts/lib/build-bun.ts");
   const { main } = await import("effection");

@@ -150,7 +150,7 @@ async function snapshotGeneratedDirs(repoRoot: string): Promise<Record<string, s
       }
     }
   };
-  for (const pkg of ["acp", "core", "cli", "web"]) {
+  for (const pkg of ["acp", "core", "cli"]) {
     await walk(`packages/${pkg}/generated`);
   }
   return entries;
@@ -805,94 +805,6 @@ function announcingPluginSource(marker: string): string {
   ].join("\n");
 }
 
-function runWebFormProbe(options: {
-  readonly binary: string;
-  readonly cwd: string;
-  readonly env: Record<string, string>;
-  readonly timeoutMs: number;
-}): Promise<{ readonly page: string; readonly client: string }> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(options.binary, ["run", "form.md"], {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: !WINDOWS,
-    });
-    let stderr = "";
-    let settled = false;
-
-    const stopChild = (): void => {
-      if (child.pid === undefined) {
-        return;
-      }
-      try {
-        process.kill(WINDOWS ? child.pid : -child.pid, "SIGTERM");
-      } catch {
-        try {
-          child.kill("SIGTERM");
-        } catch {
-          // Already exited.
-        }
-      }
-    };
-
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        stopChild();
-        rejectPromise(new Error(`WebForm server timed out before serving\n${stderr}`));
-      }
-    }, options.timeoutMs);
-    timer.unref?.();
-
-    const finish = (fn: () => void): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      stopChild();
-      fn();
-    };
-
-    child.on("error", (error) => finish(() => rejectPromise(error)));
-    child.on("close", (code) => {
-      finish(() =>
-        rejectPromise(new Error(`WebForm exited ${String(code)} before URL\n${stderr}`)),
-      );
-    });
-
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-      const match = /http:\/\/127\.0\.0\.1:\d+\/f\/[\w-]+\/(?=\s)/.exec(stderr);
-      if (match === null || settled) {
-        return;
-      }
-      const url = match[0];
-      Promise.all([
-        fetch(url).then((r) => {
-          if (!r.ok) {
-            throw new Error(`GET ${url} -> ${r.status}`);
-          }
-          return r.text();
-        }),
-        fetch(`${url}client.js`).then((r) => {
-          if (!r.ok) {
-            throw new Error(`GET ${url}client.js -> ${r.status}`);
-          }
-          return r.text();
-        }),
-      ])
-        .then(([page, client]) => {
-          finish(() => resolvePromise({ page, client }));
-        })
-        .catch((error) => {
-          finish(() => rejectPromise(error));
-        });
-    });
-  });
-}
-
 /**
  * Execute the cold-to-ready-to-offline proof inside the freshly exported
  * checkout. Loaded dynamically from `<checkoutDir>/scripts/test-bun-setup.ts`
@@ -939,7 +851,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
     "packages/acp/generated",
     "packages/core/generated",
     "packages/cli/generated",
-    "packages/web/generated",
   ]) {
     if ((await lstatOrNone(join(checkoutDir, rel))) !== undefined) {
       throw new Error(`[cold] fresh checkout unexpectedly contains ${rel}`);
@@ -1129,7 +1040,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
     throw new Error(`[setup-from-zero] missing regular file ${preparedMod.BUN_PREPARED_MARKER}`);
   }
   const preparedRecord = preparedBunMod.verifyBunPrepared({ root: checkoutDir });
-  const initialWebReceipt = preparedBunMod.verifyBunWebCurrent(checkoutDir);
   const markerShaAfterSetup = await sha256File(bunMarkerPath);
   if (
     args.mode === "revision" &&
@@ -1179,7 +1089,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       `  markdown module sha256:  ${preparedRecord.fixedOutputs.markdownBoundary.sha256}`,
       `  tty runtime files:       ${Object.keys(preparedRecord.fixedOutputs.tty.files).length}`,
       `  ghostty module sha256:   ${preparedRecord.fixedOutputs.ghosttyVt.sha256}`,
-      `  initial web bundle:      ${initialWebReceipt.moduleBytes} bytes (${initialWebReceipt.moduleSha256})`,
     ].join("\n"),
   );
 
@@ -1376,8 +1285,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           bunRegistry: registryServer.url,
         });
 
-        const webOutA = join(workRoot, "offline-web-a.ts");
-        const webOutB = join(workRoot, "offline-web-b.ts");
         const fullBinRel = WINDOWS ? "dist/xmd-offline-full.exe" : "dist/xmd-offline-full";
         const compileBinRel = WINDOWS ? "dist/xmd-offline-compile.exe" : "dist/xmd-offline-compile";
         const fullBinPath = join(checkoutDir, fullBinRel);
@@ -1412,40 +1319,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             }
             return outcome;
           };
-
-          await runOfflineBun(
-            "web-only-a",
-            [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-              "--out",
-              webOutA,
-            ],
-            120_000,
-          );
-          await runOfflineBun(
-            "web-only-b",
-            [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-              "--out",
-              webOutB,
-            ],
-            120_000,
-          );
-          const webASha = await sha256File(webOutA);
-          const webBSha = await sha256File(webOutB);
-          const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
-          const canonicalWebSha = await sha256File(canonicalWebPath);
-          if (webASha !== webBSha || webASha !== canonicalWebSha) {
-            throw new Error(
-              `[offline:web-determinism] mismatch: webA=${webASha} webB=${webBSha} canonical=${canonicalWebSha}`,
-            );
-          }
 
           await runOfflineBun(
             "build-full",
@@ -1488,7 +1361,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           console.log(
             [
               `[phase 3/6] offline builds succeeded (0 cache files, 0 registry hits)`,
-              `  web determinism sha256:  ${webASha}`,
               `  full binary:             ${fullStat.size} bytes (${await sha256File(fullBinPath)})`,
               `  compile-only binary:     ${compileStat.size} bytes (${await sha256File(compileBinPath)})`,
             ].join("\n"),
@@ -1606,7 +1478,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           ["TempDir", "packages/core/src/components/components.md"],
           ["Prompt", "packages/agent/src/components.md"],
           ["Testing", "packages/testing/src/components.md"],
-          ["WebForm", "packages/web/src/components.md"],
           ["Repository", "packages/git/src/composition/components.md"],
         ]) {
           const syn = await runBin(fullBinPath, ["syntax", name], `syntax-${name}`);
@@ -1738,30 +1609,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           );
         }
 
-        // 9. Embedded WebForm client.js matches newly generated canonical Web output.
-        await writeFile(
-          join(elsewhereDir, "form.md"),
-          '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
-        );
-        const served = await runWebFormProbe({
-          binary: fullBinPath,
-          cwd: elsewhereDir,
-          env: binEnv,
-          timeoutMs: 30_000,
-        });
-        const exportedClientMod = await import(
-          pathToFileURL(join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT)).href
-        );
-        if (
-          !served.page.includes('<div id="root"></div>') ||
-          served.client !== exportedClientMod.clientJs
-        ) {
-          throw new Error(
-            "[binary:webform] served page or client.js does not match generated client-bundle.ts",
-          );
-        }
-
-        // 10. Abandoned command cancellation.
+        // 9. Abandoned command cancellation.
         await writeFile(join(elsewhereDir, "abandoned.md"), ABANDONED_DOC);
         const cancelRes = await runSubprocess({
           command: fullBinPath,
@@ -1798,7 +1646,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         console.log(
-          `[phase 4/6] standalone binary ${verFull.stdout.trim()} passed all 10 offline elsewhere checks (0 cache files)`,
+          `[phase 4/6] standalone binary ${verFull.stdout.trim()} passed all 9 offline elsewhere checks (0 cache files)`,
         );
 
         // Phase 5: Real F7 concurrency/publication + state-snapshot comparison and F3 transfer proof on the intact prepared tree.
@@ -1820,9 +1668,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           );
           const assertionsMod = await import(
             pathToFileURL(join(checkoutDir, "scripts/tests/bun-setup-assertions.ts")).href
-          );
-          const webModuleMod = await import(
-            pathToFileURL(join(checkoutDir, "scripts/lib/web-client-module.ts")).href
           );
 
           const trackedSource =
@@ -1869,12 +1714,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const oldBinSize = (await lstatOrNone(concBinAPath))?.size ?? 0;
 
           const distSentinel = join(checkoutDir, "dist/.xmd-conc-a.sibling-sentinel.staged");
-          const webSentinel = join(
-            checkoutDir,
-            "packages/web/generated/client-bundle.ts.sibling-sentinel.staged",
-          );
           await writeFile(distSentinel, "keep-dist-sentinel\n");
-          await writeFile(webSentinel, "keep-web-sentinel\n");
 
           const launchTimedOffline = (
             bunArgv: readonly string[],
@@ -1895,7 +1735,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             }).then((outcome) => ({ startMs, endMs: Date.now(), outcome }));
           };
 
-          const canonicalWebFile = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
           let readerActive = true;
           let readerIterations = 0;
           const readerErrors: string[] = [];
@@ -1903,28 +1742,20 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const readerLoop = (async () => {
             while (readerActive) {
               try {
-                preparedBunMod.verifyBunWebCurrent(checkoutDir);
-                // Independent concurrent reader checking whole Web & binary bytes and member dependencies.
-                const webText = await readFile(canonicalWebFile, "utf8");
-                const partial = webModuleMod.incomplete(webText);
-                if (partial !== undefined) {
-                  readerErrors.push(`torn Web client read: ${partial}`);
-                }
+                // Independent concurrent reader checking whole binary bytes and member dependencies.
                 const binStat = await lstatOrNone(concBinAPath);
                 if (!binStat?.isFile() || binStat.size <= 0) {
                   readerErrors.push(`torn or missing concurrent binary at ${concBinAPath}`);
                 }
                 // Resolve member dependencies directly during overlap.
-                const webShadcnPath = join(
+                const webRemarkPath = join(
                   checkoutDir,
-                  "packages/web/node_modules/@rjsf/shadcn/package.json",
+                  "packages/web/node_modules/remark/package.json",
                 );
-                const webShadcnText = await readFile(webShadcnPath, "utf8");
-                const webShadcnPkg = JSON.parse(webShadcnText);
-                if (webShadcnPkg.version !== "6.7.1") {
-                  readerErrors.push(
-                    `unexpected @rjsf/shadcn version ${String(webShadcnPkg.version)}`,
-                  );
+                const webRemarkText = await readFile(webRemarkPath, "utf8");
+                const webRemarkPkg = JSON.parse(webRemarkText);
+                if (webRemarkPkg.version !== "15.0.1") {
+                  readerErrors.push(`unexpected remark version ${String(webRemarkPkg.version)}`);
                 }
                 readerIterations += 1;
               } catch (error) {
@@ -1934,7 +1765,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             }
           })();
 
-          const [buildA, buildB, webRebuild] = await Promise.all([
+          const [buildA, buildB] = await Promise.all([
             launchTimedOffline(
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinARel],
               5 * 60_000,
@@ -1943,10 +1774,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinBRel],
               5 * 60_000,
             ),
-            launchTimedOffline(
-              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-              2 * 60_000,
-            ),
           ]);
           readerActive = false;
           await readerLoop;
@@ -1954,7 +1781,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           for (const [name, run] of [
             ["concurrent-build-a", buildA],
             ["concurrent-build-b", buildB],
-            ["concurrent-web-only", webRebuild],
           ] as const) {
             if (run.outcome.status !== 0 || run.outcome.timedOut) {
               throw new Error(
@@ -1995,25 +1821,15 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const strayDist = (await listDir(join(checkoutDir, "dist"))).filter(
             (n) => n.includes(".staged") && n !== ".xmd-conc-a.sibling-sentinel.staged",
           );
-          const strayWeb = (await listDir(join(checkoutDir, "packages/web/generated"))).filter(
-            (n) => n.includes(".staged") && n !== "client-bundle.ts.sibling-sentinel.staged",
-          );
-          if (strayDist.length > 0 || strayWeb.length > 0) {
-            throw new Error(
-              `[f7:staging] leaked staged files: dist=${strayDist.join(",")} web=${strayWeb.join(",")}`,
-            );
+          if (strayDist.length > 0) {
+            throw new Error(`[f7:staging] leaked staged files: dist=${strayDist.join(",")}`);
           }
-          // Verify sibling staging sentinels survived untouched.
+          // Verify sibling staging sentinel survived untouched.
           const distSentinelText = await readFile(distSentinel, "utf8");
-          const webSentinelText = await readFile(webSentinel, "utf8");
-          if (
-            distSentinelText !== "keep-dist-sentinel\n" ||
-            webSentinelText !== "keep-web-sentinel\n"
-          ) {
+          if (distSentinelText !== "keep-dist-sentinel\n") {
             throw new Error("[f7:sentinel] sibling staging sentinel was altered");
           }
           await rm(distSentinel, { force: true });
-          await rm(webSentinel, { force: true });
           await rm(concBinAPath, { force: true });
           await rm(concBinBPath, { force: true });
 
@@ -2323,8 +2139,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           }
         };
 
-        const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
-        const canonicalWebReceiptPath = join(checkoutDir, preparedMod.WEB_BUN_RECEIPT);
         let fullBinShaTracked = await sha256File(fullBinPath);
         const damagedDir = join(workRoot, "damaged-backups");
         await ensureDir(damagedDir);
@@ -2376,288 +2190,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         };
 
         try {
-          // 5a. F5: Missing, truncated, sentinel-bearing and mismatched-receipt Web pairs.
-          const savedWebPath = join(damagedDir, "client-bundle.ts");
-          const savedWebReceiptPath = join(damagedDir, "bun-client.json");
-          const originalWebBytes = await readFile(canonicalWebPath);
-          const originalWebReceiptBytes = await readFile(canonicalWebReceiptPath);
-
-          // Missing canonical Web -> compile-only refuses before import; --web-only restores byte-identically.
-          await rename(canonicalWebPath, savedWebPath);
-          try {
-            await assertOfflineRefusal(
-              "missing-web-compile-only",
-              [
-                "--no-install",
-                "--no-env-file",
-                "scripts/compile-bun.ts",
-                "--output",
-                "dist/xmd-damaged-web",
-              ],
-              /build-bun\.ts --web-only|missing|client-bundle\.ts/i,
-              "dist/xmd-damaged-web",
-            );
-            await runOfflineChecked("web-only-restore-missing", [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-            ]);
-            if ((await sha256File(canonicalWebPath)) !== initialWebReceipt.moduleSha256) {
-              throw new Error("[damaged:web-only-restore] restored Web module SHA mismatch");
-            }
-            preparedBunMod.verifyBunWebCurrent(checkoutDir);
-          } finally {
-            if (
-              (await lstatOrNone(canonicalWebPath)) === undefined &&
-              (await lstatOrNone(savedWebPath)) !== undefined
-            ) {
-              await rename(savedWebPath, canonicalWebPath);
-            }
-          }
-
-          // Truncated Web module + executable sentinel (must never execute before preflight refusal).
-          await writeFile(canonicalWebPath, 'throw new Error("WEB_SENTINEL_EXECUTED");\n');
-          try {
-            const sentinelRes = await runDamagedOffline([
-              "--no-install",
-              "--no-env-file",
-              "scripts/compile-bun.ts",
-              "--output",
-              "dist/xmd-damaged-web-sentinel",
-            ]);
-            const combined = `${sentinelRes.stdout}\n${sentinelRes.stderr}`;
-            if (
-              sentinelRes.status === 0 ||
-              combined.includes("WEB_SENTINEL_EXECUTED") ||
-              !/--web-only/.test(combined)
-            ) {
-              throw new Error(
-                formatFailureContext(
-                  "damaged:web-sentinel",
-                  host.target,
-                  sentinelRes,
-                  "compile-only did not refuse damaged Web before import",
-                ),
-              );
-            }
-            await runOfflineChecked("web-only-restore-truncated", [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-            ]);
-            preparedBunMod.verifyBunWebCurrent(checkoutDir);
-          } finally {
-            await writeFile(canonicalWebPath, originalWebBytes);
-            await writeFile(canonicalWebReceiptPath, originalWebReceiptBytes);
-          }
-
-          // Missing, truncated and wrong-receipt paired with intact module.
-          await rename(canonicalWebReceiptPath, savedWebReceiptPath);
-          try {
-            await assertOfflineRefusal(
-              "missing-web-receipt",
-              [
-                "--no-install",
-                "--no-env-file",
-                "scripts/compile-bun.ts",
-                "--output",
-                "dist/xmd-damaged-rcpt",
-              ],
-              /--web-only|missing|\.bun-client\.json/i,
-              "dist/xmd-damaged-rcpt",
-            );
-            // Truncated receipt
-            await writeFile(canonicalWebReceiptPath, originalWebReceiptBytes.subarray(0, 24));
-            await assertOfflineRefusal(
-              "truncated-web-receipt",
-              [
-                "--no-install",
-                "--no-env-file",
-                "scripts/compile-bun.ts",
-                "--output",
-                "dist/xmd-damaged-rcpt",
-              ],
-              /--web-only|malformed|\.bun-client\.json/i,
-              "dist/xmd-damaged-rcpt",
-            );
-            // Wrong valid-schema receipt paired with intact module
-            const wrongReceipt = {
-              ...JSON.parse(originalWebReceiptBytes.toString("utf8")),
-              moduleSha256: "0".repeat(64),
-            };
-            await writeFile(canonicalWebReceiptPath, `${JSON.stringify(wrongReceipt, null, 2)}\n`);
-            await assertOfflineRefusal(
-              "mismatched-web-receipt",
-              [
-                "--no-install",
-                "--no-env-file",
-                "scripts/compile-bun.ts",
-                "--output",
-                "dist/xmd-damaged-rcpt",
-              ],
-              /--web-only|SHA-256|does not match/i,
-              "dist/xmd-damaged-rcpt",
-            );
-            await runOfflineChecked("web-only-restore-receipt", [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-            ]);
-            preparedBunMod.verifyBunWebCurrent(checkoutDir);
-          } finally {
-            if (
-              (await lstatOrNone(canonicalWebReceiptPath)) === undefined &&
-              (await lstatOrNone(savedWebReceiptPath)) !== undefined
-            ) {
-              await rename(savedWebReceiptPath, canonicalWebReceiptPath);
-            }
-          }
-
-          // 5b. F5: Editable helper, theme override, builder & serializer (same-length restored mtime) + rebuild without setup.
-          const f5PrivateA = join(workRoot, "f5-private-a.ts");
-          const f5PrivateB = join(workRoot, "f5-private-b.ts");
-          await withSameLengthRestoredEdit(
-            join(checkoutDir, "packages/web/client/helpers.ts"),
-            swapFirstSpaceOrTab,
-            async () => {
-              await assertOfflineRefusal(
-                "f5-helper-compile-only",
-                [
-                  "--no-install",
-                  "--no-env-file",
-                  "scripts/compile-bun.ts",
-                  "--output",
-                  "dist/xmd-f5-helper",
-                ],
-                /--web-only|changed/i,
-                "dist/xmd-f5-helper",
-              );
-              // Private --out leaves canonical defaults untouched and compares byte-identical.
-              const canonBefore = await sha256File(canonicalWebPath);
-              const rcptBefore = await sha256File(canonicalWebReceiptPath);
-              await runOfflineChecked("f5-private-out-a", [
-                "--no-install",
-                "--no-env-file",
-                "scripts/build-bun.ts",
-                "--web-only",
-                "--out",
-                f5PrivateA,
-              ]);
-              await runOfflineChecked("f5-private-out-b", [
-                "--no-install",
-                "--no-env-file",
-                "scripts/build-bun.ts",
-                "--web-only",
-                "--out",
-                f5PrivateB,
-              ]);
-              if ((await sha256File(f5PrivateA)) !== (await sha256File(f5PrivateB))) {
-                throw new Error("[f5:private-out] repeated independent private outputs differed");
-              }
-              if (
-                (await sha256File(canonicalWebPath)) !== canonBefore ||
-                (await sha256File(canonicalWebReceiptPath)) !== rcptBefore
-              ) {
-                throw new Error("[f5:private-out] private --out modified canonical Web files");
-              }
-              // Canonical --web-only restores without setup rerun.
-              await runOfflineChecked("f5-helper-web-only-restore", [
-                "--no-install",
-                "--no-env-file",
-                "scripts/build-bun.ts",
-                "--web-only",
-              ]);
-              preparedBunMod.verifyBunWebCurrent(checkoutDir);
-            },
-          );
-          await runOfflineChecked("f5-restore-web-after-helper", [
-            "--no-install",
-            "--no-env-file",
-            "scripts/build-bun.ts",
-            "--web-only",
-          ]);
-
-          // Theme override edit: compile-only refuses; full build regenerates Web + binary without setup rerun.
-          const f5ThemeBinRel = WINDOWS ? "dist/xmd-f5-theme.exe" : "dist/xmd-f5-theme";
-          await withSameLengthRestoredEdit(
-            join(checkoutDir, "packages/web/client/theme/mx-brutalist.css"),
-            swapFirstSpaceOrTab,
-            async () => {
-              await assertOfflineRefusal(
-                "f5-theme-compile-only",
-                [
-                  "--no-install",
-                  "--no-env-file",
-                  "scripts/compile-bun.ts",
-                  "--output",
-                  "dist/xmd-f5-theme-refused",
-                ],
-                /--web-only|changed/i,
-                "dist/xmd-f5-theme-refused",
-              );
-              await runOfflineChecked(
-                "f5-theme-full-build",
-                [
-                  "--no-install",
-                  "--no-env-file",
-                  "scripts/build-bun.ts",
-                  "--output",
-                  f5ThemeBinRel,
-                ],
-                5 * 60_000,
-              );
-              preparedBunMod.verifyBunWebCurrent(checkoutDir);
-            },
-          );
-          await runOfflineChecked("f5-restore-web-after-theme", [
-            "--no-install",
-            "--no-env-file",
-            "scripts/build-bun.ts",
-            "--web-only",
-          ]);
-
-          // Builder and serializer edited separately (same-length restored mtime): compile-only refuses, --web-only restores without setup.
-          for (const [label, rel] of [
-            ["f5-builder", "scripts/build-web-client-bun.ts"],
-            ["f5-serializer", "scripts/lib/web-client-module.ts"],
-          ]) {
-            await withSameLengthRestoredEdit(
-              join(checkoutDir, rel),
-              swapFirstSpaceOrTab,
-              async () => {
-                await assertOfflineRefusal(
-                  `${label}-compile-only`,
-                  [
-                    "--no-install",
-                    "--no-env-file",
-                    "scripts/compile-bun.ts",
-                    "--output",
-                    `dist/xmd-${label}`,
-                  ],
-                  /--web-only|changed/i,
-                  `dist/xmd-${label}`,
-                );
-                await runOfflineChecked(`${label}-web-only-restore`, [
-                  "--no-install",
-                  "--no-env-file",
-                  "scripts/build-bun.ts",
-                  "--web-only",
-                ]);
-                preparedBunMod.verifyBunWebCurrent(checkoutDir);
-              },
-            );
-            await runOfflineChecked(`${label}-restore-web`, [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-            ]);
-          }
-
-          // 5c. F5: Invalid output aliases and real SYN45 Git.Push documentation deletion.
+          // 5a. F5: Invalid output aliases and real SYN45 Git.Push documentation deletion.
           const aliasCheckout = join(workRoot, "alias-to-checkout");
           await symlink(checkoutDir, aliasCheckout, "dir");
           await assertOfflineRefusal(
@@ -2678,32 +2211,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             /output check:.*aliases into checkout/i,
             "dist/xmd-alias",
           );
-          await assertOfflineRefusal(
-            "f5-alias-external-web",
-            [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-              "--out",
-              join(aliasCheckout, "private-web.ts"),
-            ],
-            /output check:.*aliases into checkout/i,
-          );
-          await assertOfflineRefusal(
-            "f5-alias-inside-web",
-            [
-              "--no-install",
-              "--no-env-file",
-              "scripts/build-bun.ts",
-              "--web-only",
-              "--out",
-              "packages/web/generated/client-bundle.ts",
-            ],
-            /output check:.*outside the checkout/i,
-          );
 
-          // Real SYN45 Git.Push deletion: remove canonical Web, break docs -> full build refuses BEFORE Web and leaves prior executable intact; restore docs with Web still absent -> full build succeeds!
+          // Real SYN45 Git.Push deletion: break docs -> full build refuses and leaves prior executable intact; restore docs -> full build succeeds.
           const gitDocsPath = join(checkoutDir, "packages/git/src/composition/components.md");
           const originalGitDocs = await readFile(gitDocsPath, "utf8");
           const pushStart = originalGitDocs.indexOf("## Git.Push");
@@ -2713,8 +2222,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               "[f5:syn45] could not locate ## Git.Push section in packages/git/src/composition/components.md",
             );
           }
-          await rm(canonicalWebPath, { force: true });
-          await rm(canonicalWebReceiptPath, { force: true });
           await writeFile(
             gitDocsPath,
             originalGitDocs.slice(0, pushStart) + originalGitDocs.slice(pullStart),
@@ -2725,14 +2232,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
               /Git\.Push/,
             );
-            if (
-              (await lstatOrNone(canonicalWebPath)) !== undefined ||
-              (await lstatOrNone(canonicalWebReceiptPath)) !== undefined
-            ) {
-              throw new Error(
-                "[f5:syn45] full build wrote Web files despite failing documentation validation",
-              );
-            }
             if ((await sha256File(fullBinPath)) !== fullBinShaTracked) {
               throw new Error(
                 "[f5:syn45] full build altered prior executable after documentation failure",
@@ -2741,16 +2240,15 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           } finally {
             await writeFile(gitDocsPath, originalGitDocs);
           }
-          // Restore docs with Web STILL absent -> full build succeeds and regenerates Web + executable!
+          // Restore docs -> full build succeeds and updates the executable.
           await runOfflineChecked(
-            "f5-syn45-restore-build-web-absent",
+            "f5-syn45-restore-build",
             ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
             5 * 60_000,
           );
-          preparedBunMod.verifyBunWebCurrent(checkoutDir);
           fullBinShaTracked = await sha256File(fullBinPath);
 
-          // 5d. F4: Fixed readiness refusals across all 3 routes with ancestor modules, resolution sentinel, missing font, fixed sources & payloads.
+          // 5b. F4: Fixed readiness refusals across both routes with ancestor modules, resolution sentinel, fixed sources & payloads.
           // Plant ancestor node_modules outside checkout so missing/redirected links prove no ancestor fallback.
           const ancestorNm = join(workRoot, "node_modules");
           await ensureDir(join(ancestorNm, "effection"));
@@ -2758,23 +2256,16 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             join(ancestorNm, "effection/package.json"),
             '{"name":"effection","version":"4.1.0"}\n',
           );
-          await ensureDir(join(ancestorNm, "@rjsf/shadcn/dist"));
+          await ensureDir(join(ancestorNm, "remark"));
           await writeFile(
-            join(ancestorNm, "@rjsf/shadcn/package.json"),
-            '{"name":"@rjsf/shadcn","version":"6.7.1"}\n',
+            join(ancestorNm, "remark/package.json"),
+            '{"name":"remark","version":"15.0.1"}\n',
           );
-          await writeFile(join(ancestorNm, "@rjsf/shadcn/dist/default.css"), ":root {}\n");
 
-          const assertAllThreeRoutesRefuse = async (
+          const assertBothRoutesRefuse = async (
             label: string,
             expectPattern: RegExp,
           ): Promise<void> => {
-            const webBefore = await sha256File(canonicalWebPath);
-            await assertOfflineRefusal(
-              `${label}-web-only`,
-              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-              expectPattern,
-            );
             await assertOfflineRefusal(
               `${label}-build-full`,
               [
@@ -2799,9 +2290,6 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               expectPattern,
               `dist/xmd-${label}`,
             );
-            if ((await sha256File(canonicalWebPath)) !== webBefore) {
-              throw new Error(`[damaged:${label}] refused route unexpectedly wrote canonical Web`);
-            }
           };
 
           // Missing direct dependency link (`node_modules/effection`) despite ancestor availability.
@@ -2809,7 +2297,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const savedEffection = join(damagedDir, "effection");
           await rename(effectionLink, savedEffection);
           try {
-            await assertAllThreeRoutesRefuse(
+            await assertBothRoutesRefuse(
               "missing-effection",
               /effection|layout|setup-bun\.ts|missing/i,
             );
@@ -2818,23 +2306,23 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           }
 
           // Redirected Web-local dependency despite ancestor availability.
-          const webShadcnLink = join(checkoutDir, "packages/web/node_modules/@rjsf/shadcn");
-          const savedWebShadcn = join(damagedDir, "web-shadcn");
-          await rename(webShadcnLink, savedWebShadcn);
+          const webRemarkLink = join(checkoutDir, "packages/web/node_modules/remark");
+          const savedWebRemark = join(damagedDir, "web-remark");
+          await rename(webRemarkLink, savedWebRemark);
           try {
             // Missing Web-local dependency
-            await assertAllThreeRoutesRefuse("missing-web-shadcn", /@rjsf\/shadcn|layout|missing/i);
+            await assertBothRoutesRefuse("missing-web-remark", /remark|layout|missing/i);
             // Redirected to ancestor outside checkout
-            await symlink(join(ancestorNm, "@rjsf/shadcn"), webShadcnLink, "dir");
-            await assertAllThreeRoutesRefuse(
-              "redirected-web-shadcn",
-              /resolves outside checkout|@rjsf\/shadcn/i,
+            await symlink(join(ancestorNm, "remark"), webRemarkLink, "dir");
+            await assertBothRoutesRefuse(
+              "redirected-web-remark",
+              /resolves outside checkout|remark/i,
             );
           } finally {
-            if ((await lstatOrNone(webShadcnLink)) !== undefined) {
-              await rm(webShadcnLink, { force: true });
+            if ((await lstatOrNone(webRemarkLink)) !== undefined) {
+              await rm(webRemarkLink, { force: true });
             }
-            await rename(savedWebShadcn, webShadcnLink);
+            await rename(savedWebRemark, webRemarkLink);
           }
 
           // Resolution sentinel inside effection's physical store entry: damaged store entry refused before import, sentinel never runs!
@@ -2860,7 +2348,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             ]),
           );
           try {
-            await assertAllThreeRoutesRefuse(
+            await assertBothRoutesRefuse(
               "store-sentinel",
               /executable dependency inputs|setup-bun\.ts/i,
             );
@@ -2873,29 +2361,11 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             await writeFile(effectionMainPath, origEffectionMain);
           }
 
-          // Missing installed font is fixed damage (all 3 routes including --web-only refuse).
-          const fontRealPath = await realpath(
-            join(
-              checkoutDir,
-              "packages/web/node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
-            ),
-          );
-          const savedFont = join(damagedDir, "space-mono-latin-700-normal.woff2");
-          await rename(fontRealPath, savedFont);
-          try {
-            await assertAllThreeRoutesRefuse(
-              "missing-font",
-              /space-mono-latin-700-normal\.woff2|missing|setup-bun\.ts/i,
-            );
-          } finally {
-            await rename(savedFont, fontRealPath);
-          }
-
-          // Corrupted readiness record (`node_modules/.xmd-bun-prepared.json`): all 3 routes refuse.
+          // Corrupted readiness record (`node_modules/.xmd-bun-prepared.json`): both routes refuse.
           const originalMarkerBytes = await readFile(bunMarkerPath);
           await writeFile(bunMarkerPath, "{corrupt");
           try {
-            await assertAllThreeRoutesRefuse(
+            await assertBothRoutesRefuse(
               "corrupt-marker",
               /\.xmd-bun-prepared\.json|parse|JSON|setup-bun\.ts/i,
             );
@@ -2921,8 +2391,15 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               async () => {
                 await assertOfflineRefusal(
                   `fixed-${label}`,
-                  ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+                  [
+                    "--no-install",
+                    "--no-env-file",
+                    "scripts/build-bun.ts",
+                    "--output",
+                    `dist/xmd-fixed-${label}`,
+                  ],
                   /changed since Bun setup|setup-bun\.ts|bun\.lock|recipe\.json/i,
+                  `dist/xmd-fixed-${label}`,
                 );
               },
             );
@@ -2936,7 +2413,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             Buffer.concat([originalMarkdownBytes, Buffer.from("\n// damaged\n")]),
           );
           try {
-            await assertAllThreeRoutesRefuse(
+            await assertBothRoutesRefuse(
               "damaged-markdown",
               /markdown-boundary\.ts|hash|sha|mismatch|setup-bun\.ts/i,
             );
@@ -2947,8 +2424,15 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             await symlink(mdCopy, markdownPath);
             await assertOfflineRefusal(
               "symlinked-markdown",
-              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--output",
+                "dist/xmd-symlinked-md",
+              ],
               /expected a regular file|markdown-boundary\.ts/i,
+              "dist/xmd-symlinked-md",
             );
           } finally {
             await rm(markdownPath, { force: true });
@@ -2964,7 +2448,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(ghosttySentinelFile)}, "ran"); export const ghosttyVtBase64 = "";\n`,
           );
           try {
-            await assertAllThreeRoutesRefuse(
+            await assertBothRoutesRefuse(
               "damaged-ghostty",
               /ghostty-vt\.ts|SHA-256|setup-bun\.ts/i,
             );
@@ -2977,8 +2461,15 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             await rm(ghosttyPath, { force: true });
             await assertOfflineRefusal(
               "missing-ghostty",
-              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--output",
+                "dist/xmd-missing-ghostty",
+              ],
               /packages\/cli\/generated: expected \[ghostty-vt\.ts, tty\]/i,
+              "dist/xmd-missing-ghostty",
             );
             // Replace regular Ghostty payload with symlink to identical copy
             const ghosttyCopy = join(damagedDir, "ghostty-vt-copy.ts");
@@ -2986,8 +2477,15 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             await symlink(ghosttyCopy, ghosttyPath);
             await assertOfflineRefusal(
               "symlinked-ghostty",
-              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--output",
+                "dist/xmd-symlinked-ghostty",
+              ],
               /expected a regular file|ghostty-vt\.ts/i,
+              "dist/xmd-symlinked-ghostty",
             );
           } finally {
             await rm(ghosttyPath, { force: true });
@@ -3001,7 +2499,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             );
           }
 
-          // 5e. Repeat `setup-bun.ts` on an already-prepared tree invalidates readiness first and fails fresh-tree check.
+          // 5c. Repeat `setup-bun.ts` on an already-prepared tree invalidates readiness first and fails fresh-tree check.
           await assertOfflineRefusal(
             "repeat-setup-invalidation",
             ["--no-install", "--no-env-file", "scripts/setup-bun.ts"],
@@ -3013,9 +2511,16 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             );
           }
           await assertOfflineRefusal(
-            "post-invalidation-web-only",
-            ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+            "post-invalidation-build",
+            [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--output",
+              "dist/xmd-post-invalidation",
+            ],
             /\.xmd-bun-prepared\.json|setup-bun\.ts|unprepared/i,
+            "dist/xmd-post-invalidation",
           );
 
           const damagedCacheEntries = await listDir(damagedCacheDir);
@@ -3037,7 +2542,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           }
 
           console.log(
-            "[phase 6/6] passed offline F4/F5 damaged-state, editable-Web, SYN45-docs, alias and repeat-setup regressions (0 cache files, 0 registry hits)",
+            "[phase 6/6] passed offline F4/F5 damaged-state, SYN45-docs, alias and repeat-setup regressions (0 cache files, 0 registry hits)",
           );
           assertEqualGeneratedSnapshots(
             "source-repo-generated",

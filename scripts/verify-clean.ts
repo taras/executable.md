@@ -6,12 +6,12 @@
  *
  * The chain is the preparation and build sequence this repository verifies:
  *
- *     deno task setup → deps:target → build:web → build → the release compile
+ *     deno task setup → deps:target → build → the release compile
  *                     → resolution probe → the interference proof
  *
  * Two guarantees, because a build and a check are different things.
  *
- * **A build is cache-pure.** `build:web`, `build`, and the release compile run
+ * **A build is cache-pure.** `build` and the release compile run
  * offline and must leave `node_modules`, the Deno cache's dependency content,
  * and `deno.lock` byte-identical — a build that fetches has installed
  * something.
@@ -135,7 +135,6 @@ export function* interferenceProof(proof: InterferenceProof): Operation<Interfer
 /** The build phases, each exactly as a task or a workflow invokes it. */
 export function phases(binary: string): Phase[] {
   return [
-    { label: "build:web", arguments: ["task", "build:web"] },
     { label: "build", arguments: ["task", "build"] },
     {
       label: "release compile",
@@ -330,9 +329,9 @@ main(function* () {
     }
 
     /**
-     * The interference proof: `deno task build:web` republishing the generated
-     * bundle while Deno, Node and Bun resolve and read through the same
-     * `node_modules` and import the same module.
+     * The interference proof: `deno task build` running while Deno, Node and
+     * Bun resolve and read through the same `node_modules` and import the
+     * prepared generated module.
      *
      * This is the one thing the clean checkout adds load to that focused tests
      * cannot. It is not a second correctness suite — the complete Deno, Node

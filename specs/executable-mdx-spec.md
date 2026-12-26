@@ -10329,48 +10329,15 @@ nothing to restore, and the search runs again against whatever is on disk now.
 
 ---
 
-### 6.15 Asking a person: `<WebForm>`
-
-Not every decision in a document is one a machine should make. `<WebForm>` stops
-the run, asks a person a structured question in their browser, binds the answer,
-and continues:
-
-```md
-<WebForm schema={reviewSchema} as="review">
-# Review required
-
-Read the plan above and decide.
-</WebForm>
-```
-
-It ships in `@executablemd/web` rather than core, and is registered rather than
-reserved (§5.3) — a repository's own `WebForm.md` or `WebForm.ts` outranks it.
-The component declares `returns`, so it renders nothing and requires `as` like
-any other value component (§6.10); what it produces is the answer, validated
-against the author's schema by the server that received it.
-
-Everything that can be judged without opening a port is judged first: the content
-is projected, the declaration is normalized, the body is sanitized, and the schema
-is compiled. Only then is anything served. A document whose content failed, or
-whose schema cannot be used, binds no port, prints no URL, opens no browser, and
-leaves no journal entry.
-
-Only the validated answer is journaled, keyed by a fingerprint of the question, so
-a resumed document restores the answer without asking anyone twice.
-
-`specs/web-form-spec.md` is the full specification: the props, the preflight
-boundary, the loopback protocol and its fixed security policy, the durability
-fingerprint, and the provider-neutral `liveForm()` operation that `<Elicit>`
-shares.
-
 ### 6.16 Asking without choosing how: `<Elicit>`
 
 Write a [`<Form.Secret>`](#asking-with-fields) to bind a protected live field. A host that asks with a schema of its own marks a top-level string property with `writeOnly: true` instead; there, nested, conditional and referenced secret declarations are outside this bounded surface and refuse before interaction, and false or absent markers preserve ordinary behavior. Pass a field directly through `{answer.code}` in built-in exec, or render its safe view with `<Json value={answer} />`. JavaScript string operations and primitive/JSON conversions refuse actionably. Public sibling fields remain useful.
 
 Marked records contain receipts and field identities. Reached partial continuation asks for missing secret fields, shows recorded public fields as context, and validates the merged original answer. An omitted optional field remains absent. Original schema/message fingerprints still refuse changed questions. Completed roots ask nothing, and completed effects are not repeated.
 
-`<WebForm>` is a browser form by construction. `<Elicit>` asks the same kind of
-question without saying where the asking happens:
+Not every decision in a document is one a machine should make. `<Elicit>` stops
+the run and asks a person a structured question without saying where the asking
+happens:
 
 ```md
 <Elicit as="response">
@@ -10390,9 +10357,7 @@ and `uiSchema` are refused as any undeclared prop is, before the content expands
 and before a provider is contacted. There is no built-in approve, decline, or
 cancel: the fields define every response available. A document that needs a
 stricter rule than a field states judges the answer with
-[`<Parse>`](#parsing-text-parse-and-safeparse). An author who wants a browser form
-specifically, a schema of their own, or RJSF presentation options, writes
-`<WebForm>`.
+[`<Parse>`](#parsing-text-parse-and-safeparse).
 
 Where the asking happens is the host's decision, made through the **Elicitation
 Api** (§6.16.1). Documents do not select a provider, and changing the provider
@@ -10595,10 +10560,9 @@ A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for a Round's question and for its Sidekick's, in
 [the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` and nested
 `host="run"` children show them [in the terminal](#fields-in-the-terminal-of-a-run)
-and refuse without one, `xmd plan` and an embedded `<Plan>` ask for
+and refuse without one, and `xmd plan` and an embedded `<Plan>` ask for
 [their review](plan-command-spec.md#the-authorship-workflow-the-plan-component-owns)
-the same way on stderr, and the WebForm provider shows them
-[in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
+the same way on stderr. A child REPL offers them to
 its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 A workflow run retains the derived schema instead of showing a form.
 

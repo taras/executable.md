@@ -1,49 +1,47 @@
 /**
- * The loopback form server: one port, one token, one submission.
+ * The loopback page server: one port, one token, one submission.
  *
- * A WebForm needs a person to answer a question, and the only thing standing
- * between that person and the workflow is this server. It exists for the length
- * of one component invocation, serves a fixed set of six routes to one browser
- * tab, accepts exactly one validated answer, and disappears.
+ * Serves one caller-supplied HTML page and an optional closed set of declared
+ * same-origin assets to one browser tab, accepts one validated JSON submission,
+ * and tears down.
  *
  * ## What it will not do
  *
- * The route table is closed. There is no asset route, no directory, no fallback,
- * and nothing derived from a request path — a URL either names one of the six
- * routes beneath the active token or it does not exist. Everything unrecognized
- * gets the same empty 404, so a caller learns nothing about which part it got
- * wrong: a wrong token, an unknown path, a wrong method, and a foreign `Host` are
- * indistinguishable.
+ * The route table is closed. There is no directory listing, no fallback, and no
+ * path traversal — a URL either names `/f/<token>/`, one of the caller's
+ * declared asset keys beneath `/f/<token>/`, or `POST /f/<token>/submit`.
+ * Everything unrecognized gets the same empty 404, so a caller learns nothing
+ * about which part it got wrong: a wrong token, an unknown path, a wrong
+ * method, and a foreign `Host` are indistinguishable.
  *
- * The port is bound to `127.0.0.1` only, and the token is 256 bits of randomness,
- * so the form is not reachable from another machine and not guessable from this
- * one. `Origin` is checked on the submission, where a hostile local page could
- * otherwise post on the person's behalf; browsers send no `Origin` on same-origin
- * GET, so requiring it on the asset routes would prevent the page from loading
- * itself.
+ * The port is bound to `127.0.0.1` only, and the token is 256 bits of
+ * randomness, so the page is not reachable from another machine and not
+ * guessable from this one. `Origin` is checked on the submission, where a
+ * hostile local page could otherwise post on the person's behalf; browsers send
+ * no `Origin` on same-origin GET, so requiring it on page and asset routes
+ * would prevent the page from loading itself.
  *
  * ## One submission
  *
- * Reservation is checked before the media type and before any body is read, so a
- * second submission is refused without the server doing work for it. The
+ * Reservation is checked before the media type and before any body is read, so
+ * a second submission is refused without the server doing work for it. The
  * reservation itself is a synchronous compare-and-set with no suspension point
- * between the check and the write, which is what makes two concurrent valid
- * submissions resolve to exactly one winner even though both may already have
- * read and validated their bodies.
+ * between the check and the write, which makes two concurrent valid submissions
+ * resolve to one winner even when both have already read and validated their
+ * bodies.
  *
  * The winner's 204 is *observed* before the submission resolves. A caller
- * typically tears this server down the moment it has an answer, and an unobserved
- * response would let that teardown destroy the connection before the browser
- * learned it had succeeded — the person would be told nothing while the workflow
- * moved on.
+ * typically tears this server down the moment it has an answer, and an
+ * unobserved response would let that teardown destroy the connection before the
+ * browser learned it had succeeded.
  *
  * ## Failing rather than hanging
  *
- * A caller waits on `submission`, so every way this server can die has to reach
- * that operation. Listener errors before readiness fail acquisition; listener
- * errors afterwards, and any request task that throws, reject a fatal operation
- * that `submission` races against. Nothing here can leave a caller waiting on a
- * server that is no longer working.
+ * A caller waits on `submission`, so every way this server can die reaches that
+ * operation. Invalid asset keys fail before any port is bound; listener errors
+ * before readiness fail acquisition; listener errors afterwards, and any
+ * request task that throws, reject a fatal operation that `submission` races
+ * against.
  */
 
 import { each, ensure, Err, Ok, race, resource, spawn, withResolvers } from "effection";
@@ -53,12 +51,9 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 
-import type { CompiledForm } from "./compile.ts";
 import type { Json } from "./json.ts";
 import { parseJson } from "./json.ts";
-import { normalizeIssues } from "./issues.ts";
-import type { Issue } from "./issues.ts";
-import { PAGE_SHELL, SECURITY_HEADERS } from "./page.ts";
+import { SECURITY_HEADERS } from "./page.ts";
 import { nodeResponseChannel } from "./response-channel.ts";
 import type { ResponseChannel } from "./response-channel.ts";
 
@@ -66,68 +61,142 @@ import type { ResponseChannel } from "./response-channel.ts";
 const LIMIT = 1024 * 1024;
 
 const HOST = "127.0.0.1";
+const ASSET_BASE_ORIGIN = `http://${HOST}`;
+const ASSET_BASE_PREFIX = "/f/token/";
+const ASSET_BASE = `${ASSET_BASE_ORIGIN}${ASSET_BASE_PREFIX}`;
+const HTML_MEDIA_TYPE = "text/html; charset=utf-8";
+const JSON_MEDIA_TYPE = "application/json; charset=utf-8";
 
-export interface FormServerInput {
-  compiled: CompiledForm;
-  /** Already sanitized by `renderBody`; never re-processed here. */
-  bodyHtml: string;
-  clientJs: string;
-  themeCss: string;
+export interface PageAsset {
+  readonly body: string | Uint8Array;
+  readonly contentType: string;
 }
 
-export interface FormServer {
+export interface SubmissionIssue {
+  readonly path: string;
+  readonly message: string;
+}
+
+export interface PageServerInput {
+  readonly html: string;
+  readonly assets?: Readonly<Record<string, PageAsset>>;
+  validate?(value: Json): readonly SubmissionIssue[] | undefined;
+}
+
+export interface PageServer {
   /** `http://127.0.0.1:<port>/f/<token>/`, trailing slash included. */
-  url: string;
-  /** The one validated response, or a fatal failure. */
-  submission: Operation<Json>;
+  readonly url: string;
+  /** The one accepted submission, or a fatal failure. */
+  readonly submission: Operation<Json>;
 }
 
 /**
- * Test seams. Package-private — nothing here reaches `mod.ts`, and the protocol
- * itself is never stubbed: routing, precedence, reservation, and validation
- * always run for real.
+ * Seams for testing lifecycle, teardown, and response-delivery ordering.
+ *
+ * The protocol itself is never stubbed: routing, precedence, reservation, and
+ * validation always run for real.
  */
-export interface FormServerSeams {
+export interface PageServerSeams {
   responseChannel?(res: ServerResponse): Operation<ResponseChannel>;
   /**
-   * Handed every accepted socket as it arrives.
-   *
-   * Package-private, for the cancellation regression: the listeners are on a
-   * value this operation owns and does not otherwise hand out, and their
-   * release is the thing under test.
+   * Handed every accepted socket as it arrives, before this server attaches its
+   * own close listener.
    */
   observeSocket?(socket: Socket): void;
   /**
-   * After the listener is up, before `provide()`.
-   *
-   * The address is the listener's own, read back from `server.address()` rather
-   * than echoed from what `listen` was asked for — so a test can check where the
-   * socket actually ended up instead of confirming its own input.
+   * Runs after the listener is up and before `provide()`, receiving the bound
+   * address read back from `server.address()`.
    */
   afterListen?(address: { host: string; port: number }): Operation<void>;
   /** Inside a request task, before dispatch. */
   beforeDispatch?(): Operation<void>;
 }
 
-type StaticRoute = "shell" | "client" | "theme" | "validator" | "config";
-type Route = StaticRoute | "submit";
+type Route =
+  | { readonly kind: "page" }
+  | { readonly kind: "asset"; readonly asset: PageAsset }
+  | { readonly kind: "submit" };
 
-const GET_ROUTES: ReadonlyMap<string, StaticRoute> = new Map<string, StaticRoute>([
-  ["", "shell"],
-  ["client.js", "client"],
-  ["theme.css", "theme"],
-  ["validator.js", "validator"],
-  ["config.json", "config"],
-]);
+/**
+ * Validate declared asset keys upfront, before any port is bound, and index
+ * them by their browser-normalized URL path segments.
+ *
+ * Rejects empty keys, `"submit"` (reserved for the POST endpoint), dot segments
+ * (`"."` and `".."`), keys containing `/`, `\`, `..`, `?`, `#`, `%`, or ASCII
+ * control characters, keys that do not resolve via WHATWG URL parsing to a
+ * single non-empty segment under `/f/token/` distinct from `"submit"`, and any
+ * keys that collide on the same normalized segment.
+ */
+export function validateAssets(
+  assets: Readonly<Record<string, PageAsset>> | undefined,
+): ReadonlyMap<string, PageAsset> {
+  const table = new Map<string, PageAsset>();
+  if (assets === undefined) {
+    return table;
+  }
+  const sources = new Map<string, string>();
+  for (const [key, asset] of Object.entries(assets)) {
+    if (key.length === 0) {
+      throw new Error("page asset key must not be empty");
+    }
+    if (key === "submit") {
+      throw new Error('page asset key "submit" is reserved for the submission route');
+    }
+    if (
+      key === "." ||
+      key === ".." ||
+      key.includes("/") ||
+      key.includes("\\") ||
+      key.includes("..") ||
+      key.includes("?") ||
+      key.includes("#") ||
+      key.includes("%") ||
+      /[\u0000-\u001f\u007f]/.test(key)
+    ) {
+      throw new Error(
+        `invalid page asset key ${JSON.stringify(key)}: keys must not be "." or ".." or contain /, \\, .., ?, #, %, or control characters`,
+      );
+    }
 
-const MEDIA: Record<Route, string> = {
-  shell: "text/html; charset=utf-8",
-  client: "text/javascript; charset=utf-8",
-  theme: "text/css; charset=utf-8",
-  validator: "text/javascript; charset=utf-8",
-  config: "application/json; charset=utf-8",
-  submit: "application/json; charset=utf-8",
-};
+    let resolved: URL;
+    try {
+      resolved = new URL(key, ASSET_BASE);
+    } catch {
+      throw new Error(
+        `invalid page asset key ${JSON.stringify(key)}: must resolve to a single path segment under the page URL`,
+      );
+    }
+
+    const segment = resolved.pathname.startsWith(ASSET_BASE_PREFIX)
+      ? resolved.pathname.slice(ASSET_BASE_PREFIX.length)
+      : "";
+    if (
+      resolved.origin !== ASSET_BASE_ORIGIN ||
+      resolved.search !== "" ||
+      resolved.hash !== "" ||
+      segment.length === 0 ||
+      segment.includes("/") ||
+      resolved.href !== `${ASSET_BASE}${segment}`
+    ) {
+      throw new Error(
+        `invalid page asset key ${JSON.stringify(key)}: must resolve to a single path segment under the page URL`,
+      );
+    }
+    if (segment === "submit") {
+      throw new Error('page asset key "submit" is reserved for the submission route');
+    }
+
+    const existing = sources.get(segment);
+    if (existing !== undefined) {
+      throw new Error(
+        `conflicting page asset keys ${JSON.stringify(existing)} and ${JSON.stringify(key)}: both normalize to ${JSON.stringify(segment)}`,
+      );
+    }
+    sources.set(segment, key);
+    table.set(segment, asset);
+  }
+  return table;
+}
 
 /** 256 bits, base64url. `crypto` is the web global on all three runtimes. */
 function createToken(): string {
@@ -140,11 +209,13 @@ function createToken(): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-export function useFormServer(
-  input: FormServerInput,
-  seams: FormServerSeams = {},
-): Operation<FormServer> {
+export function usePageServer(
+  input: PageServerInput,
+  seams: PageServerSeams = {},
+): Operation<PageServer> {
   return resource(function* (provide) {
+    const assetTable = validateAssets(input.assets);
+
     const token = createToken();
     const sockets = new Set<Socket>();
     const accepted = withResolvers<Json>();
@@ -241,7 +312,7 @@ export function useFormServer(
 
     const address = server.address();
     if (!address || typeof address !== "object") {
-      throw new Error("the form server bound to an unexpected address");
+      throw new Error("the page server bound to an unexpected address");
     }
     const { port, address: boundHost } = address;
     const origin = `http://${HOST}:${port}`;
@@ -249,20 +320,23 @@ export function useFormServer(
 
     function* handle(req: IncomingMessage, res: ServerResponse): Operation<void> {
       const channel = yield* channelFor(res);
-      const route = routeFor(req, prefix);
+      const route = routeFor(req, prefix, assetTable);
 
       if (route === undefined || req.headers.host !== `${HOST}:${port}`) {
         return yield* respond(channel, 404);
       }
-      if (route !== "submit") {
-        return yield* respond(channel, 200, bodyFor(route, input), MEDIA[route]);
+      if (route.kind === "page") {
+        return yield* respond(channel, 200, input.html, HTML_MEDIA_TYPE);
+      }
+      if (route.kind === "asset") {
+        return yield* respond(channel, 200, route.asset.body, route.asset.contentType);
       }
 
       if (req.headers.origin !== origin) {
         return yield* respond(channel, 403);
       }
       // Before the media type and before any body: a submission that arrives
-      // after the form is spoken for costs this server nothing.
+      // after the page is spoken for costs this server nothing.
       if (reserved) {
         return yield* respond(channel, 409);
       }
@@ -288,13 +362,15 @@ export function useFormServer(
           channel,
           422,
           JSON.stringify({ issues: refused.issues }),
-          MEDIA.submit,
+          JSON_MEDIA_TYPE,
         );
       }
 
-      if (!input.compiled.validate(body.value)) {
-        const issues = normalizeIssues(input.compiled.validate.errors);
-        return yield* respond(channel, 422, JSON.stringify({ issues }), MEDIA.submit);
+      if (input.validate !== undefined) {
+        const issues = input.validate(body.value);
+        if (issues !== undefined && issues.length > 0) {
+          return yield* respond(channel, 422, JSON.stringify({ issues }), JSON_MEDIA_TYPE);
+        }
       }
 
       // The reservation. No suspension point between the check and the write, so
@@ -354,7 +430,7 @@ export function useFormServer(
 function* respond(
   channel: ResponseChannel,
   status: number,
-  body?: string,
+  body?: string | Uint8Array,
   contentType?: string,
   extra?: Record<string, string>,
 ): Operation<void> {
@@ -366,44 +442,43 @@ function* respond(
   // read to completion without interpreting transfer framing. 204 is excluded
   // because it carries no body.
   if (status !== 204) {
-    headers["Content-Length"] = String(new TextEncoder().encode(body ?? "").byteLength);
+    const byteLength =
+      body === undefined
+        ? 0
+        : typeof body === "string"
+          ? new TextEncoder().encode(body).byteLength
+          : body.byteLength;
+    headers["Content-Length"] = String(byteLength);
   }
   channel.head(status, headers);
   channel.end(body);
   yield* channel.finished;
 }
 
-function routeFor(req: IncomingMessage, prefix: string): Route | undefined {
+function routeFor(
+  req: IncomingMessage,
+  prefix: string,
+  assetTable: ReadonlyMap<string, PageAsset>,
+): Route | undefined {
   const path = (req.url ?? "").split("?")[0];
   if (!path.startsWith(prefix)) {
     return undefined;
   }
   const rest = path.slice(prefix.length);
   if (rest === "submit") {
-    return req.method === "POST" ? "submit" : undefined;
+    return req.method === "POST" ? { kind: "submit" } : undefined;
   }
-  const route = GET_ROUTES.get(rest);
-  if (route === undefined) {
+  if (req.method !== "GET") {
     return undefined;
   }
-  return req.method === "GET" ? route : undefined;
-}
-
-function bodyFor(route: StaticRoute, input: FormServerInput): string {
-  switch (route) {
-    case "shell":
-      return PAGE_SHELL;
-    case "client":
-      return input.clientJs;
-    case "theme":
-      return input.themeCss;
-    case "validator":
-      return input.compiled.validatorScript;
-    case "config":
-      // Schema and UI schema are deliberately absent: they reach the page
-      // through the validator script, which already carries them.
-      return JSON.stringify({ bodyHtml: input.bodyHtml });
+  if (rest === "") {
+    return { kind: "page" };
   }
+  const asset = assetTable.get(rest);
+  if (asset === undefined) {
+    return undefined;
+  }
+  return { kind: "asset", asset };
 }
 
 function isJsonMedia(value: string | undefined): boolean {
@@ -424,14 +499,14 @@ class BodyRefusal extends Error {
   override name = "BodyRefusal";
   constructor(
     readonly status: 413 | 422,
-    readonly issues: Issue[],
+    readonly issues: readonly SubmissionIssue[],
   ) {
     super(`the request body was refused with ${status}`);
   }
 }
 
-function refusal(status: 413 | 422, keyword: string, message: string): BodyRefusal {
-  return new BodyRefusal(status, [{ keyword, instancePath: "", schemaPath: "", message }]);
+function refusal(status: 413 | 422, message: string): BodyRefusal {
+  return new BodyRefusal(status, [{ path: "", message }]);
 }
 
 /**
@@ -462,7 +537,7 @@ function* readBody(req: IncomingMessage): Operation<Result<Json>> {
     const chunk = next.value;
     size += chunk.byteLength;
     if (size > LIMIT) {
-      return Err(refusal(413, "size", "the request body exceeds the size limit"));
+      return Err(refusal(413, "the request body exceeds the size limit"));
     }
     chunks.push(chunk);
     next = yield* subscription.next();
@@ -479,12 +554,12 @@ function* readBody(req: IncomingMessage): Operation<Result<Json>> {
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(joined);
   } catch {
-    return Err(refusal(422, "encoding", "the request body is not valid UTF-8"));
+    return Err(refusal(422, "the request body is not valid UTF-8"));
   }
 
   try {
     return Ok(parseJson(JSON.parse(text)));
   } catch {
-    return Err(refusal(422, "parse", "the request body is not JSON"));
+    return Err(refusal(422, "the request body is not JSON"));
   }
 }

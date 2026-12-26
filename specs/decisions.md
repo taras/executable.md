@@ -34,7 +34,9 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
 | Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 | Markdown preparation with Bun, and where it is proved | [DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it); [the release process specification](release-process-spec.md#preparing-the-markdown-module-with-bun) owns current behavior. |
-| Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation); [the release process specification](release-process-spec.md#building-the-browser-client-with-bun) owns current behavior. |
+| Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
+| Separate Bun checkout preparation and offline builds | [DEC-039](#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline); [the release process specification](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline) owns current behavior. |
+| Narrowing `@executablemd/web` to caller-supplied browser pages | [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb); [the web page specification](web-form-spec.md) owns current behavior. |
 
 ---
 
@@ -1711,8 +1713,7 @@ The native Bun producers — workspace lock installation
 ([DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install)),
 Claude ([DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives)),
 terminal runtime ([DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses)),
-Markdown ([DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it)),
-the browser client ([DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation))
+Markdown ([DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it))
 and the signed Ghostty terminal module
 ([DEC-038](#dec-038-round-output-uses-the-signed-upstream-ghostty-wasm-release))
 — each operated as an isolated check in CI while contributor checkouts and
@@ -1732,8 +1733,7 @@ implemented bounded escalation with process-table inspection.
 A separate fresh checkout prepares once with
 `bun --no-install --no-env-file scripts/setup-bun.ts` (adding `--from <dir>`
 on receiving hosts) and builds offline with
-`bun --no-install --no-env-file scripts/build-bun.ts` (`--web-only [--out <path>]`
-or `[--output <path>]`) and
+`bun --no-install --no-env-file scripts/build-bun.ts [--output <path>]` and
 `bun --no-install --no-env-file scripts/compile-bun.ts [--output <path>]`.
 
 - **Fresh-tree setup with invalidation first.** `scripts/setup-bun.ts` owns an
@@ -1743,15 +1743,12 @@ or `[--output <path>]`) and
   fresh tree, host, transfer, lock, install or producers. Repeat setup in an
   already installed checkout therefore invalidates the prior certificate and
   refuses, directing the caller to a new clean checkout.
-- **Built-in cold preflight and separated Web freshness.** Cold entries import
-  only built-ins and local neutral modules and check launch flags, native host
-  identity, fixed source, recipes, notices, lock/manifests, isolated store layout,
-  conservative runtime closure inputs and fixed generated outputs (including
-  non-evaluative verification of `packages/cli/generated/ghostty-vt.ts`) against
+- **Built-in cold preflight.** Cold entries import only built-ins and local
+  neutral modules and check launch flags, native host identity, fixed source,
+  recipes, notices, lock/manifests, isolated store layout, conservative runtime
+  closure inputs and fixed generated outputs (including non-evaluative
+  verification of `packages/cli/generated/ghostty-vt.ts`) against
   `node_modules/.xmd-bun-prepared.json` before dynamically importing Effection.
-  Browser-client freshness lives separately in
-  `packages/web/generated/.bun-client.json` so Web client source edits remain
-  rebuildable offline without re-running setup.
 - **Verified transfers bound to Git commit and tree.** Receiving hosts
   (`x86_64-apple-darwin` and `aarch64-unknown-linux-gnu` for Markdown;
   `x86_64-pc-windows-msvc` for Markdown and tty) admit an external packet
@@ -1769,17 +1766,15 @@ or `[--output <path>]`) and
   and shared by `scripts/prepare-tty-bun.ts` and
   `scripts/prepare-markdown-bun.ts`.
 - **Staged offline compilation and preserved Deno route.** Guarded full builds
-  validate documentation first, regenerate canonical Web, and compile to a
-  unique same-filesystem sibling renamed once over the target.
-  `scripts/compile-bun.ts` preserves the legacy Deno-prepared route only when
-  `node_modules/.xmd-prepared` is present with no Bun layout.
+  validate documentation first and compile to a unique same-filesystem sibling
+  renamed once over the target. `scripts/compile-bun.ts` preserves the legacy
+  Deno-prepared route only when `node_modules/.xmd-prepared` is present with no
+  Bun layout.
 
 ### Alternatives
 
 - Repairing or overwriting an existing Bun `node_modules` tree in place would
   mix stale links with fresh installs and complicate concurrent reader safety.
-- Embedding Web hashes inside `node_modules/.xmd-bun-prepared.json` would force
-  a full online setup after every browser client edit.
 - Trusting transfer packets by module hash alone would not bind transferred
   bytes to the agreed revision, tree and trusted sender.
 - Adding the signed upstream Ghostty asset to transfer packets would widen
@@ -1793,7 +1788,58 @@ or `[--output <path>]`) and
 ### Consequences
 
 Contributor worktrees prepared with `deno task setup`, `deno task build`,
-`deno task build:web`, lockfiles, JSR/npm packaging and `release.yml` remain
-unchanged. Separate Bun checkouts can set up once and build a verified
-standalone `xmd` binary completely offline, while `ci.yml`'s `standalone-bun`
-rows exercise that full path alongside the existing Linux-reference checks.
+lockfiles, JSR/npm packaging and `release.yml` remain unchanged. Separate Bun
+checkouts can set up once and build a verified standalone `xmd` binary
+completely offline, while `ci.yml`'s `standalone-bun` rows exercise that full
+path alongside the existing Linux-reference checks.
+
+## DEC-040: Remove `<WebForm>` and JSON-form generation; retain caller-supplied browser pages in `@executablemd/web`
+
+**Status:** Decided
+
+**Date:** 2026-12-26
+
+### Context
+
+With terminal-native `<Elicit>` forms across `xmd run`, `xmd plan`, `<Plan>`,
+and the REPL (DEC-035), the CLI no longer uses browser-based JSON Schema forms
+for elicitation. Keeping `<WebForm>`, `installWebElicitation()`, RJSF, React,
+Ajv browser compilation, and the generated browser client bundle carried heavy
+dependencies, a custom client build step, and a second form surface that no CLI
+profile relied on.
+
+At the same time, hosting a caller-supplied HTML page on loopback and waiting
+for a single validated browser submission remains a useful, self-contained
+primitive for future hosts and tools.
+
+### Decision
+
+Remove all JSON-form functionality from `@executablemd/web` and the CLI:
+`<WebForm>`, `installWebComponents()`, `useWebComponents()`,
+`installWebElicitation()`, JSON Schema / `uiSchema` form generation, the React /
+RJSF / Ajv client bundle, and `build:web` (superseding
+[DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation)).
+
+Retain `@executablemd/web` as a lean loopback page-hosting and single-submission
+wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
+`FormResponder`, `submitForm()`, `renderBody()`, `CONTENT_SECURITY_POLICY`,
+`SECURITY_HEADERS`, `parseJson()`, and `parseJsonObject()` (contract in
+[specs/web-form-spec.md](web-form-spec.md)).
+
+### Alternatives
+
+- Keeping `<WebForm>` and its RJSF/React/Ajv client stack alongside terminal
+  elicitation would preserve a large dependency graph and dual build pipeline
+  for an unused form surface.
+- Deleting `@executablemd/web` altogether would discard the hardened loopback
+  server, CSP enforcement, single-submission reservation, observed `204`
+  settlement, opener/responder seams, and Markdown body sanitizer.
+
+### Consequences
+
+- CLI commands and `xmd syntax` no longer register or document `<WebForm>`.
+- `@executablemd/web` ships no generated browser bundle and relaxes its CSP to
+  neither `style-src-attr 'unsafe-inline'` nor `font-src data:`.
+- Callers that want a browser interaction supply their own HTML, declared
+  same-origin assets, and optional synchronous `validate(value)` hook to
+  `usePageServer()` or `livePage()`.

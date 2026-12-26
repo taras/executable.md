@@ -14,19 +14,12 @@ import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { buildBunWeb } from "./build-bun.ts";
-import type { BunBundler } from "../build-web-client-bun.ts";
 import type { BunHostIdentity } from "./bun-host.ts";
 import { bunProcessHost } from "./bun-producer-process.ts";
 import { rolesForTarget } from "./bun-transfer.ts";
 import type { AdmittedTransfer, GitTransferProbe } from "./bun-transfer.ts";
-import { buildBunPreparedRecord, verifyBunWebCurrent } from "./prepared-bun.ts";
-import {
-  BUN_PREPARED_MARKER,
-  MARKDOWN_BOUNDARY_OUTPUT,
-  TTY_GENERATED_OUTPUT,
-  WEB_CLIENT_OUTPUT,
-} from "./prepared.ts";
+import { buildBunPreparedRecord } from "./prepared-bun.ts";
+import { BUN_PREPARED_MARKER, MARKDOWN_BOUNDARY_OUTPUT, TTY_GENERATED_OUTPUT } from "./prepared.ts";
 import { ensureDirectory } from "./prepare-claude.ts";
 import { prepareGhosttyVt } from "./prepare-ghostty-vt.ts";
 import { readMarkdownRecipe, verifyMarkdownModule } from "./prepare-markdown-boundary.ts";
@@ -119,7 +112,6 @@ export interface FullBunSetupOptions {
   readonly fixedSourceBeforeInstall: Readonly<Record<string, string>>;
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly git?: Pick<GitTransferProbe, "head">;
-  readonly bundler?: BunBundler;
   readonly prepareClaude?: () => Operation<void>;
   readonly prepareLocalMarkdown?: () => Operation<void>;
   readonly prepareLocalTty?: () => Operation<void>;
@@ -139,9 +131,9 @@ function assertFixedSourceUnchanged(
 }
 
 /**
- * Run the five Bun producers in order, recheck every fixed input and output
- * plus initial Web, settle all owned scratch, and publish
- * `node_modules/.xmd-bun-prepared.json` last through a single atomic rename.
+ * Run the four Bun producers in order, recheck every fixed input and output,
+ * settle all owned scratch, and publish `node_modules/.xmd-bun-prepared.json`
+ * last through a single atomic rename.
  */
 export function runFullBunSetup({
   root,
@@ -150,7 +142,6 @@ export function runFullBunSetup({
   fixedSourceBeforeInstall,
   environment = process.env,
   git,
-  bundler,
   prepareClaude,
   prepareLocalMarkdown,
   prepareLocalTty,
@@ -161,7 +152,7 @@ export function runFullBunSetup({
     const roles = rolesForTarget(host.target);
 
     // 1. Rebuild Claude adapter snapshot locally on every host.
-    console.log("▸ [1/5] preparing Claude adapter snapshot with Bun");
+    console.log("▸ [1/4] preparing Claude adapter snapshot with Bun");
     if (prepareClaude !== undefined) {
       yield* prepareClaude();
     } else {
@@ -179,7 +170,7 @@ export function runFullBunSetup({
     }
 
     // 2. Rebuild Markdown module on the two producers, or verify and publish transferred bytes.
-    console.log(`▸ [2/5] preparing Markdown boundary module (${roles.markdown})`);
+    console.log(`▸ [2/4] preparing Markdown boundary module (${roles.markdown})`);
     if (roles.markdown === "local") {
       if (prepareLocalMarkdown !== undefined) {
         yield* prepareLocalMarkdown();
@@ -224,7 +215,7 @@ export function runFullBunSetup({
     }
 
     // 3. Rebuild tty runtime on four POSIX hosts, or verify and publish transferred files on Windows.
-    console.log(`▸ [3/5] preparing terminal runtime (${roles.tty})`);
+    console.log(`▸ [3/4] preparing terminal runtime (${roles.tty})`);
     if (roles.tty === "local") {
       if (prepareLocalTty !== undefined) {
         yield* prepareLocalTty();
@@ -272,24 +263,14 @@ export function runFullBunSetup({
     }
 
     // 4. Fetch and verify the pinned Ghostty terminal module locally on every host.
-    console.log(`▸ [4/5] preparing Ghostty terminal module (${roles.ghostty})`);
+    console.log(`▸ [4/4] preparing Ghostty terminal module (${roles.ghostty})`);
     if (prepareGhostty !== undefined) {
       yield* prepareGhostty();
     } else {
       yield* prepareGhosttyVt(root);
     }
 
-    // 5. Build initial canonical Web client and its separate receipt.
-    console.log("▸ [5/5] building initial browser client with Bun");
-    yield* buildBunWeb({
-      root,
-      bun: host.bun,
-      outputPath: fileURLToPath(new URL(WEB_CLIENT_OUTPUT, root)),
-      canonical: true,
-      ...(bundler === undefined ? {} : { bundler }),
-    });
-
-    // Final recheck of every fixed input, layout, output and complete initial Web.
+    // Final recheck of every fixed input, layout, and output.
     const record = buildBunPreparedRecord({
       root: rootPath,
       host,
@@ -297,7 +278,6 @@ export function runFullBunSetup({
       git,
     });
     assertFixedSourceUnchanged(fixedSourceBeforeInstall, record.fixedSource);
-    verifyBunWebCurrent(rootPath);
 
     // Publish fixed readiness last through one same-directory atomic rename.
     const markerUrl = new URL(BUN_PREPARED_MARKER, root);

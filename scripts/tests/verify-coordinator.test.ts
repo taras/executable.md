@@ -37,8 +37,8 @@ const FILE: TrackedEntry = { kind: "file", digest: "abc123def456", executable: f
 const CLEAN: TrackedState = new Map([["a.ts", FILE]]);
 const DIRTY: TrackedState = new Map([["a.ts", { ...FILE, digest: "999999999999" }]]);
 
-const MANIFEST = "packages/web/node_modules/@rjsf/validator-ajv8/package.json";
-const OTHER_MANIFEST = "node_modules/@rjsf/validator-ajv8/package.json";
+const MANIFEST = "node_modules/rehype-sanitize/package.json";
+const OTHER_MANIFEST = "node_modules/.xmd-prepared/deno.lock";
 
 function whole(): Sensitive {
   return {
@@ -216,7 +216,7 @@ function results(lines: string[]): string[] {
 
 describe("CP1 — the topology is the producer, three consumers and an observer", () => {
   it("names them in one fixed order and runs nothing else", function* () {
-    expect([...PARTICIPANTS]).toEqual(["build:web", "deno", "node", "bun", "observer"]);
+    expect([...PARTICIPANTS]).toEqual(["build", "deno", "node", "bun", "observer"]);
     expect([...RUNTIMES]).toEqual(["deno", "node", "bun"]);
   });
 
@@ -224,7 +224,7 @@ describe("CP1 — the topology is the producer, three consumers and an observer"
     const { host, lines } = recorder({});
 
     expect(yield* verify(host)).toEqual(0);
-    expect(results(lines)).toEqual(["ok build:web", "ok deno", "ok node", "ok bun", "ok observer"]);
+    expect(results(lines)).toEqual(["ok build", "ok deno", "ok node", "ok bun", "ok observer"]);
   });
 
   it("reproduces as the whole topology rather than as one command", function* () {
@@ -324,7 +324,7 @@ describe("CP3 — the producer starts only once every consumer is cycling", () =
 
     expect(yield* verify(host)).toEqual(1);
     expect(results(lines)).toContain("FAILED node");
-    expect(results(lines)).toContain("ok build:web");
+    expect(results(lines)).toContain("ok build");
   });
 });
 

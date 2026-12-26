@@ -27,7 +27,7 @@ const require = createRequire(`${process.cwd()}/probe.mjs`);
  */
 const STORES = {
   pnpm: "tsx",
-  deno: "@rjsf/shadcn",
+  deno: "rehype-sanitize",
   workspace: "@executablemd/core",
 };
 

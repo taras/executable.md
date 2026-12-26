@@ -1114,14 +1114,10 @@ Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm as
 explicit host prerequisites, covering spaced paths, legacy string-only resume,
 live contention and explicit recovery. The matrix also runs
 `scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
-suite, while the Node and Bun shards exclude it. Within
-`bun-standalone.test.ts`, a dedicated native Bun Web client group invokes
-`scripts/build-web-client-bun.ts` offline into private scratch paths, verifies
-reproducibility, CSP/classic-script policy, decoded font and CSS parity, atomic
-replacement, failure refusal and halt settlement, and serves the freshly built
-candidate through `liveForm` with exact security headers and server validation,
-without modifying the Linux-generated module that the compiled executable row
-embeds.
+suite, while the Node and Bun shards exclude it. Within `bun-standalone.test.ts`, a dedicated `@executablemd/web` group exercises
+`livePage` and `renderBody` directly under Bun, serving a caller-supplied page
+and declared same-origin assets with exact security headers, custom submission
+validation (`422` refusal and `204` acceptance), and clean teardown.
 Before the suites, each row rebuilds the Claude module once and
 [compares it with the one Deno prepared](release-process-spec.md#preparing-it-with-bun)
 within five minutes. It then checks the Markdown module within five minutes.

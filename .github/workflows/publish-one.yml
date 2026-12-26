@@ -46,15 +46,8 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      # `@executablemd/web` ships a generated browser bundle that is not committed,
-      # and dnt packages it from the source tree. Building unconditionally keeps
-      # this job independent of which package it was asked for: `web` needs it for
-      # itself, and any dependent needs it because dnt builds siblings too.
       - name: Install dependencies
         run: deno task deps
-
-      - name: Build the browser bundle
-        run: deno task build:web
 
       # One attempt. The builder constructs this package's internal closure from
       # this checkout, so nothing here waits on npm indexing a sibling the

@@ -696,8 +696,8 @@ describe("Tier SYN — the named form", () => {
 
   it("SYN25h: documentation arrives with the bootstrap that registers, or not at all", function* () {
     // The whole point of one call: registrations and documentation arrive
-    // together or not at all. Two lists is what let a nested run register
-    // `<WebForm>` and then report it undocumented — a component it can run,
+    // together or not at all. Two lists is what let a nested run register a
+    // component and then report it undocumented — a component it can run,
     // described as undocumented.
     const { installation: marker } = stating(symbolsOf("Marker"));
     const without = String(yield* scoped(() => run('<Syntax names={["Marker"]} />\n', [marker])));

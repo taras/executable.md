@@ -69,7 +69,6 @@ export const PACKAGED_DOCUMENTATION = [
   "packages/agent/src/components.md",
   "packages/cli/src/components.md",
   "packages/testing/src/components.md",
-  "packages/web/src/components.md",
   "packages/git/src/composition/components.md",
 ];
 

@@ -142,8 +142,9 @@ export function* useWorkflowElicitation(): Operation<void> {
   ]);
 
   // `{ at: "min" }` is not decoration. Middleware installed at the default
-  // position runs outermost, so the CLI's WebForm provider — installed in an
-  // enclosing scope — would answer ahead of this one and nothing would suspend.
+  // position runs outermost, so the CLI's terminal form provider — installed in
+  // an enclosing scope — would answer ahead of this one and nothing would
+  // suspend.
   yield* Elicitation.around(
     {
       *elicit([request]: [ElicitationRequest], next): Operation<unknown> {

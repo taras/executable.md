@@ -475,56 +475,38 @@ digest carries valid provenance from this repository, not that it was attested
 exactly once — GitHub accepts more than one attestation for a subject, and
 verification is satisfied by any valid one.
 
-## 8. Browser assets (`@executablemd/web`)
+## 8. Preparation, build isolation, and release verification
 
-`packages/web`'s browser client (`packages/web/client/**`) bundles through
-`scripts/build-web-client.ts` (`deno task build:web`) into
-`packages/web/generated/client-bundle.ts` — gitignored, never committed. The
-Deno test suite (`scripts/tests/build-web-client.test.ts`) bundles and
-inspects the real output, asserting determinism, absence of eval and
-external-asset paths under the fixed CSP policy, that a build leaves the
-installed dependency tree and its manifests exactly as it found them, and that
-the build script writes its module wherever `--out` names. The suite writes to
-scratch paths of its own rather than to the generated path: that path is read by
-whatever else is running while the suite runs (AGENTS.md), and a test that took
-a turn at writing it would be a race rather than a check.
-
-The generated module is published through `replaceThroughStaging()` — staged
-beside the target under a name carrying a UUID, then renamed over it. Deno, Node
-and Bun resolve through that path while a build republishes it, and a direct
-write exposes a truncated file for as long as the write takes. A reader
-therefore sees the complete old module or the complete new one, never absence or
-partial text; the staged file belongs to the invocation on every exit path, so a
-halted or failed build leaves nothing beside the module. `deno task verify`
-proves this with live readers rather than by inspection.
-
-A build installs nothing: `deno task build:web` runs under node-modules and
-cache modes that cannot create, relink, or fetch, and refuses on an unprepared
-worktree (`scripts/preflight.ts`). `release.yml` compiles the binaries without
-going through `deno task build`, which compiles for the host — so the same
-`--node-modules-dir=none --cached-only --frozen` travels with the shared compile
-command instead (§10). `scripts/tests/publish-workflow-membership.test.ts`
-asserts those flags on that command, asserts that no workflow names the `xmd`
-entrypoint on a `deno compile` line of its own, and keeps the original
-per-invocation flag scan for every *other* entrypoint a workflow compiles.
+A build installs nothing: `deno task build`, `scripts/compile.ts`, and
+`release.yml`'s compile run under node-modules and cache modes
+(`--node-modules-dir=none --cached-only --frozen`) that cannot create, relink,
+or fetch, and refuse on an unprepared worktree (`scripts/preflight.ts`).
+`release.yml` compiles the binaries through the shared compile command (§10)
+rather than through `deno task build`, which compiles for the host.
+`scripts/tests/publish-workflow-membership.test.ts` asserts those isolation
+flags on that command, asserts that no workflow names the `xmd` entrypoint on a
+`deno compile` line of its own, asserts that preparation precedes building in
+`release.yml` and `publish-one.yml`, and keeps the per-invocation flag scan for
+every *other* entrypoint a workflow compiles.
 
 Preparation comes in two kinds, and only one of them is anybody's routine.
 **Host preparation** — `deno task deps`, and `deno task setup` around it — caches
-what the machine it runs on needs, and is what a developer and every ordinary CI
-job runs. The native `standalone-bun` rows are the exception: they receive
-generated modules and run [a dependency phase of their
-own](#the-native-dependency-phase). **Target preparation** — `deno task deps:target <target>` — caches the
-*selected target's* dependency graph, whether or not that target happens to match
-the runner's own platform, and exists solely for a release job and for
-`verify:clean`'s representative target. A local setup never performs it, so it
-never downloads five platforms' packages.
+what the machine it runs on needs, prepares the generated modules (§11–§14), and
+is what a developer and every ordinary CI job runs. The native `standalone-bun`
+rows are the exception: they receive generated modules and run [a dependency
+phase of their own](#the-native-dependency-phase). **Target preparation** —
+`deno task deps:target <target>` — caches the *selected target's* dependency
+graph, whether or not that target happens to match the runner's own platform,
+and exists solely for a release job and for `verify:clean`'s representative
+target. A local setup never performs it, so it never downloads five platforms'
+packages.
 
 `--cached-only` holds across the matrix because each job prepares its own
 target. `deno compile --target` resolves the npm packages of the platform it
 compiles *for*, which host preparation never cached — measured, a
 `x86_64-unknown-linux-gnu` compile on a host-prepared tree fails on
 `@msgpackr-extract/msgpackr-extract-linux-x64`. So every matrix job runs
-`deno task deps:target ${{ matrix.target }}` between the bundle build and the
+`deno task deps:target ${{ matrix.target }}` between host preparation and the
 compile. That step is `deno install --entrypoint --node-modules-dir=none
 --frozen` with the target's OS and architecture: it populates the job's Deno
 cache and neither replaces nor relinks `node_modules`. The target-to-platform
@@ -536,168 +518,63 @@ precede compilation inside the build job, requires the compile to keep
 smoke to sit between the compile and the attestation on the runnable member.
 
 `deno task verify:clean` exercises that same sequence against a prepared clone,
-offline, for the representative `x86_64-unknown-linux-gnu` — proving the compile
-fetches nothing and changes neither dependency layout nor the lock, and that
-target preparation itself leaves the host tree and lock untouched. It closes
-with the concurrent interference proof: `deno task build:web` republishing the
-generated module while Deno, Node and Bun resolve and read through the same
-`node_modules` and import that module, followed by one comparison of tracked
-files, `node_modules` and `deno.lock`. It runs no application suite — those are
-the dedicated CI jobs `green` requires (AGENTS.md, #546).
+offline, for the representative `x86_64-unknown-linux-gnu` — proving `deno task
+build` and the release compile fetch nothing and change neither dependency
+layout nor the lock, and that target preparation itself leaves the host tree and
+lock untouched. It closes with the concurrent interference proof (`deno task
+verify`): `deno task build` running while Deno, Node and Bun resolve and read
+through the same `node_modules` (including `rehype-sanitize` under Deno) and
+import the prepared `packages/core/generated/markdown-boundary.ts` module,
+followed by one comparison of tracked files, `node_modules` and `deno.lock`. It
+runs no application suite — those are the dedicated CI jobs `green` requires
+(AGENTS.md, #546).
 
 Host preparation is `deno task deps`, which owns `node_modules/`, the cached
-module graphs, and the `sideEffects` fact. Every job that builds, packages,
-publishes, or releases the workspace runs it and then `deno task build:web`; a
-release job adds target preparation on top, for the target it is compiling:
+module graphs, and the prepared generated modules (§11–§14). Every job that
+builds, packages, publishes, or releases the workspace runs it first; a release
+job adds target preparation on top, for the target it is compiling:
 
-- **`ci.yml`'s `test-deno` job**, because the suite builds the CLI's npm artifact
-  and dnt packages `@executablemd/web` along with it.
+- **`ci.yml`'s `test-deno` job**, before typechecking, workflow-generation
+  checks, and running the Deno shards.
 - **`ci.yml`'s `test-node` job**, before `pnpm install` rather than after:
-  the Node typecheck resolves the module's literal dynamic import, and
-  `deno task deps` rewrites `node_modules` into Deno's layout, so pnpm's install
-  has to come last. The build between them changes nothing there.
+  `deno task deps` prepares the generated modules and rewrites `node_modules`
+  into Deno's layout, so pnpm's install runs after it to establish the Node
+  layout.
+- **`ci.yml`'s `test-bun` job**, before `bun install` and the Bun shards.
 - **`ci.yml`'s `standalone-bun-inputs` job**, whose generated modules every
   `standalone-bun` row compiles into the standalone Bun executable (§10).
-- **`ci.yml`'s `jsr` job**, so the dry run validates the artifact the release
-  uploads rather than a bundle-less variant of it.
-- **`ci.yml`'s `smoke` job**, through the root `build` task, which chains the
-  bundle build ahead of `deno compile`.
-- **`publish-one.yml`**, unconditionally rather than only for `packages/web` —
-  dnt builds a package's workspace siblings too.
+- **`ci.yml`'s `jsr` job**, so the dry run validates the prepared workspace that
+  the release uploads.
+- **`ci.yml`'s `smoke` job**, through `deno task setup` before running the
+  README's Build target.
+- **`publish-one.yml`**, before `scripts/build-npm.ts`.
 - **`publish-packages.yml`'s `jsr` job**, generated from
-  `scripts/gen-publish-workflow.md`.
-- **`release.yml`**, before the matrix compile step. It invokes `deno compile`
-  directly rather than through the root task, so it needs its own step.
+  `scripts/gen-publish-workflow.md` and held by
+  `scripts/tests/publish-workflow-generator.test.ts` to run `deno task deps`
+  before `deno publish`.
+- **`release.yml`**, before target preparation and `scripts/compile.ts`.
 
-Neither publishing nor compiling reports the omission. `deno publish` finds the
-negated glob matching nothing and says so quietly; `deno compile` succeeds and
-produces a binary that runs, serves a page, and cannot load its client. The
-ordering is therefore asserted by test — `scripts/tests/publish-workflow-generator.test.ts`
-for the JSR job and `scripts/tests/publish-workflow-membership.test.ts` for the
-release workflow — and `ci.yml`'s smoke job serves a real form from the compiled
-binary and reads the client asset back over HTTP, which is the only check that
-can tell an embedded bundle from a missing one.
+`ci.yml`'s `smoke` job is where every compiled-binary property is proved,
+because each one depends on `deno compile` having kept something:
+`scripts/smoke-foreground.ts` for a foreground command's live output and exit
+status, `scripts/smoke-loaded-copy.ts` for a declaration crossing into the
+bundled engine, `scripts/smoke-fetch.ts` for `<Fetch>` — a core component
+resolving from the module graph, requesting through the contextual Fetch
+adapter, and binding a detached response, against a loopback server the script
+owns — `scripts/smoke-run-composition.ts` for repository composition, and
+`scripts/smoke-documentation.ts` for packaged component documentation.
+`scripts/tests/ci-workflow.test.ts` holds the job to naming them, so removing a
+script is not a proof silently withdrawn.
 
-That job is where every claim about the *compiled* binary is proved, because
-each one depends on `deno compile` having kept something: `scripts/smoke-foreground.ts`
-for a foreground command's live output and exit status, `scripts/smoke-loaded-copy.ts`
-for a declaration crossing into the bundled engine, and `scripts/smoke-fetch.ts`
-for `<Fetch>` — a core component resolving from the module graph, requesting
-through the contextual Fetch adapter, and binding a detached response, against a
-loopback server the script owns. `scripts/tests/ci-workflow.test.ts` holds the
-job to naming them, so removing a script is not a proof silently withdrawn.
+`scripts/lib/staged-write.ts` publishes generated modules through
+`replaceThroughStaging()` — staged beside the target under a name carrying a
+UUID, then renamed over it — so a concurrent preparation cannot delete another's
+staging, a cancelled one waits for its own in-flight write before removing it,
+and a reader sees either every old byte or every new one.
 
-A job that skipped the build fails with a module-not-found naming a path nobody
-chose, which is why `packages/web/src/assets.ts` reports the missing bundle by
-naming the command instead.
-
-The module is gitignored, so `deno publish` excludes it by default and then
-refuses the package: it sits in the module graph and would not exist at runtime.
-`packages/web/deno.json` un-excludes it with a negated `publish.exclude` glob, so
-the published package carries the bundle it needs while the repository still does
-not track it.
-
-On the Deno contributor and release route, tree-shaking the dead
-runtime-validator path out of the bundle needs `@rjsf/validator-ajv8` declared
-side-effect-free, which the package ships without. `deno task deps` records that
-fact, and `scripts/build-web-client.ts` asserts it and fails pointing at
-`deno task setup` when it is absent.
-
-It is recorded on *every* installed copy, because the Deno/pnpm tree is a union
-of two stores and which copy the bundler reads depends on how it resolves:
-Deno's automatic mode reaches the root store, while `--node-modules-dir=manual`
-resolves the way Node does and reaches pnpm's copy under
-`packages/web/node_modules` — the difference between a 606 KB tree-shaken
-bundle and a 734 KB one carrying `new Function`. `pnpm install` restores its own
-copy from its store, so `deno task setup` records the fact after it rather than
-before.
-
-`scripts/lib/staged-write.ts` writes through a staged file named for the
-invocation and renames it into place, so a concurrent preparation cannot delete
-another's staging, a cancelled one waits for its own in-flight write before
-removing it, and a reader sees either every old byte or every new one.
-
-`deno task build:web` (`scripts/build-web-client.ts`) is the contributor and
-release producer; `scripts/build-web-client-bun.ts` is the separate native Bun
-producer described below. Both share `scripts/lib/web-client-assets.ts` for
-stylesheet assembly and staged publication, and `scripts/lib/web-client-module.ts`
-for module serialization. The serializer touches no host, so
-`scripts/tests/web-client-module.test.ts` loads generated modules and checks
-their round-trip and byte-length contract under Deno, Node, and Bun.
-
-A publishable `@executablemd/web` is an atomic configuration state: public
-`deno.json` identity and `exports`, `private` cleared from `package.json`,
-`build:web` run immediately before both JSR and npm packaging, and explicit
-inclusion of `generated/client-bundle.ts` in both published artifacts. The
-configuration elements change atomically; the package is never published
-without its browser asset and never published while private.
-
-### Building the browser client with Bun
-
-`bun --no-install scripts/build-web-client-bun.ts [--out <path>]` produces the
-same `packages/web/generated/client-bundle.ts` shape offline with Bun 1.5.0 as
-the only JavaScript runtime. It is a low-level native producer probe for a
-separate checkout that [the native dependency phase](#the-native-dependency-phase)
-installed, and is also invoked by `scripts/setup-bun.ts` and
-`scripts/build-bun.ts --web-only` (§10). Alone, it installs no workspace
-dependency, rewrites no manifest, records no readiness and is not a setup
-command; `deno task setup` and `deno task build:web` remain the contributor and
-release route.
-
-When invoked through `scripts/setup-bun.ts` or
-`bun --no-install --no-env-file scripts/build-bun.ts --web-only`, canonical
-publication writes `packages/web/generated/client-bundle.ts` and then its
-separate receipt `packages/web/generated/.bun-client.json` through
-`replaceThroughStaging()`, recording the Web input fingerprint plus module byte
-length and SHA-256 without rewriting fixed readiness
-(`node_modules/.xmd-bun-prepared.json`). Explicit `--out <path>` writes only to
-that private destination and leaves both canonical files untouched.
-
-- Without an argument it writes `packages/web/generated/client-bundle.ts`.
-- With one `--out <path>` (a nonempty non-flag path, absolute or relative to the
-  caller's working directory) it writes to that private destination and leaves
-  the default path untouched.
-
-Any other argument, missing or duplicate flag, Bun version other than 1.5.0,
-Deno preparation marker (`node_modules/.xmd-prepared`), or missing native layout
-path is refused before bundling starts.
-
-Bundling runs in memory through `Bun.build` on `packages/web/client/main.tsx`
-(`target: "browser"`, `format: "iife"`, `packages: "bundle"`, `minify: true`,
-`splitting: false`, `sourcemap: "none"`, `env: "disable"`, and
-`process.env.NODE_ENV` defined as `"production"`). Rather than mutating any
-installed manifest, the builder verifies `@rjsf/validator-ajv8@6.7.1` in
-`packages/web/node_modules`, refuses any conflicting `sideEffects` value (absent
-or `false` is accepted), confirms that `Bun.resolveSync` resolves the bare
-specifier to that member's `lib/index.js`, and supplies `sideEffects: false`
-through a build-local `onResolve` plugin anchored solely to bare
-`@rjsf/validator-ajv8`. Deep imports such as `createPrecompiledValidator.js`
-continue through ordinary resolution. The build requires one nonempty JavaScript
-entry-point artifact with no chunks, sourcemaps, external URLs or runtime
-imports.
-
-Stylesheet assembly reads `@rjsf/shadcn@6.7.1` (`dist/default.css`) and the six
-pinned `@fontsource/montserrat@5.3.0` and `@fontsource/space-mono@5.3.0` WOFF2
-files directly from `packages/web/node_modules`, joined verbatim with
-`packages/web/client/theme/mx-brutalist.css` through
-`scripts/lib/web-client-assets.ts`. Because both producers share this exact
-assembly over the same pinned inputs, `themeCss` matches the Deno reference byte
-for byte. JavaScript determinism is independent per bundler: repeated clean Bun
-builds reproduce byte-identical `clientJs`, `themeCss` and module output, with
-no requirement that Bun and Deno emit identical JavaScript bytes and no recipe
-hash for `clientJs` or `client-bundle.ts`
-([DEC-037](decisions.md#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation)).
-
-In-memory build promises and directory creation settle before cancellation
-exits, and publication uses `replaceThroughStaging()` only after assembly and
-validation succeed. A failed or halted invocation leaves any existing file
-intact and leaves no staging residue.
-
-Every `standalone-bun` row exercises this command in private scratch and serves
-the freshly built candidate through `liveForm` inside
-`scripts/tests/bun-standalone.test.ts`. The Linux-generated modules from
-`standalone-bun-inputs`, including Web, remain the input that every native
-`standalone-bun` executable embeds and that every release packages.
+`@executablemd/web` carries no generated browser bundle; callers supply their
+own HTML and declared same-origin assets to `livePage()` or `usePageServer()`
+([specs/web-form-spec.md](web-form-spec.md)).
 
 ### What a release must publish for `xmd upgrade`
 
@@ -881,8 +758,7 @@ symlinked roots, or unprepared checkouts before importing Effection:
 - **Separate Bun-prepared route**
   (`bun --no-install --no-env-file scripts/compile-bun.ts [--output <path>]`):
   selected on a Bun layout. Requires valid fixed readiness
-  (`node_modules/.xmd-bun-prepared.json`) and a current canonical Web module and
-  receipt (`packages/web/generated/.bun-client.json`), validates documentation,
+  (`node_modules/.xmd-bun-prepared.json`), validates documentation,
   and compiles through staged same-filesystem atomic rename without unlinking
   any existing target first. An absent or invalid Bun record never falls back to
   the Deno route.
@@ -901,9 +777,7 @@ Contributor worktrees remain on `deno task setup`.
 
 ```sh
 bun --no-install --no-env-file scripts/setup-bun.ts
-bun --no-install --no-env-file scripts/build-bun.ts --web-only
-bun --no-install --no-env-file scripts/build-bun.ts --web-only --out /tmp/client.ts
-bun --no-install --no-env-file scripts/compile-bun.ts --output dist/existing-web
+bun --no-install --no-env-file scripts/compile-bun.ts --output dist/xmd-bun
 bun --no-install --no-env-file scripts/build-bun.ts
 ```
 
@@ -926,7 +800,7 @@ Effection.
    non-translated hardware execution on macOS and Windows. Producer and receiver
    roles follow one host table:
 
-   | Native target | Claude | Markdown | tty | Ghostty | Web and executable |
+   | Native target | Claude | Markdown | tty | Ghostty | Executable |
    | --- | --- | --- | --- | --- | --- |
    | `aarch64-apple-darwin` | local | local | local | local | local |
    | `x86_64-apple-darwin` | local | transfer | local | local | local |
@@ -952,24 +826,24 @@ Effection.
    in a clean private environment through a joined child that stops on
    `SIGINT`/`SIGTERM` before comparing `bun.lock`. It immediately validates the
    isolated store layout and §10 direct package identities before importing
-   Effection, then runs Claude (§11), Markdown (§13), tty (§12), Ghostty (§14)
-   and initial canonical Web (§8) in order.
+   Effection, then runs Claude (§11), Markdown (§13), tty (§12) and Ghostty (§14)
+   in order.
 4. **Readiness publication and offline builds.** After rechecking fixed inputs,
-   installed layout, fixed outputs and complete initial Web, setup publishes
+   installed layout and fixed outputs, setup publishes
    `node_modules/.xmd-bun-prepared.json` last via `replaceThroughStaging()`.
-   `scripts/build-bun.ts` (`[--output <path>]` or `--web-only [--out <path>]`)
+   `scripts/build-bun.ts [--output <path>]`
    and Bun-routed `scripts/compile-bun.ts` run completely offline: full build
-   validates documentation first, regenerates canonical Web and its separate
-   receipt, and compiles to a unique same-filesystem sibling renamed once over
-   the target. On failure or cancellation, prior complete executables remain
-   intact and a failed setup leaves no valid readiness certificate.
+   validates documentation first and compiles to a unique same-filesystem
+   sibling renamed once over the target. On failure or cancellation, prior
+   complete executables remain intact and a failed setup leaves no valid
+   readiness certificate.
 
 `ci.yml`'s `standalone-bun-inputs` job runs on `ubuntu-24.04`, verifies Deno
 2.9.5, and uploads `bun-markdown` and `bun-markdown-tty` alongside
 `standalone-bun-inputs`. After the existing suites, every `standalone-bun` row
 downloads its matching packet (for the three receiving rows) and runs
 `scripts/test-bun-setup.ts` in a separate disposable checkout within 35 minutes,
-proving cold refusal, fresh setup, transfer admission, fixed and Web drift
+proving cold refusal, fresh setup, transfer admission, fixed drift
 refusal, offline builds and binary behavior without mutating the reference row's
 supplied Linux modules.
 The Windows row launches the proof from PowerShell, as it does the standalone
@@ -977,8 +851,8 @@ cancellation suite. The cancellation check requires the temporary
 process-control helper directory to be removed.
 
 It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
-module into one, which would give each the same `import.meta.url` and send six
-`components.md` lookups to one address. The build states each module's repository
+module into one, which would give each the same `import.meta.url` and send every
+`components.md` lookup to one address. The build states each module's repository
 path in place of that shared URL and embeds each asset at its repository path, so
 the lookup in §9 is unchanged. Those paths resolve from the entry's URL, so the
 build's entry is a module of its own at the repository root.
@@ -993,15 +867,14 @@ through their manifests.
 `scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
 directory: eval blocks against the source entrypoint, packaged documents and
 documentation, a build with the documents left out, help, formatting, a Plugin,
-the browser client, a worker relaunch and a reopened REPL session. No runtime is
+a worker relaunch and a reopened REPL session. No runtime is
 on the executable's `PATH`, its package cache is empty and its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a
-fallback. A separate group in the same suite exercises
-`scripts/build-web-client-bun.ts` offline against private scratch paths,
-verifying determinism, policy, CSS/font parity, atomic replacement and
-live-form serving of the freshly built candidate while leaving the supplied
-Linux-generated modules intact for the compiled executable (§8).
+fallback. A separate group in the same suite exercises `@executablemd/web`'s
+`livePage` and `renderBody` directly under Bun, serving a caller-supplied page
+and declared same-origin assets with exact security headers, custom submission
+validation (`422` refusal and `204` acceptance), and clean teardown.
 
 On macOS and Linux the executable needs no native addon. On Windows it carries
 one: `@effectionx/process` stops a child through `ctrlc-windows`, an addon that

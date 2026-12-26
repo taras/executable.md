@@ -1,16 +1,10 @@
 /**
  * The package's JSON boundary.
  *
- * A WebForm declaration arrives as an unknown value — a structured value a
- * document bound, or text a document captured — and everything downstream
- * treats it as JSON: it is validated as a schema, embedded in a script the
- * browser loads, and fingerprinted for the journal. Parsing is what earns the
- * type. Nothing here asserts it, so a value that is not JSON is refused where it
+ * Submissions and caller-supplied values arrive as unknown values and
+ * everything downstream treats them as JSON. Parsing is what earns the type.
+ * Nothing here asserts it, so a value that is not JSON is refused where it
  * enters rather than discovered later by something that assumed it.
- *
- * `Json` is recursive and package-private. This is deliberately not
- * `@executablemd/core`'s parser: the package does not depend on core, and it
- * will not until the component slice needs the Component Api.
  */
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };

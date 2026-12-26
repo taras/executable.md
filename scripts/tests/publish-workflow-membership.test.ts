@@ -59,28 +59,7 @@ function* workflow(): Operation<string> {
   return yield* readTextFile(new URL(".github/workflows/publish-packages.yml", repoRoot));
 }
 
-/**
- * `deno compile` embeds the generated browser bundle by following its literal
- * dynamic import, and compiles without complaint when the file is absent —
- * producing a binary that runs, serves a page, and cannot load its client. The
- * order is asserted because nothing else reports it.
- */
 describe("release.yml binary compilation", () => {
-  it("builds the browser bundle before compiling", function* () {
-    const workflow = yield* readTextFile(RELEASE_WORKFLOW);
-
-    // Executable lines only: the comment beside the build step names the
-    // compile command too, and matching prose would compare the wrong
-    // positions.
-    const steps = workflow.split("\n").filter((line) => !line.trim().startsWith("#"));
-    const build = steps.findIndex((line) => line.includes("deno task build:web"));
-    const compile = steps.findIndex((line) => line.includes(COMPILE_COMMAND));
-
-    expect(build).toBeGreaterThan(-1);
-    expect(compile).toBeGreaterThan(-1);
-    expect(build).toBeLessThan(compile);
-  });
-
   /**
    * A compile that produces published binaries is invoked directly rather
    * than through `deno task build`, so it carries its own isolation. Without
@@ -179,17 +158,19 @@ describe("release.yml binary compilation", () => {
 
   /**
    * A build installs nothing (AGENTS.md), so every workflow that builds on a
-   * fresh checkout prepares first. Left out, the release fails at the preflight
-   * rather than producing a bundle-less binary — but it fails at tag time,
+   * fresh checkout prepares first. Left out, the release fails at tag time,
    * which is the wrong moment to find out.
    */
   it("prepares dependencies before building, in every workflow that builds", function* () {
-    for (const workflow of [RELEASE_WORKFLOW, PUBLISH_ONE_WORKFLOW]) {
+    for (const [workflow, buildCommand] of [
+      [RELEASE_WORKFLOW, COMPILE_COMMAND],
+      [PUBLISH_ONE_WORKFLOW, "scripts/build-npm.ts"],
+    ] as const) {
       const steps = (yield* readTextFile(workflow))
         .split("\n")
         .filter((line) => !line.trim().startsWith("#"));
       const deps = steps.findIndex((line) => line.includes("deno task deps"));
-      const build = steps.findIndex((line) => line.includes("deno task build:web"));
+      const build = steps.findIndex((line) => line.includes(buildCommand));
 
       expect({ workflow: workflow.pathname, deps: deps > -1 && deps < build }).toEqual({
         workflow: workflow.pathname,

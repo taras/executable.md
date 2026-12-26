@@ -20,7 +20,7 @@ import type { ServerResponse } from "node:http";
 
 export interface ResponseChannel {
   head(status: number, headers: Record<string, string>): void;
-  end(body?: string): void;
+  end(body?: string | Uint8Array): void;
   /**
    * Resolves on `finish`, and only on `finish`.
    *
@@ -74,7 +74,7 @@ export function nodeResponseChannel(res: ServerResponse): Operation<ResponseChan
         head(status: number, headers: Record<string, string>): void {
           res.writeHead(status, headers);
         },
-        end(body?: string): void {
+        end(body?: string | Uint8Array): void {
           res.end(body);
         },
         finished: settled.operation,

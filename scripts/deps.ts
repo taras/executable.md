@@ -17,8 +17,7 @@
  * 3. `deno install --entrypoint --frozen` over the entry points a build and a
  *    compile walk, so their module graphs are cached and every later phase can
  *    run `--cached-only`.
- * 4. The `sideEffects` fact the bundle needs (`lib/side-effect-free.ts`).
- * 5. The record `lib/prepared.ts` describes — a copy of each input — so a build
+ * 4. The record `lib/prepared.ts` describes — a copy of each input — so a build
  *    can tell a prepared tree from an unprepared one without resolving a single
  *    dependency.
  *
@@ -40,7 +39,6 @@ import { prepareGhosttyVt } from "./lib/prepare-ghostty-vt.ts";
 import { prepareMarkdownBoundary } from "./lib/prepare-markdown-boundary.ts";
 import { prepareTty } from "./lib/prepare-tty.ts";
 import { PREPARED_INPUTS, PREPARED_MARKER, recordedCopy } from "./lib/prepared.ts";
-import { normalizeEvery, sideEffectFreeManifests } from "./lib/side-effect-free.ts";
 
 const repoRoot = new URL("../", import.meta.url);
 
@@ -50,8 +48,6 @@ const repoRoot = new URL("../", import.meta.url);
  * is an installer.
  */
 const ENTRYPOINTS = [
-  "scripts/build-web-client.ts",
-  "packages/web/client/main.tsx",
   "packages/cli/src/compiled.ts",
   "scripts/compile.ts",
   "scripts/verify-clean.ts",
@@ -71,20 +67,6 @@ function* deno(args: string[]): Operation<void> {
 }
 
 /**
- * Record the fact on every installed copy. Separate from the install because
- * `pnpm install` restores its own copy from the store, so setup runs this again
- * after it (`scripts/setup.ts`).
- */
-export function* recordSideEffectFree(): Operation<void> {
-  const written = yield* normalizeEvery(sideEffectFreeManifests(repoRoot));
-  console.log(
-    written > 0
-      ? `recorded @rjsf/validator-ajv8 as side-effect-free (${written} copy/copies)`
-      : "@rjsf/validator-ajv8 is already recorded as side-effect-free",
-  );
-}
-
-/**
  * `--frozen` throughout: `deno.lock` is tracked, and preparation that quietly
  * rewrote it would leave a clean worktree dirty. A stale lock fails here with
  * Deno's own message, and `deno install` without the flag is how it is updated.
@@ -97,8 +79,6 @@ export function* installDependencies(): Operation<void> {
   yield* prepareTty(repoRoot);
   yield* prepareGhosttyVt(repoRoot);
   yield* deno(["install", "--entrypoint", "--frozen", ...ENTRYPOINTS]);
-
-  yield* recordSideEffectFree();
 
   // `rm` first: an earlier preparation left a file where this directory goes.
   yield* rm(new URL(PREPARED_MARKER, repoRoot), { recursive: true, force: true });

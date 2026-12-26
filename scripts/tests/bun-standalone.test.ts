@@ -32,50 +32,29 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cp, lstat, readdir, realpath, stat, symlink } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { cp, readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { scoped, sleep, spawn, until, withResolvers } from "effection";
+import { scoped, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
-import { FormAssets, readAssets } from "../../packages/web/src/assets.ts";
-import { liveForm } from "../../packages/web/src/live-form.ts";
+import type { Json } from "../../packages/web/src/json.ts";
+import { livePage } from "../../packages/web/src/live-page.ts";
+import { renderBody } from "../../packages/web/src/markdown.ts";
 import { FormOpener } from "../../packages/web/src/opener.ts";
-import { PAGE_SHELL, SECURITY_HEADERS } from "../../packages/web/src/page.ts";
+import { SECURITY_HEADERS } from "../../packages/web/src/page.ts";
 import { FormResponder, submitForm } from "../../packages/web/src/responder.ts";
 import { portRefuses } from "../../packages/web/tests/server-support.ts";
-import { buildWebClientWithBun, runBuildWebClientBun } from "../build-web-client-bun.ts";
-import type { BunBundler } from "../build-web-client-bun.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
-import { checkGenerated } from "../lib/consumer-cycle.ts";
-import { PREPARED_MARKER } from "../lib/prepared.ts";
-import { CLIENT_ENTRY, FONT_FACES, fontFilePath } from "../lib/web-client-assets.ts";
-import {
-  byteLength,
-  generatedModule,
-  incomplete as incompleteModule,
-} from "../lib/web-client-module.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
-import {
-  assertBrutalistPalette,
-  assertClassicScript,
-  assertCssExactOrder,
-  assertDecodedFontsMatch,
-  assertExactModuleContract,
-  assertFixedValidatorPath,
-  assertNoEvalPath,
-  assertNoNonSelfAssets,
-  assertPageLayoutAndWidgets,
-  assertThemeAndFontRules,
-} from "./web-client-assertions.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TIMEOUT = 60_000;
@@ -238,7 +217,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       ["TempDir", "packages/core/src/components/components.md"],
       ["Prompt", "packages/agent/src/components.md"],
       ["Testing", "packages/testing/src/components.md"],
-      ["WebForm", "packages/web/src/components.md"],
       ["Repository", "packages/git/src/composition/components.md"],
     ]) {
       const described = yield* xmd.run(["syntax", name]);
@@ -347,43 +325,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(refused.stderr).not.toContain("vacant-sibling");
 
     expect(yield* until(readdir(xmd.cache))).toEqual([]);
-  });
-
-  it("serves the browser client it embeds", function* () {
-    const xmd = yield* useElsewhere(binary);
-    yield* writeTextFile(
-      join(xmd.directory, "form.md"),
-      '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
-    );
-    const served = yield* timebox(TIMEOUT, function* () {
-      const form = yield* exec(shellQuote(binary), {
-        arguments: ["run", "form.md"],
-        cwd: xmd.directory,
-        // No command to open a browser with, so the form only prints its URL.
-        env: { ...environment(xmd.directory), PATH: xmd.directory, ...xmd.packages },
-      });
-      const output = yield* form.stderr;
-      const decoder = new TextDecoder();
-      let printed = "";
-      let url: string | undefined;
-      while (url === undefined) {
-        const next = yield* output.next();
-        if (next.done) {
-          throw new Error(`the form ended before it printed a URL\n${printed}`);
-        }
-        printed += decoder.decode(next.value, { stream: true });
-        url = /http:\/\/127\.0\.0\.1:\d+\/f\/[\w-]+\/(?=\s)/.exec(printed)?.[0];
-      }
-      const page = yield* fetch(url).expect().text();
-      const client = yield* fetch(`${url}client.js`).expect().text();
-      return { page, client };
-    });
-    if (served.timeout) {
-      throw new Error("the standalone executable never served its form");
-    }
-    expect(served.value.page).toContain('<div id="root"></div>');
-    const { clientJs } = yield* until(import("../../packages/web/generated/client-bundle.ts"));
-    expect(served.value.client === clientJs).toBe(true);
   });
 
   it("relaunches itself as a test-agent worker", function* () {
@@ -609,13 +550,7 @@ describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: fal
     expect(yield* resolved("effection", join(ROOT, "packages/core"))).toBe(effection);
     expect(yield* resolved("effection", cli)).toBe(effection);
 
-    for (const specifier of [
-      "@rjsf/shadcn/lib/Theme/index.js",
-      "@rjsf/validator-ajv8",
-      "react",
-      "@fontsource/montserrat/files/montserrat-latin-400-normal.woff2",
-      "@fontsource/space-mono/files/space-mono-latin-400-normal.woff2",
-    ]) {
+    for (const specifier of ["remark", "remark-rehype", "rehype-sanitize", "rehype-stringify"]) {
       yield* resolved(specifier, web);
     }
   });
@@ -628,585 +563,90 @@ describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: fal
   });
 });
 
-interface Gate {
-  readonly promise: Promise<void>;
-  open(): void;
-}
+describe(
+  "@executablemd/web livePage under Bun",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    it("serves a caller-supplied page with exact security headers, validation and teardown", function* () {
+      const bodyHtml = renderBody(
+        "# Check title\n\nProvide the code.\n\n<script>alert(1)</script>",
+      );
+      expect(bodyHtml).toContain("<h1>Check title</h1>");
+      expect(bodyHtml).toContain("<p>Provide the code.</p>");
+      expect(bodyHtml).not.toContain("<script>");
 
-function gate(): Gate {
-  let open = (): void => {};
-  const promise = new Promise<void>((resolve) => {
-    open = () => resolve();
-  });
-  return { promise, open };
-}
+      const pageHtml = [
+        "<!doctype html>",
+        '<html lang="en">',
+        '<head><meta charset="utf-8"><link rel="stylesheet" href="theme.css"></head>',
+        `<body><main>${bodyHtml}</main><script src="app.js"></script></body>`,
+        "</html>",
+      ].join("");
+      const appJs = 'document.documentElement.dataset.ready = "1";';
+      const themeCss = "main { max-width: 40rem; }";
 
-function* linkDirectory(source: string, dest: string): Operation<void> {
-  const target = yield* until(realpath(source));
-  yield* until(symlink(target, dest, WINDOWS ? "junction" : "dir"));
-}
-
-/**
- * Create a disposable native checkout copy whose mutated files live privately
- * inside the temporary directory so no cache-backed link in the real checkout
- * is ever modified. Directory links target canonical real directories (NTFS
- * junctions on Windows) rather than copying `.bun` reparse points verbatim.
- */
-function* useDisposableWebCheckout(): Operation<string> {
-  const copy = yield* until(realpath(yield* useTempDirectory("xmd-bun-web-damage-")));
-  const bunStoreSrc = join(ROOT, "node_modules/.bun");
-  const bunStoreDest = join(copy, "node_modules/.bun");
-  yield* ensureDir(bunStoreDest);
-
-  const validatorReal = yield* until(
-    realpath(join(ROOT, "packages/web/node_modules/@rjsf/validator-ajv8")),
-  );
-  const validatorStoreEntry = relative(yield* until(realpath(bunStoreSrc)), validatorReal).split(
-    /[\\/]/,
-  )[0]!;
-
-  const validatorNodeModulesSrc = join(bunStoreSrc, validatorStoreEntry, "node_modules");
-  const validatorNodeModulesDest = join(bunStoreDest, validatorStoreEntry, "node_modules");
-  yield* ensureDir(join(validatorNodeModulesDest, "@rjsf"));
-  yield* until(
-    cp(validatorReal, join(validatorNodeModulesDest, "@rjsf/validator-ajv8"), { recursive: true }),
-  );
-  for (const entry of yield* until(readdir(validatorNodeModulesSrc))) {
-    if (entry.startsWith(".")) {
-      continue;
-    }
-    const entrySrc = join(validatorNodeModulesSrc, entry);
-    const entryDest = join(validatorNodeModulesDest, entry);
-    if (entry.startsWith("@")) {
-      yield* ensureDir(entryDest);
-      for (const member of yield* until(readdir(entrySrc))) {
-        if (entry === "@rjsf" && member === "validator-ajv8") {
-          continue;
+      const validate = (value: Json) => {
+        if (
+          typeof value !== "object" ||
+          value === null ||
+          Array.isArray(value) ||
+          typeof value.code !== "string" ||
+          value.code.length < 10
+        ) {
+          return [{ path: "code", message: "must be at least 10 characters" }];
         }
-        yield* linkDirectory(join(entrySrc, member), join(entryDest, member));
-      }
-      continue;
-    }
-    yield* linkDirectory(entrySrc, entryDest);
-  }
+        return undefined;
+      };
 
-  yield* ensureDir(join(copy, "packages/web/node_modules/@rjsf"));
-  yield* ensureDir(join(copy, "packages/web/node_modules/@fontsource"));
-  yield* copyFile(join(ROOT, "packages/web/package.json"), join(copy, "packages/web/package.json"));
-  yield* until(
-    cp(join(ROOT, "packages/web/client"), join(copy, "packages/web/client"), { recursive: true }),
-  );
-
-  const webModules = join(ROOT, "packages/web/node_modules");
-  for (const entry of yield* until(readdir(webModules))) {
-    if (entry.startsWith(".")) {
-      continue;
-    }
-    const entrySrc = join(webModules, entry);
-    const entryDest = join(copy, "packages/web/node_modules", entry);
-    if (entry.startsWith("@")) {
-      yield* ensureDir(entryDest);
-      for (const member of yield* until(readdir(entrySrc))) {
-        const name = `${entry}/${member}`;
-        const source = join(entrySrc, member);
-        const dest = join(entryDest, member);
-        if (name === "@rjsf/validator-ajv8") {
-          yield* linkDirectory(join(validatorNodeModulesDest, "@rjsf/validator-ajv8"), dest);
-        } else if (name === "@fontsource/space-mono") {
-          yield* until(cp(yield* until(realpath(source)), dest, { recursive: true }));
-        } else {
-          yield* linkDirectory(source, dest);
-        }
-      }
-      continue;
-    }
-    yield* linkDirectory(entrySrc, entryDest);
-  }
-  return copy;
-}
-
-function* assertGeneratedLine(
-  stdout: string,
-  expectedPath: string,
-  expectedBytes: number,
-): Operation<void> {
-  const match = /^generated (.+) \((\d+) bytes\)$/.exec(stdout.trim());
-  expect(match).not.toBeNull();
-  expect(Number(match?.[2])).toBe(expectedBytes);
-  expect(yield* until(realpath(match?.[1] ?? ""))).toBe(yield* until(realpath(expectedPath)));
-}
-
-function liveBunBuild(): (options: Record<string, unknown>) => Promise<unknown> {
-  const bun: unknown = Reflect.get(globalThis, "Bun");
-  if (
-    typeof bun !== "object" ||
-    bun === null ||
-    !("build" in bun) ||
-    typeof bun.build !== "function"
-  ) {
-    throw new Error("the native Bun Web client checks run under Bun");
-  }
-  const buildFn = bun.build;
-  return (options) => Promise.resolve(buildFn.call(bun, options));
-}
-
-function liveBunResolve(): (specifier: string, from: string) => string {
-  const bun: unknown = Reflect.get(globalThis, "Bun");
-  if (
-    typeof bun !== "object" ||
-    bun === null ||
-    !("resolveSync" in bun) ||
-    typeof bun.resolveSync !== "function"
-  ) {
-    throw new Error("the native Bun Web client checks run under Bun");
-  }
-  const resolveFn = bun.resolveSync;
-  return (specifier, from) => String(resolveFn.call(bun, specifier, from));
-}
-
-function* readingModule(output: string): Operation<string> {
-  let text: string;
-  try {
-    text = yield* readTextFile(output);
-  } catch {
-    return "absent";
-  }
-  const wrong = incompleteModule(text);
-  return wrong === undefined ? `whole ${byteLength(text)}` : `partial: ${wrong}`;
-}
-
-describe("native Bun Web client", { sanitizeOps: false, sanitizeResources: false }, () => {
-  const BUILD_SCRIPT = join(ROOT, "scripts/build-web-client-bun.ts");
-  const ROOT_URL = pathToFileURL(`${ROOT}/`);
-  const WEB_DIR = join(ROOT, "packages/web");
-  const WEB_NODE_MODULES = new URL("packages/web/node_modules/", ROOT_URL);
-
-  function* buildCandidate(elsewhere: Elsewhere, outArg: string): Operation<ProcessResult> {
-    return yield* elsewhere.run(["--no-install", BUILD_SCRIPT, "--out", outArg]);
-  }
-
-  it("resolves Web browser inputs from packages/web without hoisting Web-only packages", function* () {
-    for (const specifier of [
-      "react",
-      "react-dom/client",
-      "effection",
-      "ajv/dist/runtime/equal.js",
-      "ajv/dist/runtime/ucs2length.js",
-      "@rjsf/core/lib/withTheme.js",
-      "@rjsf/shadcn/lib/Theme/index.js",
-      "@rjsf/validator-ajv8/lib/createPrecompiledValidator.js",
-      "@rjsf/validator-ajv8",
-    ]) {
-      yield* resolved(specifier, WEB_DIR);
-    }
-
-    expect(yield* resolved("effection", WEB_DIR)).toBe(yield* resolved("effection", ROOT));
-
-    for (const webOnly of ["@rjsf/shadcn", "@fontsource/montserrat", "@fontsource/space-mono"]) {
-      expect(`${webOnly}: ${yield* found(webOnly, ROOT)}`).toBe(`${webOnly}: not found`);
-    }
-
-    expect(yield* exists(join(WEB_DIR, "node_modules/@rjsf/shadcn/dist/default.css"))).toBe(true);
-    for (const face of FONT_FACES) {
-      expect(yield* exists(join(WEB_DIR, "node_modules", fontFilePath(face)))).toBe(true);
-    }
-  });
-
-  it("builds deterministically to private outputs, matches Deno CSS and leaves inputs untouched", function* () {
-    const elsewhere = yield* useElsewhere(process.execPath);
-    const lockBefore = yield* readTextFile(join(ROOT, "bun.lock"));
-    const suppliedPath = join(ROOT, "packages/web/generated/client-bundle.ts");
-    const suppliedBefore = yield* readTextFile(suppliedPath);
-    const validatorManifestPath = join(WEB_DIR, "node_modules/@rjsf/validator-ajv8/package.json");
-    const validatorBefore = yield* readTextFile(validatorManifestPath);
-    const validatorInoBefore = (yield* until(lstat(validatorManifestPath))).ino;
-
-    const elsewhereDir = yield* until(realpath(elsewhere.directory));
-    const outOneRel = "nested/client one.ts";
-    const outTwoRel = "other/client two.ts";
-    const outOne = join(elsewhereDir, outOneRel);
-    const outTwo = join(elsewhereDir, outTwoRel);
-
-    const firstRun = yield* buildCandidate(elsewhere, outOneRel);
-    const secondRun = yield* buildCandidate(elsewhere, outTwoRel);
-
-    expect({ code: firstRun.code, stderr: firstRun.stderr }).toEqual({ code: 0, stderr: "" });
-    expect({ code: secondRun.code, stderr: secondRun.stderr }).toEqual({ code: 0, stderr: "" });
-
-    const firstSource = yield* readTextFile(outOne);
-    const secondSource = yield* readTextFile(outTwo);
-    expect(firstSource).toBe(secondSource);
-
-    yield* assertGeneratedLine(firstRun.stdout, outOne, byteLength(firstSource));
-    yield* assertGeneratedLine(secondRun.stdout, outTwo, byteLength(secondSource));
-    expect(yield* until(readdir(elsewhere.cache))).toEqual([]);
-    expect((yield* until(readdir(dirname(outOne)))).filter((n) => n.includes(".staged"))).toEqual(
-      [],
-    );
-    expect((yield* until(readdir(dirname(outTwo)))).filter((n) => n.includes(".staged"))).toEqual(
-      [],
-    );
-
-    expect(yield* readTextFile(join(ROOT, "bun.lock"))).toBe(lockBefore);
-    expect(yield* readTextFile(suppliedPath)).toBe(suppliedBefore);
-    expect(yield* readTextFile(validatorManifestPath)).toBe(validatorBefore);
-    expect((yield* until(lstat(validatorManifestPath))).ino).toBe(validatorInoBefore);
-
-    const loaded: unknown = yield* until(import(`${pathToFileURL(outOne).href}?check=1`));
-    const candidate = assertExactModuleContract(firstSource, loaded, outOne);
-
-    assertNoEvalPath(candidate.clientJs);
-    assertNoNonSelfAssets(candidate.clientJs);
-    assertFixedValidatorPath(candidate.clientJs);
-    assertClassicScript(candidate.clientJs);
-    assertThemeAndFontRules(candidate.themeCss);
-    yield* assertDecodedFontsMatch(candidate.themeCss, WEB_NODE_MODULES);
-    yield* assertCssExactOrder(candidate.themeCss, ROOT_URL, WEB_NODE_MODULES);
-    assertBrutalistPalette(candidate.themeCss);
-    assertPageLayoutAndWidgets(candidate.themeCss);
-
-    const suppliedModule: unknown = yield* until(
-      import(`${pathToFileURL(suppliedPath).href}?supplied=1`),
-    );
-    const supplied = readAssets(suppliedModule);
-    expect(candidate.themeCss).toBe(supplied.themeCss);
-  });
-
-  it("rejects the unannotated validator control that retains Ajv's Function call", function* () {
-    const bunBuild = liveBunBuild();
-    const built: unknown = yield* until(
-      bunBuild({
-        entrypoints: [join(ROOT, CLIENT_ENTRY)],
-        target: "browser",
-        format: "iife",
-        packages: "bundle",
-        minify: true,
-        splitting: false,
-        sourcemap: "none",
-        env: "disable",
-        define: { "process.env.NODE_ENV": '"production"' },
-        throw: false,
-      }),
-    );
-    if (
-      typeof built !== "object" ||
-      built === null ||
-      !("success" in built) ||
-      built.success !== true ||
-      !("outputs" in built) ||
-      !Array.isArray(built.outputs) ||
-      built.outputs.length !== 1
-    ) {
-      throw new Error("unannotated control build failed unexpectedly");
-    }
-    const artifact: unknown = built.outputs[0];
-    if (
-      typeof artifact !== "object" ||
-      artifact === null ||
-      !("text" in artifact) ||
-      typeof artifact.text !== "function"
-    ) {
-      throw new Error("unannotated control build returned no text output");
-    }
-    const unshakenJs: unknown = yield* until(Promise.resolve(artifact.text.call(artifact)));
-    expect(typeof unshakenJs).toBe("string");
-
-    let failed = false;
-    try {
-      assertNoEvalPath(String(unshakenJs));
-    } catch {
-      failed = true;
-    }
-    expect(failed).toBe(true);
-  });
-
-  it("refuses malformed arguments, wrong Bun version, and Deno-prepared markers before building", function* () {
-    const elsewhere = yield* useElsewhere(process.execPath);
-    const outDir = yield* useTempDirectory("xmd-bun-web-bad-args-");
-    for (const badArgs of [
-      ["--out"],
-      ["--out", ""],
-      ["--out", "--other"],
-      ["--out", join(outDir, "a.ts"), "--out", join(outDir, "b.ts")],
-      ["--unknown"],
-      ["extra"],
-    ]) {
-      const run = yield* elsewhere.run(["--no-install", BUILD_SCRIPT, ...badArgs]);
-      expect(run.code).not.toBe(0);
-      expect(run.stdout).toBe("");
-      expect(run.stderr).toContain("usage: bun --no-install scripts/build-web-client-bun.ts");
-    }
-    expect(yield* until(readdir(outDir))).toEqual([]);
-
-    let wrongBunError = "";
-    try {
-      yield* buildWebClientWithBun({ root: ROOT_URL, bun: "1.3.14" });
-    } catch (error) {
-      wrongBunError = error instanceof Error ? error.message : String(error);
-    }
-    expect(wrongBunError).toContain("Bun 1.5.0");
-    expect(wrongBunError).toContain("1.3.14");
-
-    const markedDir = yield* useTempDirectory("xmd-bun-web-marked-");
-    const markedRoot = pathToFileURL(`${markedDir}/`);
-    yield* ensureDir(join(markedDir, PREPARED_MARKER));
-    let markerError = "";
-    try {
-      yield* buildWebClientWithBun({ root: markedRoot, bun: "1.5.0" });
-    } catch (error) {
-      markerError = error instanceof Error ? error.message : String(error);
-    }
-    expect(markerError).toContain(fileURLToPath(new URL(PREPARED_MARKER, markedRoot)));
-    expect(markerError).toContain("setup-bun-deps.ts");
-  });
-
-  it("replaces a private output atomically and preserves it on failure or controlled halt", function* () {
-    const elsewhere = yield* useElsewhere(process.execPath);
-    const outFile = join(elsewhere.directory, "client-bundle.ts");
-    const oldModule = generatedModule("const oldBundle = 1;", ":root { --old: 1; }");
-    yield* writeTextFile(outFile, oldModule);
-    const oldIno = (yield* until(lstat(outFile))).ino;
-    const before = yield* readingModule(outFile);
-
-    const observed: string[] = [];
-    const buildTask = yield* spawn(() => buildCandidate(elsewhere, "client-bundle.ts"));
-    const watch = yield* spawn(function* () {
-      while (true) {
-        observed.push(yield* readingModule(outFile));
-        yield* sleep(1);
-      }
-    });
-    const run = yield* buildTask;
-    yield* watch.halt();
-
-    expect({ code: run.code, stderr: run.stderr }).toEqual({ code: 0, stderr: "" });
-    const after = yield* readingModule(outFile);
-    expect(observed.filter((seen) => !seen.startsWith("whole"))).toEqual([]);
-    expect(observed).toContain(before);
-    expect(after).not.toBe(before);
-    expect(after.startsWith("whole")).toBe(true);
-    if (oldIno !== 0) {
-      expect((yield* until(lstat(outFile))).ino).not.toBe(oldIno);
-    }
-    expect(
-      (yield* until(readdir(elsewhere.directory))).filter((name) => name.includes(".staged")),
-    ).toEqual([]);
-
-    // Controlled settlement: halting while Bun.build is pending waits for build
-    // settlement and publishes nothing over the existing file.
-    const heldOut = join(elsewhere.directory, "held-client.ts");
-    yield* writeTextFile(heldOut, oldModule);
-    const buildStarted = gate();
-    const buildRelease = gate();
-    let buildSettled = false;
-
-    const controlledBundler: BunBundler = {
-      resolveSync: liveBunResolve(),
-      build: () => {
-        buildStarted.open();
-        return buildRelease.promise.then(() => {
-          buildSettled = true;
-          return {
-            success: true,
-            logs: [],
-            outputs: [{ kind: "entry-point", path: "main.js", text: () => Promise.resolve("1;") }],
-          };
+      const observedUrl = withResolvers<string>();
+      const answer = yield* scoped(function* () {
+        yield* FormOpener.around({
+          // deno-lint-ignore require-yield
+          *open([url]) {
+            observedUrl.resolve(url);
+          },
         });
-      },
-    };
+        yield* FormResponder.around({
+          *respond([url]) {
+            const routes: readonly [string, string, string][] = [
+              ["", "text/html; charset=utf-8", pageHtml],
+              ["app.js", "text/javascript; charset=utf-8", appJs],
+              ["theme.css", "text/css; charset=utf-8", themeCss],
+            ];
+            for (const [route, expectedType, expectedBody] of routes) {
+              const response = yield* fetch(`${url}${route}`);
+              expect(response.status).toBe(200);
+              expect(response.headers.get("content-type")).toBe(expectedType);
+              for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
+                expect(response.headers.get(header.toLowerCase())).toBe(value);
+              }
+              expect(yield* response.text()).toBe(expectedBody);
+            }
 
-    const owner = yield* spawn(() =>
-      runBuildWebClientBun({
-        root: ROOT_URL,
-        args: ["--out", heldOut],
-        cwd: elsewhere.directory,
-        bun: process.versions.bun,
-        bundler: controlledBundler,
-      }),
-    );
+            const invalid = yield* submitForm(url, { code: "short" });
+            expect(invalid.status).toBe(422);
+            expect(JSON.parse(invalid.body)).toEqual({
+              issues: [{ path: "code", message: "must be at least 10 characters" }],
+            });
 
-    yield* until(buildStarted.promise);
-    let haltDone = false;
-    const halting = yield* spawn(function* () {
-      yield* owner.halt();
-      haltDone = true;
-    });
-    yield* sleep(30);
-    expect(buildSettled).toBe(false);
-    expect(haltDone).toBe(false);
-
-    buildRelease.open();
-    yield* halting;
-    expect(buildSettled).toBe(true);
-    expect(haltDone).toBe(true);
-    expect(yield* readTextFile(heldOut)).toBe(oldModule);
-    expect(
-      (yield* until(readdir(elsewhere.directory))).filter((name) => name.includes(".staged")),
-    ).toEqual([]);
-  });
-
-  it("refuses broken validator, font, or client inputs without touching an existing output", function* () {
-    const outDir = yield* useTempDirectory("xmd-bun-web-fail-out-");
-    const outFile = join(outDir, "client-bundle.ts");
-    const sentinel = generatedModule("const kept = 1;", ":root { --kept: 1; }");
-    yield* writeTextFile(outFile, sentinel);
-
-    function* expectFailure(copyRoot: string, expectedTexts: readonly string[]): Operation<void> {
-      let message = "";
-      try {
-        yield* runBuildWebClientBun({
-          root: pathToFileURL(`${copyRoot}/`),
-          args: ["--out", outFile],
-          cwd: outDir,
-          bun: process.versions.bun,
+            const valid = yield* submitForm(url, { code: "valid-placeholder" });
+            expect(valid.status).toBe(204);
+          },
         });
-      } catch (error) {
-        message = error instanceof Error ? error.message : String(error);
-      }
-      for (const expectedText of expectedTexts) {
-        expect(message).toContain(expectedText);
-      }
-      expect(yield* readTextFile(outFile)).toBe(sentinel);
-      expect((yield* until(readdir(outDir))).filter((n) => n.includes(".staged"))).toEqual([]);
-    }
 
-    // Wrong validator version
-    const wrongValidator = yield* useDisposableWebCheckout();
-    const validatorPkgPath = join(
-      wrongValidator,
-      "packages/web/node_modules/@rjsf/validator-ajv8/package.json",
-    );
-    const validatorPkg = JSON.parse(yield* readTextFile(validatorPkgPath));
-    yield* writeTextFile(validatorPkgPath, JSON.stringify({ ...validatorPkg, version: "6.7.0" }));
-    yield* expectFailure(wrongValidator, ["expected @rjsf/validator-ajv8@6.7.1"]);
-
-    // Conflicting validator sideEffects metadata
-    const conflictingSideEffects = yield* useDisposableWebCheckout();
-    const sideEffectsPath = join(
-      conflictingSideEffects,
-      "packages/web/node_modules/@rjsf/validator-ajv8/package.json",
-    );
-    const sideEffectsPkg = JSON.parse(yield* readTextFile(sideEffectsPath));
-    yield* writeTextFile(
-      sideEffectsPath,
-      JSON.stringify({ ...sideEffectsPkg, sideEffects: ["./setup.js"] }),
-    );
-    yield* expectFailure(conflictingSideEffects, ['conflicting "sideEffects"']);
-
-    // Wrong font package identity
-    const wrongFont = yield* useDisposableWebCheckout();
-    const fontPkgPath = join(
-      wrongFont,
-      "packages/web/node_modules/@fontsource/space-mono/package.json",
-    );
-    const fontPkg = JSON.parse(yield* readTextFile(fontPkgPath));
-    yield* writeTextFile(fontPkgPath, JSON.stringify({ ...fontPkg, version: "5.2.0" }));
-    yield* expectFailure(wrongFont, ["expected @fontsource/space-mono@5.3.0"]);
-
-    // Missing font file
-    const missingFont = yield* useDisposableWebCheckout();
-    yield* rm(
-      join(
-        missingFont,
-        "packages/web/node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
-      ),
-    );
-    yield* expectFailure(missingFont, ["space-mono-latin-700-normal.woff2"]);
-
-    // Broken client import
-    const brokenImport = yield* useDisposableWebCheckout();
-    const entryPath = join(brokenImport, CLIENT_ENTRY);
-    yield* writeTextFile(
-      entryPath,
-      `import "./missing-web-client-module.ts";\n${yield* readTextFile(entryPath)}`,
-    );
-    yield* expectFailure(brokenImport, ["bundle", "missing-web-client-module.ts"]);
-  });
-
-  it("serves the freshly built candidate through liveForm with exact headers, validation and teardown", function* () {
-    const elsewhere = yield* useElsewhere(process.execPath);
-    const outFile = join(elsewhere.directory, "served-candidate.ts");
-    const built = yield* buildCandidate(elsewhere, "served-candidate.ts");
-    expect({ code: built.code, stderr: built.stderr }).toEqual({ code: 0, stderr: "" });
-
-    const source = yield* readTextFile(outFile);
-    const loaded: unknown = yield* until(import(`${pathToFileURL(outFile).href}?serve=1`));
-    checkGenerated(loaded, outFile);
-    const candidate = readAssets(loaded);
-    expect(incompleteModule(source)).toBeUndefined();
-
-    const secretSchema = {
-      type: "object",
-      properties: {
-        code: {
-          type: "string",
-          title: "Code",
-          minLength: 10,
-          writeOnly: true,
-        },
-      },
-      required: ["code"],
-      additionalProperties: false,
-    };
-    const sanitizedContent = "<h1>Check title</h1>\n<p>Provide the code.</p>";
-
-    const observedUrl = withResolvers<string>();
-    const answer = yield* scoped(function* () {
-      yield* FormAssets.around({
-        // deno-lint-ignore require-yield
-        *assets() {
-          return candidate;
-        },
-      });
-      yield* FormOpener.around({
-        // deno-lint-ignore require-yield
-        *open([url]) {
-          observedUrl.resolve(url);
-        },
-      });
-      yield* FormResponder.around({
-        *respond([url]) {
-          const routes: readonly [string, string, string | undefined][] = [
-            ["", "text/html; charset=utf-8", PAGE_SHELL],
-            ["client.js", "text/javascript; charset=utf-8", candidate.clientJs],
-            ["theme.css", "text/css; charset=utf-8", candidate.themeCss],
-            ["config.json", "application/json; charset=utf-8", undefined],
-            ["validator.js", "text/javascript; charset=utf-8", undefined],
-          ];
-          for (const [route, expectedType, expectedBody] of routes) {
-            const response = yield* fetch(`${url}${route}`);
-            expect(response.status).toBe(200);
-            expect(response.headers.get("content-type")).toBe(expectedType);
-            for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-              expect(response.headers.get(header.toLowerCase())).toBe(value);
-            }
-            const body = yield* response.text();
-            if (expectedBody !== undefined) {
-              expect(body).toBe(expectedBody);
-            } else if (route === "config.json") {
-              const config = JSON.parse(body);
-              expect(config).toEqual({ bodyHtml: sanitizedContent });
-            } else if (route === "validator.js") {
-              expect(body).toContain("__WEBFORM__");
-              expect(body).toContain("ucs2length");
-              expect(body).toContain('"writeOnly":true');
-              expect(body).toContain('"minLength":10');
-            }
-          }
-
-          const invalid = yield* submitForm(url, { code: "short" });
-          expect(invalid.status).toBe(422);
-
-          const valid = yield* submitForm(url, { code: "valid-placeholder" });
-          expect(valid.status).toBe(204);
-        },
+        return yield* livePage({
+          html: pageHtml,
+          assets: {
+            "app.js": { body: appJs, contentType: "text/javascript; charset=utf-8" },
+            "theme.css": { body: themeCss, contentType: "text/css; charset=utf-8" },
+          },
+          validate,
+        });
       });
 
-      return yield* liveForm({ schema: secretSchema, content: sanitizedContent });
+      expect(answer).toEqual({ code: "valid-placeholder" });
+      const servedPort = Number(new URL(yield* observedUrl.operation).port);
+      expect(yield* portRefuses(servedPort)).toBe(true);
     });
-
-    expect(answer).toEqual({ code: "valid-placeholder" });
-    const servedPort = Number(new URL(yield* observedUrl.operation).port);
-    expect(yield* portRefuses(servedPort)).toBe(true);
-  });
-});
+  },
+);

@@ -173,7 +173,7 @@ const COMPOSITION_NAMES = [
 ] as const;
 
 describe("Tier SX — the run profile the command describes", () => {
-  it("SX1: names core, Agent, testing and web defaults, and <Session>", function* () {
+  it("SX1: names core, Agent and testing defaults, and <Session>", function* () {
     const catalog = yield* syntaxSymbols([]);
     const builtIn = names(catalog.categories[1].entries);
 
@@ -191,7 +191,6 @@ describe("Tier SX — the run profile the command describes", () => {
       "AssertThrows",
       "Execution",
       "CollectOutput",
-      "WebForm",
     ]) {
       expect(builtIn).toContain(name);
     }

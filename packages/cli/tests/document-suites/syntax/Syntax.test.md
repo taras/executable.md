@@ -132,7 +132,6 @@ rows read.
   <AssertEquals actual={builtInNames.includes("Session")} expected={true} />
   <AssertEquals actual={builtInNames.includes("Prompt")} expected={true} />
   <AssertEquals actual={builtInNames.includes("AssertEquals")} expected={true} />
-  <AssertEquals actual={builtInNames.includes("WebForm")} expected={true} />
   <AssertEquals actual={builtInNames.includes("TempDir")} expected={true} />
   <AssertEquals actual={builtInNames.includes("CodeBlock")} expected={true} />
 </Test>

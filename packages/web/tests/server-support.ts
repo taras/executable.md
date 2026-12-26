@@ -1,52 +1,86 @@
 /**
- * Fixtures and observation helpers for the form-server tests.
+ * Fixtures and observation helpers for the page-server tests.
  *
- * Two things every test here needs and neither should re-invent: a real compiled
- * form (PR 2's parser and compiler, never a stand-in), and a way to ask whether
- * `submission` has settled *without waiting on it*. The second is what lets a
- * test assert "this request was refused and the form is still open" — the whole
- * point of the refusal paths.
+ * Supplies realistic caller-provided pages, assets, validators, and a way to
+ * inspect whether `submission` has settled without waiting on it so refusal
+ * tests can assert that the page stays open.
  */
 
-import { race, spawn, withResolvers } from "effection";
+import { race, spawn } from "effection";
 import type { Operation } from "effection";
 import { once } from "@effectionx/node/events";
 import { connect } from "node:net";
 
-import { compileForm } from "../src/compile.ts";
-import { parseDeclaration } from "../src/declaration.ts";
 import type { Json } from "../src/json.ts";
-import type { FormServerInput } from "../src/server.ts";
-import type { FormServer } from "../src/server.ts";
+import type { PageAsset, PageServer, PageServerInput, SubmissionIssue } from "../src/server.ts";
 
-export const REVIEW_SCHEMA = {
-  type: "object",
-  properties: {
-    decision: { type: "string", enum: ["approve", "reject"] },
-    note: { type: "string" },
-  },
-  required: ["decision"],
-  additionalProperties: false,
+export const PAGE_HTML = [
+  "<!DOCTYPE html>",
+  '<html lang="en">',
+  "  <head>",
+  '    <meta charset="utf-8">',
+  "    <title>Review</title>",
+  '    <link rel="stylesheet" href="app.css">',
+  "  </head>",
+  "  <body>",
+  "    <h1>Review</h1>",
+  "    <p>Please decide.</p>",
+  '    <script src="app.js"></script>',
+  "  </body>",
+  "</html>",
+  "",
+].join("\n");
+
+export const APP_JS = "/* caller script fixture */\nglobalThis.__APP__ = 1;\n";
+export const APP_CSS = ":root { --fixture: 1; }\n";
+export const BINARY_ASSET = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff,
+]);
+
+export const DEFAULT_ASSETS: Readonly<Record<string, PageAsset>> = {
+  "app.js": { body: APP_JS, contentType: "text/javascript; charset=utf-8" },
+  "app.css": { body: APP_CSS, contentType: "text/css; charset=utf-8" },
+  "logo.png": { body: BINARY_ASSET, contentType: "image/png" },
 };
 
-/** A schema whose only property is an unbounded string, for size tests. */
-export const NOTE_SCHEMA = {
-  type: "object",
-  properties: { note: { type: "string" } },
-  required: ["note"],
-  additionalProperties: false,
-};
+/** Synchronous validator matching `{ decision: "approve" | "reject", note?: string }`. */
+export function validateReview(value: Json): readonly SubmissionIssue[] | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return [{ path: "", message: "expected a JSON object" }];
+  }
+  const issues: SubmissionIssue[] = [];
+  const decision = value.decision;
+  if (decision !== "approve" && decision !== "reject") {
+    issues.push({ path: "/decision", message: 'must be "approve" or "reject"' });
+  }
+  if ("note" in value && typeof value.note !== "string") {
+    issues.push({ path: "/note", message: "must be a string" });
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "decision" && key !== "note") {
+      issues.push({ path: `/${key}`, message: "unexpected property" });
+    }
+  }
+  return issues;
+}
 
-export const CLIENT_JS = "/* client bundle fixture */\nglobalThis.__CLIENT__ = 1;\n";
-export const THEME_CSS = ":root { --fixture: 1; }\n";
-export const BODY_HTML = "<h1>Review</h1>\n<p>Please decide.</p>";
+/** Synchronous validator matching `{ note: string }`, for size tests. */
+export function validateNote(value: Json): readonly SubmissionIssue[] | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return [{ path: "", message: "expected a JSON object" }];
+  }
+  if (typeof value.note !== "string") {
+    return [{ path: "/note", message: "note must be a string" }];
+  }
+  return undefined;
+}
 
-export function formInput(schema: unknown = REVIEW_SCHEMA): FormServerInput {
+export function pageInput(overrides: Partial<PageServerInput> = {}): PageServerInput {
   return {
-    compiled: compileForm(parseDeclaration("WebForm", schema)),
-    bodyHtml: BODY_HTML,
-    clientJs: CLIENT_JS,
-    themeCss: THEME_CSS,
+    html: PAGE_HTML,
+    assets: DEFAULT_ASSETS,
+    validate: validateReview,
+    ...overrides,
   };
 }
 
@@ -73,7 +107,7 @@ export type SubmissionState =
  * after a response it read, for instance. No test needs a timer to decide whether
  * something "hasn't happened yet".
  */
-export function* watchSubmission(server: FormServer): Operation<() => SubmissionState> {
+export function* watchSubmission(server: PageServer): Operation<() => SubmissionState> {
   let state: SubmissionState = { kind: "pending" };
   yield* spawn(function* () {
     try {

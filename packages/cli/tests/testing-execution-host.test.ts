@@ -378,26 +378,27 @@ describe("nested execution under the production run host", () => {
   });
 
   it("gives a nested run child the documentation for what it registers", function* () {
-    // `<WebForm>` is the web package's, which the run profile registers — so a
-    // child that is the run profile can run it, and must be able to explain it.
-    // Prose from `packages/web/src/components.md`, not the catalog description
-    // an entry already carries: a child whose index held core's contributions
-    // alone would render the entry and then say it is undocumented.
+    // `<AssertThrows>` is registered by `@executablemd/testing` in the run
+    // profile — so a child that is the run profile can run it, and must be able
+    // to explain it. Prose from `packages/testing/src/components.md`, not the
+    // catalog description an entry already carries: a child whose index held
+    // core's contributions alone would render the entry and then say it is
+    // undocumented.
     const project = yield* useProject({
       "elsewhere/Greeting.md": doc("hello"),
-      // Not `webform.md`: this filesystem is case-insensitive, so a document
-      // of that name is found as the repository component `WebForm` and
-      // shadows the registration — the fallback would then be correct, and the
-      // case would be measuring the wrong thing.
-      "lookup.md": doc('<Syntax names={["WebForm"]} />'),
+      // Not `assertthrows.md`: this filesystem is case-insensitive, so a
+      // document of that name is found as the repository component
+      // `AssertThrows` and shadows the registration — the fallback would then
+      // be correct, and the case would be measuring the wrong thing.
+      "lookup.md": doc('<Syntax names={["AssertThrows"]} />'),
       "README.md": doc(
         '<Test name="nested documentation">',
-        '<Execution host="run" source={"<Syntax names={[\\"WebForm\\"]} />\\n"} as="child">',
+        '<Execution host="run" source={"<Syntax names={[\\"AssertThrows\\"]} />\\n"} as="child">',
         '<CollectOutput as="output" />',
         "",
-        '<AssertStringIncludes actual={output} expected="### `<WebForm>`" />',
+        '<AssertStringIncludes actual={output} expected="### `<AssertThrows>`" />',
         // Unique to the long-form documentation.
-        '<AssertStringIncludes actual={output} expected="anything awkward to type at a" />',
+        '<AssertStringIncludes actual={output} expected="an assertion that any failure will do" />',
         // And never the fallback, which is what this regression is about.
         "<AssertNotMatch actual={output} expected={/No long-form documentation/} />",
         // The child's own isolation is unchanged: the outer include still does
@@ -418,8 +419,8 @@ describe("nested execution under the production run host", () => {
     // agree.
     const ordinary = yield* runCli(["run", "lookup.md"], { cwd: project }).join();
     expect(ordinary.code).toBe(0);
-    expect(ordinary.stdout).toContain("### `<WebForm>`");
-    expect(ordinary.stdout).toContain("anything awkward to type at a");
+    expect(ordinary.stdout).toContain("### `<AssertThrows>`");
+    expect(ordinary.stdout).toContain("an assertion that any failure will do");
     expect(ordinary.stdout).not.toContain("No long-form documentation");
   });
 

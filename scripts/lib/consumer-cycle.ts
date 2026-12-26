@@ -1,5 +1,5 @@
 /**
- * Consume the shared dependency layout and the generated bundle, in a loop.
+ * Consume the shared dependency layout and the generated module, in a loop.
  *
  * This is the half of the interference proof that stands where the damage would
  * land, so each cycle names the state it depends on and reads it, over and
@@ -7,7 +7,7 @@
  *
  * **Resolution alone is not consumption.** A specifier can resolve to a path
  * that no longer has bytes behind it, so every resolved entry is read; and the
- * generated module is imported and checked against its own recorded byte counts
+ * generated module is read, imported and checked for its base64 WASM export
  * rather than merely being present.
  *
  * One file runs under all three runtimes because the proof concerns them
@@ -21,12 +21,11 @@
 import { sleep, until } from "effection";
 import type { Operation } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
+import { Buffer } from "node:buffer";
 import { createRequire } from "node:module";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-
-import { byteLength } from "./web-client-module.ts";
 
 /** The runtimes that consume the layout, and the order every report uses. */
 export const RUNTIMES = ["deno", "node", "bun"] as const;
@@ -46,11 +45,11 @@ export function isRuntime(name: string): name is Runtime {
  */
 export const STORES: Record<string, string> = {
   pnpm: "tsx",
-  deno: "@rjsf/shadcn",
+  deno: "rehype-sanitize",
   workspace: "@executablemd/core",
 };
 
-export const GENERATED = "packages/web/generated/client-bundle.ts";
+export const GENERATED = "packages/core/generated/markdown-boundary.ts";
 
 /** How many cycles each phase completed. A zero is a hole in the proof. */
 export interface CycleReport {
@@ -88,35 +87,68 @@ function* phaseOf(control: string): Operation<Phase> {
   return "before";
 }
 
+const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d] as const;
+
+const GENERATED_DECLARATION =
+  /^export const markdownBoundaryBase64: string = "([A-Za-z0-9+/]+={0,2})";\r?\n?$/;
+
+function hasWasmMagic(bytes: Uint8Array): boolean {
+  return WASM_MAGIC.every((byte, index) => bytes[index] === byte);
+}
+
+function invalidPayload(encoded: string): string | undefined {
+  if (encoded.length === 0) {
+    return "exports an empty markdownBoundaryBase64";
+  }
+  const wasm = Buffer.from(encoded, "base64");
+  if (wasm.length < WASM_MAGIC.length || !hasWasmMagic(wasm)) {
+    return "exports markdownBoundaryBase64 that does not decode to a WASM module";
+  }
+  if (Buffer.from(wasm).toString("base64") !== encoded) {
+    return "exports markdownBoundaryBase64 that is not canonical base64";
+  }
+  return undefined;
+}
+
 /**
- * The generated module's exports, parsed rather than asserted.
+ * Why the generated module's text is not whole, or `undefined` when it is.
  *
- * The byte counts are the point. A module that imported cleanly can still be
- * the wrong one — an older build, or a rename that published a partially
- * written file whose text happened to parse — and only the recorded lengths
- * tell that apart from a complete one.
+ * Used by the observer, which polls every few milliseconds and cannot retain a
+ * fresh imported module instance per reading.
+ */
+export function incompleteGenerated(text: string): string | undefined {
+  if (text.length === 0) {
+    return `${GENERATED} is empty`;
+  }
+  const match = GENERATED_DECLARATION.exec(text);
+  if (match === null) {
+    return `${GENERATED} does not match the expected markdownBoundaryBase64 declaration`;
+  }
+  const reason = invalidPayload(match[1]);
+  return reason === undefined ? undefined : `${GENERATED} ${reason}`;
+}
+
+/**
+ * The generated module's export, parsed rather than asserted.
+ *
+ * Importing cleanly is not enough: a truncated or corrupted payload could still
+ * parse as a string, so the decoded bytes are checked for canonical base64 and
+ * the WASM header.
  */
 export function checkGenerated(loaded: unknown, from: string): void {
   if (typeof loaded !== "object" || loaded === null) {
     throw new Error(`${from} did not evaluate to a module`);
   }
   const module: Record<string, unknown> = { ...loaded };
-  for (const name of ["clientJs", "themeCss"]) {
-    const asset = module[name];
-    const recorded = module[`${name}Bytes`];
-    if (typeof asset !== "string") {
-      throw new Error(`${from} exports ${name} as ${typeof asset}, expected a string`);
-    }
-    if (asset.length === 0) {
-      throw new Error(`${from} exports an empty ${name}`);
-    }
-    if (typeof recorded !== "number") {
-      throw new Error(`${from} exports ${name}Bytes as ${typeof recorded}, expected a number`);
-    }
-    const actual = byteLength(asset);
-    if (actual !== recorded) {
-      throw new Error(`${from} exports ${actual} bytes of ${name}, and records ${recorded}`);
-    }
+  const payload = module.markdownBoundaryBase64;
+  if (typeof payload !== "string") {
+    throw new Error(
+      `${from} exports markdownBoundaryBase64 as ${typeof payload}, expected a string`,
+    );
+  }
+  const reason = invalidPayload(payload);
+  if (reason !== undefined) {
+    throw new Error(`${from} ${reason}`);
   }
 }
 
@@ -172,6 +204,16 @@ export function* cycle(
   }
 
   const generated = join(root, GENERATED);
+  let generatedBytes: Uint8Array;
+  try {
+    generatedBytes = yield* until(readFile(generated));
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw new Error(`${GENERATED} could not be read — ${why}`);
+  }
+  if (generatedBytes.length === 0) {
+    throw new Error(`${GENERATED} is empty`);
+  }
   const fresh = `${pathToFileURL(generated).href}?cycle=${sequence}`;
   let loaded: unknown;
   try {

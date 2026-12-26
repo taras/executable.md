@@ -188,12 +188,8 @@ describe("CP11 — the outer comparison covers tracked paths after a failed prob
 });
 
 describe("CP11 — the offline build phases are unchanged", () => {
-  it("still runs build:web, build and the release compile, in that order", function* () {
-    expect(phases("xmd-release").map((phase) => phase.label)).toEqual([
-      "build:web",
-      "build",
-      "release compile",
-    ]);
+  it("still runs build and the release compile, in that order", function* () {
+    expect(phases("xmd-release").map((phase) => phase.label)).toEqual(["build", "release compile"]);
   });
 
   /** The site pair belongs to the dedicated site job; nothing here may run it. */

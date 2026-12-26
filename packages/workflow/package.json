@@ -27,7 +27,6 @@
     "@effectionx/timebox": "0.4.3",
     "@executablemd/cli": "workspace:*",
     "@executablemd/test-support": "workspace:*",
-    "@executablemd/testing": "workspace:*",
-    "@executablemd/web": "workspace:*"
+    "@executablemd/testing": "workspace:*"
   }
 }

@@ -120,7 +120,6 @@ import {
   runTestAgentWorker,
   testAgentChildDeclaration,
 } from "@executablemd/test-agent";
-import { installWebComponents } from "@executablemd/web";
 import { timebox } from "@effectionx/timebox";
 import { timeout as runTimeout } from "@executablemd/runtime";
 import {
@@ -1568,10 +1567,6 @@ export function* installDocumentComponents(mode: DocumentMode, verbose: boolean)
     // `host="run"` child it can launch installs the same Plugins again with
     // command `run`.
   }
-
-  // `<WebForm>` for both commands. Registered rather than reserved, so a
-  // repository's own WebForm.md or WebForm.ts still wins.
-  yield* installWebComponents();
 
   // No elicitation provider is assembled here, for any command. Who answers
   // `<Elicit>` is not a property of the components a document runs with: it is

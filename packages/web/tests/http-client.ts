@@ -1,5 +1,5 @@
 /**
- * A raw HTTP client for the form-server tests.
+ * A raw HTTP client for the page-server tests.
  *
  * `fetch` cannot express what these tests have to say. The streaming-refusal test
  * needs to send a chunked body, *not* terminate it, and read the response while
@@ -22,6 +22,7 @@ export interface HttpResponse {
   status: number;
   headers: Map<string, string>;
   body: string;
+  bodyBytes: Uint8Array;
   /** The raw status line, for asserting on exact bytes. */
   statusLine: string;
 }
@@ -55,7 +56,7 @@ export interface HttpConnection {
 }
 
 /**
- * Connect to the form server.
+ * Connect to the page server.
  *
  * The `error` listener is not optional even though a reset is expected: an
  * unobserved `ECONNRESET` is raised as an uncaught error on Deno, so a test that
@@ -84,7 +85,7 @@ export function useConnection(
       };
     });
 
-    let buffer = "";
+    let buffer: Uint8Array = new Uint8Array(0);
     // A version counter rather than a bare callback: bytes can arrive between a
     // failed parse and the moment the waiter subscribes, and a signal delivered
     // in that window would be lost forever. Comparing versions turns the missed
@@ -101,8 +102,11 @@ export function useConnection(
       notify?.();
     };
 
-    const onData = (chunk: Buffer): void => {
-      buffer += chunk.toString("utf8");
+    const onData = (chunk: Uint8Array): void => {
+      const next = new Uint8Array(buffer.byteLength + chunk.byteLength);
+      next.set(buffer, 0);
+      next.set(chunk, buffer.byteLength);
+      buffer = next;
       advance();
     };
     const onError = (error: Error): void => {
@@ -153,7 +157,7 @@ export function useConnection(
         socket.write(bytes);
       },
       receivedSoFar(): string {
-        return buffer;
+        return new TextDecoder().decode(buffer);
       },
       ended: ended.operation,
       *response(): Operation<HttpResponse> {
@@ -165,8 +169,9 @@ export function useConnection(
             return parsed.response;
           }
           if (termination !== undefined) {
+            const text = new TextDecoder().decode(buffer);
             throw new Error(
-              `incomplete HTTP response after ${termination}; buffered ${buffer.length} characters; prefix ${JSON.stringify(buffer.slice(0, 160))}`,
+              `incomplete HTTP response after ${termination}; buffered ${text.length} characters; prefix ${JSON.stringify(text.slice(0, 160))}`,
             );
           }
           yield* untilAfter(seen);
@@ -235,15 +240,29 @@ export function chunk(payload: string): string {
 
 interface ParsedResponse {
   response: HttpResponse;
-  rest: string;
+  rest: Uint8Array;
 }
 
-function parseResponse(buffer: string): ParsedResponse | undefined {
-  const headEnd = buffer.indexOf("\r\n\r\n");
+function findHeaderEnd(buffer: Uint8Array): number {
+  for (let index = 0; index + 3 < buffer.byteLength; index++) {
+    if (
+      buffer[index] === 13 &&
+      buffer[index + 1] === 10 &&
+      buffer[index + 2] === 13 &&
+      buffer[index + 3] === 10
+    ) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+function parseResponse(buffer: Uint8Array): ParsedResponse | undefined {
+  const headEnd = findHeaderEnd(buffer);
   if (headEnd === -1) {
     return undefined;
   }
-  const head = buffer.slice(0, headEnd);
+  const head = new TextDecoder().decode(buffer.subarray(0, headEnd));
   const [statusLine, ...headerLines] = head.split("\r\n");
   const status = Number(statusLine.split(" ")[1]);
 
@@ -255,15 +274,22 @@ function parseResponse(buffer: string): ParsedResponse | undefined {
     }
   }
 
-  const afterHead = buffer.slice(headEnd + 4);
+  const bodyStart = headEnd + 4;
   const declared = headers.get("content-length");
   const length = declared === undefined ? 0 : Number(declared);
-  if (afterHead.length < length) {
+  if (buffer.byteLength - bodyStart < length) {
     return undefined;
   }
 
+  const bodyBytes = buffer.slice(bodyStart, bodyStart + length);
   return {
-    response: { status, statusLine, headers, body: afterHead.slice(0, length) },
-    rest: afterHead.slice(length),
+    response: {
+      status,
+      statusLine,
+      headers,
+      body: new TextDecoder().decode(bodyBytes),
+      bodyBytes,
+    },
+    rest: buffer.slice(bodyStart + length),
   };
 }

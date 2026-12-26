@@ -62,11 +62,10 @@ function* recordCommands(commands: string[][]): Operation<void> {
 }
 
 /**
- * A harness whose review opens a form first, the way the CLI's own does.
+ * A harness whose review opens a browser URL first.
  *
- * `installWebElicitation` announces the URL and asks `FormOpener` to open it
- * before it waits for an answer; this is that one act, without a port, a page or
- * a browser.
+ * `livePage` announces the URL and asks `FormOpener` to open it before waiting
+ * for an answer; this is that one act, without a port, a page or a browser.
  */
 function openingHarness(harness: PlanHarness, url: string): PlanHarness {
   const scripted = harness.deps.installElicitation;

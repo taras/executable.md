@@ -25,6 +25,7 @@ import {
   cycle,
   cyclesOf,
   GENERATED,
+  incompleteGenerated,
   isRuntime,
   PRODUCING,
   readyPath,
@@ -33,10 +34,13 @@ import {
   signalPath,
   STORES,
 } from "../lib/consumer-cycle.ts";
-import { generatedModule } from "../lib/web-client-module.ts";
 
-const CLIENT_JS = "globalThis.mounted = true;";
-const THEME_CSS = ":root { --x: 1px; }";
+// Minimal 8-byte WebAssembly module header (\0asm version 1).
+const VALID_WASM_BASE64 = "AGFzbQEAAAA=";
+
+function generatedModule(base64 = VALID_WASM_BASE64): string {
+  return `export const markdownBoundaryBase64: string = ${JSON.stringify(base64)};\n`;
+}
 
 /**
  * The stores a temporary worktree can actually stand in for.
@@ -75,8 +79,8 @@ function* plant(root: string): Operation<void> {
       `export const name = ${JSON.stringify(specifier)};\n`,
     );
   }
-  yield* ensureDir(join(root, "packages", "web", "generated"));
-  yield* writeTextFile(join(root, GENERATED), generatedModule(CLIENT_JS, THEME_CSS));
+  yield* ensureDir(join(root, "packages", "core", "generated"));
+  yield* writeTextFile(join(root, GENERATED), generatedModule());
 }
 
 function entry(root: string, specifier: string): string {
@@ -97,14 +101,14 @@ function* failure(
   return "passed";
 }
 
-describe("CP2 — a cycle consumes every store and the generated bundle", () => {
+describe("CP2 — a cycle consumes every store and the generated module", () => {
   it("passes against a whole layout", function* () {
     expect(yield* failure(yield* layout(), 0)).toEqual("passed");
   });
 
   it("names the three stores and the runtimes that consume them", function* () {
     expect(Object.keys(STORES).toSorted()).toEqual(["deno", "pnpm", "workspace"]);
-    expect(Object.values(STORES)).toEqual(["tsx", "@rjsf/shadcn", "@executablemd/core"]);
+    expect(Object.values(STORES)).toEqual(["tsx", "rehype-sanitize", "@executablemd/core"]);
     expect([...RUNTIMES]).toEqual(["deno", "node", "bun"]);
     for (const runtime of RUNTIMES) {
       expect(isRuntime(runtime)).toBe(true);
@@ -194,38 +198,42 @@ describe("CP6 — a missing, partial or malformed generated module fails the cyc
     const root = yield* layout();
     yield* rm(join(root, GENERATED));
 
-    expect(yield* failure(root, 0)).toContain("did not import");
+    expect(yield* failure(root, 0)).toContain("could not be read");
+  });
+
+  it("fails when the module is empty", function* () {
+    const root = yield* layout();
+    yield* writeTextFile(join(root, GENERATED), "");
+
+    expect(yield* failure(root, 0)).toContain("is empty");
   });
 
   it("fails when the module was published half-written", function* () {
     const root = yield* layout();
-    const whole = generatedModule(CLIENT_JS, THEME_CSS);
+    const whole = generatedModule();
     yield* writeTextFile(join(root, GENERATED), whole.slice(0, Math.floor(whole.length / 2)));
 
     expect(yield* failure(root, 0)).not.toEqual("passed");
   });
 
   /**
-   * The one a plain import cannot catch. This module is syntactically perfect
-   * and evaluates cleanly; it is simply not the build that is on disk.
+   * The one a plain import cannot catch. This module is syntactically valid
+   * and evaluates cleanly; its payload simply does not decode to a WASM module.
    */
-  it("fails when the recorded byte counts do not describe the assets", function* () {
+  it("fails when the exported payload does not decode to a WASM module", function* () {
     const root = yield* layout();
-    const stale = generatedModule(CLIENT_JS, THEME_CSS).replace(
-      /export const clientJsBytes = \d+;/,
-      "export const clientJsBytes = 999999;",
-    );
-    yield* writeTextFile(join(root, GENERATED), stale);
+    yield* writeTextFile(join(root, GENERATED), generatedModule("bm90LXdhc20="));
 
-    expect(yield* failure(root, 0)).toContain("and records 999999");
+    expect(yield* failure(root, 0)).toContain("does not decode to a WASM module");
   });
 
-  it("rejects an empty asset, a missing count and a module that is not one", function* () {
-    const whole = { clientJs: "x", clientJsBytes: 1, themeCss: "y", themeCssBytes: 1 };
+  it("rejects an empty payload, non-canonical base64, a wrong type and a module that is not one", function* () {
+    const whole = { markdownBoundaryBase64: VALID_WASM_BASE64 };
     const refusals = [
-      [{ ...whole, clientJs: "" }, "empty clientJs"],
-      [{ ...whole, themeCssBytes: undefined }, "themeCssBytes as undefined"],
-      [{ ...whole, clientJs: 7 }, "clientJs as number"],
+      [{ markdownBoundaryBase64: "" }, "empty markdownBoundaryBase64"],
+      [{ markdownBoundaryBase64: "AGFzbQEAAAA" }, "not canonical base64"],
+      [{ markdownBoundaryBase64: undefined }, "markdownBoundaryBase64 as undefined"],
+      [{ markdownBoundaryBase64: 7 }, "markdownBoundaryBase64 as number"],
       [null, "did not evaluate to a module"],
     ] as const;
 
@@ -239,6 +247,15 @@ describe("CP6 — a missing, partial or malformed generated module fails the cyc
       expect(raised).toContain(expected);
     }
     checkGenerated(whole, "the module");
+  });
+
+  it("checks raw generated text for wholeness without importing it", function* () {
+    expect(incompleteGenerated(generatedModule())).toEqual(undefined);
+    expect(incompleteGenerated("")).toContain("is empty");
+    expect(incompleteGenerated(generatedModule().slice(0, 20))).toContain("does not match");
+    expect(incompleteGenerated(generatedModule("bm90LXdhc20="))).toContain(
+      "does not decode to a WASM module",
+    );
   });
 });
 

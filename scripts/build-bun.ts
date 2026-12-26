@@ -1,10 +1,8 @@
 /**
- * Build the browser client or standalone `xmd` binary offline in a separate
- * Bun-prepared checkout.
+ * Build the standalone `xmd` binary offline in a separate Bun-prepared checkout.
  *
  * Usage:
  *   bun --no-install --no-env-file scripts/build-bun.ts [--output <path>]
- *   bun --no-install --no-env-file scripts/build-bun.ts --web-only [--out <path>]
  *
  * Imports only built-ins and neutral local modules until cold fixed preflight
  * passes. Installs nothing, downloads nothing, and never rewrites fixed
@@ -16,18 +14,14 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import {
-  assertBunPrepared,
-  resolveExecutableOutput,
-  resolveWebOutput,
-} from "./lib/preflight-bun.ts";
+import { assertBunPrepared, resolveExecutableOutput } from "./lib/preflight-bun.ts";
 
-const USAGE =
-  "usage: bun --no-install --no-env-file scripts/build-bun.ts [--output <path>] | --web-only [--out <path>]";
+const USAGE = "usage: bun --no-install --no-env-file scripts/build-bun.ts [--output <path>]";
 
-export type BuildBunCommand =
-  | { readonly mode: "full"; readonly rawOutput?: string }
-  | { readonly mode: "web-only"; readonly rawOut?: string };
+export interface BuildBunCommand {
+  readonly mode: "full";
+  readonly rawOutput?: string;
+}
 
 function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -36,19 +30,6 @@ function why(error: unknown): string {
 export function parseBuildBunArgs(args: readonly string[]): BuildBunCommand {
   if (args.length === 0) {
     return { mode: "full" };
-  }
-  if (args[0] === "--web-only") {
-    if (args.length === 1) {
-      return { mode: "web-only" };
-    }
-    if (args.length === 3 && args[1] === "--out") {
-      const value = args[2]!;
-      if (value.trim() === "" || value.startsWith("-")) {
-        throw new Error(`arguments: --out requires a non-flag path (${USAGE})`);
-      }
-      return { mode: "web-only", rawOut: value };
-    }
-    throw new Error(`arguments: ${USAGE}`);
   }
   if (args.length === 2 && args[0] === "--output") {
     const value = args[1]!;
@@ -81,38 +62,11 @@ async function runCli(args: readonly string[]): Promise<void> {
   const root = fileURLToPath(rootUrl);
 
   // Run complete cold preflight before validating/touching outputs or loading Effection.
-  const { record } = assertBunPrepared({ root });
-
-  if (command.mode === "web-only") {
-    const webOut = resolveWebOutput({
-      root,
-      cwd: process.cwd(),
-      rawOut: command.rawOut,
-    });
-    assertHelperPresent(root, "scripts/lib/build-bun.ts");
-    const { main } = await import("effection");
-    const { buildBunWeb } = await import("./lib/build-bun.ts");
-    const { byteLength } = await import("./lib/web-client-module.ts");
-    await main(function* () {
-      const { output, result } = yield* buildBunWeb({
-        root: rootUrl,
-        bun: record.bunVersion,
-        outputPath: webOut.targetPath,
-        canonical: webOut.canonical,
-      });
-      console.log(`generated ${fileURLToPath(output)} (${byteLength(result.module)} bytes)`);
-    });
-    return;
-  }
+  assertBunPrepared({ root });
 
   const execOut = resolveExecutableOutput({
     root,
     rawOutput: command.rawOutput,
-  });
-  const canonicalWeb = resolveWebOutput({
-    root,
-    cwd: process.cwd(),
-    rawOut: undefined,
   });
   assertHelperPresent(root, "scripts/lib/build-bun.ts");
   const { main } = await import("effection");
@@ -120,10 +74,8 @@ async function runCli(args: readonly string[]): Promise<void> {
   await main(function* () {
     yield* buildBunFull({
       root: rootUrl,
-      bun: record.bunVersion,
       outputPath: execOut.targetPath,
       displayPath: execOut.displayPath,
-      canonicalWebPath: canonicalWeb.targetPath,
     });
   });
 }
