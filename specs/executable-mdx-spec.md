@@ -10594,7 +10594,7 @@ returned answer again, as it does any provider's.
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for a Round's question and for its Sidekick's, in
 [the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` shows them
-[in its terminal](#fields-in-the-terminal-of-a-run), and the WebForm provider
+[in its terminal](#fields-in-the-terminal-of-a-run) and refuses without one, and the WebForm provider
 shows them [in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
 its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 A workflow run retains the derived schema instead of showing a form.
@@ -10619,9 +10619,9 @@ When no provider is installed, `<Elicit>` fails immediately with a
 interaction and no silent skip.
 
 Provider selection happens only through this Api. `xmd run` asks a question with
-fields in its terminal and composes the WebForm implementation for every other,
-and for every question where the run has no terminal. A host's own schema
-opens the same loopback form `<WebForm>` serves.
+fields in its terminal, and refuses it where the run has none. It composes the
+WebForm implementation for a host's own schema, which opens the same loopback
+form `<WebForm>` serves with or without a terminal.
 An embedding application installs the
 provider it wants. A document says what an answer is with an `<Answers>` region
 (§6.16.2), which is a provider like any other and needs no host; a test that
@@ -10683,8 +10683,9 @@ print is shown in order when the question is over. Questions asked together are
 shown one after another, and an Agent's permission prompt waits for the form too.
 
 The form needs a terminal as both the run's input and its output. Without one the
-question opens [in the browser](web-form-spec.md#the-live-form), as one asked with
-a schema does. An `<Answers>` region needs neither. A run that asks nothing with fields never
+question is refused before anyone is asked and before the terminal's modes change.
+The error says to run the document in a terminal or to supply the answer with an
+`<Answers>` region, which needs neither. A run that asks nothing with fields never
 changes the terminal's modes, and one that did restores them however it ends.
 
 A terminal wraps what is already on it when its window is made narrower. Some

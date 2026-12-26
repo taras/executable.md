@@ -80,11 +80,17 @@ import type { RunDisplay } from "./run-display.ts";
 /** What a run stopped with Ctrl+C exits with, as every interrupted command does. */
 const INTERRUPTED = 130;
 
+const NO_TERMINAL =
+  "This question needs a terminal as both the run's input and its output, so nobody was " +
+  "asked. Run the document in a terminal, or supply the answer with an <Answers> region " +
+  "around the question.";
+
 /**
- * Answer questions written with fields in this terminal.
+ * Answer questions written with fields in this terminal, or refuse them where
+ * the run has none.
  *
- * Any other question, and every question of a run without a terminal, goes on
- * to the provider already installed here.
+ * A question a host asks with a schema goes on to the provider already
+ * installed here.
  */
 export function installRunForms(
   display: RunDisplay,
@@ -95,24 +101,25 @@ export function installRunForms(
     {
       *elicit([request], next) {
         const { form } = request;
-        const answer = yield* scoped(function* () {
-          if (form === undefined || useTerminal === undefined) {
-            return "elsewhere";
-          }
-          // Taken here and not when the run starts, so a run that asks nothing
-          // never touches the terminal's modes.
-          yield* useTerminal();
-          return (yield* ReplTerminal.operations.interactive())
-            ? yield* asked(request.message, form, display)
-            : "elsewhere";
-        });
-        if (answer === "elsewhere") {
+        if (form === undefined) {
           // The browser prints its URL and can warn about a failed launch later.
           return yield* scoped(function* () {
             yield* display.turn();
             return yield* next(request);
           });
         }
+        const answer = yield* scoped(function* () {
+          if (useTerminal === undefined) {
+            throw new ElicitationProviderError(NO_TERMINAL);
+          }
+          // Taken here and not when the run starts, so a run that asks nothing
+          // never touches the terminal's modes.
+          yield* useTerminal();
+          if (!(yield* ReplTerminal.operations.interactive())) {
+            throw new ElicitationProviderError(NO_TERMINAL);
+          }
+          return yield* asked(request.message, form, display);
+        });
         if (answer !== undefined) {
           return answer.value;
         }

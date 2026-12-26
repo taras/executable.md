@@ -3058,8 +3058,9 @@ function* dispatch(
       const result = yield* scoped(function* (): Operation<Result<void>> {
         yield* useAbsolutePermission(config.allowAbsolute);
         // `<Elicit>` reaches a person, and `xmd run` is the command a person is
-        // sitting in front of: a question written with fields in the terminal,
-        // and one asked with a schema in a browser form. Composed here, in the
+        // sitting in front of: a question written with fields in the terminal
+        // or not at all, and one a host asks with a schema in a browser form,
+        // which shows schemas the terminal's form cannot. Composed here, in the
         // scope this profile assembles around its own document, because that is
         // what owning the question *is*: a host that answers installs a
         // provider, and one that does not installs none. Nothing downstream

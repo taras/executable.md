@@ -238,6 +238,20 @@ describe("xmd run: a form in the terminal", () => {
     expect(yield* ended(pty)).toBe(130);
   });
 
+  it("refuses a question without a terminal and says what to do", function* () {
+    const home = yield* useTempDirectory("xmd-run-form-refused-");
+    const path = join(home, "document.md");
+    yield* writeTextFile(path, TWO);
+
+    const run = yield* runShell(`echo | ${cliShellCommand(["run", path])}`).join();
+    expect(run.code).toBe(1);
+    expect(run.stdout).not.toContain("Written for");
+    const said = run.stdout + run.stderr;
+    expect(said).toContain("This question needs a terminal");
+    expect(said).toContain("supply the answer with an <Answers> region");
+    expect(said).not.toContain("http://");
+  });
+
   it("asks nobody without a terminal when <Answers> does", function* () {
     const home = yield* useTempDirectory("xmd-run-form-piped-");
     const answered = join(home, "answered.md");
