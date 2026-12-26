@@ -302,6 +302,18 @@ describe("REPL boundaries: what production code cannot reach", () => {
     expect(text).toContain("planComponentDeclaration");
   });
 
+  it("no CLI production source imports or calls installWebElicitation", function* () {
+    const files = yield* authored(join(CLI, "src"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const path of files) {
+      const text = yield* code(path);
+      expect([path.slice(CLI.length), text.includes("installWebElicitation")]).toEqual([
+        path.slice(CLI.length),
+        false,
+      ]);
+    }
+  });
+
   it("S1: the profile check rejects a profile that installed one", function* () {
     // The same scan against text that deliberately reaches for the launcher, so
     // a green row above cannot be green by matching nothing.

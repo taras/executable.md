@@ -542,7 +542,7 @@ refuses them before creating a child.
 
 `<Answers delegate={true}>` is invalid as child configuration. An unmatched
 elicitation fails through the Answers matcher provider and never falls through
-to the `run` profile's WebForm. A malformed declaration, an unreadable behavior
+to the `run` profile's terminal provider. A malformed declaration, an unreadable behavior
 document, a duplicate scenario mapping or malformed answer data fails before
 the child root is imported. A well-formed answer that does not satisfy the
 child's eventual Elicit schema fails at that Elicit through ordinary final
@@ -608,7 +608,9 @@ controlled native launcher and all seven ordinary Agent defaults, including
 defaults are selected: a repository `Prompt` or `Session` shadows the first-party
 default exactly as it does under `xmd run`. With no TestAgent declaration, no
 outer TestAgent provider crosses into the child. With no Answers declaration,
-the run profile retains its ordinary WebForm provider.
+the run profile retains its terminal elicitation provider — asking when stdin
+and stdout are interactive and refusing with the terminal-required error when
+they are not, never opening a browser.
 
 Scenario configuration, provider-private behavior journals and declared answers
 are not child journal records. Prompts and elicitations the child actually

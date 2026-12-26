@@ -91,7 +91,7 @@ interface Host {
 /** What `xmd run` installs, over a recorded terminal. */
 function* useHost(
   size?: ReplTerminalSize,
-  browser?: () => Operation<void>,
+  beneathHandler?: () => Operation<void>,
   terminal: "person" | "piped" | "none" = "person",
 ): Operation<Host> {
   const recording = recordingTerminal(size);
@@ -111,8 +111,8 @@ function* useHost(
     {
       *elicit([request]) {
         beneath.push(request.message.trim());
-        if (browser) {
-          yield* browser();
+        if (beneathHandler) {
+          yield* beneathHandler();
         }
         return { version: "3.0.0" };
       },
@@ -324,26 +324,39 @@ describe("xmd run: asking in the terminal", () => {
     }
   });
 
+  it("reaches core's missing-provider refusal for schema-only requests when no provider is beneath", function* () {
+    const display = createRunDisplay();
+    yield* installRunDisplay(display);
+    yield* installRunForms(display, undefined);
+    const failed = yield* spawn(function* () {
+      try {
+        yield* askSchema();
+        return "answered";
+      } catch (error) {
+        return String(error);
+      }
+    });
+    expect(yield* failed).toContain("no elicitation provider configured");
+  });
+
   for (const queued of [false, true]) {
     const when = queued ? "queued behind a form" : "asked first";
-    it(`keeps the keyboard free through browser cleanup when the schema is ${when}`, function* () {
+    it(`keeps the keyboard free through delegated schema cleanup when the schema is ${when}`, function* () {
       const announce = withResolvers<void>();
       const warn = withResolvers<void>();
       const readers: number[] = [];
       const host = yield* useHost(undefined, function* () {
         yield* announce.operation;
-        console.error("http://localhost/example");
         readers.push(host.terminal.readers);
         yield* spawn(function* () {
           yield* warn.operation;
-          console.error("could not open a browser automatically");
           readers.push(host.terminal.readers);
         });
         yield* ensure(function* () {
           yield* sleep(0);
           readers.push(host.terminal.readers);
         });
-        yield* awaited("the browser warning", () => readers.length === 2);
+        yield* awaited("the delegated warning", () => readers.length === 2);
       });
       let attempts = 0;
       const { turn } = host.display;
@@ -365,9 +378,9 @@ describe("xmd run: asking in the terminal", () => {
         host.terminal.feed("1.0.0\r\r");
         yield* first;
       }
-      yield* awaited("the browser provider", () => host.beneath.length === 1);
+      yield* awaited("the delegated provider", () => host.beneath.length === 1);
       announce.resolve();
-      yield* awaited("the browser URL", () => readers.length === 1);
+      yield* awaited("the delegated announcement", () => readers.length === 1);
       warn.resolve();
       expect(yield* schema).toEqual({ version: "3.0.0" });
       expect(readers).toEqual([0, 0, 0]);

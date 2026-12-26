@@ -120,7 +120,7 @@ import {
   runTestAgentWorker,
   testAgentChildDeclaration,
 } from "@executablemd/test-agent";
-import { installWebComponents, installWebElicitation } from "@executablemd/web";
+import { installWebComponents } from "@executablemd/web";
 import { timebox } from "@effectionx/timebox";
 import { timeout as runTimeout } from "@executablemd/runtime";
 import {
@@ -1577,7 +1577,7 @@ export function* installDocumentComponents(mode: DocumentMode, verbose: boolean)
   // `<Elicit>` is not a property of the components a document runs with: it is
   // whichever host attached this run, and a host says so by installing its own
   // provider in the scope it composes around this one. `xmd run` and the nested
-  // run profile install the browser form there; `xmd test` installs nothing.
+  // run profile install the terminal form there; `xmd test` installs nothing.
   //
   // Deciding it here instead would put the answer in the one assembly every
   // profile shares, where a provider is only ever a scope away from the wrong
@@ -1666,15 +1666,16 @@ function* runDocument(
       installElicitation: request.installElicitation,
     });
 
+  const display = mode.display ?? createRunDisplay();
+  const terminal = yield* RunTerminal.get();
+
   const plan = yield* planDeclaration({
     context: planAgentContext(mode.agent),
     host: yield* useScope(),
-    // This command's own root: the browser form is how a person reviews a Plan
-    // written by an ordinary run.
-    installElicitation: installWebElicitation,
+    // This command's own root: a person reviews a Plan in the terminal, on
+    // stderr, so stdout holds only what the enclosing document renders.
+    installElicitation: () => installPlanReview(display, terminal && (() => terminal("stderr"))),
   });
-
-  const display = mode.display ?? createRunDisplay();
 
   // Wire --verbose observability via Signal.
   // FileStream.onAppend fires after each persist; the signal fans out
@@ -1774,6 +1775,7 @@ function* runDocument(
     // selection, lease, Git session or publication evidence crosses.
     bundledPlugin: yield* BundledRunPlugin.expect(),
     testAgentWorker: yield* readWorkerCommand(),
+    ...(terminal === undefined ? {} : { runTerminal: terminal }),
     planDeclaration,
   });
 
@@ -3063,16 +3065,14 @@ function* dispatch(
       const result = yield* scoped(function* (): Operation<Result<void>> {
         yield* useAbsolutePermission(config.allowAbsolute);
         // `<Elicit>` reaches a person, and `xmd run` is the command a person is
-        // sitting in front of: a question written with fields in the terminal
-        // or not at all, and one a host asks with a schema in a browser form,
-        // which shows schemas the terminal's form cannot. Composed here, in the
-        // scope this profile assembles around its own document, because that is
-        // what owning the question *is*: a host that answers installs a
-        // provider, and one that does not installs none. Nothing downstream
-        // reads a profile, so nothing downstream can read one wrong.
+        // sitting in front of: a question written with fields is asked in the
+        // terminal or refused without one. Composed here, in the scope this
+        // profile assembles around its own document, because that is what
+        // owning the question *is*: a host that answers installs a provider,
+        // and one that does not installs none. Nothing downstream reads a
+        // profile, so nothing downstream can read one wrong.
         const display = createRunDisplay();
         yield* installRunDisplay(display);
-        yield* installWebElicitation();
         const terminal = yield* RunTerminal.get();
         yield* installRunForms(display, terminal && (() => terminal("stdout")));
         return yield* runScopedDocument(

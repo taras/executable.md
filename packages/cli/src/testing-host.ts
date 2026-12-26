@@ -10,7 +10,7 @@ import type { HostFilesAccess } from "@executablemd/runtime";
  * of `xmd run` that nothing ships.
  *
  * So a child gets what `xmd run` gets, after the command line has been read:
- * the same components (`installDocumentComponents`), the same browser-form
+ * the same components (`installDocumentComponents`), the same terminal
  * elicitation provider, the same native service adapter this entrypoint
  * installs, the same root loader and target resolver, and the same
  * `executeInstalled()` call. What it does not get is process
@@ -32,7 +32,6 @@ import type { ExecutionDiagnostics, TestDiagnostics } from "./test-diagnostics.t
 import type { DurableEvent } from "@executablemd/durable-streams";
 import { forEach } from "@effectionx/stream-helpers";
 import { API, useHostFiles } from "@executablemd/runtime";
-import { installWebElicitation } from "@executablemd/web";
 import { ensure, Err, Ok, until, useScope } from "effection";
 import type { Operation, Result, Scope } from "effection";
 import { fileSource, inlineSource } from "@executablemd/core";
@@ -60,7 +59,10 @@ import type {
 } from "@executablemd/testing";
 import { installDocumentComponents } from "./cli.ts";
 import { installPlugins } from "./plugin-host.ts";
-import { nestedRunProfile } from "./run-profile.ts";
+import { nestedRunProfile, RunTerminal } from "./run-profile.ts";
+import { createRunDisplay } from "./run-display.ts";
+import { installRunForms } from "./run-form.ts";
+import type { TerminalOutput } from "./repl/terminal-host.ts";
 import type { Plugin } from "@executablemd/core/api";
 import { ComponentModuleLoader } from "@executablemd/core/api";
 import { useRunGeneratedSelection } from "./evaluation-profile.ts";
@@ -78,10 +80,11 @@ export interface ChildPlanDeclaration {
    * Who answers this child's Plan review.
    *
    * The frame installs it inside the Plan invocation, which is nearer than
-   * anything installed around the child — so a host that installed the browser
-   * form here would put it in front of a configured child's `<Answers>`, and the
-   * review would wait for a person no test can supply. A configured child
-   * therefore installs nothing and lets its own matcher provider answer.
+   * anything installed around the child — so a host that installed the terminal
+   * review provider here would put it in front of a configured child's
+   * `<Answers>`, and the review would wait for a person no test can supply. A
+   * configured child therefore installs nothing and lets its own matcher
+   * provider answer.
    */
   installElicitation(): Operation<void>;
   observePlanWriter?(observation: PlanWriterObservation): Operation<void>;
@@ -163,6 +166,16 @@ export interface TestingHostSettings {
    * agent has anything to say about it.
    */
   readonly testAgentWorker: Result<readonly string[]>;
+  /**
+   * How this host installs the terminal for a child's interactive questions,
+   * when this command offers one.
+   *
+   * Captured before the child's isolated scope exists, because a child inherits
+   * no Effection Context from the command that launched it. Commands that own
+   * the terminal themselves (such as `xmd repl`) omit this so an unanswered
+   * child question refuses cleanly instead of touching their screen.
+   */
+  readonly runTerminal?: (output: TerminalOutput) => Operation<void>;
   /** Trusted host evidence after the whole Plan writer frame is installed. */
   observePlanWriter?(observation: PlanWriterObservation): Operation<void>;
 }
@@ -396,8 +409,9 @@ function* assembleChild(
         ...(planWriterRoot === undefined ? {} : { planWriterRoot }),
         host: yield* useScope(),
         // Nothing, so the review is answered by whatever this child already
-        // has: the `<Answers>` matcher provider installed above when the test
-        // declared one, and the browser form installed for the child otherwise.
+        // has: the `<Answers>` matcher provider installed below when the test
+        // declared one, and the terminal form installed for the child
+        // otherwise.
         // deno-lint-ignore require-yield
         *installElicitation(): Operation<void> {},
         ...(settings.observePlanWriter === undefined
@@ -406,15 +420,17 @@ function* assembleChild(
       }),
     ],
   });
-  // A child gets what `xmd run` gets, and the browser form is part of that.
+  // A child gets what `xmd run` gets, and the terminal form is part of that.
   // Installed here rather than inherited: this scope is isolated from the
   // command that started it, so the run profile's provider reaches a child only
   // if the run profile composes it — and a child of `xmd test`, whose command
   // composes none, still gets one because *this* is the run profile.
-  yield* installWebElicitation();
+  const display = createRunDisplay();
+  const terminal = settings.runTerminal ?? (yield* RunTerminal.get());
+  yield* installRunForms(display, terminal && (() => terminal("stdout")));
   if (answers !== undefined) {
     // After the form, so it is the nearer provider at the same `{ at: "min" }`
-    // and an unmatched request fails here rather than opening a browser. A test
+    // and an unmatched request fails here without touching any terminal. A test
     // that said what the answers are does not fall through to a person.
     yield* installAnswerProvider(answers);
   }

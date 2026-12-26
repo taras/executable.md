@@ -122,8 +122,8 @@ export function* installPlanReview(
  * Answer questions written with fields in this terminal, or refuse them where
  * the run has none.
  *
- * A question a host asks with a schema goes on to the provider already
- * installed here.
+ * A schema-only request delegates to any provider installed beneath this one,
+ * and reaches core's missing-provider refusal when none is installed.
  */
 export function installRunForms(
   display: RunDisplay,
@@ -141,7 +141,8 @@ export function installRunForms(
       *elicit([request], next) {
         const { form } = request;
         if (form === undefined) {
-          // The browser prints its URL and can warn about a failed launch later.
+          // A provider installed beneath this one may write to the terminal
+          // while it runs, so serialize its turn on the keyboard.
           return yield* scoped(function* () {
             yield* display.turn();
             return yield* next(request);

@@ -1318,6 +1318,61 @@ describe("deterministic dependencies declared for a nested run", () => {
     expect(result.stdout + result.stderr).not.toContain("❌");
     expect(result.code).toBe(0);
   });
+
+  it("refuses an unanswered nested host=run elicitation without a terminal, and passes with <Answers>", function* () {
+    const project = yield* useProject({
+      "asks.md": doc(
+        "before question",
+        "",
+        `<Elicit as="verdict"><Form.Input name="decision" label="Decision" required />Approve the child?</Elicit>`,
+        "",
+        "verdict: {verdict.decision}",
+      ),
+      "agents/plan.md": PLAN_BEHAVIOR,
+      "plan-child.md": PLAN_CHILD,
+      "README.md": doc(
+        '<Test name="nested host=run refuses without <Answers> and without a terminal" timeout="120s">',
+        '<Execution host="run" target="./asks.md" as="run">',
+        '<CollectOutput as="output" />',
+        "",
+        "<AssertEquals actual={run.result.ok} expected={false} />",
+        '<AssertStringIncludes actual={run.result.error.message} expected="This question needs a terminal" />',
+        '<AssertStringIncludes actual={run.result.error.message} expected="supply the answer with an <Answers> region" />',
+        '<AssertEquals actual={output.includes("verdict:")} expected={false} />',
+        "</Execution>",
+        "</Test>",
+        "",
+        '<Test name="nested host=run passes when <Answers> answers it" timeout="120s">',
+        '<Execution host="run" target="./asks.md" as="run">',
+        "<Answers>",
+        `<Answer template="Approve the child?" value={{ decision: "approve" }} />`,
+        "</Answers>",
+        '<CollectOutput as="output" />',
+        "",
+        "<AssertEquals actual={run.result.ok} expected={true} />",
+        '<AssertStringIncludes actual={output} expected="verdict: approve" />',
+        "</Execution>",
+        "</Test>",
+        "",
+        '<Test name="nested host=run <Plan> without <Answers> refuses cleanly without a terminal" timeout="120s">',
+        '<Execution host="run" target="./plan-child.md" as="run">',
+        "<TestAgent>",
+        '<TestAgent.Scenario session="planner" src="./agents/plan.md" />',
+        "</TestAgent>",
+        '<CollectOutput as="output" />',
+        "",
+        "<AssertEquals actual={run.result.ok} expected={false} />",
+        '<AssertStringIncludes actual={run.result.error.message} expected="This question needs a terminal" />',
+        '<AssertEquals actual={output.includes("Approved source:")} expected={false} />',
+        "</Execution>",
+        "</Test>",
+      ),
+    });
+    const result = yield* runCli(["test", "README.md"], { cwd: project, ...WORKER }).join();
+    expect(result.stdout + result.stderr).not.toContain("http://");
+    expect(result.stdout + result.stderr).not.toContain("❌");
+    expect(result.code).toBe(0);
+  });
 });
 
 describe("execution initialization in isolated run children", () => {

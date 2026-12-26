@@ -58,9 +58,10 @@ export const BUNDLED_PLUGIN: Plugin = replRepositoryPlugin(gitPlugin);
  *
  * Stated by the runtime entrypoint and called when a question opens, so a run
  * that asks nothing never changes the terminal it runs in. The command names
- * the stream: `xmd run` draws on stdout, and `xmd plan` on stderr, because its
- * stdout is the approved program. A host that states none refuses a question
- * written with fields.
+ * the stream: `xmd run` and nested `host="run"` children draw on stdout, and
+ * `xmd plan` and embedded `<Plan>` draw on stderr, because stdout holds the
+ * document's output or approved program. A host that states none refuses a
+ * question written with fields.
  */
 export const RunTerminal: Context<(output: TerminalOutput) => Operation<void>> = createContext<
   (output: TerminalOutput) => Operation<void>

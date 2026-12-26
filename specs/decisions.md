@@ -1529,9 +1529,10 @@ children, as `<Scenario>` reads its steps.
 ### Consequences
 
 A provider has to be able to show fields. The REPL shows them for a Round's
-question and a Sidekick's, `xmd run` shows them in the terminal it runs in and
-refuses them without one, and the browser form shows them for a nested run. A
-workflow run suspends with the schema they derive.
+question and a Sidekick's, `xmd run` and nested `host="run"` children show them
+in the terminal and refuse them without one, and `xmd plan` and embedded
+`<Plan>` ask for their review the same way on stderr. A workflow run suspends
+with the schema they derive.
 A child REPL's question crosses to its client as the derived schema, in the envelope
 schema questions already use. Core reads the fields back from it only when they
 derive that exact schema again. This is the author's own form arriving, and not a
@@ -1545,8 +1546,9 @@ the host's providers, so the default is off: a reply is refused before its first
 effect rather than after a provider turns the question away. `xmd run`, its nested
 runs, a REPL entry and the Sidekick select it. The fields are data that element reads, and no
 record names them.
-`xmd run` shows a host's own schema in the browser as before, because its terminal
-form cannot show every schema a host may ask with.
+`xmd run` installs no browser fallback: a schema-only request with no other
+provider reaches core's missing-provider refusal, while explicit `<WebForm>` or
+an embedding host may still use the browser form.
 An authored form is checked only on Submit and moves on with Enter, in the REPL
 and in `xmd run` alike. Enter still submits a form drawn from a schema. Closing
 either form in the REPL keeps its values. In `xmd run` a form cannot be closed:

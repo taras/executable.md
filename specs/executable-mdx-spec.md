@@ -4775,7 +4775,7 @@ implementation, however many spellings are selected for it.
 `File` in both spellings, self-closing `File.Delete`, self-closing `Glob`,
 self-closing `Syntax` and paired `Elicit` with [fields](#generated-fields), which
 both of their providers show. A REPL entry offers the same, and so does the Plan
-writer, whose browser provider shows them. `xmd test` installs no provider, so it
+writer, whose terminal provider shows them. `xmd test` installs no provider, so it
 offers that map without `Elicit`; an authored `<Elicit>` in a test document, and
 the `<Answers>` that answer it, are unaffected. Which class each of those reaches
 is the owner's answer, so a `read` selection reaches the reading spellings alone.
@@ -10593,10 +10593,12 @@ returned answer again, as it does any provider's.
 
 A provider that cannot show fields refuses before it asks anyone. The REPL shows
 them for a Round's question and for its Sidekick's, in
-[the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` shows them
-[in its terminal](#fields-in-the-terminal-of-a-run) and refuses without one, `xmd plan` asks for
-[its review](plan-command-spec.md#the-authorship-workflow-the-plan-component-owns) the same way on stderr, and the WebForm provider
-shows them [in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
+[the same form](repl-spec.md#a-question-asked-with-fields). `xmd run` and nested
+`host="run"` children show them [in the terminal](#fields-in-the-terminal-of-a-run)
+and refuse without one, `xmd plan` and an embedded `<Plan>` ask for
+[their review](plan-command-spec.md#the-authorship-workflow-the-plan-component-owns)
+the same way on stderr, and the WebForm provider shows them
+[in the browser](web-form-spec.md#the-live-form). A child REPL offers them to
 its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
 A workflow run retains the derived schema instead of showing a form.
 
@@ -10620,9 +10622,9 @@ When no provider is installed, `<Elicit>` fails immediately with a
 interaction and no silent skip.
 
 Provider selection happens only through this Api. `xmd run` asks a question with
-fields in its terminal, and refuses it where the run has none. It composes the
-WebForm implementation for a host's own schema, which opens the same loopback
-form `<WebForm>` serves with or without a terminal.
+fields in its terminal, and refuses it where the run has none; it installs no
+browser fallback, so a schema-only request with no other provider reaches core's
+missing-provider refusal.
 An embedding application installs the
 provider it wants. A document says what an answer is with an `<Answers>` region
 (§6.16.2), which is a provider like any other and needs no host; a test that
@@ -10635,17 +10637,17 @@ those: it answers rather than asks, so a document that writes one has said what
 the answer is, not where the asking would have happened.
 
 `xmd test` deliberately installs no provider. A test document that elicits
-without saying what the answer is would otherwise open a browser and wait for
-somebody who is not coming; with none installed it fails immediately, and an
-`<Answers>` region (§6.16.2) is how a test says what the answer is.
+without saying what the answer is fails immediately, and an `<Answers>` region
+(§6.16.2) is how a test says what the answer is.
 
 A nested `host="run"` child is a run profile, so without explicit child
-configuration it retains that profile's WebForm provider, which also asks its
-questions with fields: the terminal is its parent's. One `<Answers>` in the
-declaration prefix of the owning `<Execution>` instead supplies a
-non-delegating matcher provider for that child alone. An unmatched request fails
-there and never opens the form; a sibling execution receives a fresh matcher
-set.
+configuration it installs that profile's terminal provider: it asks in the
+terminal when stdin and stdout are interactive, and refuses with the
+terminal-required error when they are not (such as under `xmd test` or pipes),
+never opening a browser. One `<Answers>` in the declaration prefix of the owning
+`<Execution>` instead supplies a non-delegating matcher provider for that child
+alone. An unmatched request fails there and never reaches the terminal; a
+sibling execution receives a fresh matcher set.
 
 The elicitation path is also callable by a host directly — `elicit({ message,
 schema })`, or the `prepareElicitation`/`runPreparedElicitation` split when the
@@ -10706,7 +10708,7 @@ other position is as a direct declaration in an `<Execution host="run">`
 declaration prefix (`testing-spec.md`). There it contains only one or more
 `<Answer>` matchers, configures the isolated child rather than the assertion
 body, and may appear once. `delegate` must be absent or `false`: child
-configuration never falls through to the run profile's live WebForm.
+configuration never falls through to the run profile's terminal provider.
 
 A component that elicits internally asks whoever the host's provider reaches.
 Sometimes the surrounding document already knows the answer — a document

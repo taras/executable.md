@@ -41,6 +41,8 @@ interface World {
   readonly prompts: string;
   /** The command line, with the agent it plans through. */
   readonly plan: string;
+  /** An `xmd run` command line for a document using the same scripted agent. */
+  run(documentPath: string): string;
 }
 
 function* useWorld(): Operation<World> {
@@ -49,7 +51,9 @@ function* useWorld(): Operation<World> {
   yield* writeTextFile(reply, PLAN);
   const agent = ["node", PEER, reply, prompts].map((word) => JSON.stringify(word)).join(" ");
   const plan = cliShellCommand(["plan", "Write a greeting.", "--default-agent", agent]);
-  return { home, prompts, plan };
+  const run = (documentPath: string) =>
+    cliShellCommand(["run", documentPath, "--default-agent", agent]);
+  return { home, prompts, plan, run };
 }
 
 /** Run one shell line in a terminal, with its modes noted before and after. */
@@ -186,5 +190,148 @@ describe("xmd plan: the review in the terminal", () => {
     expect(run.stdout).toBe("");
     expect(run.stderr).toContain("Run it in a terminal without redirecting either.");
     expect(yield* exists(world.prompts)).toBe(false);
+  });
+});
+
+describe("embedded <Plan> in xmd run: the review in the terminal", () => {
+  const EMBEDDED = [
+    "Before the embedded plan.",
+    "",
+    '<Plan as="approved">Write a greeting.</Plan>',
+    "",
+    "Approved output:",
+    "",
+    "{approved}",
+    "",
+  ].join("\n");
+
+  const WRAPPED_IN_ANSWERS = [
+    "<Answers>",
+    '<Answer value={{ decision: "Approve" }} />',
+    "",
+    '<Plan as="approved">Write a greeting.</Plan>',
+    "",
+    "Approved output: {approved}",
+    "</Answers>",
+    "",
+  ].join("\n");
+
+  it("reviews on stderr and keeps only the enclosing document's output on stdout", function* () {
+    const world = yield* useWorld();
+    const [docPath, out] = [join(world.home, "doc.md"), join(world.home, "stdout")];
+    yield* writeTextFile(docPath, EMBEDDED);
+
+    const pty = yield* started(world, `${world.run(docPath)} > ${shellQuote(out)}`);
+    yield* showing(pty, "Submit", OPEN_MS);
+
+    const opened = (yield* pty.shows()).join("\n");
+    for (const text of ["Step 1 of", "Step 30 of", "Hello from the approved Plan."]) {
+      expect(opened).toContain(text);
+    }
+    expect(opened.indexOf("Hello from the approved")).toBeLessThan(
+      opened.indexOf("? Review the draft Plan"),
+    );
+    expect(opened).not.toContain("http://");
+    expect(yield* readTextFile(out)).toBe("");
+
+    yield* focusing(pty, "○ Approve", ACT_MS);
+    yield* pty.type(ENTER);
+    yield* focusing(pty, "Submit", ACT_MS);
+    yield* pty.type(ENTER);
+
+    expect(yield* ended(pty)).toBe(0);
+    const stdout = yield* readTextFile(out);
+    expect(stdout).toContain("Before the embedded plan.");
+    expect(stdout).toContain("Approved output:");
+    expect(stdout).toContain("Hello from the approved Plan.");
+    expect(stdout).not.toMatch(/Review the draft Plan|Submit|http:\/\//);
+    expect((yield* pty.shows()).join("\n")).toContain("✓ Review the draft Plan");
+    yield* restored(world);
+  });
+
+  it("stops on Ctrl+C with 130, empty stdout and the terminal given back", function* () {
+    const world = yield* useWorld();
+    const [docPath, out] = [join(world.home, "doc.md"), join(world.home, "stdout")];
+    yield* writeTextFile(docPath, EMBEDDED);
+
+    const pty = yield* started(world, `${world.run(docPath)} > ${shellQuote(out)}`);
+    yield* showing(pty, "Submit", OPEN_MS);
+    yield* focusing(pty, "○ Approve", ACT_MS);
+    yield* pty.type("\x03");
+
+    expect(yield* ended(pty)).toBe(130);
+    const over = (yield* pty.shows()).join("\n");
+    expect(over).toContain("× Review the draft Plan");
+    expect(over).toContain("Stopped. No answer was submitted.");
+    expect(yield* readTextFile(out)).toBe("");
+    yield* restored(world);
+  });
+
+  for (const [stream, redirect] of [
+    ["stdin", "< /dev/null"],
+    ["stderr", "2> refused"],
+  ]) {
+    it(`refuses before an agent starts when ${stream} is not a terminal`, function* () {
+      const world = yield* useWorld();
+      const [docPath, out, refused] = [
+        join(world.home, "doc.md"),
+        join(world.home, "stdout"),
+        join(world.home, "refused"),
+      ];
+      yield* writeTextFile(docPath, EMBEDDED);
+      const line = redirect.replace("refused", shellQuote(refused));
+      const pty = yield* started(world, `${world.run(docPath)} > ${shellQuote(out)} ${line}`);
+
+      expect(yield* ended(pty)).toBe(1);
+      const said =
+        stream === "stderr" ? yield* readTextFile(refused) : (yield* pty.shows()).join(" ");
+      expect(said.replaceAll(/\s+/g, " ")).toContain(
+        "xmd plan asks for your review in the terminal",
+      );
+      expect(said).not.toContain("http://");
+      // Only text rendered before `<Plan>` reaches stdout; no Plan or review text leaks.
+      expect(yield* readTextFile(out)).toBe("Before the embedded plan.\n\n");
+      expect(yield* exists(world.prompts)).toBe(false);
+      yield* restored(world);
+    });
+  }
+
+  it("refuses without a terminal at all before an agent starts", function* () {
+    const world = yield* useWorld();
+    const docPath = join(world.home, "doc.md");
+    yield* writeTextFile(docPath, EMBEDDED);
+    const run = yield* runShell(`echo | ${world.run(docPath)}`, {
+      env: { HOME: world.home },
+    }).join();
+    expect(run.code).toBe(1);
+    expect(run.stdout).toBe("Before the embedded plan.\n\n");
+    expect(run.stderr).toContain("Run it in a terminal without redirecting either.");
+    expect(run.stderr).not.toContain("http://");
+    expect(yield* exists(world.prompts)).toBe(false);
+  });
+
+  it("preserves approval isolation from an enclosing <Answers> region", function* () {
+    const world = yield* useWorld();
+    const [docPath, out] = [join(world.home, "answered.md"), join(world.home, "stdout")];
+    yield* writeTextFile(docPath, WRAPPED_IN_ANSWERS);
+
+    const pty = yield* started(world, `${world.run(docPath)} > ${shellQuote(out)}`);
+    yield* showing(pty, "? Review the draft Plan", OPEN_MS);
+    yield* focusing(pty, "○ Approve", ACT_MS);
+    // Choose Stop instead of Approve; an outer <Answers> must not have approved it.
+    yield* pty.type(DOWN);
+    yield* focusing(pty, "○ Request changes", ACT_MS);
+    yield* pty.type(DOWN);
+    yield* focusing(pty, "○ Stop", ACT_MS);
+    yield* pty.type(ENTER);
+    yield* focusing(pty, "Submit", ACT_MS);
+    yield* pty.type(ENTER);
+
+    expect(yield* ended(pty)).toBe(1);
+    const over = (yield* pty.shows()).join("\n");
+    expect(over).toContain("Plan authorship stopped at your request. No Plan was returned.");
+    expect(over).not.toContain("http://");
+    expect(yield* readTextFile(out)).toBe("\n");
+    yield* restored(world);
   });
 });

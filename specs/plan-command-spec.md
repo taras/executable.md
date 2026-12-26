@@ -531,11 +531,11 @@ preflight; the frame's mutation, Process, Fetch and Service refusals and the
 native-tool denial above are unchanged.
 
 The provider may use its own transport to perform the model turn; that does not
-grant the Agent a native network tool. Nor do the two acts the host performs —
-putting this build's own ACP adapter on disk, and opening the review form in a
-browser where an ordinary run writes `<Plan>` — each of which runs a command in
+grant the Agent a native network tool. Nor do the acts the host performs —
+putting this build's own ACP adapter on disk, or opening a form when an
+embedding host supplies a browser opener — each of which runs a command in
 the scope that invoked it. The document is refused a command; the host still
-installs the adapter it is about to launch and opens the form it is already serving
+installs the adapter it is about to launch
 ([`xmd run` and `xmd plan`](./acp-client-spec.md)).
 
 No permission flag reaches this ceiling, because `xmd plan` defines none: the
@@ -799,19 +799,22 @@ answer is sent as one complete-replacement request through the same enclosing
 Session, and the three-turn repair budget resets. The second question belongs to
 the same review: it is not another draft presentation.
 
-**Where the review is asked.** `xmd plan` asks in the terminal it runs in, with
+**Where the review is asked.** `xmd plan` and an embedded `<Plan>` inside
+`xmd run` both ask in the terminal they run in, with
 [the form `xmd run` draws](executable-mdx-spec.md#fields-in-the-terminal-of-a-run),
-its keys and its summary. It reads standard input and draws on **stderr**, because
-stdout is the approved source and nothing else: `xmd plan "…" | xmd run -` is
-reviewed in the terminal while its stdout is a pipe. No browser opens.
+its keys and its summary. Both read standard input and draw on **stderr**,
+because stdout holds the approved source (for `xmd plan`) or the enclosing
+document's output (for `xmd run`): `xmd plan "…" | xmd run -` and
+`xmd run doc.md > out` are reviewed in the terminal while their stdout is a pipe
+or file. No browser opens.
 
 The complete review message is printed above the form, which is headed
 **Review the draft Plan**, so the terminal's own scrolling reaches all of a draft
-longer than the window. Progress that arrives while a form is on the screen is
+longer than the window. Output that arrives while a form is on the screen is
 kept back and written after it. Ctrl+C ends the command with 130 and no Plan.
 
-A command whose stdin or stderr is not a terminal is refused before the Agent
-starts, after the preparing phase:
+An invocation whose stdin or stderr is not a terminal is refused before the
+Agent starts, after the preparing phase:
 
 ```text
 xmd plan asks for your review in the terminal, and needs one as both its standard input and its standard error, so no Plan was written. Run it in a terminal without redirecting either. Standard output can still go to a file or a pipe.
@@ -819,8 +822,9 @@ xmd plan asks for your review in the terminal, and needs one as both its standar
 
 The Plan writer frame installs the presenter inside the invocation, so it is the
 nearest provider: an `<Answers>` region around a `<Plan>` answers none of its
-review. Only a host states another one. An ordinary run that writes `<Plan>`
-keeps the provider its own host installs.
+review. Only a host states another one — for instance, a nested
+`<Execution host="run">` child delegates to the child's own declared `<Answers>`
+or terminal provider instead.
 
 **The explanation turn.** A tenth draft that still has problems after its
 repairs leaves nothing to approve and nothing left to revise into, so no review
@@ -1266,7 +1270,7 @@ neither observation never interpreted what it wrote.
 | PS4 | Help | The complete `xmd plan --help` output and the program summary contain only the retained grammar and both explicit compositions; no removed option appears anywhere in either. Help beside every retained option is still help; help beside a removed one, in either order, is that option's refusal |
 | PS5 | Run is unchanged | `xmd run --help` still exposes its execution, prop, permission, timeout, presentation, journal and secret-detection options |
 | PS6 | Stdout | Approval without `--output` writes the exact source once, with no wrapper and no added newline, and a source-named effect and runtime failure both stay inert |
-| PS6a | The review's terminal | With stdout redirected or piped into `xmd run -`, the review is asked on stderr with the whole draft above it, and stdout holds the approved source alone. Ctrl+C exits 130 with an empty stdout and the terminal's modes restored. With stdin or stderr not a terminal, the command refuses and no Agent starts. An `<Answers>` region around a `<Plan>` cannot approve it |
+| PS6a | The review's terminal | For both `xmd plan` and embedded `<Plan>` in `xmd run`, with stdout redirected or piped, the review is asked on stderr with the whole draft above it, and stdout holds only the approved source or document output. Ctrl+C exits 130 with an empty stdout and the terminal's modes restored. With stdin or stderr not a terminal, the command refuses and no Agent starts. An `<Answers>` region around a `<Plan>` cannot approve it |
 | PS7 | The artifact | Approval with `--output` writes the same exact bytes, keeps stdout empty, creates the path only after authorship teardown and structural validation, and refuses an existing path without changing it |
 | PS8 | Structure, not values | A structurally valid Plan declaring a required root property is produced successfully with no value supplied |
 | PS9 | Endings | Stop, the ten-attempt explanation, a failed Agent turn, missing Agent context, cancellation, teardown failure and the host's own structural refusal each return non-zero with no stdout artifact, output file or program effect. The refusal row drives the one shared structural check: the draft check and `<AdmitPlan>` both really validate and both succeed, the tree moves immediately after that admission, and the gate this command keeps for itself is the only thing left to catch it |
