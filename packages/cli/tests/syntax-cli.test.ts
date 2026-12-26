@@ -306,8 +306,7 @@ describe("Tier SX — the run profile the command describes", () => {
         // Expects paginate to describe returning an ordered page array.
         paginate: {
           type: "boolean",
-          description:
-            "Follow GitHub's next page links starting at page and return an ordered array of pages.",
+          description: "Return all available pages in order, starting at `page`.",
         },
       },
     });

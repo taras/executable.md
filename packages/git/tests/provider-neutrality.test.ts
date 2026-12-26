@@ -32,8 +32,7 @@ const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
 const VOCABULARY_NAMES: Readonly<Record<string, RegExp>> = {
   // Exempts the workflow-run vocabulary's own names and prose, and nothing else.
   "packages/git/src/composition/components/GitHubActionsRuns.ts":
-    // Matches the declared names and the pagination prop's GitHub's prose.
-    /\b(?:GitHubActionsRuns(?:Api)?|githubActionsRunsRegistrations|GitHub(?=\.Actions\.Runs| Actions|'s)|executablemd\.git\.github\.actions\.runs)\b/gu,
+    /\b(?:GitHubActionsRuns(?:Api)?|githubActionsRunsRegistrations|GitHub(?=\.Actions\.Runs| Actions)|executablemd\.git\.github\.actions\.runs)\b/gu,
   "packages/git/src/composition/components/GitHubSearch.ts":
     /\b(?:GitHubSearch|GitHubSearchApi|githubSearchRegistration|GitHub\.Search|GitHub(?= search provider|'s| repository| response object)|executablemd\.git\.github\.search)\b/gu,
   "packages/git/src/composition/components/PullRequestReads.ts": /\bGitHub Actions\b/gu,
