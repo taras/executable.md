@@ -16,7 +16,7 @@
 </Let>
 {open}
 
-<WhenPrompt template="Opened docs/release.md in Rounds." />
+<WhenPrompt template="Opened docs/release.md in Rounds.{?after}" />
 
 <Let as="opened" select="code">
 ```xmd
@@ -25,7 +25,7 @@
 </Let>
 {opened}
 
-<WhenPrompt template={"{?context}The person says:\n\nhalf a thought: open the checklist."} />
+<WhenPrompt template={"{?context}The person says:\n\nhalf a thought: open the checklist.{?after}"} />
 
 <Let as="second" select="code">
 ```xmd
