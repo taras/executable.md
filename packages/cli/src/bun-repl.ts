@@ -21,6 +21,8 @@ import type { Operation } from "effection";
 import { installReplHost, platformDataRoot, replHostFacts } from "./repl-assembly.ts";
 import { readSourceCheckout, requiredRuntimeDirectory } from "./node-repl-build.ts";
 import { XMD_VERSION } from "./cli.ts";
+import { bunReplChecks } from "./bun-repl-checks.ts";
+import { ReplEntryHost } from "./repl-entry-installation.ts";
 import { useBunReplTerminal } from "./bun-repl-terminal.ts";
 import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 
@@ -28,6 +30,7 @@ export function* useBunRepl(
   command: readonly string[],
   { interactive = true, binary }: { interactive?: boolean; binary?: string } = {},
 ): Operation<void> {
+  yield* ReplEntryHost.set(bunReplChecks);
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
   yield* useNodeReplPrivateFile();

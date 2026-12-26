@@ -898,8 +898,7 @@ export type ReplEntryHostSelector = () => Operation<void>;
  *
  * One value rather than two parameters, because the two halves are one host's
  * answer and a host that supplied only one of them would be half a REPL. A
- * runtime that selects nothing leaves its entries with no entry capability,
- * which is what Node and Bun do.
+ * runtime can supply its entry capability during installation as well.
  */
 export interface ReplHostAssembly {
   readonly select?: ReplEntryHostSelector;
