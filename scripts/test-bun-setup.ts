@@ -33,7 +33,7 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve, win32 } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -743,23 +743,47 @@ const ABANDONED_DOC = [
   "",
 ].join("\n");
 
-function elsewhereEnv(directory: string, cacheDir: string): Record<string, string> {
+export function elsewhereEnv(
+  directory: string,
+  cacheDir: string,
+  options: {
+    readonly platform?: string;
+    readonly hostEnv?: Readonly<Record<string, string | undefined>>;
+  } = {},
+): Record<string, string> {
   const base: Record<string, string> = {
     BUN_INSTALL_CACHE_DIR: cacheDir,
     BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
   };
-  if (!WINDOWS) {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "win32") {
     return { PATH: directory, HOME: directory, TMPDIR: directory, ...base };
   }
-  const system = process.env.SystemRoot ?? "C:\\Windows";
+  const hostEnv = options.hostEnv ?? process.env;
+  const lookup = (targetLower: string): string | undefined => {
+    for (const [key, value] of Object.entries(hostEnv)) {
+      if (value !== undefined && key.toLowerCase() === targetLower) {
+        return value;
+      }
+    }
+    return undefined;
+  };
+  const system = lookup("systemroot") ?? "C:\\Windows";
+  // Windows PowerShell finds commands through a module analysis cache, which a
+  // host may keep outside the profile replaced here. Without it, a launch
+  // analyses the installed modules again. It is data, and adds nothing to PATH.
+  const analysisCache = lookup("psmoduleanalysiscachepath");
   return {
-    PATH: join(system, "System32"),
+    PATH: win32.join(system, "System32"),
     SystemRoot: system,
     USERPROFILE: directory,
     LOCALAPPDATA: directory,
     APPDATA: directory,
     TEMP: directory,
     TMP: directory,
+    ...(analysisCache === undefined || analysisCache === ""
+      ? {}
+      : { PSModuleAnalysisCachePath: analysisCache }),
     ...base,
   };
 }
@@ -1491,8 +1515,11 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             timeoutMs: 60_000,
           }).then((res) => {
             if (res.timedOut) {
+              const envNote = WINDOWS
+                ? ` (PSModuleAnalysisCachePath=${binEnv.PSModuleAnalysisCachePath !== undefined ? "set" : "absent"})`
+                : "";
               throw new Error(
-                formatFailureContext(`binary:${label}`, host.target, res, "timed out"),
+                formatFailureContext(`binary:${label}`, host.target, res, `timed out${envNote}`),
               );
             }
             return res;
