@@ -45,7 +45,7 @@ import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplReadingLine, ReplSourceInspectionStore } from "./source-reading.ts";
 import { createSourceInspectionStore, READING_STATUSES } from "./source-reading.ts";
 import { fieldLabel, textOf } from "./components/rows.ts";
-import { fields, runText, tokenRuns, withText } from "./description.ts";
+import { fields, runText, tokenRuns } from "./description.ts";
 import { createMarkdownStore } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
 import type { ReplTokenRun, ReplViewData } from "./description.ts";
@@ -1457,7 +1457,7 @@ export function slicedRuns(
     const start = Math.max(at, from);
     const end = Math.min(at + run.text.length, to);
     if (end > start) {
-      parts.push(withText(run, run.text.slice(start - at, end - at)));
+      parts.push({ ...run, text: run.text.slice(start - at, end - at) });
     }
     at += run.text.length;
   }

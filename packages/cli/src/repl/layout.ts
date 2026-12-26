@@ -37,7 +37,7 @@
 
 import { close, fixed, fit, grow, open, text } from "../../generated/tty/mod.js";
 import type { Op, OpenElement, SizingAxis } from "../../generated/tty/mod.js";
-import { runText, tokenRuns, withText } from "./description.ts";
+import { runText, tokenRuns } from "./description.ts";
 import { slicedRuns } from "./fitting.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import type { ReplTokenRun } from "./description.ts";
@@ -1352,17 +1352,7 @@ function bounded(runs: readonly ReplTokenRun[], room: number | "whole"): readonl
   if (room === "whole" || runText(runs).length <= room) {
     return runs;
   }
-  const kept: ReplTokenRun[] = [];
-  let used = 0;
-  for (const run of runs) {
-    if (used >= room) {
-      break;
-    }
-    const take = Math.min(run.text.length, room - used);
-    kept.push(withText(run, run.text.slice(0, take)));
-    used += take;
-  }
-  return kept;
+  return slicedRuns(runs, 0, room);
 }
 
 function drawn(content: string, colour: number, attrs: number, bg?: number): Op {

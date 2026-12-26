@@ -95,7 +95,7 @@ export function tokenRuns(parts: readonly ReplTokenRun[]): readonly ReplTokenRun
 }
 
 /** Other text drawn the way a run is. */
-export function withText({ token, terminal }: ReplTokenRun, text: string): ReplTokenRun {
+function withText({ token, terminal }: ReplTokenRun, text: string): ReplTokenRun {
   return Object.freeze(terminal === undefined ? { text, token } : { text, token, terminal });
 }
 
