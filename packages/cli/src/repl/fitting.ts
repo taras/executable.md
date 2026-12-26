@@ -34,7 +34,7 @@
  */
 
 import { boundaries, caretRow, selectionRange } from "./caret.ts";
-import type { ReplCaret, ReplCaretRow } from "./caret.ts";
+import type { ReplCaret, ReplCaretRange, ReplCaretRow } from "./caret.ts";
 
 import { close, fit, open, text } from "../../generated/tty/mod.js";
 import type { Op } from "../../generated/tty/mod.js";
@@ -1008,7 +1008,14 @@ export function* fitPlain(
    * what one holding a single frame wants.
    */
   store?: ReplPlainFitStore,
-  append?: { readonly key: string; readonly text: string; readonly cuts: readonly ReplRowCut[] },
+  append?: {
+    readonly key: string;
+    /** What the line still starts with: all it held before text was appended to it. */
+    readonly text: string;
+    readonly cuts: readonly ReplRowCut[];
+    /** Its rows after an edit, where they start now. */
+    readonly after?: readonly ReplRowCut[];
+  },
 ): Operation<Result<readonly ReplFittedLine[]>> {
   if (room < 1) {
     return Ok([]);
@@ -1051,8 +1058,9 @@ export function* fitPlain(
             ? stableAppendCuts(append.text, line.text, room, append.cuts)
             : [];
         const question = [{ text: line.text, room }];
-        let cuts = yield* cutLines(renderer, size, question, prefix);
-        if (!cuts.ok && prefix.length > 0) {
+        const after = append?.key === one.key ? append.after : undefined;
+        let cuts = yield* cutLines(renderer, size, question, prefix, after);
+        if (!cuts.ok && (prefix.length > 0 || after !== undefined)) {
           // A resumed search must report the same first refusal as a full fit.
           cuts = yield* cutLines(renderer, size, question);
         }
@@ -1160,7 +1168,7 @@ function stableAppendCuts(
   const hanging = hangingIndent(previous, room);
   if (
     cuts.length < 2 ||
-    previous.length >= next.length ||
+    previous.length > next.length ||
     !next.startsWith(previous) ||
     hanging !== hangingIndent(next, room)
   ) {
@@ -1215,6 +1223,8 @@ function* cutLines(
   size: ReplTerminalSize,
   lines: readonly ReplLineRoom[],
   prefix: readonly ReplRowCut[] = [],
+  /** Rows of one line's unchanged end. Where a cut lands on one, the rest are cut already. */
+  after: readonly ReplRowCut[] = [],
 ): Operation<Result<readonly (readonly ReplRowCut[])[]>> {
   const cut: (readonly ReplRowCut[] | undefined)[] = lines.map(() => undefined);
   // A blank line is a row. Measuring it would ask the engine the width of
@@ -1325,6 +1335,13 @@ function* cutLines(
       const length = breakSpace ? longest : rowLength(one.rest, longest);
       one.cuts.push(piece(one.at, length, one.at > 0, one.at > 0 ? one.hanging : 0));
       one.at += length + (breakSpace ? 1 : 0);
+      const rejoined = after.findIndex(
+        (held) => held.from === one.at && held.indent === one.hanging,
+      );
+      if (rejoined >= 0) {
+        one.cuts.push(...after.slice(rejoined));
+        one.at = one.text.length;
+      }
       if (one.at >= one.text.length) {
         cut[one.index] = Object.freeze(one.cuts);
       }
@@ -1789,12 +1806,82 @@ function stackedTable(table: ReplMarkdownTable, rules: number): readonly (readon
   return lines;
 }
 
+/** An inline UI block inserted directly after one visible editor row. */
+export interface ReplEditorInlineGap {
+  /** 0-based index in `rows`/`display` immediately above the inline block. */
+  readonly afterRow: number;
+  /** Number of visual rows the inline block occupies inside the editor body. */
+  readonly rows: number;
+}
+
 export interface ReplEditor {
   readonly caret: ReplCaret;
+  /** Every fitted row, or only the visible ones for an editor laid out by its window. */
   readonly rows: readonly ReplCaretRow[];
   readonly display: readonly { readonly text: string; readonly runs: readonly ReplTokenRun[] }[];
   readonly active: number;
   readonly left?: number;
+  readonly inlineGap?: ReplEditorInlineGap;
+}
+
+/** Mark the selection (and any anchored passage) over an editor's fitted rows, or the caret. */
+export function markEditorRows(
+  display: { text: string; runs: readonly ReplTokenRun[] }[],
+  lines: readonly { readonly text: string; readonly indent: number }[],
+  rows: readonly ReplCaretRow[],
+  caret: ReplCaret,
+  active: number | undefined,
+  marked?: ReplCaretRange,
+): void {
+  const highlight = (range: ReplCaretRange): void => {
+    for (const [at, one] of display.entries()) {
+      const stops = rows[at]?.stops;
+      const rowStart = stops?.[0]?.offset ?? 0;
+      const rowEnd = stops?.at(-1)?.offset ?? rowStart;
+      const selFrom = Math.max(range.from, rowStart);
+      const selTo = Math.min(range.to, rowEnd);
+      if (selTo <= selFrom) {
+        continue;
+      }
+      const indent = lines[at]?.indent ?? 0;
+      const localFrom = indent + (selFrom - rowStart);
+      const localTo = indent + (selTo - rowStart);
+      display[at] = {
+        text: one.text,
+        runs: tokenRuns([
+          ...slicedRuns(one.runs, 0, localFrom),
+          { text: one.text.slice(localFrom, localTo), token: "selection" },
+          ...slicedRuns(one.runs, localTo, one.text.length),
+        ]),
+      };
+    }
+  };
+  if (marked !== undefined && marked.to > marked.from) {
+    highlight(marked);
+  }
+  const selected = selectionRange(caret);
+  if (selected !== undefined) {
+    highlight(selected);
+  }
+  const line = active === undefined ? undefined : lines[active];
+  if (active !== undefined && selected === undefined && line !== undefined) {
+    const from = rows[active].stops[0]?.offset ?? 0;
+    const at = caret.offset - from;
+    const end = boundaries(line.text).find((one) => one > at) ?? at;
+    const before = `${" ".repeat(line.indent)}${line.text.slice(0, at)}`;
+    const glyph = line.text.slice(at, end) || " ";
+    const after = line.text.slice(end);
+    const { runs } = display[active];
+    const rest = before.length + glyph.length;
+    display[active] = {
+      text: before + glyph + after,
+      runs: tokenRuns([
+        ...slicedRuns(runs, 0, before.length),
+        { text: glyph, token: "caret" },
+        ...slicedRuns(runs, rest, rest + after.length),
+      ]),
+    };
+  }
 }
 
 export function* fitEditor(
@@ -1868,48 +1955,7 @@ export function* fitEditor(
   store?.keepCarets(retained, Math.max(1, room - 1), size);
   const active = caretRow(rows, caret.offset, caret.backward);
   const selected = selectionRange(caret);
-  if (selected !== undefined) {
-    for (const [at, one] of display.entries()) {
-      const stops = rows[at]?.stops;
-      const rowStart = stops?.[0]?.offset ?? 0;
-      const rowEnd = stops?.at(-1)?.offset ?? rowStart;
-      const selFrom = Math.max(selected.from, rowStart);
-      const selTo = Math.min(selected.to, rowEnd);
-      if (selTo <= selFrom) {
-        continue;
-      }
-      const indent = fitted.value[at]?.indent ?? 0;
-      const localFrom = indent + (selFrom - rowStart);
-      const localTo = indent + (selTo - rowStart);
-      display[at] = {
-        text: one.text,
-        runs: tokenRuns([
-          ...slicedRuns(one.runs, 0, localFrom),
-          { text: one.text.slice(localFrom, localTo), token: "selection" },
-          ...slicedRuns(one.runs, localTo, one.text.length),
-        ]),
-      };
-    }
-  }
-  const line = fitted.value[active];
-  if (focused && selected === undefined && line !== undefined) {
-    const from = rows[active].stops[0]?.offset ?? 0;
-    const at = caret.offset - from;
-    const end = boundaries(line.text).find((one) => one > at) ?? at;
-    const before = `${" ".repeat(line.indent)}${line.text.slice(0, at)}`;
-    const glyph = line.text.slice(at, end) || " ";
-    const after = line.text.slice(end);
-    const { runs } = display[active];
-    const rest = before.length + glyph.length;
-    display[active] = {
-      text: before + glyph + after,
-      runs: tokenRuns([
-        ...slicedRuns(runs, 0, before.length),
-        { text: glyph, token: "caret" },
-        ...slicedRuns(runs, rest, rest + after.length),
-      ]),
-    };
-  }
+  markEditorRows(display, fitted.value, rows, caret, focused ? active : undefined);
   let horizontalLeft: number | undefined;
   if (mode === "horizontal") {
     const activeStops = rows[active]?.stops ?? [];

@@ -127,6 +127,13 @@ import {
   SESSIONS_WINDOW,
   READING_WINDOW,
   SIDEKICK_WINDOW,
+  DOCUMENT_BODY,
+  documentPassageControlRowCount,
+  documentPassageRowCount,
+  documentVisible,
+  DOCUMENT_WINDOW,
+  documentControlled,
+  documentTextVisible,
   DRAFT_WINDOW,
   wheelDestination,
   createChatPreparationStore,
@@ -136,6 +143,7 @@ import {
   drawerNoticesOf,
   configurePanelHeight,
   roundEditorVisible,
+  showingRound,
   queueTextWidth,
   QUEUE_TEXT,
   queueLinesOf,
@@ -248,9 +256,11 @@ import type { ReplReading, ReplSession, ReplSubmission } from "./session.ts";
 import { ReplClock, useReplFrames } from "./frame.ts";
 import type { ReplFrames } from "./frame.ts";
 import {
+  BODY_GUTTER,
   committedOps,
   flatten,
   profileFor,
+  roundFooterWidth,
   routeDrawerRect,
   sidekickNoticeWidth,
   skeletonOps,
@@ -309,7 +319,18 @@ import {
   type ReplReadableHit,
   type ReplSelectionPoint,
 } from "./selection.ts";
-import { caretFor, caretRow, moveCaret, moveCaretFromRows } from "./caret.ts";
+import { caretFor, caretRow, moveCaret, moveCaretFromRows, selectedText } from "./caret.ts";
+import { createDocumentLayout, createProposalLayout } from "./document-layout.ts";
+import type { ReplDocumentWindow, ReplFittedProposal } from "./document-layout.ts";
+import {
+  DOCUMENT_ASK_INPUT,
+  DOCUMENT_INPUT,
+  ReplDocument,
+  ReplProjectAccess,
+} from "./document-mount.ts";
+import type { ReplDocumentMount, ReplDocumentReading } from "./document-mount.ts";
+import { createBuiltinPassageProgram } from "./editor/passage.ts";
+import { EditorRecoveryError } from "./editor/recovery.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
 import { projectRepl } from "./model.ts";
@@ -396,6 +417,8 @@ export interface ReplOutcome {
   readonly location: string;
   /** Why it ended without a session, when that is what happened. */
   readonly refusal: string | undefined;
+  /** The project-relative path of an open document kept with unsaved edits, when leaving with one. */
+  readonly unsavedDocument?: string;
 }
 
 export interface ReplStartup {
@@ -1229,7 +1252,18 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       });
     }
   }
-  yield* Repl.operations.initialize({ workspace });
+  yield* ReplProjectAccess.set(profile.access);
+  try {
+    yield* Repl.operations.initialize({ workspace });
+  } catch (error) {
+    if (error instanceof EditorRecoveryError) {
+      return options.headless === undefined
+        ? yield* refuseOpen(error.message)
+        : Err(new Error(error.message));
+    }
+    throw error;
+  }
+  const documents = yield* ReplDocument.get();
 
   if (startup !== undefined) {
     try {
@@ -1293,6 +1327,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     unresolved,
     workspace,
     tabs,
+    documents,
   );
 }
 
@@ -1613,6 +1648,7 @@ function* drive(
   cold: readonly ColdReservation[],
   workspace: string,
   tabs: readonly OpenReplTab[],
+  documents: ReplDocumentMount | undefined,
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
@@ -1671,6 +1707,19 @@ function* drive(
   // other's lines on every keystroke.
   const draftFits = createPlainFitStore();
   const draftWindow: ReplDraftWindow = {};
+  // The document keeps its window while another view is shown, so it comes back where it was.
+  const documentWindow: ReplDocumentWindow = { first: { line: 0, row: 0 } };
+  const documentProposal: NonNullable<NonNullable<ReplView["documentFit"]>["proposal"]> = {
+    layout: createProposalLayout(),
+    window: { first: { line: 0, row: 0 } },
+    key: undefined,
+    pageRows: 1,
+  };
+  const documentFit: NonNullable<ReplView["documentFit"]> = {
+    layout: createDocumentLayout(),
+    window: documentWindow,
+    proposal: documentProposal,
+  };
   const tabFits = new Map(
     tabs.map((tab) => [
       tab.id,
@@ -1881,7 +1930,7 @@ function* drive(
             held.settle(allowed);
             continue;
           }
-          state = filled(state, held.source);
+          state = filled(state, held.source, documents?.current);
           held.settle(Ok(undefined));
         }
       },
@@ -2278,8 +2327,8 @@ function* drive(
     }
     let lastSidekickOutcome = latestSidekickOutcome();
 
-    for (const tab of tabs) {
-      const changes = yield* tab.changes;
+    for (const source of [...tabs, ...(documents === undefined ? [] : [documents])]) {
+      const changes = yield* source.changes;
       yield* spawn(function* () {
         while (!(yield* changes.next()).done) {
           wakes.send({ kind: "session" });
@@ -2342,6 +2391,7 @@ function* drive(
         return yield* reconcileSubmits();
       },
     });
+    documents?.connectPassage?.(createBuiltinPassageProgram(dispatch));
     function* sendWhenIdle(text: string): Operation<void> {
       const sent = yield* dispatch.sendWhenIdle(text);
       if (sent.ok) {
@@ -2676,7 +2726,7 @@ function* drive(
               humanRound: report.submission.entry,
               confirmingDiscard: false,
               pinnedDocument: undefined,
-              draftOpen: false,
+              ...showingRound(documents?.current),
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
@@ -2715,7 +2765,7 @@ function* drive(
       const view = viewFor(
         candidate,
         resolved.model,
-        liveOf(current, preparingOf(admitting), sidekick),
+        liveOf(current, preparingOf(admitting), sidekick, documents?.current),
         at,
         focused,
         resolved.navigation,
@@ -2723,7 +2773,7 @@ function* drive(
       );
       return view.ok
         ? withWorkspace(
-            view.value,
+            withView(view.value, { documentFit }),
             projectWorkspace(resolved.model, sidekick, dispatch.queue, follow),
           )
         : refusedView(candidate, view.error.message, at);
@@ -2950,7 +3000,18 @@ function* drive(
           descriptions = [];
           if (destinationView.refusal === undefined && !inputHeld(destinationView)) {
             const frame = yield* prepareInput(
-              destinationView,
+              withView(destinationView, {
+                documentFit: {
+                  layout: createDocumentLayout(),
+                  window: { ...documentFit.window },
+                  proposal: {
+                    layout: createProposalLayout(),
+                    window: { first: { ...documentProposal.window.first } },
+                    key: documentProposal.key,
+                    pageRows: documentProposal.pageRows,
+                  },
+                },
+              }),
               yield* rendering(),
               // Asking what another view would offer leaves this one's window alone.
               { ...draftWindow },
@@ -3054,13 +3115,14 @@ function* drive(
           : undefined;
       // Consecutive arrows share the painted rows, but each starts at the
       // caret left by the previous key.
-      let moved: ReplAction | undefined;
+      let moved: Extract<ReplAction, { readonly kind: "move-caret" }> | undefined;
       if (action?.kind === "move-caret" && action.purpose === "draft") {
         const editor = committedFrame?.context.editors?.get("footer:input");
         const caret = state.draftCaret;
         if (
           editor !== undefined &&
-          caret?.value === state.draft &&
+          caret !== undefined &&
+          caret.value === state.draft &&
           editor.caret.value === state.draft &&
           caret.offset !== editor.caret.offset
         ) {
@@ -3073,26 +3135,120 @@ function* drive(
           moved = { ...action, caret: fitted ?? moveCaret(caret, action.key, editor.rows) };
         }
       }
+      if (
+        documents !== undefined &&
+        (action?.kind === "type" ||
+          action?.kind === "erase" ||
+          action?.kind === "move-caret" ||
+          action?.kind === "copy-selection") &&
+        action.purpose === "document"
+      ) {
+        if (action.field !== String(documents.current?.loaded)) {
+          return false;
+        }
+        if (action.kind === "copy-selection") {
+          const caret = documents.current?.caret;
+          yield* requestClipboardCopy(caret === undefined ? "" : selectedText(caret));
+        } else if (action.kind === "type") {
+          documents.edit({ kind: "type", text: action.text });
+        } else if (action.kind === "erase") {
+          documents.edit({ kind: "erase" });
+        } else if (documents.current !== undefined) {
+          const { caret } = documents.current;
+          const to = yield* documentFit.layout.move(yield* rendering(), caret, action.key);
+          if (!to.ok) {
+            throw to.error;
+          }
+          documents.edit({ kind: "move-caret", caret: to.value });
+        }
+        return false;
+      }
+      if (
+        documents !== undefined &&
+        (action?.kind === "type" ||
+          action?.kind === "erase" ||
+          action?.kind === "move-caret" ||
+          action?.kind === "copy-selection") &&
+        action.purpose === "document-ask"
+      ) {
+        if (action.field !== String(documents.current?.loaded)) {
+          return false;
+        }
+        const passage = documents.current?.passage;
+        if (passage?.kind !== "drafting") {
+          return false;
+        }
+        if (action.kind === "copy-selection") {
+          yield* requestClipboardCopy(selectedText(passage.caret));
+        } else if (action.kind === "type") {
+          documents.editAsk?.({ kind: "type", text: action.text });
+        } else if (action.kind === "erase") {
+          documents.editAsk?.({ kind: "erase" });
+        } else if (action.caret !== undefined) {
+          documents.editAsk?.({ kind: "move-caret", caret: action.caret });
+        }
+        return false;
+      }
+      if (documents !== undefined && action?.kind === "document-control") {
+        if (action.loaded === documents.current?.loaded) {
+          const { control } = action;
+          if (control === "ask-conflict-up" || control === "ask-conflict-down") {
+            const passage = documents.current.passage;
+            if (passage?.kind === "conflict") {
+              const step = Math.max(1, documentProposal.pageRows - 1);
+              const scrolled = yield* documentProposal.layout.scroll(
+                yield* rendering(),
+                passage.replacement,
+                control === "ask-conflict-up" ? -step : step,
+                documentProposal.window,
+              );
+              if (!scrolled.ok) {
+                throw scrolled.error;
+              }
+              yield* remount();
+            }
+          } else {
+            yield* documents.use(control);
+            state = documentControlled(state, documents.current, control);
+            yield* remount();
+          }
+        }
+        return false;
+      }
+      if (action?.kind === "viewport-wheel" && action.window === DOCUMENT_WINDOW) {
+        if (documents?.current !== undefined) {
+          const scrolled = yield* documentFit.layout.scroll(
+            yield* rendering(),
+            documents.current.caret,
+            action.direction === "up" ? -3 : 3,
+            documentFit.window,
+          );
+          if (!scrolled.ok) {
+            throw scrolled.error;
+          }
+        }
+        return false;
+      }
       if (action?.kind === "viewport-wheel" && action.window === DRAFT_WINDOW) {
+        const held = draftWindow;
+        const value = state.draft;
+        const offset = state.draftCaret?.offset ?? state.draft.length;
         // Follow any edit earlier in this burst before holding the wheel
         // position. Otherwise the next paint follows the caret over it.
-        if (
-          draftWindow.draft !== state.draft ||
-          draftWindow.caret !== (state.draftCaret?.offset ?? state.draft.length)
-        ) {
+        if (held.draft !== value || held.caret !== offset) {
           const view = yield* inputView(state, yield* screen.size(), true);
           const ready = yield* prepareInput(view, yield* rendering());
           if (!ready.ok) {
             throw ready.error;
           }
         }
-        if (draftWindow.count !== undefined && draftWindow.length !== undefined) {
-          draftWindow.manual = true;
-          draftWindow.from = Math.max(
+        if (held.count !== undefined && held.length !== undefined) {
+          held.manual = true;
+          held.from = Math.max(
             0,
             Math.min(
-              (draftWindow.from ?? 0) + (action.direction === "up" ? -3 : 3),
-              Math.max(0, draftWindow.length - draftWindow.count),
+              (held.from ?? 0) + (action.direction === "up" ? -3 : 3),
+              Math.max(0, held.length - held.count),
             ),
           );
         }
@@ -3209,7 +3365,7 @@ function* drive(
         state,
         moved ?? dispatched.value.action,
         reading.model,
-        liveOf(current, preparingOf(admitting), sidekickReading(state)),
+        liveOf(current, preparingOf(admitting), sidekickReading(state), documents?.current),
         geometry,
         presenting,
       );
@@ -3694,6 +3850,7 @@ function* drive(
         (tabs.length > 0 &&
           (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
         (state.draftOpen === true) !== (before.draftOpen === true) ||
+        state.documentLeft !== before.documentLeft ||
         movesWithinQuestion(before, state)
       ) {
         // Before this call returns, so the next event of the burst is dispatched
@@ -3839,6 +3996,9 @@ function* drive(
           ...state,
           draftCaret: caretFor(state.draft, { value: state.draft, offset, anchor }),
         });
+      } else if (hit.purpose === "document") {
+        const { value } = hit.editor.caret;
+        documents?.edit({ kind: "move-caret", caret: { value, offset, anchor } });
       } else {
         state = Object.freeze({
           ...state,
@@ -4375,6 +4535,16 @@ function* drive(
                   offset: state.draftCaret.offset,
                 }),
               });
+            } else if (drag.hit.purpose === "document") {
+              const { editor, cell } = drag.hit;
+              documents?.edit({
+                kind: "move-caret",
+                caret: {
+                  value: editor.caret.value,
+                  offset: cell.start,
+                  ...(cell.backward ? { backward: true } : {}),
+                },
+              });
             } else if (drag.hit.purpose === "message" && state.messageCaret?.anchor !== undefined) {
               state = Object.freeze({
                 ...state,
@@ -4631,7 +4801,7 @@ function* drive(
           state,
           { kind: "select-permission", request: arriving.key },
           reading.model,
-          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+          liveOf(current, preparingOf(admitting), sidekickReading(state), documents?.current),
         );
         if (presented.state.refusal === undefined) {
           state = presented.state;
@@ -4641,7 +4811,7 @@ function* drive(
         permissionPresentable(state) &&
         delegationOrigin(
           reading.model,
-          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+          liveOf(current, preparingOf(admitting), sidekickReading(state), documents?.current),
           arriving,
         ) !== undefined
       ) {
@@ -4698,7 +4868,12 @@ function* drive(
           : viewFor(
               adopting,
               candidate.model,
-              liveOf(current, preparingOf(admitting), sidekickReading(adopting)),
+              liveOf(
+                current,
+                preparingOf(admitting),
+                sidekickReading(adopting),
+                documents?.current,
+              ),
               drawnAt,
               focused,
               candidate.navigation,
@@ -4714,7 +4889,7 @@ function* drive(
           const without = viewFor(
             cleared,
             candidate.model,
-            liveOf(current, preparingOf(admitting), sidekickReading(cleared)),
+            liveOf(current, preparingOf(admitting), sidekickReading(cleared), documents?.current),
             drawnAt,
             focused,
             candidate.navigation,
@@ -4813,6 +4988,14 @@ function* drive(
   if (outcome.ok && departingQueue !== undefined) {
     yield* repository.saveSidekickQueue(execution, departingQueue);
   }
+  if (outcome.ok && documents !== undefined) {
+    if (documents.flush !== undefined) {
+      yield* documents.flush();
+    }
+    if (documents.current?.edited === true) {
+      return Ok({ ...outcome.value, unsavedDocument: documents.current.path });
+    }
+  }
   return outcome;
 }
 
@@ -4907,6 +5090,7 @@ function liveOf(
   preparing?: ReplPreparing,
   /** What this execution's Sidekick says, where the screen has one. */
   sidekick?: ReplSidekickReading,
+  document?: ReplDocumentReading,
 ): ReplLive {
   return {
     output: session.overlay.output,
@@ -4928,6 +5112,7 @@ function liveOf(
     // an answer about yet.
     ...(preparing === undefined ? {} : { preparing }),
     ...(sidekick === undefined ? {} : { sidekick }),
+    ...(document === undefined ? {} : { document }),
   };
 }
 
@@ -7184,6 +7369,20 @@ export function* prepareFrame(
     }
     actionRefusal = fitted.value.text;
   }
+  const question = documentVisible(view) ? view.live.document?.question : undefined;
+  const documentQuestion =
+    question === undefined
+      ? Ok(undefined)
+      : yield* fitPlain(
+          renderer,
+          view.size,
+          [{ key: "document:question", text: question }],
+          (roundFooterWidth(widths.surface) ?? 0) - BODY_GUTTER,
+        );
+  if (!documentQuestion.ok) {
+    return documentQuestion;
+  }
+  const questionRows = documentQuestion.value?.map((one) => one.text);
   const drawerRoom = widths.drawer ?? 0;
   const help =
     !workspace ||
@@ -7340,6 +7539,7 @@ export function* prepareFrame(
     ...context,
     timeline,
     actionRefusal,
+    ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
@@ -7834,6 +8034,100 @@ export function* prepareFrame(
       Reflect.deleteProperty(draftWindow, key);
     }
   }
+  let document: ReplPresentationContext["document"];
+  let documentWidth: number | undefined;
+  let documentProposal: ReplFittedProposal | undefined;
+  const documentBounds = third.boundsOf(DOCUMENT_BODY);
+  const measuredDocumentWidth = Math.floor(documentBounds?.width ?? 0);
+  if (
+    view.live.document !== undefined &&
+    view.documentFit !== undefined &&
+    documentTextVisible(view) &&
+    measuredDocumentWidth > 0
+  ) {
+    documentWidth = measuredDocumentWidth;
+    const { caret, passage, loaded } = view.live.document;
+    const { layout, window, proposal } = view.documentFit;
+    const marked = passage !== undefined && passage.kind !== "ready" ? passage.range : undefined;
+    const capacity = Math.max(1, capacityOf(documentBounds));
+    let inlineRows = 0;
+    if (passage !== undefined) {
+      // Reuse the layout's cached line index so Ask frames never rescan the whole document.
+      const gutter = layout.gutterWidth(caret.value);
+      if (passage.kind === "conflict" && proposal !== undefined) {
+        const conflictKey = `${loaded}:${passage.replacement}`;
+        if (proposal.key !== conflictKey) {
+          proposal.key = conflictKey;
+          proposal.window.first = { line: 0, row: 0 };
+        }
+        const baseActionRows = documentPassageControlRowCount(
+          passage.controls,
+          measuredDocumentWidth,
+          gutter,
+        );
+        const scrollActionRows = documentPassageControlRowCount(
+          [...passage.controls, { label: "Earlier" }, { label: "More" }],
+          measuredDocumentWidth,
+          gutter,
+        );
+        const proposalRoom = Math.max(1, measuredDocumentWidth - gutter - 2);
+        const maxNoScroll = Math.max(1, capacity - 2 - baseActionRows);
+        const maxWithScroll = Math.max(1, capacity - 2 - scrollActionRows);
+        const fittedProposal = yield* proposal.layout.fit(
+          renderer,
+          view.size,
+          passage.replacement,
+          proposalRoom,
+          maxNoScroll,
+          maxWithScroll,
+          proposal.window,
+        );
+        if (!fittedProposal.ok) {
+          return fittedProposal;
+        }
+        documentProposal = fittedProposal.value;
+        proposal.pageRows = Math.max(1, documentProposal.rows.length);
+        const bodyRows = documentProposal.empty ? 1 : documentProposal.rows.length;
+        inlineRows =
+          1 + bodyRows + (documentProposal.scrollable ? scrollActionRows : baseActionRows);
+      } else {
+        if (proposal !== undefined) {
+          proposal.key = undefined;
+          proposal.window.first = { line: 0, row: 0 };
+        }
+        inlineRows = documentPassageRowCount(passage, measuredDocumentWidth, gutter);
+      }
+    } else if (proposal !== undefined) {
+      proposal.key = undefined;
+      proposal.window.first = { line: 0, row: 0 };
+    }
+    const keepVisible =
+      passage !== undefined &&
+      (passage.kind === "ready" ||
+        passage.kind === "drafting" ||
+        view.focused?.startsWith("document:passage:control:") === true ||
+        (caret.offset >= passage.range.from && caret.offset <= passage.range.to));
+    const inline =
+      passage !== undefined && inlineRows > 0
+        ? { range: passage.range, rows: inlineRows, keepVisible }
+        : undefined;
+    const fitted = yield* layout.fit(
+      renderer,
+      view.size,
+      caret,
+      measuredDocumentWidth,
+      capacity,
+      view.focused === DOCUMENT_INPUT,
+      window,
+      marked,
+      inline,
+    );
+    if (!fitted.ok) {
+      return fitted;
+    }
+    editors.set(DOCUMENT_INPUT, fitted.value);
+    document = fitted.value.display.map((one) => one.text);
+  }
   // The drawer's own notices, fitted to the interior this frame measured. Here
   // rather than in the builder that draws them: the engine is what knows how
   // many cells a grapheme takes, and the same answer has to serve the window's
@@ -7917,6 +8211,7 @@ export function* prepareFrame(
     message: shown,
     guidance: guidanceRows,
     actionRefusal,
+    ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
     drawerHelp,
     refusal: refusalRows,
     rail: rail.value,
@@ -7927,6 +8222,9 @@ export function* prepareFrame(
     ...(selector === undefined ? {} : { selector }),
     draft: draftRows,
     draftFrom,
+    ...(document === undefined ? {} : { document }),
+    ...(documentWidth === undefined ? {} : { documentWidth }),
+    ...(documentProposal === undefined ? {} : { documentProposal }),
     editors,
     notices: notices.value,
     noticeReason: reason,
@@ -8002,11 +8300,13 @@ export function* prepareFrame(
       if (read.component === FIELD && !editors.has(read.key)) {
         const edited = yield* prepareField(
           read,
-          read.key.startsWith("asking:")
-            ? askingRoom
-            : read.key.startsWith("drawer:")
-              ? widths.drawer
-              : widths.surfaceBody,
+          read.key === DOCUMENT_ASK_INPUT && documentWidth !== undefined
+            ? documentWidth
+            : read.key.startsWith("asking:")
+              ? askingRoom
+              : read.key.startsWith("drawer:")
+                ? widths.drawer
+                : widths.surfaceBody,
         );
         if (!edited.ok) {
           return edited;
@@ -8019,6 +8319,10 @@ export function* prepareFrame(
     }
     return Ok(undefined);
   };
+  const documentAskVisible =
+    documentTextVisible(view) &&
+    view.live.document?.passage?.kind === "drafting" &&
+    (editors.get(DOCUMENT_INPUT)?.inlineGap?.rows ?? 0) > 0;
   // A question's fields can appear only after admission.
   const editorsPrepared =
     workspace &&
@@ -8026,7 +8330,9 @@ export function* prepareFrame(
     view.selection.drawers.length === 0 &&
     !modalOpen(view) &&
     editors.has("sidekick:message") &&
-    (!view.state.draftOpen || editors.has("footer:input"));
+    (!view.state.draftOpen || editors.has("footer:input")) &&
+    (!documentTextVisible(view) ||
+      (editors.has(DOCUMENT_INPUT) && (!documentAskVisible || editors.has(DOCUMENT_ASK_INPUT))));
   if (!editorsPrepared) {
     const edited = yield* collect(presentationFor(view, context).descriptions);
     if (!edited.ok) {
@@ -8232,6 +8538,25 @@ function entriesViewportOf(manifest: ReplLayoutManifest): string {
   return manifest.viewports.find((slot) => slot.window === ENTRIES_WINDOW)?.id ?? "";
 }
 
+/**
+ * Process-local memory of the draft editor's visible window, kept outside
+ * ReplState and cleared when the editor closes.
+ */
+export interface ReplDraftWindow {
+  /** Whether wheel input holds the window away from caret following. */
+  manual?: boolean;
+  /** First visible row. */
+  from?: number;
+  /** Visible row count of the last frame, used to clamp wheel movement. */
+  count?: number;
+  /** Total draft rows of the last frame, used to clamp wheel movement. */
+  length?: number;
+  /** Draft text the window last followed. */
+  draft?: string;
+  /** Caret offset the window last followed. */
+  caret?: number;
+}
+
 /** Keeps the caret inside the remembered window, clamped to the available rows. */
 export function draftWindowFrom(
   count: number,
@@ -8294,23 +8619,4 @@ export function reindentedWindow(
   return after.formatUndo === undefined
     ? after
     : Object.freeze({ ...after, formatUndo: { ...after.formatUndo, window: held } });
-}
-
-/**
- * Process-local memory of the draft editor's visible window, kept outside
- * ReplState and cleared when the editor closes.
- */
-export interface ReplDraftWindow {
-  /** Whether wheel input holds the window away from caret following. */
-  manual?: boolean;
-  /** First visible row. */
-  from?: number;
-  /** Visible row count of the last frame, used to clamp wheel movement. */
-  count?: number;
-  /** Total draft rows of the last frame, used to clamp wheel movement. */
-  length?: number;
-  /** Draft text the window last followed. */
-  draft?: string;
-  /** Caret offset the window last followed. */
-  caret?: number;
 }

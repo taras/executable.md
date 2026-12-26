@@ -441,6 +441,173 @@ input in the pending canonical description and acknowledges matching feedback
 intent. Canonical publication follows joined owning cleanup; middleware return
 and `stream.done` establish no canonical outcome.
 
+## Editing a project document
+
+A Sidekick reply opens a project file for the person with
+`<Editor.Open path="docs/release.md" />`. The document stands in the Round pane,
+in the Rounds view at 72×20. Its first row names the file, with **Edited** beside
+it while the text differs from what was last read from or written to disk. Source
+line numbers stand beside the text. A long line wraps, and only its first row is
+numbered. A tab is drawn as one `→`. Opening moves neither focus nor the view the
+person is in. Ordinary entries have no `Editor.Open` declaration.
+
+The path is relative to the project and follows the rules of
+[`REPL.File.Read`](#workspace-search). A file that is missing, outside the
+project, inside `.git`, not UTF-8 text, or holding text that looks like a secret
+is not opened, and the reply receives the reason. A result says that the file is
+open, or why it is not. It never holds the file's text.
+
+The Round pane shows one thing at a time: the document, a Round, or the new round
+draft. Showing one leaves the other two as they were, including text, caret and
+scroll position. While a Round or the draft is showing, a row above the Round's
+status names the document and offers **Open**. Opening a document never replaces a
+draft that is showing. A draft Sidekick writes while the document is showing waits
+beside **+ New Round** as **Draft**. Submitting shows the new Round.
+
+```text
+  docs/release.md  Edited
+────────────────────────────────────────
+  3 Check that every test has passed and
+    that the changelog names each change.
+
+            Undo   Redo   Save   Close
+────────────────────────────────────────
+● Round 2  git status --short        14s
+ + New Round  Draft         Pause   Stop
+```
+
+Typing, erasing, selecting and copying work as they do in the draft. In the
+document a click also places the caret. **Undo** takes back one word, one erased
+run or one replaced selection, and **Redo** puts it back. A new edit ends what
+Redo can put back. Loading the file again ends both. The history is kept while
+the document is open.
+
+**Save** writes the file and is available while the document is **Edited**. A
+Sidekick patch to a clean document also writes the file; typing, undo, redo and
+dirty-buffer patches never write disk. A file whose lines all end in CRLF keeps
+those endings.
+The file also keeps its read, write and execute permissions, so a script stays
+executable.
+Save compares the file with the text last read from or
+written to it first. If they differ, the file is left alone and
+`× Changed on disk since you opened it` stands above **Keep editing**, **Reload**
+and **Overwrite**. Typing on is keeping editing. Reload replaces the document's
+text with the file's. If the file was deleted, `× Deleted on disk since you opened it`
+stands above **Keep editing** and **Save anyway**. Any other failure is named in
+the same row and the text stays **Edited**.
+
+When the open file changes on disk and the document holds no unsaved edits, the
+document takes the new text and keeps its caret. Unsaved edits are never replaced
+that way.
+
+**Close** closes a saved document at once and shows the selected Round. With
+unsaved edits, **Save your changes to docs/release.md?** stands in place of the
+text, with **Keep editing** focused beside **Save and close** and **Close without
+saving**.
+
+One document is open at a time. A reply that opens another replaces a saved one.
+With unsaved edits, the reply asks the person through an ordinary
+[Sidekick question](#the-form-language-a-question-is-drawn-in): **Not now** keeps
+the document, **Discard** opens the other file, and **Save and open** saves first.
+A save that fails leaves the document open and the other file unopened. The reply
+receives what the person chose. Stop withdraws the question and changes nothing.
+Opening the file that is already open keeps its unsaved edits.
+
+Unsaved edits are kept privately inside the session workspace (`editor-unsaved.json`)
+rather than in the project file, and are never exposed through `REPL.File.Read`,
+`REPL.Search`, `REPL.AssetDir`, `REPL.ComponentDir` or ordinary Round file reads.
+Each snapshot stores the project-relative path, buffer text, caret and selection,
+line-ending disposition, and the SHA-256 digest of the last saved on-disk bytes.
+Checkpoints write atomically within about a second even while typing continues,
+flush on exit, and persist dirty Sidekick patches immediately. Saving, reloading,
+closing without saving, discarding for another file, or editing back to the saved
+text removes the kept copy; serialized publication and pre-rename staleness checks
+prevent an in-flight checkpoint from restoring a removed or superseded copy, and
+cancellation removes incomplete temporary files.
+
+Leaving the REPL asks no extra confirmation. While unsaved edits exist, the
+**Exit REPL** panel names the unsaved file and notes that edits remain available
+on reopen, and the terminal repeats that line above the reopen command. Reopening
+the session restores the unsaved document, marked **Edited**, with its caret in
+place and no undo or redo history. If the project file changed or was deleted on
+disk meanwhile, the person's text stays, the editor reports the disk change or
+deletion, and **Save** offers the ordinary conflict choices (**Keep editing**,
+**Reload** and **Overwrite**, or **Keep editing** and **Save anyway**). Leaving
+with a clean document keeps no recovery file and reopening opens no document.
+
+While a document is open, each Sidekick turn receives its path and whether it
+holds unsaved edits. A Sidekick reply reads the live buffer with
+`<Editor path="docs/release.md" />` and receives `{ path, text, saved }`. The
+read enforces the same UTF-8 and secret checks as `Editor.Open` and refuses if
+the named file is not open. Ordinary `REPL.File.Read`, `REPL.Search` and Round
+file operations continue to read disk.
+
+A Sidekick reply edits the open document with a paired `<Editor path="docs/release.md">`
+carrying one fenced unified diff in the format shared with `File.Patch`.
+Insertion-only hunks in a non-empty document require surrounding context; an
+empty document admits an insertion hunk with no context lines. A stale diff or a
+path that is not open refuses and leaves the buffer, undo history and disk
+intact so Sidekick can read again and retry. A matching patch applies as one
+undoable edit, preserves the caret and selection across unchanged text, and does
+not coalesce with typing before or after it.
+
+A patch to a document that already holds unsaved edits stays in the editor and
+reports `{ path, saved: false, lines, notice: "In the editor, not saved." }`. A
+patch to a clean document writes disk against the editor's saved base under the
+same reply authority and file-permission rules as **Save**. If disk changed or
+was deleted meanwhile, disk is left untouched, the patched text stays **Edited**
+with a notice, the reply reports `saved: false` with the reason, **Save** offers
+the ordinary conflict choices, and undoing the patch back to no unsaved edits
+loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
+durable outcomes so replay returns the recorded result without re-reading or
+re-applying. Ordinary entries have no `Editor` declaration.
+
+Selecting text in an open document offers **Ask Sidekick** directly beneath the
+selected passage's final visual row, above any following document text.
+Activating **Ask Sidekick** opens an inline `Ask:` instruction field in that
+same position instead of Sidekick's message box. Typing an instruction and
+pressing `Enter` submits it; `Escape` or **Cancel** closes the field without
+sending. One passage request is active per open document at a time, and its
+outbound selected text is screened under the same secret disclosure rules as
+file reads before joining Sidekick's queue.
+
+Each passage request runs through Sidekick's existing dispatch queue with the
+document path, anchored source range and text, and instruction. While the
+request is queued, held behind another Sidekick turn, or working, the anchored
+passage stays marked in the document, editing elsewhere continues normally and
+shifts the anchor across unrelated edits, and the inline status row directly
+beneath the anchored passage's final visual row shows `Queued`, `Held`, or
+`Working` with **Cancel** or **Stop** above any following lines. Source line
+numbers stay intact on lines below the inserted rows, pointer clicks and drags
+below the inserted rows map to the shifted text, and scrolling the anchored
+passage offscreen clips the inline block and its targets cleanly. Switching to
+a Round, the draft, a close prompt, or another narrow tab removes the document
+input targets without cancelling the request; returning shows its current
+status.
+
+Passage replies are checked before general Sidekick evaluation. Replacement text
+stays literal—including XMD tags and Markdown fences—and is never executed as a
+program or echoed in Sidekick chat; chat receives only the short reply summary.
+A malformed or incomplete reply fails without changing the document, shows the
+error with **Dismiss**, and triggers no Sidekick actions.
+
+When a reply returns and the anchored passage is unchanged, the replacement
+applies as one undoable live-buffer edit that marks the document **Edited** and
+is written to disk only when the person activates **Save**. One **Undo**
+restores the original passage without coalescing with surrounding typing. If
+edits overlapped the anchored passage while Sidekick worked, the person's text
+stays intact and Sidekick's complete literal replacement—preserving leading,
+trailing, and blank lines and wrapping long lines—appears directly beneath the
+anchored passage's final visual row, above any following document text, with
+**Keep mine** and **Use Sidekick's**. When a conflict proposal is taller than
+the document pane, **Earlier** and **More** traverse the proposal lazily while
+keeping **Keep mine** and **Use Sidekick's** reachable. Closing, reloading, or
+switching documents cancels or ignores any in-flight passage request so a reply
+never applies to another document. Opening another file with `<Editor.Open>`
+while a passage request is queued asks even when the document is clean; **Not
+now** keeps the document and lets the queued request run next, while opening
+another file drops it and records its wording as not sent.
+
 ## Testing session components
 
 After ordinary File entries create a component and its companion test, a
@@ -796,7 +963,10 @@ as they were. New admissions advance the newest page while it is the one shown,
 and a page a person browsed to stays where it is. A number the row cannot hold
 whole is not drawn.
 
-Activating the number of the Round being read does nothing, by pointer or
+While [a document](#editing-a-project-document) or the new round draft stands in
+the Round pane of a session with a document open, the number of the selected Round
+shows that Round, and the text that stood there stays as it was. Otherwise
+activating the number of the Round being read does nothing, by pointer or
 keyboard, and neither does a second click on a number. The reading, its tab and
 scroll, focus and an open editor's text and caret stay as they are. Activating
 another number reads that Round and keeps focus on the number. Before any Round is
@@ -1713,7 +1883,7 @@ the numbers. An unavailable digit leaves them visible.
 | 2 | Round actions | **+ New Round**, or an action in the open editor |
 | 3 | Timeline | The Round being read, or the newest visible Round |
 | 4 | Sessions and Transcript | The conversation tabs |
-| 5 | Round | The Round heading, or the open editor |
+| 5 | Round | The Round heading, the open editor, or the open document |
 | 6 | Sidekick, Todo and Bindings | The selected tab |
 
 At 72×20, the numbers for areas 4, 5 and 6 sit under the top-bar view tabs.
@@ -2585,6 +2755,7 @@ While the editor is open, **+ New Round** is not on the screen. The timeline kee
 its row below the editor at every size, so an earlier
 Round is one press away with the draft intact. Reading that Round brings
 **+ New Round** back, and it reopens the same draft with its text and caret.
+**Draft** stands beside **+ New Round** while unfinished text waits there.
 Resizing preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the

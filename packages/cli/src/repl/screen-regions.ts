@@ -23,6 +23,7 @@ import {
 import { describe as describeNode, readDescription, fields } from "./description.ts";
 import type { ReplDescription, ReplViewData } from "./description.ts";
 import type { ReplRoute } from "./route.ts";
+import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT } from "./document-mount.ts";
 import type { ReplFocusGroup, ReplFocusRegion, ReplPlacement } from "./focus-navigation.ts";
 
 /** The facts a placement depends on besides the key. */
@@ -59,6 +60,12 @@ const OUTPUT_REGION: ReplFocusRegion = Object.freeze({
   key: "output",
   rank: 2.5,
   axis: "vertical",
+});
+/** The open document's own controls, or the way back to it while the pane shows another view. */
+const DOCUMENT_REGION: ReplFocusRegion = Object.freeze({
+  key: "document",
+  rank: 2.75,
+  axis: "horizontal",
 });
 export const DRAFT_REGION: ReplFocusRegion = Object.freeze({
   key: "draft",
@@ -396,6 +403,17 @@ function screenPlacement(
     return facts.sides === undefined
       ? { region: selected, entry: 1 }
       : { region: OUTPUT_REGION, entry: 0 };
+  }
+  if (key === DOCUMENT_INPUT) {
+    return { region: selected, entry: 0 };
+  }
+  if (
+    key === "document:open" ||
+    key === DOCUMENT_ASK_INPUT ||
+    key.startsWith("document:control:") ||
+    key.startsWith("document:passage:control:")
+  ) {
+    return { region: outlet(DOCUMENT_REGION, facts), entry: 0 };
   }
   if (key === "footer:input") {
     return { region: outlet(DRAFT_REGION, facts), entry: 0 };

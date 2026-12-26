@@ -1,5 +1,6 @@
 import type { Plugin } from "@executablemd/core/api";
 import { useNodeReplProjectAccess } from "../../src/node-repl-project-access.ts";
+import { useNodeReplPrivateFile } from "../../src/node-repl-private-file.ts";
 import { installTodoSource } from "../../src/node-todo-source.ts";
 /**
  * The real REPL command, run on a terminal this test owns.
@@ -851,6 +852,7 @@ export function* useMountedHost(
   yield* retainJournalFiles(root, mountedJournals(root));
   const appends = yield* useOutstandingAppends();
   yield* useNodeReplProjectAccess();
+  yield* useNodeReplPrivateFile();
   yield* installTodoSource();
   yield* installReplHost({
     dataRoot: () => dataRoot,

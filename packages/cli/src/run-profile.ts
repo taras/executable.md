@@ -35,6 +35,7 @@ import {
   replRepositoryPlugin,
   replRepositoryPluginDeclaresFor,
 } from "./repl/repositories/plugin.ts";
+import { editorPlugin, editorPluginDeclaresFor } from "./repl/editor/plugin.ts";
 import { todoPlugin, todoPluginDeclaresFor } from "./repl/todo/plugin.ts";
 import type { Plugin } from "@executablemd/core/api";
 import { loadPlugins, type PluginModuleLoader } from "./plugin-loader.ts";
@@ -133,6 +134,7 @@ export function* assembleRunProfile(
   const prefix = [
     ...(bundled ? [value] : []),
     ...(todoPluginDeclaresFor(selection.command) ? [todoPlugin] : []),
+    ...(editorPluginDeclaresFor(selection.command) ? [editorPlugin] : []),
   ];
   // Resolved before anything is loaded: the reserved selector names a value
   // this profile holds, so it is never handed to a module loader, and a command

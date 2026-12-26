@@ -28,6 +28,7 @@ import {
   type ReplView,
 } from "./application.ts";
 import { boundaries } from "./caret.ts";
+import { DOCUMENT_INPUT } from "./document-mount.ts";
 import { measureCellWidths, type ReplEditor, type ReplFittedLine } from "./fitting.ts";
 import type { ReplPointerAt } from "./input.ts";
 import { flatten, type ReplBounds, type ReplBox, type ReplLayoutManifest } from "./layout.ts";
@@ -73,15 +74,15 @@ export interface ReplReadableHit {
   readonly anchor: ReplSelectionPoint;
 }
 
-/** Result of pressing inside a multiline editable field (Draft or Sidekick Message). */
+/** Result of pressing inside a multiline editable field. */
 export interface ReplEditorHit {
-  readonly purpose: "draft" | "message";
-  readonly key: "footer:input" | "sidekick:message";
+  readonly purpose: "draft" | "message" | "document";
+  readonly key: "footer:input" | "sidekick:message" | typeof DOCUMENT_INPUT;
   readonly editor: ReplEditor;
   readonly firstRow: number;
   readonly left: number;
   readonly bounds: ReplBounds;
-  readonly cell: { readonly start: number; readonly end: number };
+  readonly cell: ReplEditorCell;
 }
 
 interface RawSelectableRow {
@@ -125,6 +126,13 @@ function boxBounds(frame: ReplCommittedFrame, box: ReplBox): ReplBounds | undefi
   return node === undefined ? undefined : frame.rendered.map.regionOf(node);
 }
 
+export interface ReplEditorCell {
+  readonly start: number;
+  readonly end: number;
+  /** Past the row's last cell, so a caret there stays on this row where the next one starts. */
+  readonly backward?: true;
+}
+
 /** Map a terminal cell inside an editor's bounds to a grapheme span in its value. */
 export function editorCellAt(
   editor: ReplEditor,
@@ -132,10 +140,24 @@ export function editorCellAt(
   left: number,
   bounds: ReplBounds,
   at: ReplPointerAt,
-): { readonly start: number; readonly end: number } {
+): ReplEditorCell {
   const height = Math.max(1, Math.floor(bounds.height));
   const visRow = Math.max(0, Math.min(height - 1, at.row - Math.floor(bounds.y)));
-  const rowIndex = Math.max(0, Math.min(editor.rows.length - 1, firstRow + visRow));
+  let docRow = visRow;
+  const gap = editor.inlineGap;
+  if (gap !== undefined && gap.rows > 0) {
+    const gapStart = gap.afterRow + 1;
+    const gapEnd = gapStart + gap.rows;
+    if (visRow >= gapEnd) {
+      docRow = visRow - gap.rows;
+    } else if (visRow >= gapStart) {
+      docRow =
+        visRow - gapStart < gapEnd - visRow
+          ? gap.afterRow
+          : Math.min(editor.rows.length - 1, gap.afterRow + 1);
+    }
+  }
+  const rowIndex = Math.max(0, Math.min(editor.rows.length - 1, firstRow + docRow));
   const stops = editor.rows[rowIndex]?.stops ?? [];
   if (stops.length <= 1) {
     const offset = stops[0]?.offset ?? 0;
@@ -149,7 +171,7 @@ export function editorCellAt(
   }
   if (column >= lastColumn) {
     const end = stops[stops.length - 1].offset;
-    return { start: end, end };
+    return { start: end, end, backward: true };
   }
   for (let index = 0; index < stops.length - 1; index += 1) {
     if (stops[index].column <= column && column < stops[index + 1].column) {
@@ -160,7 +182,7 @@ export function editorCellAt(
   return { start: stops[last].offset, end: stops[last + 1].offset };
 }
 
-/** Check whether a pointer press lands inside Draft or Sidekick Message. */
+/** Check whether a pointer press lands inside the document, Draft or Sidekick Message. */
 export function hitEditor(frame: ReplCommittedFrame, at: ReplPointerAt): ReplEditorHit | undefined {
   if (inputHeld(frame.view)) {
     return undefined;
@@ -168,6 +190,33 @@ export function hitEditor(frame: ReplCommittedFrame, at: ReplPointerAt): ReplEdi
   const drawerLayer = frame.rendered.map.regionOf("box:drawer:layer");
   if (drawerLayer !== undefined && containsPoint(drawerLayer, at)) {
     return undefined;
+  }
+  const documentEditor = frame.context.editors?.get(DOCUMENT_INPUT);
+  const documentNode = frame.nodeByKey.get(DOCUMENT_INPUT);
+  const documentBounds =
+    documentNode === undefined ? undefined : frame.rendered.map.regionOf(documentNode);
+  if (
+    documentEditor !== undefined &&
+    documentBounds !== undefined &&
+    containsPoint(documentBounds, at)
+  ) {
+    const gap = documentEditor.inlineGap;
+    if (gap !== undefined && gap.rows > 0) {
+      const visRow = at.row - Math.floor(documentBounds.y);
+      if (visRow >= gap.afterRow + 1 && visRow < gap.afterRow + 1 + gap.rows) {
+        return undefined;
+      }
+    }
+    const left = documentEditor.left ?? 0;
+    return {
+      purpose: "document",
+      key: DOCUMENT_INPUT,
+      editor: documentEditor,
+      firstRow: 0,
+      left,
+      bounds: documentBounds,
+      cell: editorCellAt(documentEditor, 0, left, documentBounds, at),
+    };
   }
   const draftEditor = frame.context.editors?.get("footer:input");
   const draftNode = frame.nodeByKey.get("footer:input");

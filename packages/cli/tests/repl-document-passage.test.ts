@@ -1,0 +1,1812 @@
+import { join } from "node:path";
+import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
+import { expect } from "@executablemd/test-support/expect";
+import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { readTextFile, ensureDir, writeTextFile } from "@effectionx/fs";
+import { createSignal, Ok, spawn, withResolvers } from "effection";
+import type { Operation, Result } from "effection";
+import { when } from "@effectionx/converge";
+import { captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
+import { ReplProjectAccess } from "../src/repl/document-mount.ts";
+import {
+  createBuiltinPassageProgram,
+  decidePassageReply,
+  extractPassageReplacement,
+  formatPassagePrompt,
+  PASSAGE_REPLACEMENT_INFO,
+  PassageReplyError,
+  PassageRequestError,
+  passageRangeOf,
+} from "../src/repl/editor/passage.ts";
+import type {
+  PassageProgram,
+  PassageRequest,
+  PassageRun,
+  PassageStatus,
+} from "../src/repl/editor/passage.ts";
+import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { useEditor } from "../src/repl/editor/service.ts";
+import { createSidekickAdmission, useSidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
+import type { SidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
+import { SidekickStopped } from "../src/repl/sidekick/owner.ts";
+import type { SidekickTurn } from "../src/repl/sidekick/owner.ts";
+import { useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { useReplPage } from "./support/repl-page.ts";
+import type { ReplPage } from "./support/repl-page.ts";
+import { intoComposer, typed } from "./support/screen-journeys.ts";
+
+const OWNER = "packages/cli/tests/repl-document-passage.test.ts";
+
+const FAKE_RSA_PRIVATE_KEY = [
+  "-----BEGIN RSA PRIVATE KEY-----",
+  "MIIEpAIBAAKCAQEA".repeat(8),
+  "-----END RSA PRIVATE KEY-----",
+].join("\n");
+
+function dispatchFor(held: Harness): Operation<SidekickDispatch> {
+  return useSidekickDispatch({
+    owner: held.owner,
+    admission: createSidekickAdmission(),
+    execution: held.execution.id,
+    workspace: held.workspace,
+    changed() {},
+  });
+}
+
+function* harnessWithEditor(project?: string) {
+  if (project !== undefined) {
+    const privateRoot = yield* useTemporary("xmd-passage-private-");
+    yield* ensureDir(join(privateRoot, "workspace/assets"));
+    yield* ensureDir(join(privateRoot, "workspace/components"));
+    yield* useHostFiles();
+    const access = yield* captureHostFilesAccess({
+      project,
+      private: privateRoot,
+      assets: join(privateRoot, "workspace/assets"),
+      components: join(privateRoot, "workspace/components"),
+    });
+    yield* ReplProjectAccess.set(access);
+  }
+  const editor = yield* useEditor();
+  const held = yield* useHarness(undefined, { plugins: [editorPlugin] });
+  const dispatch = yield* dispatchFor(held);
+  return { editor, held, dispatch };
+}
+
+function passageReply(summary: string, replacement: string, fence = "`````"): string {
+  return `<Output>${summary}</Output>\n\n${fence}${PASSAGE_REPLACEMENT_INFO}\n${replacement}\n${fence}\n`;
+}
+
+function sampleRequest(
+  document: string,
+  selection: string,
+  instruction = "Tighten this passage.",
+  path = "docs/release.md",
+): PassageRequest {
+  const from = document.indexOf(selection);
+  if (from < 0) {
+    throw new Error(`Selection ${JSON.stringify(selection)} not found in document.`);
+  }
+  return {
+    path,
+    range: passageRangeOf(document, { from, to: from + selection.length }),
+    text: selection,
+    instruction,
+  };
+}
+
+function* openViaNormalSidekick(
+  held: Harness,
+  dispatch: SidekickDispatch,
+  path: string,
+): Operation<void> {
+  held.fake.script({ reply: `<Editor.Open path=${JSON.stringify(path)} />` });
+  held.fake.script({ reply: `<Output>Opened ${path}.</Output>` });
+  const sent = yield* dispatch.send(`Open ${path}`);
+  if (!sent.ok) {
+    throw sent.error;
+  }
+  const done = yield* sent.value.completion;
+  if (!done.ok) {
+    throw done.error;
+  }
+}
+
+describe("Ask Sidekick built-in passage program", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("derives inclusive 1-based line bounds including selections ending on a newline", function* () {
+    const doc = "first line\nsecond line\nthird line\n";
+    expect(passageRangeOf(doc, { from: 0, to: 5 })).toEqual({
+      from: 0,
+      to: 5,
+      startLine: 1,
+      endLine: 1,
+    });
+    expect(passageRangeOf(doc, { from: 0, to: "first line\n".length })).toEqual({
+      from: 0,
+      to: 11,
+      startLine: 1,
+      endLine: 1,
+    });
+    expect(passageRangeOf(doc, { from: 11, to: doc.length })).toEqual({
+      from: 11,
+      to: doc.length,
+      startLine: 2,
+      endLine: 3,
+    });
+  });
+
+  it("carries literal XMD, executable fences, nested fences and exact boundaries without evaluating or repeating in chat", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = createBuiltinPassageProgram(dispatch);
+
+    const nastyReplacement = [
+      "  leading spaces preserved",
+      '<File path="pwn.txt">must not run</File>',
+      '<Editor.Open path="other.md" />',
+      "<Output>nested output tag</Output>",
+      '<Let as="x" value="1" />',
+      "```sh exec",
+      "echo PWNED",
+      "```",
+      "````md",
+      "```ts",
+      "const x = { foo: 1 };",
+      "```",
+      "````",
+      `\`\`\`${PASSAGE_REPLACEMENT_INFO}`,
+      "inner literal replacement fence",
+      "```",
+      "{foo} \\{bar}",
+      "trailing spaces preserved  ",
+    ].join("\n");
+
+    const doc = "# Release\n\nOld passage.\n\nTail.\n";
+    const request = sampleRequest(doc, "Old passage.", "Include the literal XMD example.");
+    expect(formatPassagePrompt(request)).toContain("docs/release.md (line 3)");
+
+    held.fake.script({
+      reply: passageReply("Updated line 3.", nastyReplacement, "`````"),
+    });
+
+    const started = yield* program.start(request);
+    if (!started.ok) {
+      throw started.error;
+    }
+    const result = yield* started.value.completion;
+    if (!result.ok) {
+      throw result.error;
+    }
+
+    expect(result.value.replacement).toBe(nastyReplacement);
+    expect(result.value.summary).toBe("Updated line 3.");
+    expect(started.value.status).toEqual({ state: "completed", result: result.value });
+    // Reusable completion operation returns the same settled Result on subsequent reads.
+    expect(yield* started.value.completion).toEqual(result);
+
+    // Tilde-fenced replacement also preserves arbitrarily long backtick runs verbatim.
+    const backtickHeavy = '``````xmd\n<File path="x" />\n``````';
+    const tildeExtracted = extractPassageReplacement(
+      `<Output>Updated line 3.</Output>\n\n~~~${PASSAGE_REPLACEMENT_INFO}\n${backtickHeavy}\n~~~\n`,
+    );
+    expect(tildeExtracted.ok).toBe(true);
+    if (tildeExtracted.ok) {
+      expect(tildeExtracted.value).toBe(backtickHeavy);
+    }
+
+    const reading = held.owner.reading;
+    if (!reading.ok) {
+      throw reading.error;
+    }
+    // No component inside the passive replacement fence executed.
+    expect(reading.value.operations).toEqual([]);
+    const replies = reading.value.chat.filter((item) => item.kind === "reply");
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.text).toBe("Updated line 3.");
+    expect(replies[0]?.text).not.toContain("must not run");
+    expect(replies[0]?.text).not.toContain("echo PWNED");
+  });
+
+  it("preserves inline spans, trailing newlines and empty deletions verbatim", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = createBuiltinPassageProgram(dispatch);
+    const doc = "Hello world!\nSecond line.\n";
+
+    // Inline span without trailing newline.
+    held.fake.script({ reply: passageReply("Updated line 1.", "universe", "````") });
+    const inlineRun = yield* program.start(sampleRequest(doc, "world", "Replace with universe."));
+    if (!inlineRun.ok) {
+      throw inlineRun.error;
+    }
+    const inlineResult = yield* inlineRun.value.completion;
+    if (!inlineResult.ok) {
+      throw inlineResult.error;
+    }
+    expect(inlineResult.value.replacement).toBe("universe");
+
+    // Trailing newline represented by a blank line before the closing fence.
+    held.fake.script({ reply: passageReply("Updated line 2.", "Updated line.\n", "````") });
+    const trailingNlRun = yield* program.start(
+      sampleRequest(doc, "Second line.\n", "Rewrite line 2."),
+    );
+    if (!trailingNlRun.ok) {
+      throw trailingNlRun.error;
+    }
+    const trailingNlResult = yield* trailingNlRun.value.completion;
+    if (!trailingNlResult.ok) {
+      throw trailingNlResult.error;
+    }
+    expect(trailingNlResult.value.replacement).toBe("Updated line.\n");
+
+    // Empty deletion block.
+    held.fake.script({
+      reply: `<Output>Removed line 2.</Output>\n\n\`\`\`\`${PASSAGE_REPLACEMENT_INFO}\n\`\`\`\`\n`,
+    });
+    const deleteRun = yield* program.start(sampleRequest(doc, "Second line.\n", "Delete line 2."));
+    if (!deleteRun.ok) {
+      throw deleteRun.error;
+    }
+    const deleteResult = yield* deleteRun.value.completion;
+    if (!deleteResult.ok) {
+      throw deleteResult.error;
+    }
+    expect(deleteResult.value.replacement).toBe("");
+  });
+
+  it("allows Sidekick to read context with self-closing Editor before returning the final literal replacement", function* () {
+    const project = yield* useTemporary("xmd-passage-read-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "# Release\n\nCheck draft.\n\nDone.\n";
+    yield* writeTextFile(join(project, "docs/release.md"), doc);
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+    expect(editor.current?.path).toBe("docs/release.md");
+
+    const promptsBefore = held.fake.prompts.length;
+    const program = createBuiltinPassageProgram(dispatch);
+
+    held.fake.script({ reply: '<Editor path="docs/release.md" />' });
+    held.fake.script({ reply: passageReply("Updated line 3.", "Check final release notes.") });
+
+    const started = yield* program.start(sampleRequest(doc, "Check draft.", "Make concrete."));
+    if (!started.ok) {
+      throw started.error;
+    }
+    const result = yield* started.value.completion;
+    if (!result.ok) {
+      throw result.error;
+    }
+    expect(result.value.replacement).toBe("Check final release notes.");
+    expect(result.value.summary).toBe("Updated line 3.");
+    expect(held.fake.prompts).toHaveLength(promptsBefore + 2);
+    expect(held.fake.prompts.at(-1)).toContain("# Release");
+    // Editor live buffer itself was not mutated by the passage program.
+    expect(editor.current?.caret.value).toBe(doc);
+  });
+
+  it("notifies observers subscribed while queued across hold and resume while another exchange remains active", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = createBuiltinPassageProgram(dispatch);
+    const doc = "Alpha\nBeta\n";
+
+    held.fake.script({ reply: "<Output>First chat done.</Output>", held: true });
+    held.fake.script({ reply: passageReply("Updated line 2.", "Beta revised") });
+
+    const first = yield* dispatch.send("First chat message");
+    if (!first.ok) {
+      throw first.error;
+    }
+    yield* held.fake.startedTurns(1);
+
+    const started = yield* program.start(sampleRequest(doc, "Beta", "Revise Beta."));
+    if (!started.ok) {
+      throw started.error;
+    }
+    const run = started.value;
+    expect(run.status).toEqual({ state: "queued" });
+    expect(dispatch.queue.pending).toHaveLength(1);
+
+    // Subscribe BEFORE hold() and resume() while the first exchange stays active.
+    const transitions: PassageStatus["state"][] = [];
+    const { status: initialStatus, changes } = yield* run.observe();
+    transitions.push(initialStatus.state);
+
+    const watcher = yield* spawn(function* () {
+      while (true) {
+        const next = yield* changes.next();
+        if (next.done) {
+          break;
+        }
+        const state = next.value.state;
+        if (transitions.at(-1) !== state) {
+          transitions.push(state);
+        }
+        if (state === "completed" || state === "cancelled" || state === "failed") {
+          break;
+        }
+      }
+    });
+
+    // Hold while queued and first exchange is active.
+    dispatch.hold();
+    expect(run.status).toEqual({
+      state: "held",
+      kind: "stopped",
+      reason: "Held · Sidekick stopped",
+    });
+
+    // Resume while first exchange is STILL active: queued observer must see held -> queued.
+    const resumed = yield* dispatch.resume();
+    expect(resumed.ok).toBe(true);
+    expect(run.status).toEqual({ state: "queued" });
+    expect(held.fake.prompts).toHaveLength(1);
+
+    // Release first exchange so passage advances to working -> completed.
+    held.fake.releaseTurn();
+    expect((yield* first.value.completion).ok).toBe(true);
+
+    const result = yield* run.completion;
+    yield* watcher;
+    if (!result.ok) {
+      throw result.error;
+    }
+    expect(result.value.replacement).toBe("Beta revised");
+    expect(transitions).toEqual(["queued", "held", "queued", "working", "completed"]);
+  });
+
+  it("cancels a queued passage request before sending and stops an active one", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = createBuiltinPassageProgram(dispatch);
+    const doc = "One\nTwo\n";
+
+    // Case 1: queued withdrawal before sending.
+    held.fake.script({ reply: "<Output>Blocking chat.</Output>", held: true });
+    const blocking = yield* dispatch.send("Hold the queue");
+    if (!blocking.ok) {
+      throw blocking.error;
+    }
+    yield* held.fake.startedTurns(1);
+
+    const queuedStart = yield* program.start(sampleRequest(doc, "One", "Rewrite One."));
+    if (!queuedStart.ok) {
+      throw queuedStart.error;
+    }
+    expect(queuedStart.value.status).toEqual({ state: "queued" });
+
+    yield* queuedStart.value.cancel();
+    const queuedResult = yield* queuedStart.value.completion;
+    expect(queuedResult.ok).toBe(false);
+    expect(queuedStart.value.status.state).toBe("cancelled");
+    expect(dispatch.queue.pending).toEqual([]);
+
+    held.fake.releaseTurn();
+    expect((yield* blocking.value.completion).ok).toBe(true);
+    expect(held.fake.prompts).toHaveLength(1);
+
+    // Case 2: working Stop via cancel("human").
+    held.fake.script({ reply: passageReply("Updated line 2.", "Two revised"), held: true });
+    const workingStart = yield* program.start(sampleRequest(doc, "Two", "Rewrite Two."));
+    if (!workingStart.ok) {
+      throw workingStart.error;
+    }
+    yield* held.fake.startedTurns(2);
+    expect(workingStart.value.status).toEqual({ state: "working" });
+
+    yield* workingStart.value.cancel("human");
+    const stoppedResult = yield* workingStart.value.completion;
+    expect(stoppedResult.ok).toBe(false);
+    if (!stoppedResult.ok) {
+      expect(stoppedResult.error).toBeInstanceOf(SidekickStopped);
+    }
+    expect(workingStart.value.status.state).toBe("cancelled");
+  });
+
+  it("validates passage replies before evaluation with zero side effects or chat echo while preserving normal Sidekick replies", function* () {
+    // Pure decision checks for malformed replies.
+    expect(decidePassageReply("<Output>Only prose.</Output>").kind).toBe("reject");
+    expect(
+      decidePassageReply(
+        `<Output>\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\nleaked to chat\n\`\`\`\n</Output>`,
+      ).kind,
+    ).toBe("reject");
+    expect(
+      decidePassageReply(
+        `<Output>Done.</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\na\n\`\`\`\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\nb\n\`\`\`\n`,
+      ).kind,
+    ).toBe("reject");
+    expect(
+      decidePassageReply(`<Output>Done.</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\nunclosed`)
+        .kind,
+    ).toBe("reject");
+    expect(
+      decidePassageReply(
+        `<Output>Done.</Output>\n\n  \`\`\`${PASSAGE_REPLACEMENT_INFO}\nindented\n  \`\`\`\n`,
+      ).kind,
+    ).toBe("reject");
+    expect(
+      decidePassageReply(
+        `<Output>Done.</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO} extra\nbody\n\`\`\`\n`,
+      ).kind,
+    ).toBe("reject");
+
+    // Real SidekickOwner negative controls with an open project document.
+    const project = yield* useTemporary("xmd-passage-negative-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "Hello\n";
+    yield* writeTextFile(join(project, "docs/release.md"), doc);
+    yield* writeTextFile(join(project, "docs/other.md"), "Other doc\n");
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+    expect(editor.current?.path).toBe("docs/release.md");
+
+    const baselineOps = held.owner.reading.ok ? held.owner.reading.value.operations.length : 0;
+    const program = createBuiltinPassageProgram(dispatch);
+
+    // 1. Unexpected component <Editor.Open> must be rejected before evaluation (does not switch files).
+    const beforeOpenAttempt = held.fake.prompts.length;
+    held.fake.script({ reply: '<Editor.Open path="docs/other.md" />' });
+    const openAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
+    if (!openAttempt.ok) {
+      throw openAttempt.error;
+    }
+    const openAttemptResult = yield* openAttempt.value.completion;
+    expect(openAttemptResult.ok).toBe(false);
+    if (!openAttemptResult.ok) {
+      expect(openAttemptResult.error).toBeInstanceOf(PassageReplyError);
+    }
+    expect(openAttempt.value.status.state).toBe("failed");
+    expect(editor.current?.path).toBe("docs/release.md");
+    expect(held.fake.prompts).toHaveLength(beforeOpenAttempt + 1);
+
+    // 2. Paired <Editor> patch must be rejected before evaluation (live buffer untouched).
+    held.fake.script({
+      reply:
+        '<Editor path="docs/release.md">\n  ```diff\n  @@ -1 +1 @@\n  -Hello\n  +Mutated\n  ```\n</Editor>',
+    });
+    const patchAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
+    if (!patchAttempt.ok) {
+      throw patchAttempt.error;
+    }
+    const patchAttemptResult = yield* patchAttempt.value.completion;
+    expect(patchAttemptResult.ok).toBe(false);
+    if (!patchAttemptResult.ok) {
+      expect(patchAttemptResult.error).toBeInstanceOf(PassageReplyError);
+    }
+    expect(editor.current?.caret.value).toBe(doc);
+
+    // 3. Unexpected write control <REPL.EntryInput> alongside <Output> + replacement must fail without filling draft or printing Output.
+    held.fake.script({
+      reply:
+        "<REPL.EntryInput>side effect draft</REPL.EntryInput>\n" +
+        passageReply("DO NOT ECHO SUMMARY", "Hi"),
+    });
+    const draftAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
+    if (!draftAttempt.ok) {
+      throw draftAttempt.error;
+    }
+    const draftAttemptResult = yield* draftAttempt.value.completion;
+    expect(draftAttemptResult.ok).toBe(false);
+    if (!draftAttemptResult.ok) {
+      expect(draftAttemptResult.error).toBeInstanceOf(PassageReplyError);
+    }
+    expect(held.state().draft).toBe("");
+
+    // 4. Executable code block must fail immediately on 1 turn without evaluation or retries.
+    const beforeExec = held.fake.prompts.length;
+    held.fake.script({
+      reply: `<Output>DO NOT ECHO EXEC</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO} exec\necho nope\n\`\`\`\n`,
+    });
+    const execAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
+    if (!execAttempt.ok) {
+      throw execAttempt.error;
+    }
+    const execResult = yield* execAttempt.value.completion;
+    expect(execResult.ok).toBe(false);
+    if (!execResult.ok) {
+      expect(execResult.error).toBeInstanceOf(PassageReplyError);
+    }
+    expect(held.fake.prompts).toHaveLength(beforeExec + 1);
+
+    // 5. Replacement placed inside <Output> must suppress live preview AND fail without echoing into chat.
+    held.fake.script({
+      deltas: [
+        "<Output>Updated line 1.\n\n",
+        `\`\`\`${PASSAGE_REPLACEMENT_INFO}\nDO NOT ECHO LEAKED TEXT\n\`\`\`\n</Output>`,
+      ],
+      holdAfter: 1,
+    });
+    const leakAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
+    if (!leakAttempt.ok) {
+      throw leakAttempt.error;
+    }
+    yield* held.fake.streamingTurns(1);
+    expect(held.owner.previewing?.output ?? "").toBe("");
+    held.fake.releaseDeltas();
+    const leakResult = yield* leakAttempt.value.completion;
+    expect(leakResult.ok).toBe(false);
+    if (!leakResult.ok) {
+      expect(leakResult.error).toBeInstanceOf(PassageReplyError);
+    }
+
+    // 6. Missing replacement block fails before evaluation and never renders chat output.
+    held.fake.script({ reply: "<Output>DO NOT ECHO PROSE ONLY</Output>" });
+    const missingAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
+    if (!missingAttempt.ok) {
+      throw missingAttempt.error;
+    }
+    const missingResult = yield* missingAttempt.value.completion;
+    expect(missingResult.ok).toBe(false);
+    if (!missingResult.ok) {
+      expect(missingResult.error).toBeInstanceOf(PassageReplyError);
+    }
+
+    // Verify ZERO new control operations executed and ZERO malformed chat text echoed across all 6 negative controls.
+    const readingAfter = held.owner.reading;
+    if (!readingAfter.ok) {
+      throw readingAfter.error;
+    }
+    expect(readingAfter.value.operations).toHaveLength(baselineOps);
+    const chatTexts = readingAfter.value.chat
+      .filter((item) => item.kind === "reply")
+      .map((item) => item.text)
+      .join("\n");
+    expect(chatTexts).not.toContain("DO NOT ECHO");
+
+    // 7. Normal Sidekick replies on the exact same owner/dispatch remain unaffected.
+    yield* openViaNormalSidekick(held, dispatch, "docs/other.md");
+    expect(editor.current?.path).toBe("docs/other.md");
+  });
+
+  it("screens selected text under outbound disclosure policy before sending and refuses secrets or invalid input", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = createBuiltinPassageProgram(dispatch);
+
+    // Selected text carrying a secret is refused BEFORE dispatch.send (nothing queued, written, or sent).
+    const secretDoc = `Header\n${FAKE_RSA_PRIVATE_KEY}\nFooter\n`;
+    const secretStart = yield* program.start(
+      sampleRequest(secretDoc, FAKE_RSA_PRIVATE_KEY, "Summarize this block."),
+    );
+    expect(secretStart.ok).toBe(false);
+    if (!secretStart.ok) {
+      expect(secretStart.error).toBeInstanceOf(PassageRequestError);
+      expect(secretStart.error.message).toContain("looks like a secret");
+      expect(secretStart.error.message).not.toContain("MIIEpAIBAAKCAQEA");
+    }
+    expect(dispatch.queue.pending).toEqual([]);
+    expect(held.fake.prompts).toHaveLength(0);
+    if (!held.owner.reading.ok) {
+      throw held.owner.reading.error;
+    }
+    expect(held.owner.reading.value.chat).toEqual([]);
+
+    // Invalid requests (whitespace instruction, mismatched range, NUL byte) refuse before enqueueing.
+    const blankInstruction = yield* program.start({
+      path: "docs/release.md",
+      range: { from: 0, to: 5, startLine: 1, endLine: 1 },
+      text: "Hello",
+      instruction: "   ",
+    });
+    expect(blankInstruction.ok).toBe(false);
+    if (!blankInstruction.ok) {
+      expect(blankInstruction.error).toBeInstanceOf(PassageRequestError);
+    }
+
+    const mismatchedRange = yield* program.start({
+      path: "docs/release.md",
+      range: { from: 0, to: 10, startLine: 1, endLine: 1 },
+      text: "Hello",
+      instruction: "Shorten.",
+    });
+    expect(mismatchedRange.ok).toBe(false);
+    if (!mismatchedRange.ok) {
+      expect(mismatchedRange.error).toBeInstanceOf(PassageRequestError);
+    }
+
+    const nulSelection = yield* program.start({
+      path: "docs/release.md",
+      range: { from: 0, to: 4, startLine: 1, endLine: 1 },
+      text: "a\0bc",
+      instruction: "Clean.",
+    });
+    expect(nulSelection.ok).toBe(false);
+    if (!nulSelection.ok) {
+      expect(nulSelection.error).toBeInstanceOf(PassageRequestError);
+    }
+    expect(held.fake.prompts).toHaveLength(0);
+
+    // Secret-withheld provider reply still fails cleanly without applying anything.
+    held.fake.script({ reply: passageReply("Updated line 1.", FAKE_RSA_PRIVATE_KEY) });
+    const withheldRun = yield* program.start(sampleRequest("Hello\n", "Hello", "Replace."));
+    if (!withheldRun.ok) {
+      throw withheldRun.error;
+    }
+    const withheldResult = yield* withheldRun.value.completion;
+    expect(withheldResult.ok).toBe(false);
+    if (!withheldResult.ok) {
+      expect(withheldResult.error).toBeInstanceOf(PassageReplyError);
+    }
+    expect(withheldRun.value.status.state).toBe("failed");
+  });
+});
+
+describe("Editor service Ask Sidekick integration", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  function* selectSubstring(
+    editor: ReturnType<typeof useEditor> extends Operation<infer E> ? E : never,
+    target: string,
+  ): Operation<void> {
+    const value = editor.current?.caret.value ?? "";
+    const from = value.indexOf(target);
+    if (from < 0) {
+      throw new Error(`Substring ${JSON.stringify(target)} not found in editor buffer.`);
+    }
+    editor.edit({
+      kind: "move-caret",
+      caret: { value, anchor: from, offset: from + target.length },
+    });
+  }
+
+  function* startAsk(
+    editor: ReturnType<typeof useEditor> extends Operation<infer E> ? E : never,
+    target: string,
+    instruction: string,
+  ): Operation<void> {
+    yield* selectSubstring(editor, target);
+    expect(editor.current?.passage?.kind).toBe("ready");
+    yield* editor.use("ask-start");
+    expect(editor.current?.passage?.kind).toBe("drafting");
+    editor.editAsk?.({ kind: "type", text: instruction });
+    yield* editor.use("ask-send");
+  }
+
+  it("applies a literal replacement as one undoable live-buffer edit without writing disk or repeating in chat", function* () {
+    const project = yield* useTemporary("xmd-editor-passage-apply-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "# Release\n\nCheck draft.\n\nDone.\n";
+    const file = join(project, "docs/release.md");
+    yield* writeTextFile(file, doc);
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+
+    const literalReplacement = 'Check `<File path="x" />` and ```sh exec\necho no\n``` safely.';
+    held.fake.script({
+      reply: passageReply("Updated line 3.", literalReplacement, "`````"),
+    });
+
+    yield* startAsk(editor, "Check draft.", "Add literal XMD example.");
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.passage).toBeUndefined();
+      expect(editor.current?.caret.value).toBe(`# Release\n\n${literalReplacement}\n\nDone.\n`);
+    });
+
+    expect(editor.current?.edited).toBe(true);
+    // Live-buffer edit only: disk remains unchanged until explicit Save.
+    expect(yield* readTextFile(file)).toBe(doc);
+
+    // Chat names changed lines without repeating replacement text.
+    if (!held.owner.reading.ok) {
+      throw held.owner.reading.error;
+    }
+    const lastReply = held.owner.reading.value.chat.filter((item) => item.kind === "reply").at(-1);
+    expect(lastReply?.text).toBe("Updated line 3.");
+    expect(lastReply?.text).not.toContain("echo no");
+
+    // One Undo restores the exact original passage and returns the buffer to clean.
+    yield* editor.use("undo");
+    expect(editor.current?.caret.value).toBe(doc);
+    expect(editor.current?.edited).toBe(false);
+  });
+
+  it("shifts the anchored passage across unrelated edits before and after it while Sidekick works", function* () {
+    const project = yield* useTemporary("xmd-editor-passage-shift-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "Header\n\nOld passage.\n\nFooter\n";
+    yield* writeTextFile(join(project, "docs/release.md"), doc);
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+
+    const turnNumber = held.fake.prompts.length + 1;
+    held.fake.script({
+      reply: passageReply("Updated line 3.", "New passage."),
+      held: true,
+    });
+
+    yield* startAsk(editor, "Old passage.", "Rewrite passage.");
+    yield* held.fake.startedTurns(turnNumber);
+    expect(editor.current?.passage?.kind).toBe("running");
+
+    // Edit BEFORE the passage: prepend "Title: " at offset 0.
+    editor.edit({
+      kind: "move-caret",
+      caret: { value: editor.current!.caret.value, offset: 0 },
+    });
+    editor.edit({ kind: "type", text: "Title: " });
+
+    // Edit AFTER the passage: append "!" right before final newline.
+    const afterBeforeEdit = editor.current!.caret.value;
+    editor.edit({
+      kind: "move-caret",
+      caret: { value: afterBeforeEdit, offset: afterBeforeEdit.length - 1 },
+    });
+    editor.edit({ kind: "type", text: "!" });
+
+    // Release Sidekick: replacement lands on the shifted passage while preserving both unrelated edits.
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.passage).toBeUndefined();
+      expect(editor.current?.caret.value).toBe("Title: Header\n\nNew passage.\n\nFooter!\n");
+    });
+
+    // One Undo reverts only Sidekick's replacement, leaving both unrelated edits intact.
+    yield* editor.use("undo");
+    expect(editor.current?.caret.value).toBe("Title: Header\n\nOld passage.\n\nFooter!\n");
+  });
+
+  it("retains overlap conflicts without overwriting and supports Keep mine and Use Sidekick's", function* () {
+    const project = yield* useTemporary("xmd-editor-passage-conflict-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "Intro\n\nOriginal sentence.\n\nOutro\n";
+    yield* writeTextFile(join(project, "docs/release.md"), doc);
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+
+    // Case 1: Overlap + Keep mine.
+    const turn1 = held.fake.prompts.length + 1;
+    held.fake.script({
+      reply: passageReply("Updated line 3.", "Sidekick version."),
+      held: true,
+    });
+    yield* startAsk(editor, "Original sentence.", "Polish.");
+    yield* held.fake.startedTurns(turn1);
+
+    // Edit inside the anchored passage while Sidekick works.
+    const value1 = editor.current!.caret.value;
+    const mid = value1.indexOf("sentence");
+    editor.edit({ kind: "move-caret", caret: { value: value1, offset: mid } });
+    editor.edit({ kind: "type", text: "human " });
+    const humanVersion = "Intro\n\nOriginal human sentence.\n\nOutro\n";
+    expect(editor.current?.caret.value).toBe(humanVersion);
+
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.passage?.kind).toBe("conflict");
+    });
+    // Nothing overwritten.
+    expect(editor.current?.caret.value).toBe(humanVersion);
+    if (editor.current?.passage?.kind === "conflict") {
+      expect(editor.current.passage.replacement).toBe("Sidekick version.");
+      expect(editor.current.passage.controls.map((c) => c.label)).toEqual([
+        "Keep mine",
+        "Use Sidekick's",
+      ]);
+    }
+    yield* editor.use("ask-keep");
+    expect(editor.current?.passage).toBeUndefined();
+    expect(editor.current?.caret.value).toBe(humanVersion);
+
+    // Case 2: Overlap + Use Sidekick's (one undoable edit).
+    const turn2 = held.fake.prompts.length + 1;
+    held.fake.script({
+      reply: passageReply("Updated line 3.", "Accepted Sidekick version."),
+      held: true,
+    });
+    yield* startAsk(editor, "Original human sentence.", "Tighten.");
+    yield* held.fake.startedTurns(turn2);
+
+    const value2 = editor.current!.caret.value;
+    const mid2 = value2.indexOf("human");
+    editor.edit({ kind: "move-caret", caret: { value: value2, offset: mid2 } });
+    editor.edit({ kind: "type", text: "edited " });
+    const humanVersion2 = "Intro\n\nOriginal edited human sentence.\n\nOutro\n";
+    expect(editor.current?.caret.value).toBe(humanVersion2);
+
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.passage?.kind).toBe("conflict");
+    });
+    expect(editor.current?.caret.value).toBe(humanVersion2);
+
+    yield* editor.use("ask-apply");
+    expect(editor.current?.passage).toBeUndefined();
+    expect(editor.current?.caret.value).toBe("Intro\n\nAccepted Sidekick version.\n\nOutro\n");
+
+    // One Undo restores the human-edited passage.
+    yield* editor.use("undo");
+    expect(editor.current?.caret.value).toBe(humanVersion2);
+  });
+
+  it("cancels queued/working requests, blocks stale replies after close/switch, and asks before dropping a queued request on Editor.Open", function* () {
+    const project = yield* useTemporary("xmd-editor-passage-cancel-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "Alpha\nBeta\n";
+    const otherDoc = "Other file content.\n";
+    yield* writeTextFile(join(project, "docs/release.md"), doc);
+    yield* writeTextFile(join(project, "docs/other.md"), otherDoc);
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+
+    // 1. Working Stop via ask-stop shows stopped state and leaves buffer untouched.
+    const stopTurn = held.fake.prompts.length + 1;
+    held.fake.script({
+      reply: passageReply("Updated line 1.", "Alpha changed"),
+      manual: true,
+    });
+    yield* startAsk(editor, "Alpha", "Rewrite Alpha.");
+    yield* held.fake.startedTurns(stopTurn);
+    yield* editor.use("ask-stop");
+    expect(editor.current?.passage?.kind).toBe("running");
+    if (editor.current?.passage?.kind === "running") {
+      expect(editor.current.passage.state).toBe("cancelled");
+    }
+    expect(editor.current?.caret.value).toBe(doc);
+    yield* editor.use("ask-dismiss");
+    // Selection is still on "Alpha", so Ask Sidekick is offered again.
+    expect(editor.current?.passage?.kind).toBe("ready");
+
+    // 2. Close/switch while working cancels and never applies a reply to another document.
+    const closeTurn = held.fake.prompts.length + 1;
+    held.fake.script({
+      reply: passageReply("Updated line 1.", "Should never land"),
+      manual: true,
+    });
+    yield* startAsk(editor, "Alpha", "Rewrite before close.");
+    yield* held.fake.startedTurns(closeTurn);
+    yield* editor.use("close");
+    expect(editor.current).toBeUndefined();
+    yield* openViaNormalSidekick(held, dispatch, "docs/other.md");
+    expect(editor.current?.path).toBe("docs/other.md");
+    expect(editor.current?.caret.value).toBe(otherDoc);
+
+    // 3a. Queued passage request on a CLEAN document prompts on Editor.Open; Not now keeps it and runs it next.
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+    expect(editor.current?.edited).toBe(false);
+
+    const keepTurn = held.fake.prompts.length + 1;
+    held.fake.script({ reply: '<Editor.Open path="docs/other.md" />', held: true });
+    held.fake.script({ reply: "<Output>Kept docs/release.md.</Output>" });
+    held.fake.script({ reply: passageReply("Updated line 2.", "Beta kept and updated") });
+    const keepBlocker = yield* dispatch.send("Open other file first");
+    if (!keepBlocker.ok) {
+      throw keepBlocker.error;
+    }
+    yield* held.fake.startedTurns(keepTurn);
+
+    yield* startAsk(editor, "Beta", "Keep and update Beta");
+    expect(editor.current?.passage?.kind).toBe("running");
+    if (editor.current?.passage?.kind === "running") {
+      expect(editor.current.passage.state).toBe("queued");
+    }
+
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(held.owner.questions.pending).toBeDefined();
+    });
+    const keepQuestion = held.owner.questions.pending!;
+    expect(keepQuestion.message).toContain("queued Ask Sidekick request");
+    expect(keepQuestion.submit({ answer: "Not now" }).kind).toBe("answered");
+    expect((yield* keepBlocker.value.completion).ok).toBe(true);
+    // Queued passage now runs next and applies to docs/release.md.
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.caret.value).toBe("Alpha\nBeta kept and updated\n");
+    });
+    expect(editor.current?.path).toBe("docs/release.md");
+    yield* editor.use("undo");
+    expect(editor.current?.edited).toBe(false);
+
+    // 3b. Discard on the queued-request prompt drops the queued request and records its wording as not sent.
+    const blockerTurn = held.fake.prompts.length + 1;
+    held.fake.script({ reply: '<Editor.Open path="docs/other.md" />', held: true });
+    held.fake.script({ reply: "<Output>Switched and noted dropped request.</Output>" });
+    const blocker = yield* dispatch.send("Open other file");
+    if (!blocker.ok) {
+      throw blocker.error;
+    }
+    yield* held.fake.startedTurns(blockerTurn);
+
+    // Enqueue a passage request behind the active Editor.Open turn.
+    yield* startAsk(editor, "Beta", "Refine Beta wording");
+    expect(editor.current?.passage?.kind).toBe("running");
+    if (editor.current?.passage?.kind === "running") {
+      expect(editor.current.passage.state).toBe("queued");
+    }
+    expect(dispatch.queue.pending).toHaveLength(1);
+
+    // Release Editor.Open turn: Sidekick's own Elicitation channel asks even though docs/release.md is clean.
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(held.owner.questions.pending).toBeDefined();
+    });
+    const question = held.owner.questions.pending!;
+    expect(question.message).toContain("queued Ask Sidekick request");
+    expect(question.submit({ answer: "Discard" }).kind).toBe("answered");
+    const blockerDone = yield* blocker.value.completion;
+    expect(blockerDone.ok).toBe(true);
+    expect(editor.current?.path).toBe("docs/other.md");
+    expect(editor.current?.caret.value).toBe(otherDoc);
+    expect(dispatch.queue.pending).toEqual([]);
+    // Feedback to Sidekick records the dropped request wording as not sent.
+    expect(held.fake.prompts.at(-1)).toContain("Refine Beta wording");
+    expect(held.fake.prompts.at(-1)).toContain("not sent");
+  });
+
+  it("retains request-specific anchor shifts and overlaps across a suspended program.start and blocks settlement after cancel or switch", function* () {
+    const project = yield* useTemporary("xmd-editor-passage-gated-");
+    yield* ensureDir(join(project, "docs"));
+    const firstFile = join(project, "docs/first.md");
+    const secondFile = join(project, "docs/second.md");
+    const initial = "Alpha\nBeta\nGamma\nDelta\n";
+    const secondDoc = "Second document untouched.\n";
+    yield* writeTextFile(firstFile, initial);
+    yield* writeTextFile(secondFile, secondDoc);
+
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+
+    let gate = withResolvers<Result<PassageRun>>();
+    const startedRequests: PassageRequest[] = [];
+    const gatedProgram: PassageProgram = {
+      *start(request) {
+        startedRequests.push(request);
+        return yield* gate.operation;
+      },
+    };
+    const fakeTurn: SidekickTurn = {
+      conversation: "conv-gated",
+      turn: 1,
+      response: "",
+      output: "",
+      hasOutput: false,
+      failure: undefined,
+    };
+
+    function makeRun(
+      initialStatus: PassageStatus,
+      onCancel?: () => void,
+    ): {
+      readonly run: PassageRun;
+      readonly emit: (status: PassageStatus) => void;
+    } {
+      let current = initialStatus;
+      const updates = createSignal<PassageStatus, never>();
+      const run: PassageRun = {
+        get status() {
+          return current;
+        },
+        get completion() {
+          return (function* () {
+            if (current.state === "completed") {
+              return Ok(current.result);
+            }
+            return Ok({ replacement: "", summary: "", turn: fakeTurn });
+          })();
+        },
+        *observe() {
+          const changes = yield* updates;
+          return { status: current, changes };
+        },
+        *cancel() {
+          onCancel?.();
+          current = { state: "cancelled", reason: "Cancelled" };
+          updates.send(current);
+        },
+      };
+      return {
+        run,
+        emit(next) {
+          current = next;
+          updates.send(next);
+        },
+      };
+    }
+
+    editor.connectPassage?.(gatedProgram);
+    yield* openViaNormalSidekick(held, dispatch, "docs/first.md");
+
+    // 1. Unrelated edit during suspended program.start shifts the anchor before apply.
+    gate = withResolvers<Result<PassageRun>>();
+    const v1 = editor.current!.caret.value;
+    const betaFrom = v1.indexOf("Beta");
+    editor.edit({
+      kind: "move-caret",
+      caret: { value: v1, anchor: betaFrom, offset: betaFrom + "Beta".length },
+    });
+    yield* editor.use("ask-start");
+    editor.editAsk?.({ kind: "type", text: "Replace Beta" });
+    const send1 = yield* spawn(function* () {
+      yield* editor.use("ask-send");
+    });
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(startedRequests).toHaveLength(1);
+    });
+    // Insert text before Beta while program.start is suspended.
+    editor.edit({ kind: "move-caret", caret: { value: v1, offset: 0 } });
+    editor.edit({ kind: "type", text: "Prefix\n" });
+    expect(editor.current?.caret.value).toBe("Prefix\nAlpha\nBeta\nGamma\nDelta\n");
+
+    const run1 = makeRun({
+      state: "completed",
+      result: { replacement: "Beta shifted", summary: "Updated Beta.", turn: fakeTurn },
+    });
+    gate.resolve(Ok(run1.run));
+    yield* send1;
+    expect(editor.current?.caret.value).toBe("Prefix\nAlpha\nBeta shifted\nGamma\nDelta\n");
+    expect(editor.current?.passage).toBeUndefined();
+
+    // 2. Overlapping edit during suspended program.start marks overlap and lands in conflict.
+    gate = withResolvers<Result<PassageRun>>();
+    const v2 = editor.current!.caret.value;
+    const gammaFrom = v2.indexOf("Gamma");
+    editor.edit({
+      kind: "move-caret",
+      caret: { value: v2, anchor: gammaFrom, offset: gammaFrom + "Gamma".length },
+    });
+    yield* editor.use("ask-start");
+    editor.editAsk?.({ kind: "type", text: "Replace Gamma" });
+    const send2 = yield* spawn(function* () {
+      yield* editor.use("ask-send");
+    });
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(startedRequests).toHaveLength(2);
+    });
+    // Overlap inside Gamma while program.start is suspended.
+    editor.edit({ kind: "move-caret", caret: { value: v2, offset: gammaFrom + 2 } });
+    editor.edit({ kind: "type", text: "HUMAN" });
+    const humanGamma = "Prefix\nAlpha\nBeta shifted\nGaHUMANmma\nDelta\n";
+    expect(editor.current?.caret.value).toBe(humanGamma);
+
+    const run2 = makeRun({
+      state: "completed",
+      result: { replacement: "Gamma AI", summary: "Updated Gamma.", turn: fakeTurn },
+    });
+    gate.resolve(Ok(run2.run));
+    yield* send2;
+    expect(editor.current?.caret.value).toBe(humanGamma);
+    expect(editor.current?.passage?.kind).toBe("conflict");
+    if (editor.current?.passage?.kind === "conflict") {
+      expect(editor.current.passage.replacement).toBe("Gamma AI");
+    }
+    yield* editor.use("ask-apply");
+    expect(editor.current?.caret.value).toBe("Prefix\nAlpha\nBeta shifted\nGamma AI\nDelta\n");
+
+    // 3. Cancellation during suspended program.start cancels the late run and leaves buffer untouched.
+    gate = withResolvers<Result<PassageRun>>();
+    const v3 = editor.current!.caret.value;
+    const deltaFrom = v3.indexOf("Delta");
+    editor.edit({
+      kind: "move-caret",
+      caret: { value: v3, anchor: deltaFrom, offset: deltaFrom + "Delta".length },
+    });
+    yield* editor.use("ask-start");
+    editor.editAsk?.({ kind: "type", text: "Replace Delta" });
+    const send3 = yield* spawn(function* () {
+      yield* editor.use("ask-send");
+    });
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(startedRequests).toHaveLength(3);
+    });
+    yield* editor.use("ask-cancel");
+    // Delta is still selected, so clearing the starting request returns to ready (no active run).
+    expect(editor.current?.passage?.kind).toBe("ready");
+
+    let cancelled3 = 0;
+    const run3 = makeRun(
+      {
+        state: "completed",
+        result: { replacement: "NEVER APPLIED", summary: "Late.", turn: fakeTurn },
+      },
+      () => {
+        cancelled3 += 1;
+      },
+    );
+    gate.resolve(Ok(run3.run));
+    yield* send3;
+    expect(cancelled3).toBe(1);
+    expect(editor.current?.caret.value).toBe("Prefix\nAlpha\nBeta shifted\nGamma AI\nDelta\n");
+    expect(editor.current?.passage?.kind).toBe("ready");
+
+    // 4. Switching to another document during suspended program.start cancels the late run
+    //    and never settles into the new opening.
+    yield* editor.use("save");
+    expect(editor.current?.edited).toBe(false);
+    gate = withResolvers<Result<PassageRun>>();
+    const v4 = editor.current!.caret.value;
+    const alphaFrom = v4.indexOf("Alpha");
+    editor.edit({
+      kind: "move-caret",
+      caret: { value: v4, anchor: alphaFrom, offset: alphaFrom + "Alpha".length },
+    });
+    yield* editor.use("ask-start");
+    editor.editAsk?.({ kind: "type", text: "Replace Alpha" });
+    const send4 = yield* spawn(function* () {
+      yield* editor.use("ask-send");
+    });
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(startedRequests).toHaveLength(4);
+    });
+    yield* openViaNormalSidekick(held, dispatch, "docs/second.md");
+    expect(editor.current?.path).toBe("docs/second.md");
+    expect(editor.current?.caret.value).toBe(secondDoc);
+
+    let cancelled4 = 0;
+    const run4 = makeRun(
+      {
+        state: "completed",
+        result: { replacement: "CROSS-DOC CORRUPTION", summary: "Late.", turn: fakeTurn },
+      },
+      () => {
+        cancelled4 += 1;
+      },
+    );
+    gate.resolve(Ok(run4.run));
+    yield* send4;
+    expect(cancelled4).toBe(1);
+    expect(editor.current?.path).toBe("docs/second.md");
+    expect(editor.current?.caret.value).toBe(secondDoc);
+    expect(editor.current?.passage).toBeUndefined();
+  });
+});
+
+function* intoMessage(page: ReplPage): Operation<void> {
+  if (page.screen().size.columns >= 120) {
+    return yield* intoComposer(page);
+  }
+  yield* page.press("Sidekick", { onRow: "Sessions" });
+  const shown = yield* page.until("the Sidekick view", (one) => one.shows("scribe  ∞"));
+  const agent = shown.locate("scribe  ∞");
+  yield* page.click({ row: agent.row + 2, column: agent.column + 2 });
+  yield* page.after(shown.index);
+}
+
+function* openMountedDocument(page: ReplPage, path: string, answer: string): Operation<void> {
+  page.repl.fake.script({ reply: `<Editor.Open path=${JSON.stringify(path)} />` });
+  page.repl.fake.script({ reply: `<Output>${answer}</Output>` });
+  yield* intoMessage(page);
+  yield* typed(page, `Open ${path} (${page.repl.fake.prompts.length})`);
+  yield* page.press("Send");
+  yield* page.until("document opened", (one) => one.shows(answer) && !one.shows("Stop Sidekick"));
+  if (page.screen().size.columns < 120) {
+    yield* page.press("Rounds", { onRow: "Sessions" });
+  }
+}
+
+function* dragText(page: ReplPage, text: string): Operation<void> {
+  const shown = yield* page.until(`visible ${text}`, (one) => one.shows(text));
+  const start = shown.locate(text);
+  yield* page.drag(start, { row: start.row, column: start.column + text.length - 1 });
+}
+
+for (const size of [
+  { columns: 160, rows: 36 },
+  { columns: 120, rows: 30 },
+  { columns: 72, rows: 20 },
+]) {
+  describe(`Mounted Ask Sidekick at ${size.columns}x${size.rows}`, () => {
+    beforeEach(journalBeforeEach(OWNER));
+
+    it("selects a passage, asks inline, allows unrelated edits and hiding the pane, applies literal XMD with Undo and Save", function* () {
+      const project = yield* useTemporary("xmd-mounted-ask-");
+      yield* ensureDir(join(project, "docs"));
+      const file = join(project, "docs/release.md");
+      const initial = "# Release\n\nOld passage.\n\nFooter line.\n";
+      yield* writeTextFile(file, initial);
+
+      const page = yield* useReplPage({ size, projectCwd: project, plugins: [editorPlugin] });
+      yield* openMountedDocument(page, "docs/release.md", "In Rounds.");
+      yield* page.until("document visible", (one) => one.shows("3 Old passage."));
+
+      // Pointer selection exposes Ask Sidekick directly below line 3 and above line 5.
+      yield* dragText(page, "Old passage.");
+      yield* page.until("Ask Sidekick trigger", (one) => one.shows("Ask Sidekick"));
+      expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
+        page.screen().locate("Ask Sidekick").row,
+      );
+      expect(page.screen().locate("Ask Sidekick").row).toBeLessThan(
+        page.screen().locate("5 Footer line.").row,
+      );
+
+      // Activating Ask Sidekick opens the inline Ask: box (not Sidekick's Message composer).
+      yield* page.press("Ask Sidekick");
+      yield* page.until(
+        "inline Ask box",
+        (one) => one.shows("Ask:") && one.shows("Send") && one.shows("Cancel"),
+      );
+      expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
+        page.screen().locate("Ask:").row,
+      );
+      expect(page.screen().locate("Ask:").row).toBeLessThan(
+        page.screen().locate("5 Footer line.").row,
+      );
+
+      // Hold the Sidekick passage turn so we can edit elsewhere and hide/reopen the pane.
+      const askTurn = page.repl.fake.prompts.length + 1;
+      const literalReplacement = "New <File /> text.";
+      page.repl.fake.script({
+        reply: passageReply("Updated line 3.", literalReplacement, "`````"),
+        held: true,
+      });
+
+      yield* page.type("Tighten");
+      yield* page.until("typed instruction", (one) => one.shows("Ask: Tighten"));
+      yield* page.key("Enter");
+      yield* page.repl.fake.startedTurns(askTurn);
+      yield* page.until(
+        "working status below passage",
+        (one) => one.shows("Working · line 3") && one.shows("Stop"),
+      );
+      expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
+        page.screen().locate("Working · line 3").row,
+      );
+      expect(page.screen().locate("Working · line 3").row).toBeLessThan(
+        page.screen().locate("5 Footer line.").row,
+      );
+
+      // Edit elsewhere (line 1) while Sidekick works on line 3.
+      const beforeEdit = page.screen().locate("# Release");
+      const { index: clickIndex } = page.screen();
+      yield* page.click(beforeEdit);
+      yield* page.after(clickIndex);
+      yield* page.type("Note ");
+      yield* page.until("unrelated edit applied", (one) => one.shows("1 Note # Release"));
+
+      // Hiding the document behind + New Round removes its input targets; Open brings status back.
+      yield* page.press("+ New Round");
+      yield* page.until(
+        "draft hides document targets",
+        (one) => one.focuses("New round draft") && !one.shows("Working · line 3"),
+      );
+      yield* page.press("Open");
+      yield* page.until(
+        "document returns with live status",
+        (one) => one.shows("1 Note # Release") && one.shows("Working · line 3"),
+      );
+
+      // Release Sidekick: literal replacement applies to shifted line 3, keeping line 1 edit intact.
+      page.repl.fake.releaseTurn();
+      yield* page.until(
+        "shifted literal replacement applied",
+        (one) =>
+          one.shows("3 New <File /> text.") &&
+          one.shows("1 Note # Release") &&
+          one.shows("docs/release.md  Edited") &&
+          !one.shows("Working · line 3"),
+      );
+
+      // Buffer edit only: disk stays untouched until explicit Save.
+      expect(yield* readTextFile(file)).toBe(initial);
+
+      // Chat names changed lines without repeating the replacement text.
+      if (size.columns >= 120) {
+        expect(page.screen().shows("Updated line 3.")).toBe(true);
+      }
+
+      // One Undo reverts only the replacement, keeping the unrelated line 1 edit.
+      yield* page.press("Undo");
+      yield* page.until(
+        "undo restores original passage",
+        (one) => one.shows("3 Old passage.") && one.shows("1 Note # Release"),
+      );
+
+      // Redo + Save persists the buffer edit to disk.
+      yield* page.press("Redo");
+      yield* page.until("redo reapplies replacement", (one) => one.shows("3 New <File /> text."));
+      yield* page.press("Save");
+      yield* page.until(
+        "saved to disk",
+        (one) => one.shows("3 New <File /> text.") && !one.shows("Edited"),
+      );
+      expect(yield* readTextFile(file)).toBe(
+        "Note # Release\n\nNew <File /> text.\n\nFooter line.\n",
+      );
+    });
+  });
+}
+
+describe("Mounted Ask Sidekick conflict, cancellation and running Round independence", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("handles Escape/Stop cancellation, Keep mine and Use Sidekick's conflicts, and runs independently beside a live Round", function* () {
+    const project = yield* useTemporary("xmd-mounted-ask-round-");
+    yield* ensureDir(join(project, "docs"));
+    const file = join(project, "docs/release.md");
+    const initial = "# Release\n\nOriginal text.\n\nTail.\n";
+    yield* writeTextFile(file, initial);
+
+    const page = yield* useReplPage({
+      size: { columns: 160, rows: 36 },
+      projectCwd: project,
+      plugins: [editorPlugin],
+    });
+
+    // Start a running Round held on an Elicit question.
+    const roundSource = [
+      '<Elicit as="held">',
+      "Hold Round 1",
+      '<Form.Input name="go" label="Go" required />',
+      "</Elicit>",
+    ].join("\n");
+    yield* page.press("+ New Round");
+    yield* page.until("empty draft", (one) => one.focuses("New round draft"));
+    yield* page.type(roundSource);
+    yield* page.until("draft populated", (one) => one.shows("Hold Round 1"));
+    yield* page.press("Submit");
+    yield* page.until("running Round 1", (one) => one.shows("● Round 1"));
+
+    // Open document while Round 1 is running.
+    yield* openMountedDocument(page, "docs/release.md", "Opened beside Round.");
+    yield* page.until(
+      "document beside running Round",
+      (one) => one.shows("3 Original text.") && one.shows("Round 1"),
+    );
+
+    // 1. Escape cancels inline drafting without sending anything to Sidekick.
+    const promptsBeforeEscape = page.repl.fake.prompts.length;
+    yield* dragText(page, "Original text.");
+    yield* page.until("Ask Sidekick ready", (one) => one.shows("Ask Sidekick"));
+    yield* page.press("Ask Sidekick");
+    yield* page.until("drafting open", (one) => one.shows("Ask:"));
+    yield* page.type("never sent");
+    yield* page.key("Escape");
+    yield* page.until("drafting cancelled", (one) => !one.shows("Ask:"));
+    expect(page.repl.fake.prompts).toHaveLength(promptsBeforeEscape);
+
+    // 2. Working Stop cancels active passage request, shows Stopped, and Dismiss clears it.
+    const stopTurn = page.repl.fake.prompts.length + 1;
+    page.repl.fake.script({
+      reply: passageReply("Updated line 3.", "Never applied."),
+      manual: true,
+    });
+    yield* page.press("Ask Sidekick");
+    yield* page.until("drafting for stop", (one) => one.shows("Ask:"));
+    yield* page.type("Rewrite");
+    yield* page.key("Enter");
+    yield* page.repl.fake.startedTurns(stopTurn);
+    yield* page.until("working before stop", (one) => one.shows("Working · line 3"));
+    const workingRow = page.screen().locate("Working · line 3");
+    yield* page.press("Stop", {
+      within: {
+        top: workingRow.row + 1,
+        bottom: workingRow.row + 2,
+        left: Math.max(0, workingRow.column - 2),
+        right: workingRow.column + 20,
+      },
+    });
+    yield* page.until(
+      "stopped status shown",
+      (one) => one.shows("Stopped · line 3") && one.shows("Dismiss"),
+    );
+    yield* page.press("Dismiss");
+    yield* page.until("stopped dismissed", (one) => !one.shows("Stopped · line 3"));
+    expect(page.screen().shows("3 Original text.")).toBe(true);
+    expect(page.screen().shows("Round 1")).toBe(true);
+
+    // 3. Overlap conflict while Round 1 keeps running: Keep mine preserves person's edit.
+    const conflictTurn1 = page.repl.fake.prompts.length + 1;
+    page.repl.fake.script({
+      reply: passageReply("Updated line 3.", "Sidekick pick."),
+      held: true,
+    });
+    yield* page.press("Ask Sidekick");
+    yield* page.until("drafting conflict 1", (one) => one.shows("Ask:"));
+    yield* page.type("Polish");
+    yield* page.key("Enter");
+    yield* page.repl.fake.startedTurns(conflictTurn1);
+    yield* page.until("working conflict 1", (one) => one.shows("Working · line 3"));
+
+    // Edit inside the anchored passage while Sidekick works.
+    const lineRow = page.screen().locate("3 Original text.");
+    const inPassage = {
+      row: lineRow.row,
+      column: lineRow.column + "3 Original ".length,
+    };
+    const { index: editIdx } = page.screen();
+    yield* page.click(inPassage);
+    yield* page.after(editIdx);
+    yield* page.type("human ");
+    yield* page.until("overlapping edit visible", (one) => one.shows("3 Original human text."));
+
+    page.repl.fake.releaseTurn();
+    yield* page.until(
+      "conflict choices shown",
+      (one) =>
+        one.shows("Sidekick's version") &&
+        one.shows("│ Sidekick pick.") &&
+        one.shows("Keep mine") &&
+        one.shows("Use Sidekick's") &&
+        one.shows("3 Original human text."),
+    );
+    expect(page.screen().locate("3 Original human text.").row).toBeLessThan(
+      page.screen().locate("Sidekick's version").row,
+    );
+    expect(page.screen().locate("Sidekick's version").row).toBeLessThan(
+      page.screen().locate("│ Sidekick pick.").row,
+    );
+    expect(page.screen().locate("Keep mine").row).toBeLessThan(page.screen().locate("5 Tail.").row);
+    yield* page.press("Keep mine");
+    yield* page.until(
+      "Keep mine clears conflict",
+      (one) => !one.shows("Keep mine") && one.shows("3 Original human text."),
+    );
+
+    // 4. Overlap conflict + Use Sidekick's applies as one undoable edit while Round 1 still runs.
+    yield* dragText(page, "Original human text.");
+    yield* page.until("Ask Sidekick again", (one) => one.shows("Ask Sidekick"));
+    const conflictTurn2 = page.repl.fake.prompts.length + 1;
+    page.repl.fake.script({
+      reply: passageReply("Updated line 3.", "Final Sidekick text."),
+      held: true,
+    });
+    yield* page.press("Ask Sidekick");
+    yield* page.until("drafting conflict 2", (one) => one.shows("Ask:"));
+    yield* page.type("Tighten");
+    yield* page.key("Enter");
+    yield* page.repl.fake.startedTurns(conflictTurn2);
+    yield* page.until("working conflict 2", (one) => one.shows("Working · line 3"));
+
+    const lineRow2 = page.screen().locate("3 Original human text.");
+    const inPassage2 = {
+      row: lineRow2.row,
+      column: lineRow2.column + "3 Original ".length,
+    };
+    const { index: editIdx2 } = page.screen();
+    yield* page.click(inPassage2);
+    yield* page.after(editIdx2);
+    yield* page.type("my ");
+    yield* page.until("second overlap edit", (one) => one.shows("3 Original my human text."));
+
+    page.repl.fake.releaseTurn();
+    yield* page.until(
+      "second conflict choices",
+      (one) =>
+        one.shows("Sidekick's version") &&
+        one.shows("│ Final Sidekick text.") &&
+        one.shows("Use Sidekick's"),
+    );
+    yield* page.press("Use Sidekick's");
+    yield* page.until(
+      "Use Sidekick's applied",
+      (one) => one.shows("3 Final Sidekick text.") && !one.shows("Use Sidekick's"),
+    );
+
+    // One Undo restores the person's text, and Round 1 is still running undisturbed.
+    yield* page.press("Undo");
+    yield* page.until(
+      "Undo restores human text beside running Round",
+      (one) => one.shows("3 Original my human text.") && one.shows("Round 1"),
+    );
+    expect(yield* readTextFile(file)).toBe(initial);
+  });
+});
+
+describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("inserts Ask Sidekick, instruction, status and conflict under a wrapped passage above following text, preserves pointer/keyboard mapping below the gap, and clips when offscreen", function* () {
+    const project = yield* useTemporary("xmd-mounted-ask-inline-");
+    yield* ensureDir(join(project, "docs"));
+    const file = join(project, "docs/release.md");
+    const wrapped =
+      "Check that every test has passed and that the changelog names each change before publishing.";
+    const trailing = Array.from({ length: 14 }, (_, i) => `Line ${i + 5} tail text.`);
+    const initial = [
+      "# Release",
+      "",
+      wrapped,
+      "Following line four stays below.",
+      ...trailing,
+      "",
+    ].join("\n");
+    yield* writeTextFile(file, initial);
+
+    const page = yield* useReplPage({
+      size: { columns: 72, rows: 20 },
+      projectCwd: project,
+      plugins: [editorPlugin],
+    });
+    yield* openMountedDocument(page, "docs/release.md", "Ready.");
+    yield* page.until(
+      "wrapped passage and following line visible",
+      (one) =>
+        one.shows("3 Check that every test") &&
+        one.shows("before publishing.") &&
+        one.shows("4 Following line four stays below."),
+    );
+
+    // Drag across the soft-wrapped line 3 from its first row to its final wrapped row.
+    const wrapStart = page.screen().locate("Check");
+    const wrapEnd = page.screen().locate("publishing.");
+    expect(wrapEnd.row).toBeGreaterThan(wrapStart.row);
+    yield* page.drag(wrapStart, {
+      row: wrapEnd.row,
+      column: wrapEnd.column + "publishing.".length - 1,
+    });
+    yield* page.until("Ask Sidekick below wrapped line", (one) => one.shows("Ask Sidekick"));
+
+    const triggerRow = page.screen().locate("Ask Sidekick").row;
+    const line4AfterTrigger = page.screen().locate("4 Following line four stays below.").row;
+    expect(triggerRow).toBe(wrapEnd.row + 1);
+    expect(line4AfterTrigger).toBe(triggerRow + 1);
+
+    // Open inline Ask: instruction directly below the wrapped line and above line 4.
+    yield* page.press("Ask Sidekick");
+    yield* page.until(
+      "Ask input inline above line 4",
+      (one) => one.shows("Ask:") && one.shows("Send") && one.shows("Cancel"),
+    );
+    const askRow = page.screen().locate("Ask:").row;
+    const sendRow = page.screen().locate("Send").row;
+    const line4AfterAsk = page.screen().locate("4 Following line four stays below.").row;
+    expect(askRow).toBe(wrapEnd.row + 1);
+    expect(sendRow).toBe(askRow + 1);
+    expect(line4AfterAsk).toBe(sendRow + 1);
+
+    // Submit and hold the Sidekick turn so we can interact below the inserted rows.
+    const askTurn = page.repl.fake.prompts.length + 1;
+    page.repl.fake.script({
+      reply: passageReply("Updated line 3.", "Short replacement."),
+      held: true,
+    });
+    yield* page.type("Shorten");
+    yield* page.until("typed inline instruction", (one) => one.shows("Ask: Shorten"));
+    yield* page.key("Enter");
+    yield* page.repl.fake.startedTurns(askTurn);
+    yield* page.until(
+      "working status inline above line 4",
+      (one) => one.shows("Working · line 3") && one.shows("Stop"),
+    );
+
+    const workingRow = page.screen().locate("Working · line 3").row;
+    const stopRow = page.screen().locate("Stop").row;
+    const line4AfterWorking = page.screen().locate("4 Following line four stays below.").row;
+    expect(workingRow).toBe(wrapEnd.row + 1);
+    expect(stopRow).toBe(workingRow + 1);
+    expect(line4AfterWorking).toBe(stopRow + 1);
+
+    // Click and type on line 4 BELOW the 2 inserted inline rows to prove hit-testing accounts for the gap.
+    const staysPos = page.screen().locate("stays below.");
+    const { index: clickIdx } = page.screen();
+    yield* page.click(staysPos);
+    yield* page.after(clickIdx);
+    yield* page.type("still ");
+    yield* page.until("click below gap edited exact position on line 4", (one) =>
+      one.shows("4 Following line four still stays below."),
+    );
+
+    // Drag-select on line 5 BELOW the inserted rows and type over the selection.
+    const line5Pos = page.screen().locate("Line 5");
+    yield* page.drag(line5Pos, {
+      row: line5Pos.row,
+      column: line5Pos.column + "Line 5".length - 1,
+    });
+    yield* page.type("Fifth");
+    yield* page.until("drag below gap replaced exact text on line 5", (one) =>
+      one.shows("5 Fifth tail text."),
+    );
+
+    // Navigate down with ArrowDown until anchored line 3 scrolls offscreen: inline status clips cleanly.
+    for (let step = 0; step < 14; step += 1) {
+      yield* page.key("ArrowDown");
+    }
+    yield* page.until(
+      "offscreen anchor clips inline status while lower lines fill viewport",
+      (one) =>
+        one.shows("18 Line 18 tail text.") && !one.shows("Working · line 3") && !one.shows("Stop"),
+    );
+
+    // Navigate back up to line 3: inline status reappears directly below wrapped line 3 and above line 4.
+    for (let step = 0; step < 16; step += 1) {
+      yield* page.key("ArrowUp");
+    }
+    yield* page.until(
+      "inline status returns when anchor scrolls back into view",
+      (one) =>
+        one.shows("before publishing.") &&
+        one.shows("Working · line 3") &&
+        one.shows("4 Following line four still stays below."),
+    );
+    const returnedWrapEnd = page.screen().locate("publishing.").row;
+    const returnedWorking = page.screen().locate("Working · line 3").row;
+    const returnedLine4 = page.screen().locate("4 Following line four still stays below.").row;
+    expect(returnedWorking).toBe(returnedWrapEnd + 1);
+    expect(returnedLine4).toBeGreaterThan(returnedWorking + 1);
+
+    // Trigger an overlap conflict inside wrapped line 3 and verify conflict preview/actions stay above line 4.
+    const inWrapped = page.screen().locate("publishing.");
+    const { index: conflictClick } = page.screen();
+    yield* page.click(inWrapped);
+    yield* page.after(conflictClick);
+    yield* page.type("carefully ");
+    yield* page.until("overlap edit on wrapped line", (one) => one.shows("carefully publishing."));
+
+    page.repl.fake.releaseTurn();
+    yield* page.until(
+      "conflict preview and choices inline above line 4",
+      (one) =>
+        one.shows("Sidekick's version") &&
+        one.shows("│ Short replacement.") &&
+        one.shows("Keep mine") &&
+        one.shows("Use Sidekick's"),
+    );
+    const conflictWrapEnd = page.screen().locate("publishing.").row;
+    const headerRow = page.screen().locate("Sidekick's version").row;
+    const bodyRow = page.screen().locate("│ Short replacement.").row;
+    const keepRow = page.screen().locate("Keep mine").row;
+    const line4AfterConflict = page.screen().locate("4 Following line four still stays below.").row;
+    expect(headerRow).toBe(conflictWrapEnd + 1);
+    expect(bodyRow).toBe(headerRow + 1);
+    expect(keepRow).toBeGreaterThan(bodyRow);
+    expect(line4AfterConflict).toBeGreaterThan(keepRow);
+
+    yield* page.press("Keep mine");
+    yield* page.until(
+      "Keep mine clears inline conflict and restores line 4 immediately below wrapped line 3",
+      (one) => !one.shows("Keep mine") && one.shows("4 Following line four still stays below."),
+    );
+    expect(page.screen().locate("4 Following line four still stays below.").row).toBe(
+      page.screen().locate("publishing.").row + 1,
+    );
+  });
+});
+
+describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x20", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("exposes verbatim leading/trailing/blank and wrapped lines, traverses beyond the first viewport, keeps Keep mine / Use Sidekick's reachable, and applies verbatim", function* () {
+    const project = yield* useTemporary("xmd-mounted-ask-conflict-scroll-");
+    yield* ensureDir(join(project, "docs"));
+    const file = join(project, "docs/release.md");
+    const initial = "# Release\n\nOriginal text.\nFollowing line four.\n";
+    yield* writeTextFile(file, initial);
+
+    const tallReplacement = [
+      "",
+      "  first indented line",
+      "  wrapped proposal line that spans beyond the narrow column width cleanly",
+      "",
+      ...Array.from({ length: 10 }, (_, i) => `prop-${String(i + 5).padStart(2, "0")} literal`),
+      "",
+    ].join("\n");
+
+    const page = yield* useReplPage({
+      size: { columns: 72, rows: 20 },
+      projectCwd: project,
+      plugins: [editorPlugin],
+    });
+    yield* openMountedDocument(page, "docs/release.md", "Ready.");
+    yield* page.until("document ready", (one) => one.shows("3 Original text."));
+
+    yield* dragText(page, "Original text.");
+    yield* page.until("Ask Sidekick ready", (one) => one.shows("Ask Sidekick"));
+
+    const conflictTurn = page.repl.fake.prompts.length + 1;
+    page.repl.fake.script({
+      reply: passageReply("Expanded line 3.", tallReplacement, "`````"),
+      held: true,
+    });
+    yield* page.press("Ask Sidekick");
+    yield* page.until("Ask input ready", (one) => one.shows("Ask:"));
+    yield* page.type("Expand with blank lines");
+    yield* page.key("Enter");
+    yield* page.repl.fake.startedTurns(conflictTurn);
+    yield* page.until("working on line 3", (one) => one.shows("Working · line 3"));
+
+    // Trigger overlap conflict inside line 3 while Sidekick works.
+    const line3 = page.screen().locate("3 Original text.");
+    const { index: editIdx } = page.screen();
+    yield* page.click({ row: line3.row, column: line3.column + "3 Original ".length });
+    yield* page.after(editIdx);
+    yield* page.type("human ");
+    yield* page.until("human edit on line 3", (one) => one.shows("3 Original human text."));
+
+    page.repl.fake.releaseTurn();
+    yield* page.until(
+      "tall conflict proposal rendered with traversal and action controls",
+      (one) =>
+        one.shows("Sidekick's version") &&
+        one.shows("│   first indented line") &&
+        one.shows("Keep mine") &&
+        one.shows("Use Sidekick's") &&
+        one.shows("Earlier") &&
+        one.shows("More"),
+    );
+
+    // First viewport shows leading blank line, indented line, wrapped continuation rows,
+    // and Keep mine / Use Sidekick's while later rows (prop-14) are still beyond the first viewport.
+    const screen1 = page.screen();
+    const anchorRow = screen1.locate("3 Original human text.").row;
+    const headerRow = screen1.locate("Sidekick's version").row;
+    const indentedRow = screen1.locate("│   first indented line").row;
+    const wrappedStartRow = screen1.locate("│   wrapped proposal line").row;
+    const wrappedEndRow = screen1.locate("cleanly").row;
+    expect(headerRow).toBe(anchorRow + 1);
+    // Leading blank line sits between header and "  first indented line" (`│ `).
+    expect(indentedRow).toBe(headerRow + 2);
+    expect(screen1.rows[headerRow + 1]).toContain("│");
+    // Wrapped line occupies more than one visual row.
+    expect(wrappedEndRow).toBeGreaterThan(wrappedStartRow);
+    // Content beyond the first viewport is not yet shown.
+    expect(screen1.shows("prop-14 literal")).toBe(false);
+
+    // Traverse all the way to the end beyond the first viewport with More while
+    // Keep mine / Use Sidekick's stay reachable.
+    for (
+      let step = 0;
+      step < 8 && !page.screen().shows("Sidekick's version (↑ earlier)");
+      step += 1
+    ) {
+      const { index: beforeMore } = page.screen();
+      yield* page.press("More");
+      yield* page.after(beforeMore);
+      expect(page.screen().shows("Keep mine")).toBe(true);
+      expect(page.screen().shows("Use Sidekick's")).toBe(true);
+    }
+    yield* page.until(
+      "final proposal rows reachable beyond first viewport",
+      (one) =>
+        one.shows("Sidekick's version (↑ earlier)") &&
+        one.shows("│ prop-14 literal") &&
+        one.shows("Keep mine") &&
+        one.shows("Use Sidekick's"),
+    );
+    // Trailing blank line sits directly beneath prop-14 literal before the action row.
+    const prop14Row = page.screen().locate("│ prop-14 literal").row;
+    const keepRow = page.screen().locate("Keep mine").row;
+    expect(keepRow).toBe(prop14Row + 2);
+    expect(page.screen().rows[prop14Row + 1]).toContain("│");
+
+    // Scroll back up with Earlier and confirm earlier rows return.
+    for (let step = 0; step < 8 && !page.screen().shows("│   first indented line"); step += 1) {
+      const { index: beforeEarlier } = page.screen();
+      yield* page.press("Earlier");
+      yield* page.after(beforeEarlier);
+      expect(page.screen().shows("Keep mine")).toBe(true);
+      expect(page.screen().shows("Use Sidekick's")).toBe(true);
+    }
+    expect(page.screen().shows("│   first indented line")).toBe(true);
+
+    // Apply Sidekick's version and verify exact verbatim literal text including blank lines + Undo.
+    yield* page.press("Use Sidekick's");
+    yield* page.until(
+      "verbatim multi-line proposal applied to buffer",
+      (one) =>
+        !one.shows("Use Sidekick's") &&
+        one.shows("4   first indented line") &&
+        one.shows("docs/release.md  Edited"),
+    );
+    // Buffer edit only: disk stays untouched until explicit Save.
+    expect(yield* readTextFile(file)).toBe(initial);
+
+    // Save to disk and verify exact leading, blank, wrapped, and trailing lines match verbatim.
+    yield* page.press("Save");
+    yield* page.until("saved conflict replacement", (one) => !one.shows("docs/release.md  Edited"));
+    expect(yield* readTextFile(file)).toBe(
+      `# Release\n\n${tallReplacement}\nFollowing line four.\n`,
+    );
+
+    // One Undo restores the person's text before Use Sidekick's.
+    yield* page.press("Undo");
+    yield* page.until("Undo restores human line 3", (one) => one.shows("3 Original human text."));
+  });
+});

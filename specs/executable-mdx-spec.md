@@ -9517,6 +9517,13 @@ wherever it points. Removal of the temporary is registered before it is
 written, so the write is covered by it rather than the other way round, and
 removal is attempted on every exit including cancellation.
 
+Replacing a file keeps its owner, group and other read, write and execute
+permissions. The temporary takes them before the rename, so a failure to read or
+set them stops the write in preparation and leaves the previous file unchanged.
+The set-user-ID, set-group-ID and sticky bits are not kept. A new file gets the
+permissions the host creates files with, as does one that replaces a dangling
+symlink. Windows has no such permissions, and a write there sets none.
+
 Reading a path that does not exist, or a directory, fails naming which it was.
 
 #### The commit point
@@ -13728,6 +13735,8 @@ platform's.
 | HF29 | Each operation asks its own class | Read and search ask `read`; write, delete, directory ensure and temporary acquisition ask `write`; an absolute host directory also asks `absolute` before resolution; `checkFilePath` asks nothing and still answers. A refusal returns valid sanitized failure data with `permission-denied`, reports an unchanged write target, and performs no `API.Fs` call at all — nothing resolved, classified or traversed. Asserted against the handler directly, so the obligation is the provider's rather than the installing middleware's |
 | HF30 | A denied acquisition creates nothing | The configured temporary root holds no minted directory afterwards, which is the one refusal an `API.Fs` census cannot prove |
 | HF31 | Cleanup needs no fresh permission | A temporary acquired before a write restriction is installed is still released when its scope ends, and its root is empty afterwards |
+| HF32 | Permissions of a replaced file | An existing file keeps its read, write and execute bits through a compared write and through an internal link, set-user-ID is dropped, and a new file gets the bits of any other file the host creates. Not run on Windows |
+| HF32b | Permissions that cannot be carried over | The write fails in preparation with a sanitized reason, the previous file keeps its content and bits, and no temporary is left. Not run on Windows |
 
 ### Tier PM — The Permissions Api
 

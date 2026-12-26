@@ -65,6 +65,7 @@ const GIT = "@executablemd/git";
  */
 /** The checklist Plugin this command's own profile carries beside Git. */
 const TODO = "repl-todo";
+const EDITOR = "repl-editor";
 
 const CONFIGURED: Plugin = Plugin({
   name: GIT,
@@ -95,7 +96,7 @@ describe("the bundled run profile", () => {
     // The session checklist arrives beside it, and only here: it contributes a
     // `repl` session service and a Sidekick vocabulary, so it belongs to this
     // command's profile rather than to a run profile.
-    expect(`repl: ${(yield* profile(["repl"])).join(",")}`).toBe(`repl: ${GIT},${TODO}`);
+    expect(`repl: ${(yield* profile(["repl"])).join(",")}`).toBe(`repl: ${GIT},${TODO},${EDITOR}`);
 
     const admissions = function* (command: string): Operation<number> {
       const installed = yield* scoped(function* (): Operation<CommandPlugins> {

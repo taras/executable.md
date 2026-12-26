@@ -1,0 +1,109 @@
+import { createContext } from "effection";
+import type { Operation, Stream } from "effection";
+import type { HostFilesAccess } from "@executablemd/runtime";
+import type { ReplCaret, ReplCaretRange } from "./caret.ts";
+import type { PassageProgram } from "./editor/passage.ts";
+
+/** The mounted field the document is edited in, which is never the draft's. */
+export const DOCUMENT_INPUT = "document:input";
+
+/** The mounted inline instruction field for Ask Sidekick on a selected passage. */
+export const DOCUMENT_ASK_INPUT = "document:ask:input";
+
+/** One of the editor's own controls, as the pane draws and offers it. */
+export interface ReplDocumentControl {
+  readonly id: string;
+  readonly label: string;
+  readonly role: "button" | "commit" | "discard";
+  readonly available: boolean;
+}
+
+/** The Ask Sidekick passage state drawn below the document text when active or selectable. */
+export type ReplDocumentPassage =
+  | {
+      readonly kind: "ready";
+      readonly range: ReplCaretRange;
+      readonly lines: string;
+      readonly controls: readonly ReplDocumentControl[];
+    }
+  | {
+      readonly kind: "drafting";
+      readonly range: ReplCaretRange;
+      readonly lines: string;
+      readonly caret: ReplCaret;
+      readonly notice?: string;
+      readonly controls: readonly ReplDocumentControl[];
+    }
+  | {
+      readonly kind: "running";
+      readonly range: ReplCaretRange;
+      readonly lines: string;
+      readonly state: "queued" | "held" | "working" | "cancelled" | "failed";
+      readonly status: string;
+      readonly controls: readonly ReplDocumentControl[];
+    }
+  | {
+      readonly kind: "conflict";
+      readonly range: ReplCaretRange;
+      readonly lines: string;
+      readonly replacement: string;
+      readonly controls: readonly ReplDocumentControl[];
+    };
+
+/** The open document as its owner last left it. */
+export interface ReplDocumentReading {
+  readonly path: string;
+  readonly edited: boolean;
+  /** The live text, and where its caret and selection are. */
+  readonly caret: ReplCaret;
+  /** Which text was loaded, so an edit meant for one reaches no later one. */
+  readonly loaded: number;
+  /** Which opening this is, so a view left behind is told from one asked for again. */
+  readonly opening: number;
+  readonly controls: readonly ReplDocumentControl[];
+  /** Ask Sidekick trigger, inline instruction, status or conflict below the passage. */
+  readonly passage?: ReplDocumentPassage;
+  /** Why the last control did not do what it says. */
+  readonly notice?: string;
+  /** A question standing in place of the text until one of the controls answers it. */
+  readonly question?: string;
+}
+
+/** One edit made in the document's field. */
+export type ReplDocumentEdit =
+  | { readonly kind: "type"; readonly text: string }
+  | { readonly kind: "erase" }
+  | { readonly kind: "move-caret"; readonly caret: ReplCaret };
+
+/**
+ * What the Round pane and the bundled document editor share.
+ *
+ * The editor owns the text, its caret, what an edit does to them, and saving. The
+ * pane owns whether the document is the view on screen and where focus is, so the
+ * editor is told nothing about the pane and offers no way to move it.
+ */
+export interface ReplDocumentMount {
+  readonly current: ReplDocumentReading | undefined;
+  /** What changed without a key pressed in the pane announcing it. */
+  readonly changes: Stream<void, never>;
+  edit(edit: ReplDocumentEdit): void;
+  /** Edit the inline Ask Sidekick instruction box when drafting a passage request. */
+  editAsk?(edit: ReplDocumentEdit): void;
+  /** Connect the live passage program once Sidekick dispatch is initialized. */
+  connectPassage?(program: PassageProgram): void;
+  /** Use one of the reading's controls. */
+  use(control: string): Operation<void>;
+  /** Flush pending unsaved-document recovery work before leaving the session. */
+  flush?(): Operation<void>;
+}
+
+export const ReplDocument = createContext<ReplDocumentMount | undefined>(
+  "executablemd.cli.repl.document",
+  undefined,
+);
+
+/** The project files a Sidekick reply may read, or none where it may read none. */
+export const ReplProjectAccess = createContext<HostFilesAccess | undefined>(
+  "executablemd.cli.repl.project-access",
+  undefined,
+);

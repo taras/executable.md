@@ -23,8 +23,16 @@ export function formatReopenCommand(launch: ReplLaunch, location: string): strin
   return `${formatLaunchCommand(launch)} repl ${quote(location)}`;
 }
 
-export function describeReopen(location: string, command: string | undefined): string {
-  return command === undefined
-    ? `Reopen command unavailable. Saved view location:\n  ${quote(location)}`
-    : `Reopen this view with:\n  ${command}`;
+export function describeReopen(
+  location: string,
+  command: string | undefined,
+  unsavedDocument?: string,
+): string {
+  const reopen =
+    command === undefined
+      ? `Reopen command unavailable. Saved view location:\n  ${quote(location)}`
+      : `Reopen this view with:\n  ${command}`;
+  return unsavedDocument === undefined
+    ? reopen
+    : `${unsavedDocument} has unsaved edits. They're kept with this session, not in the file.\n${reopen}`;
 }

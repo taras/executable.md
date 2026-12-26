@@ -1,5 +1,6 @@
 import { useNodeReplProjectAccess } from "./node-repl-project-access.ts";
 import { useNodeReplAssetImport } from "./node-repl-asset-import.ts";
+import { useNodeReplPrivateFile } from "./node-repl-private-file.ts";
 /**
  * The REPL's host on Node.
  *
@@ -35,6 +36,7 @@ function inheritedNodeOptions(value: string): string[] {
 export function* useNodeRepl(command: readonly string[], interactive = true): Operation<void> {
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
+  yield* useNodeReplPrivateFile();
   yield* installTodoSource();
   const checkout = interactive ? yield* readSourceCheckout(command.at(-1)) : undefined;
   const config = process.env["TSX_TSCONFIG_PATH"];

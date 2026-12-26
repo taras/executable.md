@@ -37,6 +37,14 @@
  * has nothing to resolve, and `rename` replaces the link rather than following
  * it wherever it points.
  *
+ * What the rename replaces is the file's content, not who may use it, so the
+ * temporary takes the permission bits of the file it is about to replace.
+ * Owner, group and other read, write and execute are carried; the set-user-ID,
+ * set-group-ID and sticky bits are not, because they grant more than the
+ * author of the new content was given. A new file keeps whatever the host
+ * creates it with. Bits that cannot be read or set fail the write before the
+ * commit point. Windows has no such bits, and a write there leaves them alone.
+ *
  * ## Deletions
  *
  * A deletion is the mirror image of a write in the one place that matters: the
@@ -92,7 +100,14 @@ import type { Operation, Result } from "effection";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
-import { constants, copyFile as nativeCopyFile, readFile, realpath, rmdir } from "node:fs/promises";
+import {
+  chmod,
+  constants,
+  copyFile as nativeCopyFile,
+  readFile,
+  realpath,
+  rmdir,
+} from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import process from "node:process";
@@ -435,6 +450,41 @@ function* directoryDestination(input: FilePathInput): Operation<Destination> {
   }
 }
 
+/**
+ * Who may read, write and execute the file at `path`, or `undefined` where
+ * there is no file or the platform has no such bits.
+ */
+function* permissionBits(path: string): Operation<number | undefined> {
+  if (process.platform === "win32") {
+    return undefined;
+  }
+  try {
+    return (yield* FsApi.operations.stat(path)).mode & 0o777;
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Give `temporary` the permission bits of the file it is about to replace.
+ *
+ * Only where they differ: a mounted filesystem that keeps no bits per file
+ * reports the same ones for all of them, and may refuse to set any.
+ */
+function* carryPermissions(target: string, temporary: string): Operation<void> {
+  const bits = yield* permissionBits(target);
+  if (bits === undefined) {
+    return;
+  }
+  const current = yield* permissionBits(temporary);
+  if (current !== undefined && current !== bits) {
+    yield* until(chmod(temporary, bits));
+  }
+}
+
 function nonWriteFailure<T>(
   operation: FilesOperation,
   phase: FilesPhase,
@@ -656,6 +706,7 @@ export function hostFilesHandler(options: HostFilesOptions = {}): FilesHandler {
       try {
         notify(observe, { operation: "write", phase: "temporary" });
         yield* API.Fs.operations.writeTextFile(temporary, input.content);
+        yield* carryPermissions(target.path, temporary);
         step = "commit";
         notify(observe, { operation: "write", phase: "commit" });
         yield* API.Fs.operations.rename(temporary, target.path);

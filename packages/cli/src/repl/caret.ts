@@ -25,29 +25,51 @@ export function boundaries(value: string): readonly number[] {
   return [...GRAPHEMES.segment(value)].map((one) => one.index).concat(value.length);
 }
 
-function snapOffset(value: string, raw: number): number {
-  if (raw <= 0) {
-    return 0;
+/**
+ * The grapheme holding one offset inside the value.
+ *
+ * A grapheme never crosses a line feed, so only the offset's own line is
+ * segmented: the segmenter copies whatever text it is given.
+ */
+function graphemeAt(value: string, raw: number): ReplCaretRange {
+  const at = Math.trunc(raw);
+  const start = at === 0 ? 0 : value.lastIndexOf("\n", at - 1) + 1;
+  const end = value.indexOf("\n", at);
+  const line = value.slice(start, end < 0 ? value.length : end + 1);
+  const segment = GRAPHEMES.segment(line).containing(at - start);
+  if (segment === undefined) {
+    return { from: at, to: at };
   }
+  let from = segment.index;
+  let to = from + segment.segment.length;
+  // Bun can include the preceding grapheme at an emoji boundary. Iteration
+  // resolves that small segment without scanning the line.
+  for (const one of GRAPHEMES.segment(segment.segment)) {
+    const boundary = segment.index + one.index;
+    if (start + boundary > at) {
+      to = boundary;
+      break;
+    }
+    from = boundary;
+  }
+  return { from: start + from, to: start + to };
+}
+
+function snapOffset(value: string, raw: number): number {
   if (raw >= value.length) {
     return value.length;
   }
-  const segment = GRAPHEMES.segment(value).containing(raw);
-  let offset = 0;
-  if (segment !== undefined && segment.index === Math.trunc(raw)) {
-    offset = segment.index;
-  } else if (segment !== undefined) {
-    // Bun can include the preceding grapheme at an emoji boundary. Iteration
-    // resolves that small segment without scanning the whole draft.
-    for (const one of GRAPHEMES.segment(segment.segment)) {
-      const at = segment.index + one.index;
-      if (at > raw) {
-        break;
-      }
-      offset = at;
-    }
-  }
-  return offset;
+  return raw > 0 ? graphemeAt(value, raw).from : 0;
+}
+
+/** The grapheme boundary before an offset, or the start of the value. */
+function boundaryBefore(value: string, offset: number): number {
+  return offset > 0 ? graphemeAt(value, offset - 1).from : 0;
+}
+
+/** The grapheme boundary after an offset, or the end of the value. */
+function boundaryAfter(value: string, offset: number): number {
+  return offset < value.length ? graphemeAt(value, offset).to : value.length;
 }
 
 export function selectionRange(caret: ReplCaret): ReplCaretRange | undefined {
@@ -128,8 +150,8 @@ export function insertAt(caret: ReplCaret, text: string): ReplCaret {
   const end = range?.to ?? caret.offset;
   const value = caret.value.slice(0, start) + text + caret.value.slice(end);
   const after = start + text.length;
-  const offset = boundaries(value).find((at) => at >= after) ?? value.length;
-  return { value, offset };
+  const snapped = snapOffset(value, after);
+  return { value, offset: snapped < after ? boundaryAfter(value, after) : after };
 }
 
 export function eraseAt(caret: ReplCaret): ReplCaret {
@@ -140,10 +162,7 @@ export function eraseAt(caret: ReplCaret): ReplCaret {
       offset: range.from,
     };
   }
-  const before =
-    boundaries(caret.value)
-      .filter((at) => at < caret.offset)
-      .at(-1) ?? 0;
+  const before = boundaryBefore(caret.value, caret.offset);
   return { value: caret.value.slice(0, before) + caret.value.slice(caret.offset), offset: before };
 }
 
@@ -219,11 +238,10 @@ export function moveCaret(
   rows: readonly ReplCaretRow[],
 ): ReplCaret {
   if (key === "ArrowLeft" || key === "ArrowRight") {
-    const stops = boundaries(caret.value);
-    const at = stops.indexOf(caret.offset);
+    const { value, offset } = caret;
     return {
-      value: caret.value,
-      offset: stops[at + (key === "ArrowLeft" ? -1 : 1)] ?? caret.offset,
+      value,
+      offset: key === "ArrowLeft" ? boundaryBefore(value, offset) : boundaryAfter(value, offset),
     };
   }
   const rowIndex = caretRow(rows, caret.offset, caret.backward);
