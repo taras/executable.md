@@ -4923,7 +4923,8 @@ renders and renderer recovery, so a held older frame keeps its original answers.
 
 When the layout engine reports a duplicate ID, the diagnostic gives the
 requested viewport, the rendering pass, and the positions and enclosing layout
-of repeated explicit IDs. If the explicit IDs are unique, it reports that and
+of repeated explicit IDs. The listing keeps the first two opens for each
+reported ID. If the explicit IDs are unique, it reports that and
 includes a bounded sample of opens. The diagnostic omits rendered text.
 
 Wheel input carries decoded direction and coordinates. The presented frame
