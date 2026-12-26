@@ -222,17 +222,15 @@ export function verifyBunHost(options: VerifyBunHostOptions = {}): BunHostIdenti
   }
   const host = releaseTargetFor(probe.platform, probe.arch);
   if (host === undefined) {
-    throw new Error(`host check: unsupported platform/architecture ${probe.platform} ${probe.arch}`);
+    throw new Error(
+      `host check: unsupported platform/architecture ${probe.platform} ${probe.arch}`,
+    );
   }
   if (options.expectedTarget !== undefined && host.target !== options.expectedTarget) {
-    throw new Error(
-      `host check: this machine is ${host.target}, not ${options.expectedTarget}`,
-    );
+    throw new Error(`host check: this machine is ${host.target}, not ${options.expectedTarget}`);
   }
   if (detectHostTranslation(probe)) {
-    throw new Error(
-      `host check: ${host.target} is running under translation, not natively`,
-    );
+    throw new Error(`host check: ${host.target} is running under translation, not natively`);
   }
   const libc = probe.platform === "linux" ? detectLinuxLibc(probe) : undefined;
   return {

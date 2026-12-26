@@ -15,7 +15,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { assertPrepared } from "./lib/preflight-deno.ts";
 import {
@@ -75,7 +75,7 @@ async function runCli(args: readonly string[]): Promise<void> {
       output = `${output}.exe`;
     }
     const { main } = await import("effection");
-    const { compileBun } = await import(pathToFileURL(join(root, "scripts/lib/compile-bun.ts")).href);
+    const { compileBun } = await import("./lib/compile-bun.ts");
     await main(function* () {
       console.log(`▸ compiling ${output}`);
       yield* compileBun({ output });
@@ -85,9 +85,9 @@ async function runCli(args: readonly string[]): Promise<void> {
 
   assertBunPrepared({ root, requireCurrentWeb: true });
   const execOut = resolveExecutableOutput({ root, rawOutput });
-  const helperPath = assertHelperPresent(root, "scripts/lib/build-bun.ts");
+  assertHelperPresent(root, "scripts/lib/build-bun.ts");
   const { main } = await import("effection");
-  const { compileBunGuarded } = await import(pathToFileURL(helperPath).href);
+  const { compileBunGuarded } = await import("./lib/build-bun.ts");
   await main(function* () {
     yield* compileBunGuarded({
       root: rootUrl,

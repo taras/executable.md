@@ -65,9 +65,7 @@ export function* buildBunWeb(
   });
   const after = computeBunWebInputFingerprint(rootPath);
   if (before.inputSha256 !== after.inputSha256) {
-    throw new Error(
-      "Web client inputs changed while bundling; retry once edits have settled",
-    );
+    throw new Error("Web client inputs changed while bundling; retry once edits have settled");
   }
   const outputUrl = pathToFileURL(options.outputPath);
   yield* publishWebClient(outputUrl, result.module);
@@ -100,9 +98,7 @@ export function* buildBunFull(options: BuildBunFullOptions): Operation<string> {
     outputPath: options.canonicalWebPath,
     canonical: true,
   });
-  console.log(
-    `generated ${options.canonicalWebPath} (${byteLength(result.module)} bytes)`,
-  );
+  console.log(`generated ${options.canonicalWebPath} (${byteLength(result.module)} bytes)`);
   // Recheck fixed readiness and Web currency before compilation.
   verifyBunPrepared({ root: rootPath });
   verifyBunWebCurrent(rootPath);

@@ -36,6 +36,9 @@ import { delimiter, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { withOutboundDenySession } from "./tests/bun-outbound-deny.ts";
+import type { CommandExecOutcome } from "./tests/bun-outbound-deny.ts";
+
 const PINNED_BUN_VERSION = "1.5.0";
 const HEX_40 = /^[0-9a-f]{40}$/;
 const WINDOWS = process.platform === "win32";
@@ -81,17 +84,7 @@ export interface ExportedProofOptions {
   readonly args: DriverArgs;
 }
 
-interface SubprocessOutcome {
-  readonly command: string;
-  readonly argv: readonly string[];
-  readonly cwd: string;
-  readonly status: number | null;
-  readonly signal: NodeJS.Signals | null;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly timedOut: boolean;
-  readonly durationMs: number;
-}
+type SubprocessOutcome = CommandExecOutcome;
 
 function why(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -617,28 +610,7 @@ function buildPrivatePhaseEnv(options: {
   return { env, bunCacheDir: dirs.bunCache };
 }
 
-function wrapWithOutboundDeny(
-  command: string,
-  argv: readonly string[],
-): { readonly command: string; readonly argv: readonly string[]; readonly mechanism: string } {
-  if (process.platform === "darwin") {
-    return {
-      command: "/usr/bin/sandbox-exec",
-      argv: ["-p", "(version 1)(allow default)(deny network-outbound)", command, ...argv],
-      mechanism: "macOS sandbox-exec (deny network-outbound)",
-    };
-  }
-  if (process.platform === "linux") {
-    return {
-      command: "unshare",
-      argv: ["--user", "--map-root-user", "--net", "--", command, ...argv],
-      mechanism: "Linux unshare --user --map-root-user --net",
-    };
-  }
-  throw new Error(
-    `offline outbound-deny wrapper is not yet wired for platform ${process.platform}`,
-  );
-}
+const CA_CERT_KEYS = ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"];
 
 function startLocalProbeServer(): Promise<{
   readonly url: string;
@@ -1203,24 +1175,26 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
       }
     }
   };
+  // 1. Seed a private Bun package cache with setup-bun-deps.ts (last online step, no readiness created).
+  const seedTree = join(replayRoot, "seed-tree");
+  const warmTree = join(replayRoot, "warm-tree");
+  const coldTree = join(replayRoot, "cold-tree");
+  const offlinePath = buildCleanPath({
+    includeRustup: false,
+    inheritedPath: process.env.PATH,
+  });
+  let warmedCacheDir: string;
   try {
-    const seedTree = join(replayRoot, "seed-tree");
-    const warmTree = join(replayRoot, "warm-tree");
-    const coldTree = join(replayRoot, "cold-tree");
     prepareMinimalReplayTree(seedTree);
     prepareMinimalReplayTree(warmTree);
     prepareMinimalReplayTree(coldTree);
-    const replayPath = buildCleanPath({
-      includeRustup: false,
-      inheritedPath: process.env.PATH,
-    });
 
-    // 1. Seed a private Bun package cache with setup-bun-deps.ts (online, no readiness created).
-    const { env: seedEnv, bunCacheDir: warmedCacheDir } = buildPrivatePhaseEnv({
+    const { env: seedEnv, bunCacheDir } = buildPrivatePhaseEnv({
       phaseRoot: join(replayRoot, "seed-env"),
-      pathValue: replayPath,
+      pathValue: offlinePath,
       includeProxies: true,
     });
+    warmedCacheDir = bunCacheDir;
     const seedRun = await runSubprocess({
       command: bunExecutable,
       argv: ["--no-install", "scripts/setup-bun-deps.ts"],
@@ -1241,1753 +1215,1832 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
     if (lstatOrNone(join(seedTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
       throw new Error("[deps-replay:seed] unexpectedly created Bun readiness marker");
     }
-
-    // 2. Replay setup-bun-deps.ts --offline on the warmed cache under OS outbound-deny
-    // (keep the default registry key so Bun matches the cache entries seeded above; OS sandbox blocks all outbound traffic).
-    const { env: warmReplayBaseEnv } = buildPrivatePhaseEnv({
-      phaseRoot: join(replayRoot, "warm-env"),
-      pathValue: replayPath,
-      includeProxies: false,
-    });
-    const warmReplayEnv = { ...warmReplayBaseEnv, BUN_INSTALL_CACHE_DIR: warmedCacheDir };
-    const warmReplayCmd = wrapWithOutboundDeny(bunExecutable, [
-      "--no-install",
-      "scripts/setup-bun-deps.ts",
-      "--offline",
-    ]);
-    const warmReplay = await runSubprocess({
-      command: warmReplayCmd.command,
-      argv: warmReplayCmd.argv,
-      cwd: warmTree,
-      env: warmReplayEnv,
-      timeoutMs: 120_000,
-    });
-    if (warmReplay.status !== 0 || warmReplay.timedOut) {
-      throw new Error(
-        formatFailureContext(
-          "deps-replay:warm",
-          host.target,
-          warmReplay,
-          "setup-bun-deps.ts --offline failed on warmed cache",
-        ),
-      );
-    }
-    if (lstatOrNone(join(warmTree, "node_modules/effection/package.json")) === undefined) {
-      throw new Error("[deps-replay:warm] did not install node_modules/effection");
-    }
-    if (lstatOrNone(join(warmTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
-      throw new Error("[deps-replay:warm] unexpectedly created Bun readiness marker");
-    }
-    if (sha256File(join(warmTree, "bun.lock")) !== lockBefore) {
-      throw new Error("[deps-replay:warm] mutated bun.lock");
-    }
-
-    // 3. Fail setup-bun-deps.ts --offline on a cold empty cache (no readiness created).
-    const { env: coldReplayEnv } = buildPrivatePhaseEnv({
-      phaseRoot: join(replayRoot, "cold-env"),
-      pathValue: replayPath,
-      includeProxies: false,
-      bunRegistry: "http://127.0.0.1:9/",
-    });
-    const coldReplay = await runSubprocess({
-      command: bunExecutable,
-      argv: ["--no-install", "scripts/setup-bun-deps.ts", "--offline"],
-      cwd: coldTree,
-      env: coldReplayEnv,
-      timeoutMs: 60_000,
-    });
-    if (coldReplay.status === 0 || coldReplay.timedOut) {
-      throw new Error(
-        formatFailureContext(
-          "deps-replay:cold",
-          host.target,
-          coldReplay,
-          "setup-bun-deps.ts --offline unexpectedly succeeded on a cold cache",
-        ),
-      );
-    }
-    if (lstatOrNone(join(coldTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
-      throw new Error("[deps-replay:cold] unexpectedly created Bun readiness marker");
-    }
-    console.log(
-      "[phase 2/6] verified setup-bun-deps.ts --offline warm replay & cold failure (neither created readiness)",
-    );
-  } finally {
-    // Keep scratch bounded by removing replay trees immediately.
+  } catch (error) {
     // oxlint-disable-next-line local/no-sync-filesystem
     rmSync(replayRoot, { recursive: true, force: true });
+    throw error;
   }
 
-  // Phase 3: Offline builds with OS-level outbound network denial.
-  console.log("[phase 3/6] proving OS-level outbound network denial and running offline builds");
+  // All online phases are complete. Establish and prove OS-level outbound network denial
+  // before warm offline replay and all offline build/verification phases, with guaranteed
+  // cleanup in `finally` and loopback retained for actual application tests.
   const probeServer = await startLocalProbeServer();
-  const registryServer = await startUnreachableRegistryServer();
-  const offlinePath = buildCleanPath({
-    includeRustup: false,
-    inheritedPath: process.env.PATH,
-  });
-  const { env: offlineEnv, bunCacheDir: offlineCacheDir } = buildPrivatePhaseEnv({
-    phaseRoot: join(workRoot, "phase-offline"),
+  const { env: baseProbeEnv } = buildPrivatePhaseEnv({
+    phaseRoot: join(workRoot, "phase-outbound-probe"),
     pathValue: offlinePath,
     includeProxies: false,
-    bunRegistry: registryServer.url,
   });
-
-  const webOutA = join(workRoot, "offline-web-a.ts");
-  const webOutB = join(workRoot, "offline-web-b.ts");
-  const fullBinRel = WINDOWS ? "dist/xmd-offline-full.exe" : "dist/xmd-offline-full";
-  const compileBinRel = WINDOWS ? "dist/xmd-offline-compile.exe" : "dist/xmd-offline-compile";
-  const fullBinPath = join(checkoutDir, fullBinRel);
-  const compileBinPath = join(checkoutDir, compileBinRel);
+  const probeEnv: Record<string, string> = { ...baseProbeEnv };
+  for (const key of CA_CERT_KEYS) {
+    const val = process.env[key];
+    if (val !== undefined) {
+      probeEnv[key] = val;
+    }
+  }
 
   try {
-    const fetchCode = `const r = await fetch(${JSON.stringify(probeServer.url)}); console.log(r.status, await r.text());`;
-    // Control BEFORE isolation must reach the local probe server.
-    const controlFetch = await runSubprocess({
-      command: bunExecutable,
-      argv: ["--no-install", "--no-env-file", "-e", fetchCode],
-      cwd: checkoutDir,
-      env: offlineEnv,
-      timeoutMs: 15_000,
-    });
-    if (controlFetch.status !== 0 || !controlFetch.stdout.includes("200 probe-ok")) {
-      throw new Error(
-        formatFailureContext(
-          "offline-network-control",
-          host.target,
-          controlFetch,
-          "pre-isolation network control fetch did not reach local probe server",
-        ),
-      );
-    }
-
-    // Same fetch INSIDE OS outbound-deny sandbox must fail.
-    const deniedFetchCmd = wrapWithOutboundDeny(bunExecutable, [
-      "--no-install",
-      "--no-env-file",
-      "-e",
-      fetchCode,
-    ]);
-    const deniedFetch = await runSubprocess({
-      command: deniedFetchCmd.command,
-      argv: deniedFetchCmd.argv,
-      cwd: checkoutDir,
-      env: offlineEnv,
-      timeoutMs: 15_000,
-    });
-    if (deniedFetch.status === 0 || deniedFetch.stdout.includes("200 probe-ok")) {
-      throw new Error(
-        formatFailureContext(
-          "offline-network-deny",
-          host.target,
-          deniedFetch,
-          `outbound fetch succeeded inside ${deniedFetchCmd.mechanism}`,
-        ),
-      );
-    }
-    console.log(`[phase 3/6] confirmed OS outbound denial via ${deniedFetchCmd.mechanism}`);
-
-    const runOfflineBun = async (
-      label: string,
-      bunArgv: readonly string[],
-      timeoutMs: number,
-    ): Promise<SubprocessOutcome> => {
-      const wrapped = wrapWithOutboundDeny(bunExecutable, bunArgv);
-      const outcome = await runSubprocess({
-        command: wrapped.command,
-        argv: wrapped.argv,
+    await withOutboundDenySession(
+      {
+        hostTarget: host.target,
+        bunExecutable,
+        expectedBunVersion: PINNED_BUN_VERSION,
+        workRoot,
         cwd: checkoutDir,
-        env: offlineEnv,
-        timeoutMs,
-        streamOutput: true,
-      });
-      if (outcome.status !== 0 || outcome.timedOut) {
-        throw new Error(
-          formatFailureContext(`offline:${label}`, host.target, outcome, `${label} failed offline`),
+        probeEnv,
+        localLoopbackProbeUrl: probeServer.url,
+        runCommand: runSubprocess,
+      },
+      async (outboundDeny) => {
+        console.log(
+          `[outbound-deny] confirmed OS outbound denial via ${outboundDeny.mechanism} (control=${outboundDeny.controlTarget}, loopbackRetained=${String(outboundDeny.loopbackVerified)})`,
         );
-      }
-      return outcome;
-    };
 
-    await runOfflineBun(
-      "web-only-a",
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only", "--out", webOutA],
-      120_000,
-    );
-    await runOfflineBun(
-      "web-only-b",
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only", "--out", webOutB],
-      120_000,
-    );
-    const webASha = sha256File(webOutA);
-    const webBSha = sha256File(webOutB);
-    const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
-    const canonicalWebSha = sha256File(canonicalWebPath);
-    if (webASha !== webBSha || webASha !== canonicalWebSha) {
-      throw new Error(
-        `[offline:web-determinism] mismatch: webA=${webASha} webB=${webBSha} canonical=${canonicalWebSha}`,
-      );
-    }
-
-    await runOfflineBun(
-      "build-full",
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
-      5 * 60_000,
-    );
-    await runOfflineBun(
-      "compile-only",
-      ["--no-install", "--no-env-file", "scripts/compile-bun.ts", "--output", compileBinRel],
-      5 * 60_000,
-    );
-
-    if (listDirSync(offlineCacheDir).length !== 0) {
-      throw new Error(
-        `[offline] offline BUN_INSTALL_CACHE_DIR was written: [${listDirSync(offlineCacheDir).join(", ")}]`,
-      );
-    }
-    if (registryServer.hits.length !== 0) {
-      throw new Error(
-        `[offline] monitored registry received requests: ${registryServer.hits.join(", ")}`,
-      );
-    }
-    if (sha256File(join(checkoutDir, "bun.lock")) !== lockBefore) {
-      throw new Error("[offline] bun.lock changed during offline builds");
-    }
-    if (sha256File(bunMarkerPath) !== markerShaAfterSetup) {
-      throw new Error(
-        "[offline] node_modules/.xmd-bun-prepared.json changed during offline builds",
-      );
-    }
-    const fullStat = lstatOrNone(fullBinPath);
-    const compileStat = lstatOrNone(compileBinPath);
-    if (!fullStat?.isFile() || fullStat.size === 0) {
-      throw new Error(`[offline] missing or empty full binary at ${fullBinPath}`);
-    }
-    if (!compileStat?.isFile() || compileStat.size === 0) {
-      throw new Error(`[offline] missing or empty compile-only binary at ${compileBinPath}`);
-    }
-    console.log(
-      [
-        `[phase 3/6] offline builds succeeded (0 cache files, 0 registry hits)`,
-        `  web determinism sha256:  ${webASha}`,
-        `  full binary:             ${fullStat.size} bytes (${sha256File(fullBinPath)})`,
-        `  compile-only binary:     ${compileStat.size} bytes (${sha256File(compileBinPath)})`,
-      ].join("\n"),
-    );
-  } finally {
-    await probeServer.close();
-    await registryServer.close();
-  }
-
-  // Phase 4: Launch the newly built binary elsewhere with no runtime, checkout or cache.
-  console.log("[phase 4/6] exercising offline-built standalone binary elsewhere");
-  const elsewhereDir = join(workRoot, "elsewhere");
-  const elsewhereCache = join(workRoot, "elsewhere-cache");
-  ensureDirSync(elsewhereDir);
-  ensureDirSync(elsewhereCache);
-  const binEnv = elsewhereEnv(elsewhereDir, elsewhereCache);
-
-  const runBin = async (
-    bin: string,
-    binArgs: readonly string[],
-    label: string,
-  ): Promise<SubprocessOutcome> =>
-    runSubprocess({
-      command: bin,
-      argv: binArgs,
-      cwd: elsewhereDir,
-      env: binEnv,
-      timeoutMs: 60_000,
-    }).then((res) => {
-      if (res.timedOut) {
-        throw new Error(formatFailureContext(`binary:${label}`, host.target, res, "timed out"));
-      }
-      return res;
-    });
-
-  // 1. Version on both binaries.
-  const verFull = await runBin(fullBinPath, ["--version"], "version-full");
-  const verCompile = await runBin(compileBinPath, ["--version"], "version-compile");
-  if (verFull.status !== 0 || verCompile.status !== 0 || verFull.stdout.trim() === "") {
-    throw new Error(
-      formatFailureContext("binary:version", host.target, verFull, "version check failed"),
-    );
-  }
-  if (verFull.stdout.trim() !== verCompile.stdout.trim()) {
-    throw new Error(
-      `[binary:version] full=${verFull.stdout.trim()} != compile=${verCompile.stdout.trim()}`,
-    );
-  }
-
-  // 2. Imported eval block (effection).
-  // Disposable binary fixture files inside private scratch directory.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "host-modules.md"), HOST_MODULES_DOC);
-  const evalRes = await runBin(fullBinPath, ["run", "host-modules.md", "--raw"], "eval-effection");
-  if (
-    evalRes.status !== 0 ||
-    evalRes.stdout.trim() !== "The total is 42" ||
-    evalRes.stderr !== ""
-  ) {
-    throw new Error(
-      formatFailureContext("binary:eval", host.target, evalRes, "effection eval check failed"),
-    );
-  }
-
-  // 3. Query / Yaml document from query-distribution.test.ts.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "input.json"), QUERY_INPUT);
-  // Avoid naming this `query.md`: on case-insensitive filesystems that shadows `<Query />`.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "query-doc.md"), QUERY_DOC);
-  const queryRes = await runBin(fullBinPath, ["run", "query-doc.md"], "query-yaml");
-  const queryLines = queryRes.stdout
-    .trim()
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line !== "");
-  const expectedQueryLines = [
-    "JSON:[",
-    '  "ping"',
-    "]",
-    "YAML:- ping",
-    "OBJ:{",
-    '  "path": "input.json"',
-    "}",
-    "FALSE:false",
-    "NULL:null",
-    "EMPTY:[]",
-  ];
-  if (
-    queryRes.status !== 0 ||
-    queryRes.stdout.includes("cursor-2") ||
-    JSON.stringify(queryLines) !== JSON.stringify(expectedQueryLines)
-  ) {
-    throw new Error(
-      formatFailureContext(
-        "binary:query-yaml",
-        host.target,
-        queryRes,
-        `Query/Yaml output mismatch: got ${JSON.stringify(queryLines)}`,
-      ),
-    );
-  }
-
-  // 4. Syntax from distinct package docs + packaged Plan.
-  for (const [name, prose] of [
-    ["TempDir", "packages/core/src/components/components.md"],
-    ["Prompt", "packages/agent/src/components.md"],
-    ["Testing", "packages/testing/src/components.md"],
-    ["WebForm", "packages/web/src/components.md"],
-    ["Repository", "packages/git/src/composition/components.md"],
-  ]) {
-    const syn = await runBin(fullBinPath, ["syntax", name], `syntax-${name}`);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const docText = readFileSync(join(checkoutDir, prose), "utf8");
-    const passage = docText
-      .split(`\n## ${name}\n`)[1]
-      ?.split("\n")
-      .find((line) => line.trim() !== "");
-    if (syn.status !== 0 || passage === undefined || !syn.stdout.includes(passage)) {
-      throw new Error(
-        formatFailureContext(`binary:syntax:${name}`, host.target, syn, `missing doc for ${name}`),
-      );
-    }
-  }
-  const planSyn = await runBin(fullBinPath, ["syntax", "Plan"], "syntax-Plan");
-  if (planSyn.status !== 0 || !planSyn.stdout.includes("### `<Plan>`")) {
-    throw new Error(
-      formatFailureContext("binary:syntax:Plan", host.target, planSyn, "packaged Plan doc missing"),
-    );
-  }
-
-  // 5. Stock behavior without Workflow plugin.
-  const stockWf = await runBin(fullBinPath, ["syntax", "Workflow"], "stock-no-workflow");
-  if (stockWf.status === 0) {
-    throw new Error(
-      formatFailureContext(
-        "binary:stock-no-workflow",
-        host.target,
-        stockWf,
-        "stock binary unexpectedly included Workflow",
-      ),
-    );
-  }
-
-  // 6. Config (.env) isolation.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, ".env"), "XMD_DOTENV_PROBE=leaked\n");
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
-    join(elsewhereDir, "env.md"),
-    '```js eval\nconst probe = process.env.XMD_DOTENV_PROBE ?? "absent";\n```\n\n{probe}\n',
-  );
-  const envRes = await runBin(fullBinPath, ["run", "env.md", "--raw"], "dotenv-isolation");
-  if (envRes.status !== 0 || envRes.stdout.trim() !== "absent") {
-    throw new Error(
-      formatFailureContext("binary:dotenv", host.target, envRes, ".env leaked into binary"),
-    );
-  }
-
-  // 7. Selected Plugin resolution including #1877 directory-over-sibling.
-  ensureDirSync(join(elsewhereDir, "packages/workflow"));
-  ensureDirSync(join(elsewhereDir, "vacant"));
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "plugin-doc.md"), "root-result\n");
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
-    join(elsewhereDir, "packages/workflow/package.json"),
-    '{ "type": "module", "main": "./plugin.js" }\n',
-  );
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
-    join(elsewhereDir, "packages/workflow/plugin.js"),
-    announcingPluginSource("workflow-directory"),
-  );
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
-    join(elsewhereDir, "packages/workflow.js"),
-    announcingPluginSource("workflow-sibling"),
-  );
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "vacant/notes.txt"), "no module here\n");
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "vacant.js"), announcingPluginSource("vacant-sibling"));
-
-  const pluginPos = await runBin(
-    fullBinPath,
-    ["--plugin=./packages/workflow", "run", "plugin-doc.md", "--raw"],
-    "plugin-dir-positive",
-  );
-  if (
-    pluginPos.status !== 0 ||
-    pluginPos.stdout.trim() !== "root-result" ||
-    !pluginPos.stderr.includes("workflow-directory: loaded") ||
-    pluginPos.stderr.includes("workflow-sibling")
-  ) {
-    throw new Error(
-      formatFailureContext(
-        "binary:plugin-dir",
-        host.target,
-        pluginPos,
-        "#1877 directory plugin selection failed",
-      ),
-    );
-  }
-  const pluginNeg = await runBin(
-    fullBinPath,
-    ["--plugin=./vacant", "run", "plugin-doc.md", "--raw"],
-    "plugin-dir-negative",
-  );
-  if (
-    pluginNeg.status !== 1 ||
-    !pluginNeg.stderr.includes("is a directory with no Plugin entry module") ||
-    pluginNeg.stderr.includes("vacant-sibling")
-  ) {
-    throw new Error(
-      formatFailureContext(
-        "binary:plugin-dir-neg",
-        host.target,
-        pluginNeg,
-        "#1877 vacant plugin directory refusal failed",
-      ),
-    );
-  }
-
-  // 8. Worker relaunch (`smoke-test/test-agent`).
-  // oxlint-disable-next-line local/no-sync-filesystem
-  cpSync(join(checkoutDir, "smoke-test/test-agent"), join(elsewhereDir, "test-agent"), {
-    recursive: true,
-  });
-  const workerRes = await runBin(
-    fullBinPath,
-    ["test", "test-agent/README.md", "--reporter=failures"],
-    "worker-relaunch",
-  );
-  if (workerRes.status !== 0 || !workerRes.stderr.includes("2 passed | 0 failed")) {
-    throw new Error(
-      formatFailureContext("binary:worker", host.target, workerRes, "worker relaunch failed"),
-    );
-  }
-
-  // 9. Embedded WebForm client.js matches newly generated canonical Web output.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(
-    join(elsewhereDir, "form.md"),
-    '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
-  );
-  const served = await runWebFormProbe({
-    binary: fullBinPath,
-    cwd: elsewhereDir,
-    env: binEnv,
-    timeoutMs: 30_000,
-  });
-  const exportedClientMod = await import(
-    pathToFileURL(join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT)).href
-  );
-  if (
-    !served.page.includes('<div id="root"></div>') ||
-    served.client !== exportedClientMod.clientJs
-  ) {
-    throw new Error(
-      "[binary:webform] served page or client.js does not match generated client-bundle.ts",
-    );
-  }
-
-  // 10. Abandoned command cancellation.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  writeFileSync(join(elsewhereDir, "abandoned.md"), ABANDONED_DOC);
-  const cancelRes = await runBin(fullBinPath, ["run", "abandoned.md", "--raw"], "command-cancel");
-  if (cancelRes.status !== 0 || !cancelRes.stdout.includes("timed out")) {
-    throw new Error(
-      formatFailureContext("binary:cancel", host.target, cancelRes, "command timeout failed"),
-    );
-  }
-
-  if (listDirSync(elsewhereCache).length !== 0) {
-    throw new Error(
-      `[binary] elsewhere BUN_INSTALL_CACHE_DIR was populated: [${listDirSync(elsewhereCache).join(", ")}]`,
-    );
-  }
-
-  console.log(
-    `[phase 4/6] standalone binary ${verFull.stdout.trim()} passed all 10 offline elsewhere checks (0 cache files)`,
-  );
-
-  // Phase 5: Real F7 concurrency/publication + state-snapshot comparison and F3 transfer proof on the intact prepared tree.
-  console.log(
-    "[phase 5/6] running real F7 overlapping guarded builds, state comparison and F3 transfer proof",
-  );
-  const concRegistry = await startUnreachableRegistryServer();
-  const { env: concEnv, bunCacheDir: concCacheDir } = buildPrivatePhaseEnv({
-    phaseRoot: join(workRoot, "phase-concurrency"),
-    pathValue: offlinePath,
-    includeProxies: false,
-    bunRegistry: concRegistry.url,
-  });
-
-  try {
-    // Load Effection and shared state-snapshot helpers from the freshly prepared checkout.
-    const effectionMod = await import(
-      pathToFileURL(join(checkoutDir, "node_modules/effection/esm/mod.js")).href
-    );
-    const assertionsMod = await import(
-      pathToFileURL(join(checkoutDir, "scripts/tests/bun-setup-assertions.ts")).href
-    );
-    const webModuleMod = await import(
-      pathToFileURL(join(checkoutDir, "scripts/lib/web-client-module.ts")).href
-    );
-
-    const trackedSource =
-      args.mode === "revision"
-        ? ({ kind: "git-checkout" } as const)
-        : ({ kind: "git-tree", sourceRepo: options.sourceRepo, tree: args.tree } as const);
-
-    const takeStateSnapshot = async (): Promise<unknown> =>
-      effectionMod.run(() =>
-        assertionsMod.snapshotBunCheckout({
-          root: checkoutDir,
-          trackedSource,
-          setupCacheDir,
-          offlineCacheDir: concCacheDir,
-        }),
-      );
-
-    const stateBefore = await takeStateSnapshot();
-
-    // Negative control: confirm snapshot comparison catches one planted change.
-    const plantedProbe = join(concCacheDir, "planted-change-probe");
-    // Disposable negative-control file in private offline cache, removed immediately.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(plantedProbe, "planted\n");
-    try {
-      const plantedState = await takeStateSnapshot();
-      const plantedDiff: string[] = assertionsMod.compareBunCheckoutSnapshots(
-        stateBefore,
-        plantedState,
-      );
-      if (plantedDiff.length === 0 || !plantedDiff.join("\n").includes("offlineCache")) {
-        throw new Error(
-          `[f7:negative-control] state comparison failed to catch planted change: ${JSON.stringify(plantedDiff)}`,
-        );
-      }
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      rmSync(plantedProbe, { force: true });
-    }
-
-    // Pre-populate dist/xmd-conc-a with whole known bytes and plant sibling staging sentinels.
-    const concBinARel = WINDOWS ? "dist/xmd-conc-a.exe" : "dist/xmd-conc-a";
-    const concBinBRel = WINDOWS ? "dist/xmd-conc-b.exe" : "dist/xmd-conc-b";
-    const concBinAPath = join(checkoutDir, concBinARel);
-    const concBinBPath = join(checkoutDir, concBinBRel);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    cpSync(fullBinPath, concBinAPath);
-    const oldBinSize = lstatOrNone(concBinAPath)?.size ?? 0;
-
-    const distSentinel = join(checkoutDir, "dist/.xmd-conc-a.sibling-sentinel.staged");
-    const webSentinel = join(
-      checkoutDir,
-      "packages/web/generated/client-bundle.ts.sibling-sentinel.staged",
-    );
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(distSentinel, "keep-dist-sentinel\n");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(webSentinel, "keep-web-sentinel\n");
-
-    const launchTimedOffline = (
-      bunArgv: readonly string[],
-      timeoutMs: number,
-    ): Promise<{
-      readonly startMs: number;
-      readonly endMs: number;
-      readonly outcome: SubprocessOutcome;
-    }> => {
-      const wrapped = wrapWithOutboundDeny(bunExecutable, bunArgv);
-      const startMs = Date.now();
-      return runSubprocess({
-        command: wrapped.command,
-        argv: wrapped.argv,
-        cwd: checkoutDir,
-        env: concEnv,
-        timeoutMs,
-      }).then((outcome) => ({ startMs, endMs: Date.now(), outcome }));
-    };
-
-    const canonicalWebFile = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
-    let readerActive = true;
-    let readerIterations = 0;
-    const readerErrors: string[] = [];
-
-    const readerLoop = (async () => {
-      while (readerActive) {
         try {
-          preparedBunMod.verifyBunWebCurrent(checkoutDir);
-          // Independent concurrent reader checking whole Web & binary bytes and member dependencies.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const webText = readFileSync(canonicalWebFile, "utf8");
-          const partial = webModuleMod.incomplete(webText);
-          if (partial !== undefined) {
-            readerErrors.push(`torn Web client read: ${partial}`);
-          }
-          const binStat = lstatOrNone(concBinAPath);
-          if (!binStat?.isFile() || binStat.size <= 0) {
-            readerErrors.push(`torn or missing concurrent binary at ${concBinAPath}`);
-          }
-          // Resolve member dependencies directly during overlap.
-          const webShadcnPath = join(
-            checkoutDir,
-            "packages/web/node_modules/@rjsf/shadcn/package.json",
-          );
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const webShadcnText = readFileSync(webShadcnPath, "utf8");
-          const webShadcnPkg = JSON.parse(webShadcnText);
-          if (webShadcnPkg.version !== "6.7.1") {
-            readerErrors.push(`unexpected @rjsf/shadcn version ${String(webShadcnPkg.version)}`);
-          }
-          readerIterations += 1;
-        } catch (error) {
-          readerErrors.push(why(error));
-        }
-        await new Promise((done) => setTimeout(done, 40));
-      }
-    })();
-
-    const [buildA, buildB, webRebuild] = await Promise.all([
-      launchTimedOffline(
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinARel],
-        5 * 60_000,
-      ),
-      launchTimedOffline(
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinBRel],
-        5 * 60_000,
-      ),
-      launchTimedOffline(
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-        2 * 60_000,
-      ),
-    ]);
-    readerActive = false;
-    await readerLoop;
-
-    for (const [name, run] of [
-      ["concurrent-build-a", buildA],
-      ["concurrent-build-b", buildB],
-      ["concurrent-web-only", webRebuild],
-    ] as const) {
-      if (run.outcome.status !== 0 || run.outcome.timedOut) {
-        throw new Error(
-          formatFailureContext(`f7:${name}`, host.target, run.outcome, `${name} failed`),
-        );
-      }
-    }
-    const overlapMs =
-      Math.min(buildA.endMs, buildB.endMs) - Math.max(buildA.startMs, buildB.startMs);
-    if (overlapMs <= 0) {
-      throw new Error(
-        `[f7:overlap] concurrent builds did not overlap (A=${buildA.startMs}..${buildA.endMs}, B=${buildB.startMs}..${buildB.endMs})`,
-      );
-    }
-    if (readerIterations === 0 || readerErrors.length > 0) {
-      throw new Error(
-        `[f7:reader] iterations=${readerIterations} errors=${readerErrors.slice(0, 5).join("; ")}`,
-      );
-    }
-    const newBinAStat = lstatOrNone(concBinAPath);
-    const newBinBStat = lstatOrNone(concBinBPath);
-    if (
-      !newBinAStat?.isFile() ||
-      newBinAStat.size !== oldBinSize ||
-      !newBinBStat?.isFile() ||
-      newBinBStat.size <= 0
-    ) {
-      throw new Error(
-        `[f7:outputs] unexpected concurrent binary sizes: old=${oldBinSize} A=${String(newBinAStat?.size)} B=${String(newBinBStat?.size)}`,
-      );
-    }
-    // Verify both concurrent binaries work and sentinels survived with zero leaked staging files.
-    const concVerA = await runBin(concBinAPath, ["--version"], "f7-ver-a");
-    const concVerB = await runBin(concBinBPath, ["--version"], "f7-ver-b");
-    if (concVerA.status !== 0 || concVerB.status !== 0) {
-      throw new Error("[f7:outputs] concurrent binary --version failed");
-    }
-    const strayDist = listDirSync(join(checkoutDir, "dist")).filter(
-      (n) => n.includes(".staged") && n !== ".xmd-conc-a.sibling-sentinel.staged",
-    );
-    const strayWeb = listDirSync(join(checkoutDir, "packages/web/generated")).filter(
-      (n) => n.includes(".staged") && n !== "client-bundle.ts.sibling-sentinel.staged",
-    );
-    if (strayDist.length > 0 || strayWeb.length > 0) {
-      throw new Error(
-        `[f7:staging] leaked staged files: dist=${strayDist.join(",")} web=${strayWeb.join(",")}`,
-      );
-    }
-    // Verify sibling staging sentinels survived untouched.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const distSentinelText = readFileSync(distSentinel, "utf8");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const webSentinelText = readFileSync(webSentinel, "utf8");
-    if (distSentinelText !== "keep-dist-sentinel\n" || webSentinelText !== "keep-web-sentinel\n") {
-      throw new Error("[f7:sentinel] sibling staging sentinel was altered");
-    }
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(distSentinel, { force: true });
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(webSentinel, { force: true });
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(concBinAPath, { force: true });
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(concBinBPath, { force: true });
-
-    const stateAfterSuccess = await takeStateSnapshot();
-    const diffAfterSuccess: string[] = assertionsMod.compareBunCheckoutSnapshots(
-      stateBefore,
-      stateAfterSuccess,
-    );
-    if (diffAfterSuccess.length > 0) {
-      throw new Error(
-        `[f7:after-success] state moved during concurrent builds:\n${diffAfterSuccess.join("\n")}`,
-      );
-    }
-
-    // Run a failing guarded build and confirm zero state drift after failure too.
-    const failedBuild = await launchTimedOffline(
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", "dist/xmd"],
-      30_000,
-    );
-    if (failedBuild.outcome.status === 0) {
-      throw new Error("[f7:after-failure] invalid dist/xmd build unexpectedly succeeded");
-    }
-    const stateAfterFailure = await takeStateSnapshot();
-    const diffAfterFailure: string[] = assertionsMod.compareBunCheckoutSnapshots(
-      stateBefore,
-      stateAfterFailure,
-    );
-    if (diffAfterFailure.length > 0) {
-      throw new Error(
-        `[f7:after-failure] state moved during failed build:\n${diffAfterFailure.join("\n")}`,
-      );
-    }
-    if (concRegistry.hits.length !== 0) {
-      throw new Error(`[f7] monitored registry received requests: ${concRegistry.hits.join(", ")}`);
-    }
-
-    // F3: Exercise actual transfer receiver across all 3 target policies on this prepared checkout.
-    const f3Dir = join(workRoot, "phase-f3-transfer");
-    ensureDirSync(f3Dir);
-    try {
-      const mdPacket = join(f3Dir, "md-packet");
-      const winPacket = join(f3Dir, "win-packet");
-      let probeGit:
-        | {
-            head: () => { commit: string; tree: string };
-            verifyTracked: (root: string, expectedTree: string) => void;
-          }
-        | undefined;
-
-      if (args.mode === "revision" && !bunTransferMod.targetRequiresTransfer(host.target)) {
-        // Real committed checkout: run actual bash scripts/bun-transfer.sh directly.
-        for (const [roleArg, dest] of [
-          ["markdown", mdPacket],
-          ["markdown+tty", winPacket],
-        ] as const) {
-          const sent = await runSubprocess({
-            command: "bash",
-            argv: [
-              "scripts/bun-transfer.sh",
-              args.revision,
-              host.target,
-              "bun-1.5.0",
-              roleArg,
-              dest,
-            ],
-            cwd: checkoutDir,
-            env: safeGitEnv(),
-            timeoutMs: 60_000,
+          // 2. Replay setup-bun-deps.ts --offline on the warmed cache under OS outbound-deny
+          // (keep the default registry key so Bun matches the cache entries seeded above; OS isolation blocks outbound traffic).
+          const { env: warmReplayBaseEnv } = buildPrivatePhaseEnv({
+            phaseRoot: join(replayRoot, "warm-env"),
+            pathValue: offlinePath,
+            includeProxies: false,
           });
-          if (sent.status !== 0 || sent.timedOut) {
+          const warmReplayEnv = { ...warmReplayBaseEnv, BUN_INSTALL_CACHE_DIR: warmedCacheDir };
+          const warmReplayCmd = outboundDeny.wrapBunCommand(
+            ["--no-install", "scripts/setup-bun-deps.ts", "--offline"],
+            warmReplayEnv,
+          );
+          const warmReplay = await runSubprocess({
+            command: warmReplayCmd.command,
+            argv: warmReplayCmd.argv,
+            cwd: warmTree,
+            env: warmReplayCmd.env,
+            timeoutMs: 120_000,
+          });
+          if (warmReplay.status !== 0 || warmReplay.timedOut) {
             throw new Error(
               formatFailureContext(
-                "f3:sender",
+                "deps-replay:warm",
                 host.target,
-                sent,
-                `bun-transfer.sh ${roleArg} failed`,
+                warmReplay,
+                "setup-bun-deps.ts --offline failed on warmed cache",
+              ),
+            );
+          }
+          if (lstatOrNone(join(warmTree, "node_modules/effection/package.json")) === undefined) {
+            throw new Error("[deps-replay:warm] did not install node_modules/effection");
+          }
+          if (lstatOrNone(join(warmTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
+            throw new Error("[deps-replay:warm] unexpectedly created Bun readiness marker");
+          }
+          if (sha256File(join(warmTree, "bun.lock")) !== lockBefore) {
+            throw new Error("[deps-replay:warm] mutated bun.lock");
+          }
+
+          // 3. Fail setup-bun-deps.ts --offline on a cold empty cache (no readiness created).
+          const { env: coldReplayEnv } = buildPrivatePhaseEnv({
+            phaseRoot: join(replayRoot, "cold-env"),
+            pathValue: offlinePath,
+            includeProxies: false,
+            bunRegistry: "http://127.0.0.1:9/",
+          });
+          const coldReplayCmd = outboundDeny.wrapBunCommand(
+            ["--no-install", "scripts/setup-bun-deps.ts", "--offline"],
+            coldReplayEnv,
+          );
+          const coldReplay = await runSubprocess({
+            command: coldReplayCmd.command,
+            argv: coldReplayCmd.argv,
+            cwd: coldTree,
+            env: coldReplayCmd.env,
+            timeoutMs: 60_000,
+          });
+          if (coldReplay.status === 0 || coldReplay.timedOut) {
+            throw new Error(
+              formatFailureContext(
+                "deps-replay:cold",
+                host.target,
+                coldReplay,
+                "setup-bun-deps.ts --offline unexpectedly succeeded on a cold cache",
+              ),
+            );
+          }
+          if (lstatOrNone(join(coldTree, preparedMod.BUN_PREPARED_MARKER)) !== undefined) {
+            throw new Error("[deps-replay:cold] unexpectedly created Bun readiness marker");
+          }
+          console.log(
+            "[phase 2/6] verified setup-bun-deps.ts --offline warm replay & cold failure (neither created readiness)",
+          );
+        } finally {
+          // Keep scratch bounded by removing replay trees immediately.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(replayRoot, { recursive: true, force: true });
+        }
+
+        // Phase 3: Offline builds with proved OS-level outbound network denial.
+        console.log("[phase 3/6] running offline builds under OS-level outbound network denial");
+        const registryServer = await startUnreachableRegistryServer();
+        const { env: offlineEnv, bunCacheDir: offlineCacheDir } = buildPrivatePhaseEnv({
+          phaseRoot: join(workRoot, "phase-offline"),
+          pathValue: offlinePath,
+          includeProxies: false,
+          bunRegistry: registryServer.url,
+        });
+
+        const webOutA = join(workRoot, "offline-web-a.ts");
+        const webOutB = join(workRoot, "offline-web-b.ts");
+        const fullBinRel = WINDOWS ? "dist/xmd-offline-full.exe" : "dist/xmd-offline-full";
+        const compileBinRel = WINDOWS ? "dist/xmd-offline-compile.exe" : "dist/xmd-offline-compile";
+        const fullBinPath = join(checkoutDir, fullBinRel);
+        const compileBinPath = join(checkoutDir, compileBinRel);
+
+        try {
+          console.log(`[phase 3/6] using verified OS outbound denial: ${outboundDeny.mechanism}`);
+
+          const runOfflineBun = async (
+            label: string,
+            bunArgv: readonly string[],
+            timeoutMs: number,
+          ): Promise<SubprocessOutcome> => {
+            const wrapped = outboundDeny.wrapBunCommand(bunArgv, offlineEnv);
+            const outcome = await runSubprocess({
+              command: wrapped.command,
+              argv: wrapped.argv,
+              cwd: checkoutDir,
+              env: wrapped.env,
+              timeoutMs,
+              streamOutput: true,
+            });
+            if (outcome.status !== 0 || outcome.timedOut) {
+              throw new Error(
+                formatFailureContext(
+                  `offline:${label}`,
+                  host.target,
+                  outcome,
+                  `${label} failed offline`,
+                ),
+              );
+            }
+            return outcome;
+          };
+
+          await runOfflineBun(
+            "web-only-a",
+            [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+              "--out",
+              webOutA,
+            ],
+            120_000,
+          );
+          await runOfflineBun(
+            "web-only-b",
+            [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+              "--out",
+              webOutB,
+            ],
+            120_000,
+          );
+          const webASha = sha256File(webOutA);
+          const webBSha = sha256File(webOutB);
+          const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
+          const canonicalWebSha = sha256File(canonicalWebPath);
+          if (webASha !== webBSha || webASha !== canonicalWebSha) {
+            throw new Error(
+              `[offline:web-determinism] mismatch: webA=${webASha} webB=${webBSha} canonical=${canonicalWebSha}`,
+            );
+          }
+
+          await runOfflineBun(
+            "build-full",
+            ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
+            5 * 60_000,
+          );
+          await runOfflineBun(
+            "compile-only",
+            ["--no-install", "--no-env-file", "scripts/compile-bun.ts", "--output", compileBinRel],
+            5 * 60_000,
+          );
+
+          if (listDirSync(offlineCacheDir).length !== 0) {
+            throw new Error(
+              `[offline] offline BUN_INSTALL_CACHE_DIR was written: [${listDirSync(offlineCacheDir).join(", ")}]`,
+            );
+          }
+          if (registryServer.hits.length !== 0) {
+            throw new Error(
+              `[offline] monitored registry received requests: ${registryServer.hits.join(", ")}`,
+            );
+          }
+          if (sha256File(join(checkoutDir, "bun.lock")) !== lockBefore) {
+            throw new Error("[offline] bun.lock changed during offline builds");
+          }
+          if (sha256File(bunMarkerPath) !== markerShaAfterSetup) {
+            throw new Error(
+              "[offline] node_modules/.xmd-bun-prepared.json changed during offline builds",
+            );
+          }
+          const fullStat = lstatOrNone(fullBinPath);
+          const compileStat = lstatOrNone(compileBinPath);
+          if (!fullStat?.isFile() || fullStat.size === 0) {
+            throw new Error(`[offline] missing or empty full binary at ${fullBinPath}`);
+          }
+          if (!compileStat?.isFile() || compileStat.size === 0) {
+            throw new Error(`[offline] missing or empty compile-only binary at ${compileBinPath}`);
+          }
+          console.log(
+            [
+              `[phase 3/6] offline builds succeeded (0 cache files, 0 registry hits)`,
+              `  web determinism sha256:  ${webASha}`,
+              `  full binary:             ${fullStat.size} bytes (${sha256File(fullBinPath)})`,
+              `  compile-only binary:     ${compileStat.size} bytes (${sha256File(compileBinPath)})`,
+            ].join("\n"),
+          );
+        } finally {
+          await registryServer.close();
+        }
+
+        // Phase 4: Launch the newly built binary elsewhere with no runtime, checkout or cache.
+        console.log("[phase 4/6] exercising offline-built standalone binary elsewhere");
+        const elsewhereDir = join(workRoot, "elsewhere");
+        const elsewhereCache = join(workRoot, "elsewhere-cache");
+        ensureDirSync(elsewhereDir);
+        ensureDirSync(elsewhereCache);
+        const binEnv = elsewhereEnv(elsewhereDir, elsewhereCache);
+
+        const runBin = async (
+          bin: string,
+          binArgs: readonly string[],
+          label: string,
+        ): Promise<SubprocessOutcome> =>
+          runSubprocess({
+            command: bin,
+            argv: binArgs,
+            cwd: elsewhereDir,
+            env: binEnv,
+            timeoutMs: 60_000,
+          }).then((res) => {
+            if (res.timedOut) {
+              throw new Error(
+                formatFailureContext(`binary:${label}`, host.target, res, "timed out"),
+              );
+            }
+            return res;
+          });
+
+        // 1. Version on both binaries.
+        const verFull = await runBin(fullBinPath, ["--version"], "version-full");
+        const verCompile = await runBin(compileBinPath, ["--version"], "version-compile");
+        if (verFull.status !== 0 || verCompile.status !== 0 || verFull.stdout.trim() === "") {
+          throw new Error(
+            formatFailureContext("binary:version", host.target, verFull, "version check failed"),
+          );
+        }
+        if (verFull.stdout.trim() !== verCompile.stdout.trim()) {
+          throw new Error(
+            `[binary:version] full=${verFull.stdout.trim()} != compile=${verCompile.stdout.trim()}`,
+          );
+        }
+
+        // 2. Imported eval block (effection).
+        // Disposable binary fixture files inside private scratch directory.
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "host-modules.md"), HOST_MODULES_DOC);
+        const evalRes = await runBin(
+          fullBinPath,
+          ["run", "host-modules.md", "--raw"],
+          "eval-effection",
+        );
+        if (
+          evalRes.status !== 0 ||
+          evalRes.stdout.trim() !== "The total is 42" ||
+          evalRes.stderr !== ""
+        ) {
+          throw new Error(
+            formatFailureContext(
+              "binary:eval",
+              host.target,
+              evalRes,
+              "effection eval check failed",
+            ),
+          );
+        }
+
+        // 3. Query / Yaml document from query-distribution.test.ts.
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "input.json"), QUERY_INPUT);
+        // Avoid naming this `query.md`: on case-insensitive filesystems that shadows `<Query />`.
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "query-doc.md"), QUERY_DOC);
+        const queryRes = await runBin(fullBinPath, ["run", "query-doc.md"], "query-yaml");
+        const queryLines = queryRes.stdout
+          .trim()
+          .split("\n")
+          .map((line) => line.trimEnd())
+          .filter((line) => line !== "");
+        const expectedQueryLines = [
+          "JSON:[",
+          '  "ping"',
+          "]",
+          "YAML:- ping",
+          "OBJ:{",
+          '  "path": "input.json"',
+          "}",
+          "FALSE:false",
+          "NULL:null",
+          "EMPTY:[]",
+        ];
+        if (
+          queryRes.status !== 0 ||
+          queryRes.stdout.includes("cursor-2") ||
+          JSON.stringify(queryLines) !== JSON.stringify(expectedQueryLines)
+        ) {
+          throw new Error(
+            formatFailureContext(
+              "binary:query-yaml",
+              host.target,
+              queryRes,
+              `Query/Yaml output mismatch: got ${JSON.stringify(queryLines)}`,
+            ),
+          );
+        }
+
+        // 4. Syntax from distinct package docs + packaged Plan.
+        for (const [name, prose] of [
+          ["TempDir", "packages/core/src/components/components.md"],
+          ["Prompt", "packages/agent/src/components.md"],
+          ["Testing", "packages/testing/src/components.md"],
+          ["WebForm", "packages/web/src/components.md"],
+          ["Repository", "packages/git/src/composition/components.md"],
+        ]) {
+          const syn = await runBin(fullBinPath, ["syntax", name], `syntax-${name}`);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const docText = readFileSync(join(checkoutDir, prose), "utf8");
+          const passage = docText
+            .split(`\n## ${name}\n`)[1]
+            ?.split("\n")
+            .find((line) => line.trim() !== "");
+          if (syn.status !== 0 || passage === undefined || !syn.stdout.includes(passage)) {
+            throw new Error(
+              formatFailureContext(
+                `binary:syntax:${name}`,
+                host.target,
+                syn,
+                `missing doc for ${name}`,
               ),
             );
           }
         }
-      } else if (args.mode === "tree") {
-        // Tree-only feedback: do not invent a commit; build sender-format packets from the real produced files
-        // and verify tracked bytes against sourceRepo's staged tree with a controlled Git identity pair.
-        const controlledCommit = "1".repeat(40);
-        const senderTarget = host.target;
-        const mdSrc = join(checkoutDir, preparedMod.MARKDOWN_BOUNDARY_OUTPUT);
-        const ttySrcDir = join(checkoutDir, preparedMod.TTY_GENERATED_OUTPUT);
-        const mdHash = sha256File(mdSrc);
-        ensureDirSync(mdPacket);
+        const planSyn = await runBin(fullBinPath, ["syntax", "Plan"], "syntax-Plan");
+        if (planSyn.status !== 0 || !planSyn.stdout.includes("### `<Plan>`")) {
+          throw new Error(
+            formatFailureContext(
+              "binary:syntax:Plan",
+              host.target,
+              planSyn,
+              "packaged Plan doc missing",
+            ),
+          );
+        }
+
+        // 5. Stock behavior without Workflow plugin.
+        const stockWf = await runBin(fullBinPath, ["syntax", "Workflow"], "stock-no-workflow");
+        if (stockWf.status === 0) {
+          throw new Error(
+            formatFailureContext(
+              "binary:stock-no-workflow",
+              host.target,
+              stockWf,
+              "stock binary unexpectedly included Workflow",
+            ),
+          );
+        }
+
+        // 6. Config (.env) isolation.
         // oxlint-disable-next-line local/no-sync-filesystem
-        cpSync(mdSrc, join(mdPacket, "markdown-boundary.ts"));
+        writeFileSync(join(elsewhereDir, ".env"), "XMD_DOTENV_PROBE=leaked\n");
         // oxlint-disable-next-line local/no-sync-filesystem
         writeFileSync(
-          join(mdPacket, "receipt"),
-          [
-            bunTransferMod.TRANSFER_SCHEMA,
-            controlledCommit,
-            args.tree,
-            senderTarget,
-            "bun-1.5.0",
-            `${mdHash}  markdown-boundary.ts`,
-            "",
-          ].join("\n"),
+          join(elsewhereDir, "env.md"),
+          '```js eval\nconst probe = process.env.XMD_DOTENV_PROBE ?? "absent";\n```\n\n{probe}\n',
+        );
+        const envRes = await runBin(fullBinPath, ["run", "env.md", "--raw"], "dotenv-isolation");
+        if (envRes.status !== 0 || envRes.stdout.trim() !== "absent") {
+          throw new Error(
+            formatFailureContext("binary:dotenv", host.target, envRes, ".env leaked into binary"),
+          );
+        }
+
+        // 7. Selected Plugin resolution including #1877 directory-over-sibling.
+        ensureDirSync(join(elsewhereDir, "packages/workflow"));
+        ensureDirSync(join(elsewhereDir, "vacant"));
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "plugin-doc.md"), "root-result\n");
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(
+          join(elsewhereDir, "packages/workflow/package.json"),
+          '{ "type": "module", "main": "./plugin.js" }\n',
+        );
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(
+          join(elsewhereDir, "packages/workflow/plugin.js"),
+          announcingPluginSource("workflow-directory"),
+        );
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(
+          join(elsewhereDir, "packages/workflow.js"),
+          announcingPluginSource("workflow-sibling"),
+        );
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "vacant/notes.txt"), "no module here\n");
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "vacant.js"), announcingPluginSource("vacant-sibling"));
+
+        const pluginPos = await runBin(
+          fullBinPath,
+          ["--plugin=./packages/workflow", "run", "plugin-doc.md", "--raw"],
+          "plugin-dir-positive",
+        );
+        if (
+          pluginPos.status !== 0 ||
+          pluginPos.stdout.trim() !== "root-result" ||
+          !pluginPos.stderr.includes("workflow-directory: loaded") ||
+          pluginPos.stderr.includes("workflow-sibling")
+        ) {
+          throw new Error(
+            formatFailureContext(
+              "binary:plugin-dir",
+              host.target,
+              pluginPos,
+              "#1877 directory plugin selection failed",
+            ),
+          );
+        }
+        const pluginNeg = await runBin(
+          fullBinPath,
+          ["--plugin=./vacant", "run", "plugin-doc.md", "--raw"],
+          "plugin-dir-negative",
+        );
+        if (
+          pluginNeg.status !== 1 ||
+          !pluginNeg.stderr.includes("is a directory with no Plugin entry module") ||
+          pluginNeg.stderr.includes("vacant-sibling")
+        ) {
+          throw new Error(
+            formatFailureContext(
+              "binary:plugin-dir-neg",
+              host.target,
+              pluginNeg,
+              "#1877 vacant plugin directory refusal failed",
+            ),
+          );
+        }
+
+        // 8. Worker relaunch (`smoke-test/test-agent`).
+        // oxlint-disable-next-line local/no-sync-filesystem
+        cpSync(join(checkoutDir, "smoke-test/test-agent"), join(elsewhereDir, "test-agent"), {
+          recursive: true,
+        });
+        const workerRes = await runBin(
+          fullBinPath,
+          ["test", "test-agent/README.md", "--reporter=failures"],
+          "worker-relaunch",
+        );
+        if (workerRes.status !== 0 || !workerRes.stderr.includes("2 passed | 0 failed")) {
+          throw new Error(
+            formatFailureContext("binary:worker", host.target, workerRes, "worker relaunch failed"),
+          );
+        }
+
+        // 9. Embedded WebForm client.js matches newly generated canonical Web output.
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(
+          join(elsewhereDir, "form.md"),
+          '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
+        );
+        const served = await runWebFormProbe({
+          binary: fullBinPath,
+          cwd: elsewhereDir,
+          env: binEnv,
+          timeoutMs: 30_000,
+        });
+        const exportedClientMod = await import(
+          pathToFileURL(join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT)).href
+        );
+        if (
+          !served.page.includes('<div id="root"></div>') ||
+          served.client !== exportedClientMod.clientJs
+        ) {
+          throw new Error(
+            "[binary:webform] served page or client.js does not match generated client-bundle.ts",
+          );
+        }
+
+        // 10. Abandoned command cancellation.
+        // oxlint-disable-next-line local/no-sync-filesystem
+        writeFileSync(join(elsewhereDir, "abandoned.md"), ABANDONED_DOC);
+        const cancelRes = await runBin(
+          fullBinPath,
+          ["run", "abandoned.md", "--raw"],
+          "command-cancel",
+        );
+        if (cancelRes.status !== 0 || !cancelRes.stdout.includes("timed out")) {
+          throw new Error(
+            formatFailureContext("binary:cancel", host.target, cancelRes, "command timeout failed"),
+          );
+        }
+
+        if (listDirSync(elsewhereCache).length !== 0) {
+          throw new Error(
+            `[binary] elsewhere BUN_INSTALL_CACHE_DIR was populated: [${listDirSync(elsewhereCache).join(", ")}]`,
+          );
+        }
+
+        console.log(
+          `[phase 4/6] standalone binary ${verFull.stdout.trim()} passed all 10 offline elsewhere checks (0 cache files)`,
         );
 
-        ensureDirSync(join(winPacket, "tty"));
-        // oxlint-disable-next-line local/no-sync-filesystem
-        cpSync(mdSrc, join(winPacket, "markdown-boundary.ts"));
-        const winEntries = [`${mdHash}  markdown-boundary.ts`];
-        for (const name of listDirSync(ttySrcDir)) {
+        // Phase 5: Real F7 concurrency/publication + state-snapshot comparison and F3 transfer proof on the intact prepared tree.
+        console.log(
+          "[phase 5/6] running real F7 overlapping guarded builds, state comparison and F3 transfer proof",
+        );
+        const concRegistry = await startUnreachableRegistryServer();
+        const { env: concEnv, bunCacheDir: concCacheDir } = buildPrivatePhaseEnv({
+          phaseRoot: join(workRoot, "phase-concurrency"),
+          pathValue: offlinePath,
+          includeProxies: false,
+          bunRegistry: concRegistry.url,
+        });
+
+        try {
+          // Load Effection and shared state-snapshot helpers from the freshly prepared checkout.
+          const effectionMod = await import(
+            pathToFileURL(join(checkoutDir, "node_modules/effection/esm/mod.js")).href
+          );
+          const assertionsMod = await import(
+            pathToFileURL(join(checkoutDir, "scripts/tests/bun-setup-assertions.ts")).href
+          );
+          const webModuleMod = await import(
+            pathToFileURL(join(checkoutDir, "scripts/lib/web-client-module.ts")).href
+          );
+
+          const trackedSource =
+            args.mode === "revision"
+              ? ({ kind: "git-checkout" } as const)
+              : ({ kind: "git-tree", sourceRepo: options.sourceRepo, tree: args.tree } as const);
+
+          const takeStateSnapshot = async (): Promise<unknown> =>
+            effectionMod.run(() =>
+              assertionsMod.snapshotBunCheckout({
+                root: checkoutDir,
+                trackedSource,
+                setupCacheDir,
+                offlineCacheDir: concCacheDir,
+              }),
+            );
+
+          const stateBefore = await takeStateSnapshot();
+
+          // Negative control: confirm snapshot comparison catches one planted change.
+          const plantedProbe = join(concCacheDir, "planted-change-probe");
+          // Disposable negative-control file in private offline cache, removed immediately.
           // oxlint-disable-next-line local/no-sync-filesystem
-          cpSync(join(ttySrcDir, name), join(winPacket, "tty", name));
-          winEntries.push(`${sha256File(join(winPacket, "tty", name))}  tty/${name}`);
-        }
-        winEntries.sort((a, b) => {
-          const pa = a.slice(66);
-          const pb = b.slice(66);
-          return pa < pb ? -1 : pa > pb ? 1 : 0;
-        });
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(
-          join(winPacket, "receipt"),
-          [
-            bunTransferMod.TRANSFER_SCHEMA,
-            controlledCommit,
-            args.tree,
-            senderTarget,
-            "bun-1.5.0",
-            ...winEntries,
-            "",
-          ].join("\n"),
-        );
-        probeGit = {
-          head: () => ({ commit: controlledCommit, tree: args.tree }),
-          verifyTracked: (root: string, expectedTree: string) => {
-            if (expectedTree !== args.tree) {
-              throw new Error(`unexpected tree ${expectedTree}`);
+          writeFileSync(plantedProbe, "planted\n");
+          try {
+            const plantedState = await takeStateSnapshot();
+            const plantedDiff: string[] = assertionsMod.compareBunCheckoutSnapshots(
+              stateBefore,
+              plantedState,
+            );
+            if (plantedDiff.length === 0 || !plantedDiff.join("\n").includes("offlineCache")) {
+              throw new Error(
+                `[f7:negative-control] state comparison failed to catch planted change: ${JSON.stringify(plantedDiff)}`,
+              );
             }
-            const raw = runGitSync(options.sourceRepo, ["ls-tree", "-r", "-z", expectedTree])
-              .toString("utf8")
-              .split("\0")
-              .filter(Boolean);
-            for (const line of raw) {
-              const tab = line.indexOf("\t");
-              const [mode, , oid] = line.slice(0, tab).split(" ");
-              const rel = line.slice(tab + 1);
-              if (mode === "120000") {
-                continue;
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            rmSync(plantedProbe, { force: true });
+          }
+
+          // Pre-populate dist/xmd-conc-a with whole known bytes and plant sibling staging sentinels.
+          const concBinARel = WINDOWS ? "dist/xmd-conc-a.exe" : "dist/xmd-conc-a";
+          const concBinBRel = WINDOWS ? "dist/xmd-conc-b.exe" : "dist/xmd-conc-b";
+          const concBinAPath = join(checkoutDir, concBinARel);
+          const concBinBPath = join(checkoutDir, concBinBRel);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          cpSync(fullBinPath, concBinAPath);
+          const oldBinSize = lstatOrNone(concBinAPath)?.size ?? 0;
+
+          const distSentinel = join(checkoutDir, "dist/.xmd-conc-a.sibling-sentinel.staged");
+          const webSentinel = join(
+            checkoutDir,
+            "packages/web/generated/client-bundle.ts.sibling-sentinel.staged",
+          );
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(distSentinel, "keep-dist-sentinel\n");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(webSentinel, "keep-web-sentinel\n");
+
+          const launchTimedOffline = (
+            bunArgv: readonly string[],
+            timeoutMs: number,
+          ): Promise<{
+            readonly startMs: number;
+            readonly endMs: number;
+            readonly outcome: SubprocessOutcome;
+          }> => {
+            const wrapped = outboundDeny.wrapBunCommand(bunArgv, concEnv);
+            const startMs = Date.now();
+            return runSubprocess({
+              command: wrapped.command,
+              argv: wrapped.argv,
+              cwd: checkoutDir,
+              env: wrapped.env,
+              timeoutMs,
+            }).then((outcome) => ({ startMs, endMs: Date.now(), outcome }));
+          };
+
+          const canonicalWebFile = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
+          let readerActive = true;
+          let readerIterations = 0;
+          const readerErrors: string[] = [];
+
+          const readerLoop = (async () => {
+            while (readerActive) {
+              try {
+                preparedBunMod.verifyBunWebCurrent(checkoutDir);
+                // Independent concurrent reader checking whole Web & binary bytes and member dependencies.
+                // oxlint-disable-next-line local/no-sync-filesystem
+                const webText = readFileSync(canonicalWebFile, "utf8");
+                const partial = webModuleMod.incomplete(webText);
+                if (partial !== undefined) {
+                  readerErrors.push(`torn Web client read: ${partial}`);
+                }
+                const binStat = lstatOrNone(concBinAPath);
+                if (!binStat?.isFile() || binStat.size <= 0) {
+                  readerErrors.push(`torn or missing concurrent binary at ${concBinAPath}`);
+                }
+                // Resolve member dependencies directly during overlap.
+                const webShadcnPath = join(
+                  checkoutDir,
+                  "packages/web/node_modules/@rjsf/shadcn/package.json",
+                );
+                // oxlint-disable-next-line local/no-sync-filesystem
+                const webShadcnText = readFileSync(webShadcnPath, "utf8");
+                const webShadcnPkg = JSON.parse(webShadcnText);
+                if (webShadcnPkg.version !== "6.7.1") {
+                  readerErrors.push(
+                    `unexpected @rjsf/shadcn version ${String(webShadcnPkg.version)}`,
+                  );
+                }
+                readerIterations += 1;
+              } catch (error) {
+                readerErrors.push(why(error));
               }
-              // Compare raw bytes via Git SHA-1 blob OID against staged tree.
+              await new Promise((done) => setTimeout(done, 40));
+            }
+          })();
+
+          const [buildA, buildB, webRebuild] = await Promise.all([
+            launchTimedOffline(
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinARel],
+              5 * 60_000,
+            ),
+            launchTimedOffline(
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinBRel],
+              5 * 60_000,
+            ),
+            launchTimedOffline(
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              2 * 60_000,
+            ),
+          ]);
+          readerActive = false;
+          await readerLoop;
+
+          for (const [name, run] of [
+            ["concurrent-build-a", buildA],
+            ["concurrent-build-b", buildB],
+            ["concurrent-web-only", webRebuild],
+          ] as const) {
+            if (run.outcome.status !== 0 || run.outcome.timedOut) {
+              throw new Error(
+                formatFailureContext(`f7:${name}`, host.target, run.outcome, `${name} failed`),
+              );
+            }
+          }
+          const overlapMs =
+            Math.min(buildA.endMs, buildB.endMs) - Math.max(buildA.startMs, buildB.startMs);
+          if (overlapMs <= 0) {
+            throw new Error(
+              `[f7:overlap] concurrent builds did not overlap (A=${buildA.startMs}..${buildA.endMs}, B=${buildB.startMs}..${buildB.endMs})`,
+            );
+          }
+          if (readerIterations === 0 || readerErrors.length > 0) {
+            throw new Error(
+              `[f7:reader] iterations=${readerIterations} errors=${readerErrors.slice(0, 5).join("; ")}`,
+            );
+          }
+          const newBinAStat = lstatOrNone(concBinAPath);
+          const newBinBStat = lstatOrNone(concBinBPath);
+          if (
+            !newBinAStat?.isFile() ||
+            newBinAStat.size !== oldBinSize ||
+            !newBinBStat?.isFile() ||
+            newBinBStat.size <= 0
+          ) {
+            throw new Error(
+              `[f7:outputs] unexpected concurrent binary sizes: old=${oldBinSize} A=${String(newBinAStat?.size)} B=${String(newBinBStat?.size)}`,
+            );
+          }
+          // Verify both concurrent binaries work and sentinels survived with zero leaked staging files.
+          const concVerA = await runBin(concBinAPath, ["--version"], "f7-ver-a");
+          const concVerB = await runBin(concBinBPath, ["--version"], "f7-ver-b");
+          if (concVerA.status !== 0 || concVerB.status !== 0) {
+            throw new Error("[f7:outputs] concurrent binary --version failed");
+          }
+          const strayDist = listDirSync(join(checkoutDir, "dist")).filter(
+            (n) => n.includes(".staged") && n !== ".xmd-conc-a.sibling-sentinel.staged",
+          );
+          const strayWeb = listDirSync(join(checkoutDir, "packages/web/generated")).filter(
+            (n) => n.includes(".staged") && n !== "client-bundle.ts.sibling-sentinel.staged",
+          );
+          if (strayDist.length > 0 || strayWeb.length > 0) {
+            throw new Error(
+              `[f7:staging] leaked staged files: dist=${strayDist.join(",")} web=${strayWeb.join(",")}`,
+            );
+          }
+          // Verify sibling staging sentinels survived untouched.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const distSentinelText = readFileSync(distSentinel, "utf8");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const webSentinelText = readFileSync(webSentinel, "utf8");
+          if (
+            distSentinelText !== "keep-dist-sentinel\n" ||
+            webSentinelText !== "keep-web-sentinel\n"
+          ) {
+            throw new Error("[f7:sentinel] sibling staging sentinel was altered");
+          }
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(distSentinel, { force: true });
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(webSentinel, { force: true });
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(concBinAPath, { force: true });
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(concBinBPath, { force: true });
+
+          const stateAfterSuccess = await takeStateSnapshot();
+          const diffAfterSuccess: string[] = assertionsMod.compareBunCheckoutSnapshots(
+            stateBefore,
+            stateAfterSuccess,
+          );
+          if (diffAfterSuccess.length > 0) {
+            throw new Error(
+              `[f7:after-success] state moved during concurrent builds:\n${diffAfterSuccess.join("\n")}`,
+            );
+          }
+
+          // Run a failing guarded build and confirm zero state drift after failure too.
+          const failedBuild = await launchTimedOffline(
+            ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", "dist/xmd"],
+            30_000,
+          );
+          if (failedBuild.outcome.status === 0) {
+            throw new Error("[f7:after-failure] invalid dist/xmd build unexpectedly succeeded");
+          }
+          const stateAfterFailure = await takeStateSnapshot();
+          const diffAfterFailure: string[] = assertionsMod.compareBunCheckoutSnapshots(
+            stateBefore,
+            stateAfterFailure,
+          );
+          if (diffAfterFailure.length > 0) {
+            throw new Error(
+              `[f7:after-failure] state moved during failed build:\n${diffAfterFailure.join("\n")}`,
+            );
+          }
+          if (concRegistry.hits.length !== 0) {
+            throw new Error(
+              `[f7] monitored registry received requests: ${concRegistry.hits.join(", ")}`,
+            );
+          }
+
+          // F3: Exercise actual transfer receiver across all 3 target policies on this prepared checkout.
+          const f3Dir = join(workRoot, "phase-f3-transfer");
+          ensureDirSync(f3Dir);
+          try {
+            const mdPacket = join(f3Dir, "md-packet");
+            const winPacket = join(f3Dir, "win-packet");
+            let probeGit:
+              | {
+                  head: () => { commit: string; tree: string };
+                  verifyTracked: (root: string, expectedTree: string) => void;
+                }
+              | undefined;
+
+            if (args.mode === "revision" && !bunTransferMod.targetRequiresTransfer(host.target)) {
+              // Real committed checkout: run actual bash scripts/bun-transfer.sh directly.
+              for (const [roleArg, dest] of [
+                ["markdown", mdPacket],
+                ["markdown+tty", winPacket],
+              ] as const) {
+                const sent = await runSubprocess({
+                  command: "bash",
+                  argv: [
+                    "scripts/bun-transfer.sh",
+                    args.revision,
+                    host.target,
+                    "bun-1.5.0",
+                    roleArg,
+                    dest,
+                  ],
+                  cwd: checkoutDir,
+                  env: safeGitEnv(),
+                  timeoutMs: 60_000,
+                });
+                if (sent.status !== 0 || sent.timedOut) {
+                  throw new Error(
+                    formatFailureContext(
+                      "f3:sender",
+                      host.target,
+                      sent,
+                      `bun-transfer.sh ${roleArg} failed`,
+                    ),
+                  );
+                }
+              }
+            } else if (args.mode === "tree") {
+              // Tree-only feedback: do not invent a commit; build sender-format packets from the real produced files
+              // and verify tracked bytes against sourceRepo's staged tree with a controlled Git identity pair.
+              const controlledCommit = "1".repeat(40);
+              const senderTarget = host.target;
+              const mdSrc = join(checkoutDir, preparedMod.MARKDOWN_BOUNDARY_OUTPUT);
+              const ttySrcDir = join(checkoutDir, preparedMod.TTY_GENERATED_OUTPUT);
+              const mdHash = sha256File(mdSrc);
+              ensureDirSync(mdPacket);
               // oxlint-disable-next-line local/no-sync-filesystem
-              const bytes = readFileSync(join(root, rel));
-              const blobOid = createHash("sha1")
-                .update(Buffer.from(`blob ${bytes.byteLength}\0`, "utf8"))
-                .update(bytes)
-                .digest("hex");
-              if (blobOid !== oid) {
-                throw new Error(`tracked file ${rel} diverges from Git tree ${expectedTree}`);
+              cpSync(mdSrc, join(mdPacket, "markdown-boundary.ts"));
+              // oxlint-disable-next-line local/no-sync-filesystem
+              writeFileSync(
+                join(mdPacket, "receipt"),
+                [
+                  bunTransferMod.TRANSFER_SCHEMA,
+                  controlledCommit,
+                  args.tree,
+                  senderTarget,
+                  "bun-1.5.0",
+                  `${mdHash}  markdown-boundary.ts`,
+                  "",
+                ].join("\n"),
+              );
+
+              ensureDirSync(join(winPacket, "tty"));
+              // oxlint-disable-next-line local/no-sync-filesystem
+              cpSync(mdSrc, join(winPacket, "markdown-boundary.ts"));
+              const winEntries = [`${mdHash}  markdown-boundary.ts`];
+              for (const name of listDirSync(ttySrcDir)) {
+                // oxlint-disable-next-line local/no-sync-filesystem
+                cpSync(join(ttySrcDir, name), join(winPacket, "tty", name));
+                winEntries.push(`${sha256File(join(winPacket, "tty", name))}  tty/${name}`);
+              }
+              winEntries.sort((a, b) => {
+                const pa = a.slice(66);
+                const pb = b.slice(66);
+                return pa < pb ? -1 : pa > pb ? 1 : 0;
+              });
+              // oxlint-disable-next-line local/no-sync-filesystem
+              writeFileSync(
+                join(winPacket, "receipt"),
+                [
+                  bunTransferMod.TRANSFER_SCHEMA,
+                  controlledCommit,
+                  args.tree,
+                  senderTarget,
+                  "bun-1.5.0",
+                  ...winEntries,
+                  "",
+                ].join("\n"),
+              );
+              probeGit = {
+                head: () => ({ commit: controlledCommit, tree: args.tree }),
+                verifyTracked: (root: string, expectedTree: string) => {
+                  if (expectedTree !== args.tree) {
+                    throw new Error(`unexpected tree ${expectedTree}`);
+                  }
+                  const raw = runGitSync(options.sourceRepo, ["ls-tree", "-r", "-z", expectedTree])
+                    .toString("utf8")
+                    .split("\0")
+                    .filter(Boolean);
+                  for (const line of raw) {
+                    const tab = line.indexOf("\t");
+                    const [mode, , oid] = line.slice(0, tab).split(" ");
+                    const rel = line.slice(tab + 1);
+                    if (mode === "120000") {
+                      continue;
+                    }
+                    // Compare raw bytes via Git SHA-1 blob OID against staged tree.
+                    // oxlint-disable-next-line local/no-sync-filesystem
+                    const bytes = readFileSync(join(root, rel));
+                    const blobOid = createHash("sha1")
+                      .update(Buffer.from(`blob ${bytes.byteLength}\0`, "utf8"))
+                      .update(bytes)
+                      .digest("hex");
+                    if (blobOid !== oid) {
+                      throw new Error(`tracked file ${rel} diverges from Git tree ${expectedTree}`);
+                    }
+                  }
+                  bunTransferMod.verifyRustCrateSources(root);
+                },
+              };
+            }
+
+            if (lstatOrNone(mdPacket)?.isDirectory() && lstatOrNone(winPacket)?.isDirectory()) {
+              // 3 target policies exercised against the actual receiver:
+              bunTransferMod.admitTransferPacket({
+                root: checkoutDir,
+                target: "aarch64-apple-darwin",
+                fromDir: undefined,
+                git: probeGit,
+              });
+              let unwantedRefused = false;
+              try {
+                bunTransferMod.admitTransferPacket({
+                  root: checkoutDir,
+                  target: "aarch64-apple-darwin",
+                  fromDir: mdPacket,
+                  git: probeGit,
+                });
+              } catch {
+                unwantedRefused = true;
+              }
+              if (!unwantedRefused) {
+                throw new Error("[f3] self-producing target accepted unwanted --from packet");
+              }
+              const intelAdmitted = bunTransferMod.admitTransferPacket({
+                root: checkoutDir,
+                target: "x86_64-apple-darwin",
+                fromDir: mdPacket,
+                git: probeGit,
+              });
+              const winAdmitted = bunTransferMod.admitTransferPacket({
+                root: checkoutDir,
+                target: "x86_64-pc-windows-msvc",
+                fromDir: winPacket,
+                git: probeGit,
+              });
+              if (
+                intelAdmitted?.provenance.files["markdown-boundary.ts"] !==
+                  preparedRecord.fixedOutputs.markdownBoundary.sha256 ||
+                Object.keys(winAdmitted?.ttyFiles ?? {}).length !== 21
+              ) {
+                throw new Error("[f3] admitted packet hashes or tty count mismatch");
+              }
+              // Negative check: extra tty file refused.
+              const extraPacket = join(f3Dir, "win-extra");
+              // oxlint-disable-next-line local/no-sync-filesystem
+              cpSync(winPacket, extraPacket, { recursive: true });
+              // oxlint-disable-next-line local/no-sync-filesystem
+              writeFileSync(join(extraPacket, "tty/extra.js"), "nope\n");
+              let extraRefused = false;
+              try {
+                bunTransferMod.admitTransferPacket({
+                  root: checkoutDir,
+                  target: "x86_64-pc-windows-msvc",
+                  fromDir: extraPacket,
+                  git: probeGit,
+                });
+              } catch {
+                extraRefused = true;
+              }
+              if (!extraRefused) {
+                throw new Error("[f3] receiver accepted packet with extra tty file");
               }
             }
-            bunTransferMod.verifyRustCrateSources(root);
-          },
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            rmSync(f3Dir, { recursive: true, force: true });
+          }
+
+          console.log(
+            `[phase 5/6] passed F7 overlapping offline builds (overlap=${overlapMs}ms, readerChecks=${readerIterations}, 0 state diffs) and F3 3-policy transfer proof`,
+          );
+        } finally {
+          await concRegistry.close();
+        }
+
+        // Phase 6: Offline damaged-state refusals and repeat-setup invalidation inside the disposable tree.
+        console.log(
+          "[phase 6/6] verifying offline damaged-state refusals and repeat-setup invalidation",
+        );
+        const damagedRegistry = await startUnreachableRegistryServer();
+        const { env: damagedEnv, bunCacheDir: damagedCacheDir } = buildPrivatePhaseEnv({
+          phaseRoot: join(workRoot, "phase-damaged"),
+          pathValue: offlinePath,
+          includeProxies: false,
+          bunRegistry: damagedRegistry.url,
+        });
+
+        const runDamagedOffline = async (
+          bunArgv: readonly string[],
+          timeoutMs = 60_000,
+        ): Promise<SubprocessOutcome> => {
+          const wrapped = outboundDeny.wrapBunCommand(bunArgv, damagedEnv);
+          return runSubprocess({
+            command: wrapped.command,
+            argv: wrapped.argv,
+            cwd: checkoutDir,
+            env: wrapped.env,
+            timeoutMs,
+          });
         };
-      }
 
-      if (lstatOrNone(mdPacket)?.isDirectory() && lstatOrNone(winPacket)?.isDirectory()) {
-        // 3 target policies exercised against the actual receiver:
-        bunTransferMod.admitTransferPacket({
-          root: checkoutDir,
-          target: "aarch64-apple-darwin",
-          fromDir: undefined,
-          git: probeGit,
-        });
-        let unwantedRefused = false;
+        const assertOfflineRefusal = async (
+          label: string,
+          bunArgv: readonly string[],
+          expectPattern: RegExp,
+          forbiddenOutputRel?: string,
+        ): Promise<void> => {
+          const res = await runDamagedOffline(bunArgv);
+          if (res.status === 0 || res.timedOut) {
+            throw new Error(
+              formatFailureContext(
+                `damaged:${label}`,
+                host.target,
+                res,
+                `${label} unexpectedly succeeded`,
+              ),
+            );
+          }
+          const combined = `${res.stdout}\n${res.stderr}`;
+          if (!expectPattern.test(combined)) {
+            throw new Error(
+              formatFailureContext(
+                `damaged:${label}`,
+                host.target,
+                res,
+                `${label} output did not match ${String(expectPattern)}`,
+              ),
+            );
+          }
+          if (/Cannot find module|ResolveMessage/.test(combined)) {
+            throw new Error(
+              formatFailureContext(
+                `damaged:${label}`,
+                host.target,
+                res,
+                `${label} failed during module resolution instead of cold preflight`,
+              ),
+            );
+          }
+          if (
+            forbiddenOutputRel !== undefined &&
+            lstatOrNone(join(checkoutDir, forbiddenOutputRel)) !== undefined
+          ) {
+            throw new Error(`[damaged:${label}] unexpectedly created ${forbiddenOutputRel}`);
+          }
+        };
+
+        const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
+        const canonicalWebReceiptPath = join(checkoutDir, preparedMod.WEB_BUN_RECEIPT);
+        let fullBinShaTracked = sha256File(fullBinPath);
+        const damagedDir = join(workRoot, "damaged-backups");
+        ensureDirSync(damagedDir);
+
+        const runOfflineChecked = async (
+          label: string,
+          bunArgv: readonly string[],
+          timeoutMs = 120_000,
+        ): Promise<SubprocessOutcome> => {
+          const res = await runDamagedOffline(bunArgv, timeoutMs);
+          if (res.status === 0 && !res.timedOut) {
+            return res;
+          }
+          throw new Error(
+            formatFailureContext(`damaged:${label}`, host.target, res, `${label} failed`),
+          );
+        };
+
+        const withSameLengthRestoredEdit = async (
+          filePath: string,
+          mutate: (bytes: Buffer) => Buffer,
+          fn: () => Promise<void>,
+        ): Promise<void> => {
+          // Disposable checkout mutation inside private scratch tree.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const original = readFileSync(filePath);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const stats = lstatSync(filePath);
+          const mutated = mutate(original);
+          if (mutated.byteLength !== original.byteLength || mutated.equals(original)) {
+            throw new Error(`[damaged] expected same-length distinct mutation for ${filePath}`);
+          }
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(filePath, mutated);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          utimesSync(filePath, stats.atime, stats.mtime);
+          try {
+            await fn();
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(filePath, original);
+            // oxlint-disable-next-line local/no-sync-filesystem
+            utimesSync(filePath, stats.atime, stats.mtime);
+          }
+        };
+
+        const swapFirstSpaceOrTab = (bytes: Buffer): Buffer => {
+          const copy = Buffer.from(bytes);
+          const idx = copy.indexOf(0x20);
+          if (idx >= 0) {
+            copy[idx] = 0x09;
+            return copy;
+          }
+          copy[0] = copy[0] === 0x61 ? 0x62 : 0x61;
+          return copy;
+        };
+
         try {
-          bunTransferMod.admitTransferPacket({
-            root: checkoutDir,
-            target: "aarch64-apple-darwin",
-            fromDir: mdPacket,
-            git: probeGit,
-          });
-        } catch {
-          unwantedRefused = true;
-        }
-        if (!unwantedRefused) {
-          throw new Error("[f3] self-producing target accepted unwanted --from packet");
-        }
-        const intelAdmitted = bunTransferMod.admitTransferPacket({
-          root: checkoutDir,
-          target: "x86_64-apple-darwin",
-          fromDir: mdPacket,
-          git: probeGit,
-        });
-        const winAdmitted = bunTransferMod.admitTransferPacket({
-          root: checkoutDir,
-          target: "x86_64-pc-windows-msvc",
-          fromDir: winPacket,
-          git: probeGit,
-        });
-        if (
-          intelAdmitted?.provenance.files["markdown-boundary.ts"] !==
-            preparedRecord.fixedOutputs.markdownBoundary.sha256 ||
-          Object.keys(winAdmitted?.ttyFiles ?? {}).length !== 21
-        ) {
-          throw new Error("[f3] admitted packet hashes or tty count mismatch");
-        }
-        // Negative check: extra tty file refused.
-        const extraPacket = join(f3Dir, "win-extra");
-        // oxlint-disable-next-line local/no-sync-filesystem
-        cpSync(winPacket, extraPacket, { recursive: true });
-        // oxlint-disable-next-line local/no-sync-filesystem
-        writeFileSync(join(extraPacket, "tty/extra.js"), "nope\n");
-        let extraRefused = false;
-        try {
-          bunTransferMod.admitTransferPacket({
-            root: checkoutDir,
-            target: "x86_64-pc-windows-msvc",
-            fromDir: extraPacket,
-            git: probeGit,
-          });
-        } catch {
-          extraRefused = true;
-        }
-        if (!extraRefused) {
-          throw new Error("[f3] receiver accepted packet with extra tty file");
-        }
-      }
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      rmSync(f3Dir, { recursive: true, force: true });
-    }
+          // 5a. F5: Missing, truncated, sentinel-bearing and mismatched-receipt Web pairs.
+          const savedWebPath = join(damagedDir, "client-bundle.ts");
+          const savedWebReceiptPath = join(damagedDir, "bun-client.json");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const originalWebBytes = readFileSync(canonicalWebPath);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const originalWebReceiptBytes = readFileSync(canonicalWebReceiptPath);
 
-    console.log(
-      `[phase 5/6] passed F7 overlapping offline builds (overlap=${overlapMs}ms, readerChecks=${readerIterations}, 0 state diffs) and F3 3-policy transfer proof`,
-    );
-  } finally {
-    await concRegistry.close();
-  }
+          // Missing canonical Web -> compile-only refuses before import; --web-only restores byte-identically.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          renameSync(canonicalWebPath, savedWebPath);
+          try {
+            await assertOfflineRefusal(
+              "missing-web-compile-only",
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/compile-bun.ts",
+                "--output",
+                "dist/xmd-damaged-web",
+              ],
+              /build-bun\.ts --web-only|missing|client-bundle\.ts/i,
+              "dist/xmd-damaged-web",
+            );
+            await runOfflineChecked("web-only-restore-missing", [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+            ]);
+            if (sha256File(canonicalWebPath) !== initialWebReceipt.moduleSha256) {
+              throw new Error("[damaged:web-only-restore] restored Web module SHA mismatch");
+            }
+            preparedBunMod.verifyBunWebCurrent(checkoutDir);
+          } finally {
+            if (
+              lstatOrNone(canonicalWebPath) === undefined &&
+              lstatOrNone(savedWebPath) !== undefined
+            ) {
+              // oxlint-disable-next-line local/no-sync-filesystem
+              renameSync(savedWebPath, canonicalWebPath);
+            }
+          }
 
-  // Phase 6: Offline damaged-state refusals and repeat-setup invalidation inside the disposable tree.
-  console.log("[phase 6/6] verifying offline damaged-state refusals and repeat-setup invalidation");
-  const damagedRegistry = await startUnreachableRegistryServer();
-  const { env: damagedEnv, bunCacheDir: damagedCacheDir } = buildPrivatePhaseEnv({
-    phaseRoot: join(workRoot, "phase-damaged"),
-    pathValue: offlinePath,
-    includeProxies: false,
-    bunRegistry: damagedRegistry.url,
-  });
+          // Truncated Web module + executable sentinel (must never execute before preflight refusal).
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(canonicalWebPath, 'throw new Error("WEB_SENTINEL_EXECUTED");\n');
+          try {
+            const sentinelRes = await runDamagedOffline([
+              "--no-install",
+              "--no-env-file",
+              "scripts/compile-bun.ts",
+              "--output",
+              "dist/xmd-damaged-web-sentinel",
+            ]);
+            const combined = `${sentinelRes.stdout}\n${sentinelRes.stderr}`;
+            if (
+              sentinelRes.status === 0 ||
+              combined.includes("WEB_SENTINEL_EXECUTED") ||
+              !/--web-only/.test(combined)
+            ) {
+              throw new Error(
+                formatFailureContext(
+                  "damaged:web-sentinel",
+                  host.target,
+                  sentinelRes,
+                  "compile-only did not refuse damaged Web before import",
+                ),
+              );
+            }
+            await runOfflineChecked("web-only-restore-truncated", [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+            ]);
+            preparedBunMod.verifyBunWebCurrent(checkoutDir);
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(canonicalWebPath, originalWebBytes);
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(canonicalWebReceiptPath, originalWebReceiptBytes);
+          }
 
-  const runDamagedOffline = async (
-    bunArgv: readonly string[],
-    timeoutMs = 60_000,
-  ): Promise<SubprocessOutcome> => {
-    const wrapped = wrapWithOutboundDeny(bunExecutable, bunArgv);
-    return runSubprocess({
-      command: wrapped.command,
-      argv: wrapped.argv,
-      cwd: checkoutDir,
-      env: damagedEnv,
-      timeoutMs,
-    });
-  };
+          // Missing, truncated and wrong-receipt paired with intact module.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          renameSync(canonicalWebReceiptPath, savedWebReceiptPath);
+          try {
+            await assertOfflineRefusal(
+              "missing-web-receipt",
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/compile-bun.ts",
+                "--output",
+                "dist/xmd-damaged-rcpt",
+              ],
+              /--web-only|missing|\.bun-client\.json/i,
+              "dist/xmd-damaged-rcpt",
+            );
+            // Truncated receipt
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(canonicalWebReceiptPath, originalWebReceiptBytes.subarray(0, 24));
+            await assertOfflineRefusal(
+              "truncated-web-receipt",
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/compile-bun.ts",
+                "--output",
+                "dist/xmd-damaged-rcpt",
+              ],
+              /--web-only|malformed|\.bun-client\.json/i,
+              "dist/xmd-damaged-rcpt",
+            );
+            // Wrong valid-schema receipt paired with intact module
+            const wrongReceipt = {
+              ...JSON.parse(originalWebReceiptBytes.toString("utf8")),
+              moduleSha256: "0".repeat(64),
+            };
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(canonicalWebReceiptPath, `${JSON.stringify(wrongReceipt, null, 2)}\n`);
+            await assertOfflineRefusal(
+              "mismatched-web-receipt",
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/compile-bun.ts",
+                "--output",
+                "dist/xmd-damaged-rcpt",
+              ],
+              /--web-only|SHA-256|does not match/i,
+              "dist/xmd-damaged-rcpt",
+            );
+            await runOfflineChecked("web-only-restore-receipt", [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+            ]);
+            preparedBunMod.verifyBunWebCurrent(checkoutDir);
+          } finally {
+            if (
+              lstatOrNone(canonicalWebReceiptPath) === undefined &&
+              lstatOrNone(savedWebReceiptPath) !== undefined
+            ) {
+              // oxlint-disable-next-line local/no-sync-filesystem
+              renameSync(savedWebReceiptPath, canonicalWebReceiptPath);
+            }
+          }
 
-  const assertOfflineRefusal = async (
-    label: string,
-    bunArgv: readonly string[],
-    expectPattern: RegExp,
-    forbiddenOutputRel?: string,
-  ): Promise<void> => {
-    const res = await runDamagedOffline(bunArgv);
-    if (res.status === 0 || res.timedOut) {
-      throw new Error(
-        formatFailureContext(
-          `damaged:${label}`,
-          host.target,
-          res,
-          `${label} unexpectedly succeeded`,
-        ),
-      );
-    }
-    const combined = `${res.stdout}\n${res.stderr}`;
-    if (!expectPattern.test(combined)) {
-      throw new Error(
-        formatFailureContext(
-          `damaged:${label}`,
-          host.target,
-          res,
-          `${label} output did not match ${String(expectPattern)}`,
-        ),
-      );
-    }
-    if (/Cannot find module|ResolveMessage/.test(combined)) {
-      throw new Error(
-        formatFailureContext(
-          `damaged:${label}`,
-          host.target,
-          res,
-          `${label} failed during module resolution instead of cold preflight`,
-        ),
-      );
-    }
-    if (
-      forbiddenOutputRel !== undefined &&
-      lstatOrNone(join(checkoutDir, forbiddenOutputRel)) !== undefined
-    ) {
-      throw new Error(`[damaged:${label}] unexpectedly created ${forbiddenOutputRel}`);
-    }
-  };
-
-  const canonicalWebPath = join(checkoutDir, preparedMod.WEB_CLIENT_OUTPUT);
-  const canonicalWebReceiptPath = join(checkoutDir, preparedMod.WEB_BUN_RECEIPT);
-  let fullBinShaTracked = sha256File(fullBinPath);
-  const damagedDir = join(workRoot, "damaged-backups");
-  ensureDirSync(damagedDir);
-
-  const runOfflineChecked = async (
-    label: string,
-    bunArgv: readonly string[],
-    timeoutMs = 120_000,
-  ): Promise<SubprocessOutcome> => {
-    const res = await runDamagedOffline(bunArgv, timeoutMs);
-    if (res.status === 0 && !res.timedOut) {
-      return res;
-    }
-    throw new Error(formatFailureContext(`damaged:${label}`, host.target, res, `${label} failed`));
-  };
-
-  const withSameLengthRestoredEdit = async (
-    filePath: string,
-    mutate: (bytes: Buffer) => Buffer,
-    fn: () => Promise<void>,
-  ): Promise<void> => {
-    // Disposable checkout mutation inside private scratch tree.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const original = readFileSync(filePath);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const stats = lstatSync(filePath);
-    const mutated = mutate(original);
-    if (mutated.byteLength !== original.byteLength || mutated.equals(original)) {
-      throw new Error(`[damaged] expected same-length distinct mutation for ${filePath}`);
-    }
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(filePath, mutated);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    utimesSync(filePath, stats.atime, stats.mtime);
-    try {
-      await fn();
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(filePath, original);
-      // oxlint-disable-next-line local/no-sync-filesystem
-      utimesSync(filePath, stats.atime, stats.mtime);
-    }
-  };
-
-  const swapFirstSpaceOrTab = (bytes: Buffer): Buffer => {
-    const copy = Buffer.from(bytes);
-    const idx = copy.indexOf(0x20);
-    if (idx >= 0) {
-      copy[idx] = 0x09;
-      return copy;
-    }
-    copy[0] = copy[0] === 0x61 ? 0x62 : 0x61;
-    return copy;
-  };
-
-  try {
-    // 5a. F5: Missing, truncated, sentinel-bearing and mismatched-receipt Web pairs.
-    const savedWebPath = join(damagedDir, "client-bundle.ts");
-    const savedWebReceiptPath = join(damagedDir, "bun-client.json");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const originalWebBytes = readFileSync(canonicalWebPath);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const originalWebReceiptBytes = readFileSync(canonicalWebReceiptPath);
-
-    // Missing canonical Web -> compile-only refuses before import; --web-only restores byte-identically.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    renameSync(canonicalWebPath, savedWebPath);
-    try {
-      await assertOfflineRefusal(
-        "missing-web-compile-only",
-        [
-          "--no-install",
-          "--no-env-file",
-          "scripts/compile-bun.ts",
-          "--output",
-          "dist/xmd-damaged-web",
-        ],
-        /build-bun\.ts --web-only|missing|client-bundle\.ts/i,
-        "dist/xmd-damaged-web",
-      );
-      await runOfflineChecked("web-only-restore-missing", [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--web-only",
-      ]);
-      if (sha256File(canonicalWebPath) !== initialWebReceipt.moduleSha256) {
-        throw new Error("[damaged:web-only-restore] restored Web module SHA mismatch");
-      }
-      preparedBunMod.verifyBunWebCurrent(checkoutDir);
-    } finally {
-      if (lstatOrNone(canonicalWebPath) === undefined && lstatOrNone(savedWebPath) !== undefined) {
-        // oxlint-disable-next-line local/no-sync-filesystem
-        renameSync(savedWebPath, canonicalWebPath);
-      }
-    }
-
-    // Truncated Web module + executable sentinel (must never execute before preflight refusal).
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(canonicalWebPath, 'throw new Error("WEB_SENTINEL_EXECUTED");\n');
-    try {
-      const sentinelRes = await runDamagedOffline([
-        "--no-install",
-        "--no-env-file",
-        "scripts/compile-bun.ts",
-        "--output",
-        "dist/xmd-damaged-web-sentinel",
-      ]);
-      const combined = `${sentinelRes.stdout}\n${sentinelRes.stderr}`;
-      if (
-        sentinelRes.status === 0 ||
-        combined.includes("WEB_SENTINEL_EXECUTED") ||
-        !/--web-only/.test(combined)
-      ) {
-        throw new Error(
-          formatFailureContext(
-            "damaged:web-sentinel",
-            host.target,
-            sentinelRes,
-            "compile-only did not refuse damaged Web before import",
-          ),
-        );
-      }
-      await runOfflineChecked("web-only-restore-truncated", [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--web-only",
-      ]);
-      preparedBunMod.verifyBunWebCurrent(checkoutDir);
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(canonicalWebPath, originalWebBytes);
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(canonicalWebReceiptPath, originalWebReceiptBytes);
-    }
-
-    // Missing, truncated and wrong-receipt paired with intact module.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    renameSync(canonicalWebReceiptPath, savedWebReceiptPath);
-    try {
-      await assertOfflineRefusal(
-        "missing-web-receipt",
-        [
-          "--no-install",
-          "--no-env-file",
-          "scripts/compile-bun.ts",
-          "--output",
-          "dist/xmd-damaged-rcpt",
-        ],
-        /--web-only|missing|\.bun-client\.json/i,
-        "dist/xmd-damaged-rcpt",
-      );
-      // Truncated receipt
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(canonicalWebReceiptPath, originalWebReceiptBytes.subarray(0, 24));
-      await assertOfflineRefusal(
-        "truncated-web-receipt",
-        [
-          "--no-install",
-          "--no-env-file",
-          "scripts/compile-bun.ts",
-          "--output",
-          "dist/xmd-damaged-rcpt",
-        ],
-        /--web-only|malformed|\.bun-client\.json/i,
-        "dist/xmd-damaged-rcpt",
-      );
-      // Wrong valid-schema receipt paired with intact module
-      const wrongReceipt = {
-        ...JSON.parse(originalWebReceiptBytes.toString("utf8")),
-        moduleSha256: "0".repeat(64),
-      };
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(canonicalWebReceiptPath, `${JSON.stringify(wrongReceipt, null, 2)}\n`);
-      await assertOfflineRefusal(
-        "mismatched-web-receipt",
-        [
-          "--no-install",
-          "--no-env-file",
-          "scripts/compile-bun.ts",
-          "--output",
-          "dist/xmd-damaged-rcpt",
-        ],
-        /--web-only|SHA-256|does not match/i,
-        "dist/xmd-damaged-rcpt",
-      );
-      await runOfflineChecked("web-only-restore-receipt", [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--web-only",
-      ]);
-      preparedBunMod.verifyBunWebCurrent(checkoutDir);
-    } finally {
-      if (
-        lstatOrNone(canonicalWebReceiptPath) === undefined &&
-        lstatOrNone(savedWebReceiptPath) !== undefined
-      ) {
-        // oxlint-disable-next-line local/no-sync-filesystem
-        renameSync(savedWebReceiptPath, canonicalWebReceiptPath);
-      }
-    }
-
-    // 5b. F5: Editable helper, theme override, builder & serializer (same-length restored mtime) + rebuild without setup.
-    const f5PrivateA = join(workRoot, "f5-private-a.ts");
-    const f5PrivateB = join(workRoot, "f5-private-b.ts");
-    await withSameLengthRestoredEdit(
-      join(checkoutDir, "packages/web/client/helpers.ts"),
-      swapFirstSpaceOrTab,
-      async () => {
-        await assertOfflineRefusal(
-          "f5-helper-compile-only",
-          [
+          // 5b. F5: Editable helper, theme override, builder & serializer (same-length restored mtime) + rebuild without setup.
+          const f5PrivateA = join(workRoot, "f5-private-a.ts");
+          const f5PrivateB = join(workRoot, "f5-private-b.ts");
+          await withSameLengthRestoredEdit(
+            join(checkoutDir, "packages/web/client/helpers.ts"),
+            swapFirstSpaceOrTab,
+            async () => {
+              await assertOfflineRefusal(
+                "f5-helper-compile-only",
+                [
+                  "--no-install",
+                  "--no-env-file",
+                  "scripts/compile-bun.ts",
+                  "--output",
+                  "dist/xmd-f5-helper",
+                ],
+                /--web-only|changed/i,
+                "dist/xmd-f5-helper",
+              );
+              // Private --out leaves canonical defaults untouched and compares byte-identical.
+              const canonBefore = sha256File(canonicalWebPath);
+              const rcptBefore = sha256File(canonicalWebReceiptPath);
+              await runOfflineChecked("f5-private-out-a", [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--web-only",
+                "--out",
+                f5PrivateA,
+              ]);
+              await runOfflineChecked("f5-private-out-b", [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--web-only",
+                "--out",
+                f5PrivateB,
+              ]);
+              if (sha256File(f5PrivateA) !== sha256File(f5PrivateB)) {
+                throw new Error("[f5:private-out] repeated independent private outputs differed");
+              }
+              if (
+                sha256File(canonicalWebPath) !== canonBefore ||
+                sha256File(canonicalWebReceiptPath) !== rcptBefore
+              ) {
+                throw new Error("[f5:private-out] private --out modified canonical Web files");
+              }
+              // Canonical --web-only restores without setup rerun.
+              await runOfflineChecked("f5-helper-web-only-restore", [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--web-only",
+              ]);
+              preparedBunMod.verifyBunWebCurrent(checkoutDir);
+            },
+          );
+          await runOfflineChecked("f5-restore-web-after-helper", [
             "--no-install",
             "--no-env-file",
-            "scripts/compile-bun.ts",
-            "--output",
-            "dist/xmd-f5-helper",
-          ],
-          /--web-only|changed/i,
-          "dist/xmd-f5-helper",
-        );
-        // Private --out leaves canonical defaults untouched and compares byte-identical.
-        const canonBefore = sha256File(canonicalWebPath);
-        const rcptBefore = sha256File(canonicalWebReceiptPath);
-        await runOfflineChecked("f5-private-out-a", [
-          "--no-install",
-          "--no-env-file",
-          "scripts/build-bun.ts",
-          "--web-only",
-          "--out",
-          f5PrivateA,
-        ]);
-        await runOfflineChecked("f5-private-out-b", [
-          "--no-install",
-          "--no-env-file",
-          "scripts/build-bun.ts",
-          "--web-only",
-          "--out",
-          f5PrivateB,
-        ]);
-        if (sha256File(f5PrivateA) !== sha256File(f5PrivateB)) {
-          throw new Error("[f5:private-out] repeated independent private outputs differed");
+            "scripts/build-bun.ts",
+            "--web-only",
+          ]);
+
+          // Theme override edit: compile-only refuses; full build regenerates Web + binary without setup rerun.
+          const f5ThemeBinRel = WINDOWS ? "dist/xmd-f5-theme.exe" : "dist/xmd-f5-theme";
+          await withSameLengthRestoredEdit(
+            join(checkoutDir, "packages/web/client/theme/mx-brutalist.css"),
+            swapFirstSpaceOrTab,
+            async () => {
+              await assertOfflineRefusal(
+                "f5-theme-compile-only",
+                [
+                  "--no-install",
+                  "--no-env-file",
+                  "scripts/compile-bun.ts",
+                  "--output",
+                  "dist/xmd-f5-theme-refused",
+                ],
+                /--web-only|changed/i,
+                "dist/xmd-f5-theme-refused",
+              );
+              await runOfflineChecked(
+                "f5-theme-full-build",
+                [
+                  "--no-install",
+                  "--no-env-file",
+                  "scripts/build-bun.ts",
+                  "--output",
+                  f5ThemeBinRel,
+                ],
+                5 * 60_000,
+              );
+              preparedBunMod.verifyBunWebCurrent(checkoutDir);
+            },
+          );
+          await runOfflineChecked("f5-restore-web-after-theme", [
+            "--no-install",
+            "--no-env-file",
+            "scripts/build-bun.ts",
+            "--web-only",
+          ]);
+
+          // Builder and serializer edited separately (same-length restored mtime): compile-only refuses, --web-only restores without setup.
+          for (const [label, rel] of [
+            ["f5-builder", "scripts/build-web-client-bun.ts"],
+            ["f5-serializer", "scripts/lib/web-client-module.ts"],
+          ]) {
+            await withSameLengthRestoredEdit(
+              join(checkoutDir, rel),
+              swapFirstSpaceOrTab,
+              async () => {
+                await assertOfflineRefusal(
+                  `${label}-compile-only`,
+                  [
+                    "--no-install",
+                    "--no-env-file",
+                    "scripts/compile-bun.ts",
+                    "--output",
+                    `dist/xmd-${label}`,
+                  ],
+                  /--web-only|changed/i,
+                  `dist/xmd-${label}`,
+                );
+                await runOfflineChecked(`${label}-web-only-restore`, [
+                  "--no-install",
+                  "--no-env-file",
+                  "scripts/build-bun.ts",
+                  "--web-only",
+                ]);
+                preparedBunMod.verifyBunWebCurrent(checkoutDir);
+              },
+            );
+            await runOfflineChecked(`${label}-restore-web`, [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+            ]);
+          }
+
+          // 5c. F5: Invalid output aliases and real SYN45 Git.Push documentation deletion.
+          const aliasCheckout = join(workRoot, "alias-to-checkout");
+          // Disposable external symlink alias outside checkout.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          symlinkSync(checkoutDir, aliasCheckout, "dir");
+          await assertOfflineRefusal(
+            "f5-alias-dist-xmd",
+            ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", "dist/xmd"],
+            /output check:.*dist\/xmd/i,
+            "dist/xmd",
+          );
+          await assertOfflineRefusal(
+            "f5-alias-external-exec",
+            [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--output",
+              join(aliasCheckout, "dist/xmd-alias"),
+            ],
+            /output check:.*aliases into checkout/i,
+            "dist/xmd-alias",
+          );
+          await assertOfflineRefusal(
+            "f5-alias-external-web",
+            [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+              "--out",
+              join(aliasCheckout, "private-web.ts"),
+            ],
+            /output check:.*aliases into checkout/i,
+          );
+          await assertOfflineRefusal(
+            "f5-alias-inside-web",
+            [
+              "--no-install",
+              "--no-env-file",
+              "scripts/build-bun.ts",
+              "--web-only",
+              "--out",
+              "packages/web/generated/client-bundle.ts",
+            ],
+            /output check:.*outside the checkout/i,
+          );
+
+          // Real SYN45 Git.Push deletion: remove canonical Web, break docs -> full build refuses BEFORE Web and leaves prior executable intact; restore docs with Web still absent -> full build succeeds!
+          const gitDocsPath = join(checkoutDir, "packages/git/src/composition/components.md");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const originalGitDocs = readFileSync(gitDocsPath, "utf8");
+          const pushStart = originalGitDocs.indexOf("## Git.Push");
+          const pullStart = originalGitDocs.indexOf("## PullRequest\n");
+          if (pushStart < 0 || pullStart <= pushStart) {
+            throw new Error(
+              "[f5:syn45] could not locate ## Git.Push section in packages/git/src/composition/components.md",
+            );
+          }
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(canonicalWebPath, { force: true });
+          // oxlint-disable-next-line local/no-sync-filesystem
+          rmSync(canonicalWebReceiptPath, { force: true });
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(
+            gitDocsPath,
+            originalGitDocs.slice(0, pushStart) + originalGitDocs.slice(pullStart),
+          );
+          try {
+            await assertOfflineRefusal(
+              "f5-syn45-git-push",
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
+              /Git\.Push/,
+            );
+            if (
+              lstatOrNone(canonicalWebPath) !== undefined ||
+              lstatOrNone(canonicalWebReceiptPath) !== undefined
+            ) {
+              throw new Error(
+                "[f5:syn45] full build wrote Web files despite failing documentation validation",
+              );
+            }
+            if (sha256File(fullBinPath) !== fullBinShaTracked) {
+              throw new Error(
+                "[f5:syn45] full build altered prior executable after documentation failure",
+              );
+            }
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(gitDocsPath, originalGitDocs);
+          }
+          // Restore docs with Web STILL absent -> full build succeeds and regenerates Web + executable!
+          await runOfflineChecked(
+            "f5-syn45-restore-build-web-absent",
+            ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
+            5 * 60_000,
+          );
+          preparedBunMod.verifyBunWebCurrent(checkoutDir);
+          fullBinShaTracked = sha256File(fullBinPath);
+
+          // 5d. F4: Fixed readiness refusals across all 3 routes with ancestor modules, resolution sentinel, missing font, fixed sources & payloads.
+          // Plant ancestor node_modules outside checkout so missing/redirected links prove no ancestor fallback.
+          const ancestorNm = join(workRoot, "node_modules");
+          ensureDirSync(join(ancestorNm, "effection"));
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(
+            join(ancestorNm, "effection/package.json"),
+            '{"name":"effection","version":"4.1.0"}\n',
+          );
+          ensureDirSync(join(ancestorNm, "@rjsf/shadcn/dist"));
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(
+            join(ancestorNm, "@rjsf/shadcn/package.json"),
+            '{"name":"@rjsf/shadcn","version":"6.7.1"}\n',
+          );
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(join(ancestorNm, "@rjsf/shadcn/dist/default.css"), ":root {}\n");
+
+          const assertAllThreeRoutesRefuse = async (
+            label: string,
+            expectPattern: RegExp,
+          ): Promise<void> => {
+            const webBefore = sha256File(canonicalWebPath);
+            await assertOfflineRefusal(
+              `${label}-web-only`,
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              expectPattern,
+            );
+            await assertOfflineRefusal(
+              `${label}-build-full`,
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/build-bun.ts",
+                "--output",
+                `dist/xmd-${label}`,
+              ],
+              expectPattern,
+              `dist/xmd-${label}`,
+            );
+            await assertOfflineRefusal(
+              `${label}-compile-only`,
+              [
+                "--no-install",
+                "--no-env-file",
+                "scripts/compile-bun.ts",
+                "--output",
+                `dist/xmd-${label}`,
+              ],
+              expectPattern,
+              `dist/xmd-${label}`,
+            );
+            if (sha256File(canonicalWebPath) !== webBefore) {
+              throw new Error(`[damaged:${label}] refused route unexpectedly wrote canonical Web`);
+            }
+          };
+
+          // Missing direct dependency link (`node_modules/effection`) despite ancestor availability.
+          const effectionLink = join(checkoutDir, "node_modules/effection");
+          const savedEffection = join(damagedDir, "effection");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          renameSync(effectionLink, savedEffection);
+          try {
+            await assertAllThreeRoutesRefuse(
+              "missing-effection",
+              /effection|layout|setup-bun\.ts|missing/i,
+            );
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            renameSync(savedEffection, effectionLink);
+          }
+
+          // Redirected Web-local dependency despite ancestor availability.
+          const webShadcnLink = join(checkoutDir, "packages/web/node_modules/@rjsf/shadcn");
+          const savedWebShadcn = join(damagedDir, "web-shadcn");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          renameSync(webShadcnLink, savedWebShadcn);
+          try {
+            // Missing Web-local dependency
+            await assertAllThreeRoutesRefuse("missing-web-shadcn", /@rjsf\/shadcn|layout|missing/i);
+            // Redirected to ancestor outside checkout
+            // oxlint-disable-next-line local/no-sync-filesystem
+            symlinkSync(join(ancestorNm, "@rjsf/shadcn"), webShadcnLink, "dir");
+            await assertAllThreeRoutesRefuse(
+              "redirected-web-shadcn",
+              /resolves outside checkout|@rjsf\/shadcn/i,
+            );
+          } finally {
+            if (lstatOrNone(webShadcnLink) !== undefined) {
+              // oxlint-disable-next-line local/no-sync-filesystem
+              rmSync(webShadcnLink, { force: true });
+            }
+            // oxlint-disable-next-line local/no-sync-filesystem
+            renameSync(savedWebShadcn, webShadcnLink);
+          }
+
+          // Resolution sentinel inside effection's physical store entry: damaged store entry refused before import, sentinel never runs!
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const effectionRealDir = realpathSync(effectionLink);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const effectionPkgText = readFileSync(join(effectionRealDir, "package.json"), "utf8");
+          const effectionPkg = JSON.parse(effectionPkgText);
+          const effectionMainRel =
+            typeof effectionPkg.exports?.["."]?.import === "string"
+              ? effectionPkg.exports["."].import
+              : typeof effectionPkg.main === "string"
+                ? effectionPkg.main
+                : "mod.js";
+          const effectionMainPath = join(effectionRealDir, effectionMainRel);
+          const sentinelMarker = join(workRoot, "effection-sentinel-ran.txt");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const origEffectionMain = readFileSync(effectionMainPath);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(
+            effectionMainPath,
+            Buffer.concat([
+              Buffer.from(
+                `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(sentinelMarker)}, "ran");\n`,
+              ),
+              origEffectionMain,
+            ]),
+          );
+          try {
+            await assertAllThreeRoutesRefuse(
+              "store-sentinel",
+              /executable dependency inputs|setup-bun\.ts/i,
+            );
+            if (lstatOrNone(sentinelMarker) !== undefined) {
+              throw new Error(
+                "[damaged:store-sentinel] resolution sentinel executed during preflight refusal",
+              );
+            }
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(effectionMainPath, origEffectionMain);
+          }
+
+          // Missing installed font is fixed damage (all 3 routes including --web-only refuse).
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const fontRealPath = realpathSync(
+            join(
+              checkoutDir,
+              "packages/web/node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
+            ),
+          );
+          const savedFont = join(damagedDir, "space-mono-latin-700-normal.woff2");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          renameSync(fontRealPath, savedFont);
+          try {
+            await assertAllThreeRoutesRefuse(
+              "missing-font",
+              /space-mono-latin-700-normal\.woff2|missing|setup-bun\.ts/i,
+            );
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            renameSync(savedFont, fontRealPath);
+          }
+
+          // Corrupted readiness record (`node_modules/.xmd-bun-prepared.json`): all 3 routes refuse.
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const originalMarkerBytes = readFileSync(bunMarkerPath);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(bunMarkerPath, "{corrupt");
+          try {
+            await assertAllThreeRoutesRefuse(
+              "corrupt-marker",
+              /\.xmd-bun-prepared\.json|parse|JSON|setup-bun\.ts/i,
+            );
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(bunMarkerPath, originalMarkerBytes);
+          }
+
+          // Raw-byte restored-mtime edits to fixed source inputs (`bun.lock`, `indent.rs`, `lib.rs`, `sdk-transform.mjs`, `host.mjs`).
+          for (const [label, rel] of [
+            ["lock-raw", "bun.lock"],
+            ["indent-rs", "packages/core/vendor/markdown-boundary/src/indent.rs"],
+            ["lib-rs", "packages/core/vendor/markdown-boundary/src/lib.rs"],
+            ["claude-transform", "packages/acp/vendor/adapters/claude/sdk-transform.mjs"],
+            ["tty-host-mjs", "packages/cli/vendor/tty/host.mjs"],
+          ]) {
+            await withSameLengthRestoredEdit(
+              join(checkoutDir, rel),
+              swapFirstSpaceOrTab,
+              async () => {
+                await assertOfflineRefusal(
+                  `fixed-${label}`,
+                  ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+                  /changed since Bun setup|setup-bun\.ts|bun\.lock/i,
+                );
+              },
+            );
+          }
+
+          // Damaged fixed payload & symlinked regular fixed payload (`packages/core/generated/markdown-boundary.ts`).
+          const markdownPath = join(checkoutDir, "packages/core/generated/markdown-boundary.ts");
+          // oxlint-disable-next-line local/no-sync-filesystem
+          const originalMarkdownBytes = readFileSync(markdownPath);
+          // oxlint-disable-next-line local/no-sync-filesystem
+          writeFileSync(
+            markdownPath,
+            Buffer.concat([originalMarkdownBytes, Buffer.from("\n// damaged\n")]),
+          );
+          try {
+            await assertAllThreeRoutesRefuse(
+              "damaged-markdown",
+              /markdown-boundary\.ts|hash|sha|mismatch|setup-bun\.ts/i,
+            );
+            // Replace regular fixed payload with symlink to identical copy
+            const mdCopy = join(damagedDir, "markdown-boundary-copy.ts");
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(mdCopy, originalMarkdownBytes);
+            // oxlint-disable-next-line local/no-sync-filesystem
+            rmSync(markdownPath, { force: true });
+            // oxlint-disable-next-line local/no-sync-filesystem
+            symlinkSync(mdCopy, markdownPath);
+            await assertOfflineRefusal(
+              "symlinked-markdown",
+              ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+              /expected a regular file|markdown-boundary\.ts/i,
+            );
+          } finally {
+            // oxlint-disable-next-line local/no-sync-filesystem
+            rmSync(markdownPath, { force: true });
+            // oxlint-disable-next-line local/no-sync-filesystem
+            writeFileSync(markdownPath, originalMarkdownBytes);
+          }
+
+          // Readiness record remained untouched across all F4 and F5 trials before repeat-setup invalidation.
+          if (sha256File(bunMarkerPath) !== markerShaAfterSetup) {
+            throw new Error(
+              "[damaged] node_modules/.xmd-bun-prepared.json mutated during F4/F5 trials",
+            );
+          }
+
+          // 5e. Repeat `setup-bun.ts` on an already-prepared tree invalidates readiness first and fails fresh-tree check.
+          await assertOfflineRefusal(
+            "repeat-setup-invalidation",
+            ["--no-install", "--no-env-file", "scripts/setup-bun.ts"],
+            /fresh|clean checkout|already|node_modules/i,
+          );
+          if (lstatOrNone(bunMarkerPath) !== undefined) {
+            throw new Error(
+              `[damaged:repeat-setup-invalidation] ${preparedMod.BUN_PREPARED_MARKER} still exists after repeat setup`,
+            );
+          }
+          await assertOfflineRefusal(
+            "post-invalidation-web-only",
+            ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
+            /\.xmd-bun-prepared\.json|setup-bun\.ts|unprepared/i,
+          );
+
+          if (listDirSync(damagedCacheDir).length !== 0) {
+            throw new Error(
+              `[damaged] damaged-state BUN_INSTALL_CACHE_DIR was written: [${listDirSync(damagedCacheDir).join(", ")}]`,
+            );
+          }
+          if (damagedRegistry.hits.length !== 0) {
+            throw new Error(
+              `[damaged] monitored registry received requests: ${damagedRegistry.hits.join(", ")}`,
+            );
+          }
+          if (sha256File(join(checkoutDir, "bun.lock")) !== lockBefore) {
+            throw new Error("[damaged] bun.lock changed during damaged-state refusals");
+          }
+          if (sha256File(fullBinPath) !== fullBinShaTracked) {
+            throw new Error("[damaged] existing full binary changed during damaged-state refusals");
+          }
+
+          console.log(
+            "[phase 6/6] passed offline F4/F5 damaged-state, editable-Web, SYN45-docs, alias and repeat-setup regressions (0 cache files, 0 registry hits)",
+          );
+          assertEqualGeneratedSnapshots(
+            "source-repo-generated",
+            sourceGeneratedBefore,
+            snapshotGeneratedDirs(options.sourceRepo),
+          );
+        } finally {
+          await damagedRegistry.close();
         }
-        if (
-          sha256File(canonicalWebPath) !== canonBefore ||
-          sha256File(canonicalWebReceiptPath) !== rcptBefore
-        ) {
-          throw new Error("[f5:private-out] private --out modified canonical Web files");
-        }
-        // Canonical --web-only restores without setup rerun.
-        await runOfflineChecked("f5-helper-web-only-restore", [
-          "--no-install",
-          "--no-env-file",
-          "scripts/build-bun.ts",
-          "--web-only",
-        ]);
-        preparedBunMod.verifyBunWebCurrent(checkoutDir);
       },
     );
-    await runOfflineChecked("f5-restore-web-after-helper", [
-      "--no-install",
-      "--no-env-file",
-      "scripts/build-bun.ts",
-      "--web-only",
-    ]);
-
-    // Theme override edit: compile-only refuses; full build regenerates Web + binary without setup rerun.
-    const f5ThemeBinRel = WINDOWS ? "dist/xmd-f5-theme.exe" : "dist/xmd-f5-theme";
-    await withSameLengthRestoredEdit(
-      join(checkoutDir, "packages/web/client/theme/mx-brutalist.css"),
-      swapFirstSpaceOrTab,
-      async () => {
-        await assertOfflineRefusal(
-          "f5-theme-compile-only",
-          [
-            "--no-install",
-            "--no-env-file",
-            "scripts/compile-bun.ts",
-            "--output",
-            "dist/xmd-f5-theme-refused",
-          ],
-          /--web-only|changed/i,
-          "dist/xmd-f5-theme-refused",
-        );
-        await runOfflineChecked(
-          "f5-theme-full-build",
-          ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", f5ThemeBinRel],
-          5 * 60_000,
-        );
-        preparedBunMod.verifyBunWebCurrent(checkoutDir);
-      },
-    );
-    await runOfflineChecked("f5-restore-web-after-theme", [
-      "--no-install",
-      "--no-env-file",
-      "scripts/build-bun.ts",
-      "--web-only",
-    ]);
-
-    // Builder and serializer edited separately (same-length restored mtime): compile-only refuses, --web-only restores without setup.
-    for (const [label, rel] of [
-      ["f5-builder", "scripts/build-web-client-bun.ts"],
-      ["f5-serializer", "scripts/lib/web-client-module.ts"],
-    ]) {
-      await withSameLengthRestoredEdit(join(checkoutDir, rel), swapFirstSpaceOrTab, async () => {
-        await assertOfflineRefusal(
-          `${label}-compile-only`,
-          [
-            "--no-install",
-            "--no-env-file",
-            "scripts/compile-bun.ts",
-            "--output",
-            `dist/xmd-${label}`,
-          ],
-          /--web-only|changed/i,
-          `dist/xmd-${label}`,
-        );
-        await runOfflineChecked(`${label}-web-only-restore`, [
-          "--no-install",
-          "--no-env-file",
-          "scripts/build-bun.ts",
-          "--web-only",
-        ]);
-        preparedBunMod.verifyBunWebCurrent(checkoutDir);
-      });
-      await runOfflineChecked(`${label}-restore-web`, [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--web-only",
-      ]);
-    }
-
-    // 5c. F5: Invalid output aliases and real SYN45 Git.Push documentation deletion.
-    const aliasCheckout = join(workRoot, "alias-to-checkout");
-    // Disposable external symlink alias outside checkout.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    symlinkSync(checkoutDir, aliasCheckout, "dir");
-    await assertOfflineRefusal(
-      "f5-alias-dist-xmd",
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", "dist/xmd"],
-      /output check:.*dist\/xmd/i,
-      "dist/xmd",
-    );
-    await assertOfflineRefusal(
-      "f5-alias-external-exec",
-      [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--output",
-        join(aliasCheckout, "dist/xmd-alias"),
-      ],
-      /output check:.*aliases into checkout/i,
-      "dist/xmd-alias",
-    );
-    await assertOfflineRefusal(
-      "f5-alias-external-web",
-      [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--web-only",
-        "--out",
-        join(aliasCheckout, "private-web.ts"),
-      ],
-      /output check:.*aliases into checkout/i,
-    );
-    await assertOfflineRefusal(
-      "f5-alias-inside-web",
-      [
-        "--no-install",
-        "--no-env-file",
-        "scripts/build-bun.ts",
-        "--web-only",
-        "--out",
-        "packages/web/generated/client-bundle.ts",
-      ],
-      /output check:.*outside the checkout/i,
-    );
-
-    // Real SYN45 Git.Push deletion: remove canonical Web, break docs -> full build refuses BEFORE Web and leaves prior executable intact; restore docs with Web still absent -> full build succeeds!
-    const gitDocsPath = join(checkoutDir, "packages/git/src/composition/components.md");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const originalGitDocs = readFileSync(gitDocsPath, "utf8");
-    const pushStart = originalGitDocs.indexOf("## Git.Push");
-    const pullStart = originalGitDocs.indexOf("## PullRequest\n");
-    if (pushStart < 0 || pullStart <= pushStart) {
-      throw new Error(
-        "[f5:syn45] could not locate ## Git.Push section in packages/git/src/composition/components.md",
-      );
-    }
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(canonicalWebPath, { force: true });
-    // oxlint-disable-next-line local/no-sync-filesystem
-    rmSync(canonicalWebReceiptPath, { force: true });
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(
-      gitDocsPath,
-      originalGitDocs.slice(0, pushStart) + originalGitDocs.slice(pullStart),
-    );
-    try {
-      await assertOfflineRefusal(
-        "f5-syn45-git-push",
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
-        /Git\.Push/,
-      );
-      if (
-        lstatOrNone(canonicalWebPath) !== undefined ||
-        lstatOrNone(canonicalWebReceiptPath) !== undefined
-      ) {
-        throw new Error(
-          "[f5:syn45] full build wrote Web files despite failing documentation validation",
-        );
-      }
-      if (sha256File(fullBinPath) !== fullBinShaTracked) {
-        throw new Error(
-          "[f5:syn45] full build altered prior executable after documentation failure",
-        );
-      }
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(gitDocsPath, originalGitDocs);
-    }
-    // Restore docs with Web STILL absent -> full build succeeds and regenerates Web + executable!
-    await runOfflineChecked(
-      "f5-syn45-restore-build-web-absent",
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", fullBinRel],
-      5 * 60_000,
-    );
-    preparedBunMod.verifyBunWebCurrent(checkoutDir);
-    fullBinShaTracked = sha256File(fullBinPath);
-
-    // 5d. F4: Fixed readiness refusals across all 3 routes with ancestor modules, resolution sentinel, missing font, fixed sources & payloads.
-    // Plant ancestor node_modules outside checkout so missing/redirected links prove no ancestor fallback.
-    const ancestorNm = join(workRoot, "node_modules");
-    ensureDirSync(join(ancestorNm, "effection"));
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(
-      join(ancestorNm, "effection/package.json"),
-      '{"name":"effection","version":"4.1.0"}\n',
-    );
-    ensureDirSync(join(ancestorNm, "@rjsf/shadcn/dist"));
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(
-      join(ancestorNm, "@rjsf/shadcn/package.json"),
-      '{"name":"@rjsf/shadcn","version":"6.7.1"}\n',
-    );
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(join(ancestorNm, "@rjsf/shadcn/dist/default.css"), ":root {}\n");
-
-    const assertAllThreeRoutesRefuse = async (
-      label: string,
-      expectPattern: RegExp,
-    ): Promise<void> => {
-      const webBefore = sha256File(canonicalWebPath);
-      await assertOfflineRefusal(
-        `${label}-web-only`,
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-        expectPattern,
-      );
-      await assertOfflineRefusal(
-        `${label}-build-full`,
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", `dist/xmd-${label}`],
-        expectPattern,
-        `dist/xmd-${label}`,
-      );
-      await assertOfflineRefusal(
-        `${label}-compile-only`,
-        [
-          "--no-install",
-          "--no-env-file",
-          "scripts/compile-bun.ts",
-          "--output",
-          `dist/xmd-${label}`,
-        ],
-        expectPattern,
-        `dist/xmd-${label}`,
-      );
-      if (sha256File(canonicalWebPath) !== webBefore) {
-        throw new Error(`[damaged:${label}] refused route unexpectedly wrote canonical Web`);
-      }
-    };
-
-    // Missing direct dependency link (`node_modules/effection`) despite ancestor availability.
-    const effectionLink = join(checkoutDir, "node_modules/effection");
-    const savedEffection = join(damagedDir, "effection");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    renameSync(effectionLink, savedEffection);
-    try {
-      await assertAllThreeRoutesRefuse(
-        "missing-effection",
-        /effection|layout|setup-bun\.ts|missing/i,
-      );
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      renameSync(savedEffection, effectionLink);
-    }
-
-    // Redirected Web-local dependency despite ancestor availability.
-    const webShadcnLink = join(checkoutDir, "packages/web/node_modules/@rjsf/shadcn");
-    const savedWebShadcn = join(damagedDir, "web-shadcn");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    renameSync(webShadcnLink, savedWebShadcn);
-    try {
-      // Missing Web-local dependency
-      await assertAllThreeRoutesRefuse("missing-web-shadcn", /@rjsf\/shadcn|layout|missing/i);
-      // Redirected to ancestor outside checkout
-      // oxlint-disable-next-line local/no-sync-filesystem
-      symlinkSync(join(ancestorNm, "@rjsf/shadcn"), webShadcnLink, "dir");
-      await assertAllThreeRoutesRefuse(
-        "redirected-web-shadcn",
-        /resolves outside checkout|@rjsf\/shadcn/i,
-      );
-    } finally {
-      if (lstatOrNone(webShadcnLink) !== undefined) {
-        // oxlint-disable-next-line local/no-sync-filesystem
-        rmSync(webShadcnLink, { force: true });
-      }
-      // oxlint-disable-next-line local/no-sync-filesystem
-      renameSync(savedWebShadcn, webShadcnLink);
-    }
-
-    // Resolution sentinel inside effection's physical store entry: damaged store entry refused before import, sentinel never runs!
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const effectionRealDir = realpathSync(effectionLink);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const effectionPkg = JSON.parse(readFileSync(join(effectionRealDir, "package.json"), "utf8"));
-    const effectionMainRel =
-      typeof effectionPkg.exports?.["."]?.import === "string"
-        ? effectionPkg.exports["."].import
-        : typeof effectionPkg.main === "string"
-          ? effectionPkg.main
-          : "mod.js";
-    const effectionMainPath = join(effectionRealDir, effectionMainRel);
-    const sentinelMarker = join(workRoot, "effection-sentinel-ran.txt");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const origEffectionMain = readFileSync(effectionMainPath);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(
-      effectionMainPath,
-      Buffer.concat([
-        Buffer.from(
-          `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(sentinelMarker)}, "ran");\n`,
-        ),
-        origEffectionMain,
-      ]),
-    );
-    try {
-      await assertAllThreeRoutesRefuse(
-        "store-sentinel",
-        /executable dependency inputs|setup-bun\.ts/i,
-      );
-      if (lstatOrNone(sentinelMarker) !== undefined) {
-        throw new Error(
-          "[damaged:store-sentinel] resolution sentinel executed during preflight refusal",
-        );
-      }
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(effectionMainPath, origEffectionMain);
-    }
-
-    // Missing installed font is fixed damage (all 3 routes including --web-only refuse).
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const fontRealPath = realpathSync(
-      join(
-        checkoutDir,
-        "packages/web/node_modules/@fontsource/space-mono/files/space-mono-latin-700-normal.woff2",
-      ),
-    );
-    const savedFont = join(damagedDir, "space-mono-latin-700-normal.woff2");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    renameSync(fontRealPath, savedFont);
-    try {
-      await assertAllThreeRoutesRefuse(
-        "missing-font",
-        /space-mono-latin-700-normal\.woff2|missing|setup-bun\.ts/i,
-      );
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      renameSync(savedFont, fontRealPath);
-    }
-
-    // Corrupted readiness record (`node_modules/.xmd-bun-prepared.json`): all 3 routes refuse.
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const originalMarkerBytes = readFileSync(bunMarkerPath);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(bunMarkerPath, "{corrupt");
-    try {
-      await assertAllThreeRoutesRefuse(
-        "corrupt-marker",
-        /\.xmd-bun-prepared\.json|parse|JSON|setup-bun\.ts/i,
-      );
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(bunMarkerPath, originalMarkerBytes);
-    }
-
-    // Raw-byte restored-mtime edits to fixed source inputs (`bun.lock`, `indent.rs`, `lib.rs`, `sdk-transform.mjs`, `host.mjs`).
-    for (const [label, rel] of [
-      ["lock-raw", "bun.lock"],
-      ["indent-rs", "packages/core/vendor/markdown-boundary/src/indent.rs"],
-      ["lib-rs", "packages/core/vendor/markdown-boundary/src/lib.rs"],
-      ["claude-transform", "packages/acp/vendor/adapters/claude/sdk-transform.mjs"],
-      ["tty-host-mjs", "packages/cli/vendor/tty/host.mjs"],
-    ]) {
-      await withSameLengthRestoredEdit(join(checkoutDir, rel), swapFirstSpaceOrTab, async () => {
-        await assertOfflineRefusal(
-          `fixed-${label}`,
-          ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-          /changed since Bun setup|setup-bun\.ts|bun\.lock/i,
-        );
-      });
-    }
-
-    // Damaged fixed payload & symlinked regular fixed payload (`packages/core/generated/markdown-boundary.ts`).
-    const markdownPath = join(checkoutDir, "packages/core/generated/markdown-boundary.ts");
-    // oxlint-disable-next-line local/no-sync-filesystem
-    const originalMarkdownBytes = readFileSync(markdownPath);
-    // oxlint-disable-next-line local/no-sync-filesystem
-    writeFileSync(
-      markdownPath,
-      Buffer.concat([originalMarkdownBytes, Buffer.from("\n// damaged\n")]),
-    );
-    try {
-      await assertAllThreeRoutesRefuse(
-        "damaged-markdown",
-        /markdown-boundary\.ts|hash|sha|mismatch|setup-bun\.ts/i,
-      );
-      // Replace regular fixed payload with symlink to identical copy
-      const mdCopy = join(damagedDir, "markdown-boundary-copy.ts");
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(mdCopy, originalMarkdownBytes);
-      // oxlint-disable-next-line local/no-sync-filesystem
-      rmSync(markdownPath, { force: true });
-      // oxlint-disable-next-line local/no-sync-filesystem
-      symlinkSync(mdCopy, markdownPath);
-      await assertOfflineRefusal(
-        "symlinked-markdown",
-        ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-        /expected a regular file|markdown-boundary\.ts/i,
-      );
-    } finally {
-      // oxlint-disable-next-line local/no-sync-filesystem
-      rmSync(markdownPath, { force: true });
-      // oxlint-disable-next-line local/no-sync-filesystem
-      writeFileSync(markdownPath, originalMarkdownBytes);
-    }
-
-    // Readiness record remained untouched across all F4 and F5 trials before repeat-setup invalidation.
-    if (sha256File(bunMarkerPath) !== markerShaAfterSetup) {
-      throw new Error("[damaged] node_modules/.xmd-bun-prepared.json mutated during F4/F5 trials");
-    }
-
-    // 5e. Repeat `setup-bun.ts` on an already-prepared tree invalidates readiness first and fails fresh-tree check.
-    await assertOfflineRefusal(
-      "repeat-setup-invalidation",
-      ["--no-install", "--no-env-file", "scripts/setup-bun.ts"],
-      /fresh|clean checkout|already|node_modules/i,
-    );
-    if (lstatOrNone(bunMarkerPath) !== undefined) {
-      throw new Error(
-        `[damaged:repeat-setup-invalidation] ${preparedMod.BUN_PREPARED_MARKER} still exists after repeat setup`,
-      );
-    }
-    await assertOfflineRefusal(
-      "post-invalidation-web-only",
-      ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--web-only"],
-      /\.xmd-bun-prepared\.json|setup-bun\.ts|unprepared/i,
-    );
-
-    if (listDirSync(damagedCacheDir).length !== 0) {
-      throw new Error(
-        `[damaged] damaged-state BUN_INSTALL_CACHE_DIR was written: [${listDirSync(damagedCacheDir).join(", ")}]`,
-      );
-    }
-    if (damagedRegistry.hits.length !== 0) {
-      throw new Error(
-        `[damaged] monitored registry received requests: ${damagedRegistry.hits.join(", ")}`,
-      );
-    }
-    if (sha256File(join(checkoutDir, "bun.lock")) !== lockBefore) {
-      throw new Error("[damaged] bun.lock changed during damaged-state refusals");
-    }
-    if (sha256File(fullBinPath) !== fullBinShaTracked) {
-      throw new Error("[damaged] existing full binary changed during damaged-state refusals");
-    }
-
-    console.log(
-      "[phase 6/6] passed offline F4/F5 damaged-state, editable-Web, SYN45-docs, alias and repeat-setup regressions (0 cache files, 0 registry hits)",
-    );
-    assertEqualGeneratedSnapshots(
-      "source-repo-generated",
-      sourceGeneratedBefore,
-      snapshotGeneratedDirs(options.sourceRepo),
-    );
   } finally {
-    await damagedRegistry.close();
+    await probeServer.close();
   }
 }
 

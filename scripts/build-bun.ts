@@ -14,7 +14,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import {
   assertBunPrepared,
@@ -89,10 +89,10 @@ async function runCli(args: readonly string[]): Promise<void> {
       cwd: process.cwd(),
       rawOut: command.rawOut,
     });
-    const helperPath = assertHelperPresent(root, "scripts/lib/build-bun.ts");
+    assertHelperPresent(root, "scripts/lib/build-bun.ts");
     const { main } = await import("effection");
-    const { buildBunWeb } = await import(pathToFileURL(helperPath).href);
-    const { byteLength } = await import(pathToFileURL(join(root, "scripts/lib/web-client-module.ts")).href);
+    const { buildBunWeb } = await import("./lib/build-bun.ts");
+    const { byteLength } = await import("./lib/web-client-module.ts");
     await main(function* () {
       const { output, result } = yield* buildBunWeb({
         root: rootUrl,
@@ -114,9 +114,9 @@ async function runCli(args: readonly string[]): Promise<void> {
     cwd: process.cwd(),
     rawOut: undefined,
   });
-  const helperPath = assertHelperPresent(root, "scripts/lib/build-bun.ts");
+  assertHelperPresent(root, "scripts/lib/build-bun.ts");
   const { main } = await import("effection");
-  const { buildBunFull } = await import(pathToFileURL(helperPath).href);
+  const { buildBunFull } = await import("./lib/build-bun.ts");
   await main(function* () {
     yield* buildBunFull({
       root: rootUrl,

@@ -472,7 +472,7 @@ export function admitTransferPacket({
   git,
 }: AdmitTransferOptions): AdmittedTransfer | undefined {
   const roles = rolesForTarget(target);
-  const needsTransfer = roles.markdown === "transfer" || roles.tty === "transfer";
+  const needsTransfer = targetRequiresTransfer(target);
   if (!needsTransfer) {
     if (fromDir !== undefined) {
       throw new Error(
@@ -658,8 +658,7 @@ export function verifyRecordedTransferProvenance(
   git?: Pick<GitTransferProbe, "head">,
   expectedFiles?: Readonly<Record<string, string>>,
 ): void {
-  const roles = rolesForTarget(target);
-  const needsTransfer = roles.markdown === "transfer" || roles.tty === "transfer";
+  const needsTransfer = targetRequiresTransfer(target);
   if (!needsTransfer) {
     if (provenance !== undefined) {
       throw new Error(
