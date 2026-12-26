@@ -688,8 +688,18 @@ describe("GitHub Actions workflow runs", () => {
       [REPOSITORY],
       () => undefined,
     );
-    // Expects the credential to be named as the problem.
-    expect(yield* failure(get, anonymous)).toContain("requires a GitHub credential");
+    // Runs both reads through a document, since each names itself in the message.
+    for (const [element, name] of [
+      // Exercises the listing read.
+      ["<GitHub.Actions.Runs", "<GitHub.Actions.Runs>"],
+      // Exercises the single-run read.
+      [get, "<GitHub.Actions.Runs.Get>"],
+    ] as const) {
+      // Expects the exact approved message.
+      expect(yield* failure(element, anonymous)).toBe(
+        `Error: ${name}: XMD has no GitHub credential. Configure one with read access to Actions runs.`,
+      );
+    }
     // Expects nothing to have been sent without one.
     expect(anonymous.requests).toEqual([]);
 
