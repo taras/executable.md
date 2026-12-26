@@ -276,6 +276,8 @@ describe("session ownership between the Deno and standalone Bun builds", () => {
         expect(starts.filter((entry) => entry.resumed === false)).toHaveLength(1);
         if (expected.resumed) {
           expect(starts.filter((entry) => entry.resumed === true).length).toBeGreaterThan(0);
+        } else {
+          expect(starts).toHaveLength(1);
         }
         expect(events.filter((entry) => entry.event === "prompt")).toHaveLength(expected.prompts);
       }
