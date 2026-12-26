@@ -703,6 +703,22 @@ describe("GitHub Actions workflow runs", () => {
     // Expects nothing to have been sent without one.
     expect(anonymous.requests).toEqual([]);
 
+    // Builds a host whose credential lookup fails with private text.
+    const locked = provider(
+      () => ok(PAYLOAD),
+      [REPOSITORY],
+      () => {
+        // Stands in for a credential source that raises instead of answering.
+        throw new Error("private-credential-detail");
+      },
+    );
+    // Expects the exact approved message, which leaves no room for the source's own text.
+    expect(yield* failure(get, locked)).toBe(
+      "Error: <GitHub.Actions.Runs.Get>: XMD couldn’t load a GitHub credential.",
+    );
+    // Expects the lookup to have failed before any request was sent.
+    expect(locked.requests).toEqual([]);
+
     // Builds a transport that fails with private text.
     const unreachable = provider(() => {
       // Stands in for a connection failure.
