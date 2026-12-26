@@ -1123,7 +1123,8 @@ Each prompt is one durable operation (`agent_prompt`). The record carries the
 prompt's identity and input, the agent and session identity, terminal status,
 stop reason, text (including partial text on failure), any structured failure,
 one optional canonical `configuration`, one optional list of `permissions`,
-one optional `usage` (see [Prompt usage](#prompt-usage)), and the optional
+one optional `usage` (see [Prompt usage](#prompt-usage)), the optional
+`contextCompactions` count ([Confirmed context compactions](#confirmed-context-compactions)), and the optional
 `withheld` marker of a held conversation's withheld reply.
 The configuration is retained only after the provider emits `started`: a turn
 that started is one the provider put under exactly those settings, while a
@@ -1201,6 +1202,25 @@ responses and retirements continue through their own event handling.
 
 Activity is transient. Prompt reply concatenation, durable publication and
 replay use the same text and results as a turn without activity.
+
+### Confirmed context compactions
+
+A provider emits `{ type: "context_compacted" }` only for a confirmed completion.
+Structured ACP `compaction_update` with status `completed` establishes completion;
+a summary chunk, start, failure or cancellation does not. The ACP reader
+remembers completion IDs only within the owning turn and emits once per ID.
+Distinct compactions produce distinct events. Provider transport banners and
+summaries never become reply text or generated XMD. Bundled adapters normalize
+completion evidence at its source rather than matching assistant prose.
+
+The canonical Prompt record retains optional `contextCompactions`, a nonnegative
+integer count. Writers omit zero; absent historical values mean zero. IDs,
+summaries, details and status text are not retained. Confirmed completions remain
+part of an acknowledged failed or cancelled Prompt. The existing live publisher
+observation carries the same optional cumulative count alongside its text
+snapshot. Disclosure and withdrawal apply to the whole observation: withdrawal
+clears the visible count and no further observation is offered afterwards.
+The count changes neither reply concatenation nor usage.
 
 ### Saved Prompt failure details
 

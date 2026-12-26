@@ -315,8 +315,14 @@ function stubStream(
       }
       const events: AgentPromptEvent[] = [
         started,
+        ...(content === "compact" || content === "compact-cancel"
+          ? [{ type: "context_compacted" as const }, { type: "context_compacted" as const }]
+          : []),
         { type: "text_delta", text: `[${content}]` },
-        { type: "terminal", status: fail ? "failed" : "completed" },
+        {
+          type: "terminal",
+          status: content === "compact-cancel" ? "cancelled" : fail ? "failed" : "completed",
+        },
       ];
       let index = 0;
       let asked = false;
@@ -1864,6 +1870,94 @@ describe("AFP — a publisher that never appends retains nothing", () => {
     expect(String((refused as Error).message)).toContain("must also begin each turn");
     // Nothing reached the provider, because the document never ran.
     expect(trace.prompts).toEqual([]);
+  });
+
+  it("1895: withdrawal ends observations even when later compactions complete", function* () {
+    const seen: { text: string | null; count?: number }[] = [];
+    const credential = ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789"].join("");
+    yield* runDoc('<Prompt text="withdraw" />\n', {
+      *handler() {
+        yield* useAgentPromptPublisher({
+          *begin() {
+            return {};
+          },
+          *observe(value) {
+            seen.push({ text: value.text, count: value.contextCompactions });
+          },
+          *publish(publication) {
+            yield* publication.append();
+          },
+        });
+        yield* Agent.around({
+          *prompt() {
+            return {
+              *[Symbol.iterator]() {
+                const events: AgentPromptEvent[] = [
+                  { type: "started", agent: "test", session: { sessionKey: "test", cwd: "." } },
+                  { type: "context_compacted" },
+                  { type: "text_delta", text: credential },
+                  { type: "context_compacted" },
+                  { type: "text_delta", text: "later" },
+                  { type: "terminal", status: "completed" },
+                ];
+                let at = 0;
+                return {
+                  *next() {
+                    return at < events.length
+                      ? { done: false, value: events[at++]! }
+                      : { done: true, value: credential + "later" };
+                  },
+                };
+              },
+            };
+          },
+        });
+      },
+    });
+    expect(seen.map((value) => value.text)).toEqual(["", null]);
+    expect(seen[0]?.count).toBe(1);
+  });
+
+  it("1895: canonical count is cumulative, retained separately and backward readable", function* () {
+    for (const [content, fail] of [
+      ["compact", false],
+      ["compact", true],
+      ["compact-cancel", false],
+    ] as const) {
+      const observed: (number | undefined)[] = [];
+      const { events } = yield* runDoc(`<Prompt text="${content}" />\n`, {
+        fail,
+        *handler() {
+          yield* useAgentPromptPublisher({
+            *begin() {
+              return {};
+            },
+            *observe(value) {
+              observed.push(value.contextCompactions);
+            },
+            *publish(publication) {
+              yield* publication.append();
+            },
+          });
+        },
+      });
+      const [prompt] = promptRecords(events);
+      expect(prompt?.value.contextCompactions).toBe(2);
+      expect(prompt?.value.text).toBe(`[${content}]`);
+      expect(observed).toEqual([1, 2, 2]);
+      expect(parsePromptRecord(prompt?.value)?.contextCompactions).toBe(2);
+      for (const invalid of [-1, 0.5, "2", null, Infinity]) {
+        expect(parsePromptRecord({ ...prompt?.value, contextCompactions: invalid })).toBe(
+          undefined,
+        );
+      }
+      expect(
+        parsePromptRecord({ ...prompt?.value, contextCompactions: 0 })?.contextCompactions,
+      ).toBe(undefined);
+      expect(
+        parsePromptRecord({ ...prompt?.value, contextCompactions: undefined })?.contextCompactions,
+      ).toBe(undefined);
+    }
   });
 
   it("AFP3: control — the same publisher that begins each turn installs and publishes", function* () {

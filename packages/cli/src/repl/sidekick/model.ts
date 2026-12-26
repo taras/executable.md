@@ -288,6 +288,7 @@ export function replyFailureText(agent: string, failure: string, refused?: numbe
  * reply rather than a reconstructed one.
  */
 export interface SidekickSavedTurn {
+  readonly contextCompactions?: number;
   /** The CLI conversation whose records hold this turn. */
   readonly conversation: string;
   /** The agent that conversation was opened with, from that conversation. */
@@ -1141,6 +1142,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     name: string;
     sessionKey: string | undefined;
     status: PromptRecord["status"];
+    contextCompactions?: number;
     usage?: ReplUsage;
     recovery?: PromptRecovery;
     incomplete: { output: string; failure: string } | undefined;
@@ -1353,6 +1355,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           // no membership, and an earlier turn's key is not substituted for it.
           sessionKey: prompt.sessionKey.length === 0 ? undefined : prompt.sessionKey,
           status: prompt.status,
+          contextCompactions: prompt.contextCompactions,
           usage: projectUsage(prompt.usage),
           ...(prompt.recovery === undefined ? {} : { recovery: { ...prompt.recovery } }),
           incomplete:
@@ -1619,6 +1622,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       name: one.name,
       sessionKey: one.sessionKey,
       status: one.status,
+      contextCompactions: one.contextCompactions,
       usage: one.usage,
       ...(one.recovery === undefined ? {} : { recovery: Object.freeze({ ...one.recovery }) }),
       asked:

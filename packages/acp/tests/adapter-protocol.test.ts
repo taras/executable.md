@@ -16,6 +16,7 @@
  * each identity is derived from its own session, so an adapter reporting
  * anything session-global hands at least one of them the other's answer.
  */
+import { z } from "zod";
 import { client, methods, ndJsonStream } from "@agentclientprotocol/sdk/unstable";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import { describe, it } from "@executablemd/test-support/bdd";
@@ -295,6 +296,34 @@ function selector(
 }
 const CLAUDE_ENV = { CLAUDE_CODE_EXECUTABLE: FAKE_CLAUDE };
 
+describe("1895 manual compaction transport", () => {
+  it("1895: manual Claude compaction never forwards its result status as a reply", function* () {
+    const adapter = yield* useAdapter("claude", {
+      ...CLAUDE_ENV,
+      FAKE_CLAUDE_COMPACTION: "1",
+      FAKE_CLAUDE_COMPACTION_RESULT_ONLY: "1",
+      FAKE_CLAUDE_RESULT_USAGE: JSON.stringify({
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      }),
+    });
+    yield* initialize(adapter);
+    const sessionId = yield* openSession(adapter);
+    yield* adapter.request("session/prompt", {
+      sessionId,
+      prompt: [{ type: "text", text: "/compact" }],
+    });
+    const updates = adapter.updates.map((value) =>
+      z.object({ sessionUpdate: z.string() }).passthrough().parse(value.update),
+    );
+    expect(updates.filter((value) => value.sessionUpdate === "compaction_update")).toHaveLength(2);
+    expect(JSON.stringify(updates)).not.toContain("Compacting completed.");
+    expect(JSON.stringify(updates)).not.toContain("Compacting...");
+  });
+});
+
 describe("Tier EA — the embedded adapters' prompt-response metadata", () => {
   it("EA1: Codex reports the exact App Server turn that completed the prompt", function* () {
     const adapter = yield* useAdapter("codex", CODEX_ENV);
@@ -311,6 +340,43 @@ describe("Tier EA — the embedded adapters' prompt-response metadata", () => {
     // Beside what the adapter already reported, never in place of it.
     expect(metaOf(response, "quota")).toBeDefined();
   });
+
+  for (const provider of ["codex", "claude"] as const) {
+    it(`1895: ${provider} emits distinct confirmed completions without reply banners`, function* () {
+      const adapter = yield* useAdapter(
+        provider,
+        provider === "codex"
+          ? { ...CODEX_ENV, FAKE_CODEX_COMPACTION: "1" }
+          : { ...CLAUDE_ENV, FAKE_CLAUDE_COMPACTION: "1" },
+      );
+      yield* initialize(adapter);
+      const sessionId = yield* openSession(adapter);
+      for (let turn = 0; turn < 2; turn++) {
+        const before = adapter.updates.length;
+        yield* prompt(adapter, sessionId);
+        const updates = adapter.updates.slice(before).map((value) =>
+          z
+            .object({
+              sessionUpdate: z.string(),
+              status: z.string().optional(),
+              content: z.object({ text: z.string().optional() }).passthrough().optional(),
+            })
+            .passthrough()
+            .parse(value.update),
+        );
+        const completions = updates.filter(
+          (value) => value.sessionUpdate === "compaction_update" && value.status === "completed",
+        );
+        expect(completions).toHaveLength(2);
+        const text = updates
+          .filter((value) => value.sessionUpdate === "agent_message_chunk")
+          .map((value) => value.content?.text ?? "")
+          .join("");
+        expect(text).not.toContain("Compacting");
+        expect(text).not.toContain("Context compacted");
+      }
+    });
+  }
 
   it("Codex emits a valid initial tool call for a completed subagent activity", function* () {
     const adapter = yield* useAdapter("codex", { ...CODEX_ENV, FAKE_CODEX_SUBAGENT_ACTIVITY: "1" });

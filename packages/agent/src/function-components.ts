@@ -406,6 +406,7 @@ export function* Prompt(props: Record<string, Json>): Operation<Json> {
  * so replay restores the identical failure without contacting the provider.
  */
 interface ConsumedTurn {
+  contextCompactions?: number;
   agent?: string;
   sessionKey?: string;
   sessionName?: string;
@@ -752,17 +753,23 @@ function liveObservation(
   carried: Carried,
 ): {
   /** Another piece of source arrived; offer what the whole of it now is. */
+  compacted(): Operation<void>;
   delta(text: string): Operation<void>;
   /** The stream returned this; offer it when the deltas did not already say it. */
   returned(text: string): Operation<void>;
 } {
   let accumulated = "";
+  let contextCompactions = 0;
   /** The last prefix this host was told, where it has been told one. */
   let offered: string | undefined;
   let withheld = false;
   function* tell(text: string | null): Operation<void> {
     try {
-      yield* observe({ begun: carried.begun, text });
+      yield* observe({
+        begun: carried.begun,
+        text,
+        ...(contextCompactions > 0 ? { contextCompactions } : {}),
+      });
     } catch (error) {
       // A trusted host failed its own operation. Carried rather than
       // classified: the catch below reads errors as what the agent did, and
@@ -787,6 +794,13 @@ function liveObservation(
     yield* tell(whole);
   }
   return {
+    *compacted(): Operation<void> {
+      if (!withheld) {
+        contextCompactions++;
+        offered = undefined;
+        yield* offer(accumulated);
+      }
+    },
     *delta(text: string): Operation<void> {
       accumulated += text;
       yield* offer(accumulated);
@@ -1003,6 +1017,12 @@ export function* runPrompt(
           if (event.session.agentSessionId !== undefined) {
             result.agentSessionId = event.session.agentSessionId;
           }
+        } else if (event.type === "context_compacted") {
+          result.contextCompactions = (result.contextCompactions ?? 0) + 1;
+          consumed.contextCompactions = result.contextCompactions;
+          if (watching !== undefined) {
+            yield* watching.compacted();
+          }
         } else if (event.type === "text_delta") {
           // Awaited here, before the next provider event is asked for: one
           // observation is in flight at a time, and there is no queue of them
@@ -1107,6 +1127,9 @@ export function* runPrompt(
     status,
     text: consumed.text,
   };
+  if (consumed.contextCompactions !== undefined) {
+    record.contextCompactions = consumed.contextCompactions;
+  }
   if (record.sessionKey.length > 0) {
     const enclosingSession = yield* AgentInternal.operations.sessionUse;
     const usesEnclosingSession =

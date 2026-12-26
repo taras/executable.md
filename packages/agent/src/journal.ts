@@ -118,6 +118,7 @@ export interface PromptPermission {
 }
 
 export interface PromptRecord {
+  contextCompactions?: number;
   sequence: number;
   agent: string;
   sessionKey: string;
@@ -780,6 +781,9 @@ function serializePromptRecord(record: PromptRecord): Json {
     status: record.status,
     text: record.text,
   };
+  if (record.contextCompactions !== undefined && record.contextCompactions > 0) {
+    payload.contextCompactions = record.contextCompactions;
+  }
   if (record.sessionName !== undefined && record.sessionKey.length > 0) {
     payload.sessionName = record.sessionName;
   }
@@ -991,6 +995,18 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     return undefined;
   }
   const record: PromptRecord = { sequence, agent, sessionKey, status, text };
+  if (value.contextCompactions !== undefined) {
+    if (
+      typeof value.contextCompactions !== "number" ||
+      !Number.isSafeInteger(value.contextCompactions) ||
+      value.contextCompactions < 0
+    ) {
+      return undefined;
+    }
+    if (value.contextCompactions > 0) {
+      record.contextCompactions = value.contextCompactions;
+    }
+  }
   if (value.sessionName !== undefined) {
     if (typeof value.sessionName !== "string") {
       return undefined;

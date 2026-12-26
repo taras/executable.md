@@ -234,6 +234,7 @@ function awaiting(what: string, reached: Operation<boolean>): Operation<void> {
 
 /** What one turn does, and where it waits while doing it. */
 interface Script {
+  readonly contextCompactions?: number;
   /** Hold before producing anything, which is a turn that stays queued. */
   readonly queued?: true;
   /** Hold after the first delta, which is a turn that stays streaming. */
@@ -362,6 +363,7 @@ function one(
       const agent =
         typeof options?.agent === "string" ? options.agent : (defaultAgent ?? "stub-agent");
       let stage = 0;
+      let compactions = script.contextCompactions ?? 0;
       let announced = false;
       let asked = false;
       // Which turn this is. Two spawns may be written identically and may reach
@@ -404,6 +406,10 @@ function one(
               stub.outcomes.set(wanted.toolCallId, outcome);
               stub.answers.set(wanted.toolCallId, (stub.answers.get(wanted.toolCallId) ?? 0) + 1);
             }
+          }
+          if (stage === 1 && compactions > 0) {
+            compactions--;
+            return { done: false, value: { type: "context_compacted" } };
           }
           if (stage === 1) {
             stage = 2;
@@ -3494,6 +3500,48 @@ describe("U1 — a row's rectangle does not bound its text (#875 R1)", () => {
 describe("U9 — two entries whose Prompts share one durable name", () => {
   beforeAll(() => useTempFileCompiler());
   beforeEach(journalBeforeEach(OWNER));
+
+  it("1895: ordinary Agent notices use the owning live and retained turn", function* () {
+    const { session, stub, holder } = yield* asking(
+      { compact: { contextCompactions: 2, streaming: true } },
+      "deny-all",
+      onePromptAt("compact"),
+    );
+    yield* until(session, "the streamed count", () =>
+      session.agent.turns.some((turn) => turn.contextCompactions === 2),
+    );
+    for (const size of [
+      { columns: 160, rows: 36 },
+      { columns: 120, rows: 30 },
+      { columns: 72, rows: 20 },
+    ]) {
+      const before = reading(onSessions(session), session, size);
+      const rows = yield* describedBy(before);
+      const notices = rows.filter((row) => row.label.trim() === "Context compacted");
+      expect(notices).toHaveLength(2);
+    }
+    expect(session.agent.turns[0]?.text).not.toContain("Context compacted");
+    stub.stream("root");
+    expect((yield* session.join()).ok).toBe(true);
+    const after = reading(initialState("agents"), session);
+    expect(
+      (yield* describedBy(after)).filter((row) => row.label === "Context compacted"),
+    ).toHaveLength(2);
+    expect(session.model.entries[0]?.turns[0]?.contextCompactions).toBe(2);
+    expect(session.model.entries[0]?.turns[0]?.status).toBe("completed");
+    const reopened = granted(
+      yield* openReplSession({
+        execution: execution(new InMemoryStream(yield* holder.stream.readAll())),
+        installations: installations(),
+        generated: ordinaryGeneratedSelection(),
+      }),
+    );
+    expect(
+      (yield* describedBy(reading(initialState("agents"), reopened))).filter(
+        (row) => row.label === "Context compacted",
+      ),
+    ).toHaveLength(2);
+  });
 
   it("U9: each entry's turn shows once and resolves to its own record", function* () {
     const stub = createStub({ two: { unrecorded: true } });

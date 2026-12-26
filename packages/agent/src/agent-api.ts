@@ -133,6 +133,7 @@ export type AgentPromptEvent =
   | ChildAnswerPromptEvent
   | { type: "started"; agent: Agent; session: Session; sessionName?: string }
   | { type: "text_delta"; text: string }
+  | { type: "context_compacted" }
   | { type: "tool_activity"; toolCallId: string; label: string }
   | { type: "shell_activity"; toolCallId: string; phase: "entered" | "exited" }
   | {

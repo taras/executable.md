@@ -177,7 +177,7 @@ export interface ScriptedTurn {
    * in the script.
    */
   readonly deltas?: readonly string[];
-  readonly activity?: readonly Extract<AcpRuntimeEvent, { type: "tool_call" }>[];
+  readonly activity?: readonly AcpRuntimeEvent[];
   /**
    * Hold this turn once it has streamed this many pieces.
    *

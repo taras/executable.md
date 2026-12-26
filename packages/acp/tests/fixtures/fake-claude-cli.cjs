@@ -396,32 +396,62 @@ process.stdin.on("data", (chunk) => {
     // Echo the user message back, the way the CLI replays a queued turn.
     emit({ ...message, session_id: SESSION, isReplay: true, parent_tool_use_id: null });
 
-    // The answer, carrying the uuid a client must be able to resume from.
-    emit({
-      type: "assistant",
-      parent_tool_use_id: null,
-      error: null,
-      uuid: UUID,
-      session_id: SESSION,
-      message: {
-        id: "msg_fake",
-        type: "message",
-        role: "assistant",
-        model: running(),
-        content: [{ type: "text", text: REPLY, citations: null }],
-        stop_reason: "end_turn",
-        stop_sequence: null,
-        container: null,
-        usage: usage(),
-      },
-    });
+    if (process.env.FAKE_CLAUDE_COMPACTION) {
+      const status = (value) =>
+        emit({
+          type: "system",
+          subtype: "status",
+          session_id: SESSION,
+          uuid: crypto.randomUUID(),
+          ...value,
+        });
+      const boundary = (uuid) =>
+        emit({
+          type: "system",
+          subtype: "compact_boundary",
+          uuid,
+          session_id: SESSION,
+          compact_metadata: { trigger: "auto", pre_tokens: 1000 },
+        });
+      status({ status: "compacting" });
+      boundary("boundary-a");
+      status({ status: null, compact_result: "success" });
+      boundary("boundary-a");
+      status({ status: "compacting" });
+      status({ status: null, compact_result: "failed" });
+      status({ status: "compacting" });
+      status({ status: null, compact_result: "success" });
+      boundary("boundary-b");
+    }
+
+    if (!process.env.FAKE_CLAUDE_COMPACTION_RESULT_ONLY) {
+      // The answer, carrying the uuid a client must be able to resume from.
+      emit({
+        type: "assistant",
+        parent_tool_use_id: null,
+        error: null,
+        uuid: UUID,
+        session_id: SESSION,
+        message: {
+          id: "msg_fake",
+          type: "message",
+          role: "assistant",
+          model: running(),
+          content: [{ type: "text", text: REPLY, citations: null }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          container: null,
+          usage: usage(),
+        },
+      });
+    }
 
     emit({
       type: "result",
       subtype: "success",
       stop_reason: null,
       is_error: false,
-      result: REPLY,
+      result: process.env.FAKE_CLAUDE_COMPACTION_RESULT_ONLY ? "Compacting completed." : REPLY,
       errors: [],
       duration_ms: 1,
       duration_api_ms: 1,

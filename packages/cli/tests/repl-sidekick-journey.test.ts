@@ -67,7 +67,7 @@ import { openReplSession } from "../src/repl/session.ts";
 import { Markdown, sourceDigest, previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import type { SidekickReading } from "../src/repl/sidekick/model.ts";
-import { sidekickChatLines } from "../src/repl/application.ts";
+import { sidekickChatLines, type ReplSidekickChatRow } from "../src/repl/application.ts";
 import {
   createSidekickRowProjection,
   sidekickChatRows,
@@ -1803,6 +1803,66 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
       expect(after[0]?.text).toBe("Visible.");
     }
   }
+
+  it("1895: a control-bearing turn keeps live and reopened compaction notices separate", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      activity: ["a", "a", "b"].map((compactionId) => ({
+        type: "status",
+        text: "provider summary",
+        tag: "compaction_update",
+        compaction: { compactionId, status: "completed" },
+      })),
+      deltas: ["<Output>Visible.</Output>\n<REPL.Bindings />", "\n"],
+      holdAfter: 4,
+    });
+    held.fake.script({ reply: "<Output>Done.</Output>\n" });
+    const notices = (chat: readonly ReplSidekickChatRow[], conversation: string | undefined) =>
+      sidekickChatLines({
+        chat,
+        turns: [],
+        busy: false,
+        agent: AGENT,
+        refusal: undefined,
+        question: undefined,
+        conversation: conversation,
+        requested: undefined,
+        verified: undefined,
+        reading: conversation,
+        setup: undefined,
+        current: true,
+        availability: { chats: [], sessions: [], refusal: undefined },
+      }).filter((line) => line.text.trim() === "Context compacted");
+    const task = yield* spawn(() => held.owner.message("inspect"));
+    yield* held.fake.streamingTurns(1);
+    yield* awaited(
+      "compactions in the live preview",
+      () =>
+        held.owner.previewing?.contextCompactions === 2 &&
+        held.owner.previewing.output === "Visible.",
+    );
+    const during = held.owner.reading;
+    if (!during.ok) {
+      throw during.error;
+    }
+    const before = sidekickChatRows(during.value, held.owner.previewing).filter(
+      (row) => row.kind !== "person",
+    );
+    expect(before).toHaveLength(1);
+    expect(before[0]?.contextCompactions).toBe(2);
+    expect(notices(before, during.value.active)).toHaveLength(2);
+    expect(before[0]?.text).toBe("Visible.");
+    held.fake.releaseDeltas();
+    expect((yield* task).ok).toBe(true);
+    const reopened = yield* projected(yield* records(held.execution));
+    const rows = sidekickChatRows(reopened, undefined);
+    expect(rows.reduce((count, row) => count + (row.contextCompactions ?? 0), 0)).toBe(2);
+    expect(notices(rows, reopened.active)).toHaveLength(2);
+    expect(reopened.operations.some((operation) => operation.component === "REPL.Bindings")).toBe(
+      true,
+    );
+    expect(JSON.stringify(rows)).not.toContain("provider summary");
+  });
 
   it("PV1: a failed generation leaves one Incomplete in the item it was shown in", function* () {
     yield* oneItem(true);
