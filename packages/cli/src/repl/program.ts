@@ -3685,7 +3685,7 @@ function* drive(
       // requested file did not open. A pane that hides the document says it.
       const failure =
         held?.notice !== undefined && (pending.pane !== "document" || pending.draft)
-          ? { refusal: held.notice, refusalOwner: "round" as const }
+          ? { refusal: held.notice.text, refusalOwner: "round" as const }
           : {};
       state = Object.freeze({
         ...state,
