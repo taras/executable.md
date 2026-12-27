@@ -1,7 +1,7 @@
 import { InitializeResponse, SetSessionConfigOptionResponse, ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk/unstable";
 import { AcpAgentInspection, AcpAgentInspectionOptions, AcpAgentRegistry, AcpInspectableAgentRegistry, DEFAULT_AGENT_NAME, createAgentRegistry } from "./agent-registry.js";
-import { n as AcpControlAuthority, t as AcpClient } from "./client-c6dc5b8b.js";
-import { C as NonInteractivePermissionPolicy, D as SessionRecord, O as PromptInput, S as McpServer$1, T as PermissionPolicy, _ as AcpProcessLifecycle, a as AcpElicitationHandler, c as AcpElicitationResponse, d as AcpPermissionDecision, f as AcpPermissionHandler, g as AcpProcessLaunchScope, h as AcpProcessLaunch, i as AcpElicitationContext, l as AcpJsonRpcMessage, m as AcpProcessExit, n as SystemPromptOption, o as AcpElicitationMode, p as AcpPermissionRequest, r as AcpClientOptions, s as AcpElicitationRequest, t as SessionAgentOptions, u as AcpMessageDirection, v as AcpProcessSpawnFailure, w as PermissionMode, x as AuthPolicy, y as AcpProcessStarted } from "./session-options-05e7f712.js";
+import { AcpClient, AcpControlAuthority } from "./client-c6dc5b8b.js";
+import { AcpClientOptions, AcpElicitationContext, AcpElicitationHandler, AcpElicitationMode, AcpElicitationRequest, AcpElicitationResponse, AcpJsonRpcMessage, AcpMessageDirection, AcpPermissionDecision, AcpPermissionHandler, AcpPermissionRequest, AcpProcessExit, AcpProcessLaunch, AcpProcessLaunchScope, AcpProcessLifecycle, AcpProcessSpawnFailure, AcpProcessStarted, AuthPolicy, McpServer as McpServer$1, NonInteractivePermissionPolicy, OutputErrorOrigin, PermissionMode, PermissionPolicy, PromptInput, SessionAgentOptions, SessionRecord, SystemPromptOption } from "./session-options-05e7f712.js";
 import "zod";
 export declare const REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE: "ACP_MODEL_UNSUPPORTED";
 type RequestedModelUnsupportedErrorCode = typeof REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE;
@@ -287,8 +287,8 @@ type AcpRuntimeEvent = {
   stream?: "output" | "thought";
   tag?: AcpSessionUpdateTag;
   /**
-   * Present when the originating ACP session update carried a non-empty
-   * `messageId`. Absent when the wire payload had no id.
+   * The exact `messageId` of the originating ACP session update. Absent when
+   * the wire id is missing, not a string, empty, or whitespace-only.
    * Opaque producer-supplied routing hint only: ACPX does not authenticate
    * this value. Do not treat it as proof of authorship or as an
    * authorization boundary. Useful for correlating chunks from the same
@@ -375,6 +375,22 @@ type AcpRuntimeTurnResultError = {
   code?: string;
   detailCode?: string;
   retryable?: boolean;
+  /** The layer that classified the failure, as recorded by acpx error normalization. */
+  origin?: OutputErrorOrigin;
+  /**
+   * Selected facts from an ACP-native error. Unlike streamed ACP messages, the
+   * terminal result never forwards other `data` fields. Treat these strings
+   * as untrusted, potentially sensitive agent output.
+   */
+  acp?: {
+    code: number;
+    message: string;
+    /** Present when the agent supplied a nonblank string `message` or any string `details`. */
+    data?: {
+      message?: string;
+      details?: string;
+    };
+  };
 };
 type AcpRuntimeTurnResult = {
   status: "completed";
@@ -720,6 +736,7 @@ declare class AcpRuntimeManager {
   private createSessionOwner;
   private saveSessionOwner;
   private routeOwnedSessionUpdate;
+  private ownsTurnUpdate;
   private routeOwnedClientOperation;
   private attachIdleProjection;
   private drainPendingSessionUpdates;
@@ -1016,4 +1033,3 @@ export declare function createRuntimeStore(options: {
   stateDir: string;
 }): AcpFileSessionStore;
 export { type AcpAgentInspection, type AcpAgentInspectionOptions, type AcpAgentRegistry, type AcpAgentSessionInfo, type AcpAgentSessionPage, type AcpElicitationContext, type AcpElicitationHandler, type AcpElicitationMode, type AcpElicitationRequest, type AcpElicitationResponse, type AcpFileSessionStore, type AcpFileSessionStoreOptions, type AcpFileSessionStorePruneOptions, type AcpFileSessionStorePruneResult, type AcpInspectableAgentRegistry, type AcpJsonRpcMessage, type AcpMessageDirection, type AcpPermissionDecision, type AcpPermissionHandler, type AcpPermissionRequest, type AcpProcessExit, type AcpProcessLaunch, type AcpProcessLaunchScope, type AcpProcessLifecycle, type AcpProcessSpawnFailure, type AcpProcessStarted, type AcpRuntime, type AcpRuntimeAgentInfo, type AcpRuntimeAvailableCommand, type AcpRuntimeCapabilities, type AcpRuntimeCompaction, type AcpRuntimeDoctorReport, type AcpRuntimeEnsureInput, type AcpRuntimeErrorCode, type AcpRuntimeEvent, type AcpRuntimeHandle, type AcpRuntimeOptions, type AcpRuntimePlanEntry, type AcpRuntimePromptMode, type AcpRuntimeSessionContext, type AcpRuntimeSessionMode, type AcpRuntimeSessionModels, type AcpRuntimeSessionPermissions, type AcpRuntimeSessionUsage, type AcpRuntimeStatus, type AcpRuntimeSteerInput, type AcpRuntimeTurn, type AcpRuntimeTurnAttachment, type AcpRuntimeTurnInput, type AcpRuntimeTurnResult, type AcpRuntimeTurnResultError, type AcpRuntimeUsageBreakdown, type AcpRuntimeUsageCost, type AcpSessionRecord, type AcpSessionStore, type AcpSessionUpdateTag, type AcpTextDeltaOriginMeta, DEFAULT_AGENT_NAME, type ForkAgentSessionOptions, type InspectAgentModelsOptions, type ListAgentSessionsOptions, type PermissionPolicy, type RequestedModelUnsupportedErrorCode, type RequestedModelUnsupportedReason, type SessionAgentOptions, type SessionWatchEvent, type SessionWatchResult, type SharedAcpRuntimeOptions, type SystemPromptOption, createAgentRegistry };
-//# sourceMappingURL=runtime.d.ts.map

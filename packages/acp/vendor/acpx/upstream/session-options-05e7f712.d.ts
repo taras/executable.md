@@ -1,12 +1,12 @@
 import { ChildProcess, SpawnOptions } from "node:child_process";
 import { AgentCapabilities, AnyMessage, ContentBlock, CreateElicitationRequest, ElicitationContentValue, JsonRpcId, McpServer, McpServer as McpServer$1, RequestPermissionRequest, SessionConfigOption, SessionNotification as SessionNotification$1, ToolKind } from "@agentclientprotocol/sdk/unstable";
-type PromptInput = ContentBlock[];
-type AcpPermissionRequest = {
+export type PromptInput = ContentBlock[];
+export type AcpPermissionRequest = {
   sessionId: string;
   raw: RequestPermissionRequest;
   inferredKind: ToolKind | undefined;
 };
-type AcpPermissionDecision = {
+export type AcpPermissionDecision = {
   outcome: "selected";
   optionId: string;
 } | {
@@ -20,13 +20,13 @@ type AcpPermissionDecision = {
 } | {
   outcome: "cancel";
 };
-type AcpPermissionHandler = (request: AcpPermissionRequest, context: {
+export type AcpPermissionHandler = (request: AcpPermissionRequest, context: {
   signal: AbortSignal;
 }) => Promise<AcpPermissionDecision | undefined>;
 declare const ACP_ELICITATION_MODES: readonly ["form", "url"];
-type AcpElicitationMode = (typeof ACP_ELICITATION_MODES)[number];
-type AcpElicitationRequest = CreateElicitationRequest;
-type AcpElicitationContext = {
+export type AcpElicitationMode = (typeof ACP_ELICITATION_MODES)[number];
+export type AcpElicitationRequest = CreateElicitationRequest;
+export type AcpElicitationContext = {
   /** Exact JSON-RPC id of the outer `elicitation/create` request. */
   requestId: JsonRpcId;
   /** Aborts with the request itself or its owning prompt turn/session. */
@@ -35,7 +35,7 @@ type AcpElicitationContext = {
 type AcpElicitationResponseMeta = {
   _meta?: Record<string, unknown> | null;
 };
-type AcpElicitationResponse = ({
+export type AcpElicitationResponse = ({
   action: "accept";
   content?: Record<string, ElicitationContentValue> | null;
 } & AcpElicitationResponseMeta) | ({
@@ -43,16 +43,16 @@ type AcpElicitationResponse = ({
 } & AcpElicitationResponseMeta) | ({
   action: "cancel";
 } & AcpElicitationResponseMeta);
-type AcpElicitationHandler = (request: AcpElicitationRequest, context: AcpElicitationContext) => Promise<AcpElicitationResponse>;
+export type AcpElicitationHandler = (request: AcpElicitationRequest, context: AcpElicitationContext) => Promise<AcpElicitationResponse>;
 declare const PERMISSION_MODES: readonly ["approve-all", "approve-reads", "deny-all"];
-type PermissionMode = (typeof PERMISSION_MODES)[number];
+export type PermissionMode = (typeof PERMISSION_MODES)[number];
 declare const AUTH_POLICIES: readonly ["skip", "fail"];
-type AuthPolicy = (typeof AUTH_POLICIES)[number];
+export type AuthPolicy = (typeof AUTH_POLICIES)[number];
 declare const NON_INTERACTIVE_PERMISSION_POLICIES: readonly ["deny", "fail"];
-type NonInteractivePermissionPolicy = (typeof NON_INTERACTIVE_PERMISSION_POLICIES)[number];
+export type NonInteractivePermissionPolicy = (typeof NON_INTERACTIVE_PERMISSION_POLICIES)[number];
 declare const PERMISSION_POLICY_ACTIONS: readonly ["approve", "deny", "escalate"];
 type PermissionPolicyAction = (typeof PERMISSION_POLICY_ACTIONS)[number];
-type PermissionPolicy = {
+export type PermissionPolicy = {
   autoApprove?: string[];
   autoDeny?: string[];
   escalate?: string[];
@@ -71,9 +71,11 @@ type PermissionEscalationEvent = {
   message: string;
   timestamp: string;
 };
-type AcpJsonRpcMessage = AnyMessage;
-type AcpMessageDirection = "outbound" | "inbound";
-type PermissionStats = {
+export type AcpJsonRpcMessage = AnyMessage;
+export type AcpMessageDirection = "outbound" | "inbound";
+declare const OUTPUT_ERROR_ORIGINS: readonly ["cli", "runtime", "queue", "acp"];
+export type OutputErrorOrigin = (typeof OUTPUT_ERROR_ORIGINS)[number];
+export type PermissionStats = {
   requested: number;
   approved: number;
   denied: number;
@@ -96,7 +98,7 @@ type SessionEventLog = {
   last_write_at?: string;
   last_write_error?: string | null;
 };
-type AcpProcessLaunchScope = Readonly<{
+export type AcpProcessLaunchScope = Readonly<{
   kind: "client";
 }> | Readonly<{
   kind: "runtime-session";
@@ -105,22 +107,22 @@ type AcpProcessLaunchScope = Readonly<{
   kind: "runtime-probe";
   agent: string;
 }>;
-type AcpProcessLaunch = Readonly<{
+export type AcpProcessLaunch = Readonly<{
   launchId: string;
   scope: AcpProcessLaunchScope;
   command: string;
   args: readonly string[];
   cwd: string;
 }>;
-type AcpProcessStarted = AcpProcessLaunch & Readonly<{
+export type AcpProcessStarted = AcpProcessLaunch & Readonly<{
   pid: number;
   startedAt: string;
 }>;
-type AcpProcessSpawnFailure = AcpProcessLaunch & Readonly<{
+export type AcpProcessSpawnFailure = AcpProcessLaunch & Readonly<{
   error: unknown;
   failedAt: string;
 }>;
-type AcpProcessExit = AcpProcessStarted & Readonly<{
+export type AcpProcessExit = AcpProcessStarted & Readonly<{
   exitCode: number | null;
   signal: NodeJS.Signals | null;
   exitedAt: string;
@@ -132,15 +134,15 @@ type AcpProcessExit = AcpProcessStarted & Readonly<{
  * terminated before the error is returned. Failure and exit hooks are
  * best-effort observations and cannot replace the launch or exit outcome.
  */
-type AcpProcessLifecycle = {
+export type AcpProcessLifecycle = {
   onBeforeSpawn?: (launch: AcpProcessLaunch) => Promise<void> | void;
   onSpawned?: (process: AcpProcessStarted) => Promise<void> | void;
   onSpawnFailed?: (failure: AcpProcessSpawnFailure) => Promise<void> | void;
   onExit?: (exit: AcpProcessExit) => Promise<void> | void;
 };
 /** Agent child-environment controls forwarded unchanged to `AcpClient`. */
-type AgentProcessEnvironment = Pick<AcpClientOptions, "agentProcessEnv" | "agentProcessEnvAllow" | "agentProcessEnvBlock">;
-type AcpClientOptions = {
+export type AgentProcessEnvironment = Pick<AcpClientOptions, "agentProcessEnv" | "agentProcessEnvAllow" | "agentProcessEnvBlock">;
+export type AcpClientOptions = {
   agentCommand: string;
   agentArgv?: string[];
   /** Trusted child-only environment overlay; never persisted as session options. */
@@ -278,6 +280,8 @@ type SessionAcpxState = {
   current_mode_id?: string;
   desired_mode_id?: string;
   desired_config_options?: Record<string, string>;
+  /** Keep deferred speed choices and distinguish a legacy Fast disable from combined Off. */
+  pending_codex_speed?: "fast-mode" | "ultrafast-mode" | "selector";
   current_model_id?: string;
   available_models?: string[];
   available_model_names?: Record<string, string>;
@@ -306,7 +310,7 @@ type SessionAgentInfo = {
   version: string;
   title?: string;
 };
-type SessionRecord = {
+export type SessionRecord = {
   schema: typeof SESSION_RECORD_SCHEMA;
   acpxRecordId: string;
   acpSessionId: string;
@@ -344,10 +348,10 @@ type SessionRecord = {
   acpx?: SessionAcpxState;
   importedFrom?: SessionImportedFrom;
 };
-type SystemPromptOption = string | {
+export type SystemPromptOption = string | {
   append: string;
 };
-type SessionAgentOptions = {
+export type SessionAgentOptions = {
   model?: string;
   allowedTools?: string[];
   /**
@@ -370,5 +374,4 @@ type SessionAgentOptions = {
    */
   env?: Record<string, string>;
 };
-export { NonInteractivePermissionPolicy as C, SessionRecord as D, PermissionStats as E, PromptInput as O, McpServer as S, PermissionPolicy as T, AcpProcessLifecycle as _, AcpElicitationHandler as a, AgentProcessEnvironment as b, AcpElicitationResponse as c, AcpPermissionDecision as d, AcpPermissionHandler as f, AcpProcessLaunchScope as g, AcpProcessLaunch as h, AcpElicitationContext as i, AcpJsonRpcMessage as l, AcpProcessExit as m, SystemPromptOption as n, AcpElicitationMode as o, AcpPermissionRequest as p, AcpClientOptions as r, AcpElicitationRequest as s, SessionAgentOptions as t, AcpMessageDirection as u, AcpProcessSpawnFailure as v, PermissionMode as w, AuthPolicy as x, AcpProcessStarted as y };
-//# sourceMappingURL=session-options-05e7f712.d.ts.map
+export type { McpServer };

@@ -53,10 +53,10 @@ import {
 import { createEmbeddedAdapters, overlaidAdapterRegistry } from "../src/adapter-snapshots.ts";
 import { createAcpxSessionStore } from "../src/session-store.ts";
 import {
-  D as resolveAgentCommandParts,
-  f as resolveBuiltInAgentLaunch,
-  g as resolvePreferredInstalledAgentCommand,
-  w as normalizeAgentCommandInput,
+  resolveAgentCommandParts,
+  resolveBuiltInAgentLaunch,
+  resolvePreferredInstalledAgentCommand,
+  normalizeAgentCommandInput,
 } from "../vendor/acpx/generated/agent-registry-a37d3da6.js";
 import { AGENT_SOURCE } from "./released-peer.ts";
 import { readTextFile, writeTextFile } from "@effectionx/fs";

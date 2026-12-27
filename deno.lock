@@ -78,7 +78,7 @@
     "npm:@types/semver@^7.7.0": "7.7.1",
     "npm:@types/tar-stream@3.1.5": "3.1.5",
     "npm:acorn@^8.16.0": "8.16.0",
-    "npm:acpx@0.27.0": "0.27.0",
+    "npm:acpx@0.27.4": "0.27.4",
     "npm:ajv@^8.17.1": "8.20.0",
     "npm:chokidar@4.0.3": "4.0.3",
     "npm:effection@4.1.0": "4.1.0",
@@ -2394,8 +2394,8 @@
       "integrity": "sha512-UVJyE9MttOsBQIDKw1skb9nAwQuR5wuGD3+82K6JgJlm/Y+KI92oNsMNGZCYdDsVtRHSak0pcV5Dno5+4jh9sw==",
       "bin": true
     },
-    "acpx@0.27.0": {
-      "integrity": "sha512-CSvn4bXyBrG5YF5ktX5e0uH+eV4n/qZYXv3v67xVkn9EEFkzPFUQcsYkGy5T4BKQxP8jC24J3+VQG75cNW1Yfw==",
+    "acpx@0.27.4": {
+      "integrity": "sha512-nQ6rkhunQaicFc4tK9emAPF8m2zcQKfRw3eFG0HSdlsZB2ZxVM4Yi4Tpcra+J3fCXVLrHI2nPuY86Id4bJEdAg==",
       "dependencies": [
         "@agentclientprotocol/sdk@2.15.0_zod@4.6.7",
         "@openclaw/fs-safe",
@@ -4294,14 +4294,14 @@
         "dependencies": [
           "npm:@agentclientprotocol/sdk@2.15.0",
           "npm:@openclaw/fs-safe@0.29.0",
-          "npm:acpx@0.27.0",
+          "npm:acpx@0.27.4",
           "npm:zod@4.6.7"
         ],
         "packageJson": {
           "dependencies": [
             "npm:@agentclientprotocol/sdk@2.15.0",
             "npm:@openclaw/fs-safe@0.29.0",
-            "npm:acpx@0.27.0",
+            "npm:acpx@0.27.4",
             "npm:effection@4.1.0",
             "npm:zod@4.6.7"
           ]

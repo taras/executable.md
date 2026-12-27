@@ -1,13 +1,12 @@
 {
   "format": 1,
   "package": "acpx",
-  "version": "0.27.0",
+  "version": "0.27.4",
   "repository": "https://github.com/openclaw/acpx",
-  "commit": "4799452d51257f6dc1a7cd9ef4e47f3a532735ff",
+  "commit": "47803d471b470f25460d1faa12a3d1bcb10dbb5c",
   "behaviorallyPatched": [
     "generated/agent-registry-a37d3da6.js",
-    "generated/persistence-082ee9f8.js",
-    "generated/queue-owner-runtime-376e499c.js",
+    "generated/queue-owner-runtime-516db15c.js",
     "generated/runtime.d.ts",
     "generated/runtime.js",
     "generated/session-options-05e7f712.d.ts"
@@ -15,17 +14,11 @@
   "packagingAdapted": [
     "generated/agent-registry-a37d3da6.js",
     "generated/agent-registry.d.ts",
-    "generated/agent-session-id-7a98b9c3.js",
     "generated/client-c6dc5b8b.d.ts",
-    "generated/ipc-c789e01d.js",
-    "generated/lease-store-ae8fe9bc.js",
-    "generated/persistence-082ee9f8.js",
-    "generated/prompt-content-e7639c14.js",
-    "generated/queue-owner-runtime-376e499c.js",
+    "generated/queue-owner-runtime-516db15c.js",
     "generated/runtime.d.ts",
     "generated/runtime.js",
-    "generated/session-options-05e7f712.d.ts",
-    "generated/watch-724d29fd.js"
+    "generated/session-options-05e7f712.d.ts"
   ],
   "files": [
     {
@@ -36,12 +29,12 @@
     {
       "path": "PROVENANCE.md",
       "kind": "provenance",
-      "sha256": "eeec06b7a7583a4af5862ae5c20b8094a19b79d0cb00ef5943369165528dac30"
+      "sha256": "7ece55625d1eb11d4c2c78db170240e309a159075df862b86b2d1b09f65d2b34"
     },
     {
       "path": "generated/agent-registry-a37d3da6.js",
       "kind": "generated",
-      "sha256": "25c59611121a6106a39e2cde2901431b96bf6b8b8818db5e201450eaaec81c27"
+      "sha256": "eb0139f88d3a210eb2eb4835b9d81910e562f5000e2b9b5968cf5fbc6ad6425e"
     },
     {
       "path": "generated/agent-registry.d.ts",
@@ -49,125 +42,75 @@
       "sha256": "193dace5cdf9b9aaba275fe4bfeec11736529a224c7e8b5b3d19d1dd62985d03"
     },
     {
-      "path": "generated/agent-session-id-7a98b9c3.js",
-      "kind": "generated",
-      "sha256": "670ee15494f98e9ce3940e514ddd3b450d1d60a1c50c673a6b896e3464ce81e1"
-    },
-    {
       "path": "generated/client-c6dc5b8b.d.ts",
       "kind": "generated",
-      "sha256": "5d294a8e096d2ad7a0e14772081dd48350220f7f0d3186ac71bde2cb33488296"
+      "sha256": "dcb62665587287e110a8021ac3b8b6c1c71d5134b8cc77607afa38b2524e8c7c"
     },
     {
-      "path": "generated/ipc-c789e01d.js",
+      "path": "generated/queue-owner-runtime-516db15c.js",
       "kind": "generated",
-      "sha256": "54ee68e42ce33b2de33b66f7ad87182207bd7dd1c305abadf86d81ad65204b13"
-    },
-    {
-      "path": "generated/lease-store-ae8fe9bc.js",
-      "kind": "generated",
-      "sha256": "d0b2e6c259c13eba903ee39b726ea6302a4e02141e6617c2bc051a42ba8eabb8"
-    },
-    {
-      "path": "generated/persistence-082ee9f8.js",
-      "kind": "generated",
-      "sha256": "9d03384df14e8b550a787589f4c7b1b949e70e2139149cae01febfee74c1d5f5"
-    },
-    {
-      "path": "generated/prompt-content-e7639c14.js",
-      "kind": "generated",
-      "sha256": "bdc83b87353e41a163d2b4db856840aaf257e1583bf4484858a0421aba094f43"
-    },
-    {
-      "path": "generated/queue-owner-runtime-376e499c.js",
-      "kind": "generated",
-      "sha256": "3cfb5d650f2917686f2c384c7605986c72e2912e96840eaa087cb4f390ea3d8e"
+      "sha256": "56e7cae05ccea59c229f89bd058b96e3a68b6c166313913710e46bc86e89b2eb"
     },
     {
       "path": "generated/runtime.d.ts",
       "kind": "generated",
-      "sha256": "e41ad0feabb19395baccd096c1b9ae0cd0b346c05b7e145120ec8875ec4ed003"
+      "sha256": "6b8047c55ef8dc54f399e3ee62991d6f3da0765a36d0f8a97472883ac1701420"
     },
     {
       "path": "generated/runtime.js",
       "kind": "generated",
-      "sha256": "b2c9d4e805a039aabe803a057f7dedcbc32f613702089b3eef67db5f1c0c0af9"
+      "sha256": "e159edacb995f376ac3b84780d59e8822b14698538364cd48aba53d93a48235a"
     },
     {
       "path": "generated/session-options-05e7f712.d.ts",
       "kind": "generated",
-      "sha256": "49fc3775ead05a7d9940fc92210dece53fbe1db257a9d1964881e2a70a0f7773"
+      "sha256": "f185f3eb55ccebd8c1780d42dcb0e4e4fcedc117479e7260d647dfac59451f57"
     },
     {
       "path": "generated/watch-724d29fd.js",
       "kind": "generated",
-      "sha256": "c7be412f06d83c66a6565fface01510dde201a054c47e78b2b35b73e32287c68"
+      "sha256": "8c0985c032806718029895d9c73bb9b2e2bc46a9d9d0c8c6f39a3d57eeb1fd05"
     },
     {
       "path": "upstream/agent-registry-a37d3da6.js",
       "kind": "pristine",
-      "sha256": "db832eea1dd0130d87c55438405b12a62b5c3c58d3247733017a36359e0ffc30"
+      "sha256": "87f80396f15f8b3145090dda285776619b35b2484a2680e2872abc7346d78cd8"
     },
     {
       "path": "upstream/agent-registry.d.ts",
       "kind": "pristine",
-      "sha256": "a695088bf8d003781961db41ab418fa0c0e4c1da21366971f3dd87592045c3d1"
-    },
-    {
-      "path": "upstream/agent-session-id-7a98b9c3.js",
-      "kind": "pristine",
-      "sha256": "7943a483ce4a20cc07ad7e0f5d20720a34d7cb2f1bc32abd9d9d968ed981faf1"
+      "sha256": "886b47c7541519c65235f9b57cf6b94bbae43785808f1226e5d05d763594442a"
     },
     {
       "path": "upstream/client-c6dc5b8b.d.ts",
       "kind": "pristine",
-      "sha256": "b71ce41ce58884d53eeeed458060ee50c2683555a49634b21adf9a542855bafa"
+      "sha256": "02fb903671e1833b37aa6ade680adb411965b02307c764d1dc57bb36dfc17eb6"
     },
     {
-      "path": "upstream/ipc-c789e01d.js",
+      "path": "upstream/queue-owner-runtime-516db15c.js",
       "kind": "pristine",
-      "sha256": "787f8f13dd3c7d553efe3e604cb843448c093fcb49b9aac35fb8139200587ef5"
-    },
-    {
-      "path": "upstream/lease-store-ae8fe9bc.js",
-      "kind": "pristine",
-      "sha256": "02bea944744db5f42d13868d59bb747a72e7036d6e1eee6bc87868e406716cec"
-    },
-    {
-      "path": "upstream/persistence-082ee9f8.js",
-      "kind": "pristine",
-      "sha256": "d9993f00a75dbf8e4d1b122560164c26fe55a1cb4d0a1a6bb55d7450d593b2ad"
-    },
-    {
-      "path": "upstream/prompt-content-e7639c14.js",
-      "kind": "pristine",
-      "sha256": "02eb361251a566078f58ce8423e3c86d4ce9429d0ade94867321d38d8b1682ae"
-    },
-    {
-      "path": "upstream/queue-owner-runtime-376e499c.js",
-      "kind": "pristine",
-      "sha256": "06e50bbe77f4a50df403770b361b8a90e3fac928b6b277266be0e1bc3dae3820"
+      "sha256": "b7d76d2f8626da70faaa7a65c0e716556f5a73e48e50be072a8260b5ab4cf887"
     },
     {
       "path": "upstream/runtime.d.ts",
       "kind": "pristine",
-      "sha256": "bd52adfe59bfcf30a023e97f9157ed93f7e9a037fbb16a6d3cb099ce6f32f987"
+      "sha256": "a44de388b7861d39ba425cd237c20f69b7c0c1c440b492112a912250946621fb"
     },
     {
       "path": "upstream/runtime.js",
       "kind": "pristine",
-      "sha256": "00ce5b283574795ed83a64388b66a8e073a89a2b54b8aecf24471a2c4277823c"
+      "sha256": "9bf674c5bbcfb0609d844e446e2461147d203dc846809dd880f57852fafd2f89"
     },
     {
       "path": "upstream/session-options-05e7f712.d.ts",
       "kind": "pristine",
-      "sha256": "63eb3e9507e11b9347e3b11687d3204f4bb8a5e9478a09c8a2c926bac7c84f38"
+      "sha256": "9c90e950aa78661e614dd453ccb7c21d9ba991a2d2093daead5876429e0d9181"
     },
     {
       "path": "upstream/watch-724d29fd.js",
       "kind": "pristine",
-      "sha256": "21be53e2ed9f5796a75b5473d2bb08d8ec5b3c541b74a9390c1a158f4bbc1bcc"
+      "sha256": "8c0985c032806718029895d9c73bb9b2e2bc46a9d9d0c8c6f39a3d57eeb1fd05"
     }
   ],
-  "tarballSha256": "7d2b21552fe1e23fe291b991d3ef43b9148791bbcd52f72505e025b7599b239a"
+  "tarballSha256": "7ed8e462b3515bfefa551d6eaf95a2c58da8b454ec66a902f01d1be273bd7dfd"
 }

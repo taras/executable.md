@@ -42,12 +42,16 @@ import type {
   AcpRuntimeEvent,
   AcpRuntimeHandle,
   AcpRuntimeMaterialization,
+  AcpRuntimeOptions,
   AcpSessionRecord,
   AcpSessionStore,
 } from "../src/acpx-runtime.ts";
 
 /** The one versioned key an adapter reports backend acceptance on. */
 const SESSION_MATERIALIZATION_META = "executablemd.session-materialization/v1";
+
+/** The request the fake agent sends behind an early marker; the answer proves the marker was routed. */
+const ROUTED = "routed";
 
 /**
  * A fake ACP agent, as a Node script.
@@ -56,8 +60,11 @@ const SESSION_MATERIALIZATION_META = "executablemd.session-materialization/v1";
  * order: `accept` sends the acceptance marker, `chatter` sends an ordinary
  * `session_info_update` carrying a title and an unrelated `_meta` namespace,
  * `text` sends an agent message chunk, and `fail` answers the prompt with a
- * JSON-RPC error instead of a stop reason. Anything not listed simply never
- * happens, which is how a case asks for an adapter that never signals.
+ * JSON-RPC error instead of a stop reason. `early-accept` sends the marker before
+ * any prompt, once a `send-accept` file appears beside the agent, and then asks
+ * the client something, so an answer means the marker was routed. Anything not
+ * listed simply never happens, which is how a case asks for an adapter that
+ * never signals.
  *
  * Every `session/new` answers with a fresh identity, so a run that resumed a
  * previous arrangement instead of creating one is visible as the old id.
@@ -79,6 +86,21 @@ function update(update) {
   send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
 }
 
+const accepted = {
+  sessionUpdate: "session_info_update",
+  _meta: { "${SESSION_MATERIALIZATION_META}": { state: "accepted" } },
+};
+
+function acceptWhenAsked() {
+  const waiting = setInterval(() => {
+    if (require("node:fs").existsSync("send-accept")) {
+      clearInterval(waiting);
+      update(accepted);
+      send({ jsonrpc: "2.0", id: "${ROUTED}", method: "xmd/routed" });
+    }
+  }, 5);
+}
+
 let buffer = "";
 process.stdin.on("data", (chunk) => {
   buffer += chunk.toString("utf8");
@@ -94,7 +116,7 @@ process.stdin.on("data", (chunk) => {
 });
 
 function handle(request) {
-  if (request.id === undefined) {
+  if (request.id === undefined || request.id === "${ROUTED}") {
     return;
   }
   if (request.method === "initialize") {
@@ -109,15 +131,15 @@ function handle(request) {
     created += 1;
     sessionId = "tm-" + process.pid + "-" + created;
     reply(request.id, { sessionId, ...(process.env.XMD_TM_NO_ID ? {} : { _meta: { agentSessionId: "agent-" + sessionId } }) });
+    if (script.includes("early-accept")) {
+      acceptWhenAsked();
+    }
     return;
   }
   if (request.method === "session/prompt") {
     for (const step of script) {
       if (step === "accept") {
-        update({
-          sessionUpdate: "session_info_update",
-          _meta: { "${SESSION_MATERIALIZATION_META}": { state: "accepted" } },
-        });
+        update(accepted);
       } else if (step === "chatter") {
         update({
           sessionUpdate: "session_info_update",
@@ -185,8 +207,13 @@ function* useWorld(): Operation<World> {
   };
 }
 
-function runtimeFor(world: World, script: string[]): AcpRuntime {
+function runtimeFor(
+  world: World,
+  script: string[],
+  options: Partial<AcpRuntimeOptions> = {},
+): AcpRuntime {
   return createAcpRuntime({
+    ...options,
     cwd: world.dir,
     sessionStore: world.store,
     agentRegistry: world.registry,
@@ -611,6 +638,46 @@ describe(
       expect(record?.closed).toBe(true);
       expect(JSON.stringify(record?.messages)).toContain("the answer");
       expect(world.saves).toEqual(savedAtTeardown);
+    });
+
+    it("TM14: acceptance reported before a turn begins is not held for that turn", function* () {
+      const world = yield* useWorld();
+      const submitting = withResolvers<void>();
+      const routed = withResolvers<void>();
+      const release = withResolvers<void>();
+      const scope = yield* useScope();
+      const save = world.store.save;
+      world.store.save = (record) =>
+        scope.run(function* () {
+          if (record.messages.length > 0) {
+            submitting.resolve();
+            yield* release.operation;
+          }
+          yield* until(save(record));
+        });
+      const runtime = runtimeFor(world, ["early-accept", "text"], {
+        onAcpMessage(direction, message) {
+          if (direction === "outbound" && "id" in message && message.id === ROUTED) {
+            routed.resolve();
+          }
+        },
+      });
+      const handle = yield* openSession(world, runtime, "tm-early");
+      const turning = yield* spawn(() => takeTurn(runtime, handle, "hello"));
+
+      // The runtime holds updates back while it saves the submission, and
+      // routes them once the turn exists. The marker lands inside that window.
+      yield* submitting.operation;
+      yield* writeTextFile(path.join(world.dir, "send-accept"), "");
+      yield* routed.operation;
+      release.resolve();
+      const outcome = yield* turning;
+
+      expect(outcome.status).toBe("completed");
+      expect(outcome.materialized).toBe(undefined);
+      expect(yield* pending(world, "tm-early")).toBe(true);
+      expect(yield* assertedIdentity(world, "tm-early")).toBe(undefined);
+      yield* until(runtime.close({ handle, reason: "test" }));
     });
   },
 );

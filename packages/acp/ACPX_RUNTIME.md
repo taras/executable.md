@@ -2,7 +2,7 @@
 
 Read this when changing the ACP provider or a host that retains its sessions.
 It identifies the released API XMD uses and the local acceptance boundary it
-still needs, together with the selected failure facts it retains.
+still needs.
 
 ## Applies to
 
@@ -29,7 +29,7 @@ patch repairs the reproduced same-millisecond temporary-file collision.
 **Friction retained:** the vendor closure still carries #648's explicit backend
 acceptance and waitable asserting-save barrier. A provider still owns queues,
 handles, cancellation, exact identity checks and its host mapping. The closure
-has nine files instead of the old five; that is additional upstream packaging,
+has eight files instead of the old five; that is additional upstream packaging,
 not a reduction in maintenance. `resolveAgentCommand()` adds one small boundary
 adaptation for released argv registries, preserving the runtime's persisted
 spelling for ordinary registries while keeping the released quoted XMD
@@ -40,9 +40,9 @@ matching the exact carried command pair and two-member `agentArgv`, leaving
 legacy string records without `agentArgv` untouched on read and keeping host
 placement and rollback compatibility intact.
 
-**Failure details:** the local in-process result projection preserves the
-normalizer's origin and selected numeric ACP code/message/`data.details` under
-the `XMD prompt diagnostic:` seam. It carries no arbitrary protocol data. Core
+**Failure details:** the released turn result carries the failure's origin and
+the numeric ACP code, message and selected `data.message`/`data.details`. It
+carries no arbitrary protocol data. Core
 screens the optional diagnostic before saving it; the REPL's existing Journal
 query reads those facts under `promptError` without a runtime log or another agent call.
 Classification and retryable hints never authorize resend or establish acceptance.

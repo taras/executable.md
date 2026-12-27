@@ -50,9 +50,9 @@ import { checkpointFromResult } from "../src/checkpoint.ts";
 import { consumeTurn } from "../src/events.ts";
 import { makeRecord } from "./helpers.ts";
 import {
-  c as LiveSessionCheckpoint,
-  l as runPromptTurn,
-} from "../vendor/acpx/generated/queue-owner-runtime-376e499c.js";
+  LiveSessionCheckpoint,
+  runPromptTurn,
+} from "../vendor/acpx/generated/queue-owner-runtime-516db15c.js";
 
 import {
   AGENT_SOURCE,
@@ -1243,6 +1243,33 @@ describe(
           .filter((report) => report.method === "session/set_config_option")
           .map((report) => report.value),
       ).toEqual(["gpt-5.6-luna", "xhigh", "gpt-5.6-luna", "xhigh"]);
+    });
+
+    it("a reopened conversation keeps its own settings and transcript beside another session's updates", function* () {
+      const f = yield* explicitResumeWorld();
+      yield* f.restart();
+      const handle = yield* until(
+        f.runtime.ensureSession({
+          ...f.input,
+          resumeSessionId: f.before.acpSessionId,
+          expectedAgentSessionId: f.before.agentSessionId,
+        }),
+      );
+      expect(
+        (yield* drainedResult(
+          f.runtime.startTurn({ handle, text: "foreign", requestId: "foreign", mode: "prompt" }),
+        )).status,
+      ).toBe("completed");
+      const after = yield* until(f.store.load(f.input.sessionKey));
+      assertProjection(f.before, after);
+      expect(after?.agentSessionId).toBe(f.before.agentSessionId);
+      expect(
+        ["model", "effort"].map(
+          (id) => after?.acpx?.config_options?.find((option) => option.id === id)?.currentValue,
+        ),
+      ).toEqual(["gpt-5.6-luna", "xhigh"]);
+      expect(JSON.stringify(after?.messages)).toContain("answer:foreign");
+      expect(JSON.stringify(after)).not.toContain("somebody else");
     });
 
     for (const failure of UNUSED_SESSION_LOAD_FAILURES) {
