@@ -1,5 +1,5 @@
 /**
- * The two workflow-run reads, driven through ordinary and retained documents.
+ * The two workflow-run reads, driven through ordinary documents.
  *
  * GitHub is a controlled double at the adapter's own `GitHubAccess` boundary.
  * Everything above it is what a command installs.
@@ -8,72 +8,29 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { collect, execute, inlineSource } from "@executablemd/core";
-import { StaleInputError } from "@executablemd/durable-streams";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { GitOperationAdmissionError, useCompositionComponents } from "@executablemd/git";
 import { Repository, RepositoryContext, type RepositorySelection } from "@executablemd/git/api";
 import { scoped, type Operation } from "effection";
 import {
-  gitHubSource,
-  type GitHubHttpRequest,
-  type GitHubHttpResponse,
-} from "../../../git/src/deno/composition/github.ts";
-import {
   causedBy,
   raised,
-  rewritingHost,
   runOrdinaryDocument,
   useNamedOriginCheckout,
 } from "../../../git/tests/support/run-composition.ts";
 import { useBareRemote } from "../../../git/tests/support/git-remotes.ts";
-import { hosted, runWorkflowDocument } from "./support/composition.ts";
-import { dropRootClose, REMOTE } from "./support/replay.ts";
-import { createRun, runPath, tamper, useStorageRoot, withStorage } from "../support/storage.ts";
-
-const REPOSITORY = "https://github.com/octo/project";
-const ENDPOINT = "https://api.github.com";
-const HEAD = "a".repeat(40);
-
-const PAYLOAD = {
-  id: 30433642,
-  run_attempt: 2,
-  run_number: 562,
-  workflow_id: 159038,
-  name: "Build",
-  path: ".github/workflows/ci.yml",
-  event: "push",
-  status: "in_progress",
-  conclusion: null,
-  head_sha: HEAD,
-  head_branch: "main",
-  html_url: `${REPOSITORY}/actions/runs/30433642`,
-  created_at: "2026-01-22T19:33:08Z",
-  updated_at: "2026-01-22T19:34:08Z",
-  repository: { id: 42, full_name: "Octo/Project" },
-  actor: { login: "not-part-of-the-contract" },
-};
-
-const RUN = {
-  id: 30433642,
-  runAttempt: 2,
-  runNumber: 562,
-  workflowId: 159038,
-  name: "Build",
-  path: ".github/workflows/ci.yml",
-  event: "push",
-  status: "in_progress",
-  conclusion: null,
-  headSha: HEAD,
-  headBranch: "main",
-  url: `${REPOSITORY}/actions/runs/30433642`,
-  createdAt: "2026-01-22T19:33:08Z",
-  updatedAt: "2026-01-22T19:34:08Z",
-};
-
-function ok(body: unknown): GitHubHttpResponse {
-  return { status: 200, body: JSON.stringify(body) };
-}
+import {
+  ENDPOINT,
+  HEAD,
+  ok,
+  pageOf,
+  PAYLOAD,
+  provider,
+  REPOSITORY,
+  RUN,
+} from "./support/github-actions.ts";
+import { REMOTE } from "./support/replay.ts";
 
 const CONTEXTUAL_SELECTION: RepositorySelection = Object.freeze({
   selection: "no-provider-selection",
@@ -91,37 +48,6 @@ const CONTEXTUAL_SELECTION: RepositorySelection = Object.freeze({
 
 function isAdmissionFailure(value: unknown): value is GitOperationAdmissionError {
   return value instanceof GitOperationAdmissionError;
-}
-
-function isStaleInput(value: unknown): value is StaleInputError {
-  return value instanceof StaleInputError;
-}
-
-function pageOf(...runs: unknown[]): GitHubHttpResponse {
-  return ok({ total_count: runs.length, workflow_runs: runs });
-}
-
-function provider(
-  answer: (request: GitHubHttpRequest) => GitHubHttpResponse,
-  allowed = [REPOSITORY],
-  token: () => string | undefined = () => "private-test-token",
-) {
-  const requests: GitHubHttpRequest[] = [];
-  const credentials: string[] = [];
-  const access = gitHubSource({
-    endpoint: ENDPOINT,
-    // deno-lint-ignore require-yield
-    *token() {
-      credentials.push("token");
-      return token();
-    },
-    // deno-lint-ignore require-yield
-    *send(request) {
-      requests.push(request);
-      return answer(request);
-    },
-  });
-  return { requests, credentials, options: { access, configuration: { allowed } } };
 }
 
 function* checkoutOf(origin: string): Operation<{ cwd: string; root: string }> {
@@ -590,213 +516,5 @@ describe("GitHub Actions workflow runs", () => {
       { ...(yield* checkoutOf(REPOSITORY)), gitHubPullRequests: github.options },
     );
     expect(JSON.parse(String(output))).toEqual([1, 2]);
-  });
-
-  it("retains both reads under a workflow run and validates them on replay", function* () {
-    const remote = yield* useBareRemote(REMOTE);
-    const root = yield* useStorageRoot();
-    const github = provider(({ url }) =>
-      new URL(url).pathname.endsWith("/runs") ? pageOf(PAYLOAD) : ok(PAYLOAD),
-    );
-    const source = [
-      `<Repository name="runs" url="${REPOSITORY}">`,
-      '<GitHub.Actions.Runs event="push" as="page" />',
-      '<GitHub.Actions.Runs.Get id={30433642} as="run" />',
-      "",
-      "<Json value={{ page, run }} />",
-      "</Repository>",
-    ].join("\n");
-    yield* withStorage(root, function* () {
-      const database = yield* createRun();
-      const options = {
-        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
-        gitHubPullRequests: github.options,
-      };
-      const first = yield* runWorkflowDocument(database, source, options);
-      expect(JSON.parse(String(first))).toEqual({ page: { totalCount: 1, runs: [RUN] }, run: RUN });
-      const inputs = (yield* database.journal.readAll()).flatMap((event) =>
-        event.type === "yield" && event.description.type === "github_actions_runs"
-          ? [event.description["input"]]
-          : [],
-      );
-      expect(inputs).toEqual(
-        [{ event: "push", page: 1, perPage: 20 }, { id: 30433642 }].map((request) => ({
-          repository: REPOSITORY,
-          request,
-          runId: database.record.runId,
-          expansionId: expect.any(String),
-        })),
-      );
-      expect(JSON.stringify(yield* database.journal.readAll())).not.toContain("private-test-token");
-
-      const path = runPath(root, "release-1.4");
-      dropRootClose(path);
-      expect(yield* runWorkflowDocument(database, source, options)).toEqual(first);
-      expect(github.requests).toHaveLength(2);
-      expect(github.credentials).toHaveLength(2);
-
-      dropRootClose(path);
-      tamper(path, (sqlite) => {
-        const updated = sqlite
-          .prepare(
-            `UPDATE journal_events SET record = json_set(record, '$.result.value.id', 1)
-           WHERE json_extract(record, '$.description.type') = 'github_actions_runs'
-           AND json_extract(record, '$.result.value.id') = 30433642`,
-          )
-          .run();
-        expect(Number(updated.changes)).toBe(1);
-      });
-      const refused = yield* raised(runWorkflowDocument(database, source, options));
-      expect(causedBy(refused, isStaleInput)?.message).toBe(
-        "<GitHub.Actions.Runs.Get>: XMD couldn’t reuse the saved GitHub Actions result. Run the document again to fetch a fresh result.",
-      );
-      expect(github.requests).toHaveLength(2);
-      expect(github.credentials).toHaveLength(2);
-
-      const fresh = yield* createRun({ runId: "release-1.5" });
-      expect(yield* runWorkflowDocument(fresh, source, options)).toEqual(first);
-      expect(github.requests).toHaveLength(4);
-      expect(github.credentials).toHaveLength(4);
-    });
-  });
-
-  it("retains the ordered walk and replays it without GitHub", function* () {
-    const remote = yield* useBareRemote(REMOTE);
-    const root = yield* useStorageRoot();
-    const next = `${ENDPOINT}/repositories/42/actions/runs?page=2&per_page=1&event=push`;
-    const github = provider(({ url }) =>
-      url === next
-        ? pageOf({ ...PAYLOAD, id: PAYLOAD.id + 1 })
-        : { ...pageOf(PAYLOAD), link: `<${next}>; rel="next"` },
-    );
-    const source = [
-      `<Repository name="runs" url="${REPOSITORY}">`,
-      '<GitHub.Actions.Runs event="push" perPage={1} paginate as="pages" />',
-      "<Json value={pages} />",
-      "</Repository>",
-    ].join("\n");
-    yield* withStorage(root, function* () {
-      const database = yield* createRun();
-      const options = {
-        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
-        gitHubPullRequests: github.options,
-      };
-      const first = yield* runWorkflowDocument(database, source, options);
-      expect(JSON.parse(String(first))).toEqual([
-        { totalCount: 1, runs: [RUN] },
-        { totalCount: 1, runs: [{ ...RUN, id: RUN.id + 1 }] },
-      ]);
-      const inputs = (yield* database.journal.readAll()).flatMap((event) =>
-        event.type === "yield" && event.description.type === "github_actions_runs"
-          ? [event.description["input"]]
-          : [],
-      );
-      expect(inputs).toEqual([
-        {
-          repository: REPOSITORY,
-          request: { event: "push", page: 1, perPage: 1, paginate: true },
-          runId: database.record.runId,
-          expansionId: expect.any(String),
-        },
-      ]);
-      const path = runPath(root, "release-1.4");
-      dropRootClose(path);
-      expect(yield* runWorkflowDocument(database, source, options)).toEqual(first);
-      expect(github.requests).toHaveLength(2);
-      expect(github.credentials).toHaveLength(1);
-      dropRootClose(path);
-      tamper(path, (sqlite) => {
-        const updated = sqlite
-          .prepare(
-            `UPDATE journal_events SET record = json_set(record, '$.result.value[1].runs[0].event', 'release')
-           WHERE json_extract(record, '$.description.type') = 'github_actions_runs'
-           AND json_type(record, '$.result.value') = 'array'`,
-          )
-          .run();
-        expect(Number(updated.changes)).toBe(1);
-      });
-      const refused = yield* raised(runWorkflowDocument(database, source, options));
-      expect(causedBy(refused, isStaleInput)?.message).toBe(
-        "<GitHub.Actions.Runs>: XMD couldn’t reuse the saved GitHub Actions result. Run the document again to fetch a fresh result.",
-      );
-      expect(github.requests).toHaveLength(2);
-      expect(github.credentials).toHaveLength(1);
-    });
-  });
-
-  it("retains and replays unbound JSON reads for one page, pagination, and Get", function* () {
-    const remote = yield* useBareRemote(REMOTE);
-    const root = yield* useStorageRoot();
-    const next = `${ENDPOINT}/repositories/42/actions/runs?page=2&per_page=1&event=push`;
-    const github = provider(({ url }) => {
-      if (url === next) {
-        return pageOf({ ...PAYLOAD, id: PAYLOAD.id + 1 });
-      }
-      if (url.includes("per_page=1")) {
-        return { ...pageOf(PAYLOAD), link: `<${next}>; rel="next"` };
-      }
-      return new URL(url).pathname.endsWith("/runs") ? pageOf(PAYLOAD) : ok(PAYLOAD);
-    });
-    const source = [
-      `<Repository name="runs" url="${REPOSITORY}">`,
-      '<GitHub.Actions.Runs event="push" />',
-      "\n---\n",
-      '<GitHub.Actions.Runs event="push" perPage={1} paginate />',
-      "\n---\n",
-      "<GitHub.Actions.Runs.Get id={30433642} />",
-      "</Repository>",
-    ].join("\n");
-    yield* withStorage(root, function* () {
-      const database = yield* createRun();
-      const options = {
-        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
-        gitHubPullRequests: github.options,
-      };
-      const first = String(yield* runWorkflowDocument(database, source, options));
-      const blocks = first.split("\n---\n").map((block) => block.trim());
-      expect(blocks).toEqual([
-        JSON.stringify({ totalCount: 1, runs: [RUN] }, null, 2),
-        JSON.stringify(
-          [
-            { totalCount: 1, runs: [RUN] },
-            { totalCount: 1, runs: [{ ...RUN, id: RUN.id + 1 }] },
-          ],
-          null,
-          2,
-        ),
-        JSON.stringify(RUN, null, 2),
-      ]);
-      expect(github.requests).toHaveLength(4);
-      expect(github.credentials).toHaveLength(3);
-      dropRootClose(runPath(root, "release-1.4"));
-      expect(String(yield* runWorkflowDocument(database, source, options))).toBe(first);
-      expect(github.requests).toHaveLength(4);
-      expect(github.credentials).toHaveLength(3);
-    });
-  });
-
-  it("leaves no record when the workflow run does not admit the repository", function* () {
-    const remote = yield* useBareRemote(REMOTE);
-    const github = provider(() => pageOf(PAYLOAD), ["https://github.com/octo/other"]);
-    yield* withStorage(yield* useStorageRoot(), function* () {
-      const database = yield* createRun();
-      const refused = yield* raised(
-        runWorkflowDocument(
-          database,
-          `<Repository name="runs" url="${REPOSITORY}">\n<GitHub.Actions.Runs as="page" />\n</Repository>`,
-          {
-            composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
-            gitHubPullRequests: github.options,
-          },
-        ),
-      );
-      expect(String(refused)).toContain(
-        "<GitHub.Actions.Runs>: GitHub Actions reads are blocked for this repository. Allow them in XMD’s repository access settings.",
-      );
-      expect(JSON.stringify(yield* database.journal.readAll())).not.toContain(
-        "github_actions_runs",
-      );
-      expect(github.credentials).toEqual([]);
-    });
   });
 });

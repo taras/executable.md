@@ -412,6 +412,12 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/576",
   },
   {
+    path: "packages/workflow/tests/git/github-actions-runs-durability.test.ts",
+    reason:
+      "retains both Actions reads in a real node:sqlite WorkflowRun database, replays them from its journal and takes the run's advisory lock through the Deno runtime. The reads themselves are proven on every runtime by packages/workflow/tests/git/github-actions-runs.test.ts",
+    issue: DERIVED_SCOPE,
+  },
+  {
     path: "packages/workflow/tests/git/pull-request-durability.test.ts",
     reason:
       "replays, damages and cancels a pull request against a real node:sqlite WorkflowRun database and the Deno DOFS Workspace adapter; both the store and the Git subprocess are the Deno adapter's",
