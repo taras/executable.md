@@ -3619,6 +3619,7 @@ function* drive(
                 destination: step.destination,
                 showing: destinationOf(state.route, "document", held),
                 pane,
+                draft: state.draftOpen === true,
               }),
               restore: Object.freeze({ kind: "reveal" as const, key: "document:control:keep" }),
             });
@@ -3640,9 +3641,11 @@ function* drive(
      * or another choice has ended it.
      *
      * Taken when the document it names has opened. Ended without moving when
-     * somewhere else was chosen in the meantime, which is then recorded as any
-     * choice is. Otherwise, once the question is gone, the Round pane shows
-     * again what it showed before it, and the history stays where it was.
+     * somewhere else was chosen in the meantime, or the Round editor opened,
+     * which is then recorded as any choice is. Otherwise, once the question is
+     * gone, the Round pane shows again what it showed before it — the Round
+     * editor too, with the draft and caret it holds now — and the history
+     * stays where it was.
      * Before the reading is projected, because taking the step may name
      * another history position.
      */
@@ -3664,8 +3667,10 @@ function* drive(
         state = taken.state;
         return;
       }
+      // Opening the Round editor over the question leaves it, as choosing
+      // another place does: the question stays the editor's.
       const showing = destinationOf(state.route, roundPaneChoice(state, held), held);
-      if (!samePlace(showing, pending.showing)) {
+      if (!samePlace(showing, pending.showing) || state.draftOpen === true) {
         state = Object.freeze({ ...state, backForward: arrivedAt(history, history.at) });
         return;
       }
@@ -3675,6 +3680,12 @@ function* drive(
       state = Object.freeze({
         ...state,
         ...choosingRoundPane(held, pending.pane),
+        ...(pending.draft
+          ? {
+              draftOpen: true,
+              restore: Object.freeze({ kind: "reveal" as const, key: "footer:input" }),
+            }
+          : {}),
         backForward: arrivedAt(history, history.at),
       });
     }
