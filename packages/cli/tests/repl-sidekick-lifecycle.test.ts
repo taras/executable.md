@@ -77,7 +77,7 @@ import {
   closeConfigure,
   composerHolds,
   composerShown,
-  dismissFailureNotice,
+  inlineFailure,
   DRAFT,
   draftHolds,
   draftShows,
@@ -1034,7 +1034,7 @@ describe("Tier PV — generation that ended without a reply", () => {
 
     // The saved failed turn is the account now: said as unfinished, with the
     // literal Output it had managed and the reason it stopped.
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until(
       "the unfinished attempt with its literal said text in the Sidekick pane",
       (one) =>
@@ -1216,7 +1216,7 @@ describe("Tier PV — generation that ended without a reply", () => {
 
     // Both items stand: the reply that was answered and the attempt that was
     // not. Drawing them is what a duplicated row would have crashed.
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until(
       "the failed successor with its literal said text in the Sidekick pane",
       (one) => sidekickShows(one, "(unfinished)") && sidekickShows(one, "Second attempt."),
@@ -1257,7 +1257,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     first.fake.script({ deltas: CANDIDATE, stopReason: "refusal" });
 
     yield* sendMessage(firstPage, "try it");
-    yield* dismissFailureNotice(firstPage);
+    yield* inlineFailure(firstPage);
     yield* firstPage.until(
       "the unfinished attempt with its literal said text in the Sidekick pane",
       (one) =>

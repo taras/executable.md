@@ -110,8 +110,9 @@ describe("987 — fresh child recovery reference", () => {
         }
         return undefined;
       });
-      yield* visible(terminal.terminal, "Click X or press Esc", frames);
-      yield* held.input.input(terminal.terminal, "\x1b");
+      // The failed automatic turn, said under its Round with nothing over it.
+      yield* visible(terminal.terminal, "↳ × Sidekick reply failed", frames);
+      expect(shownOn(terminal.terminal, "Click X or press Esc")).toBe(false);
       yield* visible(terminal.terminal, "Feedback receipt unknown", frames);
       yield* visible(terminal.terminal, "Start new chat", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });

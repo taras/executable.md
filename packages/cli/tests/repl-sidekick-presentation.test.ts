@@ -76,7 +76,7 @@ import {
   composerHolds,
   composerShown,
   configureLabel,
-  dismissFailureNotice,
+  inlineFailure,
   DRAFT_VALUE,
   draftHolds,
   draftOpen,
@@ -213,7 +213,7 @@ describe("987 — mounted original recovery", () => {
       });
       page.repl.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect output.");
-      yield* dismissFailureNotice(page);
+      yield* inlineFailure(page);
       yield* page.until("the failed feedback recovery action", (one) =>
         one.shows("Feedback receipt unknown"),
       );
@@ -278,7 +278,7 @@ describe("987 — mounted original recovery", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({ reply: "", failure: "Internal error" });
     yield* sendMessage(page, "Inspect the established result.");
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* intoComposer(page);
     yield* typed(page, "A distinct instruction.");
@@ -300,7 +300,7 @@ describe("987 — mounted original recovery", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({ reply: "", failure: "Internal error" });
     yield* sendMessage(page, "Inspect established work.");
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* draftFromComposer(page);
     yield* pasteDraft(
@@ -335,7 +335,7 @@ describe("987 — mounted original recovery", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({ reply: "", failure: "Internal error" });
     yield* sendMessage(page, "Inspect established work.");
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until("unresolved feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* draftFromComposer(page);
     yield* typed(page, "A held Draft.");
@@ -1839,7 +1839,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
   yield* page.until("the first chat idle", sidekickIdle);
   if (withOlderFailure) {
     yield* sendMessage(page, "older failed");
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until(
       "the older failure",
       (one) => sidekickShows(one, "(unfinished)") && sidekickIdle(one),
@@ -2716,7 +2716,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
     host.fake.releaseDeltas();
     yield* background;
     expect(page.repl.terminal.fed).toBe(fed);
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     const read = projectSidekick((yield* settledReading(page.repl)).chat);
     if (!read.ok) {
       throw read.error;
@@ -4043,7 +4043,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     page.repl.fake.script({ reply: "<Output>Half said.</Output>\n", stopReason: "max_tokens" });
     yield* compose(page, "failed ask");
     yield* sendComposed(page);
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     yield* page.until(
       "the later failed turn",
       (one) => sidekickShows(one, "(unfinished)") && sidekickIdle(one),
@@ -4559,7 +4559,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       host.fake.script({ reply: "<REPL.Bindings />" });
       host.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect established work.");
-      yield* dismissFailureNotice(page);
+      yield* inlineFailure(page);
       yield* page.until(
         "the interrupted automatic feedback",
         (one) => one.shows(RECOVERY) && sidekickShows(one, UNFINISHED),
@@ -4782,7 +4782,7 @@ describe("Retained Sidekick token usage", () => {
         expect(hidden.shows(label)).toBe(false);
       }
       expect(hidden.shows(USAGE_OFF)).toBe(true);
-      yield* dismissFailureNotice(page);
+      yield* inlineFailure(page);
       yield* page.press(USAGE_OFF);
       const settled = yield* page.until(
         "the turn's usage and the session total in the Transcript",
@@ -4862,7 +4862,7 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
         notice(one)?.[0]?.includes("The provider is over capacity.") === true &&
         notice(one)?.[1]?.includes("shortly.") === true,
     );
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     const feedback = yield* page.until("the automatic feedback's reason", (one) =>
       one.shows("(unfinished): The provider is over capacity."),
     );

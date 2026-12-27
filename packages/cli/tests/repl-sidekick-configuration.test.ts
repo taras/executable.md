@@ -2065,8 +2065,8 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
 
     yield* sendMessage(page, "inspect it");
     const failed = yield* page.until(
-      "the failure notification and its retry",
-      (one) => one.shows("Sidekick reply failed") && retryOffered(one),
+      "the inline failure and its retry",
+      (one) => one.shows("× Reply failed") && retryOffered(one),
     );
     const expectRetryButton = (reading: ScreenReading) => {
       expect(reading.occurrences("Retry")).toBe(1);
@@ -2086,12 +2086,13 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
       );
     };
     expectRetryButton(failed);
-    yield* page.press("X", { onRow: "× Sidekick reply failed" });
-    const dismissed = yield* page.until(
-      "the dismissed failure and its retained retry",
-      (one) => !one.shows("Sidekick reply failed") && one.shows("dismissed") && retryOffered(one),
-    );
-    expectRetryButton(dismissed);
+    // One Retry, under its own failure's reason after a blank row, and no notice
+    // over the conversation repeating it.
+    expect(failed.shows("Click X or press Esc")).toBe(false);
+    const title = failed.locate("× Reply failed");
+    const retry = failed.locate("Retry");
+    expect(retry.row).toBeGreaterThan(title.row + 1);
+    expect(failed.rows[retry.row - 1]?.slice(title.column).trim()).toBe("");
     yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* intoComposer(page);
 
@@ -2161,7 +2162,12 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     );
     const read = yield* settledReading(repl);
     expect(read.chat.filter((record) => record.kind === "message")).toHaveLength(2);
-    expect(page.screen().shows("(unfinished)")).toBe(true);
+    // The earlier failure keeps its own Retry, which sends that request.
+    const later = page.screen();
+    expect(later.shows("× Reply failed")).toBe(true);
+    expect(later.occurrences("Retry")).toBe(1);
+    expect(later.locate("Retry").row).toBeGreaterThan(later.locate("× Reply failed").row);
+    expect(later.locate("Retry").row).toBeLessThan(later.locate("try this").row);
     expect(repl.fake.prompts).toHaveLength(2);
   });
 

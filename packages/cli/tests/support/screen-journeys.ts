@@ -373,15 +373,18 @@ export function* sendMessage(page: ReplPage, text: string): Operation<void> {
   yield* page.press(trayFound(reading, ENQUEUE) === 1 ? ENQUEUE : SEND, TRAY_CONTROLS);
 }
 
-export function* dismissFailureNotice(page: ReplPage): Operation<void> {
-  yield* page.until("the provider failure notification", (one) =>
-    one.shows("× Sidekick reply failed"),
-  );
-  yield* page.key("Escape");
-  yield* page.until(
-    "the dismissed failure notification",
-    (one) => !one.shows("× Sidekick reply failed"),
-  );
+/** Whether a failed Sidekick turn is said inline: a message's reply, or an automatic step. */
+export function failedInline(reading: ScreenReading): boolean {
+  return reading.shows("× Reply failed") || reading.shows("↳ × Sidekick reply failed");
+}
+
+/** Wait for a failed turn in the conversation, with no notice drawn over it. */
+export function* inlineFailure(page: ReplPage): Operation<ScreenReading> {
+  const failed = yield* page.until("the inline Sidekick failure", failedInline);
+  if (failed.shows("Click X or press Esc")) {
+    throw new Error(`a failure notice covers the conversation. ${page.describe()}`);
+  }
+  return failed;
 }
 
 /** Ask the Sidekick something and wait for a reply that shows this. */

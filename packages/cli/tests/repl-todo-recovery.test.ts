@@ -6,7 +6,13 @@ import { ensure, scoped, spawn, suspend, withResolvers } from "effection";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { Repl } from "../api.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import { SIDEKICK_PANE, intoComposer, sendMessage, pasteDraft } from "./support/screen-journeys.ts";
+import {
+  SIDEKICK_PANE,
+  failedInline,
+  intoComposer,
+  sendMessage,
+  pasteDraft,
+} from "./support/screen-journeys.ts";
 import { awaitedFact, useMountedHost, useMountedRepl } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
@@ -40,7 +46,7 @@ describe("TODO logical runtime recovery", () => {
     yield* first.press("Sidekick", SIDEKICK_TABS);
     yield* first.until(
       "failed wake settles with an empty queue",
-      (one) => one.shows("Sidekick reply failed") && !one.shows("Resume queue"),
+      (one) => failedInline(one) && !one.shows("Resume queue"),
     );
     const read = yield* settledReading(first.repl);
     const file = pairedLocation(first.repl.root, read.execution).directory + "/todo.md";
