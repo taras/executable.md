@@ -1461,6 +1461,8 @@ interface ReplSidekickNotice {
   readonly conversation: string;
   readonly turn: number;
   readonly seen?: true;
+  /** Asks the next frame that measures the chat to place this failure in its window. */
+  readonly reveal?: true;
 }
 
 interface ReplInspection {
@@ -3669,13 +3671,20 @@ function reduced(
           restore: { kind: "reveal", key: tabHeader(action.tab) },
         });
       }
-      // A marked failure is what this activation shows: the chat at its newest
-      // rows, where that turn is, with focus on its first button where it has one.
+      // A marked failure is what this activation shows, with focus on its
+      // first button where it has one. The frame that measures the chat places it.
       const failure = unseenFailure(state, live);
-      if (failure !== undefined && live.sidekick?.reading === failure.conversation) {
+      const notice = moved.state.sidekickNotice;
+      if (
+        failure !== undefined &&
+        notice !== undefined &&
+        live.sidekick?.reading === failure.conversation
+      ) {
         const first = failureFocus(state, live, failure);
         return settled({
-          ...atNewestChat(moved.state, live),
+          ...moved.state,
+          revealing: undefined,
+          sidekickNotice: Object.freeze({ ...notice, reveal: true as const }),
           sidekickTab: undefined,
           restore: first === undefined ? { kind: "message" } : { kind: "reveal", key: first },
         });
@@ -8609,22 +8618,6 @@ export function focusSettled(
           }),
         });
   if (nextState.restore.kind === "reveal" && admission !== undefined) {
-    const chat = view.live.sidekick?.reading;
-    const shown = admission.windows.get(SIDEKICK_WINDOW);
-    if (claim.startsWith(RETRY_PREFIX) && chat !== undefined && shown !== undefined) {
-      return Object.freeze({
-        ...nextState,
-        restore: undefined,
-        viewports: Object.freeze({
-          ...viewports,
-          sidekick: Object.freeze({ ...viewports.sidekick, [chat]: shown.from }),
-          sidekickFollowing: Object.freeze({
-            ...viewports.sidekickFollowing,
-            [chat]: shown.from >= endOf(shown),
-          }),
-        }),
-      });
-    }
     if (claim.startsWith("queue:")) {
       return Object.freeze({
         ...nextState,
@@ -12201,7 +12194,13 @@ function failureMarked(view: ReplView, context: ReplPresentationContext): boolea
   );
 }
 
-/** The state once a committed frame has drawn the marked failure's row. */
+/**
+ * The state once a committed frame has drawn the marked failure's row, or has
+ * placed the failure activation asked to see.
+ *
+ * A placed failure keeps its window where that frame put it, and counts as
+ * seen even where its reason is longer than the window holds.
+ */
 export function failureSettled(
   state: ReplState,
   view: ReplView,
@@ -12209,12 +12208,36 @@ export function failureSettled(
 ): ReplState {
   const notice = state.sidekickNotice;
   const failure = unseenFailure(state, view.live);
-  return notice === undefined || failure === undefined || !failureShown(view, context, failure)
-    ? state
-    : Object.freeze({
-        ...state,
-        sidekickNotice: Object.freeze({ ...notice, seen: true as const }),
-      });
+  if (notice === undefined || failure === undefined) {
+    return state;
+  }
+  const seen = Object.freeze({ ...notice, seen: true as const, reveal: undefined });
+  const window = context.admission.windows.get(SIDEKICK_WINDOW);
+  if (
+    notice.reveal === true &&
+    window !== undefined &&
+    context.chatSequence?.positions.has(`sidekick:${failure.key}`) === true &&
+    conversationShown(view) &&
+    !modalOpen(view) &&
+    view.live.sidekick?.reading === failure.conversation
+  ) {
+    const chat = failure.conversation;
+    return Object.freeze({
+      ...state,
+      sidekickNotice: seen,
+      viewports: Object.freeze({
+        ...state.viewports,
+        sidekick: Object.freeze({ ...state.viewports.sidekick, [chat]: window.from }),
+        sidekickFollowing: Object.freeze({
+          ...state.viewports.sidekickFollowing,
+          [chat]: window.from >= endOf(window),
+        }),
+      }),
+    });
+  }
+  return failureShown(view, context, failure)
+    ? Object.freeze({ ...state, sidekickNotice: seen })
+    : state;
 }
 
 /**
@@ -16905,16 +16928,20 @@ function offsetFor(
       : inside === undefined || capacity < 1
         ? held
         : Math.min(Math.max(held, inside - capacity + 1), inside);
-    // A failure's Retry that activating Sidekick asked for, shown with as much
-    // of the turn above it as the window holds.
+    // The failure activating Sidekick asked to see: from its first row, unless
+    // the window holds all of it at the newest rows, and always with the button
+    // that takes focus.
+    const failure =
+      view.state.sidekickNotice?.reveal === true ? unseenFailure(view.state, view.live) : undefined;
+    const title =
+      failure === undefined ? undefined : sequence.positions.get(`sidekick:${failure.key}`);
+    if (title === undefined || capacity < 1) {
+      return standing;
+    }
     const restore = view.state.restore;
-    const retry =
-      restore?.kind === "reveal" && restore.key.startsWith(RETRY_PREFIX)
-        ? sequence.positions.get(restore.key)
-        : undefined;
-    return retry === undefined || capacity < 1
-      ? standing
-      : Math.min(Math.max(standing, retry - capacity + 1), retry);
+    const action = restore?.kind === "reveal" ? sequence.positions.get(restore.key) : undefined;
+    const first = Math.min(Math.max(0, total - capacity), title);
+    return action === undefined ? first : Math.max(action - capacity + 1, Math.min(first, action));
   }
   // A Round chosen in inline History, or the newest Round on returning Live,
   // placed in whichever tab is visible against the window this frame measured,

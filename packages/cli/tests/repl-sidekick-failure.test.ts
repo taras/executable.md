@@ -51,6 +51,25 @@ function* send(page: ReplPage, text: string): Operation<void> {
   yield* page.until("the message sent", (one) => !composerHolds(one, text));
 }
 
+function submitting(source: string): string {
+  return [
+    '<Let as="code" select="code">',
+    "````xmd",
+    source,
+    "````",
+    "</Let>",
+    "<REPL.EntryInput>{code}</REPL.EntryInput>",
+    "<REPL.Submit />",
+    "",
+  ].join("\n");
+}
+
+/** A reason that takes more rows than the chat has at 72x20. */
+const LONG = Array.from(
+  { length: 12 },
+  (_, at) => `Reason part ${at + 1} says why the automatic reply failed.`,
+).join(" ");
+
 describe("A failed Sidekick reply in the workspace", () => {
   beforeEach(journalBeforeEach(OWNER));
 
@@ -127,5 +146,30 @@ describe("A failed Sidekick reply in the workspace", () => {
       (one) => one.shows(THIRD) && !marked(one),
     );
     expect(back.shows("Click X or press Esc")).toBe(false);
+  });
+
+  it("reveals a failure whose reason outgrows the chat from its first row at 72x20", function* () {
+    const page = yield* useReplPage({ size: NARROW });
+    page.repl.fake.script({ reply: submitting('<Let as="parcel" value="A-14" />') });
+    page.repl.fake.script({ held: true, reply: "", failure: LONG });
+    yield* send(page, "Record parcel A-14.");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* typed(page, "kept draft");
+    yield* page.press("Rounds", BAR);
+    yield* page.until("Rounds open", (one) => one.composer === undefined);
+    page.repl.fake.releaseTurn();
+    yield* page.until("the failure mark", marked);
+
+    yield* page.press("Sidekick", BAR);
+    const revealed = yield* page.until(
+      "the automatic failure from its first row",
+      (one) => one.shows("↳ × Sidekick reply failed") && !marked(one),
+    );
+    // Its title and the start of its reason, though the end is out of view.
+    expect(revealed.shows("Reason part 1 says")).toBe(true);
+    expect(revealed.shows("Reason part 12 says")).toBe(false);
+    // No button to focus: the composer takes it, as activation usually does.
+    expect(composerFocused(revealed)).toBe(true);
+    expect(composerHolds(revealed, "kept draft")).toBe(true);
   });
 });
