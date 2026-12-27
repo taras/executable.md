@@ -433,6 +433,12 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "open-details") {
     return { kind: "open-details" };
   }
+  if (select === "travel") {
+    const direction = named["direction"];
+    return direction === "back" || direction === "forward"
+      ? { kind: "travel", direction }
+      : undefined;
+  }
   if (select === "sidekick-tab-header" && typeof named["tab"] === "string") {
     return { kind: "select-sidekick-tab", tab: named["tab"] };
   }

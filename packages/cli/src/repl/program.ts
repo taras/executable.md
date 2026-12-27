@@ -146,6 +146,10 @@ import {
   configurePanelHeight,
   roundEditorVisible,
   showingRound,
+  choosingRoundPane,
+  roundPaneChoice,
+  travelAvailable,
+  traveled,
   queueTextWidth,
   QUEUE_TEXT,
   queueLinesOf,
@@ -188,6 +192,8 @@ import {
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
+import { arrivedAt, destinationOf, recorded, stepTo } from "./back-forward.ts";
+import type { ReplRoundPaneChoice } from "./back-forward.ts";
 import type { Json } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
@@ -222,7 +228,7 @@ import {
   NO_LIVE,
   resolveLocation,
 } from "./route.ts";
-import type { ReplSidekickAvailability } from "./route.ts";
+import type { ReplRoute, ReplSidekickAvailability } from "./route.ts";
 import { entryKey } from "./entries.ts";
 // The one gate, shared with the reduction. A pure decision module: the root
 // adds the slot it owns and nothing else crosses it.
@@ -3549,6 +3555,151 @@ function* drive(
       }
     }
 
+    /**
+     * A Back or Forward waiting on the document's question before it is adopted.
+     *
+     * Returning to a document the editor no longer holds may ask first whether
+     * to keep, save or discard the one it does. The question is shown at the
+     * step being returned to, and the history moves only once the document it
+     * names has opened. Any other answer puts back what was showing.
+     */
+    let pendingTravel:
+      | {
+          readonly at: number;
+          readonly path: string;
+          readonly shown: ReplRoute;
+          readonly prior: {
+            readonly route: ReplRoute;
+            readonly pane: ReplRoundPaneChoice;
+            readonly draftOpen: boolean | undefined;
+          };
+        }
+      | undefined;
+
+    /** The facts a reduction reads about this process, as they stand. */
+    function liveNow(): ReplLive {
+      return liveOf(current, preparingOf(admitting), sidekickReading(state), documents?.current);
+    }
+
+    /**
+     * Show the step one move away, adopting it only once it shows.
+     *
+     * A document the editor holds is revealed as it stands — text, caret,
+     * selection and undo — without asking the editor to open it again. Any
+     * other document is opened from disk at the step's line. A failed open
+     * says why and leaves the screen and the history as they were.
+     */
+    function* travel(direction: "back" | "forward"): Operation<void> {
+      const showing = yield* inputView(state, yield* screen.size(), false);
+      const step = stepTo(state.backForward, direction === "back" ? -1 : 1);
+      if (
+        pendingTravel !== undefined ||
+        step === undefined ||
+        !travelAvailable(showing, direction)
+      ) {
+        return;
+      }
+      const target = step.destination.document;
+      if (target !== undefined && documents?.current?.path !== target.path) {
+        if (documents?.openLocation === undefined) {
+          state = Object.freeze({
+            ...state,
+            refusal: "The project document editor is unavailable in this session.",
+            refusalOwner: "round",
+          });
+          yield* remount();
+          return;
+        }
+        const prior = {
+          route: state.route,
+          pane: roundPaneChoice(state, documents.current),
+          draftOpen: state.draftOpen,
+        };
+        const opened = yield* documents.openLocation(target.path, target.line);
+        if (!opened.ok) {
+          // A document on screen says why itself; anywhere else the Round pane does.
+          if (prior.pane !== "document" || prior.draftOpen === true) {
+            state = Object.freeze({
+              ...state,
+              refusal: opened.error.message,
+              refusalOwner: "round",
+            });
+          }
+          yield* remount();
+          return;
+        }
+        if (opened.value.status === "prompted") {
+          // Shown where it is going, so the question is on the screen; adopted
+          // only once the document opens.
+          const asked = traveled(
+            state,
+            reading.model,
+            liveNow(),
+            step.destination,
+            state.backForward?.at ?? 0,
+          );
+          if (asked.state.refusal === undefined) {
+            state = Object.freeze({
+              ...asked.state,
+              restore: Object.freeze({ kind: "reveal" as const, key: "document:control:keep" }),
+            });
+            pendingTravel = { at: step.at, path: opened.value.path, shown: state.route, prior };
+          }
+          yield* remount();
+          return;
+        }
+        if (opened.value.line !== undefined) {
+          documentWindow.first = { line: Math.max(0, opened.value.line - 1), row: 0 };
+          documentWindow.manual = false;
+        }
+      }
+      state = traveled(state, reading.model, liveNow(), step.destination, step.at).state;
+      yield* remount();
+    }
+
+    /**
+     * Settle a Back or Forward that was waiting on the document's question,
+     * then record what the screen shows.
+     *
+     * Recorded only where Back and Forward are drawn. A caret on another line
+     * of the same document updates the step it is on; any other place is a
+     * new step.
+     */
+    function recordDestination(size: ReplTerminalSize): void {
+      const held = documents?.current;
+      const pending = pendingTravel;
+      if (pending !== undefined) {
+        if (held?.prompting === true) {
+          return;
+        }
+        pendingTravel = undefined;
+        if (held?.path === pending.path && state.backForward !== undefined) {
+          state = Object.freeze({
+            ...state,
+            backForward: arrivedAt(state.backForward, pending.at),
+          });
+        } else if (state.route === pending.shown) {
+          state = Object.freeze({
+            ...state,
+            route: pending.prior.route,
+            ...choosingRoundPane(held, pending.prior.pane),
+            draftOpen: pending.prior.draftOpen,
+          });
+        }
+      }
+      const profile = profileFor(size);
+      if (profile !== "wide" && profile !== "medium") {
+        return;
+      }
+      const history = recorded(
+        state.backForward,
+        destinationOf(state.route, roundPaneChoice(state, held), held),
+      );
+      if (history !== state.backForward) {
+        state = Object.freeze({ ...state, backForward: history });
+      }
+    }
+
     function* act(event: ReplInputEvent): Operation<boolean> {
       // The session error page leaves on its own control or Control-C. Escape
       // puts its details away and otherwise does nothing, so a stray key cannot
@@ -3607,6 +3758,10 @@ function* drive(
           ? dispatched.value.action
           : undefined;
       if (errorShown && action !== undefined && (yield* answerErrorPage(action))) {
+        return false;
+      }
+      if (!errorShown && action?.kind === "travel") {
+        yield* travel(action.direction);
         return false;
       }
       // Consecutive arrows share the painted rows, but each starts at the
@@ -5141,6 +5296,15 @@ function* drive(
             focusPrefix = !prefixed;
             continue;
           }
+          // From anywhere, a field included, and never into the tree: where
+          // Back and Forward cannot act the chord is dropped, as it always was.
+          if (
+            delivered.kind === "key" &&
+            (delivered.key === "Alt+ArrowLeft" || delivered.key === "Alt+ArrowRight")
+          ) {
+            yield* travel(delivered.key === "Alt+ArrowLeft" ? "back" : "forward");
+            continue;
+          }
           if (
             prefixed &&
             delivered.kind === "text" &&
@@ -5483,6 +5647,7 @@ function* drive(
             ? Object.freeze({ ...adopting, refusal: undefined })
             : adopting;
         reading = candidate;
+        recordDestination(drawnAt);
         // The readiness may have moved while that refusal was on the screen: the
         // entry it named has finished, or the teardown it named has completed.
         // A refusal that is no longer true is worse than no refusal, because it

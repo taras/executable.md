@@ -1,0 +1,298 @@
+import { join } from "node:path";
+import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
+import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { expect } from "@executablemd/test-support/expect";
+import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
+import { sleep } from "effection";
+import type { Operation } from "effection";
+import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
+import type { ReplTerminalSize } from "../src/repl/terminal.ts";
+import { useReplPage } from "./support/repl-page.ts";
+import type { PageKey, ReplPage, ScreenReading } from "./support/repl-page.ts";
+import { intoComposer, pasteDraft, pressNumber, typed } from "./support/screen-journeys.ts";
+import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+
+const OWNER = "packages/cli/tests/repl-back-forward.test.ts";
+const WIDE: ReplTerminalSize = { columns: 160, rows: 36 };
+const MEDIUM: ReplTerminalSize = { columns: 120, rows: 30 };
+const LONG =
+  "Check that every test has passed and that the changelog names each change before you publish.";
+const SOURCE = `# Release\n\n${LONG}\n\nTell the channel.\n`;
+const BAR = { onRow: "XMD REPL" };
+
+function* mounted(size: ReplTerminalSize) {
+  const project = yield* useTemporary("xmd-repl-back-forward-");
+  yield* ensureDir(join(project, "docs"));
+  yield* writeTextFile(join(project, "docs/release.md"), SOURCE);
+  yield* writeTextFile(join(project, "docs/other.md"), "Another document.\n");
+  const page = yield* useReplPage({ size, projectCwd: project, plugins: [editorPlugin] });
+  return { page, project };
+}
+
+/** Have a Sidekick reply open one document, and wait for its answer. */
+function* open(page: ReplPage, path: string, answer: string): Operation<void> {
+  page.repl.fake.script({ reply: `<Editor.Open path="${path}" />` });
+  page.repl.fake.script({ reply: `<Output>${answer}</Output>` });
+  yield* intoComposer(page);
+  yield* typed(page, `Message ${page.repl.fake.prompts.length}.`);
+  yield* page.press("Send");
+  yield* page.until("the reply", (one) => one.shows(answer) && !one.shows("Stop Sidekick"));
+}
+
+function settledRound(order: number): (one: ScreenReading) => boolean {
+  return (one) => new RegExp(`(^|\\s)${order} ✓`).test(one.rows.at(-1) ?? "");
+}
+
+function* firstRound(page: ReplPage): Operation<void> {
+  yield* pasteDraft(page, "# Round one\n\nFirst reading.\n");
+  yield* page.press("Submit");
+  yield* page.until("the first Round settled", settledRound(1));
+}
+
+/** Whether Back or Forward is drawn as a control that can act. */
+function active(page: ReplPage, arrow: "←" | "→"): boolean {
+  const at = page.screen().locate(arrow, BAR);
+  return (
+    page.repl.terminal.screen?.styleAt(at.column, at.row).foreground !== REPL_PALETTE.inactiveAction
+  );
+}
+
+function roundShown(one: ScreenReading): boolean {
+  return one.shows("First reading.") && !one.shows(" 3 ");
+}
+
+/** Press a key or an arrow in the bar, and wait for the screen it leads to. */
+function* go(
+  page: ReplPage,
+  how: "←" | "→" | Extract<PageKey, "Alt+ArrowLeft" | "Alt+ArrowRight">,
+  what: string,
+  arrived: (one: ScreenReading) => boolean,
+): Operation<ScreenReading> {
+  if (how === "←" || how === "→") {
+    yield* page.press(how, BAR);
+  } else {
+    yield* page.key(how);
+  }
+  return yield* page.until(what, arrived);
+}
+
+/** The cell of this text on the document's third line. */
+function onThirdLine(one: ScreenReading, text: string) {
+  const line = one.locate(" 3 ");
+  return one.locate(text, {
+    within: { top: line.row, bottom: line.row + 1, left: line.column, right: one.size.columns },
+  });
+}
+
+for (const size of [WIDE, MEDIUM]) {
+  const at = `${size.columns}x${size.rows}`;
+
+  describe(`Back and Forward at ${at}`, () => {
+    beforeEach(journalBeforeEach(OWNER));
+
+    it("returns to a dirty document with its exact selection and undo, by button and by Alt key", function* () {
+      const { page } = yield* mounted(size);
+      yield* firstRound(page);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(false);
+
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      const opened = yield* page.until("the document", (one) => one.shows(" 3 Check that every"));
+      yield* page.click(onThirdLine(opened, "Check"));
+      yield* page.after(opened.index);
+      yield* page.type("one ");
+      yield* page.type("two ");
+      const typedIn = yield* page.until("both words", (one) => one.shows("3 one two Check"));
+      // A mid-line selection of exactly `every`.
+      const from = onThirdLine(typedIn, "every");
+      yield* page.drag(from, { row: from.row, column: from.column + "every".length - 1 });
+      yield* sleep(50);
+
+      // Somewhere new: the Round, from History.
+      yield* pressNumber(page, 1);
+      yield* page.until("the Round", roundShown);
+      expect(active(page, "→")).toBe(false);
+
+      // Back, by the button, reveals the document as it was left.
+      const back = yield* go(page, "←", "the edited document", (one) =>
+        one.shows("3 one two Check that every"),
+      );
+      expect(back.shows("Edited")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+
+      // Forward from inside the focused document, by its key.
+      yield* go(page, "Alt+ArrowRight", "the Round again", roundShown);
+      expect(active(page, "→")).toBe(false);
+      yield* go(page, "Alt+ArrowLeft", "the document again", (one) =>
+        one.shows("3 one two Check that every"),
+      );
+
+      // The selection is still exactly `every`: typing replaces it.
+      yield* page.type("X");
+      yield* page.until("the selection replaced", (one) =>
+        one.shows("3 one two Check that X test"),
+      );
+      // And Undo still takes back each edit in turn: the replacement, then
+      // each of the two words typed before leaving.
+      yield* page.press("Undo");
+      yield* page.until("the selection back", (one) => one.shows("3 one two Check that every"));
+      yield* page.press("Undo");
+      yield* page.until("one word", (one) => one.shows("3 one Check that every"));
+      yield* page.press("Undo");
+      yield* page.until("the text as opened", (one) => !one.shows("Edited"));
+    });
+
+    it("replaces Forward with a new destination after going Back", function* () {
+      const { page } = yield* mounted(size);
+      yield* firstRound(page);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      const opened = yield* page.until("the document", (one) => one.shows(" 3 Check that every"));
+      // Moving the caret to another line and scrolling add no step: the
+      // first Back still leaves the document.
+      yield* page.click(onThirdLine(opened, "Check"));
+      yield* page.until("the caret on line 3", (one) => one.shows("Copy #L3"));
+      yield* page.wheel("down", onThirdLine(opened, "Check"));
+      yield* sleep(50);
+      yield* go(page, "←", "the Round", roundShown);
+      expect(active(page, "→")).toBe(true);
+
+      // Somewhere new from here: the Round's Source.
+      yield* page.press("Source", { onRow: "Round 1" });
+      yield* page.until("the Source", (one) => one.shows("# Round one"));
+      expect(active(page, "→")).toBe(false);
+      yield* page.key("Alt+ArrowRight");
+      yield* sleep(100);
+      expect(page.screen().shows("# Round one")).toBe(true);
+      expect(page.screen().shows(" 3 Check that every")).toBe(false);
+
+      // Back returns to the Round's Output, then to the Round before it.
+      yield* go(page, "Alt+ArrowLeft", "the Output", (one) => !one.shows("# Round one"));
+      expect(active(page, "→")).toBe(true);
+    });
+  });
+}
+
+describe("Back and Forward between documents", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  for (const size of [WIDE, MEDIUM]) {
+    it(`keeps the screen and Forward when an open is declined or fails at ${size.columns}x${size.rows}`, function* () {
+      const { page, project } = yield* mounted(size);
+      const release = join(project, "docs/release.md");
+      yield* firstRound(page);
+      yield* open(page, "docs/release.md", "The first is in Rounds.");
+      yield* page.until("the first document", (one) => one.shows(" 3 Check that every"));
+      yield* open(page, "docs/other.md", "The second is in Rounds.");
+      const second = yield* page.until("the second document", (one) =>
+        one.shows("1 Another document."),
+      );
+      yield* page.click(second.locate("Another"));
+      yield* page.after(second.index);
+      yield* page.type("mine ");
+      yield* page.until("the edit", (one) => one.shows("1 mine Another"));
+      yield* pressNumber(page, 1);
+      yield* page.until("the Round", roundShown);
+      yield* go(page, "←", "the edited second document", (one) => one.shows("1 mine Another"));
+      expect(active(page, "→")).toBe(true);
+
+      // Going back to the first asks about the second's unsaved edits.
+      yield* go(page, "←", "the question", (one) => one.focuses("Keep editing"));
+      expect(active(page, "←")).toBe(false);
+      expect(active(page, "→")).toBe(false);
+      yield* page.key("Alt+ArrowRight");
+      yield* sleep(100);
+      expect(page.screen().focuses("Keep editing")).toBe(true);
+      // Keeping it leaves the second showing and both directions as they were.
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the second document again",
+        (one) => one.shows("1 mine Another") && one.shows("Undo"),
+      );
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+
+      // A file that cannot be read is said, and changes nothing else.
+      yield* rm(release);
+      const failed = yield* go(page, "←", "the reason", (one) =>
+        one.shows("× docs/release.md does not exist"),
+      );
+      expect(failed.occurrences("docs/release.md does not exist")).toBe(1);
+      expect(failed.shows("1 mine Another")).toBe(true);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+
+      // Opened once the person lets it replace the unsaved text.
+      yield* writeTextFile(release, SOURCE);
+      yield* go(page, "Alt+ArrowLeft", "the question again", (one) => one.focuses("Keep editing"));
+      yield* page.press("Discard and open");
+      yield* page.until("the first document from disk", (one) => one.shows(" 3 Check that every"));
+      expect(active(page, "→")).toBe(true);
+      // The second is closed now, so Forward opens it from disk.
+      yield* go(page, "→", "the second document from disk", (one) =>
+        one.shows("1 Another document."),
+      );
+      expect(page.screen().shows("Edited")).toBe(false);
+      yield* go(page, "→", "the Round", roundShown);
+      expect(active(page, "→")).toBe(false);
+    });
+
+    it(`reopens a closed document from disk, or says why it cannot at ${size.columns}x${size.rows}`, function* () {
+      const { page, project } = yield* mounted(size);
+      const release = join(project, "docs/release.md");
+      yield* firstRound(page);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* page.until("the document", (one) => one.shows(" 3 Check that every"));
+      yield* page.press("Close");
+      yield* page.until("the Round", roundShown);
+
+      // Deleted, it cannot be opened: the Round stays and the Round pane says why.
+      yield* rm(release);
+      const refused = yield* go(page, "←", "the reason", (one) =>
+        one.shows("docs/release.md does not exist"),
+      );
+      expect(roundShown(refused)).toBe(true);
+      expect(refused.occurrences("docs/release.md does not exist")).toBe(1);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(false);
+
+      // Back on disk, it opens from there.
+      yield* writeTextFile(release, SOURCE.replace("Check", "Verify"));
+      yield* go(page, "Alt+ArrowLeft", "the document from disk", (one) =>
+        one.shows(" 3 Verify that every"),
+      );
+      expect(page.screen().shows("Edited")).toBe(false);
+      yield* go(page, "→", "the Round again", roundShown);
+    });
+  }
+});
+
+describe("Back and Forward beside running work", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  for (const size of [WIDE, MEDIUM]) {
+    it(`leaves a running Round and the Round draft as they are at ${size.columns}x${size.rows}`, function* () {
+      const { page } = yield* mounted(size);
+      page.repl.fake.script({ held: true, reply: "Prepared." });
+      yield* pasteDraft(page, '<Session><Prompt text="prepare" /></Session>');
+      yield* page.press("Submit");
+      yield* page.repl.fake.holdingTurns(1);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* page.until("the document", (one) => one.shows(" 3 Check that every"));
+      yield* pasteDraft(page, "kept draft");
+      yield* go(
+        page,
+        "Alt+ArrowLeft",
+        "the running Round",
+        (one) => one.shows("Round 1") && !one.shows(" 3 Check that every"),
+      );
+      expect(page.screen().shows("1 ✓")).toBe(false);
+      yield* go(page, "Alt+ArrowRight", "the document", (one) => one.shows(" 3 Check that every"));
+      yield* go(page, "←", "the running Round again", (one) => !one.shows(" 3 Check that every"));
+      page.repl.fake.releaseTurn();
+      yield* page.until("the Round finished", settledRound(1));
+      yield* page.press("+ New Round");
+      yield* page.until("the draft", (one) => one.shows("kept draft"));
+    });
+  }
+});

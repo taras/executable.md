@@ -163,7 +163,9 @@ export type PageKey =
   | "PageUp"
   | "PageDown"
   | "Alt+ArrowUp"
-  | "Alt+ArrowDown";
+  | "Alt+ArrowDown"
+  | "Alt+ArrowLeft"
+  | "Alt+ArrowRight";
 
 const KEYS: Readonly<Record<PageKey, string>> = Object.freeze({
   Enter: "\r",
@@ -191,6 +193,8 @@ const KEYS: Readonly<Record<PageKey, string>> = Object.freeze({
   PageDown: "\x1b[6~",
   "Alt+ArrowUp": "\x1b[1;3A",
   "Alt+ArrowDown": "\x1b[1;3B",
+  "Alt+ArrowLeft": "\x1b[1;3D",
+  "Alt+ArrowRight": "\x1b[1;3C",
 });
 
 export interface ReplPage {

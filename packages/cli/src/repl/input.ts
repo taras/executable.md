@@ -114,15 +114,19 @@ const EXTENDING: ReadonlySet<ReplKey> = new Set<ReplKey>([
 ]);
 
 /**
- * The two Alt chords that are keys rather than letters.
+ * The Alt chords that are keys rather than letters.
  *
  * Alt+Up and Alt+Down step to the neighbouring control from inside a field,
- * whose plain arrows move its caret. They carry no text, so naming them cannot
- * type the letter a chord was pressed with.
+ * whose plain arrows move its caret. Alt+Left and Alt+Right go Back and
+ * Forward. Each is an arrow the terminal reported with its Alt modifier: `ESC b`
+ * and `ESC f` decode as Alt with a letter and stay dropped. They carry no text,
+ * so naming them cannot type the letter a chord was pressed with.
  */
 const ALT_KEYS: ReadonlyMap<string, ReplKey> = new Map([
   ["ArrowUp", "Alt+ArrowUp"],
   ["ArrowDown", "Alt+ArrowDown"],
+  ["ArrowLeft", "Alt+ArrowLeft"],
+  ["ArrowRight", "Alt+ArrowRight"],
 ]);
 
 /**
@@ -198,8 +202,8 @@ function backward(event: Extract<InputEvent, { type: "keydown" | "keyrepeat" }>)
  * the code would type the letter somebody pressed Control with, which is how an
  * editor ends up inserting a `c` when a person asked it to stop.
  *
- * Control-J and Control+Alt+Enter supply newline text. Control-C, Control-G,
- * Alt+Up and Alt+Down supply named keys. Other Control or Alt combinations
+ * Control-J and Control+Alt+Enter supply newline text. Control-C, Control-G
+ * and the Alt arrows supply named keys. Other Control or Alt combinations
  * are dropped whole.
  */
 export function normalize(event: InputEvent): ReplNormalized {

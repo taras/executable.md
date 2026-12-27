@@ -189,6 +189,8 @@ import { placeScreen } from "./screen-regions.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { NO_NAVIGATION } from "./navigation.ts";
+import { arrivedAt, stepTo } from "./back-forward.ts";
+import type { ReplBackForward, ReplDestination, ReplRoundPaneChoice } from "./back-forward.ts";
 import { entryKey } from "./entries.ts";
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
@@ -1535,6 +1537,8 @@ export interface ReplState {
   readonly draftOpen?: boolean;
   /** The opening of the document somebody chose a Round over, so opening it again shows it. */
   readonly documentLeft?: number;
+  /** The destinations shown since this screen opened, for Back and Forward. In no location and no record. */
+  readonly backForward?: ReplBackForward;
   /**
    * What the last Format replaced, while the draft is still what it produced.
    *
@@ -3553,6 +3557,9 @@ function reduced(
       return settled({ ...state, showUsage: !state.showUsage });
     case "open-details":
       return settled({ ...state, details: true });
+    // The root's: returning to a document may open it, which no reduction can.
+    case "travel":
+      return settled(state);
     case "close-details":
       return settled({ ...state, details: undefined });
     case "stop-sidekick": {
@@ -8017,6 +8024,64 @@ function navigate(
   });
 }
 
+/**
+ * The screen after Back or Forward showed this step, with the history at `at`.
+ *
+ * Only the place changes. The draft, the surface a narrow screen switches
+ * between, the right-hand pane and a question drawn beside the screen stay as
+ * they are. A document step shows the document the editor holds, which the
+ * root has already opened when it was another one. A step at another history
+ * position is adopted as a chosen position is, and verified where that reading
+ * is projected; any other is resolved here, and one that no longer resolves
+ * is refused with the history where it was.
+ */
+export function traveled(
+  state: ReplState,
+  model: ReplModel,
+  live: ReplLive,
+  destination: ReplDestination,
+  at: number,
+): ReplTransition {
+  const place = destination.route;
+  const candidate: ReplRoute = Object.freeze({
+    ...state.route,
+    scopes: place.scopes,
+    at: place.at,
+    inspect: place.inspect,
+    tab: place.tab,
+    step: place.step,
+    receipt: place.receipt,
+    session: place.session,
+    sidekick: place.sidekick,
+    document: undefined,
+    documentLine: undefined,
+    drawers: Object.freeze(
+      state.route.drawers.filter(
+        (drawer) => drawer.kind === "live-elicit" || drawer.kind === "live-permission",
+      ),
+    ),
+    ...(destination.pane === "document" ? { surface: "entries" as const, view: undefined } : {}),
+  });
+  const routed =
+    candidate.at === state.route.at
+      ? navigate(state, model, candidate, live)
+      : settled({ ...state, route: candidate, refusal: undefined });
+  if (routed.state.refusal !== undefined || state.backForward === undefined) {
+    return routed;
+  }
+  return settled({
+    ...routed.state,
+    ...choosingRoundPane(live.document, destination.pane),
+    backForward: arrivedAt(state.backForward, at),
+    inspection: routed.state.inspection?.kind === "event" ? undefined : routed.state.inspection,
+    conversationReturn: undefined,
+    historyPage: undefined,
+    ...(destination.pane === "document"
+      ? { restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_INPUT }) }
+      : {}),
+  });
+}
+
 /** How a value reads in one line of a list. */
 function summarize(value: Json): string {
   const written = JSON.stringify(cut(value)) ?? "null";
@@ -9879,6 +9944,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   }
   if (!modal && drawable && (workspace !== undefined || offering("footer:exit"))) {
     items.push(wayOut);
+  }
+  if (travelOffered(view)) {
+    items.push(travelControl(view, "back"), travelControl(view, "forward"));
   }
   // Outside the staged composition, the footer holds what the Round pane's own
   // bar holds in it.
@@ -12014,6 +12082,42 @@ export function modalOpen(view: ReplView): boolean {
 
 /** The button whose details name this execution and hold the way out of it. */
 export const DETAILS_BUTTON = "identity:repl";
+const BACK_BUTTON = "identity:back";
+const FORWARD_BUTTON = "identity:forward";
+
+/** Whether Back and Forward stand beside XMD REPL: the staged screen, wide or medium. */
+function travelOffered(view: ReplView): boolean {
+  const profile = profileFor(view.size);
+  return staged(view) !== undefined && (profile === "wide" || profile === "medium");
+}
+
+/**
+ * Whether going this way can act now.
+ *
+ * Only with a step that way, and never under something holding the keys: a
+ * drawer, the details, or the document's own question, each of which owns its
+ * input until it is answered.
+ */
+export function travelAvailable(view: ReplView, direction: "back" | "forward"): boolean {
+  return (
+    travelOffered(view) &&
+    !inputHeld(view) &&
+    !(documentVisible(view) && view.live.document?.question !== undefined) &&
+    stepTo(view.state.backForward, direction === "back" ? -1 : 1) !== undefined
+  );
+}
+
+/** Back or Forward, as a button where it can act and as inactive text where it cannot. */
+function travelControl(view: ReplView, direction: "back" | "forward"): Described {
+  const key = direction === "back" ? BACK_BUTTON : FORWARD_BUTTON;
+  const label = direction === "back" ? "←" : "→";
+  return travelAvailable(view, direction)
+    ? row(key, label, { select: "travel", direction }, styleOf("button-title"), { button: true })
+    : line(key, ` ${label} `, styleOf("inactive"));
+}
+
+/** The cells Back or Forward takes: its arrow and one cell on each side, active or not. */
+const TRAVEL_CELLS = 3;
 const DETAILS_PANEL = "details:open";
 const DETAILS_SESSION = "details:session";
 const DETAILS_UNSAVED = "details:unsaved";
@@ -14580,6 +14684,8 @@ type ReplSlot =
 function slotOf(key: string): ReplSlot | undefined {
   if (
     key === DETAILS_BUTTON ||
+    key === BACK_BUTTON ||
+    key === FORWARD_BUTTON ||
     key === DETAILS_SESSION ||
     key === DETAILS_UNSAVED ||
     key === DETAILS_UNSAVED_NOTE ||
@@ -22391,6 +22497,7 @@ function workspacePresentation(input: {
   }
 
   const button = byKey(DETAILS_BUTTON);
+  const travel = [BACK_BUTTON, FORWARD_BUTTON].flatMap(byKey);
   const foldedTabs = sessionsFolded(view)
     ? headerKeysOf(WORKSPACE_HEADERS[0].left, candidates).flatMap(byKey)
     : [];
@@ -22456,6 +22563,15 @@ function workspacePresentation(input: {
                 children: [
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
+                  ...travel.map((one) =>
+                    box({
+                      ...part(one, undefined),
+                      props: {
+                        ...statedPartProps(TRAVEL_CELLS),
+                        ...(one.button === true ? { bg: BUTTON_PROPS.bg } : {}),
+                      },
+                    }),
+                  ),
                   ...foldedTabs.flatMap((one, at) => [
                     box({
                       id: `box:identity:gap:${at}`,
@@ -22544,11 +22660,34 @@ export function queueLinesOf(
   );
 }
 
+/**
+ * What the Round pane shows behind the Round editor.
+ *
+ * The open document until somebody chooses a Round over it, and again once it
+ * is opened anew. The one reading of that choice: whether the pane draws the
+ * document, and the destination Back and Forward record, both come from it.
+ */
+export function roundPaneChoice(
+  state: ReplState,
+  document: ReplDocumentReading | undefined,
+): ReplRoundPaneChoice {
+  return document !== undefined && state.documentLeft !== document.opening ? "document" : "round";
+}
+
+/** What making this choice changes: the Round editor closes, and the draft stays as it is. */
+export function choosingRoundPane(
+  document: ReplDocumentReading | undefined,
+  choice: ReplRoundPaneChoice,
+) {
+  return {
+    draftOpen: false,
+    documentLeft: choice === "round" ? document?.opening : undefined,
+  } as const;
+}
+
 /** Whether the Round pane's choice is the document: the draft covers it, and choosing a Round leaves it. */
 function documentChosen(state: ReplState, document: ReplDocumentReading | undefined): boolean {
-  return (
-    document !== undefined && state.draftOpen !== true && state.documentLeft !== document.opening
-  );
+  return state.draftOpen !== true && roundPaneChoice(state, document) === "document";
 }
 
 /** Whether this frame draws the open document in the Round pane. */
@@ -22569,7 +22708,7 @@ export function documentTextVisible(view: ReplView): boolean {
 
 /** What choosing a Round changes: the draft and the document stay as they are, behind it. */
 export function showingRound(document: ReplDocumentReading | undefined) {
-  return { draftOpen: false, documentLeft: document?.opening } as const;
+  return choosingRoundPane(document, "round");
 }
 
 export function roundEditorVisible(view: ReplView): boolean {

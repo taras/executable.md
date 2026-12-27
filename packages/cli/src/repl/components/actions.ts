@@ -156,6 +156,8 @@ export type ReplAction =
   | { readonly kind: "toggle-usage" }
   /** Open the details under the XMD REPL button. */
   | { readonly kind: "open-details" }
+  /** Show the destination before or after the one showing. */
+  | { readonly kind: "travel"; readonly direction: "back" | "forward" }
   | { readonly kind: "close-details" }
   | { readonly kind: "stop-sidekick" }
   | { readonly kind: "remove-sidekick-message"; readonly message: string }

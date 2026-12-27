@@ -121,8 +121,9 @@ const ANSWER_REGION: ReplFocusRegion = Object.freeze({
   axis: "horizontal",
 });
 /**
- * The XMD REPL button. Last in the cycle, so Tab reaches it after History and
- * before the Transcript, and focus never starts or recovers there.
+ * The XMD REPL button, then Back and Forward beside it. Last in the cycle, so
+ * Tab reaches them after History and before the Transcript, and focus never
+ * starts or recovers there.
  */
 const IDENTITY_REGION: ReplFocusRegion = Object.freeze({
   key: "identity",
@@ -510,6 +511,9 @@ function screenPlacement(
   }
   if (key === "identity:repl") {
     return { region: IDENTITY_REGION, entry: 0 };
+  }
+  if (key === "identity:back" || key === "identity:forward") {
+    return { region: IDENTITY_REGION };
   }
   if (facts.history && key === "footer:asked") {
     return { region: ANSWER_REGION, entry: 0 };
