@@ -1741,7 +1741,7 @@ for (const size of [
       yield* openMountedDocument(page, "docs/release.md", "In Rounds.");
       yield* page.until("document visible", (one) => one.shows("3 Old passage."));
 
-      // Pointer selection exposes Ask Sidekick directly below line 3 and above line 5.
+      // Pointer selection offers Ask Sidekick over the blank line 4, between lines 3 and 5.
       yield* dragText(page, "Old passage.");
       yield* page.until("Ask Sidekick trigger", (one) => one.shows("Ask Sidekick"));
       expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
@@ -2030,7 +2030,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
 describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", () => {
   beforeEach(journalBeforeEach(OWNER));
 
-  it("inserts Ask Sidekick, instruction, status and conflict under a wrapped passage above following text, preserves pointer/keyboard mapping below the gap, and clips when offscreen", function* () {
+  it("offers Ask Sidekick over the next line and inserts instruction, status and conflict under a wrapped passage above following text, preserves pointer/keyboard mapping below the gap, and clips when offscreen", function* () {
     const project = yield* useTemporary("xmd-mounted-ask-inline-");
     yield* ensureDir(join(project, "docs"));
     const file = join(project, "docs/release.md");
@@ -2071,10 +2071,9 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     });
     yield* page.until("Ask Sidekick below wrapped line", (one) => one.shows("Ask Sidekick"));
 
-    const triggerRow = page.screen().locate("Ask Sidekick").row;
-    const line4AfterTrigger = page.screen().locate("4 Following line four stays below.").row;
-    expect(triggerRow).toBe(wrapEnd.row + 1);
-    expect(line4AfterTrigger).toBe(triggerRow + 1);
+    // The button stands over the start of line 4 and moves nothing.
+    expect(page.screen().locate("4  Ask Sidekick ").row).toBe(wrapEnd.row + 1);
+    expect(page.screen().locate("5 Line 5 tail text.").row).toBe(wrapEnd.row + 2);
 
     // Open inline Ask: instruction directly below the wrapped line and above line 4.
     yield* page.press("Ask Sidekick");

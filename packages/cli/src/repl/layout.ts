@@ -1801,6 +1801,18 @@ export function fittedRowProps(gap = 1): ReplBoxProps {
   return { layout: { width: fit(), height: fixed(1), direction: "ltr", gap } };
 }
 
+/**
+ * A selected passage's button, over the document's rows at one of their cells.
+ *
+ * Attached to the text it covers and out of its flow, so no row makes room for it.
+ */
+export function passageTriggerProps(x: number, y: number, width: number): ReplBoxProps {
+  return {
+    layout: { width: fixed(width), height: fixed(1), direction: "ltr" },
+    floating: { attachTo: "parent", x, y, zIndex: 5, pointerCaptureMode: "capture" },
+  };
+}
+
 /** A part that grows into a row's remaining width and stacks its own rows. */
 export const GROWING_STACK_PROPS: ReplBoxProps = Object.freeze({
   layout: Object.freeze({ width: grow(), height: fit(), direction: "ttb" as const }),

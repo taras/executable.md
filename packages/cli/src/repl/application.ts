@@ -107,6 +107,7 @@ import {
   BODY_GUTTER,
   fittedPartProps,
   fittedRowProps,
+  passageTriggerProps,
   flatten,
   GROWING_STACK_PROPS,
   inlineActionRowProps,
@@ -309,7 +310,7 @@ import type {
   ReplProposalLayout,
   ReplProposalWindow,
 } from "./document-layout.ts";
-import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT } from "./document-mount.ts";
+import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT, DOCUMENT_PASSAGE_TRIGGER } from "./document-mount.ts";
 import type { ReplDocumentControl, ReplDocumentReading } from "./document-mount.ts";
 import {
   drawerLine,
@@ -19691,7 +19692,7 @@ export function documentPassageControlRowCount(
   return wrapPassageControls(controls, room, gutter).length;
 }
 
-/** How many visual rows a document's inline passage block needs inside the editor body. */
+/** How many rows a document's passage block takes in the editor body, or none for a button. */
 export function documentPassageRowCount(
   passage: ReplDocumentReading["passage"],
   room: number,
@@ -19703,7 +19704,7 @@ export function documentPassageRowCount(
   const controlCount = wrapPassageControls(passage.controls, room, gutter).length;
   switch (passage.kind) {
     case "ready":
-      return controlCount;
+      return 0;
     case "drafting":
       return 1 + (passage.notice === undefined ? 0 : 1) + controlCount;
     case "running":
@@ -19859,6 +19860,8 @@ function documentAnswers(
   document: ReplDocumentReading,
   question: readonly string[],
   room: number | undefined,
+  /** Digits in the document's last line number. */
+  lineDigits: number,
 ): readonly Described[] {
   const { notice, loaded } = document;
   const inset = " ".repeat(BODY_GUTTER);
@@ -19874,7 +19877,8 @@ function documentAnswers(
         ),
         row(
           `${DOCUMENT_CONTROL}copy-line`,
-          `Copy #L${document.line}`,
+          // As wide for every line, so moving the caret never wraps these buttons again.
+          `Copy #L${String(document.line).padEnd(lineDigits)}`,
           { select: "copy-document-location", target: "line", loaded },
           styleOf("button-title"),
           { inline: true },
@@ -19920,7 +19924,8 @@ function workspaceDraft(
   const { document } = view.live;
   if (document !== undefined && documentVisible(view)) {
     const room = roundFooterWidth(context.widths?.surface);
-    items.push(...documentAnswers(document, context.documentQuestion ?? [], room));
+    const lineDigits = (view.documentFit?.layout.gutterWidth(document.caret.value) ?? 1) - 1;
+    items.push(...documentAnswers(document, context.documentQuestion ?? [], room, lineDigits));
     if (documentTextVisible(view)) {
       const documentEditor = context.editors?.get(DOCUMENT_INPUT);
       const inlineRows = documentEditor?.inlineGap?.rows ?? 0;
@@ -19943,7 +19948,7 @@ function workspaceDraft(
           view.focused,
           passageRoom,
           gutter,
-          inlineRows,
+          documentEditor?.passageTrigger === undefined ? inlineRows : 1,
           context.documentProposal,
         ),
       );
@@ -21412,13 +21417,35 @@ function workspacePresentation(input: {
       );
       const documentEditor = context.editors?.get(DOCUMENT_INPUT);
       const inlineGap = documentEditor?.inlineGap;
-      if (inlineGap === undefined || inlineGap.rows <= 0) {
-        return docBoxes;
-      }
       const documentWidth =
         context.documentWidth ??
         (inside === undefined ? undefined : Math.max(1, inside - BODY_GUTTER));
       const passageGutter = documentEditor?.left === undefined ? 3 : -documentEditor.left;
+      const trigger = documentEditor?.passageTrigger;
+      if (trigger !== undefined) {
+        const offered = byKey(DOCUMENT_PASSAGE_TRIGGER);
+        const cells = offered.reduce((sum, one) => sum + one.text.length, 0);
+        return [
+          ...docBoxes,
+          ...offered.map((one) =>
+            box({
+              id: "box:document:passage:trigger",
+              region,
+              props: passageTriggerProps(
+                trigger.trailing
+                  ? Math.max(passageGutter, (documentWidth ?? 0) - cells)
+                  : passageGutter,
+                trigger.row,
+                cells,
+              ),
+              children: parts([one.key], region),
+            }),
+          ),
+        ];
+      }
+      if (inlineGap === undefined || inlineGap.rows <= 0) {
+        return docBoxes;
+      }
       const inlineBoxes = [
         ...byKey(DOCUMENT_ASK_INPUT).map((one) => rowBox(one, region, documentWidth)),
         ...byKey("document:passage:notice").map((one) => rowBox(one, region, documentWidth)),

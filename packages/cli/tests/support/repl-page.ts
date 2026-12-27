@@ -154,6 +154,10 @@ export type PageKey =
   | "ArrowDown"
   | "ArrowLeft"
   | "ArrowRight"
+  | "Shift+ArrowUp"
+  | "Shift+ArrowDown"
+  | "Shift+ArrowRight"
+  | "Shift+End"
   | "Home"
   | "End"
   | "PageUp"
@@ -177,6 +181,10 @@ const KEYS: Readonly<Record<PageKey, string>> = Object.freeze({
   ArrowDown: "\x1b[B",
   ArrowLeft: "\x1b[D",
   ArrowRight: "\x1b[C",
+  "Shift+ArrowUp": "\x1b[1;2A",
+  "Shift+ArrowDown": "\x1b[1;2B",
+  "Shift+ArrowRight": "\x1b[1;2C",
+  "Shift+End": "\x1b[1;2F",
   Home: "\x1b[H",
   End: "\x1b[F",
   PageUp: "\x1b[5~",

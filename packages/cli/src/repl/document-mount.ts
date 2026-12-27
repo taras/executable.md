@@ -10,6 +10,9 @@ export const DOCUMENT_INPUT = "document:input";
 /** The mounted inline instruction field for Ask Sidekick on a selected passage. */
 export const DOCUMENT_ASK_INPUT = "document:ask:input";
 
+/** The mounted button that starts an Ask Sidekick request for the selected passage. */
+export const DOCUMENT_PASSAGE_TRIGGER = "document:passage:control:ask-start";
+
 /** One of the editor's own controls, as the pane draws and offers it. */
 export interface ReplDocumentControl {
   readonly id: string;
@@ -18,7 +21,7 @@ export interface ReplDocumentControl {
   readonly available: boolean;
 }
 
-/** The Ask Sidekick passage state drawn below the document text when active or selectable. */
+/** The Ask Sidekick passage state drawn at or below the document text when active or selectable. */
 export type ReplDocumentPassage =
   | {
       readonly kind: "ready";

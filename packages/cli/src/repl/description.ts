@@ -153,7 +153,12 @@ export type ReplKey =
  * its contents cannot complete a keyboard shortcut.
  */
 export type ReplInputEvent =
-  | { readonly kind: "key"; readonly key: ReplKey }
+  | {
+      readonly kind: "key";
+      readonly key: ReplKey;
+      /** Shift was held with an arrow, Home or End, which asks a text to select as it moves. */
+      readonly extend?: true;
+    }
   | { readonly kind: "text"; readonly text: string; readonly pasted?: true }
   | {
       readonly kind: "pointer";

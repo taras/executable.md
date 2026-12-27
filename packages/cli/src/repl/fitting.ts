@@ -1814,6 +1814,14 @@ export interface ReplEditorInlineGap {
   readonly rows: number;
 }
 
+/** Where a passage's button is drawn over an editor's rows, taking none of its own. */
+export interface ReplEditorPassageTrigger {
+  /** The visible row it covers part of, which may be blank space after the text. */
+  readonly row: number;
+  /** Whether it stands at the row's end, over the passage, because no row follows it. */
+  readonly trailing: boolean;
+}
+
 export interface ReplEditor {
   readonly caret: ReplCaret;
   /** Every fitted row, or only the visible ones for an editor laid out by its window. */
@@ -1822,6 +1830,7 @@ export interface ReplEditor {
   readonly active: number;
   readonly left?: number;
   readonly inlineGap?: ReplEditorInlineGap;
+  readonly passageTrigger?: ReplEditorPassageTrigger;
 }
 
 /** Mark the selection (and any anchored passage) over an editor's fitted rows, or the caret. */

@@ -103,6 +103,16 @@ const KEYS: ReadonlyMap<string, ReplKey> = new Map([
   ["PageDown", "PageDown"],
 ]);
 
+/** The keys that carry a held Shift with them, for a text that selects as its caret moves. */
+const EXTENDING: ReadonlySet<ReplKey> = new Set<ReplKey>([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+]);
+
 /**
  * The two Alt chords that are keys rather than letters.
  *
@@ -229,7 +239,14 @@ export function normalize(event: InputEvent): ReplNormalized {
     }
     const key = KEYS.get(backward(event) ? "Backtab" : event.code);
     if (key !== undefined) {
-      return { event: Object.freeze({ kind: "key", key }), at: undefined };
+      return {
+        event: Object.freeze({
+          kind: "key",
+          key,
+          ...(event.shift === true && EXTENDING.has(key) ? { extend: true as const } : {}),
+        }),
+        at: undefined,
+      };
     }
     const text = event.text;
     if (text !== undefined && text.length > 0) {

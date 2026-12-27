@@ -30,7 +30,7 @@ import {
   type ReplView,
 } from "./application.ts";
 import { boundaries } from "./caret.ts";
-import { DOCUMENT_INPUT } from "./document-mount.ts";
+import { DOCUMENT_INPUT, DOCUMENT_PASSAGE_TRIGGER } from "./document-mount.ts";
 import { measureCellWidths, type ReplEditor, type ReplFittedLine } from "./fitting.ts";
 import type { ReplPointerAt } from "./input.ts";
 import { flatten, type ReplBounds, type ReplBox, type ReplLayoutManifest } from "./layout.ts";
@@ -208,6 +208,11 @@ export function hitEditor(frame: ReplCommittedFrame, at: ReplPointerAt): ReplEdi
       if (visRow >= gap.afterRow + 1 && visRow < gap.afterRow + 1 + gap.rows) {
         return undefined;
       }
+    }
+    // A press on the passage's button belongs to the button, so the selection stands.
+    const trigger = frame.nodeByKey.get(DOCUMENT_PASSAGE_TRIGGER);
+    if (trigger !== undefined && frame.rendered.map.at(at.column, at.row) === trigger) {
+      return undefined;
     }
     const left = documentEditor.left ?? 0;
     return {

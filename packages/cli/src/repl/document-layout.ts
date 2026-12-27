@@ -5,7 +5,7 @@ import { boundaries, moveCaret } from "./caret.ts";
 import type { ReplCaret, ReplCaretRange, ReplCaretRow } from "./caret.ts";
 import type { ReplCaretKey } from "./components/actions.ts";
 import { markEditorRows, measureCellWidths, ReplFitRefusal } from "./fitting.ts";
-import type { ReplEditor, ReplEditorInlineGap } from "./fitting.ts";
+import type { ReplEditor, ReplEditorInlineGap, ReplEditorPassageTrigger } from "./fitting.ts";
 import { SOURCE_START, sourceLineRuns } from "./presentation-text.ts";
 import type { ReplSourceState } from "./presentation-text.ts";
 import type { ReplRenderer } from "./renderer.ts";
@@ -67,6 +67,8 @@ export interface ReplDocumentLayout {
     window: ReplDocumentWindow,
     marked?: ReplCaretRange,
     inline?: ReplDocumentInline,
+    /** The passage to place a button over the rows for, without moving any. */
+    offered?: ReplCaretRange,
   ): Operation<Result<ReplEditor>>;
   /** Move a caret by one key, over the rows of the last fit. */
   move(renderer: ReplRenderer, caret: ReplCaret, key: ReplCaretKey): Operation<Result<ReplCaret>>;
@@ -768,6 +770,30 @@ export function createDocumentLayout(): ReplDocumentLayout {
     return -1;
   }
 
+  /** The row a passage's button covers, or none while the passage is out of view. */
+  function triggerFor(
+    index: SourceIndex,
+    shown: readonly RowPosition[],
+    range: ReplCaretRange,
+  ): ReplEditorPassageTrigger | undefined {
+    const end = anchorEndOf(index.value, range);
+    const last = findAnchorIndex(index, shown, end.offset, end.backward);
+    if (last >= 0) {
+      return last + 1 < at.count
+        ? { row: last + 1, trailing: false }
+        : { row: last, trailing: true };
+    }
+    const bottom = shown[shown.length - 1];
+    if (bottom === undefined) {
+      return undefined;
+    }
+    const cut = layoutOf(index, bottom.line).cuts[bottom.row];
+    const bottomTo = index.starts[bottom.line] + cut.from + cut.length;
+    return end.offset >= bottomTo && range.from <= bottomTo
+      ? { row: shown.length - 1, trailing: true }
+      : undefined;
+  }
+
   /** Keep the window full, accounting for any visible inline passage rows. */
   function* settleWithInline(
     renderer: ReplRenderer,
@@ -972,7 +998,7 @@ export function createDocumentLayout(): ReplDocumentLayout {
       const index = indexed(value);
       return Math.max(2, String(index.lines.length).length) + 1;
     },
-    *fit(renderer, size, caret, room, count, focused, window, marked, inline) {
+    *fit(renderer, size, caret, room, count, focused, window, marked, inline, offered) {
       const index = indexed(caret.value);
       const digits = Math.max(2, String(index.lines.length).length);
       const gutter = digits + 1;
@@ -991,6 +1017,7 @@ export function createDocumentLayout(): ReplDocumentLayout {
         return followed;
       }
       const { shown, inlineGap } = followed.value;
+      const passageTrigger = offered === undefined ? undefined : triggerFor(index, shown, offered);
       const found = yield* rowsAt(renderer, index, shown);
       if (!found.ok) {
         return found;
@@ -1073,6 +1100,7 @@ export function createDocumentLayout(): ReplDocumentLayout {
         active,
         left: -gutter,
         ...(inlineGap === undefined ? {} : { inlineGap }),
+        ...(passageTrigger === undefined ? {} : { passageTrigger }),
       });
     },
     *move(renderer, caret, key) {

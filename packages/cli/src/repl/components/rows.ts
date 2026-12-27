@@ -818,7 +818,12 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const caret = CARET_KEYS.get(event.key);
       if (caret !== undefined) {
         if (purpose === "document") {
-          return { kind: "move-caret", key: caret, ...owns };
+          return {
+            kind: "move-caret",
+            key: caret,
+            ...(event.extend === true ? { extend: true as const } : {}),
+            ...owns,
+          };
         }
         const input = fields(node.input);
         const value = textOf(node.input, "text");

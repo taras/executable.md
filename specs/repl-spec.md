@@ -477,7 +477,8 @@ Copy link Copy #L3 Undo Redo Save Close
 ```
 
 Typing, erasing, selecting and copying work as they do in the draft. In the
-document a click also places the caret. **Undo** takes back one word, one erased
+document a click also places the caret, and Shift with an arrow, Home or End
+selects as the caret moves. **Undo** takes back one word, one erased
 run or one replaced selection, and **Redo** puts it back. A new edit ends what
 Redo can put back. Loading the file again ends both. The history is kept while
 the document is open.
@@ -573,7 +574,7 @@ edits and caret intact, and reports the document's line count as a notice.
 
 While the document's ordinary controls are shown, **Copy link** and
 **Copy #L<n>** (naming the caret's current one-based source line independent of
-soft wrap) stand beside **Undo**, **Redo**, **Save**, and **Close** in the
+soft wrap, in a button as wide for every line of the document) stand beside **Undo**, **Redo**, **Save**, and **Close** in the
 document control region, reachable by keyboard and pointer. Activating either
 writes the canonical document or line address through the clipboard boundary
 and shows the ordinary confirmed-copy receipt only on a confirmed host write.
@@ -608,10 +609,31 @@ loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
 durable outcomes so replay returns the recorded result without re-reading or
 re-applying. Ordinary entries have no `Editor` declaration.
 
-Selecting text in an open document offers **Ask Sidekick** directly beneath the
-selected passage's final visual row, above any following document text.
-Activating **Ask Sidekick** opens an inline `Ask:` instruction field in that
-same position instead of Sidekick's message box. Typing an instruction and
+Selecting text in an open document offers **Ask Sidekick**. Selecting never moves
+a line: every line and line number keeps its screen row while the selection
+changes, when it is finished and while the button is shown. While the pointer
+drags, only the highlight is drawn. On release the button stands over the first
+cells of the row under the passage, whether that row holds text or is blank, and
+the rest of that row stays readable. A keyboard selection offers it once the
+selection has stood still for a quarter of a second, or at the next key that does
+not extend it. When the passage ends on or after the last visible row, no row
+follows it, so the button stands at the right end of that last row, over the
+passage. It never takes a row and never covers the document's own buttons.
+
+`Tab` goes from the text to **Ask Sidekick**, and pressing it with the pointer or
+`Enter` keeps the selection. Clicking elsewhere in the text clears the selection
+and the button.
+
+```text
+ 16 In order to make sure that the release is
+ 17 ready to go out, you should first check that
+ 18  Ask Sidekick  s have passed, and then also
+ 19 check that the changelog has been updated.
+```
+
+Activating **Ask Sidekick** opens an inline `Ask:` instruction field beneath the
+passage's final visual row, above any following document text, instead of
+Sidekick's message box. The lines below it move down once. Typing an instruction and
 pressing `Enter` submits it; `Escape` or **Cancel** closes the field without
 sending. One passage request is active per open document at a time, and its
 outbound selected text is screened under the same secret disclosure rules as
