@@ -359,7 +359,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       "sidekick:configure": "…",
       "sidekick:stop": "Stop Sidekick",
       "sidekick:send": "Enqueue",
-      "sidekick:resume": "[Resume queue]",
+      "sidekick:resume": "Resume queue",
       "sidekick:latest": "Jump to latest",
     });
     expect(splitControls.get("sidekick:latest")?.y).toBeLessThan(

@@ -53,7 +53,7 @@
         <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
         <Repl.Focus.Message />
         <Terminal.WaitForText text="Clean ownership" />
-        <Terminal.WaitForText text="[Start new chat]" />
+        <Terminal.WaitForText text="Start new chat" />
         <Terminal.WaitForText text="[S] Saved instruction:" as="marker" />
         <Terminal.WaitForText text="Confirm the parcel inventory." at={{row:marker.row+1,column:marker.column+4}} />
         <Terminal.WaitForText text="A saved recovery decision" as="cue" />
@@ -62,15 +62,17 @@
         <If condition={size[0] === 120}>
           <Terminal.WaitForText text="confirmation." at={{row:cue.row+1,column:marker.column+4}} />
         </If>
-        <Terminal.WaitForText text="[Use saved instruction]" as="use" />
-        <AssertEquals actual={use.column} expected={marker.column+4} />
+        {/* Filled buttons side by side after a blank row, their fill from the text's column */}
+        <Terminal.WaitForText text="Use saved instruction" as="use" />
+        <AssertEquals actual={use.column} expected={marker.column+5} />
         <Terminal.WaitForText text="Clean ownership" as="refusal" />
         <AssertEquals actual={refusal.column} expected={marker.column+4} />
-        <Terminal.WaitForText text="[Start new chat]" as="start" />
-        <AssertEquals actual={start.column} expected={marker.column+4} />
+        <Terminal.WaitForText text="Start new chat" as="start" />
+        <AssertEquals actual={start.row} expected={use.row} />
+        <AssertEquals actual={start.column} expected={use.column+24} />
       </Each>
       <Repl.Focus.Message />
-      <Each in={["Send","∞","xmd-test-","[Start new chat]","[Use saved instruction]"]} let="focused">
+      <Each in={["Send","∞","xmd-test-","Start new chat","Use saved instruction"]} let="focused">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={focused} focused={true} />
       </Each>
@@ -81,8 +83,8 @@
     <XMD.Repl columns={72} rows={20} resume={closed.resume}>
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Clean ownership" />
-      <Terminal.WaitForText text="[Start new chat]" />
-      <Terminal.WaitForText text="[Use saved instruction]" as="use" />
+      <Terminal.WaitForText text="Start new chat" />
+      <Terminal.WaitForText text="Use saved instruction" as="use" />
       <Terminal.Click at={use} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Confirm the parcel inventory." />
@@ -92,7 +94,7 @@
     <XMD.Repl columns={72} rows={20} resume={closed.resume}>
       <Repl.Focus.Message />
       <Terminal.Type text="Keep the parcel draft." />
-      <Terminal.WaitForText text="[Start new chat]" as="start" />
+      <Terminal.WaitForText text="Start new chat" as="start" />
       <Terminal.Click at={start} />
       <Terminal.WaitForText text="requires its original Markdown TestAgent" />
       <Terminal.WaitForText text="A saved recovery decision" count={1} />

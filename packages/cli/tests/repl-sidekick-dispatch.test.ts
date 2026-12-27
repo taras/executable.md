@@ -401,7 +401,7 @@ describe("shared Sidekick dispatch", () => {
       yield* page.press(STOP, TRAY_CONTROLS);
       yield* page.until(
         "fixed Resume after Stop",
-        (one) => one.shows("[Resume queue]") && !sidekickStopShown(one),
+        (one) => one.shows("Resume queue") && !sidekickStopShown(one),
       );
       expect(page.screen().shows("Held · Sidekick stopped")).toBe(true);
       yield* page.press("X", { onRow: "withdraw me" });
@@ -420,7 +420,7 @@ describe("shared Sidekick dispatch", () => {
       expect(page.repl.fake.prompts).toHaveLength(1);
       yield* queueComposer(page);
       yield* typed(page, "unsent newer text");
-      yield* page.press("[Resume queue]");
+      yield* page.press("Resume queue");
       yield* page.until("resumed FIFO completion", (one) => one.shows("appended answer"));
       expect(page.repl.fake.prompts).toHaveLength(3);
       expect(page.screen().found("unsent newer text", COMPOSER_VALUE)).toBe(1);
@@ -532,7 +532,7 @@ describe("shared Sidekick dispatch", () => {
       one.rows.some((row) => row.includes("next request") && /\sX\s*$/.test(row)),
     );
     page.repl.fake.releaseTurn();
-    yield* page.until("failure Resume", (one) => one.shows("[Resume queue]"));
+    yield* page.until("failure Resume", (one) => one.shows("Resume queue"));
     yield* queueSend(page, "blocked composer");
     yield* page.until(
       "blocked Send remains",
@@ -541,7 +541,7 @@ describe("shared Sidekick dispatch", () => {
         one.rows.some((row) => row.includes("next request") && /\sX\s*$/.test(row)),
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
-    yield* page.press("[Resume queue]");
+    yield* page.press("Resume queue");
     yield* page.until("remaining item only", (one) => one.shows("next after failure"));
     expect(page.repl.fake.prompts).toHaveLength(2);
     expect(page.screen().found("blocked composer", COMPOSER_VALUE)).toBe(1);

@@ -215,6 +215,12 @@ const DETAILS_REGION: ReplFocusRegion = Object.freeze({
   rank: 0,
   axis: "vertical",
 });
+/** The timeline's Answer, reparented into the drawer: before the way out, as on the screen. */
+const DRAWER_ANSWER_REGION: ReplFocusRegion = Object.freeze({
+  key: "drawer-answer",
+  rank: 2.75,
+  axis: "horizontal",
+});
 const DRAWER_EXIT_REGION: ReplFocusRegion = Object.freeze({
   key: "drawer-exit",
   rank: 3,
@@ -297,6 +303,9 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   }
   if (key === "details:exit") {
     return { region: DETAILS_REGION, entry: 0 };
+  }
+  if (key === "footer:asked") {
+    return { region: DRAWER_ANSWER_REGION };
   }
   if (key === "footer:exit" || key === "identity:repl") {
     return { region: DRAWER_EXIT_REGION };

@@ -194,8 +194,12 @@ export const FORM_SUBMIT = "Submit to ";
 /** The button that sends the answer to the Sidekick's own question. */
 const SIDEKICK_SUBMIT = `${FORM_SUBMIT}Sidekick`;
 
-/** The heading of a Round question's or permission request's drawer, whose row also ends with its Close. */
-const FORM_HEADING = /(?:Round \d+ asks|Permission requested) +Close/;
+/**
+ * The heading of an open drawer: its title, then its filled Close at the end of
+ * the row or of the pane. A title's words are one space apart, so the match
+ * starts at the title rather than at a column to its left.
+ */
+const FORM_HEADING = /\S+(?: \S+)* +Close(?= *(?:│|$))/;
 
 /** The cells of the open form's heading row, from its first letter through its Close. */
 export function formHeading(reading: ScreenReading): ScreenBounds {

@@ -158,17 +158,17 @@
           <Repl.Focus.Message />
           <Repl.Sidekick.ReadComposer as="box" />
           <Terminal.WaitForText text="alanced" row={box.top - 2} />
-          <Terminal.WaitForText text="  Send   [Resume queue]" row={box.top - 2} endOfLine={true} />
+          <Terminal.WaitForText text="  Send   Resume queue" row={box.top - 2} endOfLine={true} />
           <Terminal.WaitForText text="Held · Sidekick stopped" />
           <Terminal.WaitForText text="the Sidekick was stopped" present={false} />
           <Terminal.WaitForText text="Sidekick" row={2} />
           <Terminal.Screenshot name={"model-held-" + size.join("x")} />
         </Each>
-        <Terminal.WaitForText text="[Resume queue]" as="resume" />
+        <Terminal.WaitForText text="Resume queue" as="resume" />
         {/* Let the external peer finish closing its cancelled session before reusing it. */}
         <Sleep duration="1s" />
         <Terminal.Click at={resume} />
-        <Terminal.WaitForText text="[Resume queue]" present={false} />
+        <Terminal.WaitForText text="Resume queue" present={false} />
         <Terminal.WaitForText text="Fixture confirmed." />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
         <Repl.Focus.Message />

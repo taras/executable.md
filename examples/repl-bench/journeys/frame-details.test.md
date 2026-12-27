@@ -249,7 +249,7 @@
         </Else>
       </If>
       <Let as="reading" value={over[0] === "event" ? "Originating Round  Round 1" : "SAVED TURNS"} />
-      <Let as="way" value={over[0] === "event" ? "‹ Back" : "[close]"} />
+      <Let as="way" value={over[0] === "event" ? "‹ Back" : "Close"} />
       <Terminal.Click at={inspected} />
       <Terminal.WaitForText text={reading} as="shown" />
       <Terminal.WaitForText text={way} as="back" />
