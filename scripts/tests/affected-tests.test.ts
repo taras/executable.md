@@ -25,6 +25,10 @@ const T = "packages/beta/tests/";
 const CLI = "packages/cli/";
 const SUPPORT = "packages/test-support/";
 const RUNNER = "scripts/lib/";
+const SCRIPTS = "scripts/tests/";
+const ACP = "packages/acp/";
+const AGENT = "packages/test-agent/";
+const COMPONENT = "components/BootstrapNpmPackage/";
 const WORKFLOWS = ".github/workflows/";
 const DOCUMENTS = `${CLI}tests/document-suites/`;
 const PROPS = `${DOCUMENTS}props/Props.test.md`;
@@ -64,6 +68,11 @@ const FILES: Record<string, string> = {
   "packages/beta/src/lazy.ts": "export const lazy = 1;\n",
   "packages/beta/src/behind-child.ts": "export const behind = 1;\n",
   "packages/beta/src/loaded-by-name.ts": "export const loaded = 1;\n",
+  "packages/beta/src/loader.ts":
+    "export const at = (name: string) => new URL(`./documents/${name}`, import.meta.url);\n",
+  "packages/beta/src/documents/guide.md": "guide\n",
+  "components/Whole.md": "<Whole.Part />\n",
+  "components/Whole/Part.md": "part\n",
   [`${T}direct.test.ts`]: `import { value } from "../src/value.ts";\nvalue;\n`,
   [`${T}reexport.test.ts`]: `import { value } from "../src/barrel.ts";\nvalue;\n`,
   [`${T}types.test.ts`]: `import type { Shape } from "../src/shape.ts";\nlet shape: Shape;\n`,
@@ -73,6 +82,8 @@ const FILES: Record<string, string> = {
   [`${T}directory.test.ts`]: `new URL("./fixtures/data/", import.meta.url);\n`,
   [`${T}workflow.test.ts`]: `new URL("../../../.github/workflows/ci.yml", import.meta.url);\n`,
   [`${T}settings.test.ts`]: `new URL("settings.json", "file:///");\n`,
+  [`${T}loader.test.ts`]: `import "../src/loader.ts";\n`,
+  [`${T}component.test.ts`]: `new URL("../../../components/Whole.md", import.meta.url);\n`,
   [`${T}unrelated.test.ts`]: "export {};\n",
   [`${T}fixtures/child.ts`]: `import "../../src/behind-child.ts";\n`,
   [`${T}fixtures/data/one.json`]: "{}\n",
@@ -181,6 +192,8 @@ describe("the tests one path reaches", () => {
       [`${T}fixtures/data/one.json`]: [`${T}directory.test.ts`],
       [`${WORKFLOWS}ci.yml`]: [`${T}workflow.test.ts`],
       "settings.json": [`${T}settings.test.ts`],
+      "packages/beta/src/documents/guide.md": [`${T}loader.test.ts`],
+      "components/Whole/Part.md": [`${T}component.test.ts`],
     });
   });
 
@@ -194,6 +207,22 @@ describe("the tests one path reaches", () => {
       "examples/adversarial-implementation/components/Role.md": [DELIVERY, FRICTION],
       [`${CLI}src/cli.ts`]: [...SUITES, `${CLI}tests/launched.test.ts`].sort(),
     });
+  });
+
+  it("gives a suite beside sources only the files that share its name", function* () {
+    const { root, write } = yield* useRepository();
+    const suite = `${AGENT}src/SessionConfiguration.test.md`;
+    const source = `${AGENT}src/loaded-by-name.ts`;
+    yield* write({
+      [suite]: "session\n",
+      [`${AGENT}src/SessionConfiguration.defaults.md`]: "defaults\n",
+      [`${AGENT}src/NativeSessionLaunch.test.md`]: "native\n",
+      [source]: "export {};\n",
+    });
+    yield* expectReached(root, { [`${AGENT}src/SessionConfiguration.defaults.md`]: [suite] });
+    expect((yield* affectedTests({ by: "related", path: source }, root)).notes).toEqual([
+      `${source} has no known test that Bun runs, so every test that reaches ${AGENT} is selected`,
+    ]);
   });
 
   it("refuses a path that is not one repository file", function* () {
@@ -264,6 +293,10 @@ describe("the tests a change reaches", () => {
   });
 });
 
+function widenedToBeta(path: string): string {
+  return `${path} has no known test that Bun runs, so every test that reaches packages/beta/ is selected`;
+}
+
 describe("a selection that cannot be narrow", () => {
   it("selects every test for a manifest, a lock or the runner itself", function* () {
     const { root, write } = yield* useRepository();
@@ -293,8 +326,42 @@ describe("a selection that cannot be narrow", () => {
     const path = "packages/beta/src/loaded-by-name.ts";
     expect(yield* affectedTests({ by: "related", path }, root)).toEqual({
       files: [...BETA, EXCLUDED].sort(),
-      notes: [`${path} has no known test, so every test that reaches packages/beta/ is selected`],
+      notes: [widenedToBeta(path)],
     });
+  });
+
+  it("does not take a scan of a source directory for a known test", function* () {
+    const { root, write } = yield* useRepository();
+    const nested = "packages/beta/src/nested/loaded.ts";
+    const scan = `${T}scan.test.ts`;
+    yield* write({ [nested]: "export {};\n" });
+    for (const directory of ["../src", "../src/", "../../beta/", "../src/nested/"]) {
+      const from = directory === "../../beta/" ? `${CLI}tests/scan.test.ts` : scan;
+      yield* write({ [from]: `new URL("${directory}", import.meta.url);\n` });
+      const affected = yield* affectedTests({ by: "related", path: nested }, root);
+      expect({ directory, notes: affected.notes }).toEqual({
+        directory,
+        notes: [widenedToBeta(nested)],
+      });
+      expect(affected.files).toEqual(expect.arrayContaining([...BETA, from]));
+    }
+    yield* write({ [scan]: `new URL("../src/", import.meta.url);\n` });
+    yield* expectReached(root, {
+      "packages/beta/src/shape.ts": [`${CLI}tests/scan.test.ts`, scan, `${T}types.test.ts`].sort(),
+    });
+  });
+
+  it("does not take a test Bun excludes for coverage, and still skips one named directly", function* () {
+    const { root, write } = yield* useRepository();
+    const path = "packages/beta/src/loaded-by-name.ts";
+    yield* write({ [EXCLUDED]: `import "../../beta/src/loaded-by-name.ts";\n` });
+    expect(yield* affectedTests({ by: "related", path }, root)).toEqual({
+      files: [...BETA, EXCLUDED].sort(),
+      notes: [widenedToBeta(path)],
+    });
+    expect(yield* affectedBunFiles({ by: "related", path }, root)).toEqual([...BETA].sort());
+    yield* expectReached(root, { [EXCLUDED]: [EXCLUDED] });
+    expect(yield* affectedBunFiles({ by: "related", path: EXCLUDED }, root)).toEqual([]);
   });
 
   it("widens to the owner of a deleted source or fixture, and not for a deleted test", function* () {
@@ -363,5 +430,46 @@ describe("selecting for Bun", () => {
     for (const path of ["packages/a.ts", "scripts", "scripts-old/a.ts", "specs/a.md"]) {
       expect(memberOf(path, patterns)).toBeUndefined();
     }
+  });
+});
+
+describe("this repository", () => {
+  const ROOT = new URL("../../", import.meta.url);
+  const PLAN = [`${DOCUMENTS}plan/Plan.test.md`, `${CLI}tests/plan-cli.test.ts`];
+
+  it("reaches the tests of a document its loader names at run time", function* () {
+    const { files, notes } = yield* affectedTests(
+      { by: "related", path: `${CLI}src/documents/Plan.md` },
+      ROOT,
+    );
+    expect(files).toEqual(expect.arrayContaining(PLAN));
+    expect(notes).toEqual([]);
+  });
+
+  it("reaches the tests of a Sidekick guide", function* () {
+    const { files } = yield* affectedTests(
+      { by: "related", path: `${CLI}src/documents/sidekick/entries.md` },
+      ROOT,
+    );
+    expect(files).toContain(`${CLI}tests/repl-sidekick-controls.test.ts`);
+  });
+
+  it("reaches exactly the tests of a component's part", function* () {
+    yield* expectReached(ROOT, {
+      [`${COMPONENT}OneTimePassword.md`]: [
+        `${CLI}tests/protected-input-cli.test.ts`,
+        `${SCRIPTS}bootstrap-npm-package.test.ts`,
+      ],
+    });
+  });
+
+  it("widens for a source only a directory scan covers", function* () {
+    const { files, notes } = yield* affectedTests(
+      { by: "related", path: `${ACP}src/ClaudeNativeLaunch.test.md` },
+      ROOT,
+    );
+    expect(notes.length).toEqual(1);
+    expect(notes[0]).toContain("so every test that reaches packages/acp/ is selected");
+    expect(files).toEqual(expect.arrayContaining(PLAN));
   });
 });

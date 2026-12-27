@@ -1141,10 +1141,13 @@ workspace packages. It adds these relations, which an import does not show:
 
 - A string literal that names a repository file or, relative to its module, a
   directory. This covers fixtures, child entrypoints and workflow files.
+- The directory part of a relative template, such as `./documents/${name}`. This
+  covers documents a module loads by name.
+- For a Markdown component, the directory named after it, which holds its parts.
 - The CLI, for a suite that starts it through the test launcher and for every
   Markdown suite.
-- For a registered Markdown suite, the files in its directory. The CLI document
-  suites also share their `xmd.json` and `fixtures/`.
+- For a CLI document suite, the files in its directory and the shared `xmd.json`
+  and `fixtures/`. For another registered suite, the files that share its name.
 - For an adversarial suite, everything in `examples/adversarial-implementation/`
   except the other suites, its permissions plugin, the Deno CLI its fixtures run,
   `AGENTS.md` and `.agents/`.
@@ -1155,8 +1158,14 @@ The selection widens where that graph could miss a test:
 | --- | --- |
 | Root manifest, lock or resolver configuration; a member's `package.json` or `deno.json`; test discovery, exclusions or the runner | every test |
 | A workspace import that does not resolve | every test |
-| A deleted file, or one no test is known to reach, in a member's `tests/` | tests that reach anything in that `tests/` |
+| A deleted file, or one with no known test that Bun runs, in a member's `tests/` | tests that reach anything in that `tests/` |
 | The same elsewhere in a member | tests that reach anything in that member |
+
+A module that names a whole member, its `src/`, its `tests/`, or another source
+directory it does not load from by name is a scan. A change there selects the
+tests that reach the scan, but the scan does not make them known tests of the
+file. Neither does a test Bun excludes. A changed or related test that Bun
+excludes is reported and widens nothing.
 
 A deleted test file widens nothing. A path outside every member that no test
 reaches selects nothing. A computed import, or a path assembled at run time, is
