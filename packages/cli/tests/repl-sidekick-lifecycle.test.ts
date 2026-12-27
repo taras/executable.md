@@ -1018,6 +1018,12 @@ describe("Tier PV — generation that ended without a reply", () => {
 
   const NOTICE = "Sidekick reply failed";
 
+  /** Whether the pane says the failed reply, with what it had said under its title. */
+  const failedWith = (reading: ScreenReading, said: string): boolean =>
+    sidekickShows(reading, "× Reply failed") &&
+    sidekickShows(reading, said) &&
+    reading.locate(said).row > reading.locate("× Reply failed").row;
+
   it("PV3: a provider that fails after saying something leaves an unfinished attempt", function* () {
     const page = yield* useReplPage();
     const repl = page.repl;
@@ -1037,8 +1043,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     yield* inlineFailure(page);
     yield* page.until(
       "the unfinished attempt with its literal said text in the Sidekick pane",
-      (one) =>
-        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
+      (one) => failedWith(one, "As far as I"),
     );
     yield* page.until("the preview replaced by the attempt", (one) => !one.shows("(preview)"));
 
@@ -1066,8 +1071,7 @@ describe("Tier PV — generation that ended without a reply", () => {
       "the next reply, with no preview left",
       (one) => one.shows("A fresh start.") && !one.shows("(preview)"),
     );
-    expect(sidekickShows(page.screen(), `${MOUNTED_AGENT} (unfinished)`)).toBe(true);
-    expect(sidekickShows(page.screen(), "As far as I")).toBe(true);
+    expect(failedWith(page.screen(), "As far as I")).toBe(true);
   });
 
   /** An entry of this person's own, which says something and then closes. */
@@ -1219,7 +1223,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     yield* inlineFailure(page);
     yield* page.until(
       "the failed successor with its literal said text in the Sidekick pane",
-      (one) => sidekickShows(one, "(unfinished)") && sidekickShows(one, "Second attempt."),
+      (one) => failedWith(one, "Second attempt."),
     );
     expect(repl.outcome()).toBe(undefined);
     expect(sidekickShows(page.screen(), "First reply.")).toBe(true);
@@ -1260,8 +1264,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     yield* inlineFailure(firstPage);
     yield* firstPage.until(
       "the unfinished attempt with its literal said text in the Sidekick pane",
-      (one) =>
-        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
+      (one) => failedWith(one, "As far as I"),
     );
     const execution = yield* mountedExecution(first);
     // What this host's provider was asked for by the command that really ran.
@@ -1279,10 +1282,8 @@ describe("Tier PV — generation that ended without a reply", () => {
       host,
       location: `xmd://repl/${execution}/entries`,
     });
-    yield* againPage.until(
-      "the attempt as this history holds it in the Sidekick pane",
-      (one) =>
-        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
+    yield* againPage.until("the attempt as this history holds it in the Sidekick pane", (one) =>
+      failedWith(one, "As far as I"),
     );
     // Its literal Output, projected from the saved source — and nothing a live
     // process remembered: this command never saw that generation.
@@ -1298,6 +1299,8 @@ describe("Tier PV — generation that ended without a reply", () => {
     }
     expect(againPage.screen().shows("(preview)")).toBe(false);
     expect(againPage.screen().shows(NOTICE)).toBe(false);
+    // A failure this command did not see arrive carries no mark.
+    expect(againPage.screen().shows("Sidekick ×")).toBe(false);
     // Reading it cost nothing: no turn, no session, not one byte.
     expect(againPage.repl.fake.prompts).toHaveLength(asked);
     expect(againPage.repl.fake.ensured).toHaveLength(opened);
