@@ -49,7 +49,7 @@ import {
   mapCaretThroughSpans,
 } from "./patch.ts";
 import type { AppliedDocumentPatch, PatchSpan } from "./patch.ts";
-import { readRecovery, removeRecovery, sha256Text, writeRecovery } from "./recovery.ts";
+import { EditorRecoveryRead, removeRecovery, sha256Text, writeRecovery } from "./recovery.ts";
 import type { EditorRecoverySnapshot } from "./recovery.ts";
 
 /** What the person is choosing between, in place of the editor's ordinary controls. */
@@ -2019,7 +2019,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   };
 
   if (workspace !== undefined) {
-    const recovered = yield* readRecovery(workspace);
+    const recovered = yield* EditorRecoveryRead.operations.read(workspace);
     if (recovered !== undefined) {
       mayHaveRecoveryFile = true;
       if (access !== undefined) {

@@ -344,7 +344,11 @@ import {
 } from "./document-mount.ts";
 import type { ReplDocumentMount, ReplDocumentReading } from "./document-mount.ts";
 import { createBuiltinPassageProgram } from "./editor/passage.ts";
-import { EditorRecoveryError } from "./editor/recovery.ts";
+import {
+  EditorRecoveryError,
+  EditorRecoveryRead,
+  type EditorRecoverySnapshot,
+} from "./editor/recovery.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
 import { projectRepl } from "./model.ts";
@@ -1317,17 +1321,40 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     }
   }
   yield* ReplProjectAccess.set(profile.access);
+  let declined: Result<never> | undefined;
+  if (options.headless === undefined) {
+    // Only the recovery read is asked again: the editor and the extensions
+    // around it stay as initialization has already set them up.
+    yield* EditorRecoveryRead.around({
+      *read([at], next): Operation<EditorRecoverySnapshot | undefined> {
+        const read = yield* opening(function* (): Operation<
+          Result<EditorRecoverySnapshot | undefined>
+        > {
+          try {
+            return Ok(yield* next(at));
+          } catch (error) {
+            if (error instanceof EditorRecoveryError) {
+              return Err(error);
+            }
+            throw error;
+          }
+        });
+        if (!read.ok) {
+          declined = read;
+          throw read.error;
+        }
+        return read.value;
+      },
+    });
+  }
   try {
     yield* Repl.operations.initialize({ workspace });
   } catch (error) {
+    if (declined !== undefined) {
+      return declined;
+    }
     if (error instanceof EditorRecoveryError) {
-      if (options.headless !== undefined) {
-        return Err(new Error(error.message));
-      }
-      // Initialization has already run the extensions, so reading again would
-      // run them twice: this page offers no Retry.
-      const chosen = yield* refuseOpen(openingFailure(error, error.message, false));
-      return chosen.ok ? Err(error) : chosen;
+      return Err(new Error(error.message));
     }
     throw error;
   }

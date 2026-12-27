@@ -11,8 +11,11 @@ import { runReplProgram } from "../src/repl/program.ts";
 import type { Result, Operation } from "effection";
 import { Elicitation, Execution, useTempFileCompiler } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
-import { RootMetadata } from "@executablemd/core/api";
-import { readTextFile, readdir, writeTextFile, ensureDir } from "@effectionx/fs";
+import { Plugin, RootMetadata } from "@executablemd/core/api";
+import { readTextFile, readdir, rm, writeTextFile, ensureDir } from "@effectionx/fs";
+import type { ReplPluginInstallation } from "../api.ts";
+import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { recoveryPath } from "../src/repl/editor/recovery.ts";
 import { serializeDurableEvent, parseDurableEvent } from "@executablemd/durable-streams";
 import { frozenJournal, OWNER_DIRECTORY } from "./fixtures/repl/source-ownership.ts";
 import { projectRepl, roundSteps } from "../src/repl/model.ts";
@@ -971,6 +974,64 @@ describe("REPL original retained readings and navigation", () => {
     const { terminal } = page.repl;
     expect([terminal.resets, terminal.readers, terminal.listeners]).toEqual([2, 0, 0]);
     expect(terminal.raw.at(-1)).toBe(false);
+  });
+
+  it("UI2: a corrupt editor recovery file offers Retry, and Retry opens without initializing again", function* () {
+    const dataRoot = yield* useTemporary("xmd-refused-recovery-");
+    const initialized: string[] = [];
+    const counted = Plugin({
+      name: "counted-initialization",
+      *install(): Operation<ReplPluginInstallation> {
+        yield* sleep(0);
+        return {
+          repl: {
+            *initialize({ workspace }) {
+              if (workspace !== undefined) {
+                initialized.push(workspace);
+              }
+              yield* sleep(0);
+            },
+          },
+        };
+      },
+    });
+    const plugins = [counted, editorPlugin];
+    const location = yield* scoped(function* () {
+      return yield* leaveWithLocation(yield* useReplPage({ dataRoot, plugins }));
+    });
+    const [workspace] = initialized;
+    expect(initialized).toHaveLength(1);
+    const recovery = recoveryPath(workspace);
+    yield* writeTextFile(recovery, "SYNTHETIC_INVALID_RECOVERY{");
+    initialized.length = 0;
+
+    const page = yield* useReplPage({ dataRoot, location, plugins });
+    const opening = page.screen();
+    expect(opening.shows("Session could not be opened")).toBe(true);
+    expect(opening.shows("× The saved unsaved-document recovery file is")).toBe(true);
+    expect(opening.shows("unreadable.")).toBe(true);
+    expect(opening.shows("SYNTHETIC_INVALID_RECOVERY")).toBe(false);
+    expect(frameOpened(opening.rows)).toBe(false);
+    expect(opening.focuses("Retry")).toBe(true);
+    yield* page.press("Show details");
+    const details = yield* page.until("the error details", (one) => one.shows("Error details"));
+    const sections = details.rows.map((row) => row.trim());
+    expect(sections[sections.indexOf("Details") + 1]).toBe(
+      "The saved unsaved-document recovery file is unreadable.",
+    );
+    expect(details.shows("SYNTHETIC_INVALID_RECOVERY")).toBe(false);
+    yield* page.key("Escape");
+    yield* page.until(
+      "the error page again",
+      (one) => one.shows("Session could not be opened") && one.focuses("Retry"),
+    );
+    expect(initialized).toEqual([workspace]);
+
+    yield* rm(recovery);
+    yield* page.key("Enter");
+    yield* page.until("the workspace after Retry", (one) => frameOpened(one.rows));
+    expect(initialized).toEqual([workspace]);
+    expect(yield* leaveWithLocation(page)).toBe(location);
   });
 });
 
