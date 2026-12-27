@@ -369,8 +369,11 @@ function listing(request: WorkflowRunsRequest): RunRead<WorkflowRunsResult> {
 
 // Reports an unfollowable next link without revealing its contents.
 function invalidNextPage(): Error {
-  // Names the listing and the failed part of the read.
-  return new Error(`${RUNS_ELEMENT}: GitHub returned an invalid next page link.`);
+  // Names the listing and directs the author to one-page reads, which ignore the link.
+  return new Error(
+    // Escapes the backticks so the prop names render as literal code.
+    `${RUNS_ELEMENT}: XMD couldn’t follow GitHub’s next-page link. Remove \`paginate\` and use \`page\` to read one page at a time.`,
+  );
 }
 
 // Preserves the response error for both Actions reads.
