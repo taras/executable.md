@@ -12211,8 +12211,7 @@ function failureMarked(view: ReplView, context: ReplPresentationContext): boolea
  */
 function sidekickTabMarked(view: ReplView, context: ReplPresentationContext): boolean {
   return (
-    askingOutOfSight(view) ||
-    (profileFor(view.size) !== "narrow" && failureMarked(view, context))
+    askingOutOfSight(view) || (profileFor(view.size) !== "narrow" && failureMarked(view, context))
   );
 }
 
