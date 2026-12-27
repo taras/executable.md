@@ -6,13 +6,15 @@ import {
   parseMarkdownDefinition,
   retainedSource,
   secretPolicy,
+  validateBindingName,
 } from "@executablemd/core";
-import type { SecretScanner, Segment } from "@executablemd/core";
+import type { ComponentElement, SecretScanner, Segment } from "@executablemd/core";
 import {
   executeInstalled,
   Markdown,
   retainsOptionalText,
   sourceDigest,
+  validateDataExpression,
 } from "@executablemd/core/host";
 import type { IdentityComponent } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
@@ -46,17 +48,17 @@ const EDIT_RETURNED = "Edit returned to the editor.";
 
 const REPLY_UNAVAILABLE = "Sidekick's reply was withheld, so there is no replacement to apply.";
 
-/** Every component the packaged template may write. */
-const TEMPLATE_COMPONENTS: ReadonlySet<string> = new Set([
-  "Let",
-  "Loop",
-  "If",
-  "Else",
-  "Sidekick.Prompt",
-  "SafeParse",
-  "Break",
-  "Fail",
-  "Return",
+/** Every component the packaged template may write, with exactly the props each one takes. */
+const TEMPLATE_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["Let", ["as", "value"]],
+  ["Loop", ["max"]],
+  ["If", ["condition"]],
+  ["Else", []],
+  ["Sidekick.Prompt", ["as"]],
+  ["SafeParse", ["as", "schema"]],
+  ["Break", []],
+  ["Fail", ["message"]],
+  ["Return", ["value"]],
 ]);
 
 /** Invokes the component by name, so its expansion is one Component middleware can surround. */
@@ -230,61 +232,196 @@ export function shiftPassageAnchor(
   });
 }
 
-/** Whether an expression could run code: a call, a tagged template, a constructor or an import. */
-function runsCode(expression: string): boolean {
-  return /[(`]|\b(?:new|import)\b/.test(expression);
+/**
+ * What a template binding holds: any data, a whole number a `<Let>` counts with, or a
+ * `<SafeParse>` result.
+ */
+type BindingKind = "value" | "count" | "parsed";
+
+/** What an expression may name at one point in the template. */
+interface TemplateScope {
+  readonly props: ReadonlySet<string>;
+  readonly bindings: Map<string, BindingKind>;
 }
 
-function admitTemplateSegments(segments: readonly Segment[]): Result<void> {
-  for (const segment of segments) {
-    if (segment.type === "text") {
-      continue;
+const MEMBER = /^!?([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)$/;
+const COUNTED = /^([A-Za-z_$][\w$]*)\s*(\+|===)\s*(?:0|[1-9]\d{0,8})$/;
+const WHOLE_NUMBER = /^(?:0|[1-9]\d{0,8})$/;
+
+/** The members of a `<SafeParse>` result the template may read. */
+const PARSED_MEMBERS: ReadonlySet<string> = new Set(["ok", "value.replacement"]);
+
+/** Read `count + 1` or `count === 1`, or answer `undefined` for every other form. */
+function countedOperator(expression: string, scope: TemplateScope): string | undefined {
+  const counted = COUNTED.exec(expression);
+  return counted !== null && scope.bindings.get(counted[1]) === "count" ? counted[2] : undefined;
+}
+
+/**
+ * Whether an expression is one of the pure forms the template needs.
+ *
+ * Core's data grammar decides literals, arrays, objects and bare bindings. The template also reads
+ * declared props and parse results, negates one, and counts attempts. Every other form is refused.
+ */
+function admitsExpression(expression: string, scope: TemplateScope): boolean {
+  const text = expression.trim();
+  const member = MEMBER.exec(text);
+  if (member !== null) {
+    const [, root, path] = member;
+    return root === "props"
+      ? scope.props.has(path)
+      : scope.bindings.get(root) === "parsed" && PARSED_MEMBERS.has(path);
+  }
+  if (countedOperator(text, scope) !== undefined) {
+    return true;
+  }
+  try {
+    validateDataExpression(text, new Set(scope.bindings.keys()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function refuseTemplate(reason: string): Result<void> {
+  return Err(new PassageRequestError(`Ask Sidekick template ${reason}`));
+}
+
+function admitProps(segment: ComponentElement, scope: TemplateScope): Result<void> {
+  const allowed = TEMPLATE_COMPONENTS.get(segment.name);
+  if (allowed === undefined) {
+    return refuseTemplate(`may not use <${segment.name}>.`);
+  }
+  const written = new Set([...Object.keys(segment.props), ...Object.keys(segment.expressions)]);
+  for (const name of written) {
+    if (!allowed.includes(name)) {
+      return refuseTemplate(`may not write \`${name}\` on <${segment.name}>.`);
     }
-    if (segment.type !== "component" || !TEMPLATE_COMPONENTS.has(segment.name)) {
-      const written = segment.type === "component" ? `<${segment.name}>` : segment.type;
-      return Err(new PassageRequestError(`Ask Sidekick template may not use ${written}.`));
+  }
+  for (const name of allowed) {
+    if (!written.has(name)) {
+      return refuseTemplate(`must write \`${name}\` on <${segment.name}>.`);
     }
-    const expressions = [
-      ...Object.values(segment.expressions),
-      ...Object.values(segment.authoredExpressions ?? {}),
-    ];
-    if (expressions.some(runsCode)) {
-      return Err(
-        new PassageRequestError(
-          `Ask Sidekick template expressions on <${segment.name}> may not run code.`,
-        ),
+  }
+  // The scanner resolves an expression it can read as JSON and keeps the authored text beside it.
+  // Expansion can evaluate that text, so both readings are held to the grammar.
+  const authored = segment.authoredExpressions ?? {};
+  for (const [name, expression] of [
+    ...Object.entries(segment.expressions),
+    ...Object.entries(authored),
+  ]) {
+    if (name === "as") {
+      return refuseTemplate(`must name the <${segment.name}> binding with a quoted string.`);
+    }
+    if (!admitsExpression(expression, scope)) {
+      return refuseTemplate(
+        `\`${name}\` on <${segment.name}> must be plain data, a known binding or a supported comparison.`,
       );
     }
-    const admitted = admitTemplateSegments(segment.children);
-    if (!admitted.ok) {
-      return admitted;
+  }
+  if (segment.name === "Loop") {
+    const { max } = segment.props;
+    if (typeof max !== "number" || !Number.isSafeInteger(max) || max < 1) {
+      return refuseTemplate("must give <Loop> a whole number of attempts.");
     }
   }
   return Ok(undefined);
 }
 
-/** Admit only prompt text, control flow, parsing and the reply capability before Core runs it. */
-function* admitTemplate(source: string): Operation<Result<void>> {
-  const inspection = inspectSourceDraft(source, "document");
-  if (inspection.diagnostics.length > 0) {
-    return Err(new PassageRequestError(inspection.diagnostics[0].message));
+function bindingKindOf(segment: ComponentElement, scope: TemplateScope): BindingKind {
+  if (segment.name === "SafeParse") {
+    return "parsed";
   }
-  if (inspection.unfinished.length > 0) {
+  if (segment.name !== "Let") {
+    return "value";
+  }
+  const value = (segment.expressions.value ?? "").trim();
+  const counts = WHOLE_NUMBER.test(value) || countedOperator(value, scope) === "+";
+  return counts ? "count" : "value";
+}
+
+function admitBinding(segment: ComponentElement, scope: TemplateScope): Result<void> {
+  if (!Object.hasOwn(segment.props, "as")) {
+    return Ok(undefined);
+  }
+  const named = validateBindingName(segment.props.as);
+  if (!named.ok || named.value === undefined || named.value === "props" || named.value === "meta") {
+    return refuseTemplate(`must give the <${segment.name}> binding a usable name.`);
+  }
+  // A loop returns to its first element holding what its last one bound, so a name keeps one kind.
+  const kind = bindingKindOf(segment, scope);
+  const held = scope.bindings.get(named.value);
+  if (held !== undefined && held !== kind) {
+    return refuseTemplate(`may not reuse \`${named.value}\` for a different kind of value.`);
+  }
+  scope.bindings.set(named.value, kind);
+  return Ok(undefined);
+}
+
+function admitTemplateSegments(segments: readonly Segment[], scope: TemplateScope): Result<void> {
+  for (const segment of segments) {
+    if (segment.type === "text") {
+      continue;
+    }
+    if (segment.type !== "component") {
+      return refuseTemplate(`may not use ${segment.type}.`);
+    }
+    const props = admitProps(segment, scope);
+    if (!props.ok) {
+      return props;
+    }
+    // A loop's bindings outlive it. Names bound in any other body are not offered after it.
+    const inner = segment.name === "Loop" ? scope : { ...scope, bindings: new Map(scope.bindings) };
+    const children = admitTemplateSegments(segment.children, inner);
+    if (!children.ok) {
+      return children;
+    }
+    const binding = admitBinding(segment, scope);
+    if (!binding.ok) {
+      return binding;
+    }
+  }
+  return Ok(undefined);
+}
+
+/**
+ * Admit only prompt text, control flow, parsing and the reply capability before Core runs it.
+ *
+ * It expands and evaluates nothing, and a definition Core cannot parse is refused as well.
+ */
+export function* admitTemplate(source: string): Operation<Result<void>> {
+  try {
+    const inspection = inspectSourceDraft(source, "document");
+    if (inspection.diagnostics.length > 0) {
+      return Err(new PassageRequestError(inspection.diagnostics[0].message));
+    }
+    if (inspection.unfinished.length > 0) {
+      return refuseTemplate("ended with an unfinished construct or fence.");
+    }
+    if (inspection.fences.some((fence) => fence.executable)) {
+      return refuseTemplate("must not contain executable code blocks.");
+    }
+    const definition = yield* parseMarkdownDefinition(
+      ASK_SIDEKICK_COMPONENT,
+      ASK_SIDEKICK_ORIGIN,
+      source,
+    );
+    if (definition.returns === undefined) {
+      return refuseTemplate("must declare what it returns.");
+    }
+    const declared = definition.props.properties;
+    const props = new Set(
+      typeof declared === "object" && declared !== null ? Object.keys(declared) : [],
+    );
+    return admitTemplateSegments(definition.bodySegments, { props, bindings: new Map() });
+  } catch (error) {
     return Err(
-      new PassageRequestError("Ask Sidekick template ended with an unfinished construct or fence."),
+      new PassageRequestError(
+        error instanceof Error ? error.message : "Could not read the Ask Sidekick template.",
+        { cause: error },
+      ),
     );
   }
-  if (inspection.fences.some((fence) => fence.executable)) {
-    return Err(
-      new PassageRequestError("Ask Sidekick template must not contain executable code blocks."),
-    );
-  }
-  const definition = yield* parseMarkdownDefinition(
-    ASK_SIDEKICK_COMPONENT,
-    ASK_SIDEKICK_ORIGIN,
-    source,
-  );
-  return admitTemplateSegments(definition.bodySegments);
 }
 
 function refuseTemplateEffect(capability: string): never {
@@ -393,18 +530,24 @@ function sidekickPrompt(ask: (prompt: string) => Operation<string>): IdentityCom
  * Run an Ask Sidekick template to its replacement text.
  *
  * `ask` is the only effect the template has. Nothing is retained: the execution keeps its records
- * in memory and ends with this operation.
+ * in memory and ends with this operation. Failing before the template asks anything is a
+ * {@link PassageRequestError}, because nothing was sent.
  */
 export function* runAskSidekick(
   source: string,
   request: PassageRequest,
   ask: (prompt: string) => Operation<string>,
 ): Operation<Result<string>> {
+  const admitted = yield* admitTemplate(source);
+  if (!admitted.ok) {
+    return admitted;
+  }
+  let asked = false;
+  function* asking(prompt: string): Operation<string> {
+    asked = true;
+    return yield* ask(prompt);
+  }
   try {
-    const admitted = yield* admitTemplate(source);
-    if (!admitted.ok) {
-      return admitted;
-    }
     return yield* scoped(function* (): Operation<Result<string>> {
       yield* installNoEffectsBoundary();
       const execution = yield* executeInstalled(
@@ -430,23 +573,26 @@ export function* runAskSidekick(
                 source,
                 digest: sourceDigest(source),
                 forms: ["self-closing"],
-                privates: [sidekickPrompt(ask)],
+                privates: [sidekickPrompt(asking)],
               }),
             ],
           },
         ],
       );
       const replacement = yield* collect(execution);
+      if (!asked) {
+        return Err(new PassageRequestError("Ask Sidekick template returned without asking."));
+      }
       return typeof replacement === "string"
         ? Ok(replacement)
         : Err(new PassageRequestError("Ask Sidekick template did not return text."));
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Ask Sidekick could not finish.";
     return Err(
-      new PassageReplyError(
-        error instanceof Error ? error.message : "Ask Sidekick could not finish.",
-        { cause: error },
-      ),
+      asked
+        ? new PassageReplyError(message, { cause: error })
+        : new PassageRequestError(message, { cause: error }),
     );
   }
 }
@@ -574,6 +720,7 @@ function isCancelledError(error: Error, cancelledByRun: boolean): boolean {
  */
 export function* createBuiltinPassageProgram(
   dispatch: SidekickDispatch,
+  readTemplate: () => Operation<string> = () => readPackagedDocument(ASK_SIDEKICK_DOCUMENT),
 ): Operation<PassageProgram> {
   const owner = yield* useScope();
   let fallbackScanner: SecretScanner | undefined;
@@ -597,7 +744,7 @@ export function* createBuiltinPassageProgram(
 
       let source: string;
       try {
-        source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+        source = yield* readTemplate();
       } catch (error) {
         return Err(
           new PassageRequestError(
@@ -675,6 +822,7 @@ export function* createBuiltinPassageProgram(
         return outcome;
       });
       if (!started.ok) {
+        yield* template;
         return started;
       }
       const exchange = started.value;
@@ -717,9 +865,19 @@ export function* createBuiltinPassageProgram(
         return Object.freeze({ state: "failed" as const, reason: resolved.error.message });
       }
 
+      /** Report a finished exchange only once its template has been torn down. */
+      function* reported(snapshot: SidekickDispatchSnapshot): Operation<PassageStatus> {
+        if (snapshot.terminal !== undefined) {
+          yield* template;
+        }
+        return statusOf(snapshot);
+      }
+
       const completion: Operation<Result<PassageResult>> = {
         *[Symbol.iterator]() {
-          return resultOf(yield* exchange.completion);
+          const terminal = yield* exchange.completion;
+          yield* template;
+          return resultOf(terminal);
         },
       };
 
@@ -736,10 +894,10 @@ export function* createBuiltinPassageProgram(
               if (item.done) {
                 return item;
               }
-              return { done: false, value: statusOf(item.value) };
+              return { done: false, value: yield* reported(item.value) };
             },
           };
-          return { status: statusOf(snapshot), changes: mapped };
+          return { status: yield* reported(snapshot), changes: mapped };
         },
         *cancel(reason?: "human"): Operation<void> {
           if (exchange.snapshot.terminal === undefined) {

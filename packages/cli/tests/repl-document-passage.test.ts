@@ -10,12 +10,13 @@ import {
   registerComponents,
   useNormalizedOutput,
 } from "@executablemd/core";
-import { createSignal, Ok, scoped, spawn, withResolvers } from "effection";
+import { createSignal, ensure, Err, Ok, scoped, sleep, spawn, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import { when } from "@effectionx/converge";
 import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
 import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import {
+  admitTemplate,
   ASK_SIDEKICK_COMPONENT,
   createBuiltinPassageProgram,
   PassageReplyError,
@@ -33,7 +34,7 @@ import { ASK_SIDEKICK_DOCUMENT, readPackagedDocument } from "../src/packaged-doc
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { useEditor } from "../src/repl/editor/service.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
-import type { SidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
+import type { SidekickDispatch, SidekickExchange } from "../src/repl/sidekick/dispatch.ts";
 import { projectSidekick, retryable } from "../src/repl/sidekick/model.ts";
 import type { SidekickReading } from "../src/repl/sidekick/model.ts";
 import { SidekickStopped } from "../src/repl/sidekick/owner.ts";
@@ -685,6 +686,7 @@ describe("Ask Sidekick built-in passage program", () => {
     });
     expect(refused.ok).toBe(false);
     if (!refused.ok) {
+      expect(refused.error).toBeInstanceOf(PassageRequestError);
       expect(refused.error.message).toContain("edits are paused");
     }
     expect(prompts).toHaveLength(1);
@@ -835,9 +837,6 @@ describe("Ask Sidekick built-in passage program", () => {
       ['<Sidekick.Prompt as="r"><Cwd /></Sidekick.Prompt>', "<Cwd>"],
       ["<If condition={true}><Glob include={['*']} as=\"g\" /></If>", "<Glob>"],
       ['<Evaluate source="x" as="e" />', "<Evaluate>"],
-      ['<Let as="x" value={globalThis.fetch("https://example.invalid")} />', "may not run code"],
-      ['<Let as="x" value={new Date} />', "may not run code"],
-      ['<Let as="x" value={String.raw`x`} />', "may not run code"],
     ];
     const request = sampleRequest("Alpha\nBeta\n", "Beta");
     const asked: string[] = [];
@@ -854,6 +853,213 @@ describe("Ask Sidekick built-in passage program", () => {
     }
     expect(asked).toEqual([]);
     expect(yield* exists(marker)).toBe(false);
+  });
+
+  /** A template around one body, declaring one prop and holding one binding of each kind. */
+  function templateOf(body: string): string {
+    return [
+      "---",
+      "props:",
+      "  type: object",
+      "  properties: { selection: { type: string } }",
+      "returns: { type: string }",
+      "---",
+      '<Let as="note" value="text" />',
+      '<Let as="count" value={0} />',
+      '<SafeParse as="edit" schema={{ type: "object" }}>{note}</SafeParse>',
+      body,
+      "<Return value={note} />",
+      "",
+    ].join("\n");
+  }
+
+  it("admits the packaged template and every data form it needs", function* () {
+    expect(yield* admitTemplate(yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT))).toEqual(
+      Ok(undefined),
+    );
+    for (const expression of [
+      '"text"',
+      "-1.5",
+      "true",
+      "null",
+      "note",
+      "[note, 1]",
+      '{ type: "object", required: ["replacement"], nested: { note } }',
+      "props.selection",
+      "edit.ok",
+      "!edit.ok",
+      "edit.value.replacement",
+      "count + 1",
+      "count === 1",
+    ]) {
+      const outcome = yield* admitTemplate(templateOf(`<Let as="held" value={${expression}} />`));
+      expect([expression, outcome]).toEqual([expression, Ok(undefined)]);
+    }
+  });
+
+  it("refuses every expression outside the template's data forms", function* () {
+    for (const expression of [
+      "unknown",
+      "props",
+      "props.missing",
+      "props.selection.length",
+      "note.length",
+      "edit.error",
+      "edit.value",
+      "edit.value.other",
+      'edit["ok"]',
+      "edit?.ok",
+      "!note",
+      "!!edit.ok",
+      "note + 1",
+      "count + note",
+      "count - 1",
+      "count == 1",
+      "count + 1 + 1",
+      "count = 1",
+      "note, count",
+      "edit.ok ? 1 : 2",
+      "edit.ok && note",
+      "[...note]",
+      "{ [note]: 1 }",
+      "`text`",
+      "() => note",
+      "format(note)",
+      "1 +",
+    ]) {
+      const outcome = yield* admitTemplate(templateOf(`<Let as="held" value={${expression}} />`));
+      expect([expression, outcome.ok]).toEqual([expression, false]);
+      if (!outcome.ok) {
+        expect(outcome.error).toBeInstanceOf(PassageRequestError);
+      }
+    }
+  });
+
+  it("refuses unexpected props, binding declarations and malformed definitions as request errors", function* () {
+    const bodies: readonly (readonly [string, string])[] = [
+      ['<Let as="held" value={1} extra={1} />', "`extra` on <Let>"],
+      ["<Break when={edit.ok} />", "`when` on <Break>"],
+      ['<Let as="held" />', "`value` on <Let>"],
+      ["<Let as={note} value={1} />", "quoted string"],
+      ['<Let as={"held"} value={1} />', "quoted string"],
+      ['<Let as="not a name" value={1} />', "usable name"],
+      ['<Let as="class" value={1} />', "usable name"],
+      ['<Let as="props" value={1} />', "usable name"],
+      ['<Let as="edit" value={1} />', "different kind"],
+      ["<Loop max={count}>text</Loop>", "whole number"],
+      ["<Loop max={0}>text</Loop>", "whole number"],
+      [
+        '<If condition={edit.ok}><Let as="inner" value={1} /></If><Let as="held" value={inner} />',
+        "known binding",
+      ],
+    ];
+    const sources: (readonly [string, string])[] = bodies.map(([body, expected]) => [
+      templateOf(body),
+      expected,
+    ]);
+    sources.push(["---\nprops: { type: object }\n---\nText\n", "what it returns"]);
+    sources.push(["---\nprops: [\n---\nText\n", ""]);
+    sources.push(["---\nprops: { type: 7 }\nreturns: { type: string }\n---\nText\n", ""]);
+    for (const [source, expected] of sources) {
+      const outcome = yield* admitTemplate(source);
+      expect([source, outcome.ok]).toEqual([source, false]);
+      if (!outcome.ok) {
+        expect(outcome.error).toBeInstanceOf(PassageRequestError);
+        expect(outcome.error.message).toContain(expected);
+      }
+    }
+  });
+
+  it("settles a request whose template is malformed or returns without asking", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    for (const [source, expected] of [
+      ["---\nprops: [\n---\nText\n", ""],
+      [templateOf(""), "returned without asking"],
+    ]) {
+      const program = yield* createBuiltinPassageProgram(dispatch, function* () {
+        return source;
+      });
+      const started = yield* program.start(sampleRequest("Alpha\nBeta\n", "Beta"));
+      expect(started.ok).toBe(false);
+      if (!started.ok) {
+        expect(started.error).toBeInstanceOf(PassageRequestError);
+        expect(started.error.message).toContain(expected);
+      }
+    }
+    expect(dispatch.queue.pending).toEqual([]);
+    expect(held.fake.prompts).toHaveLength(0);
+  });
+
+  it("joins the template's teardown before reporting a dispatch refusal or a finished exchange", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const events: string[] = [];
+    // `send` runs inside the template's own scope, so its cleanup is part of that teardown.
+    function* slowTeardown(): Operation<void> {
+      yield* ensure(function* () {
+        yield* sleep(20);
+        events.push("torn down");
+      });
+    }
+    const request = sampleRequest("Alpha\nBeta\n", "Beta");
+
+    const refusal = new Error("Sidekick is not accepting messages.");
+    const refusing = yield* createBuiltinPassageProgram({
+      ...dispatch,
+      *send() {
+        yield* slowTeardown();
+        return Err(refusal);
+      },
+    });
+    const refused = yield* refusing.start(request);
+    events.push("refused");
+    expect(refused).toEqual(Err(refusal));
+
+    let sent: SidekickExchange | undefined;
+    const sending = yield* createBuiltinPassageProgram({
+      ...dispatch,
+      *send(text, instruction, options) {
+        yield* slowTeardown();
+        const outcome = yield* dispatch.send(text, instruction, options);
+        sent = outcome.ok ? outcome.value : undefined;
+        return outcome;
+      },
+    });
+    for (const reading of ["completion", "observation"] as const) {
+      held.fake.script({ reply: passageReply("Never applied"), held: true });
+      const run = yield* startPassage(sending, request);
+      yield* held.fake.startedTurns(reading === "completion" ? 1 : 2);
+      const reported = yield* spawn(function* () {
+        if (reading === "completion") {
+          expect((yield* run.completion).ok).toBe(false);
+        } else {
+          const { changes } = yield* run.observe();
+          let status = run.status;
+          while (status.state === "working") {
+            const next = yield* changes.next();
+            if (next.done) {
+              break;
+            }
+            status = next.value;
+          }
+          expect(status.state).toBe("cancelled");
+        }
+        events.push(reading);
+      });
+      yield* sleep(0);
+      if (sent === undefined) {
+        throw new Error("The request was not sent.");
+      }
+      yield* sent.cancel("human");
+      yield* reported;
+    }
+    expect(events).toEqual([
+      "torn down",
+      "refused",
+      "torn down",
+      "completion",
+      "torn down",
+      "observation",
+    ]);
   });
 });
 

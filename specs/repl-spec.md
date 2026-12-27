@@ -624,10 +624,19 @@ is worth. It expands as an ordinary named component, so Component middleware
 installed in its execution can surround or refuse it. That execution is
 transient and starts apart from the REPL's own components, middleware, bindings
 and records. Its only effect is `<Sidekick.Prompt>`, private to the component,
-which sends its rendered body and answers with the raw reply text. A template that
-writes any other component, an executable block, or an expression that calls
-code is refused before anything is sent, and files, commands, HTTP and
-environment values are unavailable while it runs.
+which sends its rendered body and answers with the raw reply text. Files,
+commands, HTTP and environment values are unavailable while it runs.
+
+The template is admitted whole before it runs, and anything it does not need is
+refused. It may write `<Let>`, `<Loop>`, `<If>`, `<Else>`, `<Sidekick.Prompt>`,
+`<SafeParse>`, `<Break>`, `<Fail>` and `<Return>`, each with exactly its own
+props, and no executable block. A binding is named by a quoted string. An
+expression is data by Core's generated-expression grammar over the bindings
+already made there, a declared prop, a parse result's `ok` or
+`value.replacement`, `!` on one of those, or a counting binding with `+` or
+`===` and a whole number. A malformed definition, a refused form, or a template
+that returns without asking is a request error: it shows in the `Ask:` field and
+nothing is sent.
 
 The reply is one JSON object, `{"replacement":"..."}`. A reply that is not valid
 JSON or does not match that shape asks the same conversation for a corrected
