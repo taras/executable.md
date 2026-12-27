@@ -194,17 +194,48 @@ async function runTimedExecFile(command, args, options = {}) {
 		timer = setTimeout(() => {
 			if (settled) return;
 			settled = true;
-			const killed = child.kill("SIGKILL");
-			child.stdout?.destroy();
-			child.stderr?.destroy();
-			child.unref();
-			reject(Object.assign(/* @__PURE__ */ new Error(`${command} timed out after ${timeoutMs}ms`), {
+			// XMD helper timeout: cleanup must settle through the timeout result.
+			const { killed, errorOptions } = releaseTimedOutChild(child);
+			reject(Object.assign(new Error(`${command} timed out after ${timeoutMs}ms`, errorOptions), {
 				code: "ETIMEDOUT",
 				killed,
 				signal: "SIGKILL"
 			}));
 		}, timeoutMs);
 	});
+}
+function releaseTimedOutChild(child) {
+	// XMD helper timeout: attempt every cleanup step and retain unexpected failures.
+	let killed = false;
+	const errors = [];
+	const steps = [
+		() => {
+			killed = child.kill("SIGKILL");
+		},
+		() => child.stdout?.destroy(),
+		() => child.stderr?.destroy()
+	];
+	for (const step of steps) {
+		try {
+			step();
+		} catch (error) {
+			errors.push(error);
+		}
+	}
+	// XMD helper timeout: Deno can release the process handle before unref.
+	try {
+		child.unref();
+	} catch (error) {
+		if (!(error instanceof Error && error.name === "BadResource")) {
+			errors.push(error);
+		}
+	}
+	// XMD helper timeout: expose cleanup errors as the cause of ETIMEDOUT.
+	if (errors.length === 0) {
+		return { killed };
+	}
+	const cause = errors.length === 1 ? errors[0] : new AggregateError(errors, "Timeout cleanup failed");
+	return { killed, errorOptions: { cause } };
 }
 function normalizeAgentCommandInput(value) {
 	if (typeof value === "string") return { agentCommand: value };

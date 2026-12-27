@@ -2127,6 +2127,10 @@ timeout is invented for a prompt nobody bounded. A prompt carries the duration
 its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
 `timeout`, and otherwise none.
 
+ACPX process helpers have their own deadlines. An expired helper rejects with
+`ETIMEDOUT`, including when Deno has already released the child handle. Other
+cleanup errors are available as the timeout's cause.
+
 - **Availability.** The first use of an agent validates it through a disposable
   probe runtime's `doctor()`; a non-ok report throws with the agent's code and
   details. Results are cached per agent.

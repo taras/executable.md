@@ -45,8 +45,7 @@ closure. The ordinary published dependency supports independent client probes.
 
 ## Retained changes
 
-Eight behavioral changes remain. #1709 tracks each with its counterpart and the
-condition for removing it; the sections below state the behavior.
+The table names the condition for retiring each local patch.
 
 | Seam | Counterpart or owner | Remove when |
 | --- | --- | --- |
@@ -58,6 +57,16 @@ condition for removing it; the sections below state the behavior.
 | `XMD retained command:` | #1709, downstream only | XMD finds and reopens retained sessions across command spelling and range changes. |
 | `XMD tool activity identity:` | openclaw/acpx#1138, proposed in openclaw/acpx#1139 | A release forwards exact nonempty tool-call IDs. |
 | `XMD module origin:` | Downstream only; not reported upstream | A release evaluates from a remote URL and still opens a session. |
+| `XMD helper timeout:` | openclaw/acpx#1135, released in 0.27.2 | The pin includes the released helper cleanup fix. |
+
+## Process helper deadlines
+
+The timeout handler in `agent-registry-a37d3da6.js` backports the ACPX 0.27.2
+cleanup. When the deadline expires, it attempts to kill the child, destroy its
+output streams and unref it. Deno may report `BadResource` from `unref()` when
+the handle is already released. The helper rejects with `ETIMEDOUT` and retains
+other cleanup failures as the cause. Tier AV exercises the expired deadline
+with a released child handle.
 
 ## Materialization patch (#648)
 

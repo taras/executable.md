@@ -45,6 +45,7 @@ const SEAMS: readonly string[] = [
   "XMD retained command:",
   "XMD tool activity identity:",
   "XMD module origin:",
+  "XMD helper timeout:",
 ];
 
 /** How far an introduced line may sit from one that names the seam. */
@@ -225,6 +226,38 @@ function* bunModuleGraph(entry: string, flags: readonly string[] = []) {
 }
 
 describe("Tier AV — vendored ACPX snapshot", () => {
+  it("reports a helper timeout when the child handle is already released", function* () {
+    const result = yield* scoped(function* () {
+      yield* useQuietProcessOutput();
+      return yield* exec({
+        command: [
+          process.execPath,
+          "eval",
+          `import { ChildProcess } from "node:child_process";
+import process from "node:process";
+import { k as runTimedExecFile } from "./${VENDOR}/generated/agent-registry-a37d3da6.js";
+const cleanupErrors = [Object.assign(new Error("Bad resource ID"), { name: "BadResource" }), new Error("unref failed")];
+for (const cleanupError of cleanupErrors) {
+  ChildProcess.prototype.unref = () => { throw cleanupError; };
+  try {
+    await runTimedExecFile(process.execPath, ["eval", "setTimeout(() => {}, 2000)"], { timeoutMs: 100 });
+  } catch (error) {
+    console.log(JSON.stringify({ code: error.code, cause: error.cause?.message }));
+  }
+}`,
+        ],
+      });
+    });
+    expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+      exitCode: 0,
+      stderr: "",
+    });
+    expect(result.stdout.trim().split("\n")).toEqual([
+      '{"code":"ETIMEDOUT"}',
+      '{"code":"ETIMEDOUT","cause":"unref failed"}',
+    ]);
+  });
+
   it("AV1: every file matches its recorded digest", function* () {
     const record = yield* manifest();
     for (const entry of record.files) {
