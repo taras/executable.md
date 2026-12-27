@@ -883,25 +883,37 @@ following in that clone and exits nonzero at the first step that fails:
    another fails, and each failure's complete output is printed as it settles.
 3. **They changed nothing.** The tracked files, the three lockfiles, every root
    and member `node_modules` with its links, the generated modules and the
-   directories setup used must equal what setup left. The offline package cache
-   must stay empty. This comparison runs after a failed check too.
+   directories setup used must equal what setup left. Git must report no
+   untracked file. The checks get a home, configuration, cache, package cache
+   and Rust toolchain directory of their own, empty to begin with, and must
+   leave them empty. The exceptions are the temporary directory and Bun's cache
+   of transpiled modules (`bun/@t@` in the cache directory), which Bun fills
+   whenever it runs a large module. This comparison runs after a failed check
+   too, and is reported with the failure.
 4. **The executables stand alone.** Each prints its version, runs a document
    that imports a package, and prints component documentation from an empty
    directory with no runtime on `PATH`.
 5. **Unprepared checkouts are refused.** In a copy of the prepared checkout,
    lint, the type check and both builds must each refuse a missing
    installation, readiness record or required dependency, and a stale lock,
-   manifest or generated module. Each refusal names the problem, and leaves it
-   as it was. No package is cached and no executable is written.
+   manifest or generated module. Each refusal names the problem. What was
+   removed must still be absent, and what was stale must hold the same bytes.
+   The directories in step 3 must still be empty, and no executable is written.
 
-The tests are listed in `scripts/verify-clean-bun.ts`. Together they load each
-module setup generates, start CLI children and run one Markdown suite. The list
-is not the Bun corpus, which the [`test-bun` job](#ci-topology) runs: some of
-those files start Node, npm or a loopback server. The test runner has no
-readiness check of its own, so step 5 does not cover it.
+The tests are listed in `scripts/verify-clean-bun.ts`, each with what it is
+there for. They run the generated terminal, Markdown and Claude modules, render
+a page body through the HTML packages only Web depends on, start CLI children
+and run one Markdown suite. The list is not the Bun corpus, which the
+[`test-bun` job](#ci-topology) runs: some of those files start Node, npm or a
+loopback server. The test runner has no readiness check of its own, so step 5
+does not cover it.
 
-Setup installs through a package cache it removes, so the proof has no package
-cache to compare. The installed store is what later steps read. Replaying the
+The command runs on macOS and Linux and proves the host it runs on. Files Git
+ignores outside `node_modules` and the generated modules, such as `dist/` and
+`.xmd/test-artifacts/`, are not compared.
+
+Setup installs through a package cache it removes, so its own directories may
+end up empty. The installed store is what later steps read. Replaying the
 install from a warm package cache is a separate check in
 `scripts/test-bun-setup.ts`.
 

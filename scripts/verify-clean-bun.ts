@@ -9,7 +9,8 @@
  * type check, tests and two executable builds then run at the same time with
  * outbound network denied by the operating system and Bun as the only
  * JavaScript runtime on `PATH`. Afterwards the tracked files, locks, installed
- * trees, generated modules and caches must equal what setup left.
+ * trees and generated modules must equal what setup left, with nothing added to
+ * the checkout or to the private directories the checks were given.
  *
  * Missing and stale preparation is exercised in a copy of the prepared
  * checkout, so the measured one is never damaged or repaired.
@@ -20,9 +21,9 @@
  */
 
 import type { Operation } from "effection";
+import { Buffer } from "node:buffer";
 import { constants } from "node:fs";
 import {
-  appendFile,
   cp,
   lstat,
   mkdir,
@@ -36,7 +37,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -71,8 +72,17 @@ const OTHER_RUNTIMES = ["node", "deno", "pnpm", "npm", "npx", "tsx"];
 const DEAD_REGISTRY = "http://127.0.0.1:9/";
 
 /**
- * Tests that need no network, no other runtime and no package manager, and
- * between them load every module setup generates.
+ * Tests that need no network, no other runtime and no package manager. Each is
+ * here for something setup prepared:
+ *
+ * - `repl-terminal-passage`: the generated Ghostty terminal module.
+ * - `repl-tty-cache`: the generated terminal engine.
+ * - `targets-cli`: CLI children started from source.
+ * - `expand`: Core and the generated Markdown boundary.
+ * - `markdown`: the HTML packages only Web depends on.
+ * - `xmd-artifact`: Workflow and its vendored storage.
+ * - `adapter-vendor`: the generated Claude payload, byte for byte.
+ * - `Props.test.md`: a Markdown suite.
  *
  * The complete Bun corpus is CI's `test-bun` job. Some of its files start Node,
  * npm or a loopback server and cannot run here.
@@ -82,9 +92,9 @@ export const TEST_FILES = [
   "packages/cli/tests/repl-tty-cache.test.ts",
   "packages/cli/tests/targets-cli.test.ts",
   "packages/core/tests/expand.test.ts",
-  "packages/web/tests/page.test.ts",
+  "packages/web/tests/markdown.test.ts",
   "packages/workflow/tests/xmd-artifact.test.ts",
-  "scripts/tests/claude-snapshot-module.test.ts",
+  "scripts/tests/adapter-vendor.test.ts",
   "packages/cli/tests/document-suites/props/Props.test.md",
 ];
 
@@ -113,7 +123,7 @@ const GUARDED: readonly Check[] = [
   { name: "compile", argv: ["scripts/compile-bun.ts"] },
 ];
 
-interface Damage {
+export interface Damage {
   readonly name: string;
   readonly path: string;
   readonly kind: "missing" | "stale";
@@ -247,58 +257,101 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** Nothing tracked differs from the commit, and nothing unignored was added. */
-function assertCommitted(checkoutDir: string, after: string): void {
-  const changed = runGitSync(checkoutDir, ["status", "--porcelain", "--untracked-files=all"]);
-  if (changed.length > 0) {
-    throw new Error(`${after} changed the checkout:\n${changed.toString("utf8")}`);
+/**
+ * What a phase wrote to its own home, configuration, cache and toolchain
+ * directories, which all start empty. A directory stands for its contents.
+ *
+ * Two places are a command's to use: the temporary directory, and the cache of
+ * transpiled modules that Bun fills for any large module it runs.
+ */
+async function phaseWrites(phaseRoot: string): Promise<string[]> {
+  const bunCache = join("xdg-cache", "bun");
+  const usable = ["tmp", join(bunCache, "@t@")];
+  const written = (await readdir(phaseRoot, { recursive: true })).filter(
+    (path) =>
+      path.includes(sep) &&
+      path !== bunCache &&
+      !usable.some((place) => path === place || path.startsWith(join(place, sep))),
+  );
+  const known = new Set(written);
+  return written.filter((path) => !known.has(dirname(path))).sort();
+}
+
+/**
+ * Everything present that neither the commit nor setup put there: what Git
+ * reports for the checkout, and what the checks wrote to their own directories.
+ */
+export async function findStrays(checkoutDir: string, phaseRoot: string): Promise<string[]> {
+  const status = runGitSync(checkoutDir, ["status", "--porcelain", "--untracked-files=all"]);
+  return [
+    ...status
+      .toString("utf8")
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => `checkout: ${line}`),
+    ...(await phaseWrites(phaseRoot)).map((path) => `private directory: ${path}`),
+  ];
+}
+
+/**
+ * Apply one damage to `copyDir` while `attempt` runs, and return how `attempt`
+ * altered it. The damage is undone only when it was left alone.
+ */
+export async function whileDamaged(
+  copyDir: string,
+  { path, kind }: Pick<Damage, "path" | "kind">,
+  attempt: () => Promise<void>,
+): Promise<string[]> {
+  // Unresolved: an installed dependency is a link, and the link is what goes missing.
+  const target = join(copyDir, path);
+  if (kind === "missing") {
+    const removed = `${copyDir}-removed`;
+    await rename(target, removed);
+    await attempt();
+    if (await exists(target)) {
+      return [`a refused command replaced ${path}`];
+    }
+    await rename(removed, target);
+    return [];
   }
+  const original = await readFile(target);
+  const stale = Buffer.concat([original, Buffer.from("\n")]);
+  await writeFile(target, stale);
+  await attempt();
+  if (!(await exists(target)) || !(await readFile(target)).equals(stale)) {
+    return [`a refused command rewrote ${path}`];
+  }
+  await writeFile(target, original);
+  return [];
 }
 
 /** Damage the copy one way at a time, and require each guarded command to refuse it unrepaired. */
 async function provePreparationRefusals(options: {
   readonly copyDir: string;
-  readonly workRoot: string;
   readonly runBun: (argv: readonly string[], cwd: string) => Promise<CommandExecOutcome>;
 }): Promise<void> {
-  const { copyDir, workRoot, runBun } = options;
+  const { copyDir, runBun } = options;
   // A copy that was not prepared to begin with would refuse everything below.
   const control = await runBun(["scripts/lint-bun.ts", "--dead-code"], copyDir);
   assertNoProblems(report("undamaged copy", control));
 
-  const removed = join(workRoot, "removed");
-  for (const { name, path, kind, names } of DAMAGE) {
-    const target = await realpath(join(copyDir, path));
-    const original = kind === "stale" ? await readFile(target) : undefined;
-    if (original === undefined) {
-      await rename(target, removed);
-    } else {
-      await appendFile(target, "\n");
-    }
-
-    const problems = await Promise.all(
-      GUARDED.map(async (command) => {
-        const outcome = await runBun(command.argv, copyDir);
-        const output = `${outcome.stdout}${outcome.stderr}`;
-        return outcome.status !== 0 && !outcome.timedOut && output.includes(names)
-          ? []
-          : [`${command.name} did not refuse ${name}:\n${output}`];
-      }),
-    );
-    assertNoProblems(problems.flat());
+  for (const damage of DAMAGE) {
+    const { name, names } = damage;
+    const altered = await whileDamaged(copyDir, damage, async () => {
+      const problems = await Promise.all(
+        GUARDED.map(async (command) => {
+          const outcome = await runBun(command.argv, copyDir);
+          const output = `${outcome.stdout}${outcome.stderr}`;
+          return outcome.status !== 0 && !outcome.timedOut && output.includes(names)
+            ? []
+            : [`${command.name} did not refuse ${name}:\n${output}`];
+        }),
+      );
+      assertNoProblems(problems.flat());
+    });
+    assertNoProblems(altered);
     if (await exists(join(copyDir, "dist"))) {
       throw new Error(`a refused build wrote dist/ with ${name}`);
-    }
-    if (original === undefined) {
-      if (await exists(target)) {
-        throw new Error(`a refused command replaced ${path}`);
-      }
-      await rename(removed, target);
-    } else {
-      if ((await readFile(target)).length !== original.length + 1) {
-        throw new Error(`a refused command rewrote ${path}`);
-      }
-      await writeFile(target, original);
     }
     console.log(`✓ refused ${name}: ${GUARDED.map((command) => command.name).join(", ")}`);
   }
@@ -355,7 +408,7 @@ export async function proveCleanCheckout(options: CleanProofOptions): Promise<vo
   const host = verifyBunHost();
   const roles = rolesForTarget(host.target);
 
-  // Setup's private directories. What it leaves in them is the prepared cache.
+  // Setup's private directories, which the checks are not given.
   const setupRoot = join(workRoot, "setup");
   const setup = await buildPrivatePhaseEnv({
     phaseRoot: setupRoot,
@@ -377,7 +430,16 @@ export async function proveCleanCheckout(options: CleanProofOptions): Promise<vo
     timeoutMs: 20 * MINUTE,
   });
   assertNoProblems(report("setup", prepared));
-  assertCommitted(checkoutDir, "setup");
+  const binDir = join(workRoot, "bin");
+  const systemPath = await buildCleanPath({ includeRustup: false, inheritedPath: undefined });
+  const offlineRoot = join(workRoot, "offline");
+  const offline = await buildPrivatePhaseEnv({
+    phaseRoot: offlineRoot,
+    pathValue: [binDir, systemPath].join(delimiter),
+    includeProxies: false,
+    bunRegistry: DEAD_REGISTRY,
+  });
+  assertNoProblems(await findStrays(checkoutDir, offlineRoot));
 
   const copyDir = join(workRoot, "copy");
   await cp(checkoutDir, copyDir, {
@@ -387,16 +449,8 @@ export async function proveCleanCheckout(options: CleanProofOptions): Promise<vo
   });
 
   // The checks start `bun` by name. The directory it is found in holds nothing else.
-  const binDir = join(workRoot, "bin");
   await mkdir(binDir);
   await symlink(bunExecutable, join(binDir, "bun"));
-  const systemPath = await buildCleanPath({ includeRustup: false, inheritedPath: undefined });
-  const offline = await buildPrivatePhaseEnv({
-    phaseRoot: join(workRoot, "offline"),
-    pathValue: [binDir, systemPath].join(delimiter),
-    includeProxies: false,
-    bunRegistry: DEAD_REGISTRY,
-  });
 
   const probe = await startLocalProbeServer();
   try {
@@ -445,7 +499,7 @@ export async function proveCleanCheckout(options: CleanProofOptions): Promise<vo
           checks: CHECKS,
           run: async (check) => report(check.name, await runBun(check.argv, checkoutDir)),
           state: async () => {
-            const state = await effection.run(() =>
+            const installed = await effection.run(() =>
               snapshotBunCheckout({
                 root: checkoutDir,
                 trackedSource: { kind: "git-checkout" },
@@ -453,21 +507,22 @@ export async function proveCleanCheckout(options: CleanProofOptions): Promise<vo
                 offlineCacheDir: offline.bunCacheDir,
               }),
             );
-            if (!state.setupCacheEntries.some((entry) => entry.includes(" file "))) {
-              throw new Error("setup left an empty cache; comparing it would prove nothing");
-            }
+            const strays = await findStrays(checkoutDir, offlineRoot);
             console.log(
-              `  state: ${state.tracked.size} tracked, ${state.treeEntries.length} installed, ` +
-                `${state.fixedOutputEntries.length} generated, ` +
-                `${state.setupCacheEntries.length} setup cache, ` +
-                `${state.offlineCacheEntries.length} offline package cache`,
+              `  state: ${installed.tracked.size} tracked, ` +
+                `${installed.treeEntries.length} installed, ` +
+                `${installed.fixedOutputEntries.length} generated, ` +
+                `${installed.setupCacheEntries.length} in setup's directories, ` +
+                `${strays.length} strays`,
             );
-            return state;
+            return { installed, strays };
           },
-          compare: compareBunCheckoutSnapshots,
+          compare: (before, after) => [
+            ...compareBunCheckoutSnapshots(before.installed, after.installed),
+            ...new Set([...before.strays, ...after.strays]),
+          ],
         });
         assertNoProblems(problems);
-        assertCommitted(checkoutDir, "a check");
 
         const versions = await Promise.all(
           BUILDS.map(({ argv }) => smokeExecutable(join(checkoutDir, argv[2]), workRoot, run)),
@@ -477,11 +532,8 @@ export async function proveCleanCheckout(options: CleanProofOptions): Promise<vo
         }
         console.log(`✓ both executables run without a runtime (${versions[0]})`);
 
-        await provePreparationRefusals({ copyDir, workRoot, runBun });
-        const fetched = await readdir(offline.bunCacheDir);
-        if (fetched.length > 0) {
-          throw new Error(`a refused command cached packages: ${fetched.join(", ")}`);
-        }
+        await provePreparationRefusals({ copyDir, runBun });
+        assertNoProblems(await findStrays(copyDir, offlineRoot));
       },
     );
   } finally {
