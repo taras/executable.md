@@ -299,7 +299,6 @@ import {
   controlRoomOf,
   controlText,
   LINE,
-  REFUSAL,
   SELECT_ROW,
 } from "./components/rows.ts";
 import type { ReplAction } from "./components/actions.ts";
@@ -1833,7 +1832,83 @@ interface ReplRestoreView {
   readonly entries: EntryRestoreProgress | undefined;
   readonly diagnostic: readonly string[];
   readonly stopped: boolean;
-  readonly details: boolean;
+}
+
+/** What the session error page says besides its reason. */
+export interface ReplSessionError {
+  /** Whether the workspace had not opened yet, which makes leaving Quit. */
+  readonly opening: boolean;
+  /** Whether Retry can read again without repeating anything startup already did. */
+  readonly retry: boolean;
+  /** The Round this process is still running, from the session's own facts. */
+  readonly running?: { readonly round: number; readonly started: number | undefined };
+  /** Whether an unsent message is held. */
+  readonly unsent: boolean;
+}
+
+/**
+ * The open Error details.
+ *
+ * Only what the error page already disclosed or this command made itself: the
+ * message the page and stderr show, the error's class name, the session ID and
+ * the reopen command. Never a stack or a cause.
+ */
+export interface ReplErrorDetails {
+  readonly kind: string | undefined;
+  readonly message: string;
+  readonly session: string;
+  readonly command: string;
+  /** The first body row shown. */
+  readonly offset: number;
+}
+
+/** The rows above the Error details body: the top bar, a blank, the title and the divider. */
+export const ERROR_DETAILS_TOP = 4;
+
+/** The cells in front of every Error details row, as on its title. */
+export const ERROR_DETAILS_INDENT = 2;
+
+/** The Error details body as paragraphs, before they are fitted to a width. */
+export function errorDetailsParagraphs(
+  details: ReplErrorDetails,
+): readonly { readonly key: string; readonly text: string; readonly heading: boolean }[] {
+  const [reason = "", ...rest] = details.message.split("\n");
+  const sections: [string, readonly string[]][] = [
+    ["Error", [...(details.kind === undefined ? [] : [details.kind]), reason]],
+    ["Session", [details.session]],
+    ["Reopen", [details.command]],
+    ["Details", [reason, ...rest]],
+  ];
+  const paragraphs: { key: string; text: string; heading: boolean }[] = [];
+  for (const [heading, lines] of sections) {
+    paragraphs.push({ key: `${heading}:above`, text: "", heading: false });
+    paragraphs.push({ key: heading, text: heading, heading: true });
+    for (const [index, text] of lines.entries()) {
+      paragraphs.push({ key: `${heading}:${index}`, text, heading: false });
+    }
+  }
+  return paragraphs;
+}
+
+/** One fitted Error details row, with what a copy puts back between it and the row before. */
+export interface ReplErrorDetailsRow {
+  readonly key: string;
+  readonly text: string;
+  /** The cells a continuation is drawn in from, which are not part of the text. */
+  readonly indent: number;
+  readonly heading: boolean;
+  readonly continuation: boolean;
+  readonly joinBefore?: string;
+}
+
+/**
+ * An error's class name, where it is one.
+ *
+ * Read, not trusted: a name that is not a plain identifier is left out rather
+ * than shown.
+ */
+export function errorKind(error: Error): string | undefined {
+  return /^[A-Za-z_$][\w$]{0,79}$/u.test(error.name) ? error.name : undefined;
 }
 
 /** One complete reading of the product, ready to describe. */
@@ -1857,6 +1932,10 @@ export interface ReplView {
   readonly adoptTabBody?: () => void;
   readonly frameAt?: number;
   readonly restore?: ReplRestoreView;
+  /** The session error page that replaces the workspace, where one is shown. */
+  readonly sessionError?: ReplSessionError;
+  /** The Error details in front of the error page or a stopped restore. */
+  readonly errorDetails?: ReplErrorDetails;
   readonly detachable?: boolean;
   /** Digits on this route or reachable through a different route. */
   readonly focusHints?: ReadonlyMap<string, ReplFocusHint>;
@@ -2934,15 +3013,24 @@ export function viewFor(
   );
 }
 
-/** The one view a cold open that cannot be projected gets. */
+/**
+ * The one view a cold open that cannot be projected gets.
+ *
+ * With a session error, a reason is drawn as the session error page. Without
+ * one it is the empty view a restoration or a question before the workspace
+ * draws over.
+ */
 export function refusedView(
   state: ReplState,
   reason: string,
   size: ReplTerminalSize = NARROW,
   focused?: string,
+  sessionError?: ReplSessionError,
 ): ReplView {
   const location = locationReader(state.route);
+  const started = sessionError?.opening === false ? sessionError.running?.started : undefined;
   return Object.freeze({
+    ...(sessionError === undefined ? {} : { sessionError }),
     state,
     model: EMPTY_MODEL,
     // A refusal navigates nowhere: there is no validated reading to draw a
@@ -2964,6 +3052,8 @@ export function refusedView(
       expansion: "playing",
       pausable: false,
       running: false,
+      // The one live fact the error page draws, so frames keep its time current.
+      ...(started === undefined ? {} : { roundStarted: started }),
       agent: NO_AGENT,
       lifecycle: NO_LIFECYCLE,
     }),
@@ -3193,6 +3283,7 @@ function reduced(
     case "noop":
     case "retry-restore":
     case "show-restore-error":
+    case "close-error-details":
       return settled(state);
     case "viewport-wheel": {
       const window = admission.windows.get(action.window);
@@ -8965,27 +9056,185 @@ interface DescribedScreen {
   readonly rows: readonly Described[];
 }
 
-function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Described[] {
-  const items: Described[] = [];
-  if (restore.details) {
-    items.push({
-      key: "refusal:details",
-      style: styleOf("status"),
+/** The key of the first body row of the Error details, which a press on that body selects from. */
+export const ERROR_DETAILS_LINE = "refusal:details:line:";
+
+/**
+ * Whether focus is on none of this page's actions, so the first one takes it.
+ *
+ * Returning from the details lands there too, because the control that opened
+ * them is gone while they are open.
+ */
+function claimsFirstAction(view: ReplView): boolean {
+  return view.focused === undefined || !view.focused.startsWith("refusal:actions:");
+}
+
+/** The Error details: the top bar, the title with Close, and the body that scrolls. */
+function errorDetailsRows(
+  view: ReplView,
+  details: ReplErrorDetails,
+  context: ReplPresentationContext,
+): readonly Described[] {
+  const body = context.errorDetails ?? [];
+  const visible = body.slice(details.offset, details.offset + errorDetailsPage(view.size));
+  return [
+    line("refusal:restore-header", "  XMD REPL", styleOf("pane-heading")),
+    line("refusal:details:above", "", styleOf("metadata")),
+    {
+      key: "refusal:details:title",
+      style: styleOf("pane-heading"),
       description: describeNode<ReplAction>({
-        key: "refusal:details",
+        key: "refusal:details:title",
         component: READING,
-        input: { label: "Restore error details · Escape to return", reading: "drawer" },
+        input: { label: "Error details", reading: "drawer" },
         focus: true,
       }),
-    });
-    return [
-      ...items,
-      ...restore.diagnostic.map((text, index) =>
-        line(`refusal:diagnostic:${index}`, text, styleOf("source")),
+    },
+    row(
+      "refusal:details:close",
+      "Close",
+      { select: "close-error-details" },
+      styleOf("button-title"),
+      { button: true },
+    ),
+    line(
+      "refusal:details:divider",
+      "─".repeat(Math.max(0, view.size.columns)),
+      styleOf("metadata"),
+      [{ text: "─".repeat(Math.max(0, view.size.columns)), token: "divider" }],
+    ),
+    ...visible.map((one, index) =>
+      line(
+        `${ERROR_DETAILS_LINE}${details.offset + index}`,
+        `${" ".repeat(ERROR_DETAILS_INDENT + one.indent)}${one.text}`,
+        styleOf(one.heading ? "pane-heading" : "source"),
       ),
-    ];
-  }
+    ),
+  ];
+}
 
+/** How many Error details body rows fit below its title. */
+export function errorDetailsPage(size: ReplTerminalSize): number {
+  return Math.max(1, size.rows - ERROR_DETAILS_TOP);
+}
+
+/** The session error page: its heading, the reason, what is still safe, and its actions. */
+function sessionErrorRows(
+  view: ReplView,
+  error: ReplSessionError,
+  reason: string,
+  context: ReplPresentationContext,
+): readonly Described[] {
+  const earlier = !error.opening && view.state.route.at !== undefined;
+  const heading = error.opening
+    ? "Session could not be opened"
+    : earlier
+      ? "This point in history could not be read"
+      : "Session history could not be read";
+  const items: Described[] = [
+    line("refusal:restore-header", "  XMD REPL", styleOf("pane-heading")),
+    line("refusal:title", heading, styleOf("pane-heading")),
+    line("refusal:above-failure", "", styleOf("metadata")),
+  ];
+  const facts: Described[] = [];
+  if (!error.opening && error.running !== undefined) {
+    const lead = [
+      { text: "● ", token: "restore-active" },
+      { text: `Round ${error.running.round} is still running`, token: "source" },
+    ] satisfies readonly ReplTokenRun[];
+    const started = error.running.started;
+    const at = view.frameAt;
+    const time =
+      started === undefined || at === undefined ? "" : elapsedTime(at - started, "running");
+    const text = runText(lead);
+    const runs = [
+      ...lead,
+      {
+        text: " ".repeat(Math.max(1, RESTORE_WIDTH - text.length - time.length)) + time,
+        token: "metadata",
+      },
+    ] satisfies readonly ReplTokenRun[];
+    facts.push(line("refusal:running", runText(runs), styleOf("source"), runs));
+  }
+  if (!error.opening && error.unsent) {
+    const runs = [
+      { text: "✓ ", token: "successful-outcome" },
+      { text: "Your unsent message is kept", token: "source" },
+    ] satisfies readonly ReplTokenRun[];
+    facts.push(line("refusal:unsent", runText(runs), styleOf("source"), runs));
+  }
+  // The rows below the heading that are not the reason: the blank under the
+  // heading, the facts and the blank above them, and the actions and the blank
+  // above them. What is left is how many rows the reason may take before it
+  // would push the actions off the screen.
+  const fixed = 2 + (facts.length === 0 ? 0 : facts.length + 1) + 2;
+  const room = Math.max(1, view.size.rows - restoreTop(view.size) - fixed);
+  const fitted = context.refusal ?? chunked(reason, RESTORE_WIDTH - 2);
+  const shown = fitted.slice(0, room);
+  for (const [index, text] of shown.entries()) {
+    const clipped = index === room - 1 && fitted.length > room ? `${text.trimEnd()}…` : text;
+    items.push(
+      line(
+        `refusal:failure:${index}`,
+        `${index === 0 ? "× " : "  "}${clipped}`,
+        styleOf("failed-outcome"),
+      ),
+    );
+  }
+  if (facts.length > 0) {
+    items.push(line("refusal:above-facts", "", styleOf("metadata")), ...facts);
+  }
+  items.push(line("refusal:above-actions", "", styleOf("metadata")));
+  const claim = claimsFirstAction(view);
+  const first = error.retry || earlier;
+  items.push(
+    ...(earlier
+      ? [
+          row(
+            "refusal:actions:latest",
+            "Jump to latest",
+            { select: "live" },
+            styleOf("button-title"),
+            {
+              button: true,
+              ...(claim ? { focus: true } : {}),
+            },
+          ),
+        ]
+      : error.retry
+        ? [
+            row(
+              "refusal:actions:retry",
+              "Retry",
+              { select: "retry-restore" },
+              styleOf("button-title"),
+              {
+                button: true,
+                ...(claim ? { focus: true } : {}),
+              },
+            ),
+          ]
+        : []),
+    row(
+      "refusal:actions:show-error",
+      "Show details",
+      { select: "show-restore-error" },
+      styleOf("button-title"),
+      { button: true, ...(claim && !first ? { focus: true } : {}) },
+    ),
+    row(
+      "refusal:actions:quit",
+      error.opening ? "Quit" : "Exit REPL",
+      { select: "exit" },
+      styleOf("button-title"),
+      { button: true },
+    ),
+  );
+  return items;
+}
+
+function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Described[] {
+  const items: Described[] = [];
   const elapsed = (started: number, finished = restore.stopped ? restore.at : undefined): string =>
     finished === undefined
       ? elapsedTime(restore.at - started, "running")
@@ -9185,67 +9434,18 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (profileFor(view.size) === "too-small") {
     return { items: [], rows: [] };
   }
+  if (view.errorDetails !== undefined) {
+    const items = errorDetailsRows(view, view.errorDetails, context);
+    return { items, rows: items };
+  }
   if (view.restore !== undefined) {
     const items = restoreRows(view, view.restore);
     return { items, rows: items };
   }
-  if (view.refusal !== undefined) {
-    // A reason as long as its sentence, over rows that fit: a refusal is the only
-    // thing on this screen, and one clipped to a single row is a refusal that has
-    // not been given.
-    // Fitted where this frame has fitted it, and chunked where it has not —
-    // the pass still asking how wide the surface is has no width to fit to.
-    // Each row is padded either way: a renderer writes what changed, so a row
-    // whose text got shorter would keep the tail of what used to be there.
-    const room = context.widths?.surfaceBody ?? 0;
-    const [first, ...rest] =
-      context.refusal === undefined
-        ? chunked(view.refusal, room)
-        : context.refusal.map((own) => (room < 1 ? own : own.padEnd(room, " ")));
-    // Where somewhere to go exists, the refusal itself is focusable and takes the
-    // claim; otherwise focus starts on the way out. Declared, so the claim is a
-    // typed member rather than a literal that has to be asserted into one.
-    const claiming: { readonly focus?: true } =
-      view.state.route.at === undefined ? {} : { focus: true };
-    const items: Described[] = [
-      {
-        key: "refusal",
-        style: styleOf("failed-outcome"),
-        description: describeNode<ReplAction>({
-          key: "refusal",
-          component: REFUSAL,
-          input: {
-            label: first,
-            // Somewhere to go only when there is somewhere: a cold open of a
-            // history that cannot be read has no earlier view to return to.
-            ...(view.state.route.at === undefined ? {} : { back: "live" }),
-          },
-          ...claiming,
-        }),
-      },
-    ];
-    for (const [offset, part] of rest.entries()) {
-      items.push(line(`refusal:${offset}`, part, styleOf("failed-outcome")));
-    }
-    // And the way out, because this screen offers nothing else to do — at every
-    // size this REPL draws at. A valid session that could only be left by a key
-    // nobody documented would be one a person has to guess their way out of.
-    //
-    // Below the minimum there is no frame to place it in: that screen draws its
-    // refusal and nothing else, so a control described there would be a focus
-    // stop drawing nothing and a target behind nothing. It teaches Escape in the
-    // sentence instead, which is the one thing it can offer.
-    if (profileFor(view.size) !== "too-small") {
-      items.push(
-        row("footer:exit", "[exit]", { select: "exit" }, styleOf("action"), {
-          inline: true,
-          ...(view.state.route.at === undefined ? { focus: true } : {}),
-        }),
-      );
-    }
+  if (view.refusal !== undefined && view.sessionError !== undefined) {
+    const items = sessionErrorRows(view, view.sessionError, view.refusal, context);
     return { items, rows: items };
   }
-
   const items: Described[] = [];
   const { model, selection, live, state } = view;
   const claim = focusClaim(view);
@@ -14165,6 +14365,8 @@ export interface ReplPresentationContext {
   readonly notices?: ReplPreparedNotices | undefined;
   readonly noticeReason?: readonly string[];
   readonly details?: readonly ReplFittedLine[] | undefined;
+  /** The Error details body, fitted to the page's width. None before a frame fits it. */
+  readonly errorDetails?: readonly ReplErrorDetailsRow[] | undefined;
 }
 
 /** One reading's descriptions, paired with where the engine places them. */
@@ -15149,10 +15351,18 @@ export function presentationFor(
     };
   }
 
-  if (view.restore !== undefined) {
+  const details = view.errorDetails !== undefined;
+  if (
+    details ||
+    view.restore !== undefined ||
+    (view.refusal !== undefined && view.sessionError !== undefined)
+  ) {
     const rows: ReplBox[] = [];
     const block: ReplBox[] = [];
     const actions: ReplBox[] = [];
+    // The Error details title and Close share one row, placed where the title was.
+    const title: ReplBox[] = [];
+    let titleAt: number | undefined;
     for (const candidate of candidatesOf(descriptions, styles, runs)) {
       if (candidate.key.startsWith("refusal:actions:")) {
         if (candidate.key === "refusal:actions:quit") {
@@ -15161,13 +15371,34 @@ export function presentationFor(
         actions.push(rowBox(candidate, "refusal", undefined));
       } else if (candidate.key === "refusal:restore-header") {
         rows.push(rowBox(candidate, "refusal", size.columns, REPL_PALETTE.chromeSurface));
-      } else if (view.restore.details) {
+      } else if (candidate.key === "refusal:details:title") {
+        titleAt = rows.length;
+        title.push(
+          box({ id: "box:details:indent", region: "refusal", props: statedPartProps(2) }),
+          rowBox(candidate, "refusal", candidate.text.length),
+          box({ id: "box:details:space", region: "refusal", props: SPACER_PROPS }),
+        );
+      } else if (candidate.key === "refusal:details:close") {
+        title.push(rowBox(candidate, "refusal", undefined));
+      } else if (details) {
         rows.push(rowBox(candidate, "refusal", size.columns));
       } else {
         block.push(rowBox(candidate, "refusal", RESTORE_WIDTH));
       }
     }
-    if (!view.restore.details) {
+    if (titleAt !== undefined) {
+      rows.splice(
+        titleAt,
+        0,
+        box({
+          id: "box:details:title",
+          region: "refusal",
+          props: partsRowProps(1, 0, size.columns - 2),
+          children: title,
+        }),
+      );
+    }
+    if (!details) {
       if (actions.length > 0) {
         block.push(
           box({
@@ -16611,6 +16842,10 @@ function elapsedSeconds(start: number, at: number): number {
 /** When the seconds this frame shows for work in progress next change, if it shows any. */
 export function nextActivitySecond(view: ReplView, admission: ReplAdmission): number | undefined {
   const at = view.frameAt;
+  const running = view.sessionError?.running?.started;
+  if (view.refusal !== undefined && running !== undefined && at !== undefined) {
+    return running + elapsedSeconds(running, at) + 1;
+  }
   const workspace = staged(view);
   if (workspace === undefined || at === undefined) {
     return undefined;

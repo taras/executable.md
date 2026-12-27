@@ -36,6 +36,8 @@ import {
 import type { MountedRepl } from "./support/mounted-repl.ts";
 
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
+import { frameOpened } from "./support/repl-frame.ts";
+import { executionPath } from "../src/repl/journal.ts";
 import {
   chooseInlineRound,
   chooseOption,
@@ -584,7 +586,7 @@ function* corruptPage() {
 }
 
 function* leaveRefusal(page: ReplPage) {
-  yield* page.press("[exit]");
+  yield* page.press("Quit");
   return yield* commandReturned(page);
 }
 
@@ -903,20 +905,72 @@ describe("REPL original retained readings and navigation", () => {
   it("UI2: a normal-sized refusal is left by its own visible control", function* () {
     const { page, path, before } = yield* missingEntryRefusal();
     expect(page.screen().shows("admitted")).toBe(true);
-    expect(page.screen().shows("[exit]")).toBe(true);
+    expect(page.screen().shows("Session could not be opened")).toBe(true);
+    expect(page.screen().shows("Quit")).toBe(true);
     expect(page.screen().shows("New round draft")).toBe(false);
     expect((yield* leaveRefusal(page)).ok).toBe(false);
     expect(yield* readTextFile(path)).toBe(before);
     released(page.repl.terminal);
   });
 
-  it("UI2: Enter on the refusal's control leaves it too", function* () {
+  it("UI2: focus starts on Retry, and Enter on Quit leaves", function* () {
     const { page, path, before } = yield* missingEntryRefusal();
-    expect(page.screen().shows("admitted")).toBe(true);
+    expect(page.screen().focuses("Retry")).toBe(true);
+    yield* page.key("Tab");
+    yield* page.key("Tab");
+    yield* page.until("Quit focused", (one) => one.focuses("Quit"));
     yield* page.key("Enter");
     expect((yield* commandReturned(page)).ok).toBe(false);
     expect(yield* readTextFile(path)).toBe(before);
     released(page.repl.terminal);
+  });
+
+  it("UI2: a refused opening shows safe details, and Retry opens it once the draft reads", function* () {
+    const dataRoot = yield* useTemporary("xmd-refused-draft-");
+    let draft = "";
+    const location = yield* scoped(function* () {
+      const first = yield* useReplPage({ dataRoot });
+      const execution = yield* mountedExecution(first.repl);
+      draft = `${executionPath(first.repl.root, execution)}.sidekick-draft`;
+      return yield* leaveWithLocation(first);
+    });
+    yield* writeTextFile(draft, "SYNTHETIC_INVALID_DRAFT{");
+    const page = yield* useReplPage({ dataRoot, location });
+    const opening = page.screen();
+    expect(opening.shows("Session could not be opened")).toBe(true);
+    expect(opening.shows("The saved Sidekick draft is unreadable.")).toBe(true);
+    expect(opening.shows("SYNTHETIC_INVALID_DRAFT")).toBe(false);
+    expect(frameOpened(opening.rows)).toBe(false);
+    expect(opening.focuses("Retry")).toBe(true);
+
+    yield* page.press("Show details");
+    const details = yield* page.until("the error details", (one) => one.shows("Error details"));
+    const sections = details.rows.map((row) => row.trim());
+    const decoded = decodeLocation(location);
+    expect(
+      decoded.ok && sections[sections.indexOf("Session") + 1] === decoded.value.execution,
+    ).toBe(true);
+    expect(sections[sections.indexOf("Reopen") + 1]).toContain("xmd repl 'xmd://repl/");
+    expect(sections[sections.indexOf("Details") + 1]).toBe(
+      "The saved Sidekick draft is unreadable.",
+    );
+    expect(details.shows("SYNTHETIC_INVALID_DRAFT")).toBe(false);
+    yield* page.key("Escape");
+    yield* page.until(
+      "the error page again",
+      (one) => one.shows("Session could not be opened") && one.focuses("Retry"),
+    );
+    expect(page.repl.outcome()).toBeUndefined();
+
+    yield* writeTextFile(draft, '""');
+    yield* page.key("Enter");
+    yield* page.until("the workspace after Retry", (one) => frameOpened(one.rows));
+    expect(yield* leaveWithLocation(page)).toContain("xmd://repl/");
+    // Without a cold terminal the page owns its own screen, so the workspace
+    // takes the terminal a second time; nothing is left reading or listening.
+    const { terminal } = page.repl;
+    expect([terminal.resets, terminal.readers, terminal.listeners]).toEqual([2, 0, 0]);
+    expect(terminal.raw.at(-1)).toBe(false);
   });
 });
 

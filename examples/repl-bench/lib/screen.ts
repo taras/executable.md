@@ -52,6 +52,22 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
     return undefined;
   }
 
+  /**
+   * Whether a session that could not be opened is fully drawn: its heading and
+   * the row of actions that is painted last. Progress is not, and neither is a
+   * paint that has not reached those actions yet.
+   */
+  function settledRefusal(): boolean {
+    const top = { ...full, bottom: 1 };
+    const actions = matches("Show details").next().value;
+    return (
+      matches("XMD REPL", top).next().value !== undefined &&
+      rows.some((row) => row.trim() === "Session could not be opened") &&
+      actions !== undefined &&
+      (rows[actions.row] ?? "").trimEnd().endsWith("Quit")
+    );
+  }
+
   function detailsButton(): boolean {
     const at = matches("XMD REPL", { ...full, bottom: 1 }).next().value;
     const surface = at === undefined ? undefined : background(at.row, at.column);
@@ -128,6 +144,7 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
     get ready(): boolean {
       return (
         detailsButton() ||
+        settledRefusal() ||
         // A build from before the button, under comparison with this one.
         (matches("XMD REPL").next().value !== undefined &&
           matches("[exit]").next().value !== undefined)

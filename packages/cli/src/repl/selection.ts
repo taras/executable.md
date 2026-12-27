@@ -14,6 +14,8 @@ import { close, fixed, open, text, type Op } from "../../generated/tty/mod.js";
 import {
   CONTROL_ROOM,
   DRAWER_WINDOW,
+  ERROR_DETAILS_INDENT,
+  ERROR_DETAILS_LINE,
   MARKER_ROOM,
   READING_WINDOW,
   SIDE_COLUMNS,
@@ -45,7 +47,7 @@ export interface ReplCommittedFrame {
   readonly nodeByKey: ReadonlyMap<string, string>;
 }
 
-type ReadablePane = "reading" | "source" | "chat" | "transcript" | "inspection";
+type ReadablePane = "reading" | "source" | "chat" | "transcript" | "inspection" | "details";
 
 /** One visible selectable row inside a readable pane. */
 export interface ReplSelectableRow {
@@ -464,6 +466,33 @@ function rawInspectionRows(frame: ReplCommittedFrame): readonly RawSelectableRow
   return found;
 }
 
+/** The Error details body rows on screen, as the text each one was fitted from. */
+function rawErrorDetailsRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] {
+  const fitted = frame.context.errorDetails ?? [];
+  const found: RawSelectableRow[] = [];
+  for (const one of flatten(frame.manifest.root)) {
+    if (one.key === undefined || !one.key.startsWith(ERROR_DETAILS_LINE)) {
+      continue;
+    }
+    const row = fitted[Number(one.key.slice(ERROR_DETAILS_LINE.length))];
+    const bounds = boxBounds(frame, one);
+    if (row === undefined || bounds === undefined) {
+      continue;
+    }
+    const prefix = ERROR_DETAILS_INDENT + row.indent;
+    found.push({
+      key: one.key,
+      row: Math.floor(bounds.y),
+      startColumn: Math.floor(bounds.x) + prefix,
+      prefixChars: prefix,
+      text: row.text,
+      continuation: row.continuation,
+      ...(row.joinBefore === undefined ? {} : { joinBefore: row.joinBefore }),
+    });
+  }
+  return found;
+}
+
 function* measureRows(
   renderer: ReplRenderer,
   size: ReplTerminalSize,
@@ -602,7 +631,8 @@ export function* hitReadablePane(
   frame: ReplCommittedFrame,
   at: ReplPointerAt,
 ): Operation<Result<ReplReadableHit | undefined>> {
-  const pane = paneContaining(frame, at);
+  // The Error details are the whole screen, so their body is the one pane.
+  const pane = frame.view.errorDetails === undefined ? paneContaining(frame, at) : "details";
   if (pane === undefined) {
     return Ok(undefined);
   }
@@ -613,7 +643,9 @@ export function* hitReadablePane(
         ? rawChatRows(frame)
         : pane === "transcript"
           ? rawTranscriptRows(frame)
-          : rawInspectionRows(frame);
+          : pane === "details"
+            ? rawErrorDetailsRows(frame)
+            : rawInspectionRows(frame);
   if (rawRows.length === 0) {
     return Ok(undefined);
   }

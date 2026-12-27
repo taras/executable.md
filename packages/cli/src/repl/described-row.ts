@@ -3,15 +3,7 @@
  * control it is.
  */
 
-import {
-  FIELD,
-  FIELD_EDGE,
-  fieldLabel,
-  fieldParts,
-  LINE,
-  REFUSAL,
-  SELECT_ROW,
-} from "./components/rows.ts";
+import { FIELD, FIELD_EDGE, fieldLabel, fieldParts, LINE, SELECT_ROW } from "./components/rows.ts";
 import type { ReplAction, ReplFieldPurpose } from "./components/actions.ts";
 import { caretFor, type ReplCaret } from "./caret.ts";
 import {
@@ -253,11 +245,7 @@ export function field(
  * that is not one.
  */
 export function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): boolean {
-  if (component === SELECT_ROW || component === FIELD) {
-    return true;
-  }
-  // A refusal is a control only when it offers somewhere to go back to.
-  return component === REFUSAL && fields(input)?.["back"] !== undefined;
+  return component === SELECT_ROW || component === FIELD;
 }
 
 /** The same descriptions, where the control named asks for focus and no other does. */

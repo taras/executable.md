@@ -2149,7 +2149,8 @@ describe("Transcript ownership and immutable older chat readings", () => {
       "the unreadable chat reason",
       (one) => one.shows("chat history holds a record this") && one.shows("cannot read (record"),
     );
-    expect(page.screen().shows("[exit]")).toBe(true);
+    expect(page.screen().shows("Session could not be opened")).toBe(true);
+    expect(page.screen().shows("Quit")).toBe(true);
     expect(composerShown(page.screen())).toBe(false);
     expect(page.screen().shows("No messages yet.")).toBe(false);
     expect(page.screen().shows("(none retained)")).toBe(false);
@@ -2609,8 +2610,8 @@ function* pairBytes(
 function* refusedLocation(host: MountedHost, location: string): Operation<string> {
   return yield* scoped(function* () {
     const page = yield* useReplPage({ host, location });
-    expect(page.screen().shows("[exit]")).toBe(true);
-    yield* page.press("[exit]");
+    expect(page.screen().shows("Session could not be opened")).toBe(true);
+    yield* page.press("Quit");
     yield* awaited("the refused command returning", () => page.repl.outcome() !== undefined);
     const result = page.repl.outcome();
     if (result === undefined || result.ok) {
