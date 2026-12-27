@@ -5,7 +5,6 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import type { Operation } from "effection";
 import { API } from "@executablemd/runtime";
-import { PASSAGE_REPLACEMENT_INFO } from "../src/repl/editor/passage.ts";
 import { sidekickChanged } from "../src/repl/editor/sidekick-change.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
@@ -44,7 +43,7 @@ function* replaced(page: ReplPage, from: string, to: string, text: string): Oper
   yield* page.drag(cell(shown, from), cell(shown, to, to.length - 1));
   yield* page.until("Ask Sidekick", (one) => one.shows("Ask Sidekick"));
   page.repl.fake.script({
-    reply: `<Output>Rewritten.</Output>\n\n\`\`\`\`\`${PASSAGE_REPLACEMENT_INFO}\n${text}\n\`\`\`\`\`\n`,
+    reply: JSON.stringify({ replacement: text }),
   });
   yield* page.press("Ask Sidekick");
   yield* page.type("Rewrite");
