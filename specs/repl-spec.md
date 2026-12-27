@@ -712,11 +712,35 @@ earlier reply, and **Stop** ends it. The first valid reply ends the attempts. It
 decoded replacement goes to the editor exactly, including surrounding
 whitespace, and an empty string deletes the passage.
 
-While the request is queued, held behind another Sidekick turn, or working, the
-anchored passage stays marked in the document, editing elsewhere continues
-normally and shifts the anchor across unrelated edits, and the inline status row
-directly beneath the anchored passage's final visual row shows `Queued`, `Held`,
-or `Working` with **Cancel** or **Stop** above any following lines. Source line
+Until the request settles, a bar stands beside the passage's line numbers, editing
+elsewhere continues normally and shifts the anchor across unrelated edits, and
+what the request is doing stands directly beneath the passage's final visual
+row, above any following lines:
+
+| State | Beneath the passage | Buttons | Bar |
+| --- | --- | --- | --- |
+| Queued | `◌ Waiting · 1 message ahead` | **Cancel** | cyan |
+| Queue held | `◌ Held · Sidekick stopped`, or why it is held | **Cancel** | cyan |
+| Sidekick is on it | `⠋ Asking Sidekick · 4s` | **Stop** | cyan |
+| Stopped | `■ Stopped. Your text is unchanged.` | **Ask again**, **Dismiss** | grey |
+| Failed | `× Sidekick couldn't reply. Your text is unchanged.`, then the reason | **Ask again**, **Dismiss** | red |
+| The passage changed first | `You changed these lines while Sidekick was working. Its version:` | **Keep mine**, **Use Sidekick's** | amber |
+
+The count is of the messages Sidekick finishes first, including the one it is on,
+and falls as they finish. The time is counted from when Sidekick starts on the
+request, over every turn it takes, and changes once a second. Both share one row
+with their button and drop words rather than take another, so a new count or time
+moves no line of the document. Any other status shares its row with the buttons
+where they fit and otherwise wraps above them. A reason takes at most four rows.
+
+**Ask again** opens the instruction box with the same instruction and sends
+nothing until the person asks. The request is then about the passage's text as it
+is now, including edits made to it since. It is unavailable once that text is
+deleted. It is always the person's own new request: whatever a request does by
+itself before it settles is still `Asking Sidekick`. **Dismiss** removes the status
+and the bar.
+
+Source line
 numbers stay intact on lines below the inserted rows, pointer clicks and drags
 below the inserted rows map to the shifted text, and scrolling the anchored
 passage offscreen clips the inline block and its targets cleanly. Switching to a
@@ -731,7 +755,7 @@ shows the instruction with the document path and lines, then
 correction requests and the replacement stay out of chat, though the exchange's
 own records keep them. When every attempt is invalid, or the decoded replacement
 holds text that looks like a secret, the document is unchanged, the error shows
-with **Dismiss**, and no Sidekick actions run. Chat offers no **Retry** for a
+with **Ask again** and **Dismiss**, and no Sidekick actions run. Chat offers no **Retry** for a
 passage request, because a retry there could not return its edit to the editor.
 
 When a reply returns and the anchored passage is unchanged, the replacement
@@ -743,7 +767,8 @@ stays intact and Sidekick's complete literal replacement—preserving leading,
 trailing, and blank lines and wrapping long lines—appears directly beneath the
 anchored passage's final visual row, above any following document text, with
 **Keep mine** and **Use Sidekick's**. When a conflict proposal is taller than
-the document pane, **Earlier** and **More** traverse the proposal lazily while
+the document pane, `↓ more`, `↑ earlier` or `↑↓` says where the rest is, and
+**Earlier** and **More** traverse the proposal lazily while
 keeping **Keep mine** and **Use Sidekick's** reachable. Closing, reloading, or
 switching documents cancels or ignores any in-flight passage request so a reply
 never applies to another document. Opening another file with `<Editor.Open>`

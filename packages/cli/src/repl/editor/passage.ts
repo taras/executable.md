@@ -116,7 +116,11 @@ export interface PassageResult {
 
 /** Observable lifecycle of one Ask Sidekick passage run. */
 export type PassageStatus =
-  | { readonly state: "queued" }
+  | {
+      readonly state: "queued";
+      /** How many messages Sidekick finishes first, where the program knows. */
+      readonly ahead?: number;
+    }
   | {
       readonly state: "held";
       readonly kind: "paused" | "stopped" | "failure";
@@ -875,7 +879,10 @@ export function* createBuiltinPassageProgram(
               ...(held.reason === undefined ? {} : { reason: held.reason }),
             });
           }
-          return Object.freeze({ state: "queued" as const });
+          return Object.freeze({
+            state: "queued" as const,
+            ...(snapshot.ahead === undefined ? {} : { ahead: snapshot.ahead }),
+          });
         }
         if (snapshot.terminal === undefined) {
           return Object.freeze({ state: "working" as const });

@@ -41,14 +41,23 @@ export type ReplDocumentPassage =
       readonly kind: "running";
       readonly range: ReplCaretRange;
       readonly lines: string;
+      /** The source lines the passage covers, one-based with both ends included. */
+      readonly span: { readonly from: number; readonly to: number };
       readonly state: "queued" | "held" | "working" | "cancelled" | "failed";
       readonly status: string;
+      /** The same in fewer words, for a status that stays on one row beside its buttons. */
+      readonly short: string;
+      /** When Sidekick started on it, by the host clock in seconds. */
+      readonly started?: number;
+      /** Why it failed. */
+      readonly reason?: string;
       readonly controls: readonly ReplDocumentControl[];
     }
   | {
       readonly kind: "conflict";
       readonly range: ReplCaretRange;
       readonly lines: string;
+      readonly span: { readonly from: number; readonly to: number };
       readonly replacement: string;
       readonly controls: readonly ReplDocumentControl[];
     };

@@ -278,6 +278,8 @@ import type {
   ReplScope,
 } from "./model.ts";
 import { elapsedTime } from "./elapsed-time.ts";
+import { SIDEKICK_SPINNER } from "./passage-words.ts";
+import type { ReplPassageWords } from "./passage-words.ts";
 import { CHECKED } from "./elicitation.ts";
 import type { ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
@@ -311,6 +313,7 @@ import type {
   ReplDocumentWindow,
   ReplFittedProposal,
   ReplProposalLayout,
+  ReplLineBar,
   ReplProposalWindow,
 } from "./document-layout.ts";
 import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT, DOCUMENT_PASSAGE_TRIGGER } from "./document-mount.ts";
@@ -7895,7 +7898,10 @@ export function documentControlled(
   if (control === "format") {
     return state;
   }
-  if (control === "ask-start" && document?.passage?.kind === "drafting") {
+  if (
+    (control === "ask-start" || control === "ask-again") &&
+    document?.passage?.kind === "drafting"
+  ) {
     return Object.freeze({
       ...state,
       restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_ASK_INPUT }),
@@ -14296,6 +14302,8 @@ export interface ReplPresentationContext {
   readonly documentQuestion?: readonly string[];
   /** The rows of why the document cannot be formatted, fitted so where it fails always shows. */
   readonly documentNotice?: readonly string[];
+  /** What stands under the document's passage about its request, fitted to its text. */
+  readonly documentPassage?: ReplPassageWords;
   readonly drawerHelp?: readonly string[];
   /**
    * The rows this frame is drawing a refusal's own explanation in, or none.
@@ -16887,6 +16895,10 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
       round.started + (elapsedSeconds(round.started, at) < PART_SECONDS ? PART_SECONDS - 1 : 0),
     );
   }
+  const passage = documentTextVisible(view) ? view.live.document?.passage : undefined;
+  if (passage?.kind === "running" && passage.started !== undefined) {
+    started.push(passage.started);
+  }
   const window = admission.windows.get(SIDEKICK_WINDOW);
   if (window !== undefined && window.count > 0) {
     const component =
@@ -16995,8 +17007,6 @@ function chatRoundTotals(view: ReplView, workspace: ReplWorkspace): ReadonlyMap<
   }
   return totals;
 }
-
-const SIDEKICK_SPINNER = ["⠋", "⠙", "⠹", "⠸"];
 
 /** What the Sidekick's own turn is doing, and how long the whole turn has taken. */
 interface SidekickStatus {
@@ -19707,9 +19717,42 @@ export function documentPassageControlRowCount(
   return wrapPassageControls(controls, room, gutter).length;
 }
 
+/** The cells one row of passage buttons takes, each with its padding and the gaps between them. */
+export function passageControlCells(controls: readonly { readonly label: string }[]): number {
+  return controls.reduce(
+    (cells, { label }) => cells + label.length + 2 + WORKSPACE_DRAFT_GAP,
+    -WORKSPACE_DRAFT_GAP,
+  );
+}
+
+const PASSAGE_TOKENS = {
+  queued: "lifecycle-active",
+  held: "lifecycle-active",
+  working: "lifecycle-active",
+  cancelled: "metadata",
+  failed: "failed-outcome",
+} as const;
+
+/** The bar beside a passage's lines while a request about it is unanswered or unsettled. */
+export function documentPassageBars(
+  passage: ReplDocumentReading["passage"],
+): readonly ReplLineBar[] {
+  if (passage?.kind !== "running" && passage?.kind !== "conflict") {
+    return [];
+  }
+  return [
+    {
+      ...passage.span,
+      kind: "changed",
+      token: passage.kind === "conflict" ? "waiting" : PASSAGE_TOKENS[passage.state],
+    },
+  ];
+}
+
 /** How many rows a document's passage block takes in the editor body, or none for a button. */
 export function documentPassageRowCount(
   passage: ReplDocumentReading["passage"],
+  words: ReplPassageWords | undefined,
   room: number,
   gutter: number,
 ): number {
@@ -19723,10 +19766,32 @@ export function documentPassageRowCount(
     case "drafting":
       return INSTRUCTION_BOX_ROWS + (passage.notice === undefined ? 0 : 1) + controlCount;
     case "running":
-      return 1 + controlCount;
+      return (
+        (words?.said.length ?? 1) +
+        (words?.detail.length ?? 0) +
+        (words?.beside === true ? 0 : controlCount)
+      );
     case "conflict":
       return 2 + controlCount;
   }
+}
+
+/** The rows that say how a passage's request stands, with its mark in its own colour. */
+function saidRows(
+  words: ReplPassageWords | undefined,
+  pad: string,
+  mark: ReplPresentationRole,
+  said: ReplPresentationRole,
+): readonly (readonly Described[])[] {
+  return (words?.said ?? []).map((text, at) => {
+    const lead = words?.mark ?? "";
+    const runs = tokenRuns([
+      { text: pad, token: "metadata" },
+      { text: at === 0 ? lead : " ".repeat(lead.length), token: mark },
+      { text, token: said },
+    ]);
+    return [line(`document:passage:said:${at}`, runText(runs), styleOf(said), runs)];
+  });
 }
 
 /** The Ask Sidekick trigger, inline instruction box, status or conflict below the passage. */
@@ -19737,6 +19802,7 @@ function documentPassageItems(
   gutter: number,
   visibleRows: number,
   proposal: ReplFittedProposal | undefined,
+  words: ReplPassageWords | undefined,
 ): readonly Described[] {
   const { passage, loaded } = document;
   if (passage === undefined || visibleRows <= 0) {
@@ -19789,41 +19855,36 @@ function documentPassageItems(
       rows.push(...toControlRowItems(passage.controls));
       break;
     case "running": {
-      const statusRole =
-        passage.state === "failed"
-          ? "failed-outcome"
-          : passage.state === "working"
-            ? "lifecycle-active"
-            : "metadata";
-      const prefix = passage.state === "failed" ? "× " : "";
-      rows.push([
-        line(
-          "document:passage:status",
-          `${pad}${fitLine([{ text: `${prefix}${passage.status}`, elide: true }], textRoom)}`,
-          styleOf(statusRole),
-        ),
-      ]);
-      rows.push(...toControlRowItems(passage.controls));
+      const token = PASSAGE_TOKENS[passage.state];
+      const failed = passage.state === "failed";
+      const said = saidRows(words, pad, token, failed ? token : "metadata");
+      const controls = toControlRowItems(passage.controls);
+      if (words?.beside === true) {
+        rows.push([...said.flat(), ...controls.flat()]);
+      } else {
+        rows.push(...said);
+      }
+      const indent = pad + " ".repeat(words?.mark.length ?? 0);
+      for (const [at, text] of (words?.detail ?? []).entries()) {
+        rows.push([line(`document:passage:said:detail:${at}`, indent + text, styleOf("metadata"))]);
+      }
+      if (words?.beside !== true) {
+        rows.push(...controls);
+      }
       break;
     }
     case "conflict": {
       const scrollable = proposal?.scrollable === true;
-      const headerLabel = scrollable
-        ? `Sidekick's version (${
-            proposal.hasAbove && proposal.hasBelow
-              ? "↑↓"
-              : proposal.hasBelow
-                ? "↓ more"
-                : "↑ earlier"
-          })`
-        : "Sidekick's version";
-      rows.push([
-        line(
-          "document:passage:header",
-          `${pad}${fitLine([{ text: headerLabel, elide: true }], textRoom)}`,
-          styleOf("metadata"),
-        ),
-      ]);
+      rows.push(...saidRows(words, pad, "waiting", "waiting"));
+      if (scrollable) {
+        const more =
+          proposal.hasAbove && proposal.hasBelow
+            ? "↑↓"
+            : proposal.hasBelow
+              ? "↓ more"
+              : "↑ earlier";
+        rows.push([line("document:passage:more", pad + more, styleOf("metadata"))]);
+      }
       if (proposal?.empty === true || (proposal === undefined && passage.replacement === "")) {
         rows.push([
           line(
@@ -19988,6 +20049,7 @@ function workspaceDraft(
           gutter,
           documentEditor?.passageTrigger === undefined ? inlineRows : 1,
           context.documentProposal,
+          context.documentPassage,
         ),
       );
     }
@@ -21512,6 +21574,27 @@ function workspacePresentation(input: {
         });
       });
     };
+    /** What a passage's request says, with its buttons at the right of it where they fit. */
+    const passageWords = (region: ReplRegion, room: number | undefined): readonly ReplBox[] => {
+      const beside = context.documentPassage?.beside === true;
+      return startingWith("document:passage:said:").map((one, at) =>
+        beside && at === 0
+          ? box({
+              id: "box:document:passage:said",
+              region,
+              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
+              children: [
+                box({ ...rowBox(one, region, undefined), props: fittedRowProps(0) }),
+                spacer("box:document:passage:said:space", region),
+                ...parts(
+                  startingWith(DOCUMENT_PASSAGE_CONTROL).map((own) => own.key),
+                  region,
+                ),
+              ],
+            })
+          : rowBox(one, region, room),
+      );
+    };
     const documentBodyChildren = (): readonly ReplBox[] => {
       const docBoxes = startingWith("document:value:").map((one) =>
         box({ ...rowBox(one, region, undefined), props: fittedRowProps(0) }),
@@ -21550,13 +21633,13 @@ function workspacePresentation(input: {
       const inlineBoxes = [
         ...instructionBoxes(region, documentWidth, passageGutter, inlineGap.rows),
         ...byKey("document:passage:notice").map((one) => rowBox(one, region, documentWidth)),
-        ...byKey("document:passage:status").map((one) => rowBox(one, region, documentWidth)),
-        ...byKey("document:passage:header").map((one) => rowBox(one, region, documentWidth)),
+        ...passageWords(region, documentWidth),
+        ...byKey("document:passage:more").map((one) => rowBox(one, region, documentWidth)),
         ...startingWith("document:passage:proposal:").map((one) =>
           rowBox(one, region, documentWidth),
         ),
         ...controlRows(
-          startingWith(DOCUMENT_PASSAGE_CONTROL),
+          context.documentPassage?.beside === true ? [] : startingWith(DOCUMENT_PASSAGE_CONTROL),
           "box:document:passage:actions",
           region,
           documentWidth,
