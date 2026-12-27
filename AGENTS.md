@@ -36,6 +36,12 @@ For Effection-based code, consult the
   ([release process §10](specs/release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline)).
   Never run it in a contributor worktree prepared by `deno task setup`, or from
   a build, a task or a check of a shared tree.
+- `bun --no-install --no-env-file scripts/verify-clean-bun.ts` proves the
+  committed `HEAD` in a disposable Bun checkout it makes itself, so it is safe
+  from any worktree
+  ([testing spec](specs/testing-spec.md#verify-a-commit-from-a-clean-bun-checkout)).
+  Run it before pushing a change to Bun setup, builds or their inputs. It does
+  not replace `deno task verify:clean`.
 - `bun --no-install scripts/setup-bun-deps.ts` is only the dependency phase of
   setup, for a separate fresh checkout that received its generated modules: a
   native `standalone-bun` CI row, or a disposable tree reproducing one. Never run

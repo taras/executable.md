@@ -859,6 +859,55 @@ TypeScript and compare it with the recorded bytes. The ACPX vendor suite
 inspects Bun's bundle metadata for the standalone entry and requires the
 patched runtime, with no published ACPX import.
 
+### Verify a commit from a clean Bun checkout
+
+Commit, then run
+`bun --no-install --no-env-file scripts/verify-clean-bun.ts` on macOS or Linux.
+It proves that Bun setup is the only step that installs anything. It needs the
+tools Bun setup needs, and nothing installed in the checkout it starts from. On
+a [receiving host](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline),
+add `--from <dir>` with a packet made for the same commit.
+
+The command clones `HEAD` into a scratch directory with its own home, temporary
+and cache directories, and runs `scripts/setup-bun.ts` there once. It ignores
+uncommitted changes and says so when there are some. It then proves the
+following in that clone and exits nonzero at the first step that fails:
+
+1. **The offline environment is real.** The operating system denies outbound
+   network. A local server that Bun reaches normally must be unreachable from
+   inside. Bun must be on `PATH`, with Node, Deno, pnpm, npm, npx and tsx
+   absent.
+2. **The checks work at the same time.** Lint, the type check, a fixed list of
+   tests, `scripts/build-bun.ts` and `scripts/compile-bun.ts` start together.
+   The two builds write separate executables. Every check finishes even when
+   another fails, and each failure's complete output is printed as it settles.
+3. **They changed nothing.** The tracked files, the three lockfiles, every root
+   and member `node_modules` with its links, the generated modules and the
+   directories setup used must equal what setup left. The offline package cache
+   must stay empty. This comparison runs after a failed check too.
+4. **The executables stand alone.** Each prints its version, runs a document
+   that imports a package, and prints component documentation from an empty
+   directory with no runtime on `PATH`.
+5. **Unprepared checkouts are refused.** In a copy of the prepared checkout,
+   lint, the type check and both builds must each refuse a missing
+   installation, readiness record or required dependency, and a stale lock,
+   manifest or generated module. Each refusal names the problem, and leaves it
+   as it was. No package is cached and no executable is written.
+
+The tests are listed in `scripts/verify-clean-bun.ts`. Together they load each
+module setup generates, start CLI children and run one Markdown suite. The list
+is not the Bun corpus, which the [`test-bun` job](#ci-topology) runs: some of
+those files start Node, npm or a loopback server. The test runner has no
+readiness check of its own, so step 5 does not cover it.
+
+Setup installs through a package cache it removes, so the proof has no package
+cache to compare. The installed store is what later steps read. Replaying the
+install from a warm package cache is a separate check in
+`scripts/test-bun-setup.ts`.
+
+`deno task verify:clean` and its CI job continue to prove the Deno preparation,
+the release compile and interference between runtimes.
+
 ## Repository Runtime Suites
 
 The sections above specify the Executable Markdown testing language. This one

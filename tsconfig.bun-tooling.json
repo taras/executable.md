@@ -13,6 +13,7 @@
     "scripts/setup-bun.ts",
     "scripts/test-bun-setup.ts",
     "scripts/validate-documentation.ts",
+    "scripts/verify-clean-bun.ts",
     "scripts/verify-cloudflare-dofs.ts",
     "scripts/verify-ghostty-bun.ts"
   ]

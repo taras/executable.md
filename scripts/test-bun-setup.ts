@@ -290,7 +290,7 @@ function safeGitEnv(): Record<string, string> {
   };
 }
 
-function runGitSync(cwd: string, args: readonly string[]): Buffer {
+export function runGitSync(cwd: string, args: readonly string[]): Buffer {
   const result = spawnSync("git", ["--no-replace-objects", ...args], {
     cwd,
     env: safeGitEnv(),
@@ -338,7 +338,11 @@ async function exportTreeToDirectory(
   }
 }
 
-function cloneRevisionToDirectory(sourceRepo: string, revision: string, destDir: string): void {
+export function cloneRevisionToDirectory(
+  sourceRepo: string,
+  revision: string,
+  destDir: string,
+): void {
   const verified = runGitSync(sourceRepo, ["rev-parse", "--verify", `${revision}^{commit}`])
     .toString("utf8")
     .trim();
@@ -385,7 +389,7 @@ function formatFailureContext(
   ].join("\n");
 }
 
-function runSubprocess(options: {
+export function runSubprocess(options: {
   readonly command: string;
   readonly argv: readonly string[];
   readonly cwd: string;
@@ -393,8 +397,11 @@ function runSubprocess(options: {
   readonly timeoutMs: number;
   readonly streamOutput?: boolean;
   readonly windowsConsole?: boolean;
+  /** Stops the command's process group, as its timeout does. */
+  readonly signal?: AbortSignal;
 }): Promise<SubprocessOutcome> {
   return new Promise((resolvePromise, rejectPromise) => {
+    options.signal?.throwIfAborted();
     const started = Date.now();
     let timedOut = false;
     let killEscalation: ReturnType<typeof setTimeout> | undefined;
@@ -425,18 +432,23 @@ function runSubprocess(options: {
       }
     };
 
-    const watchdog = setTimeout(() => {
-      timedOut = true;
+    const stop = (): void => {
       signalTree("SIGTERM");
-      killEscalation = setTimeout(() => {
+      killEscalation ??= setTimeout(() => {
         signalTree("SIGKILL");
       }, 3_000);
       killEscalation.unref?.();
+    };
+    const watchdog = setTimeout(() => {
+      timedOut = true;
+      stop();
     }, options.timeoutMs);
     watchdog.unref?.();
+    options.signal?.addEventListener("abort", stop, { once: true });
 
     const clearTimers = (): void => {
       clearTimeout(watchdog);
+      options.signal?.removeEventListener("abort", stop);
       if (killEscalation !== undefined) {
         clearTimeout(killEscalation);
         killEscalation = undefined;
@@ -506,7 +518,7 @@ async function directoryHasForbiddenJsTool(dir: string): Promise<string | undefi
   return undefined;
 }
 
-async function buildCleanPath(options: {
+export async function buildCleanPath(options: {
   readonly includeRustup: boolean;
   readonly inheritedPath: string | undefined;
 }): Promise<string> {
@@ -553,7 +565,7 @@ async function buildCleanPath(options: {
   return dirs.join(delimiter);
 }
 
-async function buildPrivatePhaseEnv(options: {
+export async function buildPrivatePhaseEnv(options: {
   readonly phaseRoot: string;
   readonly pathValue: string;
   readonly includeProxies: boolean;
@@ -614,7 +626,7 @@ async function buildPrivatePhaseEnv(options: {
 
 const CA_CERT_KEYS = ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"];
 
-function startLocalProbeServer(): Promise<{
+export function startLocalProbeServer(): Promise<{
   readonly url: string;
   readonly requests: string[];
   close(): Promise<void>;
@@ -676,7 +688,7 @@ function startUnreachableRegistryServer(): Promise<{
   });
 }
 
-const HOST_MODULES_DOC = [
+export const HOST_MODULES_DOC = [
   "```js eval",
   'import { createContext } from "effection";',
   'const context = createContext("probe", 20);',
