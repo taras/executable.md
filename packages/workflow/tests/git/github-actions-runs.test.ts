@@ -11,6 +11,8 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 // Executes documents directly without installing a host provider.
 import { collect, execute, inlineSource } from "@executablemd/core";
+// Supplies the error replay raises for a record it cannot restore.
+import { StaleInputError } from "@executablemd/durable-streams";
 // Saves a failing test's journal for diagnosis.
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 // Supplies directories that are removed with the test.
@@ -115,6 +117,12 @@ const CONTEXTUAL_SELECTION: RepositorySelection = Object.freeze({
 function isAdmissionFailure(value: unknown): value is GitOperationAdmissionError {
   // Matches the exact admission error class preserved by both components.
   return value instanceof GitOperationAdmissionError;
+}
+
+// Narrows a failure chain to the error raised for an unusable retained record.
+function isStaleInput(value: unknown): value is StaleInputError {
+  // Matches the exact error class that replay refuses with.
+  return value instanceof StaleInputError;
 }
 
 // Wraps runs as one GitHub listing page.
@@ -883,9 +891,22 @@ describe("GitHub Actions workflow runs", () => {
       // Continues over the altered record.
       const refused = yield* raised(runWorkflowDocument(database, source, options));
       // Expects the altered record to be refused.
-      expect(String(refused)).toContain("retained workflow run result is invalid");
+      expect(causedBy(refused, isStaleInput)?.message).toBe(
+        "<GitHub.Actions.Runs.Get>: XMD couldn’t reuse the saved GitHub Actions result. Run the document again to fetch a fresh result.",
+      );
       // Expects no live read to have replaced it.
       expect(github.requests).toHaveLength(2);
+      // Expects no credential to have been read for the refusal.
+      expect(github.credentials).toHaveLength(2);
+
+      // Starts a new execution of the same document beside the refused run.
+      const fresh = yield* createRun({ runId: "release-1.5" });
+      // Expects the new execution to succeed without the invalid record.
+      expect(yield* runWorkflowDocument(fresh, source, options)).toEqual(first);
+      // Expects both reads to have reached GitHub again.
+      expect(github.requests).toHaveLength(4);
+      // Expects each fresh read to have used its own credential read.
+      expect(github.credentials).toHaveLength(4);
     });
   });
 
@@ -973,9 +994,13 @@ describe("GitHub Actions workflow runs", () => {
       // Refuses malformed retained pages instead of starting another walk.
       const refused = yield* raised(runWorkflowDocument(database, source, options));
       // Checks that replay, rather than GitHub, refused the page.
-      expect(String(refused)).toContain("retained workflow run result is invalid");
+      expect(causedBy(refused, isStaleInput)?.message).toBe(
+        "<GitHub.Actions.Runs>: XMD couldn’t reuse the saved GitHub Actions result. Run the document again to fetch a fresh result.",
+      );
       // Verifies no live request repaired the record.
       expect(github.requests).toHaveLength(2);
+      // Expects no credential to have been read for the refusal.
+      expect(github.credentials).toHaveLength(1);
     });
   });
 
