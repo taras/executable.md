@@ -125,10 +125,26 @@
     "dist/utils.js",
     "package.json"
   ],
+  "dependencies": {
+    "@agentclientprotocol/sdk": {
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-1.3.0.tgz",
+      "integrity": "sha512-i3h/efaeuMUFAO1HSfo97QZQnnvMd7wWBYtBsdL6UMZg3a78sk3Ffya5Xu7C7tYsXomXoDXJBAzQF2PcFKAhIQ=="
+    },
+    "zod": {
+      "version": "4.4.3",
+      "resolved": "https://registry.npmjs.org/zod/-/zod-4.4.3.tgz",
+      "integrity": "sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ=="
+    }
+  },
   "expected": {
     "sha256": "e581028c65ca020e71d18e1cbe851d1236812659bdb664b5f6df5543a734926a",
     "byteLength": 2006701,
-    "moduleSha256": "a1dc862b1a25bfecb6508435e1b1faa9b65dc5ddf0e7c0980af102408bbeb27a"
+    "dependencies": {
+      "sha256": "089a38b93027a8dec4f9b4862ef43196250bc3111c52968008bae7b2fc90c774",
+      "byteLength": 3832121
+    },
+    "moduleSha256": "1d2ddc765afae42852b5de37fa84f280bd703b9715e7bc35fd64403e2f169d1d"
   },
   "metadata": {
     "name": "@agentclientprotocol/claude-agent-acp",
@@ -164,5 +180,5 @@
       "zod": "^3.25.0 || ^4.0.0"
     }
   },
-  "inputsSha256": "6e0f1ed702cbea3c9a9dde965faa3ea48a358cfe38bf46e55e17eff3d5c066de"
+  "inputsSha256": "86b0f7c3e9aa86ee2787bc3a00b86db363f70191ddc728de837b4d2ec492eb82"
 }

@@ -1887,16 +1887,28 @@ agent installs nothing, and a second one runs what the first put there. An
 embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
-Codex's archive is the whole adapter, so it is installed by unpacking the
-verified bytes this build carries. That step runs no program and reaches no
-network: it needs no npm, registry, `tar` or JavaScript runtime beyond the
-process already running `xmd`. Only ordinary files beneath the archive's package
-directory are written. An archive that holds anything else, is damaged or
-incomplete, or names files that cannot exist together refuses before any file is
-written. Claude's adapter imports packages its archive does not carry, and npm
-installs those. How a snapshot was installed is not part of its identity: a
-published tree whose adapter package still matches its record is reused,
-whichever way it was put there. Launching either adapter still requires `node`.
+A snapshot is installed by unpacking the verified bytes this build carries. That
+step runs no program and reaches no network: it needs no npm, registry, `tar` or
+JavaScript runtime beyond the process already running `xmd`. Codex's archive is
+the whole adapter. Claude's adapter imports two packages, `@agentclientprotocol/sdk`
+and `zod`, and a second archive carries them with their licences. Only ordinary
+files beneath each package's own directory are written, and a `package.json` at the
+root of a tree that holds dependencies, which lets Deno find them. An archive that
+holds anything else, is damaged or incomplete, or names files that cannot exist
+together refuses before any file is written.
+
+A published tree is checked before every use, and reused as it is when it passes:
+
+- The adapter package must still match the record written beside it.
+- Each carried dependency must hold exactly the carried files, with their bytes.
+  Declarations, TypeScript source and source maps are neither carried nor
+  compared, because Node loads none of them.
+
+A tree that fails is replaced at the same path under recovery ownership. How a
+snapshot was installed is not part of its identity, and neither are its
+dependencies: a tree that npm installed with the carried versions is reused, and
+one that npm resolved to other versions is replaced once. Launching either adapter
+still requires `node`.
 
 Each carried adapter keeps two representations of that same invocation. Live
 probing and session execution pass the structured two-member argument vector
@@ -1914,7 +1926,7 @@ includes that preparation. A source build consumes the complete prepared module
 and refuses missing or stale preparation; it does not fetch source, apply
 patches or compile the adapter at runtime. JSR, npm and compiled distributions
 carry that same generated snapshot. The installed Claude payload contains one
-patched SDK runtime and no original SDK dependency or platform executable. Its
+patched Claude Agent SDK runtime and no original one or platform executable. Its
 host executable selection, identity confirmation, first-turn acceptance and
 cleanup behavior retain their existing contracts.
 

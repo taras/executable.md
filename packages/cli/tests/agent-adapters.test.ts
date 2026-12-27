@@ -81,12 +81,11 @@ const PLAN = ["# Writes a file", "", '<File path="drafted.txt">the draft ran</Fi
 const REQUEST = "write a greeting";
 
 /**
- * Adapters that carry the scripted agent and install it the way the real ones
- * do: by running a command.
+ * Adapters that carry the scripted agent and install it by running a command.
  *
- * The bytes are not the point — the capability is. A real snapshot install runs
- * `npm install` in a private directory, and this stands in for it so a case can
- * observe which scope that command was reached from.
+ * The bytes are not the point — the capability is. This build's own snapshots
+ * are unpacked and run nothing, so this one runs a command to let a case observe
+ * which scope an install is reached from.
  */
 function installingAdapters(prepared: string[]): EmbeddedAdapters {
   return {
@@ -202,9 +201,8 @@ describe("Tier AE — embedded adapters on the run and plan paths", () => {
 
   it("AE6: the plan profile prepares its adapter through the host, not the document", function* () {
     yield* useWorkingDirectory(function* (dir, planWriterRoot) {
-      // The command an install runs, answered here rather than spawned. What the
-      // case is about is which capability the preparation reaches, and a real
-      // `npm install` would answer that question with a subprocess.
+      // The command this install runs, answered here rather than spawned. What the
+      // case is about is which capability the preparation reaches.
       //
       // At `min`, so it is the weakest thing in the chain: the profile's own
       // refusal is installed at the default strength and still wins wherever it
@@ -238,8 +236,8 @@ describe("Tier AE — embedded adapters on the run and plan paths", () => {
         harness.deps,
       );
 
-      // The profile refuses a command to everything inside it, and putting this
-      // build's adapter on disk runs one. Preparation therefore happens in the
+      // The profile refuses a command to everything inside it, and this install
+      // runs one. Preparation therefore happens in the
       // scope the command was called in — the defect that made a real
       // `xmd plan` end with "asked for a command, which the Plan writer profile
       // grants to nothing" before any turn.

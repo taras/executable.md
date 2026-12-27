@@ -346,6 +346,7 @@ export function prepareClaudeWithBun({
       [
         `host:    ${process.platform} ${process.arch}, Bun ${bun}`,
         `archive: ${expected.byteLength} bytes, SHA-256 ${expected.sha256}`,
+        `depends: ${expected.dependencies.byteLength} bytes, SHA-256 ${expected.dependencies.sha256}`,
         `module:  ${bytes.length} bytes, SHA-256 ${sha256(bytes)}`,
         supplied === undefined ? `wrote ${CLAUDE_OUTPUT}` : `identical to ${CLAUDE_OUTPUT}`,
       ].join("\n"),

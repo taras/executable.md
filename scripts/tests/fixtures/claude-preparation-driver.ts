@@ -68,8 +68,8 @@ function* negativeControls(evidence: string, { recipe, source, sdk }: Inputs, se
   for (const test of cases) {
     let failure: unknown;
     try {
-      const bytes = yield* scoped(() => buildClaudePayload(repo, test.recipe, test, useTools));
-      yield* publishClaude(output, bytes, test.recipe);
+      const payload = yield* scoped(() => buildClaudePayload(repo, test.recipe, test, useTools));
+      yield* publishClaude(output, payload, test.recipe);
     } catch (error) { failure = error; }
     if (!(failure instanceof Error)) { throw new Error(`Negative control passed: ${test.name}`); }
     if (!failure.message.includes(test.refusal)) { throw new Error(`Negative control refused for another reason: ${test.name}`, { cause: failure }); }

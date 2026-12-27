@@ -290,6 +290,46 @@ describe("Tier AD — embedded ACP adapter snapshots", () => {
     ]);
     expect(names.filter((name) => /\.d\.m?ts$/.test(name))).toEqual([]);
   });
+  it("AD9: Claude's dependency archive is the packages the recipe pins, with their licences", function* () {
+    const recipe = ClaudeRecipe.parse(
+      JSON.parse(yield* until(readFile(join(VENDOR, "claude/recipe.json"), "utf8"))),
+    );
+    const snapshot = embeddedAdapterIdentities().find((entry) => entry.provider === "claude");
+    if (snapshot?.dependencies === undefined) {
+      throw new Error("Claude dependencies missing");
+    }
+    const bytes = Buffer.from(snapshot.dependencies.base64, "base64");
+    expect({ sha256: sha256(bytes), byteLength: bytes.length }).toEqual(
+      recipe.expected.dependencies,
+    );
+    expect(Object.keys(recipe.dependencies).sort()).toEqual(["@agentclientprotocol/sdk", "zod"]);
+
+    const members = claudeArchive(bytes);
+    const packages = Object.keys(recipe.dependencies).map((name) => `package/${name}/`);
+    for (const [name, { mode, uid, gid, mtime }] of members) {
+      expect({ name, mode, uid, gid, mtime }).toEqual({
+        name,
+        mode: 0o644,
+        uid: 0,
+        gid: 0,
+        mtime: 0,
+      });
+      expect(packages.some((prefix) => name.startsWith(prefix))).toBe(true);
+      expect(name).not.toMatch(/\.(?:[cm]?ts|map|node)$/);
+    }
+    for (const [name, terms] of [
+      ["@agentclientprotocol/sdk", "Apache License"],
+      ["zod", "MIT License"],
+    ] as const) {
+      const text = (path: string): string =>
+        members.get(`package/${name}/${path}`)?.bytes.toString("utf8") ?? "";
+      expect(JSON.parse(text("package.json"))).toMatchObject({
+        name,
+        version: recipe.dependencies[name]?.version,
+      });
+      expect(text("LICENSE")).toContain(terms);
+    }
+  });
   it("H5/H6: Codex carries its reviewed source build and no Codex CLI dependency", function* () {
     const snapshot = (yield* manifest()).find((entry) => entry.provider === "codex");
     if (snapshot === undefined || !("tarball" in snapshot)) {

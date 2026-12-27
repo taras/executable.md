@@ -8,8 +8,8 @@
  * racing converge on one directory, and that every failure refuses rather than
  * falling back to a published adapter that names no turn.
  *
- * The install is real, as a run performs it: Codex is unpacked from the bytes
- * this build carries, and `npm` resolves Claude's dependency tree.
+ * The install is real, as a run performs it: both adapters, and the packages
+ * Claude's imports, are unpacked from the bytes this build carries.
  */
 import { packagedClaudeExchange } from "./fixtures/claude-packaged-exchange.mjs";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ import {
   createAgentRegistry,
   resolveAgentCommand,
 } from "../src/acpx-runtime.ts";
-import type { EmbeddedAdapters } from "../src/adapter-snapshots.ts";
+import type { EmbeddedAdapters, EmbeddedAdapterSnapshot } from "../src/adapter-snapshots.ts";
 import {
   AdapterSnapshotError,
   createEmbeddedAdapters,
@@ -36,8 +36,10 @@ import {
   overlaidAdapterRegistry,
   unpackAdapter,
 } from "../src/adapter-snapshots.ts";
+import { readPackageArchive } from "../src/adapter-archive.ts";
+import type { ArchivedFile } from "../src/adapter-archive.ts";
 import { API } from "@executablemd/runtime";
-import { cp, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, cp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
@@ -55,13 +57,41 @@ function* useRoot(): Operation<string> {
 /** The package a materialized Codex adapter is installed as. */
 const CODEX_PACKAGE = "@agentclientprotocol/codex-acp";
 
-/** The digest one provider's snapshot materializes under. */
-function digestOf(provider: string): string {
+function snapshotOf(provider: string): EmbeddedAdapterSnapshot {
   const snapshot = embeddedAdapterIdentities().find((each) => each.provider === provider);
   if (snapshot === undefined) {
     throw new Error(`no embedded snapshot for ${provider}`);
   }
-  return snapshot.sha256;
+  return snapshot;
+}
+
+/** The digest one provider's snapshot materializes under. */
+function digestOf(provider: string): string {
+  return snapshotOf(provider).sha256;
+}
+
+/** Every file in a freshly materialized tree, as sorted POSIX paths. */
+function freshTree(provider: string): string[] {
+  return [
+    ".xmd-adapter",
+    // Beside dependencies only: what lets Deno find them (`TREE_MANIFEST`).
+    ...(snapshotOf(provider).dependencies === undefined ? [] : ["package.json"]),
+    ...carriedFiles(provider).map((file) => file.path),
+  ].sort();
+}
+
+/** Every file a provider's snapshot carries, by its path in the materialized tree. */
+function carriedFiles(provider: string): ArchivedFile[] {
+  const snapshot = snapshotOf(provider);
+  const filesOf = (base64: string, within: string): ArchivedFile[] =>
+    readPackageArchive(Buffer.from(base64, "base64")).map((file) => ({
+      ...file,
+      path: `node_modules/${within}${file.path}`,
+    }));
+  return [
+    ...filesOf(snapshot.base64, `${snapshot.package}/`),
+    ...(snapshot.dependencies === undefined ? [] : filesOf(snapshot.dependencies.base64, "")),
+  ];
 }
 
 /** A recovery ticket somebody else took, staged by hand. */
@@ -106,12 +136,7 @@ function endedProcess(): { status: number | null; pid: number } {
   return { status: ended.status, pid: ended.pid };
 }
 
-/**
- * Record every command run in this scope, answering `npm` as if it had worked.
- *
- * It installs nothing, so an adapter that depends on it cannot materialize, and
- * the record says who asked.
- */
+/** Record every command run in this scope, answering each as if it had worked. */
 function* recordCommands(): Operation<string[][]> {
   const commands: string[][] = [];
   yield* API.Process.around({
@@ -976,32 +1001,28 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(yield* exists(adapters.executablePath("codex"))).toBe(true);
   });
 
-  it("AM24: Codex is installed from its carried bytes, running no command", function* () {
-    const manifest = JSON.parse(
-      yield* until(readFile("packages/acp/vendor/adapters/MANIFEST.json", "utf8")),
-    );
-    const recorded = manifest.snapshots.find(
-      (each: { provider: string }) => each.provider === "codex",
-    );
-    const root = yield* useRoot();
-    const adapters = createEmbeddedAdapters(root);
-    const commands = yield* recordCommands();
+  for (const provider of ["codex", "claude"]) {
+    it(`AM24: ${provider} is installed from its carried bytes, running no command`, function* () {
+      const root = yield* useRoot();
+      const adapters = createEmbeddedAdapters(root);
+      const commands = yield* recordCommands();
 
-    yield* adapters.materialize("codex");
+      yield* adapters.materialize(provider);
 
-    expect(commands).toEqual([]);
-    // Exactly the archive and the marker. Anything else on disk would have come
-    // from somewhere other than the verified bytes.
-    const installed = join("node_modules", CODEX_PACKAGE).split("\\").join("/");
-    expect(yield* filesBeneath(join(root, digestOf("codex")))).toEqual(
-      [
-        ".xmd-adapter",
-        ...recorded.files.map((name: string) => name.replace(/^package/, installed)),
-      ].sort(),
-    );
-    const entry = yield* until(readFile(adapters.executablePath("codex")));
-    expect(createHash("sha256").update(entry).digest("hex")).toBe(recorded.executableSha256);
-  });
+      expect(commands).toEqual([]);
+      // Exactly the archives, and what this build writes about them. Anything else
+      // on disk would have come from somewhere other than the verified bytes.
+      const directory = join(root, digestOf(provider));
+      expect(yield* filesBeneath(directory)).toEqual(freshTree(provider));
+      for (const file of carriedFiles(provider)) {
+        const installed = yield* until(readFile(join(directory, file.path)));
+        expect({ path: file.path, same: installed.equals(file.bytes) }).toEqual({
+          path: file.path,
+          same: true,
+        });
+      }
+    });
+  }
 
   it("AM25: a tree npm installed for the same snapshot is reused as it is", function* () {
     const root = yield* useRoot();
@@ -1028,24 +1049,109 @@ describe("Tier AM — embedded adapter materialization", () => {
     }
   });
 
-  it("AM26: Claude is still installed by npm, and a failed install names its reason", function* () {
+  it("AM26: a Claude tree npm installed with the carried packages is reused as it is", function* () {
     const root = yield* useRoot();
-    const commands: string[][] = [];
-    yield* API.Process.around({
-      // deno-lint-ignore require-yield
-      *exec([options]) {
-        commands.push([...options.command]);
-        return { exitCode: 1, stdout: "", stderr: "no registry\n" };
+    const adapters = createEmbeddedAdapters(root);
+    yield* adapters.materialize("claude");
+    // What npm writes that the carried archives leave out, none of it loadable.
+    const modules = join(root, digestOf("claude"), "node_modules");
+    const beside = [
+      join(modules, ".package-lock.json"),
+      join(modules, "zod", "index.d.cts"),
+      join(modules, "zod", "src", "index.ts"),
+      join(modules, "@agentclientprotocol", "sdk", "dist", "acp.js.map"),
+    ];
+    for (const path of beside) {
+      yield* ensureDir(dirname(path));
+      yield* writeTextFile(path, "{}\n");
+    }
+    const before = yield* until(stat(adapters.executablePath("claude")));
+
+    yield* adapters.materialize("claude");
+
+    const after = yield* until(stat(adapters.executablePath("claude")));
+    expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
+    for (const path of beside) {
+      expect(yield* exists(path)).toBe(true);
+    }
+  });
+
+  for (const [name, damage] of [
+    [
+      "an edited file",
+      function* (modules: string) {
+        const path = join(modules, "zod", "v4", "core", "parse.js");
+        yield* until(appendFile(path, "\n// edited\n"));
       },
+    ],
+    [
+      "a missing file",
+      (modules: string) => rm(join(modules, "@agentclientprotocol", "sdk", "dist", "acp.js")),
+    ],
+    ["a missing package", (modules: string) => rm(join(modules, "zod"), { recursive: true })],
+    [
+      "another version",
+      function* (modules: string) {
+        const path = join(modules, "zod", "package.json");
+        const manifest = yield* until(readFile(path, "utf8"));
+        yield* writeTextFile(path, manifest.replace('"4.4.3"', '"4.6.7"'));
+      },
+    ],
+    [
+      "a package nested where it is found first",
+      function* (modules: string) {
+        const nested = join(modules, "@agentclientprotocol", "sdk", "node_modules", "zod");
+        yield* ensureDir(nested);
+        yield* writeTextFile(join(nested, "index.js"), "export {};\n");
+      },
+    ],
+  ] as const) {
+    it(`AM29: ${name} in Claude's dependencies is repaired at the same identity`, function* () {
+      const root = yield* useRoot();
+      const adapters = createEmbeddedAdapters(root);
+      const identity = adapters.identity("claude");
+      const directory = join(root, digestOf("claude"));
+      const marker = join(directory, ".xmd-adapter");
+      yield* adapters.materialize("claude");
+      const intact = yield* filesBeneath(directory);
+      const recorded = yield* until(readFile(marker, "utf8"));
+
+      // The marker and the adapter are untouched, so only the packages beside it
+      // can say anything is wrong.
+      yield* damage(join(directory, "node_modules"));
+      yield* adapters.materialize("claude");
+
+      expect(yield* filesBeneath(directory)).toEqual(intact);
+      for (const file of carriedFiles("claude")) {
+        const installed = yield* until(readFile(join(directory, file.path)));
+        expect({ path: file.path, same: installed.equals(file.bytes) }).toEqual({
+          path: file.path,
+          same: true,
+        });
+      }
+      expect(yield* until(readFile(marker, "utf8"))).toBe(recorded);
+      expect(adapters.identity("claude")).toBe(identity);
+      expect(yield* stagingIn(root)).toEqual([]);
     });
+  }
 
-    const refused = yield* refusal(() => createEmbeddedAdapters(root).materialize("claude"));
+  it("AM30: attempts waiting on a repair of a marked tree read past its removal", function* () {
+    const root = yield* useRoot();
+    const adapters = createEmbeddedAdapters(root);
+    yield* adapters.materialize("claude");
+    const directory = join(root, digestOf("claude"));
+    const damaged = join(directory, "node_modules", "zod", "index.js");
 
-    expect(commands.map((command) => command.slice(0, 2))).toEqual([["npm", "install"]]);
-    expect(commands[0]).toContain("--omit=optional");
-    expect(refused).toBeInstanceOf(AdapterSnapshotError);
-    expect(String(refused)).toContain("installing the embedded claude adapter failed: no registry");
-    expect(yield* until(readdir(root))).toEqual([]);
+    // Every waiting attempt verifies the tree that the elected one is removing.
+    // Which file is gone when it looks is a matter of timing, hence the rounds.
+    for (let round = 0; round < 3; round += 1) {
+      yield* writeTextFile(damaged, "throw new Error('damaged');\n");
+      yield* all(Array.from({ length: 4 }, () => adapters.materialize("claude")));
+
+      expect(yield* until(readFile(damaged, "utf8"))).not.toContain("damaged");
+    }
+    expect(yield* filesBeneath(directory)).toEqual(freshTree("claude"));
+    expect(yield* stagingIn(root)).toEqual([]);
   });
 
   it("AM27: a Codex install that cannot write refuses and publishes nothing", function* () {
@@ -1071,26 +1177,28 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(yield* exists(nowhere)).toBe(false);
   });
 
-  it("AM28: a Codex install halted part-way leaves nothing behind", function* () {
-    const parent = yield* useRoot();
-    // Halted at every stage of an install, because what this guards is a write
-    // still outstanding when the staging tree is removed: one that lands
-    // afterwards puts the tree back. Each round has a root of its own, since a
-    // round that published would leave the rest nothing to install.
-    const roots = Array.from({ length: 120 }, (_, round) => join(parent, String(round)));
-    for (const [round, root] of roots.entries()) {
-      yield* ensureDir(root);
-      const attempt = yield* spawn(() => createEmbeddedAdapters(root).materialize("codex"));
-      for (let turn = 0; turn < 4 + (round % 40); turn += 1) {
-        yield* until(setImmediate());
+  for (const provider of ["codex", "claude"]) {
+    it(`AM28: a ${provider} install halted part-way leaves nothing behind`, function* () {
+      const parent = yield* useRoot();
+      // Halted at every stage of an install, because what this guards is a write
+      // still outstanding when the staging tree is removed: one that lands
+      // afterwards puts the tree back. Each round has a root of its own, since a
+      // round that published would leave the rest nothing to install.
+      const roots = Array.from({ length: 120 }, (_, round) => join(parent, String(round)));
+      for (const [round, root] of roots.entries()) {
+        yield* ensureDir(root);
+        const attempt = yield* spawn(() => createEmbeddedAdapters(root).materialize(provider));
+        for (let turn = 0; turn < 4 + (round % 40); turn += 1) {
+          yield* until(setImmediate());
+        }
+        yield* attempt.halt();
       }
-      yield* attempt.halt();
-    }
-    yield* sleep(50);
-    for (const root of roots) {
-      expect(yield* stagingIn(root)).toEqual([]);
-    }
-  });
+      yield* sleep(50);
+      for (const root of roots) {
+        expect(yield* stagingIn(root)).toEqual([]);
+      }
+    });
+  }
 });
 
 /** One tar member, as the ustar header and padded content `npm pack` writes. */
@@ -1125,11 +1233,7 @@ const END = Buffer.alloc(1024);
 
 /** Unpack `tar` as this build unpacks the Codex archive, into `directory`. */
 function unpackCodex(directory: string, tar: Buffer): Operation<void> {
-  const snapshot = embeddedAdapterIdentities().find((each) => each.provider === "codex");
-  if (snapshot === undefined) {
-    throw new Error("no embedded snapshot for codex");
-  }
-  return unpackAdapter(directory, snapshot, gzipSync(tar));
+  return unpackAdapter(directory, snapshotOf("codex"), gzipSync(tar));
 }
 
 describe("AM — reading a carried archive", () => {
@@ -1223,9 +1327,15 @@ describe("HC fresh Claude materialization", () => {
     yield* walk(join(root, digestOf("claude"), "node_modules"));
     expect(names).toContain("@agentclientprotocol/claude-agent-acp");
     expect(names).not.toContain("@anthropic-ai/claude-agent-sdk");
-    expect(names).toContain("@agentclientprotocol/sdk");
-    expect(names).toContain("zod");
     expect(names.filter((name) => name.startsWith("@anthropic-ai/claude-agent-sdk-"))).toEqual([]);
+    for (const [name, terms] of [
+      ["@agentclientprotocol/sdk", "Apache License"],
+      ["zod", "MIT License"],
+    ] as const) {
+      expect(names).toContain(name);
+      const licence = join(root, digestOf("claude"), "node_modules", name, "LICENSE");
+      expect(yield* until(readFile(licence, "utf8"))).toContain(terms);
+    }
   });
 });
 

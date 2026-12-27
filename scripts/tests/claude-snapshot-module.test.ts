@@ -46,10 +46,19 @@ describe("Claude snapshot serialization", () => {
     ]);
     const root = yield* useTempDirectory("claude-module-");
     const path = pathToFileURL(`${root}/snapshot.ts`);
-    yield* writeTextFile(path, claudeSnapshotModule(bytes));
+    const dependencies = yield* packClaude([
+      { path: "@scope/name/index.js", bytes: Buffer.from("scoped") },
+    ]);
+    yield* writeTextFile(path, claudeSnapshotModule({ adapter: bytes, dependencies }));
     const loaded = yield* until(import(path.href));
     expect(Buffer.from(loaded.CLAUDE_SNAPSHOT.base64, "base64")).toEqual(Buffer.from(bytes));
     expect(loaded.CLAUDE_SNAPSHOT.sha256).toBe(sha256(bytes));
     expect(loaded.CLAUDE_SNAPSHOT.byteLength).toBe(bytes.length);
+    expect(loaded.CLAUDE_SNAPSHOT.dependencies).toEqual({
+      sha256: sha256(dependencies),
+      byteLength: dependencies.length,
+      base64: Buffer.from(dependencies).toString("base64"),
+    });
+    expect([...claudeArchive(dependencies).keys()]).toEqual(["package/@scope/name/index.js"]);
   });
 });

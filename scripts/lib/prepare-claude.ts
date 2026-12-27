@@ -5,12 +5,14 @@ import { ensureDir, exists, readTextFile } from "@effectionx/fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import tar from "tar-stream";
 import { z } from "zod";
-import { ClaudeRecipe, recipeInputsSha256 } from "./claude-recipe.ts";
+import { isLoadable } from "../../packages/acp/src/adapter-archive.ts";
+import { ClaudeRecipe, LockedPackage, recipeInputsSha256 } from "./claude-recipe.ts";
 import { claudeSnapshotModule, gzipStored, sha256 } from "./claude-snapshot-module.ts";
+import type { ClaudePayload } from "./claude-snapshot-module.ts";
 import { useTempDirectory } from "./temp-directory.ts";
 import { replaceThroughStaging } from "./staged-write.ts";
 
@@ -54,7 +56,7 @@ export function packClaude(members: readonly ClaudeMember[]): Operation<Uint8Arr
         a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
       )) {
         if (
-          !/^[a-zA-Z0-9_.\/-]+$/.test(member.path) ||
+          !/^[a-zA-Z0-9_.@\/-]+$/.test(member.path) ||
           member.path.split("/").includes("..") ||
           member.path.startsWith("/") ||
           names.has(member.path)
@@ -144,18 +146,7 @@ function* command(cwd: string, executable: string, args: string[]): Operation<vo
   yield* scoped(() => exec(executable, { arguments: args, cwd }).expect());
 }
 
-/** A package as upstream's verified `package-lock.json` pins it. */
-const LockedPackage = z.object({
-  version: z.string(),
-  resolved: z.string(),
-  integrity: z.string(),
-});
-
-function verifyPinned(
-  name: string,
-  locked: z.infer<typeof LockedPackage>,
-  pin: z.infer<typeof LockedPackage>,
-): void {
+function verifyPinned(name: string, locked: LockedPackage, pin: LockedPackage): void {
   for (const field of ["version", "resolved", "integrity"] as const) {
     if (locked[field] !== pin[field]) {
       throw new Error(
@@ -166,7 +157,7 @@ function verifyPinned(
 }
 
 /** The packages the recipe pins as well, by name, once the two agree. */
-export type PinnedPackages = Readonly<Record<string, z.infer<typeof LockedPackage>>>;
+export type PinnedPackages = Readonly<Record<string, LockedPackage>>;
 
 /** The programs one preparation runs. What it verifies does not depend on them. */
 export interface ClaudeTools {
@@ -295,13 +286,65 @@ function runtimePackage(source: unknown): string {
   );
 }
 
-/** Compile only in invocation-private scratch; callers verify the final container before publication. */
+const InstalledPackage = z.object({
+  version: z.string(),
+  dependencies: z.record(z.string(), z.string()).default({}),
+  peerDependencies: z.record(z.string(), z.string()).default({}),
+});
+
+/**
+ * The files the adapter loads from the packages it depends on, exactly as they
+ * were installed and named from inside `node_modules`.
+ *
+ * Every package that the adapter or one of these packages names has to be here:
+ * whoever installs the payload has nowhere else to look for one.
+ */
+function* dependencyMembers(source: string, recipe: ClaudeRecipe): Operation<ClaudeMember[]> {
+  const requireCarried = (by: string, names: string[]): void => {
+    for (const name of names) {
+      if (recipe.dependencies[name] === undefined) {
+        throw new Error(`${by} depends on ${name}, which the recipe does not carry`);
+      }
+    }
+  };
+  requireCarried(
+    "the adapter",
+    Object.keys(z.record(z.string(), z.string()).parse(recipe.metadata.dependencies)),
+  );
+  const modules = join(source, "node_modules");
+  const members: ClaudeMember[] = [];
+  for (const [name, pin] of Object.entries(recipe.dependencies)) {
+    const installed = InstalledPackage.parse(
+      JSON.parse(yield* readTextFile(join(modules, name, "package.json"))),
+    );
+    if (installed.version !== pin.version) {
+      throw new Error(`Installed ${name}: expected ${pin.version}, actual ${installed.version}`);
+    }
+    requireCarried(name, Object.keys({ ...installed.dependencies, ...installed.peerDependencies }));
+    const entries = yield* until(
+      readdir(join(modules, name), { recursive: true, withFileTypes: true }),
+    );
+    for (const entry of entries) {
+      const path = relative(modules, join(entry.parentPath, entry.name)).replaceAll("\\", "/");
+      if (entry.isDirectory() || !isLoadable(path)) {
+        continue;
+      }
+      if (!entry.isFile()) {
+        throw new Error(`Installed ${path} is not an ordinary file`);
+      }
+      members.push({ path, bytes: yield* until(readFile(join(modules, path))) });
+    }
+  }
+  return members;
+}
+
+/** Compile only in invocation-private scratch; callers verify the final containers before publication. */
 export function* buildClaudePayload(
   repoRoot: URL,
   recipe: ClaudeRecipe,
   inputs?: { source: Uint8Array; sdk: Uint8Array },
   useTools: UseClaudeTools = npmClaudeTools,
-): Operation<Uint8Array> {
+): Operation<ClaudePayload> {
   if (recipeInputsSha256(recipe) !== recipe.inputsSha256) {
     throw new Error("Claude recipe input hash mismatch");
   }
@@ -365,7 +408,14 @@ export function* buildClaudePayload(
     resolved: recipe.sdk.url,
     integrity: recipe.sdk.integrity,
   });
-  yield* tools.install(source, { typescript: compiler, [CLAUDE_SDK]: lockedSdk });
+  for (const [name, pin] of Object.entries(recipe.dependencies)) {
+    verifyPinned(name, LockedPackage.parse(lock.packages[`node_modules/${name}`]), pin);
+  }
+  yield* tools.install(source, {
+    typescript: compiler,
+    [CLAUDE_SDK]: lockedSdk,
+    ...recipe.dependencies,
+  });
   const installedCompiler = z
     .object({ version: z.string() })
     .parse(JSON.parse(yield* readTextFile(join(source, "node_modules/typescript/package.json"))));
@@ -419,7 +469,10 @@ export function* buildClaudePayload(
     }
     members.push({ path, bytes: new TextEncoder().encode(text.replaceAll("\r\n", "\n")) });
   }
-  return yield* packClaude(members);
+  return {
+    adapter: yield* packClaude(members),
+    dependencies: yield* packClaude(yield* dependencyMembers(source, recipe)),
+  };
 }
 
 export function prepareClaude(
@@ -431,23 +484,30 @@ export function prepareClaude(
     const recipe = ClaudeRecipe.parse(
       JSON.parse(yield* readTextFile(new URL(CLAUDE_RECIPE, repoRoot))),
     );
-    const bytes = yield* buildClaudePayload(repoRoot, recipe, undefined, useTools);
-    yield* publishClaude(output, bytes, recipe);
+    const payload = yield* buildClaudePayload(repoRoot, recipe, undefined, useTools);
+    yield* publishClaude(output, payload, recipe);
   });
+}
+
+function verifyArchive(
+  name: string,
+  bytes: Uint8Array,
+  expected: { sha256: string; byteLength: number },
+): void {
+  verifyHash(name, bytes, expected.sha256);
+  if (bytes.length !== expected.byteLength) {
+    throw new Error(`${name}: expected length ${expected.byteLength}, actual ${bytes.length}`);
+  }
 }
 
 export function* publishClaude(
   output: URL,
-  bytes: Uint8Array,
+  payload: ClaudePayload,
   recipe: ClaudeRecipe,
 ): Operation<void> {
-  verifyHash("Claude archive", bytes, recipe.expected.sha256);
-  if (bytes.length !== recipe.expected.byteLength) {
-    throw new Error(
-      `Claude archive: expected length ${recipe.expected.byteLength}, actual ${bytes.length}`,
-    );
-  }
-  const source = claudeSnapshotModule(bytes);
+  verifyArchive("Claude archive", payload.adapter, recipe.expected);
+  verifyArchive("Claude dependency archive", payload.dependencies, recipe.expected.dependencies);
+  const source = claudeSnapshotModule(payload);
   verifyHash("Claude module", source, recipe.expected.moduleSha256);
   yield* ensureDirectory(fileURLToPath(new URL(".", output)));
   yield* replaceThroughStaging(output, source);

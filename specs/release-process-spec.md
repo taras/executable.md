@@ -932,8 +932,8 @@ recovery after the owner dies.
 Linux row. It moves a retained Claude and a retained Codex Sidekick
 chat from Deno to the executable and back in real terminals. With a Claude turn
 held open, each build asks for the session; the owner is then killed and its
-session recovered. Both packaged adapters are real, and npm installs Claude's
-dependencies; the agent CLIs they launch are scripted.
+session recovered. Both packaged adapters are real; the agent CLIs they launch
+are scripted.
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
@@ -1043,7 +1043,11 @@ Claude's embedded snapshot is generated, not committed. Repository source carrie
 
 `deno task deps` downloads and verifies those inputs, builds in invocation-private scratch using the pinned dependency lock/compiler, and publishes one complete gitignored module under `packages/acp/generated/`. Generation precedes caching any graph that imports it. `deno task setup` keeps the existing Deno-then-pnpm preparation order. Builds and checks consume this output without fetching, patching or installing producer inputs. Missing or stale preparation names `deno task setup` and refuses.
 
-The payload contains the adapter runtime, one patched SDK runtime, truthful executable metadata and separate upstream notices. It omits pristine SDK source, build tools and the original SDK runtime dependency. Preparation verifies all input hashes and patch sites before publication. A changed input or missing/ambiguous patch site leaves prior complete output unchanged. Cancellation joins its tools and writes before removing invocation-owned scratch; publication uses staged atomic replacement. Readiness is recorded only after the complete preparation succeeds.
+The adapter archive contains the adapter runtime, one patched SDK runtime, truthful executable metadata and separate upstream notices. It omits pristine SDK source, build tools and the original SDK runtime dependency.
+
+The module carries a second archive, with the packages the adapter imports: `@agentclientprotocol/sdk` and `zod`. The recipe pins each version, URL and integrity, and upstream's verified lock must agree. They come from the same locked install that supplies the compiler, unmodified and with their licences, leaving out the declarations, TypeScript source and source maps that Node never loads. Preparation refuses a package that the adapter or either dependency names and the recipe does not. The archive has its own expected hash and length and is no part of the adapter's identity. A host unpacks both archives and installs nothing else ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
+
+Preparation verifies all input hashes and patch sites before publication. A changed input or missing/ambiguous patch site leaves prior complete output unchanged. Cancellation joins its tools and writes before removing invocation-owned scratch; publication uses staged atomic replacement. Readiness is recorded only after the complete preparation succeeds.
 
 ACP explicitly includes the generated module in JSR publication. The npm builder copies it with the member and emits its imported graph. Canonical compilation embeds it through that same graph for every release target, without including producer trees or input archives. `deps:target` retains its existing target-cache-only role. Each source, package or release caller prepares before its first graph consumer; no published distribution needs the producer checkout or a runtime build.
 
@@ -1077,9 +1081,9 @@ Verification, patching, packing, expected hashes and publication are the ones
 2. `bun install --offline --lockfile-only --ignore-scripts` derives `bun.lock` from
    the verified `package-lock.json`. Source that already carries a Bun lock or a
    `node_modules` is refused. The derived bytes must have the one SHA-256 the
-   script records, on every host, and must name the compiler and SDK versions and
-   integrities that `package-lock.json` and the recipe agree on. Nothing is
-   installed before that.
+   script records, on every host, and must name the compiler, SDK and dependency
+   versions and integrities that `package-lock.json` and the recipe agree on.
+   Nothing is installed before that.
 3. `bun install --frozen-lockfile --ignore-scripts --omit optional` installs from
    that lock, and is the only command that downloads packages. The installed
    compiler's version and entry and the installed SDK declarations are then checked.

@@ -53,6 +53,7 @@ export const PREPARED_INPUTS = [
   "scripts/lib/claude-recipe.ts",
   "scripts/lib/claude-snapshot-module.ts",
   "packages/acp/src/adapter-snapshot-type.ts",
+  "packages/acp/src/adapter-archive.ts",
   "packages/cli/vendor/tty/recipe.json",
   "packages/cli/vendor/tty/clay-text-cache.patch",
   "packages/cli/vendor/tty/NOTICE.txt",

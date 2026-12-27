@@ -32,6 +32,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Pull-request reads, search and check logs retained by a run | [DEC-031](#dec-031-one-installer-gives-a-retaining-host-its-github-reads); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Bun installs in the native rows | [DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install); [the release process specification](release-process-spec.md#the-native-dependency-phase) owns current behavior. |
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
+| Claude's dependencies carried and verified | [DEC-041](#dec-041-claudes-dependencies-are-carried-and-checked-against-what-is-carried); [the ACP client specification](acp-client-spec.md#adapter-snapshots) and [the release process specification](release-process-spec.md#11-prepared-claude-adapter) own current behavior. |
 | Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 | Markdown preparation with Bun, and where it is proved | [DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it); [the release process specification](release-process-spec.md#preparing-the-markdown-module-with-bun) owns current behavior. |
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
@@ -1843,3 +1844,38 @@ wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
 - Callers that want a browser interaction supply their own HTML, declared
   same-origin assets, and optional synchronous `validate(value)` hook to
   `usePageServer()` or `livePage()`.
+
+## DEC-041: Claude's dependencies are carried and checked against what is carried
+
+**Status:** Decided
+
+**Date:** 2026-12-27
+
+### Context
+
+The Claude adapter imports two packages. npm resolved them on each host at first
+use, so that use needed npm and a registry, two hosts could run different versions,
+and a file edited in either package ran unnoticed.
+
+### Decision
+
+The prepared Claude module carries both packages in an archive of its own, built
+from the lock the preparation already verifies. The adapter's archive is unchanged,
+and so are its digest, its path and every session key made from them. A tree is
+compared with the carried files before each use. It is replaced at the same path
+when a dependency differs.
+
+### Alternatives
+
+- Bundling the packages into the adapter would change its digest, and with it the
+  key of every existing session.
+- Recording a dependency digest in the marker could not vouch for a tree that npm
+  installed, and would change what other releases read there.
+- Checking only the trees this build wrote would leave npm's unverified.
+- Carrying the packages whole would add declarations and sources that no host runs.
+
+### Consequences
+
+A tree whose dependencies npm resolved to other versions is replaced once, at the
+next use. A new dependency upstream stops the preparation until the recipe pins it.
+The module grows by 5.8 MB, and checking a tree reads 282 more files.

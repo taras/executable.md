@@ -47,9 +47,15 @@ import {
 } from "../lib/prepare-claude.ts";
 import { FileRenames, FileWrites } from "../lib/staged-write.ts";
 import { claudeSnapshotModule, sha256 } from "../lib/claude-snapshot-module.ts";
+import type { ClaudePayload } from "../lib/claude-snapshot-module.ts";
 import { bunClaudeTools, prepareClaudeWithBun } from "../prepare-claude-bun.ts";
 
-function recipe(bytes: Uint8Array): ClaudeRecipe {
+/** What a preparation of `bytes` would publish: that adapter, beside one dependency. */
+function payloadOf(bytes: Uint8Array): ClaudePayload {
+  return { adapter: bytes, dependencies: Buffer.from("dependencies") };
+}
+
+function recipe(payload: ClaudePayload): ClaudeRecipe {
   const parsed = ClaudeRecipe.parse({
     format: 1,
     inputsSha256: "0".repeat(64),
@@ -70,10 +76,15 @@ function recipe(bytes: Uint8Array): ClaudeRecipe {
     sdkDeclarationsSha256: "0".repeat(64),
     noticeSha256: "0".repeat(64),
     files: [],
+    dependencies: {},
     expected: {
-      sha256: sha256(bytes),
-      byteLength: bytes.length,
-      moduleSha256: sha256(claudeSnapshotModule(bytes)),
+      sha256: sha256(payload.adapter),
+      byteLength: payload.adapter.length,
+      dependencies: {
+        sha256: sha256(payload.dependencies),
+        byteLength: payload.dependencies.length,
+      },
+      moduleSha256: sha256(claudeSnapshotModule(payload)),
     },
   });
   parsed.inputsSha256 = recipeInputsSha256(parsed);
@@ -267,7 +278,7 @@ describe("Claude preparation directory ownership", () => {
 
 describe("Claude preparation publication", () => {
   it("hashes recipe inputs independently of expected outputs", function* () {
-    const value = recipe(Buffer.from("input"));
+    const value = recipe(payloadOf(Buffer.from("input")));
     const expected = value.inputsSha256;
     value.expected.moduleSha256 = "f".repeat(64);
     expect(recipeInputsSha256(value)).toBe(expected);
@@ -280,7 +291,11 @@ describe("Claude preparation publication", () => {
     yield* writeTextFile(output, "previous complete module");
     let failure: unknown;
     try {
-      yield* publishClaude(output, Buffer.from("bad"), recipe(Buffer.from("good")));
+      yield* publishClaude(
+        output,
+        payloadOf(Buffer.from("bad")),
+        recipe(payloadOf(Buffer.from("good"))),
+      );
     } catch (error) {
       failure = error;
     }
@@ -302,7 +317,7 @@ describe("Claude preparation publication", () => {
       release = resolve;
     });
     const settled = withResolvers<void>();
-    const bytes = Buffer.from("complete");
+    const payload = payloadOf(Buffer.from("complete"));
     const order: string[] = [];
     yield* FileWrites.with(
       (path, text) => {
@@ -318,7 +333,7 @@ describe("Claude preparation publication", () => {
       function* () {
         try {
           const task = yield* spawn(() =>
-            scoped(() => publishClaude(output, bytes, recipe(bytes))),
+            scoped(() => publishClaude(output, payload, recipe(payload))),
           );
           yield* started.operation;
           const haltStarted = withResolvers<void>();
@@ -351,16 +366,16 @@ describe("Claude preparation publication", () => {
     const root = yield* useTempDirectory("claude-published-");
     const output = pathToFileURL(`${root}/claude.ts`);
     const published = withResolvers<void>();
-    const bytes = Buffer.from("complete");
+    const payload = payloadOf(Buffer.from("complete"));
     const task = yield* spawn(function* () {
-      yield* publishClaude(output, bytes, recipe(bytes));
+      yield* publishClaude(output, payload, recipe(payload));
       published.resolve();
       yield* suspend();
       yield* writeTextFile(`${root}/ready`, "ready");
     });
     yield* published.operation;
     yield* task.halt();
-    expect(yield* readTextFile(output)).toBe(claudeSnapshotModule(bytes));
+    expect(yield* readTextFile(output)).toBe(claudeSnapshotModule(payload));
     expect(yield* readdir(root)).toEqual(["claude.ts"]);
   });
 });
@@ -388,7 +403,10 @@ describe("Claude preparation tool ownership", () => {
     const task = yield* spawn(function* () {
       try {
         yield* scoped(() =>
-          buildClaudePayload(new URL("../../", import.meta.url), recipe(Buffer.from("x"))),
+          buildClaudePayload(
+            new URL("../../", import.meta.url),
+            recipe(payloadOf(Buffer.from("x"))),
+          ),
         );
       } catch (error) {
         failure = error;
@@ -422,7 +440,7 @@ const UPSTREAM = {
   author: "fixture",
   license: "Apache-2.0",
   engines: { node: ">=22" },
-  dependencies: { zod: "^4.0.0" },
+  dependencies: { "@fixture/protocol": "1.0.0", zod: "^4.0.0" },
 };
 
 const PATCH = `--- a/src/index.ts
@@ -433,6 +451,20 @@ const PATCH = `--- a/src/index.ts
 `;
 
 const COMPILED = "export const after = 1;\n";
+
+/** What the packages the adapter depends on install, and the part of it that is carried. */
+const PROTOCOL = {
+  LICENSE: "protocol terms\r\n",
+  "package.json": '{"version":"1.0.0","peerDependencies":{"zod":"^4.0.0"}}',
+  "dist/index.js": 'export * from "zod";\n',
+};
+const ZOD = { LICENSE: "zod terms\n", "package.json": '{"version":"4.0.0"}', "index.cjs": "" };
+const NEVER_LOADED = ["index.d.ts", "index.d.cts", "index.js.map", "src/index.ts"];
+const CARRIED: Record<string, string> = Object.fromEntries(
+  Object.entries({ "@fixture/protocol": PROTOCOL, zod: ZOD }).flatMap(([name, files]) =>
+    Object.entries(files).map(([path, text]) => [`${name}/${path}`, text]),
+  ),
+);
 const DECLARATIONS = "export declare const sdk: string;\n";
 
 function sri(bytes: Uint8Array | string): string {
@@ -558,6 +590,11 @@ function* installed(source: string): Operation<void> {
   yield* writeTextFile(join(typescript, "bin/tsc"), "");
   yield* ensureDir(join(source, "node_modules", SDK));
   yield* writeTextFile(join(source, "node_modules", SDK, "sdk.d.ts"), DECLARATIONS);
+  const ignored = NEVER_LOADED.map((path) => [`zod/${path}`, "never loaded\n"] as const);
+  for (const [path, text] of [...Object.entries(CARRIED), ...ignored]) {
+    yield* ensureDir(dirname(join(source, "node_modules", path)));
+    yield* writeTextFile(join(source, "node_modules", path), text);
+  }
 }
 
 /**
@@ -585,6 +622,18 @@ function* useProducer(change: Producer = {}) {
     resolved: "https://example.com/typescript-6.0.3.tgz",
     integrity: sri("typescript"),
   };
+  const dependencies = {
+    "@fixture/protocol": {
+      version: "1.0.0",
+      resolved: "https://example.com/protocol-1.0.0.tgz",
+      integrity: sri("protocol"),
+    },
+    zod: {
+      version: "4.0.0",
+      resolved: "https://example.com/zod-4.0.0.tgz",
+      integrity: sri("zod"),
+    },
+  };
   const repaired = sdkFiles["sdk.mjs"].replace("original", "repaired");
   const { exports: _exports, ...published } = UPSTREAM;
   const files: Record<string, string> = {
@@ -602,6 +651,9 @@ function* useProducer(change: Producer = {}) {
           resolved: `${origin}/sdk.tgz`,
           integrity: sri(sdk),
         },
+        ...Object.fromEntries(
+          Object.entries(dependencies).map(([name, pin]) => [`node_modules/${name}`, pin]),
+        ),
       },
     }),
     "src/index.ts": "export const before = 1;\n",
@@ -624,10 +676,11 @@ function* useProducer(change: Producer = {}) {
     "package.json": JSON.stringify(UPSTREAM, null, 2) + "\n",
     ...runtime,
   };
-  const archive = yield* pack(payload);
+  const archives = { adapter: yield* pack(payload), dependencies: yield* pack(CARRIED) };
 
-  const pinned = recipe(archive);
+  const pinned = recipe(archives);
   pinned.metadata = UPSTREAM;
+  pinned.dependencies = dependencies;
   pinned.upstreamCommit = "0".repeat(40);
   pinned.source = {
     url: `${origin}/source.tgz`,
@@ -672,6 +725,8 @@ function* useProducer(change: Producer = {}) {
   "packages": {
     "typescript": ["typescript@6.0.3", "", {}, "${compiler.integrity}"],
     "${SDK}": ["${SDK}@0.3.238", "", {}, "${pinned.sdk.integrity}"],
+    "@fixture/protocol": ["@fixture/protocol@1.0.0", "", {}, "${sri("protocol")}"],
+    "zod": ["zod@4.0.0", "", {}, "${sri("zod")}"],
   },
 }
 `;
@@ -722,7 +777,7 @@ function* useProducer(change: Producer = {}) {
     calls,
     executable,
     output,
-    archive,
+    payload: archives,
     useTools: bunClaudeTools({
       executable,
       platform: change.platform ?? process.platform,
@@ -788,6 +843,17 @@ function editLock(name: string, field: string, value: string) {
 
 function flipped(bytes: Uint8Array): Uint8Array {
   return bytes.map((byte, index) => (index === 0 ? byte ^ 1 : byte));
+}
+
+/** An install that is right in everything but one file inside `node_modules`. */
+function installing(path: string, text: string): Partial<FakeBun> {
+  return {
+    *install(source) {
+      yield* installed(source);
+      yield* writeTextFile(join(source, "node_modules", path), text);
+      return 0;
+    },
+  };
 }
 
 /** Each case is one input or tool that is wrong, and the last program that may run. */
@@ -878,6 +944,12 @@ const REFUSALS: Array<Producer & { name: string; refusal: string[]; last: string
     last: "git apply",
   },
   {
+    name: "a dependency upstream locks with another integrity",
+    source: editLock("node_modules/zod", "integrity", sri("other")),
+    refusal: [`package-lock.json zod integrity: expected ${sri("zod")}`],
+    last: "git apply",
+  },
+  {
     name: "a source that already carries a Bun lock",
     source: (files) => {
       files["bun.lock"] = "{}";
@@ -937,6 +1009,12 @@ const REFUSALS: Array<Producer & { name: string; refusal: string[]; last: string
     name: "a derived compiler of another integrity",
     lock: (text) => text.replace(sri("typescript"), sri("other")),
     refusal: ["derived bun.lock typescript: expected typescript@6.0.3", sri("other")],
+    last: "migrate",
+  },
+  {
+    name: "a derived dependency of another version",
+    lock: (text) => text.replace("zod@4.0.0", "zod@4.0.1"),
+    refusal: ["derived bun.lock zod: expected zod@4.0.0", "zod@4.0.1"],
     last: "migrate",
   },
   {
@@ -1063,6 +1141,40 @@ const REFUSALS: Array<Producer & { name: string; refusal: string[]; last: string
     last: "compile",
   },
   {
+    name: "an adapter that depends on a package the recipe does not carry",
+    recipe: (value) => {
+      delete value.dependencies["@fixture/protocol"];
+    },
+    refusal: ["the adapter depends on @fixture/protocol, which the recipe does not carry"],
+    last: "compile",
+  },
+  {
+    name: "a dependency that depends on a package the recipe does not carry",
+    bun: installing("zod/package.json", '{"version":"4.0.0","dependencies":{"more":"1.0.0"}}'),
+    refusal: ["zod depends on more, which the recipe does not carry"],
+    last: "compile",
+  },
+  {
+    name: "another installed dependency",
+    bun: installing("zod/package.json", '{"version":"4.0.1"}'),
+    refusal: ["Installed zod: expected 4.0.0, actual 4.0.1"],
+    last: "compile",
+  },
+  {
+    name: "a dependency installed with other contents",
+    bun: installing("zod/index.cjs", "altered"),
+    refusal: ["Claude dependency archive: expected SHA-256"],
+    last: "compile",
+  },
+  {
+    name: "a dependency archive of another length",
+    recipe: (value) => {
+      value.expected.dependencies.byteLength += 1;
+    },
+    refusal: ["Claude dependency archive: expected length"],
+    last: "compile",
+  },
+  {
     name: "an archive of another hash",
     recipe: (value) => {
       value.expected.sha256 = "f".repeat(64);
@@ -1093,7 +1205,7 @@ describe("Claude preparation with Bun", () => {
     const producer = yield* useProducer();
     yield* prepareClaude(producer.root, producer.output, producer.useTools);
 
-    expect(yield* readTextFile(producer.output)).toBe(claudeSnapshotModule(producer.archive));
+    expect(yield* readTextFile(producer.output)).toBe(claudeSnapshotModule(producer.payload));
     expect(yield* producer.beside()).toEqual(UNTOUCHED);
     expect(producer.calls.map((call) => call.stage)).toEqual(STAGES);
     const scratch = producer.calls[0]!.cwd;
@@ -1194,10 +1306,10 @@ describe("Claude preparation with Bun", () => {
   });
 
   it("rebuilds beside a supplied module without writing to it, and prepares an absent one", function* () {
-    const { root, archive, useTools } = yield* useProducer();
+    const { root, payload, useTools } = yield* useProducer();
     const module = new URL("packages/acp/generated/claude-snapshot.ts", root);
     yield* prepareClaudeWithBun({ root, args: [], bun: "1.5.0", useTools });
-    expect(yield* readTextFile(module)).toBe(claudeSnapshotModule(archive));
+    expect(yield* readTextFile(module)).toBe(claudeSnapshotModule(payload));
 
     const before = (yield* stat(module)).ino;
     yield* prepareClaudeWithBun({ root, args: ["--compare"], bun: "1.5.0", useTools });
@@ -1307,10 +1419,10 @@ describe("Claude preparation with Bun", () => {
     const root = yield* useTempDirectory("claude-rename-");
     const output = pathToFileURL(`${root}/claude.ts`);
     yield* writeTextFile(output, "previous complete module");
-    const bytes = Buffer.from("complete");
+    const payload = payloadOf(Buffer.from("complete"));
     const failure = yield* FileRenames.with(
       () => Promise.reject(new Error("rename refused")),
-      () => refusalOf(scoped(() => publishClaude(output, bytes, recipe(bytes)))),
+      () => refusalOf(scoped(() => publishClaude(output, payload, recipe(payload)))),
     );
     expect(failure).toBe("rename refused");
     expect(yield* readTextFile(output)).toBe("previous complete module");
@@ -1318,11 +1430,11 @@ describe("Claude preparation with Bun", () => {
 
     yield* scoped(() =>
       all([
-        publishClaude(output, bytes, recipe(bytes)),
-        publishClaude(output, bytes, recipe(bytes)),
+        publishClaude(output, payload, recipe(payload)),
+        publishClaude(output, payload, recipe(payload)),
       ]),
     );
-    expect(yield* readTextFile(output)).toBe(claudeSnapshotModule(bytes));
+    expect(yield* readTextFile(output)).toBe(claudeSnapshotModule(payload));
     expect(yield* readdir(root)).toEqual(["claude.ts"]);
   });
 });

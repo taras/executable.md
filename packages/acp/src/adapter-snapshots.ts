@@ -34,12 +34,7 @@ import {
   rm as rmPath,
   writeFile,
 } from "node:fs/promises";
-import {
-  exec,
-  hostClaudeExecutable,
-  hostCodexExecutable,
-  useQuietProcessOutput,
-} from "@executablemd/runtime";
+import { hostClaudeExecutable, hostCodexExecutable } from "@executablemd/runtime";
 import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
@@ -52,8 +47,9 @@ import process from "node:process";
 import { until } from "effection";
 import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
 import { CLAUDE_SNAPSHOT } from "../generated/claude-snapshot.ts";
-import { readPackageArchive } from "./adapter-archive.ts";
-import type { EmbeddedAdapterSnapshot } from "./adapter-snapshot-type.ts";
+import { isLoadable, readPackageArchive } from "./adapter-archive.ts";
+import type { ArchivedFile } from "./adapter-archive.ts";
+import type { EmbeddedAdapterSnapshot, EmbeddedArchive } from "./adapter-snapshot-type.ts";
 const EMBEDDED_ADAPTER_SNAPSHOTS: readonly EmbeddedAdapterSnapshot[] = Object.freeze([
   ...CODEX_SNAPSHOTS,
   CLAUDE_SNAPSHOT,
@@ -76,6 +72,15 @@ export class AdapterSnapshotError extends Error {
  * finished here, and the JavaScript beside it could have been edited since.
  */
 const MARKER = ".xmd-adapter";
+
+/**
+ * What makes a materialized directory a project of its own.
+ *
+ * Node and Bun find a package by walking up from whatever imports it. Deno looks
+ * in `node_modules` only beneath a `package.json`, so an adapter that imports one
+ * is loadable by all three only with this beside it. It decides nothing else.
+ */
+const TREE_MANIFEST = '{ "name": "xmd-embedded-adapter", "private": true }\n';
 
 /** How long an attempt waits on somebody else's recovery, and how often. */
 const RECOVERY_POLL_MS = 25;
@@ -209,26 +214,25 @@ function digestOf(bytes: Uint8Array): string {
 }
 
 /**
- * The tarball a snapshot carries, once it has proven it is the one recorded.
+ * The bytes an archive carries, once they have proven they are the ones recorded.
  *
  * Both the length and the digest, because a truncated decode with a colliding
  * prefix is the failure a length check alone reads as success.
  */
-function tarballOf(snapshot: EmbeddedAdapterSnapshot): Uint8Array {
+function verifiedBytes(name: string, archive: EmbeddedArchive): Uint8Array {
   // `node:buffer` rather than a JSR encoding module: this is production code and
   // has to decode identically under Deno, the dnt npm artifact and Bun.
-  const bytes = new Uint8Array(Buffer.from(snapshot.base64, "base64"));
-  if (bytes.byteLength !== snapshot.byteLength) {
+  const bytes = new Uint8Array(Buffer.from(archive.base64, "base64"));
+  if (bytes.byteLength !== archive.byteLength) {
     throw new AdapterSnapshotError(
-      `the embedded ${snapshot.provider} adapter is ${bytes.byteLength} bytes, and this build ` +
-        `records ${snapshot.byteLength}`,
+      `the embedded ${name} is ${bytes.byteLength} bytes, and this build records ` +
+        `${archive.byteLength}`,
     );
   }
   const digest = digestOf(bytes);
-  if (digest !== snapshot.sha256) {
+  if (digest !== archive.sha256) {
     throw new AdapterSnapshotError(
-      `the embedded ${snapshot.provider} adapter hashes to ${digest}, and this build records ` +
-        `${snapshot.sha256}`,
+      `the embedded ${name} hashes to ${digest}, and this build records ${archive.sha256}`,
     );
   }
   return bytes;
@@ -258,10 +262,9 @@ function installedPackage(root: string, snapshot: EmbeddedAdapterSnapshot): stri
 /**
  * A digest over the adapter package's own installed content.
  *
- * The adapter, not a dependency tree beside it. Dependencies belong to npm,
- * legitimately vary between resolutions, and hashing them would make an ordinary
- * reinstall look like tampering. What this covers is the code this repository
- * vendored and this host executes.
+ * The adapter, not the packages beside it. Those are compared with the archive
+ * this build carries ({@link holds}), so the marker keeps saying what every
+ * release that shares this directory reads from it.
  *
  * Path and bytes together, in one deterministic order, so a renamed file is as
  * visible as an edited one.
@@ -287,32 +290,76 @@ function* contentDigest(directory: string): Operation<string> {
   return digest.digest("hex");
 }
 
-/**
- * Install the snapshot into `directory`.
- *
- * Codex's archive is the whole adapter: its entry point has every dependency its
- * manifest names compiled in and imports nothing but Node's own modules, so its
- * files are written as they are. Claude's entry point imports packages its
- * archive does not hold, and npm resolves those. Both adapters use the host CLI,
- * so neither installs one.
- */
-function install(
-  directory: string,
-  snapshot: EmbeddedAdapterSnapshot,
-  bytes: Uint8Array,
-): Operation<void> {
-  return snapshot.provider === "codex"
-    ? unpackAdapter(directory, snapshot, bytes)
-    : installWithNpm(directory, snapshot, bytes);
+/** The files a snapshot's dependencies hold, named from inside `node_modules`. */
+function dependencyFiles(snapshot: EmbeddedAdapterSnapshot): ArchivedFile[] {
+  return snapshot.dependencies === undefined
+    ? []
+    : readPackageArchive(
+        verifiedBytes(`${snapshot.provider} adapter's dependency archive`, snapshot.dependencies),
+      );
 }
 
-/** Write the archive's files where npm would have put the package. */
+/** The package a file inside `node_modules` belongs to. */
+function packageOf(path: string): string {
+  return path
+    .split("/")
+    .slice(0, path.startsWith("@") ? 2 : 1)
+    .join("/");
+}
+
+/**
+ * Whether the packages `files` belong to hold exactly those files, among
+ * everything Node could load from them.
+ *
+ * Compared with what this build carries rather than with a record beside the
+ * tree, so it answers for a tree that npm installed as well. A tree that cannot
+ * be read is one that does not hold them.
+ */
+function* holds(modules: string, files: readonly ArchivedFile[]): Operation<boolean> {
+  const missing = new Map(files.map((file) => [file.path, file.bytes]));
+  const walk = function* (directory: string): Operation<boolean> {
+    for (const entry of yield* until(readdir(join(modules, directory), { withFileTypes: true }))) {
+      const path = `${directory}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!(yield* walk(path))) {
+          return false;
+        }
+      } else if (isLoadable(path)) {
+        const bytes = missing.get(path);
+        if (bytes === undefined || !(yield* until(readFile(join(modules, path)))).equals(bytes)) {
+          return false;
+        }
+        missing.delete(path);
+      }
+    }
+    return true;
+  };
+  try {
+    for (const name of new Set(files.map((file) => packageOf(file.path)))) {
+      if (!(yield* walk(name))) {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return missing.size === 0;
+}
+
+/**
+ * Install the snapshot into `directory`, laid out as npm would have.
+ *
+ * The adapter's archive holds the adapter, and `dependencies` the packages it
+ * imports from beside itself. Codex has none: its entry point has everything
+ * compiled in. Both archives are read before anything is written, no command
+ * runs, and both adapters use the host CLI, so neither installs one.
+ */
 export function* unpackAdapter(
   directory: string,
   snapshot: EmbeddedAdapterSnapshot,
   bytes: Uint8Array,
+  dependencies: readonly ArchivedFile[] = [],
 ): Operation<void> {
-  const target = join(directory, "node_modules", snapshot.package);
   try {
     yield* scoped(function* () {
       // A halt stops observing a write, not the write itself. Held and waited for
@@ -320,8 +367,18 @@ export function* unpackAdapter(
       let pending: Promise<unknown> = Promise.resolve();
       yield* ensure(() => until(pending.catch(() => {})));
 
-      for (const file of readPackageArchive(bytes)) {
-        const path = join(target, file.path);
+      const files = readPackageArchive(bytes).map((file) => ({
+        ...file,
+        path: `node_modules/${snapshot.package}/${file.path}`,
+      }));
+      if (dependencies.length > 0) {
+        files.push(
+          ...dependencies.map((file) => ({ ...file, path: `node_modules/${file.path}` })),
+          { path: "package.json", mode: 0o644, bytes: Buffer.from(TREE_MANIFEST) },
+        );
+      }
+      for (const file of files) {
+        const path = join(directory, file.path);
         pending = mkdir(dirname(path), { recursive: true });
         yield* until(pending);
         pending = writeFile(path, file.bytes, { mode: file.mode });
@@ -333,60 +390,6 @@ export function* unpackAdapter(
       `installing the embedded ${snapshot.provider} adapter failed: ` +
         `${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
-    );
-  }
-}
-
-/**
- * Install the snapshot into `directory`, using npm's own resolution.
- *
- * A `file:` dependency rather than an unpacked tree, so the adapter's own
- * runtime dependencies are resolved the way they are for anybody installing it
- * from the registry. Claude's SDK library remains installed while platform
- * executable optional dependencies are omitted.
- */
-function* installWithNpm(
-  directory: string,
-  snapshot: EmbeddedAdapterSnapshot,
-  bytes: Uint8Array,
-): Operation<void> {
-  yield* ensureDir(directory);
-  const tarball = join(directory, "adapter.tgz");
-  yield* until(writeFile(tarball, bytes));
-  yield* writeTextFile(
-    join(directory, "package.json"),
-    `${JSON.stringify(
-      {
-        name: "xmd-embedded-adapter",
-        version: "0.0.0",
-        private: true,
-        dependencies: { [snapshot.package]: "file:./adapter.tgz" },
-      },
-      undefined,
-      2,
-    )}\n`,
-  );
-
-  // Quiet: npm narrates an install at length, and none of it is this run's
-  // output. A failure's own stderr is read back and reported instead.
-  const installed = yield* scoped(function* () {
-    yield* useQuietProcessOutput();
-    return yield* exec({
-      command: [
-        "npm",
-        "install",
-        "--omit=dev",
-        ...(snapshot.provider === "claude" ? ["--omit=optional"] : []),
-        "--no-audit",
-        "--no-fund",
-        "--loglevel=error",
-      ],
-      cwd: directory,
-    });
-  });
-  if (installed.exitCode !== 0) {
-    throw new AdapterSnapshotError(
-      `installing the embedded ${snapshot.provider} adapter failed: ${installed.stderr.trim()}`,
     );
   }
 }
@@ -438,18 +441,32 @@ export function createEmbeddedAdapters(
   /**
    * Whether a verified adapter is already on disk for this snapshot.
    *
-   * Three questions, in order: is there a marker, does it name this snapshot,
-   * and does the installed package still hash to what that marker recorded. The
-   * third is the one that matters on a cache hit — without it, JavaScript
-   * edited after publication runs unchallenged under a marker that still looks
-   * right.
+   * Four questions, in order: is there a marker, does it name this snapshot,
+   * does the installed package still hash to what that marker recorded, and are
+   * the packages it imports the ones this build carries. The last two are the
+   * ones that matter on a cache hit — without them, JavaScript edited after
+   * publication runs unchallenged under a marker that still looks right.
    *
    * A marker naming another snapshot is damage and raises. Content that no
    * longer matches is *not* treated as damage: the directory is abandoned work
    * as far as this host is concerned, so it answers false and lets
    * materialization replace it.
+   *
+   * A file that is gone by the time it is read answers the same way: another
+   * attempt is replacing this tree while this one waits on it.
    */
   function* published(snapshot: EmbeddedAdapterSnapshot): Operation<boolean> {
+    try {
+      return yield* verifies(snapshot);
+    } catch (error) {
+      if (Reflect.get(Object(error), "code") === "ENOENT") {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  function* verifies(snapshot: EmbeddedAdapterSnapshot): Operation<boolean> {
     const directory = join(root, snapshot.sha256);
     const marker = join(directory, MARKER);
     if (!(yield* exists(marker))) {
@@ -470,7 +487,10 @@ export function createEmbeddedAdapters(
     if (!(yield* exists(entryPoint(root, snapshot)))) {
       return false;
     }
-    return (yield* contentDigest(installedPackage(root, snapshot))) === recorded.content;
+    return (
+      (yield* contentDigest(installedPackage(root, snapshot))) === recorded.content &&
+      (yield* holds(join(directory, "node_modules"), dependencyFiles(snapshot)))
+    );
   }
 
   /**
@@ -705,7 +725,8 @@ export function createEmbeddedAdapters(
       // Verified from the bytes this build carries, before any of them reach
       // the disk: a snapshot that cannot prove its identity never becomes a
       // directory somebody could later mistake for a verified one.
-      const bytes = tarballOf(snapshot);
+      const bytes = verifiedBytes(`${snapshot.provider} adapter`, snapshot);
+      const dependencies = dependencyFiles(snapshot);
       const target = join(root, snapshot.sha256);
       yield* ensureDir(root);
 
@@ -715,7 +736,7 @@ export function createEmbeddedAdapters(
         // and the rename still takes the staging tree with it.
         yield* ensure(() => rm(staging, { recursive: true, force: true }));
 
-        yield* install(staging, snapshot, bytes);
+        yield* unpackAdapter(staging, snapshot, bytes, dependencies);
         // Recorded from what was actually installed, so a later read compares
         // the bytes it is about to execute rather than a claim about them.
         const content = yield* contentDigest(join(staging, "node_modules", snapshot.package));

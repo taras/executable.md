@@ -108,8 +108,8 @@ These snapshots are what stands in until both land upstream.
 The **adapter** is carried. The **agent** is not: neither snapshot contains the
 `claude` or `codex` binary, and neither would be legitimate to redistribute here.
 Both adapters run the CLI installed on the host. Codex depends on no Codex CLI
-package. Claude carries one patched SDK runtime and installs only the remaining
-adapter dependencies. The original SDK
+package. Claude carries one patched SDK runtime, and its two remaining
+dependencies travel in an archive of their own. The original SDK
 package and its platform executables are absent from fresh materializations.
 
 ## Preparing the carried modules
@@ -155,6 +155,12 @@ patch preimages/postimages, transform hash, executable map and expected output
 hashes. `claude/adapter.patch` and `claude/sdk-transform.mjs` are readable inputs.
 Complete producer packages and pristine SDK source are fetched into private
 preparation scratch and are never tracked or shipped.
+
+The same module carries Claude's dependency archive: `@agentclientprotocol/sdk`
+1.3.0 and `zod` 4.4.3, as upstream's lock pins them and the recipe's `dependencies`
+repeat. Their files are packed as installed, by the same packer, without the
+declarations, TypeScript source and source maps that Node never loads.
+`expected.dependencies` records the archive's hash and length.
 
 [Bun can run the same preparation](../../../../specs/release-process-spec.md#preparing-it-with-bun)
 without Node or npm, and yields the same bytes.
@@ -210,13 +216,14 @@ operation that could spawn that adapter — the provider's availability probe,
 which is earlier than any `<Session>` request and earlier than any turn. A
 document that opens no `<Session>` installs nothing.
 
-Codex is unpacked from its verified archive, which holds the whole adapter:
-`packages/acp/src/adapter-archive.ts` reads it, and no command runs. Claude's
-archive leaves its remaining dependencies to `npm install`.
+Both adapters are unpacked from verified archives:
+`packages/acp/src/adapter-archive.ts` reads them, and no command runs. Codex's
+archive holds the whole adapter; Claude's dependencies come from the second one.
 
 Publication is one rename out of a private staging directory, and a marker
 naming the digest is written last and read first. A concurrent run either wins
-that rename or finds the directory already there; both verify before use. An
+that rename or finds the directory already there; both verify before use,
+Claude's dependencies included. An
 unpublished tree at the target is abandoned work and is replaced, because a
 rename cannot overwrite a non-empty directory and leaving it would wedge that
 adapter permanently.
@@ -245,6 +252,9 @@ did; the run simply holds no association for it.
 
 ## Licences
 
+Claude's dependency archive holds each package's own `LICENSE`: Apache-2.0 for
+`@agentclientprotocol/sdk` and MIT for `zod`.
+
 Both adapter packages are Apache-2.0. Each provider directory carries the
 adapter's upstream `LICENSE`, and each runtime archive contains its own copy. Claude's carried Agent SDK bytes have separate terms, recorded in
 [the SDK notice](claude/SDK-NOTICE.md), also carried as `SDK-NOTICE.md` in the runtime archive. The SDK is not Apache-2.0 adapter source.
@@ -268,8 +278,11 @@ unlaunchable selection refuses before a model prompt. Only the matching child
 receives the selected path; durable session records and parent environment do
 not. Explicit custom agent commands keep their selection.
 
-Fresh Claude materialization runs npm with `--omit=optional`. Only the remaining adapter dependencies are installed; the original SDK package and its platform executable packages are physically absent. Existing content-addressed
-caches are reused unchanged; the new snapshot has its own digest directory.
+Fresh Claude materialization writes the adapter and its two carried dependencies;
+the original SDK package and its platform executable packages are physically
+absent. An existing directory for this digest is reused unchanged when its adapter
+and dependencies verify, and replaced otherwise. Another snapshot has its own
+digest directory.
 
 ### Host Codex and fresh installation
 

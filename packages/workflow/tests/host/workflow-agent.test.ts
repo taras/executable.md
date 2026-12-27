@@ -120,9 +120,9 @@ function proposal(source: string): ScriptedTurn {
  * Embedded adapters that install nothing.
  *
  * These suites substitute the ACPX runtime, so no adapter is ever spawned and a
- * real `npm install` of one would be minutes of network for a process that
- * never starts. What still matters is *that the profile asks* — so this records
- * every request, and Tier AM proves what the real one does with it.
+ * real install of one would only write files for a process that never starts.
+ * What still matters is *that the profile asks* — so this records every request,
+ * and Tier AM proves what the real one does with it.
  */
 function stubAdapters(): EmbeddedAdapters & { readonly materialized: string[] } {
   const materialized: string[] = [];
