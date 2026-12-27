@@ -31,6 +31,26 @@ export interface ReplDestination {
 export interface ReplBackForward {
   readonly steps: readonly ReplDestination[];
   readonly at: number;
+  /** A step waiting on the editor's question before it is shown. */
+  readonly pending?: ReplPendingStep;
+}
+
+/**
+ * A step to a document the editor does not hold, waiting on its question.
+ *
+ * Nothing moves while it waits: the place stays where it was, and only the
+ * editor's question is drawn. The step is taken once the document it names
+ * opens. Any other answer leaves the place and the history as they were, and
+ * choosing somewhere else in the meantime ends the wait and is recorded as
+ * any choice is.
+ */
+export interface ReplPendingStep {
+  readonly at: number;
+  readonly destination: ReplDestination;
+  /** The place showing while the question waits. */
+  readonly showing: ReplDestination;
+  /** What the Round pane showed before the question took it. */
+  readonly pane: ReplRoundPaneChoice;
 }
 
 /** The members of a route that name a place rather than how it is being read. */
@@ -65,7 +85,7 @@ export function destinationOf(
  * step it is on. The surface, the narrow view and the right-hand pane are tab
  * choices, not places.
  */
-function samePlace(one: ReplDestination, other: ReplDestination): boolean {
+export function samePlace(one: ReplDestination, other: ReplDestination): boolean {
   const a = one.route;
   const b = other.route;
   return (
@@ -125,7 +145,12 @@ export function stepTo(
   return destination === undefined ? undefined : { at, destination };
 }
 
-/** The same steps with a different one showing. */
+/** The same steps with a different one showing, and nothing waiting. */
 export function arrivedAt(history: ReplBackForward, at: number): ReplBackForward {
   return Object.freeze({ steps: history.steps, at });
+}
+
+/** The same steps with this one waiting on the editor's question. */
+export function waitingFor(history: ReplBackForward, pending: ReplPendingStep): ReplBackForward {
+  return Object.freeze({ steps: history.steps, at: history.at, pending: Object.freeze(pending) });
 }

@@ -12094,16 +12094,19 @@ function travelOffered(view: ReplView): boolean {
 /**
  * Whether going this way can act now.
  *
- * Only with a step that way, and never under something holding the keys: a
- * drawer, the details, or the document's own question, each of which owns its
- * input until it is answered.
+ * Only with a step that way and none waiting on the editor's question, and
+ * never under something holding the keys: a drawer, the details, or a
+ * question the document on screen is asking, each of which owns its input
+ * until it is answered.
  */
 export function travelAvailable(view: ReplView, direction: "back" | "forward"): boolean {
+  const history = view.state.backForward;
   return (
     travelOffered(view) &&
     !inputHeld(view) &&
-    !(documentVisible(view) && view.live.document?.question !== undefined) &&
-    stepTo(view.state.backForward, direction === "back" ? -1 : 1) !== undefined
+    !(documentVisible(view) && view.live.document?.prompting === true) &&
+    history?.pending === undefined &&
+    stepTo(history, direction === "back" ? -1 : 1) !== undefined
   );
 }
 
