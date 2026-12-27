@@ -252,7 +252,7 @@ describe("packaged documents", () => {
     expect(source).toBe(committed);
     // The prompt, the reply schema, the retry limit and the failure are all the document's.
     expect(source).toContain("<Loop max={3}>");
-    expect(source).toContain('<SafeParse as="edit" schema={replySchema}>');
+    expect(source).toContain('<SafeParse as="edit" schema={{');
     expect(source).toContain("<Return value={edit.value.replacement} />");
     for (const absent of ["```ts eval", "```js eval", "<File", "<Fetch", "<Agent", "<Prompt"]) {
       expect({ absent, present: source.includes(absent) }).toEqual({ absent, present: false });

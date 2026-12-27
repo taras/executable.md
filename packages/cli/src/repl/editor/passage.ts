@@ -48,13 +48,14 @@ const EDIT_RETURNED = "Edit returned to the editor.";
 
 const REPLY_UNAVAILABLE = "Sidekick's reply was withheld, so there is no replacement to apply.";
 
-/** Every component the packaged template may write, with exactly the props each one takes. */
+/** Every component the packaged template may write, with the props each one takes. */
 const TEMPLATE_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["Let", ["as", "value"]],
   ["Loop", ["max"]],
   ["If", ["condition"]],
   ["Else", []],
   ["Sidekick.Prompt", ["as"]],
+  ["Sidekick.Text", ["value", "line"]],
   ["SafeParse", ["as", "schema"]],
   ["Break", []],
   ["Fail", ["message"]],
@@ -299,6 +300,9 @@ function admitProps(segment: ComponentElement, scope: TemplateScope): Result<voi
     }
   }
   for (const name of allowed) {
+    if (segment.name === "Sidekick.Text" && name === "line") {
+      continue;
+    }
     if (!written.has(name)) {
       return refuseTemplate(`must write \`${name}\` on <${segment.name}>.`);
     }
@@ -526,6 +530,24 @@ function sidekickPrompt(ask: (prompt: string) => Operation<string>): IdentityCom
   };
 }
 
+const passageText: IdentityComponent = {
+  name: "Sidekick.Text",
+  origin: `${ASK_SIDEKICK_ORIGIN}#Sidekick.Text`,
+  forms: ["self-closing"],
+  props: {
+    type: "object",
+    properties: { value: { type: "string" }, line: { type: "boolean" } },
+    required: ["value"],
+    additionalProperties: false,
+  },
+  factory: (claim) =>
+    function* SidekickText(props, invocation) {
+      yield* claim(invocation);
+      // A standalone tag consumes its source newline when the rendered value ends in one.
+      return props.line === true ? `${props.value}\n` : props.value;
+    },
+};
+
 /**
  * Run an Ask Sidekick template to its replacement text.
  *
@@ -573,7 +595,7 @@ export function* runAskSidekick(
                 source,
                 digest: sourceDigest(source),
                 forms: ["self-closing"],
-                privates: [sidekickPrompt(asking)],
+                privates: [sidekickPrompt(asking), passageText],
               }),
             ],
           },

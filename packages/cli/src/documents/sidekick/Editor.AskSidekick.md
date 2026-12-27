@@ -11,16 +11,6 @@ props:
 returns:
   type: string
 ---
-<Let as="path" value={props.path} />
-<Let as="lines" value={props.lines} />
-<Let as="selection" value={props.selection} />
-<Let as="instruction" value={props.instruction} />
-<Let as="replySchema" value={{
-  type: "object",
-  properties: {replacement: {type: "string"}},
-  required: ["replacement"],
-  additionalProperties: false
-}} />
 <Let as="attempt" value={0} />
 
 <Loop max={3}>
@@ -28,13 +18,13 @@ returns:
 
   <Sidekick.Prompt as="reply">
     <If condition={attempt === 1}>
-      Edit {path} ({lines}).
+      Edit <Sidekick.Text value={props.path} /> (<Sidekick.Text value={props.lines} />).
 
       Selection:
-      {selection}
+      <Sidekick.Text value={props.selection} line />
 
       Instruction:
-      {instruction}
+      <Sidekick.Text value={props.instruction} line />
       <Else>
         The previous reply did not match the required JSON format. Resend the edit.
       </Else>
@@ -43,7 +33,12 @@ returns:
     Reply with one JSON object, `{"replacement":"..."}`. Use an empty replacement string to delete the selection.
   </Sidekick.Prompt>
 
-  <SafeParse as="edit" schema={replySchema}>{reply}</SafeParse>
+  <SafeParse as="edit" schema={{
+    type: "object",
+    properties: {replacement: {type: "string"}},
+    required: ["replacement"],
+    additionalProperties: false
+  }}>{reply}</SafeParse>
   <If condition={edit.ok}>
     <Break />
   </If>
