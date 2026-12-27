@@ -133,7 +133,10 @@ export function useGitHubActionsRuns(
     // Catches a record that does not answer this request.
     if (restored === undefined) {
       // Stops the continuation rather than binding altered evidence.
-      throw new StaleInputError(`${element}: the retained workflow run result is invalid.`);
+      throw new StaleInputError(
+        // Names the refused read and the new execution that fetches a fresh result.
+        `${element}: XMD couldn’t reuse the saved GitHub Actions result. Run the document again to fetch a fresh result.`,
+      );
     }
     // Binds the validated record.
     return restored;
