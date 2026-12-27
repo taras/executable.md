@@ -66,6 +66,7 @@ export type ReplAction =
   | { readonly kind: "confirm-discard" }
   | { readonly kind: "retry-restore" }
   | { readonly kind: "show-restore-error" }
+  | { readonly kind: "close-error-details" }
   | {
       readonly kind: "dismiss-sidekick-notice";
       readonly conversation: string;

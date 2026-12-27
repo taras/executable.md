@@ -375,13 +375,27 @@ describe("#1037 cold restore progress", () => {
       terminal.feed(`\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
     };
     click("Show details");
-    const details = yield* shown(terminal, "Restore error details");
+    const details = yield* shown(terminal, "Error details");
     expect(frameOpened(details)).toBe(false);
-    expect(details.join("").replace(/\s+/gu, " ")).toContain(DIAGNOSTIC);
-    expect(details.join("\n")).toContain(`Session ${held.id}`);
-    expect(details.join("")).toContain(`xmd repl 'xmd://repl/${held.id}/entries/entry-${EARLIER}'`);
+    const sections = details.map((row) => row.trim());
+    expect(sections.slice(5, 7)).toEqual(["Error", "ReplProjectionError"]);
+    expect(sections[sections.indexOf("Session") + 1]).toBe(held.id);
+    expect(sections[sections.indexOf("Reopen") + 1]).toBe(
+      `xmd repl 'xmd://repl/${held.id}/entries/entry-${EARLIER}'`,
+    );
+    expect(details.slice(sections.indexOf("Details")).join("").replace(/\s+/gu, " ")).toContain(
+      DIAGNOSTIC,
+    );
     terminal.feed("\x1b");
     bar(yield* shown(terminal, STOPPED), 118, 155);
+    // Closed by its own control, the details hand focus back to Retry rather
+    // than to whatever now sits where Close was.
+    click("Show details");
+    yield* shown(terminal, "Error details");
+    terminal.feed("\t");
+    yield* awaited("Close focused", () => focusedOn(terminal.screen, "Close"));
+    click("Close");
+    yield* awaited("Retry focused after Close", () => focusedOn(terminal.screen, "Retry"));
     click("Quit");
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);

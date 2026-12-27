@@ -564,14 +564,18 @@ export function* useReplPage(
     );
   }
 
-  // A screen a person can act on. Usually that is the button holding the way
-  // out, which a screen refusing the history offers in its footer instead; at a
-  // terminal below the minimum it is the refusal naming the size, which draws
+  // A screen a person can act on. Usually that is the workspace; a history
+  // that cannot be shown draws the session error page with its own way out; at
+  // a terminal below the minimum it is the refusal naming the size, which draws
   // no control at all and is still a screen to act on — grow the window, or
   // press Escape.
   yield* until(
     "a screen a person can act on",
-    (one) => frameOpened(one.rows) || one.shows("[exit]") || one.shows("needs at least"),
+    (one) =>
+      frameOpened(one.rows) ||
+      one.shows("Session could not be opened") ||
+      one.shows("could not be read") ||
+      one.shows("needs at least"),
   );
 
   return {

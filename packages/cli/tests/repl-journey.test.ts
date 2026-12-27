@@ -5,14 +5,19 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { ReplClock } from "../src/repl/frame.ts";
 import { ReplHost } from "../src/repl/host.ts";
-import { sleep, scoped, spawn, suspend, ensure, withResolvers } from "effection";
+import { Ok, sleep, scoped, spawn, suspend, ensure, withResolvers } from "effection";
 import type { ReplOutcome } from "../src/repl/program.ts";
 import { runReplProgram } from "../src/repl/program.ts";
 import type { Result, Operation } from "effection";
 import { Elicitation, Execution, useTempFileCompiler } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
-import { RootMetadata } from "@executablemd/core/api";
-import { readTextFile, readdir, writeTextFile, ensureDir } from "@effectionx/fs";
+import { Plugin, RootMetadata } from "@executablemd/core/api";
+import { readTextFile, readdir, rm, writeTextFile, ensureDir } from "@effectionx/fs";
+import type { ReplPluginInstallation } from "../api.ts";
+import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { recoveryPath } from "../src/repl/editor/recovery.ts";
+import { ReplClipboard } from "../src/repl/clipboard.ts";
+import type { ReplClipboardWrite } from "../src/repl/clipboard.ts";
 import { serializeDurableEvent, parseDurableEvent } from "@executablemd/durable-streams";
 import { frozenJournal, OWNER_DIRECTORY } from "./fixtures/repl/source-ownership.ts";
 import { projectRepl, roundSteps } from "../src/repl/model.ts";
@@ -36,6 +41,8 @@ import {
 import type { MountedRepl } from "./support/mounted-repl.ts";
 
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
+import { frameOpened } from "./support/repl-frame.ts";
+import { executionPath } from "../src/repl/journal.ts";
 import {
   chooseInlineRound,
   chooseOption,
@@ -584,7 +591,7 @@ function* corruptPage() {
 }
 
 function* leaveRefusal(page: ReplPage) {
-  yield* page.press("[exit]");
+  yield* page.press("Quit");
   return yield* commandReturned(page);
 }
 
@@ -903,20 +910,188 @@ describe("REPL original retained readings and navigation", () => {
   it("UI2: a normal-sized refusal is left by its own visible control", function* () {
     const { page, path, before } = yield* missingEntryRefusal();
     expect(page.screen().shows("admitted")).toBe(true);
-    expect(page.screen().shows("[exit]")).toBe(true);
+    expect(page.screen().shows("Session could not be opened")).toBe(true);
+    expect(page.screen().shows("Quit")).toBe(true);
     expect(page.screen().shows("New round draft")).toBe(false);
     expect((yield* leaveRefusal(page)).ok).toBe(false);
     expect(yield* readTextFile(path)).toBe(before);
     released(page.repl.terminal);
   });
 
-  it("UI2: Enter on the refusal's control leaves it too", function* () {
+  it("UI2: focus starts on Retry, and Enter on Quit leaves", function* () {
     const { page, path, before } = yield* missingEntryRefusal();
-    expect(page.screen().shows("admitted")).toBe(true);
+    expect(page.screen().focuses("Retry")).toBe(true);
+    yield* page.key("Tab");
+    yield* page.key("Tab");
+    yield* page.until("Quit focused", (one) => one.focuses("Quit"));
     yield* page.key("Enter");
     expect((yield* commandReturned(page)).ok).toBe(false);
     expect(yield* readTextFile(path)).toBe(before);
     released(page.repl.terminal);
+  });
+
+  it("UI2: a refused opening shows safe details, and Retry opens it once the draft reads", function* () {
+    const dataRoot = yield* useTemporary("xmd-refused-draft-");
+    let draft = "";
+    const location = yield* scoped(function* () {
+      const first = yield* useReplPage({ dataRoot });
+      const execution = yield* mountedExecution(first.repl);
+      draft = `${executionPath(first.repl.root, execution)}.sidekick-draft`;
+      return yield* leaveWithLocation(first);
+    });
+    yield* writeTextFile(draft, "SYNTHETIC_INVALID_DRAFT{");
+    const page = yield* useReplPage({ dataRoot, location });
+    const opening = page.screen();
+    expect(opening.shows("Session could not be opened")).toBe(true);
+    expect(opening.shows("The saved Sidekick draft is unreadable.")).toBe(true);
+    expect(opening.shows("SYNTHETIC_INVALID_DRAFT")).toBe(false);
+    expect(frameOpened(opening.rows)).toBe(false);
+    expect(opening.focuses("Retry")).toBe(true);
+
+    yield* page.press("Show details");
+    const details = yield* page.until("the error details", (one) => one.shows("Error details"));
+    const sections = details.rows.map((row) => row.trim());
+    const decoded = decodeLocation(location);
+    expect(
+      decoded.ok && sections[sections.indexOf("Session") + 1] === decoded.value.execution,
+    ).toBe(true);
+    expect(sections[sections.indexOf("Reopen") + 1]).toContain("xmd repl 'xmd://repl/");
+    expect(sections[sections.indexOf("Details") + 1]).toBe(
+      "The saved Sidekick draft is unreadable.",
+    );
+    expect(details.shows("SYNTHETIC_INVALID_DRAFT")).toBe(false);
+    yield* page.key("Escape");
+    yield* page.until(
+      "the error page again",
+      (one) => one.shows("Session could not be opened") && one.focuses("Retry"),
+    );
+    expect(page.repl.outcome()).toBeUndefined();
+
+    yield* writeTextFile(draft, '""');
+    yield* page.key("Enter");
+    yield* page.until("the workspace after Retry", (one) => frameOpened(one.rows));
+    expect(yield* leaveWithLocation(page)).toContain("xmd://repl/");
+    // Without a cold terminal the page owns its own screen, so the workspace
+    // takes the terminal a second time; nothing is left reading or listening.
+    const { terminal } = page.repl;
+    expect([terminal.resets, terminal.readers, terminal.listeners]).toEqual([2, 0, 0]);
+    expect(terminal.raw.at(-1)).toBe(false);
+  });
+
+  it("UI2: Error details keep Tab on Close, and a copy from them goes on closing and on time", function* () {
+    const copied: string[] = [];
+    yield* ReplClipboard.around(
+      {
+        *write([text]): Operation<Result<ReplClipboardWrite>> {
+          copied.push(text);
+          return Ok({ kind: "confirmed" });
+        },
+      },
+      { at: "min" },
+    );
+    const dataRoot = yield* useTemporary("xmd-refused-details-");
+    let draft = "";
+    const location = yield* scoped(function* () {
+      const first = yield* useReplPage({ dataRoot });
+      draft = `${executionPath(first.repl.root, yield* mountedExecution(first.repl))}.sidekick-draft`;
+      return yield* leaveWithLocation(first);
+    });
+    yield* writeTextFile(draft, "SYNTHETIC_INVALID_DRAFT{");
+    const page = yield* useReplPage({ dataRoot, location });
+    const reason = "The saved Sidekick draft is unreadable.";
+    const copyFrom = function* () {
+      yield* page.press("Show details");
+      const details = yield* page.until("the error details", (one) => one.shows("Error details"));
+      const from = details.locate(reason, { after: "Reopen" });
+      yield* page.drag(from, { row: from.row, column: from.column + 8 });
+      return yield* page.until("the copy receipt", (one) => one.shows("Copied 9 characters"));
+    };
+
+    yield* page.press("Show details");
+    yield* page.until("the error details", (one) => one.shows("Error details"));
+    yield* page.key("Tab");
+    yield* page.until("Close focused", (one) => one.focuses("Close"));
+    // A later frame of the same details leaves focus where Tab put it.
+    yield* page.key("ArrowDown");
+    yield* page.until("Close still focused after a redraw", (one) => one.focuses("Close"));
+    yield* page.key("Enter");
+    yield* page.until(
+      "the error page after Close",
+      (one) => !one.shows("Error details") && one.focuses("Retry"),
+    );
+
+    yield* copyFrom();
+    expect(copied).toEqual(["The saved"]);
+    yield* page.key("Escape");
+    const closed = yield* page.until("the error page again", (one) => !one.shows("Error details"));
+    expect(closed.shows("Copied ")).toBe(false);
+
+    yield* copyFrom();
+    expect(copied).toEqual(["The saved", "The saved"]);
+    const expired = yield* page.until("the receipt to expire", (one) => !one.shows("Copied "));
+    expect(expired.shows("Error details")).toBe(true);
+    expect(page.repl.outcome()).toBeUndefined();
+    yield* page.key("Escape");
+    yield* page.until("the error page to leave from", (one) => one.shows("Quit"));
+    yield* page.press("Quit");
+  });
+
+  it("UI2: a corrupt editor recovery file offers Retry, and Retry opens without initializing again", function* () {
+    const dataRoot = yield* useTemporary("xmd-refused-recovery-");
+    const initialized: string[] = [];
+    const counted = Plugin({
+      name: "counted-initialization",
+      *install(): Operation<ReplPluginInstallation> {
+        yield* sleep(0);
+        return {
+          repl: {
+            *initialize({ workspace }) {
+              if (workspace !== undefined) {
+                initialized.push(workspace);
+              }
+              yield* sleep(0);
+            },
+          },
+        };
+      },
+    });
+    const plugins = [counted, editorPlugin];
+    const location = yield* scoped(function* () {
+      return yield* leaveWithLocation(yield* useReplPage({ dataRoot, plugins }));
+    });
+    const [workspace] = initialized;
+    expect(initialized).toHaveLength(1);
+    const recovery = recoveryPath(workspace);
+    yield* writeTextFile(recovery, "SYNTHETIC_INVALID_RECOVERY{");
+    initialized.length = 0;
+
+    const page = yield* useReplPage({ dataRoot, location, plugins });
+    const opening = page.screen();
+    expect(opening.shows("Session could not be opened")).toBe(true);
+    expect(opening.shows("× The saved unsaved-document recovery file is")).toBe(true);
+    expect(opening.shows("unreadable.")).toBe(true);
+    expect(opening.shows("SYNTHETIC_INVALID_RECOVERY")).toBe(false);
+    expect(frameOpened(opening.rows)).toBe(false);
+    expect(opening.focuses("Retry")).toBe(true);
+    yield* page.press("Show details");
+    const details = yield* page.until("the error details", (one) => one.shows("Error details"));
+    const sections = details.rows.map((row) => row.trim());
+    expect(sections[sections.indexOf("Details") + 1]).toBe(
+      "The saved unsaved-document recovery file is unreadable.",
+    );
+    expect(details.shows("SYNTHETIC_INVALID_RECOVERY")).toBe(false);
+    yield* page.key("Escape");
+    yield* page.until(
+      "the error page again",
+      (one) => one.shows("Session could not be opened") && one.focuses("Retry"),
+    );
+    expect(initialized).toEqual([workspace]);
+
+    yield* rm(recovery);
+    yield* page.key("Enter");
+    yield* page.until("the workspace after Retry", (one) => frameOpened(one.rows));
+    expect(initialized).toEqual([workspace]);
+    expect(yield* leaveWithLocation(page)).toBe(location);
   });
 });
 

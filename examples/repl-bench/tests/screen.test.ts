@@ -87,6 +87,30 @@ Deno.test("reads the complete focus legend without treating document text as sho
   }
 });
 
+Deno.test("is ready on a settled refused opening, not on progress or a partial paint", () => {
+  const page = [
+    "  XMD REPL",
+    "",
+    "        Session could not be opened",
+    "",
+    "        × The saved Sidekick draft is unreadable.",
+    "",
+  ];
+  const actions = "        Retry    Show details                             Quit";
+  for (const [rows, ready] of [
+    [[...page, actions], true],
+    [page, false],
+    [["  XMD REPL", "", "        Opening session                                 1s"], false],
+  ] satisfies readonly (readonly [readonly string[], boolean])[]) {
+    const { backend, screen } = screenOf(rows);
+    try {
+      assert.equal(screen.ready, ready, rows.join("\n"));
+    } finally {
+      backend.destroy();
+    }
+  }
+});
+
 Deno.test("reads a screen drawn without colour from its text and its underline", () => {
   const backend = createXtermBackend({ cols: size.columns, rows: size.rows });
   try {

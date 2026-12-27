@@ -420,7 +420,11 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "close") {
     return { kind: "close-drawer" };
   }
-  if (select === "retry-restore" || select === "show-restore-error") {
+  if (
+    select === "retry-restore" ||
+    select === "show-restore-error" ||
+    select === "close-error-details"
+  ) {
     return { kind: select };
   }
   if (select === "exit") {
@@ -985,37 +989,6 @@ export const DETAILS: ReplComponent<ReplAction> = component<ReplAction>({
     node.claim((event: ReplInputEvent): ReplAction | undefined =>
       event.kind === "key" && event.key === "Escape" ? { kind: "close-details" } : undefined,
     );
-  },
-});
-
-/**
- * A refusal, and the route back when there is one.
- *
- * Focusable only when it offers somewhere to go: a refusal with no remedy is
- * something to read, and making it focusable would put the focus chain on a
- * control that does nothing.
- */
-export const REFUSAL: ReplComponent<ReplAction> = component<ReplAction>({
-  name: "refusal",
-  attach(node: ReplNode<ReplAction>): void {
-    const back = optional(node.input, "back");
-    if (back !== undefined) {
-      node.focusable();
-    }
-    node.render(textOf(node.input, "label"));
-    node.onInput((input: ReplViewData) => node.render(textOf(input, "label")));
-    if (back === undefined) {
-      return;
-    }
-    node.claim((event: ReplInputEvent): ReplAction | undefined => {
-      if (event.kind === "text") {
-        return undefined;
-      }
-      if (event.kind !== "pointer" && (event.kind !== "key" || event.key !== "Enter")) {
-        return undefined;
-      }
-      return back === "live" ? { kind: "go-live" } : { kind: "select-surface", surface: "entries" };
-    });
   },
 });
 

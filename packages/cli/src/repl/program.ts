@@ -160,9 +160,14 @@ import {
   readsGeometry,
   reduceRepl,
   refusedView,
+  unreadableAt,
   replacedAgent,
   restoreTop,
   RESTORE_WIDTH,
+  ERROR_DETAILS_INDENT,
+  errorDetailsPage,
+  errorDetailsParagraphs,
+  errorKind,
   stateFor,
   SOURCE_BODY,
   keepingFocus,
@@ -202,6 +207,9 @@ import type {
   ReplSidekickReading,
   ReplSidekickSetup,
   ReplSidekickTurnRow,
+  ReplErrorDetails,
+  ReplErrorDetailsRow,
+  ReplSessionError,
   ReplState,
   ReplView,
 } from "./application.ts";
@@ -337,7 +345,11 @@ import {
 } from "./document-mount.ts";
 import type { ReplDocumentMount, ReplDocumentReading } from "./document-mount.ts";
 import { createBuiltinPassageProgram } from "./editor/passage.ts";
-import { EditorRecoveryError } from "./editor/recovery.ts";
+import {
+  EditorRecoveryError,
+  EditorRecoveryRead,
+  type EditorRecoverySnapshot,
+} from "./editor/recovery.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
 import { projectRepl } from "./model.ts";
@@ -460,7 +472,11 @@ interface RestoreReading {
   readonly started: number;
   readonly phases: readonly ReplRestorePhase[];
   readonly entries?: EntryRestoreProgress;
-  readonly failure?: { readonly diagnostic: string; readonly at: number };
+  readonly failure?: {
+    readonly diagnostic: string;
+    readonly kind: string | undefined;
+    readonly at: number;
+  };
 }
 
 const RESTORE_INTERRUPTED = "Session restoration was interrupted.";
@@ -668,11 +684,17 @@ export function* withColdReplStartup(
         }
         if (placement) {
           yield* takeOver();
-          yield* refuse(state, restored.error.message, display);
+          const chosen = yield* refuse(state, openingFailure(restored.error), display);
+          if (chosen.ok) {
+            continue;
+          }
           return restored;
         }
         const at = yield* ReplClock.operations.now();
-        update({ ...view, failure: { diagnostic: restored.error.message, at } });
+        update({
+          ...view,
+          failure: { diagnostic: restored.error.message, kind: errorKind(restored.error), at },
+        });
         const action = yield* choice.operation;
         yield* takeOver();
         if (action === "leave") {
@@ -750,10 +772,8 @@ function* restoreScreen(
     });
 
     let shown: ReplPainted | undefined;
-    let details = false;
-    let offset = 0;
-    let maximum = 0;
-    let page = 1;
+    let details: ReplErrorDetails | undefined;
+    const selection = startupSelection();
     const fits = createPlainFitStore();
     const location = encodeLocation(state.route);
     const command = (yield* ReplHost.operations.command(location)) ?? location;
@@ -762,36 +782,23 @@ function* restoreScreen(
       const stopped = view.failure !== undefined;
       const at = view.failure?.at ?? (yield* ReplClock.operations.now());
       let lines: readonly string[] = [];
-      if (view.failure !== undefined && profileFor(size) !== "too-small") {
-        const reason = view.failure.diagnostic.split("\n");
-        const paragraphs = details
-          ? [`Session ${state.route.execution}`, command, "", ...reason]
-          : reason;
+      if (view.failure !== undefined && details === undefined && profileFor(size) !== "too-small") {
         const diagnostic = yield* fitPlain(
           renderer,
           size,
-          paragraphs.map((text, index) => ({ key: String(index), text })),
-          details ? size.columns - 1 : RESTORE_WIDTH - 3,
+          view.failure.diagnostic.split("\n").map((text, index) => ({ key: String(index), text })),
+          RESTORE_WIDTH - 3,
           fits,
         );
         if (!diagnostic.ok) {
           throw diagnostic.error;
         }
-        if (details) {
-          page = size.rows - 1;
-          maximum = Math.max(0, diagnostic.value.length - page);
-          offset = Math.min(offset, maximum);
-          lines = diagnostic.value.slice(offset, offset + page).map((row) => row.text);
-        } else {
-          const visible = size.rows - restoreTop(size) - 12;
-          lines = diagnostic.value
-            .slice(0, visible)
-            .map((row, index) =>
-              index === visible - 1 && diagnostic.value.length > visible
-                ? row.text + "…"
-                : row.text,
-            );
-        }
+        const visible = size.rows - restoreTop(size) - 12;
+        lines = diagnostic.value
+          .slice(0, visible)
+          .map((row, index) =>
+            index === visible - 1 && diagnostic.value.length > visible ? row.text + "…" : row.text,
+          );
       }
       return withView(refusedView(state, "", size, keyOfFocus(tree)), {
         restore: {
@@ -801,13 +808,18 @@ function* restoreScreen(
           entries: view.entries,
           diagnostic: lines,
           stopped,
-          details,
         },
+        ...(details === undefined ? {} : { errorDetails: details }),
       });
     };
 
     while (true) {
-      const { value: change } = yield* changes.next();
+      const taken = yield* selection.within(changes.next());
+      if (taken === undefined) {
+        draw();
+        continue;
+      }
+      const change = taken.value;
       if (change === "handoff") {
         return change;
       }
@@ -815,33 +827,47 @@ function* restoreScreen(
         if (change === "draw") {
           queued = false;
         } else {
+          selection.clear();
           renderer.invalidate();
         }
         const focused = keyOfFocus(tree);
-        shown = yield* paint(frames, tree, renderer, screen, compose);
+        shown = yield* paintOver(frames, tree, renderer, screen, compose, selection.overlay());
         if (focused !== keyOfFocus(tree)) {
           draw();
         }
         continue;
       }
-      const input =
-        change.kind === "input"
-          ? change.event
-          : change.kind === "pointer" && shown !== undefined
-            ? resolvePointer(shown.rendered, change.at)
-            : undefined;
+      let input: ReplInputEvent | undefined;
+      if (change.kind === "input") {
+        input = change.event;
+      } else if (change.kind === "pointer" && shown !== undefined) {
+        input = yield* selection.press(shown, renderer, change.at);
+        draw();
+      } else if (change.kind === "pointer-move") {
+        if (selection.move(change.at)) {
+          draw();
+        }
+      } else if (change.kind === "pointer-up") {
+        input = yield* selection.release(change.at);
+        draw();
+      } else if (change.kind === "wheel" && details !== undefined && shown !== undefined) {
+        details = detailsScrolled(details, change.direction === "up" ? "Up3" : "Down3", shown);
+        draw();
+      }
       if (input === undefined) {
         continue;
       }
       if (input.kind === "key" && input.key === "Escape") {
-        if (!details || profileFor(yield* screen.size()) === "too-small") {
+        if (details === undefined || profileFor(yield* screen.size()) === "too-small") {
           return "leave";
         }
-        details = false;
+        details = undefined;
+        selection.clear();
         draw();
         continue;
       }
-      if (shown?.view.restore?.stopped !== true) {
+      const failure = shown?.view.restore?.stopped === true ? reading().failure : undefined;
+      if (failure === undefined || shown === undefined) {
         continue;
       }
       const focused = keyOfFocus(tree);
@@ -854,23 +880,26 @@ function* restoreScreen(
           case "exit":
             return "leave";
           case "show-restore-error":
-            details = true;
-            offset = 0;
+            details = {
+              kind: failure.kind,
+              message: failure.diagnostic,
+              session: state.route.execution,
+              command,
+              offset: 0,
+            };
             draw();
             break;
-          case "reading-key": {
-            const moved = {
-              ArrowUp: offset - 1,
-              ArrowDown: offset + 1,
-              PageUp: offset - page,
-              PageDown: offset + page,
-              Home: 0,
-              End: maximum,
-            }[action.key];
-            offset = Math.max(0, Math.min(maximum, moved));
+          case "close-error-details":
+            details = undefined;
+            selection.clear();
             draw();
             break;
-          }
+          case "reading-key":
+            if (details !== undefined) {
+              details = detailsScrolled(details, action.key, shown);
+              draw();
+            }
+            break;
         }
       }
       if (focused !== keyOfFocus(tree)) {
@@ -1145,19 +1174,47 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       ),
     );
   }
-  const prepared =
+  const location = options.location;
+  let prepared =
     options.startup ??
-    (options.location === undefined
+    (location === undefined
       ? undefined
-      : yield* prepareReplStartup(options.location, options.root, false, options.pagedHistory));
-  if (prepared !== undefined && !prepared.ok) {
-    return options.headless === undefined ? yield* refuse(state, prepared.error.message) : prepared;
+      : yield* prepareReplStartup(location, options.root, false, options.pagedHistory));
+  while (prepared !== undefined && !prepared.ok) {
+    if (options.headless !== undefined) {
+      return prepared;
+    }
+    const chosen = yield* refuse(
+      state,
+      openingFailure(prepared.error, prepared.error.message, location !== undefined),
+    );
+    if (!chosen.ok || location === undefined) {
+      return chosen.ok ? prepared : chosen;
+    }
+    prepared = yield* prepareReplStartup(location, options.root, false, options.pagedHistory);
   }
-  const refuseOpen = function* (reason: string): Operation<Result<ReplOutcome>> {
+  const refuseOpen = function* (failure: ReplOpeningFailure): Operation<Result<"retry">> {
     if (options.coldTerminal !== undefined) {
       yield* options.coldTerminal.takeOver();
     }
-    return yield* refuse(state, reason, options.coldTerminal);
+    return yield* refuse(state, failure, options.coldTerminal);
+  };
+  // Every read this wraps is answered again by Retry, and each one is only a
+  // read: nothing startup did before it is done a second time.
+  const opening = function* <T>(
+    read: () => Operation<Result<T>>,
+    reason: (error: Error) => string = (error) => error.message,
+  ): Operation<Result<T>> {
+    while (true) {
+      const attempt = yield* read();
+      if (attempt.ok || options.headless !== undefined) {
+        return attempt;
+      }
+      const chosen = yield* refuseOpen(openingFailure(attempt.error, reason(attempt.error)));
+      if (!chosen.ok) {
+        return chosen;
+      }
+    }
   };
   const startup = prepared?.value;
   if (startup !== undefined) {
@@ -1210,29 +1267,41 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
   let unresolved: readonly ColdReservation[] = [];
   let resumedWorkspaceEntry: string | undefined;
   if (execution.chat.form === "paired") {
-    const projected =
-      execution.stream.history?.head() ?? projectRepl(yield* execution.stream.readAll());
-    if (!projected.ok) {
-      return yield* refuseOpen(projected.error.message);
-    }
-    const cold = yield* coldReservations(
-      execution.chat.records,
-      projected.value.entries,
-      execution.chat.location.entries,
+    const chat = execution.chat;
+    // The projection's own reason is said as it is; the two readings of the
+    // chat say what they block.
+    let blocks = false;
+    const read = yield* opening(
+      function* () {
+        blocks = false;
+        const projected =
+          execution.stream.history?.head() ?? projectRepl(yield* execution.stream.readAll());
+        if (!projected.ok) {
+          return projected;
+        }
+        blocks = true;
+        const cold = yield* coldReservations(
+          chat.records,
+          projected.value.entries,
+          chat.location.entries,
+        );
+        if (!cold.ok) {
+          return cold;
+        }
+        const placement = yield* coldWorkspaceEntry(
+          chat.records,
+          projected.value.entries,
+          chat.location.entries,
+        );
+        return placement.ok ? Ok({ cold: cold.value, placement: placement.value }) : placement;
+      },
+      (error) => (blocks ? blocking(error) : error.message),
     );
-    if (!cold.ok) {
-      return yield* refuseOpen(blocking(cold.error));
+    if (!read.ok) {
+      return read;
     }
-    const placement = yield* coldWorkspaceEntry(
-      execution.chat.records,
-      projected.value.entries,
-      execution.chat.location.entries,
-    );
-    if (!placement.ok) {
-      return yield* refuseOpen(blocking(placement.error));
-    }
-    unresolved = cold.value;
-    resumedWorkspaceEntry = placement.value;
+    unresolved = read.value.cold;
+    resumedWorkspaceEntry = read.value.placement;
   }
 
   if (startup !== undefined) {
@@ -1260,13 +1329,40 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     }
   }
   yield* ReplProjectAccess.set(profile.access);
+  let declined: Result<never> | undefined;
+  if (options.headless === undefined) {
+    // Only the recovery read is asked again: the editor and the extensions
+    // around it stay as initialization has already set them up.
+    yield* EditorRecoveryRead.around({
+      *read([at], next): Operation<EditorRecoverySnapshot | undefined> {
+        const read = yield* opening(function* (): Operation<
+          Result<EditorRecoverySnapshot | undefined>
+        > {
+          try {
+            return Ok(yield* next(at));
+          } catch (error) {
+            if (error instanceof EditorRecoveryError) {
+              return Err(error);
+            }
+            throw error;
+          }
+        });
+        if (!read.ok) {
+          declined = read;
+          throw read.error;
+        }
+        return read.value;
+      },
+    });
+  }
   try {
     yield* Repl.operations.initialize({ workspace });
   } catch (error) {
+    if (declined !== undefined) {
+      return declined;
+    }
     if (error instanceof EditorRecoveryError) {
-      return options.headless === undefined
-        ? yield* refuseOpen(error.message)
-        : Err(new Error(error.message));
+      return Err(new Error(error.message));
     }
     throw error;
   }
@@ -1280,45 +1376,51 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     }
   }
   if (startup !== undefined) {
-    try {
-      state = { ...state, message: yield* repository.readMessageDraft(execution) };
-    } catch (error) {
-      const reason =
-        error instanceof Error ? error.message : "The saved Sidekick draft could not be read.";
-      return options.headless === undefined ? yield* refuseOpen(reason) : Err(new Error(reason));
+    const readDraft = function* (): Operation<Result<string>> {
+      try {
+        return Ok(yield* repository.readMessageDraft(execution));
+      } catch (error) {
+        return Err(
+          error instanceof Error ? error : new Error("The saved Sidekick draft could not be read."),
+        );
+      }
+    };
+    const draft = options.headless === undefined ? yield* opening(readDraft) : yield* readDraft();
+    if (!draft.ok) {
+      return options.headless === undefined ? draft : Err(new Error(draft.error.message));
     }
+    state = { ...state, message: draft.value };
   }
-  const opened = yield* openReplSession(
-    {
-      execution,
-      projectCwd,
-      access: profile.access,
-      placement: profile.placement,
-      workspace,
-      ...(resumedWorkspaceEntry === undefined ? {} : { resumedWorkspaceEntry }),
-      ...(startup?.resumedProjectEntry === undefined
-        ? {}
-        : { resumedProjectEntry: startup.resumedProjectEntry }),
-      includes: profile.includes,
-      mounts: profile.mounts,
-      installations: profile.installations,
-      generated: profile.generated,
-      permissionMode: profile.permissionMode,
-      ...(profile.entryInstallation === undefined
-        ? {}
-        : { entryInstallation: profile.entryInstallation }),
-      ...(state.route.at === undefined ? {} : { selection: state.route.at }),
-    },
-    options.headless === undefined ? "manual" : "immediate",
-  );
-
+  const openSession = () =>
+    openReplSession(
+      {
+        execution,
+        projectCwd,
+        access: profile.access,
+        placement: profile.placement,
+        workspace,
+        ...(resumedWorkspaceEntry === undefined ? {} : { resumedWorkspaceEntry }),
+        ...(startup?.resumedProjectEntry === undefined
+          ? {}
+          : { resumedProjectEntry: startup.resumedProjectEntry }),
+        includes: profile.includes,
+        mounts: profile.mounts,
+        installations: profile.installations,
+        generated: profile.generated,
+        permissionMode: profile.permissionMode,
+        ...(profile.entryInstallation === undefined
+          ? {}
+          : { entryInstallation: profile.entryInstallation }),
+        ...(state.route.at === undefined ? {} : { selection: state.route.at }),
+      },
+      options.headless === undefined ? "manual" : "immediate",
+    );
+  // A history that cannot be projected mounts the refusal and nothing else:
+  // no provider, no observer, no execution task, and no append.
+  const opened =
+    options.headless === undefined ? yield* opening(openSession) : yield* openSession();
   if (!opened.ok) {
-    if (options.headless !== undefined) {
-      return opened;
-    }
-    // A history that cannot be projected mounts the refusal and nothing else:
-    // no provider, no observer, no execution task, and no append.
-    return yield* refuseOpen(opened.error.message);
+    return opened;
   }
 
   // The repository goes with it. Establishing a pair for an execution still
@@ -1424,24 +1526,43 @@ function* stateOf(location: string): Operation<ReplState> {
   return read.value;
 }
 
+/** Why the workspace could not open, as the session error page says it. */
+interface ReplOpeningFailure {
+  readonly reason: string;
+  readonly kind: string | undefined;
+  /** Whether reading again repeats nothing startup has already done. */
+  readonly retry: boolean;
+}
+
+function openingFailure(error: Error, reason = error.message, retry = true): ReplOpeningFailure {
+  return { reason, kind: errorKind(error), retry };
+}
+
 /**
- * Show one refusal until the person leaves.
+ * Show the session error page before the workspace opens, until the person
+ * leaves or asks to read again.
  *
  * A screen, because a refusal a caller cannot see is a command that exited
  * silently; and only a screen, because there is nothing behind it to act on.
+ * Leaving it in any way is still a refusal: the same error reaches stderr.
  */
 function* refuse(
   state: ReplState,
-  reason: string,
+  failure: ReplOpeningFailure,
   display?: ScreenPresentation,
-): Operation<Result<ReplOutcome>> {
-  yield* scoped(function* (): Operation<void> {
+): Operation<Result<"retry">> {
+  const chosen = yield* scoped(function* (): Operation<"retry" | "leave"> {
     const screen = display?.screen ?? (yield* useReplScreen());
     const events: Subscription<ReplScreenEvent, void> = yield* screen.events();
     const tree = yield* useReplTree<ReplAction>();
     const frames = display?.frames ?? (yield* useReplFrames());
     const renderer =
       display?.renderer ?? (yield* useReplRenderer(yield* screen.size(), screen.lightBackground));
+    const location = encodeLocation(state.route);
+    const command = (yield* ReplHost.operations.command(location)) ?? location;
+    const page: ReplSessionError = { opening: true, retry: failure.retry, unsent: false };
+    const selection = startupSelection();
+    let details: ReplErrorDetails | undefined;
 
     // Drawn, then drawn again with where focus actually settled: the marker comes
     // from the tree's own answer, and the tree answers only after a commit.
@@ -1449,81 +1570,276 @@ function* refuse(
     // Composed per frame rather than built once, so a terminal that moves while
     // this screen is being drawn is redrawn at the size it moved to.
     const compose: ReplCompose = function* (at) {
-      return refusedView(state, reason, at, focused);
+      const view = refusedView(state, failure.reason, at, focused, page);
+      return details === undefined ? view : withView(view, { errorDetails: details });
     };
-    let shown = (yield* paint(frames, tree, renderer, screen, compose)).rendered;
+    const draw = () => paintOver(frames, tree, renderer, screen, compose, selection.overlay());
+    let shown = yield* draw();
     const settle = function* (): Operation<void> {
       const now = keyOfFocus(tree);
-      if (now === focused) {
-        return;
+      if (now !== focused) {
+        focused = now;
+        shown = yield* draw();
       }
-      focused = now;
-      shown = (yield* paint(frames, tree, renderer, screen, compose)).rendered;
     };
     yield* settle();
+    const answer = function* (event: ReplInputEvent): Operation<"retry" | "leave" | undefined> {
+      const dispatched = yield* tree.dispatch(event);
+      const action =
+        dispatched.ok && dispatched.value.outcome === "action"
+          ? dispatched.value.action
+          : undefined;
+      switch (action?.kind) {
+        case "exit":
+          return "leave";
+        case "retry-restore":
+          return failure.retry ? "retry" : undefined;
+        case "show-restore-error":
+          details = {
+            kind: failure.kind,
+            message: failure.reason,
+            session: state.route.execution,
+            command,
+            offset: 0,
+          };
+          break;
+        case "close-error-details":
+          details = undefined;
+          selection.clear();
+          break;
+        case "reading-key":
+          details = details === undefined ? undefined : detailsScrolled(details, action.key, shown);
+          break;
+      }
+      return undefined;
+    };
 
     while (true) {
-      const next = yield* events.next();
-      if (next.done === true || next.value.kind === "eof") {
-        return;
+      const next = yield* selection.within(events.next());
+      if (next === undefined) {
+        shown = yield* draw();
+        continue;
       }
-      if (next.value.kind === "resize") {
+      if (next.done === true || next.value.kind === "eof") {
+        return "leave";
+      }
+      const event = next.value;
+      let decided: "retry" | "leave" | undefined;
+      if (event.kind === "resize") {
         // A refusal recovers on resize like any other screen: the terminal
         // growing is the remedy for the one refusal that has no other. The
         // frame reads the size itself, so there is nothing to hand it here.
+        selection.clear();
         renderer.invalidate();
-        shown = (yield* paint(frames, tree, renderer, screen, compose)).rendered;
-        continue;
-      }
-      if (next.value.kind === "pointer") {
+      } else if (event.kind === "pointer") {
         // Resolved against the frame that produced these coordinates, like every
-        // other pointer: this screen has a control on it, and a control a pointer
+        // other pointer: this screen has controls on it, and a control a pointer
         // cannot reach is one half of a control.
-        const aimed = resolvePointer(shown, next.value.at);
-        if (aimed !== undefined && (yield* leaves(tree, aimed))) {
-          return;
+        const aimed = yield* selection.press(shown, renderer, event.at);
+        decided = aimed === undefined ? undefined : yield* answer(aimed);
+      } else if (event.kind === "pointer-move") {
+        if (!selection.move(event.at)) {
+          continue;
         }
-        yield* settle();
+      } else if (event.kind === "pointer-up") {
+        const aimed = yield* selection.release(event.at);
+        decided = aimed === undefined ? undefined : yield* answer(aimed);
+      } else if (event.kind === "wheel") {
+        if (details === undefined) {
+          continue;
+        }
+        details = detailsScrolled(details, event.direction === "up" ? "Up3" : "Down3", shown);
+      } else if (event.kind === "input") {
+        const key = event.event.kind === "key" ? event.event.key : undefined;
+        // Control-C leaves from here for the same reason it leaves anywhere:
+        // this is still a running command, and the key is answered by whoever
+        // owns the ending. Escape leaves too, unless it is putting the details
+        // away — and below the minimum, where they cannot be seen, it leaves.
+        if (key === "Interrupt") {
+          return "leave";
+        }
+        if (key === "Escape") {
+          if (details === undefined || profileFor(yield* screen.size()) === "too-small") {
+            return "leave";
+          }
+          details = undefined;
+          selection.clear();
+        } else {
+          decided = yield* answer(event.event);
+        }
+      } else {
         continue;
       }
-      if (next.value.kind !== "input") {
-        continue;
-      }
-      if (yield* leaves(tree, next.value.event)) {
-        return;
-      }
-      // Escape as well, because the one screen with no control placed on it — a
-      // window too small to draw in — offers this and nothing else. Control-C
-      // leaves from here for the same reason it leaves anywhere: this is still a
-      // running command, and the key is answered by whoever owns the ending
-      // rather than by a control that may not have been placed. The outcome is
-      // unchanged, so leaving a refusal this way is still a refusal.
-      if (
-        next.value.event.kind === "key" &&
-        (next.value.event.key === "Escape" || next.value.event.key === "Interrupt")
-      ) {
-        return;
+      if (decided !== undefined) {
+        return decided;
       }
       // Drawn again, because Tab moved focus and a marker nobody redrew is a
       // control a person cannot see themselves reaching.
+      shown = yield* draw();
       yield* settle();
     }
   });
-  return Err(new ReplRefusedError(reason, encodeLocation(state.route)));
+  return chosen === "retry"
+    ? Ok("retry")
+    : Err(new ReplRefusedError(failure.reason, encodeLocation(state.route)));
+}
+
+/** The details moved by a reading key, or three rows by the wheel, within the rows last fitted. */
+function detailsScrolled(
+  details: ReplErrorDetails,
+  key: string,
+  painted: Pick<ReplPainted, "view" | "context">,
+): ReplErrorDetails {
+  const page = errorDetailsPage(painted.view.size);
+  const maximum = Math.max(0, (painted.context.errorDetails?.length ?? 0) - page);
+  const moved =
+    {
+      ArrowUp: -1,
+      ArrowDown: 1,
+      Up3: -3,
+      Down3: 3,
+      PageUp: -page,
+      PageDown: page,
+      Home: -details.offset,
+      End: maximum,
+    }[key] ?? 0;
+  return { ...details, offset: Math.max(0, Math.min(maximum, details.offset + moved)) };
 }
 
 /**
- * Whether this event asked to leave, according to the screen that is mounted.
+ * Text dragged across the Error details on a screen shown before the
+ * workspace, and the copy it makes.
  *
- * Through the tree, so the refusal screen's control means the same thing there as
- * it does everywhere else and a pointer on it asks for what Enter on it asks for.
+ * The same selection the workspace's readable panes make, over the frame on
+ * screen. A press that starts no selection is answered as a press, and so is
+ * a release that never moved.
  */
-function* leaves(tree: ReplTree<ReplAction>, event: ReplInputEvent): Operation<boolean> {
-  const dispatched = yield* tree.dispatch(event);
-  return (
-    dispatched.ok &&
-    dispatched.value.outcome === "action" &&
-    dispatched.value.action.kind === "exit"
+function startupSelection() {
+  let drag:
+    | {
+        readonly hit: ReplReadableHit;
+        readonly anchorAt: ReplPointerAt;
+        readonly pending: ReplInputEvent | undefined;
+        current: ReplSelectionPoint;
+        moved: boolean;
+      }
+    | undefined;
+  let receipt: { readonly label: string; readonly expiresAt: number } | undefined;
+  return {
+    /**
+     * The next of these, or nothing once a copy receipt has been shown for as
+     * long as the workspace shows one, which then goes.
+     */
+    *within<T>(next: Operation<T>): Operation<T | undefined> {
+      const due = receipt?.expiresAt;
+      if (due === undefined) {
+        return yield* next;
+      }
+      const now = yield* ReplClock.operations.now();
+      const taken = yield* race([
+        next,
+        (function* (): Operation<undefined> {
+          yield* ReplClock.operations.wait(Math.max(0, due - now));
+          receipt = undefined;
+          return undefined;
+        })(),
+      ]);
+      return taken;
+    },
+    overlay(): ReplFrameOverlay | undefined {
+      const highlights = drag?.moved
+        ? readableHighlights(drag.hit.rows, drag.hit.anchor, drag.current)
+        : undefined;
+      return highlights === undefined && receipt === undefined
+        ? undefined
+        : {
+            ...(highlights === undefined ? {} : { highlights }),
+            ...(receipt === undefined ? {} : { copyReceipt: receipt.label }),
+          };
+    },
+    clear(): void {
+      drag = undefined;
+      receipt = undefined;
+    },
+    *press(
+      painted: ReplPainted,
+      renderer: ReplRenderer,
+      at: ReplPointerAt,
+    ): Operation<ReplInputEvent | undefined> {
+      receipt = undefined;
+      drag = undefined;
+      const pending = resolvePointer(painted.rendered, at);
+      if (painted.view.errorDetails === undefined) {
+        return pending;
+      }
+      const hit = yield* hitReadablePane(renderer, painted, at);
+      if (!hit.ok || hit.value === undefined) {
+        return pending;
+      }
+      drag = { hit: hit.value, anchorAt: at, pending, current: hit.value.anchor, moved: false };
+      return undefined;
+    },
+    move(at: ReplPointerAt): boolean {
+      if (drag === undefined) {
+        return false;
+      }
+      drag.moved ||= at.column !== drag.anchorAt.column || at.row !== drag.anchorAt.row;
+      if (drag.moved) {
+        drag.current = clampReadablePoint(drag.hit.rows, at);
+      }
+      return drag.moved;
+    },
+    *release(at: ReplPointerAt): Operation<ReplInputEvent | undefined> {
+      const held = drag;
+      drag = undefined;
+      if (held === undefined) {
+        return undefined;
+      }
+      if (!held.moved && at.column === held.anchorAt.column && at.row === held.anchorAt.row) {
+        return held.pending;
+      }
+      const text = extractSelectedText(
+        held.hit.rows,
+        held.hit.anchor,
+        clampReadablePoint(held.hit.rows, at),
+      );
+      if (text.length > 0) {
+        const outcome = yield* ReplClipboard.operations.write(text);
+        if (outcome.ok && outcome.value.kind === "confirmed") {
+          receipt = {
+            label: copyReceiptLabel(text),
+            expiresAt: (yield* ReplClock.operations.now()) + COPY_RECEIPT_SECONDS,
+          };
+        }
+      }
+      return undefined;
+    },
+  };
+}
+
+/** One frame drawn with an overlay, by a screen that measures nothing else of its own. */
+function paintOver(
+  frames: ReplFrames,
+  tree: ReplTree<ReplAction>,
+  renderer: ReplRenderer,
+  screen: ReplScreen,
+  compose: ReplCompose,
+  overlay: ReplFrameOverlay | undefined,
+): Operation<ReplPainted> {
+  return paint(
+    frames,
+    tree,
+    renderer,
+    screen,
+    compose,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    overlay,
   );
 }
 
@@ -1677,15 +1993,23 @@ function* drive(
   // One prepared reading, never a model beside a navigation that arrived
   // separately. Everything below assigns both halves together or neither.
   let reading: ReplReading = { model: session.model, navigation: session.navigation };
-  if (session.attend !== undefined) {
+  while (session.attend !== undefined) {
     const loaded = yield* session.attend(state.route.at, state.route.scopes[0]);
-    if (!loaded.ok) {
-      if (options.coldTerminal !== undefined) {
-        yield* options.coldTerminal.takeOver();
-      }
-      return yield* refuse(state, loaded.error.message, options.coldTerminal);
+    if (loaded.ok) {
+      reading = loaded.value;
+      break;
     }
-    reading = loaded.value;
+    if (options.headless !== undefined) {
+      return loaded;
+    }
+    if (options.coldTerminal !== undefined) {
+      yield* options.coldTerminal.takeOver();
+    }
+    // Before the workspace opens, so Retry reads this position again and nothing else.
+    const chosen = yield* refuse(state, openingFailure(loaded.error), options.coldTerminal);
+    if (!chosen.ok) {
+      return chosen;
+    }
   }
   let rendered: ReplRendered | undefined;
   /**
@@ -2826,6 +3150,9 @@ function* drive(
       }
     }
 
+    /** The Error details open in front of the session error page, or none. */
+    let errorDetails: ReplErrorDetails | undefined;
+
     function build(
       candidate: ReplState,
       resolved: ReplReading,
@@ -2847,7 +3174,37 @@ function* drive(
             withView(view.value, { documentFit }),
             projectWorkspace(resolved.model, sidekick, dispatch.queue, follow),
           )
-        : refusedView(candidate, view.error.message, at);
+        : errorPage(candidate, view.error, at);
+    }
+
+    /**
+     * The session error page in place of a reading that cannot be shown.
+     *
+     * What it says is still safe comes from this process: the Round its session
+     * is running and the message this state holds unsent.
+     */
+    function errorPage(candidate: ReplState, error: Error, at: ReplTerminalSize): ReplView {
+      const printing = current.live ? current.printing : undefined;
+      const round = printing === undefined ? undefined : /^entry-(\d+)$/u.exec(printing.entry)?.[1];
+      const view = refusedView(candidate, error.message, at, focused, {
+        opening: false,
+        retry: true,
+        ...(round === undefined
+          ? {}
+          : { running: { round: Number(round), started: current.entryStarted } }),
+        // The Sidekick message this process holds unsent; a Round draft is not it.
+        unsent: candidate.message.length > 0,
+      });
+      // Every frame of this page says what leaving does, including one drawn
+      // ahead of an input, because an attached screen detaches rather than exits.
+      return withView(view, {
+        ...(liveScreen === undefined ? {} : { detachable: true }),
+        ...(errorDetails === undefined
+          ? {}
+          : {
+              errorDetails: { ...errorDetails, kind: errorKind(error), message: error.message },
+            }),
+      });
     }
 
     function* inputView(candidate: ReplState, at: ReplTerminalSize, prepareTabs = false) {
@@ -2856,7 +3213,7 @@ function* drive(
           ? undefined
           : yield* current.attend(candidate.route.at, candidate.route.scopes[0]);
       if (attended !== undefined && !attended.ok) {
-        return refusedView(candidate, attended.error.message, at);
+        return errorPage(candidate, attended.error, at);
       }
       const view = build(candidate, attended?.value ?? reading, at, sidekickReading(candidate));
       // The footer this screen draws, so a geometry question is asked of the
@@ -3135,7 +3492,50 @@ function* drive(
         }
       | undefined;
 
+    /**
+     * Answer what only the session error page offers.
+     *
+     * Retry asks for nothing more: returning starts the next pass, which reads
+     * the history again at the route's own position.
+     */
+    function* answerErrorPage(action: ReplAction): Operation<boolean> {
+      switch (action.kind) {
+        case "retry-restore":
+          return true;
+        case "show-restore-error": {
+          const location = exitLocation(state);
+          errorDetails = {
+            kind: undefined,
+            message: "",
+            session: state.route.execution,
+            command: (yield* ReplHost.operations.command(location)) ?? location,
+            offset: 0,
+          };
+          return true;
+        }
+        case "close-error-details":
+          errorDetails = undefined;
+          return true;
+        case "reading-key":
+          if (errorDetails !== undefined && committedFrame !== undefined) {
+            errorDetails = detailsScrolled(errorDetails, action.key, committedFrame);
+            return true;
+          }
+          return false;
+        default:
+          return false;
+      }
+    }
+
     function* act(event: ReplInputEvent): Operation<boolean> {
+      // The session error page leaves on its own control or Control-C. Escape
+      // puts its details away and otherwise does nothing, so a stray key cannot
+      // stop a running Round.
+      const errorShown = committedFrame?.view.sessionError !== undefined;
+      if (errorShown && event.kind === "key" && event.key === "Escape") {
+        errorDetails = undefined;
+        return false;
+      }
       // The button stays where it was while its details are open in front of it,
       // and pressing it again puts them away.
       if (
@@ -3184,6 +3584,9 @@ function* drive(
         dispatched.ok && dispatched.value.outcome === "action"
           ? dispatched.value.action
           : undefined;
+      if (errorShown && action !== undefined && (yield* answerErrorPage(action))) {
+        return false;
+      }
       // Consecutive arrows share the painted rows, but each starts at the
       // caret left by the previous key.
       let moved: Extract<ReplAction, { readonly kind: "move-caret" }> | undefined;
@@ -4147,7 +4550,7 @@ function* drive(
     // that was resolved, never from the session again: a resize between
     // resolution and commit would otherwise pair this content with navigation
     // taken from a later snapshot.
-    let broken: string | undefined;
+    let broken: Error | undefined;
     let focusPrefix = false;
     const compose: ReplCompose = function* (at): Operation<ReplView> {
       // Route the first narrow frame before reconciliation can remove Message.
@@ -4177,7 +4580,7 @@ function* drive(
       const built =
         broken === undefined
           ? build(candidate, reading, at, sidekickReading(state))
-          : refusedView(state, broken, at, focused);
+          : errorPage(state, broken, at);
       // A new size can turn Source and Output from tabs into two sides or back.
       // The one that was being read keeps focus.
       const side =
@@ -4480,6 +4883,14 @@ function* drive(
             rendered !== undefined &&
             size.columns === rendered.size.columns &&
             size.rows === rendered.size.rows;
+          if (errorDetails !== undefined && committedFrame !== undefined) {
+            errorDetails = detailsScrolled(
+              errorDetails,
+              wake.event.direction === "up" ? "Up3" : "Down3",
+              committedFrame,
+            );
+            continue;
+          }
           const aimed =
             !valid || rendered === undefined
               ? undefined
@@ -4967,7 +5378,8 @@ function* drive(
       // unreadable. There is no prefix for a notice to stand beside, so what
       // this draws is the refused view itself — the same screen a cold open
       // of the same file shows — and the standing reading is not adopted.
-      broken = attempted.broken?.message;
+      const wasBroken = broken;
+      broken = attempted.broken;
       let adopting = attempted.state;
       let candidate = attempted.reading;
       let built =
@@ -5010,9 +5422,14 @@ function* drive(
         }
       }
       if (broken !== undefined) {
-        state = Object.freeze({ ...standing, refusalOwner: "round", refusal: broken });
+        state = unreadableAt(adopting, broken);
       } else if (built !== undefined && built.ok) {
-        state = adopting;
+        // Readable again: the workspace comes back as it was left, without the
+        // reason the error page gave.
+        state =
+          wasBroken !== undefined && adopting.refusal === wasBroken.message
+            ? Object.freeze({ ...adopting, refusal: undefined })
+            : adopting;
         reading = candidate;
         // The readiness may have moved while that refusal was on the screen: the
         // entry it named has finished, or the teardown it named has completed.
@@ -5043,6 +5460,9 @@ function* drive(
       }
       presentedAt = showing();
       rendered = painted.rendered;
+      if (painted.view.sessionError === undefined) {
+        errorDetails = undefined;
+      }
       const previousFocus = committedFrame?.view.focused;
       rememberCommitted(painted);
       presenting = presentedDrawer(painted.view);
@@ -7414,6 +7834,51 @@ function guidanceBottomOf(
  * target, acknowledge nothing and leave the drawn display exactly as it was,
  * which is why they run on the measuring engine and their bytes are discarded.
  */
+/**
+ * The Error details body, fitted to the page.
+ *
+ * Each wrapped row keeps what the wrap took out of the text, so a copy across
+ * it gives back the text as written.
+ */
+function* fitErrorDetails(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  details: ReplErrorDetails,
+): Operation<Result<readonly ReplErrorDetailsRow[]>> {
+  const paragraphs = errorDetailsParagraphs(details);
+  const fitted = yield* fitPlain(
+    renderer,
+    size,
+    paragraphs.map(({ key, text }) => ({ key, text })),
+    size.columns - 2 * ERROR_DETAILS_INDENT,
+  );
+  if (!fitted.ok) {
+    return fitted;
+  }
+  const byKey = new Map(paragraphs.map((one) => [one.key, one] as const));
+  const rows: ReplErrorDetailsRow[] = [];
+  let cursor = 0;
+  for (const piece of fitted.value) {
+    const paragraph = byKey.get(piece.line);
+    const whole = paragraph?.text ?? piece.text;
+    if (!piece.continuation) {
+      cursor = 0;
+    }
+    const at = whole.indexOf(piece.text, cursor);
+    const joinBefore = piece.continuation && at > cursor ? whole.slice(cursor, at) : undefined;
+    cursor = at < 0 ? cursor : at + piece.text.length;
+    rows.push({
+      key: piece.key,
+      text: piece.text,
+      indent: piece.continuation ? piece.indent : 0,
+      heading: paragraph?.heading === true,
+      continuation: piece.continuation,
+      ...(joinBefore === undefined ? {} : { joinBefore }),
+    });
+  }
+  return Ok(rows);
+}
+
 export function* prepareFrame(
   renderer: ReplRenderer,
   view: ReplView,
@@ -7722,14 +8187,17 @@ export function* prepareFrame(
   // A refusal's own explanation, through the same fitter. It and the guidance
   // never share a frame — a refusal is the whole of what its screen says — so
   // one store holds whichever of them this frame is giving.
+  // The session error page wraps its reason inside its own block, after `× `,
+  // one cell short of it so a clipped last row still has room for `…`.
+  const refusalRoom = view.sessionError === undefined ? widths.surfaceBody : RESTORE_WIDTH - 3;
   const refused =
-    workspace || view.refusal === undefined || widths.surfaceBody < 1
+    workspace || view.refusal === undefined || refusalRoom < 1
       ? Ok(undefined)
       : yield* fitPlain(
           renderer,
           view.size,
-          [{ key: "refusal", text: view.refusal }],
-          widths.surfaceBody,
+          view.refusal.split("\n").map((text, index) => ({ key: `refusal:${index}`, text })),
+          refusalRoom,
           guidanceStore,
         );
   if (!refused.ok) {
@@ -7739,6 +8207,13 @@ export function* prepareFrame(
     refused.value === undefined
       ? undefined
       : Object.freeze(refused.value.map((own) => `${" ".repeat(own.indent)}${own.text}`));
+  const errorDetails =
+    view.errorDetails === undefined || profileFor(view.size) === "too-small"
+      ? Ok(undefined)
+      : yield* fitErrorDetails(renderer, view.size, view.errorDetails);
+  if (!errorDetails.ok) {
+    return errorDetails;
+  }
 
   // An empty staged queue has no row to probe, and the staged layout has
   // neither the Entries column nor the guidance block. Its first measured
@@ -8350,6 +8825,7 @@ export function* prepareFrame(
     ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
     drawerHelp,
     refusal: refusalRows,
+    ...(errorDetails.value === undefined ? {} : { errorDetails: errorDetails.value }),
     rail: rail.value,
     drawer: envelope,
     ...(configureDrawer === undefined ? {} : { configureDrawer }),

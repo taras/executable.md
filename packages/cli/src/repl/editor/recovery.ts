@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { join, posix } from "node:path";
 import { readTextFile } from "@effectionx/fs";
+import { type Api, createApi } from "@effectionx/context-api";
 import { API } from "@executablemd/runtime";
 import { scoped } from "effection";
 import type { Operation } from "effection";
@@ -73,6 +74,23 @@ export function* readRecovery(workspace: string): Operation<EditorRecoverySnapsh
   }
   return parsed;
 }
+
+interface EditorRecoveryReadApi {
+  read(workspace: string): Operation<EditorRecoverySnapshot | undefined>;
+}
+
+/**
+ * The editor's startup read of its recovery file, which the REPL program
+ * answers again on Retry without setting the editor up a second time.
+ */
+export const EditorRecoveryRead: Api<EditorRecoveryReadApi> = createApi<EditorRecoveryReadApi>(
+  "EditorRecoveryRead",
+  {
+    *read(workspace: string): Operation<EditorRecoverySnapshot | undefined> {
+      return yield* readRecovery(workspace);
+    },
+  },
+);
 
 type WriteRecoveryResult = "written" | "unavailable" | "stale";
 
