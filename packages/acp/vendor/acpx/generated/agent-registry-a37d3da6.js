@@ -148,6 +148,21 @@ function buildTerminalShellSpawnCommand(command, platform = process.platform) {
 		killProcessGroup: true
 	};
 }
+function resolvePreferredExecutable(command, { env, cwd } = {
+	env: { ...process.env },
+	cwd: process.cwd()
+}) {
+	if (process.platform !== "win32") {
+		if (env.PATH === void 0) return;
+		const searchPath = env.PATH.split(":").filter(Boolean).join(":");
+		env.PATH = searchPath || "/usr/bin:/bin";
+		if (!searchPath) return;
+	}
+	return resolveInstalledExecutable(command, {
+		env,
+		cwd
+	});
+}
 /** Finds an installed entrypoint without executing it. */
 function resolveInstalledExecutable(command, { env, cwd } = {
 	env: process.env,
@@ -194,17 +209,44 @@ async function runTimedExecFile(command, args, options = {}) {
 		timer = setTimeout(() => {
 			if (settled) return;
 			settled = true;
-			const killed = child.kill("SIGKILL");
-			child.stdout?.destroy();
-			child.stderr?.destroy();
-			child.unref();
-			reject(Object.assign(/* @__PURE__ */ new Error(`${command} timed out after ${timeoutMs}ms`), {
+			const { killed, errorOptions } = releaseTimedOutChild(child);
+			reject(Object.assign(new Error(`${command} timed out after ${timeoutMs}ms`, errorOptions), {
 				code: "ETIMEDOUT",
 				killed,
 				signal: "SIGKILL"
 			}));
 		}, timeoutMs);
 	});
+}
+function releaseTimedOutChild(child) {
+	let killed = false;
+	const errors = [];
+	const steps = [
+		() => {
+			killed = child.kill("SIGKILL");
+		},
+		() => child.stdout?.destroy(),
+		() => child.stderr?.destroy()
+	];
+	for (const step of steps) try {
+		step();
+	} catch (error) {
+		errors.push(error);
+	}
+	try {
+		child.unref();
+	} catch (error) {
+		if (!isReleasedChildHandle(error)) errors.push(error);
+	}
+	if (errors.length === 0) return { killed };
+	const cause = errors.length === 1 ? errors[0] : new AggregateError(errors, "Timeout cleanup failed");
+	return {
+		killed,
+		errorOptions: { cause }
+	};
+}
+function isReleasedChildHandle(error) {
+	return error instanceof Error && error.name === "BadResource";
 }
 function normalizeAgentCommandInput(value) {
 	if (typeof value === "string") return { agentCommand: value };
@@ -629,7 +671,7 @@ function inspectAgent(agentId, override, options = {}) {
 	const launch = inspectLaunch(argv, definition.package ? {
 		...definition.package,
 		fallbackCommand: definition.argv.join(" ")
-	} : void 0, options);
+	} : void 0, options, definition.preferInstalled);
 	return {
 		id,
 		name: definition.name,
@@ -648,8 +690,8 @@ function inspectPrerequisites(launch, requiredCommands, options) {
 		requirements: [...launch.kind === "missing" ? launch.requirements : [], ...missingCommands]
 	};
 }
-function inspectLaunch(argv, spec, options) {
-	const command = (options.resolveExecutable ?? resolveInstalledExecutable)(argv[0]);
+function inspectLaunch(argv, spec, options, preferInstalled) {
+	const command = (options.resolveExecutable ?? (preferInstalled ? resolvePreferredExecutable : resolveInstalledExecutable))(argv[0]);
 	if (command) return {
 		kind: "installed",
 		argv: [command, ...argv.slice(1)]
@@ -857,4 +899,4 @@ function normalizeRegistryOverride(value) {
 	if (typeof value === "string") return value.trim() || void 0;
 	return value.length > 0 && value[0]?.length ? [...value] : void 0;
 }
-export { splitCommandLine as A, launchLocalProcess as C, resolveAgentCommandParts as D, requireAgentStdio as E, buildTerminalShellSpawnCommand as F, buildTerminalSpawnCommand as I, readWindowsEnvValue as L, waitForSpawn as M, buildAgentSpawnCommand as N, resolveAgentSessionCwd as O, buildSpawnCommandOptions as P, resolveInstalledExecutable as R, isoNow as S, renderArgvIdentity as T, PROCESS_HELPER_MAX_BUFFER_BYTES as _, createAgentRegistry as a, basenameToken as b, mergeAgentRegistry as c, resolveAgentCommand as d, resolveBuiltInAgentLaunch as f, resolvePreferredInstalledAgentCommand as g, resolvePackageExecBuiltInAgentLaunch as h, DEFAULT_AGENT_NAME as i, waitForChildExit as j, runTimedExecFile as k, normalizeAgentName as l, resolveInstalledBuiltInAgentLaunch as m, AGENT_REGISTRY as n, findBuiltInAgentPackage as o, resolveCanonicalAgentName as p, BUILT_IN_AGENT_PACKAGES as r, listBuiltInAgents as s, AGENT_ARGV_REGISTRY as t, resolveAgentArgv as u, PROCESS_HELPER_TIMEOUT_MS as v, normalizeAgentCommandInput as w, isChildProcessRunning as x, asAbsoluteCwd as y, resolveWindowsExecutablePath as z };
+export { AGENT_ARGV_REGISTRY, AGENT_REGISTRY, BUILT_IN_AGENT_PACKAGES, DEFAULT_AGENT_NAME, PROCESS_HELPER_MAX_BUFFER_BYTES, PROCESS_HELPER_TIMEOUT_MS, asAbsoluteCwd, basenameToken, buildAgentSpawnCommand, buildSpawnCommandOptions, buildTerminalShellSpawnCommand, buildTerminalSpawnCommand, createAgentRegistry, findBuiltInAgentPackage, isChildProcessRunning, isoNow, launchLocalProcess, listBuiltInAgents, mergeAgentRegistry, normalizeAgentCommandInput, normalizeAgentName, readWindowsEnvValue, renderArgvIdentity, requireAgentStdio, resolveAgentArgv, resolveAgentCommand, resolveAgentCommandParts, resolveAgentSessionCwd, resolveBuiltInAgentLaunch, resolveCanonicalAgentName, resolveInstalledBuiltInAgentLaunch, resolveInstalledExecutable, resolvePackageExecBuiltInAgentLaunch, resolvePreferredExecutable, resolvePreferredInstalledAgentCommand, resolveWindowsExecutablePath, runTimedExecFile, splitCommandLine, waitForChildExit, waitForSpawn };

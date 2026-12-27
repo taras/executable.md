@@ -18,8 +18,9 @@ import { chmod } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentPromptEvent } from "@executablemd/agent/api";
+import type { AgentPromptEvent, PromptUsage } from "@executablemd/agent/api";
 import { consumeTurn } from "../src/events.ts";
+import { turnUsage } from "../src/usage.ts";
 import { createAcpRuntime } from "../src/acpx-runtime.ts";
 import type {
   AcpRuntime,
@@ -31,8 +32,9 @@ import type {
 
 /**
  * A fake ACP agent. `XMD_RU_SCRIPT` is a JSON array, one entry per prompt in
- * order: `{ usage?, meta?, delayMs?, accept? }`. `accept: false` withholds the
- * first-turn acceptance update a materializing session waits for.
+ * order: `{ usage?, meta?, delayMs?, accept?, updates?, foreign? }`. `accept:
+ * false` withholds the first-turn acceptance update a materializing session waits
+ * for; `foreign` updates arrive after `updates`, under another session's id.
  */
 const AGENT_SOURCE = `#!/usr/bin/env node
 const script = JSON.parse(process.env.XMD_RU_SCRIPT ?? "[]");
@@ -99,6 +101,9 @@ function handle(request) {
     });
     for (const update of step.updates ?? []) {
       send({ method: "session/update", params: { sessionId, update } });
+    }
+    for (const update of step.foreign ?? []) {
+      send({ method: "session/update", params: { sessionId: "somebody-else", update } });
     }
     const result = { stopReason: "end_turn" };
     if (step.usage !== undefined) {
@@ -420,6 +425,84 @@ describe(
       yield* until(runtime.close({ handle, reason: "test" }).catch(() => undefined));
       expect(unaccepted.materialized).toBe(false);
       expect(unaccepted.result.usage?.response).toEqual(EQUAL);
+    });
+
+    it("RU6: another session's updates change neither the turn's usage, reply nor checkpoint", function* () {
+      const world = yield* useWorld();
+      const runtime = runtimeFor(world, [
+        {
+          usage: EQUAL,
+          meta: { quota: QUOTA, codex: { turnId: "own-turn" } },
+          updates: [{ sessionUpdate: "usage_update", used: 11, size: 100 }],
+          foreign: [
+            {
+              sessionUpdate: "usage_update",
+              used: 99,
+              size: 999,
+              cost: { amount: 5, currency: "USD" },
+              _meta: { codex: { turnId: "ELSEWHERE" } },
+            },
+            { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ELSEWHERE" } },
+            { sessionUpdate: "tool_call", toolCallId: "ELSEWHERE", title: "Call" },
+          ],
+        },
+      ]);
+      const handle = yield* ensureHandle(world, runtime, "ru-foreign");
+      yield* ensure(() => until(runtime.close({ handle, reason: "test" })));
+      const channel = createChannel<AgentPromptEvent, string>();
+      const subscription = yield* channel;
+      const reports: PromptUsage[] = [];
+      const checkpoints: unknown[] = [];
+      const turn = runtime.startTurn({
+        handle,
+        mode: "prompt",
+        text: "review",
+        requestId: randomUUID(),
+        timeoutMs: 20_000,
+      });
+      const task = yield* spawn(() =>
+        consumeTurn(
+          turn,
+          { agent: "fake", session: { sessionKey: "ru-foreign", cwd: world.dir } },
+          channel,
+          () => {},
+          undefined,
+          (_terminal, token) => {
+            checkpoints.push(token);
+          },
+          undefined,
+          undefined,
+          turnUsage((report) => reports.push(report), {
+            agent: "fake",
+            requestId: turn.requestId,
+            host: { host: "deno-source", xmd: { version: "0.0.0-test" } },
+          }),
+        ),
+      );
+      const activity: string[] = [];
+      let event = yield* subscription.next();
+      while (!event.done) {
+        if (event.value.type === "tool_activity") {
+          activity.push(event.value.toolCallId);
+        }
+        event = yield* subscription.next();
+      }
+      yield* task;
+      expect(event.value).toBe("ok");
+      expect(activity).toEqual([]);
+      expect(checkpoints).toEqual([
+        { provider: "codex", kind: "app-server-turn-id", value: "own-turn" },
+      ]);
+      expect(reports).toHaveLength(1);
+      expect(reports[0].readings.filter((reading) => reading.source === "update")).toEqual([
+        { source: "update", scope: "session", kind: "context", used: 11, size: 100 },
+      ]);
+      expect(reports[0].readings.find((reading) => reading.source === "response")).toMatchObject({
+        tokens: EQUAL,
+      });
+      const saved = JSON.stringify(world.records.get(handle.acpxRecordId ?? ""));
+      expect(saved).toContain('"ok"');
+      expect(saved).not.toContain("ELSEWHERE");
     });
   },
 );

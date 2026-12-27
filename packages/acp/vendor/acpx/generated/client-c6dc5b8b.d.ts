@@ -1,6 +1,6 @@
 import { ForkSessionResponse, InitializeResponse, ListSessionsRequest, ListSessionsResponse, PromptResponse, SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
-import { C as NonInteractivePermissionPolicy, E as PermissionStats, O as PromptInput, a as AcpElicitationHandler, f as AcpPermissionHandler, r as AcpClientOptions, w as PermissionMode } from "./session-options-05e7f712.d.ts";
-type AcpControlAuthority = {
+import { AcpClientOptions, AcpElicitationHandler, AcpPermissionHandler, NonInteractivePermissionPolicy, PermissionMode, PermissionStats, PromptInput } from "./session-options-05e7f712.d.ts";
+export type AcpControlAuthority = {
   signal?: AbortSignal;
   assertActive?: () => void;
 };
@@ -50,7 +50,7 @@ type AgentLifecycleSnapshot = {
   running: boolean;
   lastExit?: AgentExitInfo;
 };
-declare class AcpClient {
+export declare class AcpClient {
   private readonly launchProcess;
   private options;
   private connection?;
@@ -229,4 +229,4 @@ declare class AcpClient {
     timeoutMs?: number;
   }): Promise<void>;
 }
-export { AcpControlAuthority as n, AcpClient as t };
+export {};

@@ -1441,7 +1441,7 @@ second usage journal. A transient history stays transient.
     "provenance": {
       "host": "deno-source",
       "xmd": { "version": "0.14.1" },
-      "runtime": { "version": "0.27.0" },
+      "runtime": { "version": "0.27.4" },
       "adapter": { "version": "1.6.2", "digest": "sha256:…" }
     },
     "readings": [
@@ -2114,7 +2114,7 @@ records why Codex runs the host CLI.
 
 ## ACPX provider
 
-`@executablemd/acp` implements the `rootProvider` seam over the ACPX 0.27.0 runtime source closure (the explicit first-turn materialization
+`@executablemd/acp` implements the `rootProvider` seam over the ACPX 0.27.4 runtime source closure (the explicit first-turn materialization
 barrier remains a local patch, recorded with what removes it in
 `packages/acp/vendor/acpx/PROVENANCE.md`). The released `promptStarted`
 transport acknowledgement is not backend acceptance. `createAcpxProvider()`
@@ -2353,14 +2353,13 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   supplies no checkpoint. Released cancelled results can carry raw response
   metadata; XMD associates a checkpoint only with a successful completed
   terminal in `checkpoint.ts` and `events.ts`. Cancellation and failure never
-  acquire one, and no local runtime metadata patch remains. The pinned
-  in-process runtime preserves normalized origin and selected protocol
-  code and message at `failRuntimeTurn`, with `acp.data` holding only a nonblank
-  string `message` and a string `details`, as
-  [ACPX #1141](https://github.com/openclaw/acpx/pull/1141) proposes. The provider
+  acquire one, and no local runtime metadata patch remains. The released
+  runtime returns normalized origin and selected protocol code and message on a
+  failed turn, with `acp.data` holding only a nonblank string `message` and a
+  string `details`. The provider
   saves `data.message` as the flat diagnostic `reason` beside `details`. XMD
   selects the same fields from pre-prompt resume errors and their causes.
-  Arbitrary `acp.data` remains excluded. The shared/queue result projection is unchanged. The generated correction and its matching declaration are recorded in vendor provenance and offline Tier AV.
+  Arbitrary `acp.data` remains excluded.
 - **Serialization.** Prompts for one session run FIFO on that session's queue;
   different sessions run concurrently. A subscription enters that queue before
   any route, ensure or runtime creation for its session, and re-reads the
@@ -2558,7 +2557,7 @@ The existing live-turn/root view shows these separately from reply text. Core
 reply and durable Prompt records retain their text and terminal facts only;
 ordinary providers need not emit these notices.
 
-Stock ACPX 0.27.0 provides no form input. It receives complete readable
+Stock ACPX 0.27.4 provides no form input. It receives complete readable
 question content followed by a precise capability refusal, with the child still
 pending. A capable client or attached UI can answer that same original.
 Standard text/JSON notices remain useful without metadata; quiet output

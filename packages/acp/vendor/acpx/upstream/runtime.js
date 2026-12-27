@@ -1,14 +1,11 @@
-import { A as applyInitialModelSelection, B as createInitialSessionRecord, C as setSessionModeOnOwner, D as connectAndLoadSession, E as withConnectedSession, F as persistSessionOptions, G as recordPromptSubmission, H as cloneSessionConversation, I as sessionOptionsFromRecord, J as AcpClient, K as recordSessionUpdate, L as applyConversation, M as applyRequestedModelIfAdvertised, N as setDesiredModeId, O as applyConfigOptionSelection, P as normalizeSessionOptionShape, R as applyInitializeResultToRecord, T as setSessionModelOnOwner, V as reconcileAgentSessionId, W as recordClientOperation, X as resolveSteeringMethod, _ as cancelSessionPrompt, at as advertisedModelState, c as LiveSessionCheckpoint, dt as RequestedModelUnsupportedError, ft as isRequestedModelUnsupportedError, h as ensureSession, j as applyModelSelection, k as applyConfigOptionsToRecord, l as runPromptTurn, lt as REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, mt as resolveRequestedModelId, pt as resolveRequestedConfigOption, q as cloneSessionAcpxState, r as sendSession, s as DISCARD_OUTPUT_FORMATTER, tt as snapshotEnvNames, ut as REQUESTED_MODEL_UNSUPPORTED_REASONS, v as closeSession, vt as TimeoutError, x as setSessionConfigOptionOnOwner, xt as withTimeout, yt as assertControlAuthority, z as applyLifecycleSnapshotToRecord } from "./queue-owner-runtime-376e499c.js";
-import { O as resolveAgentSessionCwd, a as createAgentRegistry, i as DEFAULT_AGENT_NAME, w as normalizeAgentCommandInput } from "./agent-registry-a37d3da6.js";
+import { AcpClient, DISCARD_OUTPUT_FORMATTER, LiveSessionCheckpoint, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, REQUESTED_MODEL_UNSUPPORTED_REASONS, RequestedModelUnsupportedError, TimeoutError, advertisedModelState, applyConfigOptionSelection, applyConfigOptionsToRecord, applyConversation, applyInitialModelSelection, applyInitializeResultToRecord, applyLifecycleSnapshotToRecord, applyModelSelection, applyRequestedModelIfAdvertised, assertControlAuthority, assertPersistedKeyPolicy, cancelSessionPrompt, cloneSessionAcpxState, cloneSessionConversation, closeSession, compactionSummaryText, connectAndLoadSession, createInitialSessionRecord, ensureSession, extractAcpError, findSession, isAcpResourceNotFoundError, isRequestedModelUnsupportedError, normalizeOutputError, normalizeSessionOptionShape, parseSessionRecord, persistSessionOptions, pruneSessions, readSessionRecord, reconcileAgentSessionId, recordClientOperation, recordPromptSubmission, recordSessionUpdate, resolveRequestedConfigOption, resolveRequestedModelId, resolveSessionRecord, resolveSteeringMethod, runPromptTurn, sendSession, serializeSessionRecordForDisk, sessionOptionsFromRecord, sessionUpdateHasRequiredFields, setDesiredModeId, setSessionConfigOptionOnOwner, setSessionModeOnOwner, setSessionModelOnOwner, snapshotEnvNames, textPrompt, tryCancelOnRunningOwner, withConnectedSession, withTimeout, writePrivateJsonFile } from "./queue-owner-runtime-516db15c.js";
+import { DEFAULT_AGENT_NAME, createAgentRegistry, normalizeAgentCommandInput, resolveAgentSessionCwd } from "./agent-registry-a37d3da6.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { h as isAcpResourceNotFoundError, m as extractAcpError, n as tryCancelOnRunningOwner, p as normalizeOutputError } from "./ipc-c789e01d.js";
-import { c as textPrompt, g as sessionUpdateHasRequiredFields, n as compactionSummaryText } from "./prompt-content-e7639c14.js";
 import fs from "node:fs/promises";
-import { M as writePrivateJsonFile, _ as serializeSessionRecordForDisk, d as readSessionRecord, f as resolveSessionRecord, h as parseSessionRecord, i as findSession, m as assertPersistedKeyPolicy, u as pruneSessions } from "./persistence-082ee9f8.js";
 import { fileURLToPath } from "node:url";
-import { t as watchSession } from "./watch-724d29fd.js";
+import { watchSession } from "./watch-724d29fd.js";
 // src/runtime/public/errors.ts
 var AcpRuntimeError = class extends Error {
 	code;
@@ -183,10 +180,10 @@ const ORIGIN_META_KEYS = [
 * consumers. Empty or unusable values are omitted rather than inferred.
 */
 function extractTextDeltaOrigin(payload) {
-	const messageId = asOptionalString(payload.messageId);
+	const messageId = asString(payload.messageId);
 	const meta = sanitizeOriginMeta(payload._meta);
 	return {
-		...messageId ? { messageId } : {},
+		...messageId?.trim() ? { messageId } : {},
 		...meta ? { meta } : {}
 	};
 }
@@ -349,7 +346,7 @@ function createToolCallEvent(params) {
 	const status = asTrimmedString(params.payload.status);
 	const inputSummary = summarizeToolInput(params.payload.rawInput);
 	const outputSummary = summarizeToolContent(params.payload.content) ?? summarizeToolOutput(params.payload.rawOutput);
-	const toolCallId = asOptionalString(params.payload.toolCallId);
+	const toolCallId = asString(params.payload.toolCallId);
 	const kind = readToolKind(params.payload.kind);
 	const summaryText = status ? `${displayTitle} (${status})` : displayTitle;
 	const detailSummary = params.tag === "tool_call_update" ? outputSummary ?? inputSummary : inputSummary ?? outputSummary;
@@ -719,7 +716,7 @@ async function probeRuntime(options, deps = {}) {
 	const agentCommand = normalizeAgentCommandInput(options.agentRegistry.resolve(agentName));
 	const client = createProbeClient(options, agentName, agentCommand, deps);
 	try {
-		await client.start();
+		await withTimeout(client.start(), options.timeoutMs);
 		return {
 			ok: true,
 			message: "embedded ACP runtime ready",
@@ -971,6 +968,29 @@ function toPromptInput(text, attachments) {
 		throw new AcpRuntimeError("ACP_TURN_FAILED", `Unsupported ACP runtime attachment media type: ${attachment.mediaType}`);
 	}
 	return blocks;
+}
+/**
+* Selects the failure facts a terminal turn result adds beside its message and
+* classification. Only string `data.message` and `data.details` leave the ACP
+* error: agents can put credentials or provider internals in other data fields.
+*/
+function selectedTurnFailureFacts(normalized) {
+	return {
+		...normalized.origin ? { origin: normalized.origin } : {},
+		...normalized.acp ? { acp: selectedAcpFacts(normalized.acp) } : {}
+	};
+}
+function selectedAcpFacts(acp) {
+	const data = isRecord(acp.data) ? acp.data : {};
+	const selected = {
+		...typeof data.message === "string" && data.message.trim() ? { message: data.message } : {},
+		...typeof data.details === "string" ? { details: data.details } : {}
+	};
+	return {
+		code: acp.code,
+		message: acp.message,
+		...Object.keys(selected).length > 0 ? { data: selected } : {}
+	};
 }
 function legacyTerminalEventFromTurnResult(result) {
 	if (result.status === "failed") return {
@@ -1231,6 +1251,7 @@ var AcpRuntimeManager = class {
 		const active = owner.activeTurn;
 		if (active) {
 			const { task, turn } = active;
+			if (!this.ownsTurnUpdate(turn, notification)) return;
 			if (turn.connected) {
 				turn.acpxState = recordSessionUpdate(turn.conversation, turn.acpxState, notification);
 				owner.checkpoint.request();
@@ -1251,8 +1272,16 @@ var AcpRuntimeManager = class {
 			owner.pendingSessionUpdates.push(notification);
 			return;
 		}
+		if (notification.sessionId !== projection.record.acpSessionId) return;
 		projection.record.acpx = recordSessionUpdate(projection.conversation, projection.record.acpx, notification);
 		owner.checkpoint.request();
+	}
+	ownsTurnUpdate(turn, notification) {
+		if (turn.updateSessionId === void 0) {
+			turn.owner.pendingSessionUpdates.push(notification);
+			return false;
+		}
+		return notification.sessionId === turn.updateSessionId;
 	}
 	routeOwnedClientOperation(owner, operation) {
 		const active = owner.activeTurn;
@@ -1868,19 +1897,23 @@ var AcpRuntimeManager = class {
 			this.recordSteerSubmission(turn, prompt, input.requestId);
 			return;
 		}
+		const { requestId } = input;
 		const written = createDeferred();
 		let delivered = false;
-		const promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
+		let promptMessageId;
 		const steered = runPromptTurn({
 			client: turn.client,
 			sessionId: turn.activeSessionId,
 			prompt,
 			timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
 			conversation: turn.conversation,
-			promptMessageId,
+			get promptMessageId() {
+				return promptMessageId;
+			},
 			onPromptRequestWritten: () => {
 				delivered = true;
 				written.resolve();
+				promptMessageId = this.recordSteerSubmission(turn, prompt, requestId);
 			},
 			onElicitation: task.input.onElicitation,
 			onPermissionRequest: task.input.onPermissionRequest,
@@ -2014,6 +2047,7 @@ var AcpRuntimeManager = class {
 			connected,
 			promptMessageId,
 			activeSessionId: record.acpSessionId,
+			updateSessionId: record.acpSessionId,
 			acceptingSteers: true,
 			steeredPrompts: /* @__PURE__ */ new Set()
 		};
@@ -2160,6 +2194,10 @@ var AcpRuntimeManager = class {
 			onConnectedRecord: (connectedRecord) => {
 				connectedRecord.lastPromptAt = isoNow();
 			},
+			onSessionReplacement: (sessionId) => {
+				turn.updateSessionId = sessionId;
+				if (sessionId !== void 0) this.drainPendingSessionUpdates(turn.owner);
+			},
 			onSessionIdResolved: (sessionIdValue) => {
 				turn.activeSessionId = sessionIdValue;
 			}
@@ -2218,7 +2256,8 @@ var AcpRuntimeManager = class {
 				message: normalized.message,
 				...normalized.code ? { code: normalized.code } : {},
 				...normalized.detailCode ? { detailCode: normalized.detailCode } : {},
-				...normalized.retryable !== void 0 ? { retryable: normalized.retryable } : {}
+				...normalized.retryable !== void 0 ? { retryable: normalized.retryable } : {},
+				...selectedTurnFailureFacts(normalized)
 			}
 		};
 	}
@@ -2630,7 +2669,8 @@ function turnFailure(error) {
 			message: normalized.message,
 			code: normalized.code,
 			detailCode: normalized.detailCode,
-			retryable: normalized.retryable
+			retryable: normalized.retryable,
+			...selectedTurnFailureFacts(normalized)
 		}
 	};
 }
@@ -3163,5 +3203,3 @@ function createRuntimeStore(options) {
 	return createFileSessionStore(options);
 }
 export { ACPX_BACKEND_ID, AcpRuntimeError, AcpxRuntime, DEFAULT_AGENT_NAME, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, REQUESTED_MODEL_UNSUPPORTED_REASONS, RequestedModelUnsupportedError, SharedAcpRuntime, createAcpRuntime, createAgentRegistry, createFileSessionStore, createRuntimeStore, createSharedAcpRuntime, decodeAcpxRuntimeHandleState, encodeAcpxRuntimeHandleState, forkAgentSession, inspectAgentModels, isAcpRuntimeError, isRequestedModelUnsupportedError, listAgentSessions };
-
-//# sourceMappingURL=runtime.js.map

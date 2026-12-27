@@ -80,4 +80,3 @@ export declare function createAgentRegistry(params?: {
   overrides?: Record<string, string | string[]>;
 } & AcpAgentInspectionOptions): AcpInspectableAgentRegistry;
 export {};
-//# sourceMappingURL=agent-registry.d.ts.map

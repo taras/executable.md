@@ -76,7 +76,7 @@ const options = () => [
 ];
 const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
 const reply = (id, result) => send({jsonrpc: "2.0", id, result});
-const update = update => send({jsonrpc: "2.0", method: "session/update", params: {sessionId, update}});
+const update = (update, owner = sessionId) => send({jsonrpc: "2.0", method: "session/update", params: {sessionId: owner, update}});
 let buffer = "";
 process.stdin.on("data", chunk => {
   buffer += chunk;
@@ -143,6 +143,11 @@ function respond(request) {
   } else if (request.method === "session/prompt") {
     const text = request.params.prompt.map(block => block.text ?? "").join("");
     const answer = () => {
+    if (text === "foreign") {
+      update({sessionUpdate: "config_option_update", configOptions: options().map(option => ({...option, currentValue: option.id === "model" ? "initial" : "high"}))}, "somebody-else");
+      update({sessionUpdate: "session_info_update", title: "somebody else's title"}, "somebody-else");
+      update({sessionUpdate: "agent_message_chunk", content: {type: "text", text: "somebody else's answer"}}, "somebody-else");
+    }
     if (text !== "no-accept") update({sessionUpdate: "session_info_update", _meta: {"executablemd.session-materialization/v1": {state: "accepted"}}});
     update({sessionUpdate: "agent_message_chunk", content: {type: "text", text: "answer:" + text + (text === "recall-fail" || text === "recall" ? ":" + remembered : "")}});
     if (Object.hasOwn(failures, text)) {

@@ -1144,7 +1144,7 @@ describe("headless child ACP clients", () => {
     const home = yield* useTemporary("xmd-headless-stock-home-");
     const stock = createRequire(new URL("../../acp/package.json", import.meta.url)).resolve("acpx");
     const version = yield* exec("node", { arguments: [stock, "--version"] }).join();
-    expect(version.stdout.trim()).toBe("0.27.0");
+    expect(version.stdout.trim()).toBe("0.27.4");
     const token = "retained-through-stock-two-prompts";
     const source = `<Let as="savedToken" value="${token}" /><Output>{savedToken}</Output>`;
     held.host.fake.script({
