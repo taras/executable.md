@@ -27,6 +27,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
+import type { Selector } from "./affected-tests.ts";
 import { applicableTestFiles, isMarkdownSuite, listTestFiles } from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
@@ -602,7 +603,55 @@ export function describeShard(runtime: Runtime, shard: Shard): string {
   ].join("\n");
 }
 
-const USAGE = `usage: runtime-tests.ts <${RUNTIMES.join("|")}> [<index>/<count> | <test file>...]`;
+const USAGE = `usage: runtime-tests.ts <${RUNTIMES.join("|")}> [<index>/<count> | <test file>...]
+       runtime-tests.ts bun --changed[=<ref>] | --related=<path>`;
+
+/**
+ * The selector `selection` asks for, or `undefined` when it names files.
+ *
+ * A selector stands alone: beside a path or another selector it could mean
+ * their union or their overlap, so the combination is refused.
+ */
+export function parseSelector(selection: string[]): Selector | undefined {
+  if (!selection.some((arg) => /^--(changed|related)(=|$)/.test(arg))) {
+    return undefined;
+  }
+  if (selection.length > 1) {
+    throw new Error(
+      "--changed and --related select tests on their own; remove the other arguments",
+    );
+  }
+  const [flag, value] = selection[0].split(/=(.*)/s);
+  if (flag === "--changed" && value === undefined) {
+    return { by: "changed" };
+  }
+  if (value === undefined || value === "") {
+    throw new Error(
+      `${flag} needs a value: ${flag === "--changed" ? "a ref" : "a path"} after "="`,
+    );
+  }
+  return flag === "--changed" ? { by: "changed", since: value } : { by: "related", path: value };
+}
+
+/**
+ * The Bun test files a change reaches, after reporting how they were chosen.
+ *
+ * Only Bun selects here. Deno has its own `--changed` and `--related`, which
+ * `deno task test` forwards to.
+ */
+export function* affectedBunFiles(selector: Selector, root: URL): Operation<string[]> {
+  // Loaded here because it brings the TypeScript compiler, which no shard needs.
+  const { affectedTests } = yield* until(import("./affected-tests.ts"));
+  const { files, notes } = yield* affectedTests(selector, root);
+  const runnable = new Set(yield* applicableTestFiles("bun", root));
+  for (const note of notes) {
+    console.error(note);
+  }
+  for (const file of files.filter((candidate) => !runnable.has(candidate))) {
+    console.error(`affected, but excluded from bun: ${file}`);
+  }
+  return files.filter((file) => runnable.has(file));
+}
 
 /** The applicable corpus and the recorded weights, resolved into one shard. */
 function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): Operation<Shard> {
@@ -629,7 +678,8 @@ function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): O
  * native invocation, which is what a human debugging the suite wants and what
  * `test:node` and `test:bun` have always done, then each Markdown suite. One
  * `<index>/<count>` is that shard, file by file. Anything else names test files,
- * which run as the whole corpus does.
+ * which run as the whole corpus does. Under Bun, `--changed` and `--related`
+ * choose those files.
  */
 export function* runtimeTests(runtime: string, selection: string[], root: URL): Operation<void> {
   const selected = parseRuntime(runtime);
@@ -657,14 +707,22 @@ export function* runtimeTests(runtime: string, selection: string[], root: URL): 
   const parsed = selection.length === 1 ? parseShardSelection(selection[0]) : undefined;
   if (parsed === undefined) {
     let files: string[];
+    let heading = `named for ${selected}:`;
     try {
-      files = yield* namedTestFiles(selected, selection, root);
+      const selector = selected === "bun" ? parseSelector(selection) : undefined;
+      if (selector === undefined) {
+        files = yield* namedTestFiles(selected, selection, root);
+      } else {
+        files = yield* affectedBunFiles(selector, root);
+        heading =
+          files.length === 0 ? "no bun test file is affected" : `affected for bun: ${files.length}`;
+      }
     } catch (error) {
       console.error(`${error instanceof Error ? error.message : error}\n${USAGE}`);
       yield* exit(1);
       return;
     }
-    console.error([`named for ${selected}:`, ...files.map((file) => `  ${file}`)].join("\n"));
+    console.error([heading, ...files.map((file) => `  ${file}`)].join("\n"));
     yield* exit(yield* runNamedFiles(selected, files, root));
     return;
   }
