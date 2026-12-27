@@ -1887,6 +1887,16 @@ agent installs nothing, and a second one runs what the first put there. An
 embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
+Codex's archive is the whole adapter, so it is installed by unpacking the
+verified bytes this build carries. That step runs no program and reaches no
+network: it needs no npm, registry, `tar` or JavaScript runtime beyond the
+process already running `xmd`. Only ordinary files beneath the archive's package
+directory are written; an archive holding anything else refuses before a file is
+written. Claude's adapter imports packages its archive does not carry, and npm
+installs those. How a snapshot was installed is not part of its identity: a
+published tree whose adapter package still matches its record is reused,
+whichever way it was put there. Launching either adapter still requires `node`.
+
 Each carried adapter keeps two representations of that same invocation. Live
 probing and session execution pass the structured two-member argument vector
 `["node", <entry>]` to ACPX so spaces and platform path separators survive
@@ -1910,12 +1920,13 @@ cleanup behavior retain their existing contracts.
 Codex retains its maintained archive and generated snapshot route, with
 readable source changes and reproducible source/build correspondence under
 release-process-spec.md §11. Its runtime package has no `@openai/codex`
-dependency; fresh materialization contains no Codex CLI or platform executable
-packages. The adapter launches the selected host executable under Availability
-and Host-owned dependencies. Provider identity, first-turn acceptance,
-completed-turn checkpoints and cleanup retain their existing contracts. Every
-other provider retains ordinary registry resolution. The trade-offs are recorded
-in [decision 004](decisions/004-host-installed-codex-cli.md).
+dependency; fresh materialization contains the adapter package alone, and so no
+Codex CLI or platform executable packages. The adapter launches the selected
+host executable under Availability and Host-owned dependencies. Provider
+identity, first-turn acceptance, completed-turn checkpoints and cleanup retain
+their existing contracts. Every other provider retains ordinary registry
+resolution. The trade-offs are recorded in
+[decision 004](decisions/004-host-installed-codex-cli.md).
 
 ### `xmd agent options`
 

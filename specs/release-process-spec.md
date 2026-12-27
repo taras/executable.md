@@ -932,8 +932,8 @@ recovery after the owner dies.
 Linux row. It moves a retained Claude and a retained Codex Sidekick
 chat from Deno to the executable and back in real terminals. With a Claude turn
 held open, each build asks for the session; the owner is then killed and its
-session recovered. Both packaged adapters are real and install from npm; the
-agent CLIs they launch are scripted.
+session recovered. Both packaged adapters are real, and npm installs Claude's
+dependencies; the agent CLIs they launch are scripted.
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
@@ -1100,7 +1100,7 @@ Linux. That module stays the input of the row's suites and of every release.
 
 ### Maintained Codex adapter
 
-Codex retains its maintained archive and generated snapshot route. Its adapter launches the selected host-installed Codex CLI and has no bundled Codex CLI dependency or executable fallback. Readable source changes, exact source, lock and compiler inputs, and a repeatable source build and pack procedure reproduce the shipped executable bytes. The archive, manifest and generated snapshot agree on content and digest. Source, JSR, npm and compiled distributions carry that same adapter. Producer preparation precedes builds and checks, which fetch and install no producer inputs. Fresh materialization contains no @openai/codex or Codex platform executable packages. Both adapters use the existing byte-digest identity; repacking does not migrate saved records or equate another snapshot identity.
+Codex retains its maintained archive and generated snapshot route. Its adapter launches the selected host-installed Codex CLI and has no bundled Codex CLI dependency or executable fallback. Readable source changes, exact source, lock and compiler inputs, and a repeatable source build and pack procedure reproduce the shipped executable bytes. The archive, manifest and generated snapshot agree on content and digest. Source, JSR, npm and compiled distributions carry that same adapter. Producer preparation precedes builds and checks, which fetch and install no producer inputs. The build compiles every dependency the package manifest names into `dist/index.js`, which imports only Node's own modules. The archive is therefore complete, and a host installs it by unpacking it ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)). Fresh materialization contains the adapter package alone, with no @openai/codex or Codex platform executable packages. Both adapters use the existing byte-digest identity; repacking does not migrate saved records or equate another snapshot identity.
 
 Reproducibility covers the adapter bytes only. The host supplies the Codex CLI the adapter launches. Updating that CLI can change ordinary availability and the advertised model catalog without changing the adapter digest. Native-bound work remains governed separately by its exact executable build binding. [Decision 004](decisions/004-host-installed-codex-cli.md) records this trade-off.
 

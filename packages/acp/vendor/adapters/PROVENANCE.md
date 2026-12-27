@@ -187,6 +187,10 @@ operation that could spawn that adapter — the provider's availability probe,
 which is earlier than any `<Session>` request and earlier than any turn. A
 document that opens no `<Session>` installs nothing.
 
+Codex is unpacked from its verified archive, which holds the whole adapter:
+`packages/acp/src/adapter-archive.ts` reads it, and no command runs. Claude's
+archive leaves its remaining dependencies to `npm install`.
+
 Publication is one rename out of a private staging directory, and a marker
 naming the digest is written last and read first. A concurrent run either wins
 that rename or finds the directory already there; both verify before use. An
@@ -253,9 +257,11 @@ selection refuses before inference, and a bad explicit selection never retries
 records and parent environment do not. Explicit custom agent commands keep their
 selection, and native-bound work keeps its observed executable.
 
-The Codex package has no `@openai/codex` dependency, so fresh materialization
-installs no Codex CLI or platform executable package. The repacked snapshot has
-its own digest directory; earlier caches are neither migrated nor reused.
+Fresh materialization installs the Codex adapter package alone. Its build
+compiles in every dependency the package names, none of which is
+`@openai/codex`, so no Codex CLI or platform executable package appears. The
+repacked snapshot has its own digest directory; earlier caches are neither
+migrated nor reused.
 
 ### Claude native close and startup cleanup
 

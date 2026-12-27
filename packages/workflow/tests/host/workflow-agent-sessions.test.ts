@@ -521,11 +521,12 @@ type HostCodexMode =
  * One production workflow Prompt through the carried Codex adapter, with the
  * host CLI replaced by logging copies of the fake App Server. Which copy wrote
  * its log is which executable actually ran.
+ *
+ * The run installs the adapter itself. Its PATH holds Node and the host CLI and
+ * nothing else, so an install that needed npm would fail here.
  */
 function* hostCodexWorkflow(mode: HostCodexMode): Operation<void> {
   const root = yield* useStorageRoot();
-  // Installed here, where npm is reachable: the run's PATH holds only the host.
-  yield* createEmbeddedAdapters(join(root, "adapters")).materialize("codex");
   const bin = join(root, "host bin");
   yield* ensureDir(bin);
   const fixture = fileURLToPath(
