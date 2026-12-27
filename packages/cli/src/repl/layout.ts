@@ -842,6 +842,21 @@ export function composerInputProps(rows: number): ReplBoxProps {
   return { layout: { width: grow(), height: fixed(rows), direction: "ttb" } };
 }
 
+/** The rows the box an instruction is typed in takes: one of text between its edges. */
+export const INSTRUCTION_BOX_ROWS = 1 + COMPOSER_EDGES;
+
+/** The cells of the instruction box its text cannot use: its edges and the cell before the right one. */
+export const INSTRUCTION_BOX_CELLS = 3;
+
+/** The box an instruction about a passage is typed in, whose field brings its own left padding. */
+export function instructionBoxProps(focused: boolean, width: number): ReplBoxProps {
+  const props = composerOutlineProps(focused);
+  return {
+    ...props,
+    layout: { ...props.layout, width: fixed(width), direction: "ltr", padding: { right: 1 } },
+  };
+}
+
 /**
  * One column of the body, stacked. `undefined` grows into what is left.
  *

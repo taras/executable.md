@@ -61,6 +61,12 @@ const OUTPUT_REGION: ReplFocusRegion = Object.freeze({
   rank: 2.5,
   axis: "vertical",
 });
+/** The box an instruction about the selected passage is typed in, before its own buttons. */
+const INSTRUCTION_REGION: ReplFocusRegion = Object.freeze({
+  key: "document-instruction",
+  rank: 2.55,
+  axis: "horizontal",
+});
 /** What a selected passage offers or is answering, reached straight from the text it is about. */
 const PASSAGE_REGION: ReplFocusRegion = Object.freeze({
   key: "document-passage",
@@ -413,7 +419,10 @@ function screenPlacement(
   if (key === DOCUMENT_INPUT) {
     return { region: selected, entry: 0 };
   }
-  if (key === DOCUMENT_ASK_INPUT || key.startsWith("document:passage:control:")) {
+  if (key === DOCUMENT_ASK_INPUT) {
+    return { region: outlet(INSTRUCTION_REGION, facts), entry: 0 };
+  }
+  if (key.startsWith("document:passage:control:")) {
     return { region: outlet(PASSAGE_REGION, facts), entry: 0 };
   }
   if (key === "document:open" || key.startsWith("document:control:")) {

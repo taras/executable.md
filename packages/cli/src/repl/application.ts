@@ -107,6 +107,9 @@ import {
   BODY_GUTTER,
   fittedPartProps,
   fittedRowProps,
+  INSTRUCTION_BOX_CELLS,
+  INSTRUCTION_BOX_ROWS,
+  instructionBoxProps,
   passageTriggerProps,
   flatten,
   GROWING_STACK_PROPS,
@@ -19570,6 +19573,9 @@ function workspaceControls(
   return items;
 }
 
+/** What an empty instruction box shows. Presentation only: never part of the instruction. */
+const INSTRUCTION_PLACEHOLDER = "What should change?";
+
 /** What an empty Sidekick composer shows. Presentation only: never part of the message. */
 const MESSAGE_PLACEHOLDER = "Send sidekick a message";
 
@@ -19715,7 +19721,7 @@ export function documentPassageRowCount(
     case "ready":
       return 0;
     case "drafting":
-      return 1 + (passage.notice === undefined ? 0 : 1) + controlCount;
+      return INSTRUCTION_BOX_ROWS + (passage.notice === undefined ? 0 : 1) + controlCount;
     case "running":
       return 1 + controlCount;
     case "conflict":
@@ -19759,19 +19765,18 @@ function documentPassageItems(
       break;
     case "drafting":
       rows.push([
-        field(
-          DOCUMENT_ASK_INPUT,
-          `${" ".repeat(Math.max(0, gutter - 1))}Ask: `,
-          passage.caret.value,
-          "document-ask",
-          styleOf("field-value"),
-          {
-            field: String(loaded),
-            caret: passage.caret,
-            here: focused,
-          },
-        ),
+        field(DOCUMENT_ASK_INPUT, "", passage.caret.value, "document-ask", styleOf("field-value"), {
+          field: String(loaded),
+          caret: passage.caret,
+          here: focused,
+        }),
+        ...(passage.caret.value === ""
+          ? [line("document:passage:placeholder", INSTRUCTION_PLACEHOLDER, styleOf("metadata"))]
+          : []),
       ]);
+      if (visibleRows >= INSTRUCTION_BOX_ROWS) {
+        rows.push(...Array.from({ length: INSTRUCTION_BOX_ROWS - 1 }, () => []));
+      }
       if (passage.notice !== undefined) {
         rows.push([
           line(
@@ -21285,11 +21290,12 @@ function workspacePresentation(input: {
     idPrefix: string,
     region: ReplRegion,
     room: number | undefined,
-    trailing: boolean,
+    /** Which edge the buttons stand at: a footer's, or a body's right or left one. */
+    align: "footer" | "body" | "left",
     leftInset = BODY_GUTTER,
   ): readonly ReplBox[] => {
     const rows: ReplCandidate[][] = [];
-    const inset = trailing ? 0 : leftInset;
+    const inset = align === "footer" ? 0 : leftInset;
     let left = 0;
     for (const one of items) {
       const cells = one.text.length + WORKSPACE_DRAFT_GAP;
@@ -21306,15 +21312,18 @@ function workspacePresentation(input: {
       box({
         id: `${idPrefix}:${at}`,
         region,
-        props: trailing ? roundFooterRowProps(room) : partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
+        props:
+          align === "footer"
+            ? roundFooterRowProps(room)
+            : partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
         children: [
-          trailing
-            ? spacer(`${idPrefix}:${at}:space`, region)
-            : box({
+          align === "left"
+            ? box({
                 id: `${idPrefix}:${at}:inset`,
                 region,
                 props: statedPartProps(Math.max(0, inset - WORKSPACE_DRAFT_GAP)),
-              }),
+              })
+            : spacer(`${idPrefix}:${at}:space`, region),
           ...parts(
             own.map((one) => one.key),
             region,
@@ -21330,7 +21339,13 @@ function workspacePresentation(input: {
     room: number | undefined,
     trailing: boolean,
   ): readonly ReplBox[] =>
-    controlRows(startingWith(DOCUMENT_CONTROL), "box:document:actions", region, room, trailing);
+    controlRows(
+      startingWith(DOCUMENT_CONTROL),
+      "box:document:actions",
+      region,
+      room,
+      trailing ? "footer" : "left",
+    );
 
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
@@ -21433,6 +21448,59 @@ function workspacePresentation(input: {
     ];
     const heading = document === undefined ? [] : documentName(document, footer);
     const open = byKey("document:open").length > 0;
+    /** The instruction box, or its text alone while too little of the pane is left for the box. */
+    const instructionBoxes = (
+      region: ReplRegion,
+      room: number | undefined,
+      inset: number,
+      visible: number,
+    ): readonly ReplBox[] => {
+      const boxed = visible >= INSTRUCTION_BOX_ROWS;
+      const hint = byKey("document:passage:placeholder");
+      return byKey(DOCUMENT_ASK_INPUT).map((one) => {
+        const width = Math.max(INSTRUCTION_BOX_CELLS + 1, (room ?? 0) - inset);
+        const typed = [
+          // An empty field is its left padding and its caret, and the hint follows them.
+          box({
+            ...rowBox(
+              one,
+              region,
+              hint.length > 0 ? 2 : boxed ? width - INSTRUCTION_BOX_CELLS : width,
+            ),
+            // The box's own edge shows focus, as the Sidekick composer's does.
+            style: boxed ? styleOf("field-value") : one.style,
+          }),
+          ...hint.map((own) =>
+            box({ ...rowBox(own, region, undefined), props: fittedRowProps(0) }),
+          ),
+        ];
+        return box({
+          id: "box:document:passage:instruction",
+          region,
+          props: partsRowProps(boxed ? INSTRUCTION_BOX_ROWS : 1, 0, room),
+          children: [
+            box({
+              id: "box:document:passage:instruction:inset",
+              region,
+              props: statedPartProps(inset),
+            }),
+            ...(boxed
+              ? [
+                  box({
+                    id: "box:document:passage:instruction:outline",
+                    region,
+                    props: instructionBoxProps(
+                      (focusClaim(view) ?? view.focused) === DOCUMENT_ASK_INPUT,
+                      width,
+                    ),
+                    children: typed,
+                  }),
+                ]
+              : typed),
+          ],
+        });
+      });
+    };
     const documentBodyChildren = (): readonly ReplBox[] => {
       const docBoxes = startingWith("document:value:").map((one) =>
         box({ ...rowBox(one, region, undefined), props: fittedRowProps(0) }),
@@ -21469,7 +21537,7 @@ function workspacePresentation(input: {
         return docBoxes;
       }
       const inlineBoxes = [
-        ...byKey(DOCUMENT_ASK_INPUT).map((one) => rowBox(one, region, documentWidth)),
+        ...instructionBoxes(region, documentWidth, passageGutter, inlineGap.rows),
         ...byKey("document:passage:notice").map((one) => rowBox(one, region, documentWidth)),
         ...byKey("document:passage:status").map((one) => rowBox(one, region, documentWidth)),
         ...byKey("document:passage:header").map((one) => rowBox(one, region, documentWidth)),
@@ -21481,7 +21549,7 @@ function workspacePresentation(input: {
           "box:document:passage:actions",
           region,
           documentWidth,
-          false,
+          "body",
           passageGutter,
         ),
       ].slice(0, inlineGap.rows);

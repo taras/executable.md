@@ -441,8 +441,8 @@ function passageReadingOf(
         caret: passage.caret,
         ...(passage.notice === undefined ? {} : { notice: passage.notice }),
         controls: [
-          button("ask-send", "Send", "commit", passage.caret.value.trim().length > 0),
           button("ask-cancel", "Cancel"),
+          button("ask-send", "Ask", "commit", passage.caret.value.trim().length > 0),
         ],
       });
     case "starting":
@@ -451,7 +451,7 @@ function passageReadingOf(
         range,
         lines,
         caret: passage.caret,
-        controls: [button("ask-send", "Send", "commit", false), button("ask-cancel", "Cancel")],
+        controls: [button("ask-cancel", "Cancel"), button("ask-send", "Ask", "commit", false)],
       });
     case "running": {
       const { status } = passage;
