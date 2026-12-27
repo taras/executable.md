@@ -35,14 +35,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { hostClaudeExecutable, hostCodexExecutable } from "@executablemd/runtime";
-import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
+import { createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import process from "node:process";
 import { until } from "effection";
 import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
@@ -153,8 +153,8 @@ function parseMarker(raw: string): Published | undefined {
 
 /**
  * Package-private marker on factory-built {@link EmbeddedAdapters} instances
- * carrying the structured two-member launch pairs alongside their legacy XMD
- * command strings. Defined as an own enumerable symbol so object-spread
+ * carrying the structured launch pairs alongside their legacy XMD command
+ * strings. Defined as an own enumerable symbol so object-spread
  * decorators (such as `{ ...embedded, *materialize() {} }`) preserve it, while
  * injected command-only test adapters remain unqualified.
  */
@@ -196,9 +196,9 @@ export interface EmbeddedAdapters {
    *
    * Answers before the adapter is on disk, because the path is the snapshot's
    * digest beneath a known root. Session keys, ownership tuples, routes and
-   * selector matching compare against this spelling; live execution passes the
-   * structured `["node", executablePath]` vector through the overlay so spaces
-   * and platform path separators survive without command-line splitting.
+   * selector matching compare against this spelling; live execution passes a
+   * structured vector through the overlay so spaces and platform path separators
+   * survive without command-line splitting.
    */
   command(provider: string): string;
   /**
@@ -247,8 +247,7 @@ function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
  * The legacy quoted XMD command coordinate for one materialized adapter entry.
  *
  * Kept byte-for-byte for XMD session keys, ownership tuples, routes, selector
- * matching and legacy records. Live execution passes the structured
- * `["node", entry]` vector instead.
+ * matching and legacy records. Live execution passes a structured vector instead.
  */
 function legacyCommandFor(entry: string): string {
   return `node "${entry.replaceAll('"', '\\"')}"`;
@@ -413,6 +412,69 @@ export interface EmbeddedAdapterObservers {
 }
 
 /**
+ * What a host states about the adapters it creates, beside where they go.
+ */
+export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
+  /**
+   * The complete invocation that starts this program again, from a host that
+   * answers {@link isCarriedAdapterMode} before it parses anything public. Codex's
+   * adapter then runs in this program. Without it, `node` runs both.
+   */
+  readonly relaunch?: readonly string[];
+}
+
+/**
+ * The internal first argument that asks this program to be the carried adapter.
+ *
+ * An execution mode rather than a command: it appears in no help and no public
+ * grammar.
+ */
+const CARRIED_ADAPTER_MODE = "__xmd-carried-adapter";
+
+/**
+ * The one adapter a program can stand in for `node` with. Claude's hands its CLI a
+ * hook that names `process.execPath`, which has to be a JavaScript runtime.
+ */
+const RELAUNCHED_PROVIDER = "codex";
+
+/** Whether these arguments ask this program to be its carried adapter. */
+export function isCarriedAdapterMode(argv: readonly string[]): boolean {
+  return argv[0] === CARRIED_ADAPTER_MODE;
+}
+
+/**
+ * The adapter entry an internal launch names, once it has proven to be the one this
+ * build carries.
+ *
+ * The path is an argument, and any caller can write one. It has to be the carried
+ * adapter's own path beneath some store, and the package there has to hold exactly
+ * the carried files. The marker beside a tree is not asked: whoever wrote another
+ * file there could have written that as well.
+ */
+export function* carriedAdapterEntry(argv: readonly string[]): Operation<string> {
+  const snapshot = CODEX_SNAPSHOTS.find((one) => one.provider === RELAUNCHED_PROVIDER);
+  const [, entry, ...rest] = argv;
+  if (snapshot !== undefined && entry !== undefined && rest.length === 0 && isAbsolute(entry)) {
+    const root = entry.slice(0, -entryPoint("", snapshot).length);
+    if (entry === entryPoint(root, snapshot)) {
+      const files = readPackageArchive(verifiedBytes(`${snapshot.provider} adapter`, snapshot));
+      const modules = join(root, snapshot.sha256, "node_modules");
+      if (
+        yield* holds(
+          modules,
+          files.map((file) => ({ ...file, path: `${snapshot.package}/${file.path}` })),
+        )
+      ) {
+        return entry;
+      }
+    }
+  }
+  throw new AdapterSnapshotError(
+    `an internal launch did not name the ${RELAUNCHED_PROVIDER} adapter this build carries`,
+  );
+}
+
+/**
  * The embedded adapters, materializing beneath `root`.
  *
  * `root` is host-owned private state. Nothing a document can name reaches it,
@@ -421,7 +483,7 @@ export interface EmbeddedAdapterObservers {
  */
 export function createEmbeddedAdapters(
   root: string,
-  observers: EmbeddedAdapterObservers = {},
+  options: EmbeddedAdapterOptions = {},
 ): EmbeddedAdapters {
   const byProvider = new Map(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => [snapshot.provider, snapshot]),
@@ -625,7 +687,7 @@ export function createEmbeddedAdapters(
       yield* ensure(() => releaseTicket(claims, mine));
 
       for (let attempt = 0; attempt < RECOVERY_ATTEMPTS; attempt += 1) {
-        const observe = observers.beforeRecoveryElection;
+        const observe = options.beforeRecoveryElection;
         if (observe !== undefined) {
           yield* observe();
         }
@@ -660,7 +722,7 @@ export function createEmbeddedAdapters(
       }
 
       yield* scoped(function* () {
-        const observe = observers.beforeRecoveryCleanup;
+        const observe = options.beforeRecoveryCleanup;
         if (observe !== undefined) {
           yield* observe();
         }
@@ -694,9 +756,14 @@ export function createEmbeddedAdapters(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => {
       const entry = entryPoint(root, snapshot);
       const argv = Object.freeze(["node", entry] as const);
-      const legacyCommand = legacyCommandFor(entry);
-      const renderedCommand = agentCommandIdentity(argv);
-      return [snapshot.provider, Object.freeze({ legacyCommand, renderedCommand, argv })];
+      const live =
+        options.relaunch !== undefined && snapshot.provider === RELAUNCHED_PROVIDER
+          ? Object.freeze([...options.relaunch, CARRIED_ADAPTER_MODE, entry])
+          : argv;
+      return [
+        snapshot.provider,
+        Object.freeze({ legacyCommand: legacyCommandFor(entry), argv, live }),
+      ];
     }),
   );
 
@@ -799,8 +866,9 @@ export function createEmbeddedAdapters(
  *
  * `resolve` answers without touching the disk on both paths. For factory-built
  * embedded adapters whose command and entry path remain unchanged, it returns a
- * fresh `["node", executablePath]` argument vector carrying its released quoted
- * `command()` coordinate privately on that vector, so delegating registry
+ * fresh copy of the vector this host launches, `["node", executablePath]` unless
+ * the host relaunches itself. That vector privately carries the released quoted
+ * `command()` coordinate and the vector records keep, so delegating registry
  * decorators (such as the REPL's headless-children wrapper) preserve XMD
  * session keys, routes, ownership, host selection and store compatibility while
  * replaced registries receive no conversion. Injected command-only adapters

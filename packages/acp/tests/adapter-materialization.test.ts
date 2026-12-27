@@ -308,6 +308,26 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(delegated.resolve("customString")).toBe("custom-agent --acp");
     expect(delegated.resolve("customArray")).toEqual(["custom-agent", "--acp"]);
 
+    // A host that relaunches itself changes how Codex starts and nothing else: not
+    // the coordinate, the entry, Claude, or an override that replaced the command.
+    const relaunching = createEmbeddedAdapters(root, { relaunch: ["/opt/my tools/xmd"] });
+    const relaunched = overlaidAdapterRegistry(relaunching, baseline);
+    expect(relaunched.resolve("codex")).toEqual([
+      "/opt/my tools/xmd",
+      "__xmd-carried-adapter",
+      adapters.executablePath("codex"),
+    ]);
+    expect(relaunched.resolve("claude")).toEqual(["node", adapters.executablePath("claude")]);
+    for (const provider of ["codex", "claude"]) {
+      expect(relaunching.command(provider)).toBe(adapters.command(provider));
+      expect(resolveAgentCommand(relaunched, provider)).toBe(adapters.command(provider));
+    }
+    expect(
+      overlaidAdapterRegistry({ ...relaunching, command: () => "custom-codex" }, baseline).resolve(
+        "codex",
+      ),
+    ).toBe("custom-codex");
+
     // Everything else is ACPX's, byte for byte. Carrying a Codex adapter is not
     // a reason for a run to stop being able to use Gemini, and a registry that
     // refused one would be making a far larger claim than this work needs.

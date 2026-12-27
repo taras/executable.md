@@ -1907,18 +1907,51 @@ A published tree is checked before every use, and reused as it is when it passes
 A tree that fails is replaced at the same path under recovery ownership. How a
 snapshot was installed is not part of its identity, and neither are its
 dependencies: a tree that npm installed with the carried versions is reused, and
-one that npm resolved to other versions is replaced once. Launching either adapter
-still requires `node`.
+one that npm resolved to other versions is replaced once.
 
-Each carried adapter keeps two representations of that same invocation. Live
-probing and session execution pass the structured two-member argument vector
-`["node", <entry>]` to ACPX so spaces and platform path separators survive
-without command-line splitting or Windows raw-string refusal; the adapter entry
-is separate from the host-selected `claude` or `codex` CLI executable that the
-adapter launches privately. Session keys, ownership tuples, construction routes,
-usage attribution and host selector matching retain the released quoted command
-spelling `node "<entry>"`, keeping existing placement and ownership intact
-across releases.
+How a host launches a carried adapter and how a session records it are separate
+facts.
+
+**What is recorded is the same on every host.** Session keys, ownership tuples,
+construction routes, usage attribution and host selector matching use the released
+quoted command `node "<entry>"`. A saved session holds that command and, beside it,
+the vector `["node", <entry>]`. A record from a release that saved the command alone
+is continued through exact resume and then holds both. Every host that shares a
+store therefore reads the same records, whichever host wrote them.
+
+**What is launched is the host's own.** Live probing and session execution pass ACPX
+a structured argument vector, so spaces and platform path separators survive without
+command-line splitting or Windows raw-string refusal:
+
+| Host | Codex | Claude |
+| --- | --- | --- |
+| Standalone Bun `xmd` | `[<xmd>, "__xmd-carried-adapter", <entry>]` | `["node", <entry>]` |
+| Every other host | `["node", <entry>]` | `["node", <entry>]` |
+
+The standalone executable is a JavaScript runtime, so it runs Codex's adapter
+itself and needs no `node`. Claude's adapter gives its CLI a hook that names the
+running executable, which has to be a runtime that runs a script by its path, so
+it still requires `node`.
+
+ACPX compares a record with what it would launch. The provider gives it a view of
+the session store in which a record in the released form reads as this host's
+launch, and is written back in the released form. The translation covers only a
+launch this build resolved for an adapter it carries. A custom command, a pinned
+one and a replaced registry entry are launched and recorded as they were given.
+The [diagnostic profile](#diagnostic-profile) states its own sandboxed `node` command
+and is one of these.
+
+`__xmd-carried-adapter` is an internal execution mode of the standalone executable
+and absent from its help and grammar. It is answered before anything public is
+parsed. It takes one path and runs only the Codex adapter: the path must be that
+adapter's own beneath an adapter store, and the package there must hold exactly the
+files this build carries. Anything else is refused with exit code 1 before any of it
+runs. The adapter then has the process's standard streams to itself and sees the
+arguments `node <entry>` would give it. No environment variable selects the mode, so
+the Codex CLI the adapter starts inherits nothing from it.
+
+The adapter entry is separate from the host-selected `claude` or `codex` CLI
+executable that the adapter launches privately.
 
 Claude's snapshot is generated during `deno task deps` from exact public
 adapter source, pinned SDK input and readable source patches. `deno task setup`

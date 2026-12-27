@@ -49,6 +49,11 @@ export interface MachineSessionAssembly {
   advertiseClientNativeAttachment: readonly string[];
   /** What this host states about its own build, for the Prompt usage its turns retain. */
   usage?: PromptUsageHost;
+  /**
+   * The invocation that starts this copy again as a carried adapter, from a host
+   * that is the JavaScript runtime itself. Elsewhere `node` runs them.
+   */
+  adapterRelaunch?: readonly string[];
 }
 
 /** This host's session coordinator, or nothing when it cannot provide one. */

@@ -904,7 +904,8 @@ Bun its system translates. The rows cover glibc Linux and no other. Every row
 checks out line endings unchanged, because the executable embeds Markdown.
 
 The Windows row leaves out what needs a POSIX terminal: the reopened REPL session
-and the Sidekick suite below. It therefore says nothing about the REPL or its
+and the Sidekick suite below. It also leaves out the carried adapter suite, whose
+stand-ins are shell scripts. It therefore says nothing about the REPL or its
 terminal engine on Windows.
 
 The same job runs `scripts/tests/advisory-lock.test.ts`: real processes contend
@@ -934,6 +935,14 @@ chat from Deno to the executable and back in real terminals. With a Claude turn
 held open, each build asks for the session; the owner is then killed and its
 session recovered. Both packaged adapters are real; the agent CLIs they launch
 are scripted.
+
+`scripts/tests/carried-adapter-parity.test.ts` runs the executable on every macOS
+and Linux row with a `PATH` that holds a scripted Codex CLI, compiled so that it
+needs no runtime, and failing stand-ins for Node, Bun, Deno and the package
+managers. A first turn installs the carried Codex adapter into an empty store and a
+second process reuses it. A chat the Deno `xmd` saved is continued and then
+continued by Deno again. The internal launch refuses every file but the carried
+adapter ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the

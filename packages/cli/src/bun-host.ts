@@ -9,6 +9,8 @@ import { action, createSignal, main, run, spawn, withResolvers } from "effection
 import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 import { isReplSubmit, runReplSubmit } from "./sidekick-acp/submit.ts";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
+import { carriedAdapterEntry, isCarriedAdapterMode } from "@executablemd/acp/embedded-adapters";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
@@ -27,13 +29,33 @@ import { useBunService } from "./bun-service.ts";
 export interface BunHost {
   /** The complete invocation that launches this copy again, without arguments. */
   readonly command: readonly string[];
-  /** The standalone executable, when this copy is one. */
+  /** The standalone executable, when this copy is one. It runs a carried adapter itself. */
   readonly binary?: string;
   readonly upgrade: UpgradeAssembly;
 }
 
+/**
+ * Be the carried adapter: the module a launch named, on this process's own standard
+ * streams, seeing the arguments `node <entry>` would have given it. Nothing of `xmd`
+ * is running beside it.
+ */
+async function runCarriedAdapter(argv: readonly string[]): Promise<void> {
+  let entry: string;
+  try {
+    entry = await run(() => carriedAdapterEntry(argv));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
+  process.argv = [process.execPath, entry];
+  await import(pathToFileURL(entry).href);
+}
+
 export async function runBunHost(host: BunHost): Promise<void> {
-  if (isReplSubmit(process.argv.slice(2))) {
+  if (host.binary !== undefined && isCarriedAdapterMode(process.argv.slice(2))) {
+    await runCarriedAdapter(process.argv.slice(2));
+  } else if (isReplSubmit(process.argv.slice(2))) {
     try {
       process.exitCode = await run(function* () {
         const signals = createSignal<void, never>();
@@ -108,7 +130,10 @@ export async function runBunHost(host: BunHost): Promise<void> {
         host.upgrade,
         (options) => readInputStream(process.stdin, options),
         importPluginModule,
-        useBunMachineSessions(),
+        {
+          ...useBunMachineSessions(),
+          ...(host.binary === undefined ? {} : { adapterRelaunch: host.command }),
+        },
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );
     });

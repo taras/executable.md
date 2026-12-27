@@ -33,6 +33,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Bun installs in the native rows | [DEC-032](#dec-032-the-native-bun-rows-validate-the-lock-before-a-frozen-install); [the release process specification](release-process-spec.md#the-native-dependency-phase) owns current behavior. |
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
 | Claude's dependencies carried and verified | [DEC-041](#dec-041-claudes-dependencies-are-carried-and-checked-against-what-is-carried); [the ACP client specification](acp-client-spec.md#adapter-snapshots) and [the release process specification](release-process-spec.md#11-prepared-claude-adapter) own current behavior. |
+| Codex's adapter run by the standalone Bun executable | [DEC-042](#dec-042-the-standalone-bun-executable-runs-codexs-adapter-itself); [the ACP client specification](acp-client-spec.md#adapter-snapshots) owns current behavior. |
 | Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 | Markdown preparation with Bun, and where it is proved | [DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it); [the release process specification](release-process-spec.md#preparing-the-markdown-module-with-bun) owns current behavior. |
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
@@ -1879,3 +1880,39 @@ when a dependency differs.
 A tree whose dependencies npm resolved to other versions is replaced once, at the
 next use. A new dependency upstream stops the preparation until the recipe pins it.
 The module grows by 5.8 MB, and checking a tree reads 282 more files.
+
+## DEC-042: The standalone Bun executable runs Codex's adapter itself
+
+**Status:** Decided
+
+**Date:** 2026-12-27
+
+### Context
+
+A carried adapter is a JavaScript file that `node` ran, so an executable that carries
+its own runtime still needed Node installed. The launch vector was also what a saved
+session recorded, and ACPX continues a record in place only when the two agree.
+
+### Decision
+
+The executable starts itself with an internal first argument and the adapter's path,
+and that process becomes the adapter once the files match the ones the build carries.
+The live vector and the recorded one are separate. Records keep `["node", <entry>]`,
+and the provider's private store view translates between them.
+
+### Alternatives
+
+- Recording the new vector would put the executable's path in every session. Moving
+  `xmd` would change it, and an older host would find a launch it cannot use.
+- `BUN_BE_BUN` makes the executable act as Bun. It is inherited, and a Codex CLI built
+  with Bun then acts as Bun too and answers no turn.
+- A mode that runs any script would make `xmd` a general runner for files nobody
+  verified.
+
+### Consequences
+
+Codex needs only its own CLI on the host. Starting its adapter loads the whole
+executable, which takes a few hundred milliseconds longer than `node`. An executable
+replaced by a build that carries another adapter refuses the earlier one's path, so a
+process still running from before the replacement cannot start Codex again. Claude
+still needs `node` until its hook names a runtime.

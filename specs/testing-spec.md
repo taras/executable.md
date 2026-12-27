@@ -1308,9 +1308,11 @@ diagnostics. Three cover REPL issues, push and repositories.
 
 The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
-`bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
-`scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
-terminals and signals and runs only on macOS and Linux; on the Windows x64 row,
+`bun-session-ownership.test.ts`, `bun-sidekick-sessions.test.ts` and
+`carried-adapter-parity.test.ts` from `scripts/tests/` outside all three shard
+matrices. Sidekick drives POSIX terminals and signals, and the carried adapter
+suite puts shell stand-ins on `PATH`, so both run only on macOS and Linux; on the
+Windows x64 row,
 `bun-session-ownership.test.ts` additionally runs its real embedded Claude and
 Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm as
 explicit host prerequisites, covering spaced paths, legacy string-only resume,
@@ -1332,7 +1334,7 @@ module with `scripts/verify-ghostty-bun.ts` within two minutes
 Each row runs its remaining suites and the separate Bun setup proof even when a
 check or an earlier suite fails, gated by
 `!cancelled() && steps.host.outcome == 'success'` so no failure masks another.
-After the four suites, the three receiving targets (`x86_64-apple-darwin`,
+After the five suites, the three receiving targets (`x86_64-apple-darwin`,
 `aarch64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`) download their
 matching verified transfer packet (`bun-markdown` or `bun-markdown-tty`) into
 runner temp, and every row runs `scripts/test-bun-setup.ts` within 35 minutes in
