@@ -28,8 +28,8 @@ function cell(shown: ScreenReading, text: string, offset = 0) {
 function* opened(page: ReplPage, from: string, to: string): Operation<ScreenReading> {
   const shown = page.screen();
   yield* page.drag(cell(shown, from), cell(shown, to, to.length - 1));
-  yield* page.until("Ask Sidekick", (one) => one.shows("Ask Sidekick"));
-  yield* page.press("Ask Sidekick");
+  yield* page.until("Change", (one) => one.shows("Change"));
+  yield* page.press("Change");
   return yield* page.until("the instruction box", (one) => one.shows(HINT));
 }
 
@@ -43,7 +43,7 @@ for (const size of EDITOR_SIZES) {
   describe(`Passage instruction at ${size.columns}x${size.rows}`, () => {
     beforeEach(journalBeforeEach(OWNER));
 
-    it("stands in a box as wide as the text, above Cancel and Ask at its right edge", function* () {
+    it("stands in a box as wide as the text, above Cancel and Change at its right edge", function* () {
       const { page } = yield* openDocument(size, SOURCE);
       const before = page.screen();
       const shown = yield* opened(page, "row 02", "row 03");
@@ -59,7 +59,7 @@ for (const size of EDITOR_SIZES) {
       expect(middle.length).toBe(top.length);
       expect(top.indexOf("┌")).toBe(row(shown, under).indexOf("row 03"));
       expect(middle).toMatch(/│ {2}What should change\? +│$/);
-      expect(actions).toMatch(/ {2}Cancel {3}Ask$/);
+      expect(actions).toMatch(/ {2}Cancel {3}Change$/);
       // The last button's own padding ends where the box does.
       expect(actions.length + 1).toBe(top.length);
       // The lines under the passage moved down once, by the rows of the box and its buttons.
@@ -88,7 +88,7 @@ for (const size of EDITOR_SIZES) {
       expect(gutter(typed)).toEqual(gutter(shown));
     });
 
-    it("reaches Cancel and Ask from the keyboard and asks what was typed", function* () {
+    it("reaches Cancel and Change from the keyboard and submits what was typed", function* () {
       const { page } = yield* openDocument(size, SOURCE);
       yield* opened(page, "row 02", "row 03");
       yield* page.type("Tighten");
@@ -98,7 +98,7 @@ for (const size of EDITOR_SIZES) {
       const turn = page.repl.fake.prompts.length + 1;
       page.repl.fake.script({ reply: "<Output>Nothing.</Output>", held: true });
       yield* page.key("ArrowRight");
-      yield* page.until("focus on Ask", (one) => one.focuses("Ask"));
+      yield* page.until("focus on Change", (one) => one.focuses("Change"));
       yield* page.key("Enter");
       yield* page.repl.fake.startedTurns(turn);
       expect(page.repl.fake.prompts[turn - 1]).toContain("Tighten");
@@ -110,12 +110,18 @@ for (const size of EDITOR_SIZES) {
       const standing = gutter(page.screen());
       yield* opened(page, "row 02", "row 03");
       yield* page.press("Cancel");
-      const cancelled = yield* page.until("the button again", (one) => one.shows("Ask Sidekick"));
+      const cancelled = yield* page.until(
+        "the selection button after Cancel",
+        (one) => one.shows("Change") && !one.shows(HINT),
+      );
       expect(gutter(cancelled)).toEqual(standing);
-      yield* page.press("Ask Sidekick");
+      yield* page.press("Change");
       yield* page.until("the instruction box", (one) => one.shows(HINT));
       yield* page.key("Escape");
-      const escaped = yield* page.until("the button again", (one) => one.shows("Ask Sidekick"));
+      const escaped = yield* page.until(
+        "the selection button after Escape",
+        (one) => one.shows("Change") && !one.shows(HINT),
+      );
       expect(gutter(escaped)).toEqual(standing);
     });
 
@@ -130,7 +136,7 @@ for (const size of EDITOR_SIZES) {
       const shown = yield* opened(page, first, last);
       const at = cell(shown, last).row;
       expect(row(shown, at + 1).trim()).toMatch(/^┌─+┐$/);
-      expect(row(shown, at + 4)).toMatch(/ {2}Cancel {3}Ask$/);
+      expect(row(shown, at + 4)).toMatch(/ {2}Cancel {3}Change$/);
       expect(at + 4).toBeLessThanOrEqual(to);
       for (const label of [" Undo ", " Close"]) {
         expect(cell(shown, label)).toEqual(cell(before, label));

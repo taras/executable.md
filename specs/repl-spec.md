@@ -585,7 +585,7 @@ Rounds (including at 72×20), and places the caret and viewport at the start of
 the requested one-based source line independent of soft wrap. A same-file link
 operates directly on the open live buffer (including recovered unsaved edits)
 without reloading from disk. When another document holds unsaved edits (or a
-queued Ask Sidekick request), a different-file link validates the target first
+queued change), a different-file link validates the target first
 and asks in place with **Keep editing** focused beside **Save and open** and
 **Discard and open** (or **Open anyway** when clean with a queued request); a
 save conflict enters the ordinary disk-conflict flow and leaves the requested
@@ -642,7 +642,7 @@ loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
 durable outcomes so replay returns the recorded result without re-reading or
 re-applying. Ordinary entries have no `Editor` declaration.
 
-Selecting text in an open document offers **Ask Sidekick**. Selecting never moves
+Selecting text in an open document offers **Change**. Selecting never moves
 a line: every line and line number keeps its screen row while the selection
 changes, when it is finished and while the button is shown. While the pointer
 drags, only the highlight is drawn. On release the button stands over the first
@@ -654,22 +654,22 @@ stands in the blank row under the text. At 72×20 there is no blank row, so it
 stands at the right end of that last row, over the passage. It never takes a row
 and never covers the document's own buttons.
 
-`Tab` goes from the text to **Ask Sidekick**, and pressing it with the pointer or
+`Tab` goes from the text to **Change**, and pressing it with the pointer or
 `Enter` keeps the selection. Clicking elsewhere in the text clears the selection
 and the button.
 
 ```text
  16 In order to make sure that the release is
  17 ready to go out, you should first check that
- 18  Ask Sidekick  s have passed, and then also
+ 18  Change  tests have passed, and then also
  19 check that the changelog has been updated.
 ```
 
-Activating **Ask Sidekick** opens an instruction box beneath the passage's final
+Activating **Change** opens an instruction box beneath the passage's final
 visual row, above any following document text, instead of Sidekick's message box.
 The box is as wide as the text and holds one row, which scrolls sideways when the
 instruction is longer. Its edge takes the focus colour while it holds focus, and
-it reads `What should change?` while it is empty. **Cancel** and **Ask** stand
+it reads `What should change?` while it is empty. **Cancel** and **Change** stand
 beneath its right edge. The lines below move down once, and the document's own
 buttons stay where they are at every size.
 
@@ -679,12 +679,12 @@ buttons stay where they are at every size.
     ┌──────────────────────────────────────────┐
     │ Make this more concise                   │
     └──────────────────────────────────────────┘
-                                 Cancel    Ask
+                                 Cancel    Change
  18
 ```
 
-`Enter` in the box or **Ask** submits the instruction. `Tab` goes from the box to
-**Cancel**, and the arrows move between it and **Ask**, which is unavailable
+`Enter` in the box or **Change** submits the instruction. `Tab` goes from the box to
+**Cancel**, and the arrows move between it and **Change**, which is unavailable
 while the box is empty. `Escape` or **Cancel** closes the box without sending and
 keeps the selection. While less than the whole box fits at the bottom of the
 pane, its text stands without the edge. One passage request is active per open document at a time, and its
@@ -732,9 +732,9 @@ row, above any following lines:
 | --- | --- | --- | --- |
 | Queued | `◌ Waiting · 1 message ahead` | **Cancel** | cyan |
 | Queue held | `◌ Held · Sidekick stopped`, or why it is held | **Cancel** | cyan |
-| Sidekick is on it | `⠋ Asking Sidekick · 4s` | **Stop** | cyan |
-| Stopped | `■ Stopped. Your text is unchanged.` | **Ask again**, **Dismiss** | grey |
-| Failed | `× Sidekick couldn't reply. Your text is unchanged.`, then the reason | **Ask again**, **Dismiss** | red |
+| Sidekick is on it | `⠋ Changing · 4s` | **Stop** | cyan |
+| Stopped | `■ Stopped. Your text is unchanged.` | **Try again**, **Dismiss** | grey |
+| Failed | `× Sidekick couldn't reply. Your text is unchanged.`, then the reason | **Try again**, **Dismiss** | red |
 | The passage changed first | `You changed these lines while Sidekick was working. Its version:` | **Keep mine**, **Use Sidekick's** | amber |
 
 The count is of the messages Sidekick finishes first, including the one it is on,
@@ -745,11 +745,11 @@ moves no line of the document. Any other status shares its row with the buttons
 where they fit and otherwise wraps above them. A reason takes at most four rows, and
 one that says more ends in `…`.
 
-**Ask again** opens the instruction box with the same instruction and sends
-nothing until the person asks. The request is then about the passage's text as it
+**Try again** opens the instruction box with the same instruction and sends
+nothing until the person submits. The request is then about the passage's text as it
 is now, including edits made to it since. It is unavailable once that text is
 deleted. It is always the person's own new request: whatever a request does by
-itself before it settles is still `Asking Sidekick`. **Dismiss** removes the status
+itself before it settles is still `Changing`. **Dismiss** removes the status
 and the bar.
 
 Source line
@@ -767,7 +767,7 @@ shows the instruction with the document path and lines, then
 correction requests and the replacement stay out of chat, though the exchange's
 own records keep them. When every attempt is invalid, or the decoded replacement
 holds text that looks like a secret, the document is unchanged, the error shows
-with **Ask again** and **Dismiss**, and no Sidekick actions run. Chat offers no **Retry** for a
+with **Try again** and **Dismiss**, and no Sidekick actions run. Chat offers no **Retry** for a
 passage request, because a retry there could not return its edit to the editor.
 
 When a reply returns and the anchored passage is unchanged, the replacement

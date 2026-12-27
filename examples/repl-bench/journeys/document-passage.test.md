@@ -71,7 +71,7 @@ release channel.
           <Terminal.Key key="Shift+ArrowDown" />
         </Each>
         <Terminal.Key key="Shift+End" />
-        <Terminal.WaitForText text="Ask Sidekick" as="offer" />
+        <Terminal.WaitForText text="Change" as="offer" />
         <Terminal.WaitForText text="16 In order" at={passage} />
         <AssertEquals actual={offer.row} expected={passage.row + rows.length + 1} msg="the button stands in the row under the passage" />
         <Terminal.Screenshot name={"selected-" + size.join("x")} />
@@ -90,8 +90,8 @@ release channel.
         <Terminal.Screenshot name={"waiting-" + size.join("x")} />
         <File path="reply-1">yes</File>
         <Terminal.WaitForText text=" · 2s" />
-        <Terminal.WaitForText text="Asking" />
-        <Terminal.Screenshot name={"asking-" + size.join("x")} />
+        <Terminal.WaitForText text="Changing" />
+        <Terminal.Screenshot name={"changing-" + size.join("x")} />
 
         {/* What Sidekick changed, until the person's next edit */}
         <File path="reply-2">yes</File>
@@ -104,13 +104,13 @@ release channel.
         <Terminal.WaitForText text="16 In order" as="restored" />
 
         {/* A reply that holds no replacement leaves the text and offers another try */}
-        <Terminal.WaitForText text="Ask Sidekick" as="second" />
+        <Terminal.WaitForText text="Change" as="second" />
         <Terminal.Click at={second} />
         <Terminal.WaitForText text="What should change?" />
         <Terminal.Type text="Shorten this" />
         <Terminal.WaitForText text="│ Shorten this" />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Asking" />
+        <Terminal.WaitForText text="Changing" />
         <File path="reply-3">yes</File>
         <Terminal.WaitForText text="Sidekick reply failed" />
         <Terminal.Key key="Escape" />
@@ -120,14 +120,14 @@ release channel.
         <Terminal.Screenshot name={"failed-" + size.join("x")} />
 
         {/* The same instruction about the same lines, which the person can change and sends */}
-        <Terminal.WaitForText text="Ask again" as="again" />
+        <Terminal.WaitForText text="Try again" as="again" />
         <Terminal.Click at={again} />
         <Terminal.WaitForText text="│ Shorten this" />
         <Terminal.Type text=" more" />
         <Terminal.WaitForText text="│ Shorten this more" />
         <Terminal.Screenshot name={"again-" + size.join("x")} />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Asking" />
+        <Terminal.WaitForText text="Changing" />
 
         {/* The person changes the passage first, and chooses */}
         <Terminal.WaitForText text="16▎In order" as="working" />
@@ -153,7 +153,7 @@ release channel.
         <Terminal.Screenshot name={"format-" + size.join("x")} />
       </XMD.Repl>
       <File path="asked-4" as="prompt" />
-      <AssertEquals actual={prompt.includes("Instruction:\nShorten this more")} expected={true} msg="asking again sends the restored instruction" />
+      <AssertEquals actual={prompt.includes("Instruction:\nShorten this more")} expected={true} msg="trying again sends the restored instruction" />
     </TempDir>
   </Test>
 </Each>

@@ -442,8 +442,8 @@ function runningWords({
     case "working":
       return {
         state: status.state,
-        status: "Asking Sidekick",
-        short: "Asking",
+        status: "Changing",
+        short: "Changing",
         ...(started === undefined ? {} : { started }),
         controls: [button("ask-stop", "Stop", "discard")],
       };
@@ -459,8 +459,8 @@ function runningWords({
         short: words,
         ...(status.state === "failed" ? { reason: status.reason } : {}),
         controls: [
-          // There is nothing to ask about once its text is gone.
-          button("ask-again", "Ask again", "button", anchor.to > anchor.from),
+          // Once the passage is gone, there is no text to change.
+          button("ask-again", "Try again", "button", anchor.to > anchor.from),
           button("ask-dismiss", "Dismiss"),
         ],
       };
@@ -487,7 +487,7 @@ function passageReadingOf(
     return Object.freeze({
       kind: "ready" as const,
       range: selected,
-      controls: [button("ask-start", "Ask Sidekick", "commit")],
+      controls: [button("ask-start", "Change", "commit")],
     });
   }
   const range = Object.freeze({ from: passage.anchor.from, to: passage.anchor.to });
@@ -502,7 +502,7 @@ function passageReadingOf(
         ...(passage.notice === undefined ? {} : { notice: passage.notice }),
         controls: [
           button("ask-cancel", "Cancel"),
-          button("ask-send", "Ask", "commit", passage.caret.value.trim().length > 0),
+          button("ask-send", "Change", "commit", passage.caret.value.trim().length > 0),
         ],
       });
     case "starting":
@@ -510,7 +510,7 @@ function passageReadingOf(
         kind: "drafting" as const,
         range,
         caret: passage.caret,
-        controls: [button("ask-cancel", "Cancel"), button("ask-send", "Ask", "commit", false)],
+        controls: [button("ask-cancel", "Cancel"), button("ask-send", "Change", "commit", false)],
       });
     case "running":
       return Object.freeze({
@@ -543,10 +543,10 @@ function questionOf(document: OpenDocument): string | undefined {
       document.passage?.kind === "running" &&
       (document.passage.status.state === "queued" || document.passage.status.state === "held");
     if (edited && queued) {
-      return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits and a queued Ask Sidekick request, and opening drops the request.`;
+      return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits and a queued change, and opening drops it.`;
     }
     if (queued) {
-      return `Open ${document.pendingSwitch.path} instead? ${document.path} has a queued Ask Sidekick request, and opening drops it.`;
+      return `Open ${document.pendingSwitch.path} instead? ${document.path} has a queued change, and opening drops it.`;
     }
     return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits.`;
   }
@@ -1946,7 +1946,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           let droppedNotice = "";
           if (!same && kept !== undefined) {
             if (queuedPassage !== undefined) {
-              droppedNotice = ` Dropped queued Ask Sidekick request (not sent): ${JSON.stringify(queuedPassage.instruction)}.`;
+              droppedNotice = ` Dropped queued change (not sent): ${JSON.stringify(queuedPassage.instruction)}.`;
             }
             yield* cancelActivePassage(kept);
           }
@@ -1967,9 +1967,9 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         const editedKept = isEdited(kept);
         const promptMessage =
           editedKept && queuedPassage !== undefined
-            ? `Open ${path} instead? ${kept.path} has unsaved edits and a queued Ask Sidekick request, and opening drops the request.`
+            ? `Open ${path} instead? ${kept.path} has unsaved edits and a queued change, and opening drops it.`
             : queuedPassage !== undefined
-              ? `Open ${path} instead? ${kept.path} has a queued Ask Sidekick request, and opening drops it.`
+              ? `Open ${path} instead? ${kept.path} has a queued change, and opening drops it.`
               : `Open ${path} instead? ${kept.path} has unsaved edits.`;
         const choices = editedKept ? [NOT_NOW, DISCARD, SAVE_AND_OPEN] : [NOT_NOW, DISCARD];
         const answer = yield* Elicitation.operations.elicit({
@@ -2014,7 +2014,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           }
         } else {
           return queuedPassage !== undefined
-            ? `${path} was not opened: the person chose to keep ${kept.path} and its queued Ask Sidekick request.`
+            ? `${path} was not opened: the person chose to keep ${kept.path} and its queued change.`
             : `${path} was not opened: the person chose to keep editing ${kept.path}.`;
         }
       }

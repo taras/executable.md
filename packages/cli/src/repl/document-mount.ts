@@ -7,10 +7,10 @@ import type { PassageProgram } from "./editor/passage.ts";
 /** The mounted field the document is edited in, which is never the draft's. */
 export const DOCUMENT_INPUT = "document:input";
 
-/** The mounted inline instruction field for Ask Sidekick on a selected passage. */
+/** The mounted inline instruction field for changing a selected passage. */
 export const DOCUMENT_ASK_INPUT = "document:ask:input";
 
-/** The mounted button that starts an Ask Sidekick request for the selected passage. */
+/** The mounted button that starts a change to the selected passage. */
 export const DOCUMENT_PASSAGE_TRIGGER = "document:passage:control:ask-start";
 
 /** One of the editor's own controls, as the pane draws and offers it. */
@@ -21,7 +21,7 @@ export interface ReplDocumentControl {
   readonly available: boolean;
 }
 
-/** The Ask Sidekick passage state drawn at or below the document text when active or selectable. */
+/** The passage change state drawn at or below the document text when active or selectable. */
 export type ReplDocumentPassage =
   | {
       readonly kind: "ready";
@@ -90,7 +90,7 @@ export interface ReplDocumentReading {
   readonly controls: readonly ReplDocumentControl[];
   /** True when the controls represent a prompt or conflict instead of ordinary editor actions. */
   readonly prompting?: boolean;
-  /** Ask Sidekick trigger, inline instruction, status or conflict below the passage. */
+  /** Change trigger, inline instruction, status or conflict below the passage. */
   readonly passage?: ReplDocumentPassage;
   readonly notice?: ReplDocumentNotice;
   /** What Sidekick changed since the person last edited or saved. */
@@ -125,7 +125,7 @@ export interface ReplDocumentMount {
   /** What changed without a key pressed in the pane announcing it. */
   readonly changes: Stream<void, never>;
   edit(edit: ReplDocumentEdit): void;
-  /** Edit the inline Ask Sidekick instruction box when drafting a passage request. */
+  /** Edit the inline Change instruction box when drafting a passage request. */
   editAsk?(edit: ReplDocumentEdit): void;
   /** Connect the live passage program once Sidekick dispatch is initialized. */
   connectPassage?(program: PassageProgram): void;

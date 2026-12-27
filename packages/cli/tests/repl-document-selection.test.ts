@@ -21,7 +21,7 @@ const LINES = Array.from({ length: 60 }, (_, at) =>
 );
 const SOURCE = LINES.join("\n");
 const ACTIONS = ["Copy link", " Undo ", " Redo ", " Save ", " Close"];
-const TRIGGER = "Ask Sidekick";
+const TRIGGER = "Change";
 
 /** Press or move one step and answer with the frame it drew. */
 function* framed(page: ReplPage, step: Operation<void>): Operation<ScreenReading> {
@@ -37,7 +37,7 @@ function cell(shown: ScreenReading, text: string, offset = 0) {
 }
 
 function* offered(page: ReplPage): Operation<ScreenReading> {
-  return yield* page.until("Ask Sidekick", (one) => one.shows(TRIGGER));
+  return yield* page.until("Change", (one) => one.shows(TRIGGER));
 }
 
 /** Ask about the selection, and answer with the prompt Sidekick was sent. */
@@ -143,9 +143,7 @@ for (const size of EDITOR_SIZES) {
       expect(gutter(settled)).toEqual(standing);
 
       yield* page.key("Tab");
-      const reached = yield* page.until("focus on the button", (one) =>
-        one.focuses("Ask Sidekick"),
-      );
+      const reached = yield* page.until("focus on the button", (one) => one.focuses("Change"));
       expect(gutter(reached)).toEqual(standing);
       yield* page.key("Enter");
       yield* page.until("the instruction field", (one) => one.shows("What should change?"));
@@ -157,9 +155,7 @@ for (const size of EDITOR_SIZES) {
       const at = cell(page.screen(), "row 02");
       yield* framed(page, page.click(at));
       yield* page.type("\x1b[1;2B\x1b[1;2B\t");
-      const reached = yield* page.until("focus on the button", (one) =>
-        one.focuses("Ask Sidekick"),
-      );
+      const reached = yield* page.until("focus on the button", (one) => one.focuses("Change"));
       const standing = gutter(reached);
 
       yield* page.click(cell(reached, "row 07"));
