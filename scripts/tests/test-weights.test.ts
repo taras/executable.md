@@ -14,9 +14,14 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  BENCH_HOSTS,
+  benchMeasurementFile,
+  formatBenchMeasurement,
   formatRuntimeMeasurement,
   formatTestWeights,
   measurementFile,
+  parseBenchMeasurement,
+  parseBenchSource,
   parseRuntimeMeasurement,
   parseTestWeights,
   parseWeightSource,
@@ -28,6 +33,8 @@ import {
   weightSourceFrom,
 } from "../lib/test-weights.ts";
 import type {
+  BenchHost,
+  BenchMeasurement,
   RunIdentity,
   RuntimeMeasurement,
   TestWeights,
@@ -36,9 +43,12 @@ import type {
 import {
   assembleMeasurements,
   assembleTestWeights,
+  measureJourneys,
   measureRuntime,
   writeTestWeights,
 } from "../lib/measure-weights.ts";
+import type { Measurements } from "../lib/measure-weights.ts";
+import { journeysCommand } from "../lib/bench-journeys.ts";
 import { oneFileCommand, TestRuns } from "../lib/runtime-tests.ts";
 import type { RunLaunch } from "../lib/runtime-tests.ts";
 import { RUNTIMES } from "../runtime-test-exclusions.ts";
@@ -61,6 +71,33 @@ const VALID: TestWeights = {
     deno: { "packages/core/tests/a.test.ts": 1234 },
     node: { "packages/core/tests/a.test.ts": 2345 },
     bun: { "packages/core/tests/a.test.ts": 3456 },
+  },
+};
+
+/** The provenance each host's journeys are measured with. */
+const BENCH_SOURCES: Record<BenchHost, WeightSource> = {
+  "macos-latest": {
+    ...SOURCE,
+    runner: "macos-latest",
+    deno: "deno 2.9.5 (stable, release, aarch64-apple-darwin)",
+  },
+  "ubuntu-latest": SOURCE,
+};
+
+const FIRST_JOURNEY = "examples/repl-bench/journeys/first.test.md";
+const NESTED_JOURNEY = "examples/repl-bench/journeys/nested/second.test.md";
+
+const WITH_JOURNEYS: TestWeights = {
+  ...VALID,
+  benchJourneys: {
+    "macos-latest": {
+      source: BENCH_SOURCES["macos-latest"],
+      files: { [FIRST_JOURNEY]: 30, [NESTED_JOURNEY]: 40 },
+    },
+    "ubuntu-latest": {
+      source: BENCH_SOURCES["ubuntu-latest"],
+      files: { [FIRST_JOURNEY]: 50, [NESTED_JOURNEY]: 60 },
+    },
   },
 };
 
@@ -87,15 +124,15 @@ const GAMMA = "packages/gamma/tests/three.test.ts";
 const SUITE = "examples/adversarial-implementation/tests/Two Words.test.md";
 
 /**
- * A two-member workspace, so measurement walks a real discovery result —
- * optionally with a Markdown suite beside them.
+ * A two-member workspace with two Bench journeys, so measurement walks a real
+ * discovery result — optionally with a Markdown suite beside them.
  */
 function* workspace(files: string[] = [ALPHA, BETA]): Operation<URL> {
   const base = yield* useTempDirectory("test-weights-");
   const root = pathToFileURL(`${base}/`);
 
   yield* writeTextFile(new URL("deno.json", root), JSON.stringify({ workspace: ["packages/*"] }));
-  for (const file of files) {
+  for (const file of [...files, FIRST_JOURNEY, NESTED_JOURNEY]) {
     yield* ensureDir(new URL(file.replace(/\/[^/]+$/, "/"), root));
     yield* writeTextFile(new URL(file, root), "");
   }
@@ -146,6 +183,15 @@ const withoutBun: Record<string, unknown> = {
   node: SOURCE.node,
 };
 
+/** `WITH_JOURNEYS` with macOS's entry changed into something the parser must refuse. */
+function journeyed(overrides: Record<string, unknown>): unknown {
+  const bench = WITH_JOURNEYS.benchJourneys;
+  return {
+    ...WITH_JOURNEYS,
+    benchJourneys: { ...bench, "macos-latest": { ...bench?.["macos-latest"], ...overrides } },
+  };
+}
+
 function refuses(text: string): boolean {
   try {
     parseTestWeights(text);
@@ -158,6 +204,12 @@ function refuses(text: string): boolean {
 describe("the weights file", () => {
   it("round-trips through the parser", function* () {
     expect(parseTestWeights(formatTestWeights(VALID))).toEqual(VALID);
+    expect(parseTestWeights(formatTestWeights(WITH_JOURNEYS))).toEqual(WITH_JOURNEYS);
+  });
+
+  it("reads and rewrites a file without journey weights exactly as it is", function* () {
+    expect("benchJourneys" in parseTestWeights(JSON.stringify(VALID))).toBe(false);
+    expect(formatTestWeights(VALID)).not.toContain("benchJourneys");
   });
 
   it("writes stable key order and one trailing newline", function* () {
@@ -255,6 +307,37 @@ describe("the weights file", () => {
       ["a negative weight", weighed({ "packages/core/tests/a.test.ts": -1 })],
       ["a fractional weight", weighed({ "packages/core/tests/a.test.ts": 12.5 })],
       ["a weight written as text", weighed({ "packages/core/tests/a.test.ts": "12" })],
+      ["null journey weights", { ...VALID, benchJourneys: null }],
+      [
+        "journey weights for one host",
+        {
+          ...VALID,
+          benchJourneys: { "ubuntu-latest": WITH_JOURNEYS.benchJourneys?.["ubuntu-latest"] },
+        },
+      ],
+      [
+        "journey weights for an unknown host",
+        { ...VALID, benchJourneys: { ...WITH_JOURNEYS.benchJourneys, "windows-latest": {} } },
+      ],
+      ["journey weights without provenance", journeyed({ source: undefined })],
+      ["an undeclared journey field", journeyed({ measured: "by hand" })],
+      ["another host's journey provenance", journeyed({ source: SOURCE })],
+      [
+        "a relabelled host's journey provenance",
+        journeyed({ source: { ...SOURCE, runner: "macos-latest" } }),
+      ],
+      ["a runtime path among the journeys", journeyed({ files: { [ALPHA]: 1 } })],
+      [
+        "a journeys helper document",
+        journeyed({ files: { "examples/repl-bench/journeys/timeout-controls.md": 1 } }),
+      ],
+      [
+        "a traversing journey path",
+        journeyed({ files: { "examples/repl-bench/journeys/../tests/a.test.md": 1 } }),
+      ],
+      ["a fractional journey weight", journeyed({ files: { [FIRST_JOURNEY]: 1.5 } })],
+      ["a zero journey weight", journeyed({ files: { [FIRST_JOURNEY]: 0 } })],
+      ["a journey among the runtime weights", weighed({ [FIRST_JOURNEY]: 1 })],
       ["an overflowing weight", JSON.stringify(VALID).replace(":1234", ":1e400")],
     ];
 
@@ -322,20 +405,48 @@ function complete(
   };
 }
 
-const APPLICABLE: Record<Runtime, string[]> = {
-  deno: [ALPHA, BETA],
-  node: [ALPHA, BETA],
-  bun: [ALPHA, BETA],
+/** A complete record for `host` covering both journeys, with `overrides` applied. */
+function completeJourneys(
+  host: BenchHost,
+  overrides: Partial<BenchMeasurement> = {},
+): BenchMeasurement {
+  return {
+    host,
+    status: "complete",
+    source: BENCH_SOURCES[host],
+    applicable: [FIRST_JOURNEY, NESTED_JOURNEY],
+    measured: [
+      { file: FIRST_JOURNEY, ms: 30 },
+      { file: NESTED_JOURNEY, ms: 40 },
+    ],
+    failure: null,
+    ...overrides,
+  };
+}
+
+const APPLIED = {
+  runtimes: { deno: [ALPHA, BETA], node: [ALPHA, BETA], bun: [ALPHA, BETA] },
+  journeys: [FIRST_JOURNEY, NESTED_JOURNEY],
 };
 
 function allComplete(): Record<Runtime, RuntimeMeasurement> {
   return { deno: complete("deno"), node: complete("node"), bun: complete("bun") };
 }
 
+function allJourneys(): Record<BenchHost, BenchMeasurement> {
+  return {
+    "macos-latest": completeJourneys("macos-latest"),
+    "ubuntu-latest": completeJourneys("ubuntu-latest"),
+  };
+}
+
 /** The text an assembly refuses with, or `undefined` when it assembles. */
-function refusal(measurements: Partial<Record<Runtime, RuntimeMeasurement>>): string | undefined {
+function refusal(
+  runtimes: Measurements["runtimes"],
+  journeys: Measurements["journeys"] = allJourneys(),
+): string | undefined {
   try {
-    assembleTestWeights(IDENTITY, APPLICABLE, measurements);
+    assembleTestWeights(IDENTITY, APPLIED, { runtimes, journeys });
     return undefined;
   } catch (error) {
     if (!(error instanceof TestWeightsError)) {
@@ -408,6 +519,7 @@ describe("measuring one runtime", () => {
       expect(yield* recorded(root, runtime)).toEqual(measurement);
     }
 
+    yield* measureBothHosts(root, root);
     const weights = yield* assembleMeasurements(root, root, IDENTITY);
     const parsed = parseTestWeights(formatTestWeights(weights));
     for (const runtime of RUNTIMES) {
@@ -500,6 +612,91 @@ describe("measuring one runtime", () => {
   });
 });
 
+/** Measures both hosts' journeys into `output`, each with its own provenance. */
+function* measureBothHosts(root: URL, output: URL): Operation<void> {
+  for (const host of BENCH_HOSTS) {
+    yield* TestRuns.with(recorder().run, () =>
+      measureJourneys(host, root, BENCH_SOURCES[host], benchMeasurementFile(output, host)),
+    );
+  }
+}
+
+describe("measuring one host's journeys", () => {
+  it("runs one document at a time through the command a CI lane runs", function* () {
+    for (const host of BENCH_HOSTS) {
+      const root = yield* workspace();
+      const seen: Array<{ command: string; arguments: string[]; cwd: string }> = [];
+
+      const measurement = yield* TestRuns.with(
+        function* (launch) {
+          seen.push(launch);
+          yield* sleep(5);
+          return 0;
+        },
+        () => measureJourneys(host, root, BENCH_SOURCES[host], benchMeasurementFile(root, host)),
+      );
+
+      expect(seen).toEqual(
+        [FIRST_JOURNEY, NESTED_JOURNEY].map((journey) => ({
+          ...journeysCommand([journey]),
+          cwd: fileURLToPath(root),
+        })),
+      );
+      expect(measurement.host).toEqual(host);
+      expect(measurement.status).toEqual("complete");
+      expect(measurement.measured.map((entry) => entry.file)).toEqual([
+        FIRST_JOURNEY,
+        NESTED_JOURNEY,
+      ]);
+      expect(measurement.measured.every((entry) => entry.ms >= 4)).toBe(true);
+      expect(parseBenchMeasurement(yield* readTextFile(benchMeasurementFile(root, host)))).toEqual(
+        measurement,
+      );
+    }
+  });
+
+  it("records a failing journey as failed and stops there", function* () {
+    const root = yield* workspace();
+    const target = benchMeasurementFile(root, "macos-latest");
+    let launches = 0;
+    let failure: unknown;
+
+    yield* TestRuns.with(
+      function* () {
+        launches += 1;
+        return launches === 2 ? 3 : 0;
+      },
+      function* () {
+        try {
+          yield* measureJourneys("macos-latest", root, BENCH_SOURCES["macos-latest"], target);
+        } catch (error) {
+          failure = error;
+        }
+      },
+    );
+
+    expect(`${failure}`).toContain(`macos-latest journeys exited 3 on ${NESTED_JOURNEY}`);
+    const record = parseBenchMeasurement(yield* readTextFile(target));
+    expect(record.status).toEqual("failed");
+    expect(record.failure).toEqual({ file: NESTED_JOURNEY, status: 3 });
+    expect(record.measured.map((entry) => entry.file)).toEqual([FIRST_JOURNEY]);
+  });
+
+  it("refuses provenance from another host, whatever its label says", function* () {
+    for (const host of BENCH_HOSTS) {
+      const other = BENCH_HOSTS.find((candidate) => candidate !== host) ?? host;
+      expect(parseBenchSource(host, BENCH_SOURCES[host])).toEqual(BENCH_SOURCES[host]);
+      expect(() => parseBenchSource(host, BENCH_SOURCES[other])).toThrow(TestWeightsError);
+      expect(() => parseBenchSource(host, { ...BENCH_SOURCES[other], runner: host })).toThrow(
+        TestWeightsError,
+      );
+
+      const record = completeJourneys(host, { source: BENCH_SOURCES[other] });
+      expect(() => parseBenchMeasurement(formatBenchMeasurement(record))).toThrow(TestWeightsError);
+    }
+  });
+});
+
 describe("the runtime measurement record", () => {
   it("round-trips through the parser", function* () {
     const failed = complete("bun", {
@@ -548,8 +745,11 @@ describe("the runtime measurement record", () => {
 });
 
 describe("assembling the measurement", () => {
-  it("assembles three complete records into the committed format", function* () {
-    const weights = assembleTestWeights(IDENTITY, APPLICABLE, allComplete());
+  it("assembles every complete record into the committed format", function* () {
+    const weights = assembleTestWeights(IDENTITY, APPLIED, {
+      runtimes: allComplete(),
+      journeys: allJourneys(),
+    });
 
     expect(weights).toEqual({
       version: 1,
@@ -558,6 +758,16 @@ describe("assembling the measurement", () => {
         deno: { [ALPHA]: 10, [BETA]: 20 },
         node: { [ALPHA]: 10, [BETA]: 20 },
         bun: { [ALPHA]: 10, [BETA]: 20 },
+      },
+      benchJourneys: {
+        "macos-latest": {
+          source: BENCH_SOURCES["macos-latest"],
+          files: { [FIRST_JOURNEY]: 30, [NESTED_JOURNEY]: 40 },
+        },
+        "ubuntu-latest": {
+          source: BENCH_SOURCES["ubuntu-latest"],
+          files: { [FIRST_JOURNEY]: 30, [NESTED_JOURNEY]: 40 },
+        },
       },
     });
     expect(parseTestWeights(formatTestWeights(weights))).toEqual(weights);
@@ -684,6 +894,90 @@ describe("assembling the measurement", () => {
     }
   });
 
+  it("refuses journeys that do not prove their own host's whole corpus in this run", function* () {
+    const macos = BENCH_SOURCES["macos-latest"];
+    const cases: Array<[string, Measurements["journeys"], string]> = [
+      [
+        "a missing host",
+        { "ubuntu-latest": completeJourneys("ubuntu-latest") },
+        "for macos-latest",
+      ],
+      [
+        "a host cut off partway",
+        {
+          ...allJourneys(),
+          "macos-latest": completeJourneys("macos-latest", { status: "partial", measured: [] }),
+        },
+        "macos-latest journeys is partial: 0 of 2 files passed",
+      ],
+      [
+        "a host stopped by a failing journey",
+        {
+          ...allJourneys(),
+          "macos-latest": completeJourneys("macos-latest", {
+            status: "failed",
+            measured: [{ file: FIRST_JOURNEY, ms: 30 }],
+            failure: { file: NESTED_JOURNEY, status: 1 },
+          }),
+        },
+        `macos-latest journeys is failed: 1 of 2 files passed; ${NESTED_JOURNEY} exited 1`,
+      ],
+      ...RUN_FIELDS.map((field): [string, Measurements["journeys"], string] => [
+        `another ${field}`,
+        {
+          ...allJourneys(),
+          "macos-latest": completeJourneys("macos-latest", {
+            source: { ...macos, [field]: field === "attempt" ? 2 : `other-${field}` },
+          }),
+        },
+        `macos-latest journeys was measured with ${field}`,
+      ]),
+      [
+        "another Deno release",
+        {
+          ...allJourneys(),
+          "macos-latest": completeJourneys("macos-latest", {
+            source: { ...macos, deno: "deno 2.9.4 (stable, release, aarch64-apple-darwin)" },
+          }),
+        },
+        "macos-latest journeys was measured with deno deno 2.9.4",
+      ],
+      [
+        "a record filed under another host",
+        { ...allJourneys(), "macos-latest": completeJourneys("ubuntu-latest") },
+        "the macos-latest journeys record describes ubuntu-latest",
+      ],
+      [
+        "a journey that was never measured",
+        {
+          ...allJourneys(),
+          "ubuntu-latest": completeJourneys("ubuntu-latest", {
+            measured: [{ file: FIRST_JOURNEY, ms: 30 }],
+          }),
+        },
+        `ubuntu-latest journeys has no measurement for 1 applicable files: ${NESTED_JOURNEY}`,
+      ],
+      [
+        "a different set of journeys",
+        {
+          ...allJourneys(),
+          "ubuntu-latest": completeJourneys("ubuntu-latest", { applicable: [FIRST_JOURNEY] }),
+        },
+        "ubuntu-latest journeys was measured against a corpus of 1 files, but this checkout applies 2",
+      ],
+    ];
+
+    for (const [what, journeys, reason] of cases) {
+      const refused = refusal(allComplete(), journeys);
+      expect({ what, named: refused?.includes(reason) ?? false, refused }).toEqual({
+        what,
+        named: true,
+        refused,
+      });
+    }
+    expect(refusal(allComplete(), allJourneys())).toBeUndefined();
+  });
+
   it("assembles what the measuring jobs wrote, and refuses while one is absent", function* () {
     const root = yield* workspace();
     const output = new URL("measurements/", root);
@@ -698,6 +992,10 @@ describe("assembling the measurement", () => {
         measureRuntime(runtime, root, SOURCE, measurementFile(output, runtime)),
       );
     }
+    expect(yield* refusalOf(() => assembleMeasurements(root, output, IDENTITY))).toContain(
+      "no measurement was recorded for macos-latest journeys, ubuntu-latest journeys",
+    );
+    yield* measureBothHosts(root, output);
 
     const weights = yield* assembleMeasurements(root, output, IDENTITY);
     yield* writeTestWeights(weightsFile(root), weights);
@@ -727,6 +1025,8 @@ describe("assembling the measurement", () => {
         }
       });
     }
+
+    yield* measureBothHosts(root, output);
 
     const reason = yield* refusalOf(function* () {
       yield* writeTestWeights(

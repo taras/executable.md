@@ -9,8 +9,12 @@
  * file missing any of them rather than partitioning against data nobody can
  * place.
  *
- * This module reads, both the committed file and the per-runtime record one
- * measuring job leaves behind. Producing and assembling a measurement is
+ * The REPL Bench journeys are weighed per host instead, because they drive a
+ * real terminal and only under Deno. Each host's weights carry their own
+ * provenance, so a macOS duration never stands in for an Ubuntu one.
+ *
+ * This module reads, both the committed file and the record one measuring job
+ * leaves behind. Producing and assembling a measurement is
  * `measure-weights.ts`, and the separation is deliberate: a shard job parses
  * this file on every runner, and it should not have to load a runner table and
  * a process seam to do it.
@@ -18,7 +22,7 @@
 import { parseRuntime, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
-import { isMarkdownSuite, MARKDOWN_SUITES } from "./test-files.ts";
+import { BENCH_JOURNEYS, isMarkdownSuite, MARKDOWN_SUITES } from "./test-files.ts";
 
 /** Where the measurement came from, so a stale weight is visible rather than plausible. */
 export interface WeightSource {
@@ -31,10 +35,33 @@ export interface WeightSource {
   bun: string;
 }
 
+/** The hosted runner labels the Bench journeys run on. */
+export type BenchHost = "macos-latest" | "ubuntu-latest";
+
+export const BENCH_HOSTS: BenchHost[] = ["macos-latest", "ubuntu-latest"];
+
+/** The target `deno --version` names on each host, which a copied runner label cannot. */
+const HOST_TARGETS: Record<BenchHost, string> = {
+  "macos-latest": "apple-darwin",
+  "ubuntu-latest": "unknown-linux",
+};
+
+export function parseBenchHost(value: string): BenchHost | undefined {
+  return BENCH_HOSTS.find((host) => host === value);
+}
+
+/** One host's journey durations, under the provenance of the job that measured them. */
+export interface BenchWeights {
+  source: WeightSource;
+  files: Record<string, number>;
+}
+
 export interface TestWeights {
   version: 1;
   source: WeightSource;
   runtimes: Record<Runtime, Record<string, number>>;
+  /** Absent from a file assembled before the journeys were measured. */
+  benchJourneys?: Record<BenchHost, BenchWeights>;
 }
 
 export class TestWeightsError extends Error {}
@@ -86,6 +113,13 @@ function positiveInteger(value: unknown, label: string): number {
   return value;
 }
 
+/** Refuses a path the corpus it belongs to could not have discovered. */
+type ParsePath = (value: string, label: string) => string;
+
+function hasDotSegment(path: string): boolean {
+  return path.split("/").some((part) => part === "." || part === "..");
+}
+
 function discoveredPath(value: string, label: string): string {
   if (
     !(
@@ -93,9 +127,21 @@ function discoveredPath(value: string, label: string): string {
       isDiscoveredMarkdownPath(value) ||
       DOCUMENT_SUITES.has(value)
     ) ||
-    value.split("/").some((part) => part === "." || part === "..")
+    hasDotSegment(value)
   ) {
     throw new TestWeightsError(`${label} is not a repository-relative test path`);
+  }
+  return value;
+}
+
+function journeyPath(value: string, label: string): string {
+  if (
+    !value.startsWith(BENCH_JOURNEYS) ||
+    !isMarkdownSuite(value) ||
+    value.includes("\0") ||
+    hasDotSegment(value)
+  ) {
+    throw new TestWeightsError(`${label} is not a Bench journey path`);
   }
   return value;
 }
@@ -112,6 +158,18 @@ export function parseWeightSource(values: unknown, label = "source"): WeightSour
     node: text(source.node, `${label}.node`),
     bun: text(source.bun, `${label}.bun`),
   };
+}
+
+/** Journey provenance, which must come from the host it is recorded for. */
+export function parseBenchSource(host: BenchHost, values: unknown, label = "source"): WeightSource {
+  const source = parseWeightSource(values, label);
+  if (source.runner !== host) {
+    throw new TestWeightsError(`${label}.runner is ${source.runner}, not ${host}`);
+  }
+  if (!source.deno.includes(HOST_TARGETS[host])) {
+    throw new TestWeightsError(`${label}.deno does not name a ${host} target: ${source.deno}`);
+  }
+  return source;
 }
 
 /**
@@ -195,14 +253,34 @@ export function runIdentityFrom(read: (variable: string) => string | undefined):
   };
 }
 
-function parseRuntimeWeights(values: unknown, label: string): Record<string, number> {
+function parseFileWeights(
+  values: unknown,
+  label: string,
+  parsePath: ParsePath,
+): Record<string, number> {
   const entries = record(values, label);
   return Object.fromEntries(
     Object.entries(entries).map(([path, weight]) => [
-      discoveredPath(path, `${label}["${path}"]`),
+      parsePath(path, `${label}["${path}"]`),
       positiveInteger(weight, `${label}["${path}"]`),
     ]),
   );
+}
+
+/** Every host's weights, because assembly never writes one host without the other. */
+function parseBenchJourneys(values: unknown, label: string): Record<BenchHost, BenchWeights> {
+  const hosts = record(values, label);
+  exactly(hosts, BENCH_HOSTS, label);
+  const weights = (host: BenchHost): BenchWeights => {
+    const at = `${label}.${host}`;
+    const fields = record(hosts[host], at);
+    exactly(fields, ["source", "files"], at);
+    return {
+      source: parseBenchSource(host, fields.source, `${at}.source`),
+      files: parseFileWeights(fields.files, `${at}.files`, journeyPath),
+    };
+  };
+  return { "macos-latest": weights("macos-latest"), "ubuntu-latest": weights("ubuntu-latest") };
 }
 
 /** The committed weights file, validated rather than asserted. */
@@ -233,41 +311,69 @@ export function parseTestWeights(source: string): TestWeights {
     if (!(runtime in runtimes)) {
       throw new TestWeightsError(`weights.runtimes.${runtime} is missing`);
     }
-    measured[runtime] = parseRuntimeWeights(runtimes[runtime], `weights.runtimes.${runtime}`);
+    measured[runtime] = parseFileWeights(
+      runtimes[runtime],
+      `weights.runtimes.${runtime}`,
+      discoveredPath,
+    );
   }
 
   return {
     version: WEIGHTS_VERSION,
     source: parseWeightSource(parsed.source, "weights.source"),
     runtimes: measured,
+    ...("benchJourneys" in parsed
+      ? { benchJourneys: parseBenchJourneys(parsed.benchJourneys, "weights.benchJourneys") }
+      : {}),
   };
+}
+
+function orderedSource(source: WeightSource): WeightSource {
+  return {
+    commit: source.commit,
+    runUrl: source.runUrl,
+    attempt: source.attempt,
+    runner: source.runner,
+    deno: source.deno,
+    node: source.node,
+    bun: source.bun,
+  };
+}
+
+function orderedWeights(weights: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(
+    Object.keys(weights)
+      .sort()
+      .map((path) => [path, weights[path]]),
+  );
 }
 
 /** The committed weights, in the stable key order the file is written in. */
 export function formatTestWeights(weights: TestWeights): string {
   const runtimes: Record<Runtime, Record<string, number>> = { deno: {}, node: {}, bun: {} };
   for (const runtime of RUNTIMES) {
-    const measured = weights.runtimes[runtime];
-    runtimes[runtime] = Object.fromEntries(
-      Object.keys(measured)
-        .sort()
-        .map((path) => [path, measured[path]]),
-    );
+    runtimes[runtime] = orderedWeights(weights.runtimes[runtime]);
   }
+  const bench = weights.benchJourneys;
 
   return `${JSON.stringify(
     {
       version: weights.version,
-      source: {
-        commit: weights.source.commit,
-        runUrl: weights.source.runUrl,
-        attempt: weights.source.attempt,
-        runner: weights.source.runner,
-        deno: weights.source.deno,
-        node: weights.source.node,
-        bun: weights.source.bun,
-      },
+      source: orderedSource(weights.source),
       runtimes,
+      ...(bench === undefined
+        ? {}
+        : {
+            benchJourneys: Object.fromEntries(
+              BENCH_HOSTS.map((host) => [
+                host,
+                {
+                  source: orderedSource(bench[host].source),
+                  files: orderedWeights(bench[host].files),
+                },
+              ]),
+            ),
+          }),
     },
     null,
     2,
@@ -291,16 +397,23 @@ export interface MeasuredFile {
   ms: number;
 }
 
-/** What one runtime's measuring job recorded, under the provenance it ran with. */
-export interface RuntimeMeasurement {
-  runtime: Runtime;
+/** What one measuring job recorded, under the provenance it ran with. */
+export interface Measurement {
   status: MeasurementStatus;
   source: WeightSource;
-  /** The applicable corpus the job derived for its runtime, sorted. */
+  /** The corpus the job derived for itself, sorted. */
   applicable: string[];
   /** Every file that passed, in the order it ran. */
   measured: MeasuredFile[];
   failure: { file: string; status: number } | null;
+}
+
+export interface RuntimeMeasurement extends Measurement {
+  runtime: Runtime;
+}
+
+export interface BenchMeasurement extends Measurement {
+  host: BenchHost;
 }
 
 function exactly(value: Record<string, unknown>, fields: string[], label: string): void {
@@ -323,8 +436,13 @@ function list(value: unknown, label: string): unknown[] {
   return value;
 }
 
-/** One runtime's measurement record, validated against its one current shape. */
-export function parseRuntimeMeasurement(source: string, label = "measurement"): RuntimeMeasurement {
+/** A measurement record whose `subject` field names what it measured. */
+function parseMeasurement(
+  source: string,
+  label: string,
+  subject: "runtime" | "host",
+  parsePath: ParsePath,
+): { subject: string; measurement: Measurement } {
   let document: unknown;
   try {
     document = JSON.parse(source);
@@ -335,12 +453,7 @@ export function parseRuntimeMeasurement(source: string, label = "measurement"): 
   }
 
   const parsed = record(document, label);
-  exactly(parsed, ["runtime", "status", "source", "applicable", "measured", "failure"], label);
-
-  const runtime = parseRuntime(text(parsed.runtime, `${label}.runtime`));
-  if (runtime === undefined) {
-    throw new TestWeightsError(`${label}.runtime is not a supported runtime`);
-  }
+  exactly(parsed, [subject, "status", "source", "applicable", "measured", "failure"], label);
 
   const status = STATUSES.find((candidate) => candidate === parsed.status);
   if (status === undefined) {
@@ -351,7 +464,7 @@ export function parseRuntimeMeasurement(source: string, label = "measurement"): 
   exactly(provenance, Object.keys(PROVENANCE_VARIABLES), `${label}.source`);
 
   const applicable = list(parsed.applicable, `${label}.applicable`).map((path, index) =>
-    discoveredPath(text(path, `${label}.applicable[${index}]`), `${label}.applicable[${index}]`),
+    parsePath(text(path, `${label}.applicable[${index}]`), `${label}.applicable[${index}]`),
   );
 
   const measured = list(parsed.measured, `${label}.measured`).map((entry, index) => {
@@ -359,17 +472,17 @@ export function parseRuntimeMeasurement(source: string, label = "measurement"): 
     const fields = record(entry, at);
     exactly(fields, ["file", "ms"], at);
     return {
-      file: discoveredPath(text(fields.file, `${at}.file`), `${at}.file`),
+      file: parsePath(text(fields.file, `${at}.file`), `${at}.file`),
       ms: positiveInteger(fields.ms, `${at}.ms`),
     };
   });
 
-  let failure: RuntimeMeasurement["failure"] = null;
+  let failure: Measurement["failure"] = null;
   if (parsed.failure !== null) {
     const fields = record(parsed.failure, `${label}.failure`);
     exactly(fields, ["file", "status"], `${label}.failure`);
     failure = {
-      file: discoveredPath(text(fields.file, `${label}.failure.file`), `${label}.failure.file`),
+      file: parsePath(text(fields.file, `${label}.failure.file`), `${label}.failure.file`),
       status: positiveInteger(fields.status, `${label}.failure.status`),
     };
   }
@@ -378,30 +491,45 @@ export function parseRuntimeMeasurement(source: string, label = "measurement"): 
   }
 
   return {
-    runtime,
-    status,
-    source: parseWeightSource(provenance, `${label}.source`),
-    applicable,
-    measured,
-    failure,
+    subject: text(parsed[subject], `${label}.${subject}`),
+    measurement: {
+      status,
+      source: parseWeightSource(provenance, `${label}.source`),
+      applicable,
+      measured,
+      failure,
+    },
   };
 }
 
-/** One runtime's measurement record, in the key order it is written in. */
-export function formatRuntimeMeasurement(measurement: RuntimeMeasurement): string {
+/** One runtime's measurement record, validated against its one current shape. */
+export function parseRuntimeMeasurement(source: string, label = "measurement"): RuntimeMeasurement {
+  const { subject, measurement } = parseMeasurement(source, label, "runtime", discoveredPath);
+  const runtime = parseRuntime(subject);
+  if (runtime === undefined) {
+    throw new TestWeightsError(`${label}.runtime is not a supported runtime`);
+  }
+  return { runtime, ...measurement };
+}
+
+/** One host's journey measurement record, held to the host its provenance names. */
+export function parseBenchMeasurement(source: string, label = "measurement"): BenchMeasurement {
+  const { subject, measurement } = parseMeasurement(source, label, "host", journeyPath);
+  const host = parseBenchHost(subject);
+  if (host === undefined) {
+    throw new TestWeightsError(`${label}.host is not a Bench host`);
+  }
+  parseBenchSource(host, measurement.source, `${label}.source`);
+  return { host, ...measurement };
+}
+
+/** One measurement record, in the key order it is written in. */
+function formatMeasurement(subject: Record<string, string>, measurement: Measurement): string {
   return `${JSON.stringify(
     {
-      runtime: measurement.runtime,
+      ...subject,
       status: measurement.status,
-      source: {
-        commit: measurement.source.commit,
-        runUrl: measurement.source.runUrl,
-        attempt: measurement.source.attempt,
-        runner: measurement.source.runner,
-        deno: measurement.source.deno,
-        node: measurement.source.node,
-        bun: measurement.source.bun,
-      },
+      source: orderedSource(measurement.source),
       applicable: measurement.applicable,
       measured: measurement.measured.map((entry) => ({ file: entry.file, ms: entry.ms })),
       failure:
@@ -414,9 +542,22 @@ export function formatRuntimeMeasurement(measurement: RuntimeMeasurement): strin
   )}\n`;
 }
 
+export function formatRuntimeMeasurement(measurement: RuntimeMeasurement): string {
+  return formatMeasurement({ runtime: measurement.runtime }, measurement);
+}
+
+export function formatBenchMeasurement(measurement: BenchMeasurement): string {
+  return formatMeasurement({ host: measurement.host }, measurement);
+}
+
 /** Where one runtime's measuring job writes its record, inside `directory`. */
 export function measurementFile(directory: URL, runtime: Runtime): URL {
   return new URL(`test-weights-${runtime}.json`, directory);
+}
+
+/** Where one host's journey measuring job writes its record, inside `directory`. */
+export function benchMeasurementFile(directory: URL, host: BenchHost): URL {
+  return new URL(`test-weights-journeys-${host}.json`, directory);
 }
 
 /** Where the committed weights live, relative to the repository root. */

@@ -897,6 +897,11 @@ these registered paths:
 - `packages/test-agent/src/NativeSessionLaunch.test.md`
 - `packages/test-agent/src/SessionConfiguration.test.md`
 
+The REPL Bench journeys are a separate corpus with its own discovery:
+`listBenchJourneys(root)` returns every document `xmd test` finds under
+`examples/repl-bench/journeys` with its default pattern. No runtime corpus
+includes them. The [`repl-bench` job](#ci-topology) runs them.
+
 Discovery skips symlinks and directories. Adversarial discovery does not
 descend. The individually registered paths admit only the listed documents,
 so helpers and intentionally failing fixtures stay outside the corpus.
@@ -932,6 +937,15 @@ positive integer weights. A test path is either a repository-relative
 TypeScript test path under `tests/` or a Markdown suite path matching
 [the discovery rules](#one-corpus).
 
+The optional `benchJourneys` section records the same for the
+[REPL Bench journeys](#one-corpus), in milliseconds per document on each host
+that runs them. Its keys are exactly `macos-latest` and `ubuntu-latest`. Each
+host carries `files` and a complete `source` of its own, because a terminal
+journey's duration on one host does not describe the other. The reader refuses
+a missing or unknown host, a path that is not a journey document, a `runner`
+other than the host's key, and a Deno version string that names another
+platform. A file without the section is valid.
+
 `deno task weights:measure` is the only command that writes it, in two steps.
 
 `weights:measure <runtime> <directory>` measures one runtime. It runs each
@@ -947,11 +961,20 @@ off leaves `partial`, so an unfinished measurement is never mistaken for a
 finished one. The record has one current shape, and a reader refuses a missing,
 extra or malformed field.
 
+`weights:measure journeys <host> <directory>` measures the journeys on the host
+it runs on, one document at a time, through the command
+[a journeys lane](#ci-topology) runs. Its record is
+`<directory>/test-weights-journeys-<host>.json`, with `host` in place of
+`runtime` and the same statuses and rules. It refuses provenance from another
+host before it runs a journey.
+
 `weights:measure assemble <directory>` writes `test-weights.json` from the
-three records, and only when every one is `complete`; agrees with the commit,
-run URL, attempt and runner the environment names; records the same three
-runtime versions as the others; derived the same applicable corpus as the
-checkout; and measured each applicable file exactly once, and no other file.
+three runtime records and both journey records, and only when every one is
+`complete`; agrees with the commit, run URL and attempt the environment names;
+names the runner the environment names, or its own host for a journey record;
+records the same three runtime versions as the others; derived the same corpus as
+the checkout; and measured each of its files exactly once, and no other file.
+Journey records compare the Deno release without the platform after it.
 Otherwise it refuses with every problem named and writes nothing — a file
 assembled from a runtime that failed halfway, or from two runs, would be
 indistinguishable from one measured on a healthy corpus.
@@ -972,9 +995,16 @@ When no applicable file has a recorded weight there is no conservative number to
 pick — a zero would pack the corpus onto one shard and a constant would be a
 timing assumption in disguise — so the partition refuses.
 
+The journeys use the same rules with their own host's weights, except the last.
+When no journey has a recorded weight for the host, every journey counts
+equally, and the lane's log says so instead of predicting a duration. This lets
+the lanes run before their first measurement is committed. It applies to the
+journeys alone and writes nothing to `test-weights.json`.
+
 ### Partition
 
-Each runtime's applicable corpus is partitioned independently, by
+Each runtime's applicable corpus, and each host's journeys, are partitioned
+independently, by
 longest-processing-time-first assignment:
 
 1. order the files by descending effective weight, breaking equal weights by
@@ -1253,15 +1283,17 @@ The required `repl-bench` job runs the ReplBench and XMD Profile tool tests
 and executes the product acceptance documents in `specs/` through a real PTY.
 It is a `fail-fast: false` matrix of host and lane. Pushes to `main` run every
 lane on Ubuntu and macOS. Pull requests run every lane on Ubuntu and the
-`journeys` lane on macOS. Each lane is its own job, so lanes run in parallel
+`journeys` lanes on macOS. Each lane is its own job, so lanes run in parallel
 and share no checkout, terminal or saved state:
 
 - `sidekick` runs `specs/sidekick.test.md` alone.
 - `product` runs the tool tests and every other `**/*.test.md` document
   beneath `specs/`, so a new acceptance document joins it without a workflow
   change.
-- `journeys` exercises driver exit, teardown and all ReplBench example
-  journeys.
+- `journeys-1` to `journeys-4` each run one part of the ReplBench example
+  journeys, [partitioned](#partition) with the lane's own host weights, so each
+  document runs in exactly one lane per host. `journeys-1` also runs the driver
+  exit and teardown suites, which run nowhere else.
 
 Both acceptance lanes run the `specs` directory target narrowed by
 `--pattern`, so each document runs once per host. The `product` lane escapes
@@ -1271,6 +1303,20 @@ partial list. The Sidekick document has
 its own lane because it outlasts the rest of the acceptance corpus: measured
 serially on one machine at `4bbe4164b`, its 44 cases took 379 seconds and the
 other three documents' 31 cases took 214 seconds.
+
+A journeys lane runs `scripts/bench-journeys.ts <host> <index>/4`. It logs its
+documents, then launches them in one `xmd test`:
+
+```text
+deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+  packages/cli/src/deno.ts test examples/repl-bench/journeys \
+  --pattern <document> ... --reporter=failures
+```
+
+The directory target keeps the journeys' component search path and plugin
+configuration. Each pattern is one escaped relative path. An unknown host, an
+index outside the count or a missing `test-weights.json` fails before any
+journey starts.
 
 Each lane uploads its generated SVG checkpoints, terminal transcripts, launch
 and closure records, command output and available failure journals as
@@ -1282,22 +1328,27 @@ succeeded.
 
 ### Remeasurement and calibration
 
-Remeasure after any change to the corpus, the exclusions, or a runner command.
+Remeasure after any change to a corpus, the exclusions, or a runner command.
 A hosted `workflow_dispatch` produces the measurement on the runner CI uses.
 Each runtime is measured in its own job, serially within it, and uploads its
 record as `test-weights-<runtime>-attempt-<attempt>` however the job ended.
 Every measuring job, whichever runtime it measures, pins Bun 1.5.0 and refuses
 any other before it measures. The Bun version it records is the one it checked.
-An `assemble` job, which runs only when all three succeeded, assembles that
+The journeys are measured beside the runtimes, in one job on each host, with the
+checkout path, preparation and environment of the `repl-bench` job. Each uploads
+its record as `test-weights-journeys-<host>-attempt-<attempt>`, and on failure or
+cancellation its captures and journals as
+`measure-journeys-evidence-<host>-attempt-<attempt>`.
+An `assemble` job, which runs only when all five succeeded, assembles that
 attempt's records and uploads `test-weights.json` as the `test-weights`
-artifact. Each measuring job has 165 minutes, its measuring step 150 of them,
-and assembly 10, so the run's execution fits in 175 minutes; time queued for a
-runner is outside it. Committing that artifact is a deliberate act, which is
-what keeps the provenance true of the run that produced it. Milliseconds are
-never edited by hand.
+artifact. Each runtime job has 165 minutes, its measuring step 150 of them; each
+journeys job has 90, its step 75; and assembly has 10, so the run's execution
+fits in 175 minutes; time queued for a runner is outside it. Committing that
+artifact is a deliberate act, which is what keeps the provenance true of the run
+that produced it. Milliseconds are never edited by hand.
 
-Each measuring job sets `XMD_TEST_ARTIFACTS` to the absolute workspace path
-`${{ github.workspace }}/.xmd/test-artifacts`. On failure or cancellation it
+Each runtime measuring job sets `XMD_TEST_ARTIFACTS` to the absolute workspace
+path `${{ github.workspace }}/.xmd/test-artifacts`. On failure or cancellation it
 uploads the complete saved journal trees, including hidden files, as
 `measure-test-journals-<runtime>-attempt-<attempt>`; missing files are ignored.
 These artifacts follow [Progress and failure journals](#progress-and-failure-journals)

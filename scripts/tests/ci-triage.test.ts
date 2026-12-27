@@ -361,6 +361,7 @@ describe("production CI triage", () => {
     const lanes = [
       { id: 201, lane: "sidekick", artifact: 601, scenario: "Sidekick lane only" },
       { id: 202, lane: "product", artifact: 602, scenario: "Product lane only" },
+      { id: 203, lane: "journeys-3", artifact: 603, scenario: "Third journeys lane only" },
     ];
     const jobs = lanes.map(({ id, lane }) => ({
       ...job(id, 1, step, "failure", [
@@ -412,7 +413,9 @@ describe("production CI triage", () => {
       const cited = findings.filter((line) => line.includes(scenario));
       expect(cited.length).toBeGreaterThan(0);
       for (const line of cited) {
-        expect(line).toContain(`REPL bench &#40;ubuntu&#45;latest&#44; ${lane}&#41;`);
+        expect(line).toContain(
+          `REPL bench &#40;ubuntu&#45;latest&#44; ${lane.replaceAll("-", "&#45;")}&#41;`,
+        );
         expect(line).toContain(`job ${id}`);
         expect(line).toContain(`/artifacts/${artifact})`);
       }

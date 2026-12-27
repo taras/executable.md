@@ -1,16 +1,20 @@
 /**
- * Measure how long every applicable test file takes under one runtime, or
- * assemble three such measurements into `test-weights.json`.
+ * Measure how long every applicable test file takes under one runtime, or how
+ * long every REPL Bench journey takes on one host, or assemble those
+ * measurements into `test-weights.json`.
  *
  * Usage:
  *   deno task weights:measure <deno|node|bun> <directory>
+ *   deno task weights:measure journeys <macos-latest|ubuntu-latest> <directory>
  *   deno task weights:measure assemble <directory>
  *
  * The first form writes `<directory>/test-weights-<runtime>.json` and keeps it
  * current file by file, so a job that is cut off still leaves the files it
- * finished. The second reads all three records from `<directory>` and writes
- * `test-weights.json` only when every runtime completed in the same run under
- * the same toolchain and covered exactly the corpus this checkout applies.
+ * finished. The second does the same for the journeys in
+ * `<directory>/test-weights-journeys-<host>.json`, and refuses provenance from
+ * any other host. The third reads all five records from `<directory>` and writes
+ * `test-weights.json` only when every job completed in the same run under the
+ * same toolchain and covered exactly the corpus this checkout applies.
  * This is the only command that writes those weights. It is meant to run on the
  * hosted runner the CI suites run on, through
  * `.github/workflows/measure-test-weights.yml`, because a weight measured
@@ -29,9 +33,18 @@ import { ensureDir } from "@effectionx/fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { assembleMeasurements, measureRuntime, writeTestWeights } from "./lib/measure-weights.ts";
 import {
+  assembleMeasurements,
+  measureJourneys,
+  measureRuntime,
+  writeTestWeights,
+} from "./lib/measure-weights.ts";
+import {
+  BENCH_HOSTS,
+  benchMeasurementFile,
   measurementFile,
+  parseBenchHost,
+  parseBenchSource,
   runIdentityFrom,
   TestWeightsError,
   weightsFile,
@@ -44,6 +57,7 @@ const repoRoot = new URL("../", import.meta.url);
 
 const USAGE = [
   `usage: measure-test-weights.ts <${RUNTIMES.join("|")}> <directory>`,
+  `       measure-test-weights.ts journeys <${BENCH_HOSTS.join("|")}> <directory>`,
   "       measure-test-weights.ts assemble <directory>",
 ].join("\n");
 
@@ -86,6 +100,28 @@ function* assemble(directory: string | undefined): Operation<void> {
   console.log(`wrote ${target.pathname} from ${identity.runUrl} attempt ${identity.attempt}`);
 }
 
+/** Time every journey, once the provenance is known to describe `host`. */
+function* journeys(source: WeightSource, name = "", directory?: string): Operation<void> {
+  const host = parseBenchHost(name);
+  if (host === undefined || directory === undefined) {
+    yield* refuse(USAGE);
+    return;
+  }
+  try {
+    parseBenchSource(host, source);
+  } catch (error) {
+    yield* refuse(error);
+    return;
+  }
+
+  const output = directoryUrl(directory);
+  yield* ensureDir(output);
+  const target = benchMeasurementFile(output, host);
+  yield* measureJourneys(host, repoRoot, source, target);
+
+  console.log(`wrote ${target.pathname} from ${source.runUrl} attempt ${source.attempt}`);
+}
+
 main(function* () {
   const [command, directory, ...extra] = Deno.args;
   if (command === "assemble" && extra.length === 0) {
@@ -100,6 +136,11 @@ main(function* () {
     source = weightSourceFrom((variable) => Deno.env.get(variable));
   } catch (error) {
     yield* refuse(error);
+    return;
+  }
+
+  if (command === "journeys" && extra.length <= 1) {
+    yield* journeys(source, directory, extra[0]);
     return;
   }
 
