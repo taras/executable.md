@@ -407,7 +407,6 @@ describe("Tier DLC — Workspace coordination selection", () => {
         path === "packages/workflow/src/lifecycle/forkability.ts"
           ? source
               .replace('  "github_search",', '  "repository_search",')
-              // Exempts only the exact workflow-run entry from the provider-name scan.
               .replace('  "github_actions_runs",', '  "repository_actions_runs",')
           : source,
       );

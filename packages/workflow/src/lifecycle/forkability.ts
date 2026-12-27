@@ -91,7 +91,6 @@ const INHERITABLE_EFFECTS: ReadonlySet<string> = new Set([
   // evidence, search page or workflow runs without asking the provider.
   "pull_request_read",
   "github_search",
-  // Lets a fork inherit a recorded workflow-run listing or single read.
   "github_actions_runs",
   "elicit",
   "loop",

@@ -27,7 +27,6 @@
 
 import { SEARCH_ELEMENT } from "../../composition/components/GitHubSearch.ts";
 import { useGitHubSearch } from "./github-search.ts";
-// Supplies the workflow-run adapter this host gives the REPL policy.
 import { useGitHubActionsRuns } from "./github-actions-runs.ts";
 import { retainGitHubSearch } from "./pull-request-operations.ts";
 import { PullRequestReadExecution } from "../../composition/pull-request-read-execution.ts";
@@ -119,10 +118,8 @@ export function useReplGitHubActionsRuns(
   return useGitHubActionsRuns(
     replGitHubPullRequestReadResolver(),
     locator,
-    // Names the entry as the history each read belongs to.
     // deno-lint-ignore require-yield
     function* () {
-      // Answers with the owner this installation was given.
       return { entryOwner };
     },
   );

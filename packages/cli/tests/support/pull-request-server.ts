@@ -241,49 +241,29 @@ function* respond(
       ? answered({ total_count: 0, incomplete_results: false, items: [] })
       : missing();
   }
-  // Addresses this GitHub's workflow runs.
   const runs = `/repos/${home}/actions/runs`;
-  // Describes the one completed run this GitHub holds.
   const run = {
-    // Identifies the run a single read asks for.
     id: 9,
     // Makes it a rerun, so an attempt is distinguishable from the default.
     run_attempt: 2,
-    // Gives the displayed number.
     run_number: 5,
-    // Identifies its workflow.
     workflow_id: 3,
-    // Names its workflow.
     name: "CI",
-    // Locates its workflow file.
     path: ".github/workflows/ci.yml",
-    // Names its trigger.
     event: "push",
-    // Marks it finished.
     status: "completed",
-    // Gives its outcome.
     conclusion: "failure",
-    // Pins its commit.
     head_sha: "a".repeat(40),
-    // Names its branch.
     head_branch: "main",
-    // Links to its page.
     html_url: `https://github.com/${home}/actions/runs/9`,
-    // Dates its creation.
     created_at: "2026-10-20T00:00:00Z",
-    // Dates its last change.
     updated_at: "2026-10-20T00:01:00Z",
-    // Proves which repository it belongs to.
     repository: { full_name: home },
   };
-  // Answers a listing with that run.
   if (asked.method === "GET" && asked.url.pathname === runs) {
-    // Returns a complete one-run page.
     return answered({ total_count: 1, workflow_runs: [run] });
   }
-  // Answers a single read of that run.
   if (asked.method === "GET" && asked.url.pathname === `${runs}/9`) {
-    // Returns the run itself.
     return answered(run);
   }
   const pulls = `/repos/${home}/pulls`;

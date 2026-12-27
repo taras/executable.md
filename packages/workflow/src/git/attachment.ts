@@ -141,11 +141,9 @@ export function gitWorkspaceAttachment(
       *owner() {
         return { runId: (yield* getWorkflowRun()).runId };
       },
-      // Authenticates a selection for search or a workflow-run read.
       *repository(selection, element) {
         const refuse = () =>
           new GitOperationAdmissionError(
-            // Names the element that asked.
             element,
             "the Repository in scope is not an authenticated selection.",
           );
@@ -156,7 +154,6 @@ export function gitWorkspaceAttachment(
           if (stored === undefined || !sameRepositoryRecord(stored.record, record)) {
             throw refuse();
           }
-          // Answers with the retained locator, naming the asking element on disagreement.
           return agreedStored(stored, element).locator;
         });
         if (!result.ok) {

@@ -50,7 +50,6 @@ export { gitOperationFingerprint } from "./src/deno/composition/operations.ts";
 export type { AdmittedReadExecution } from "./src/deno/composition/pull-request-reads.ts";
 export {
   denoPullRequestOperations,
-  // Lets the REPL host install the workflow-run reads for an entry.
   useReplGitHubActionsRuns,
   useReplGitHubCheckLogs,
   useReplGitHubSearch,

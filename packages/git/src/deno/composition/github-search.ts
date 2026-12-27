@@ -20,7 +20,6 @@ import {
   nextPage,
   parseGitHubRepository,
   readJson,
-  // Compares next links with the original numbered request.
   sameNumberedPage,
 } from "./github.ts";
 import {

@@ -49,7 +49,6 @@ const PROVIDER_NEUTRAL: readonly string[] = [
   "src/composition/check-logs.ts",
   "src/composition/commit-page.ts",
   "src/composition/components/GitAdd.ts",
-  // Holds the workflow-run declarations to the neutral half's import rules.
   "src/composition/components/GitHubActionsRuns.ts",
   "src/composition/components/GitHubSearch.ts",
   "src/composition/components/GitCommit.ts",
