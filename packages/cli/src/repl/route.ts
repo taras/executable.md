@@ -184,6 +184,13 @@ export interface ReplSidekickAvailability {
   readonly chats: readonly string[];
   readonly receipts?: readonly ReceiptOrigin[];
   /**
+   * The saved responses whose Submit admitted a Round, as `conversation:response`.
+   *
+   * A receipt location may name one before its result is delivered: what it
+   * reads is that response's saved source.
+   */
+  readonly started?: readonly string[];
+  /**
    * The provider conversations its applicable facts establish, earliest first.
    *
    * Complete saved facts plus this process's exact live publication facts.
@@ -626,7 +633,10 @@ export function resolveLocation(
     route.receipt !== undefined &&
     (route.scopes.length > 0 ||
       route.step !== undefined ||
-      !live.sidekick?.receipts?.some((origin) => receiptKey(origin) === route.receipt))
+      !(
+        live.sidekick?.receipts?.some((origin) => receiptKey(origin) === route.receipt) ||
+        live.sidekick?.started?.includes(route.receipt)
+      ))
   ) {
     return Err(new ReplRouteError("This location does not identify a saved feedback receipt."));
   }

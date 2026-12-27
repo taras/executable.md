@@ -155,6 +155,7 @@ import {
   inputHeld,
   modalOpen,
   inlineInspectionOpen,
+  returnToConversation,
   visibleSidekickNotice,
   readsGeometry,
   reduceRepl,
@@ -3365,6 +3366,20 @@ function* drive(
           state = { ...state, restore: undefined };
           focused = keyOfFocus(tree);
         }
+        // Escape that no focused control answered closes a receipt a chat row
+        // opened, back to that row and the reading it replaced.
+        if (
+          event.kind === "key" &&
+          event.key === "Escape" &&
+          state.route.receipt !== undefined &&
+          state.conversationOrigin !== undefined &&
+          state.route.drawers.length === 0 &&
+          state.inspection === undefined
+        ) {
+          state = returnToConversation(state);
+          yield* remount();
+          return false;
+        }
         // Control-C that no focused control handled is leaving.
         return event.kind === "key" && event.key === "Interrupt";
       }
@@ -5512,6 +5527,21 @@ function previewAddress(
 }
 
 /** The saved turn the turn in flight already names, and the response it runs under. */
+/** The response a saved turn carried: its reply's, or the one this process is still answering. */
+function ownResponse(
+  turn: SidekickReading["turns"][number],
+  addressed: SidekickAddress | undefined,
+): string | undefined {
+  return (
+    turn.reply?.response ??
+    (addressed !== undefined &&
+    addressed.conversation === turn.conversation &&
+    addressed.turn === turn.turn
+      ? addressed.response
+      : undefined)
+  );
+}
+
 function liveAddress(live: SidekickLiveTurn | undefined): SidekickAddress | undefined {
   return live !== undefined && live.turn !== null
     ? { conversation: live.conversation, turn: live.turn, response: live.response }
@@ -5547,8 +5577,19 @@ function sidekickAvailability(
       sessions.push(key);
     }
   }
+  // The responses a Submit of theirs admitted from, whose source is readable:
+  // retained with the reply, or, for the turn this process is still answering,
+  // with the completed turn that carried it.
+  const address = liveAddress(live);
+  const submitted = new Set(known.submits.map((one) => `${one.conversation}:${one.response}`));
+  const started = known.turns.flatMap((turn) => {
+    const own = ownResponse(turn, address);
+    const id = `${turn.conversation}:${own}`;
+    return own !== undefined && turn.source !== undefined && submitted.has(id) ? [id] : [];
+  });
   return Object.freeze({
     receipts: known.feedback,
+    started: Object.freeze(started),
     chats: Object.freeze(known.conversations.map((one) => one.id)),
     sessions: Object.freeze(sessions),
     refusal: undefined,
@@ -5606,13 +5647,7 @@ function savedTurnRows(
     }
   }
   const rows = known.turns.map((turn): ReplSidekickTurnRow => {
-    const own =
-      turn.reply?.response ??
-      (addressed !== undefined &&
-      addressed.conversation === turn.conversation &&
-      addressed.turn === turn.turn
-        ? addressed.response
-        : undefined);
+    const own = ownResponse(turn, addressed);
     const failed = turn.status !== "completed" || turn.reply?.failure !== undefined;
     return Object.freeze({
       key:
@@ -5624,7 +5659,9 @@ function savedTurnRows(
       turn: turn.turn,
       answer: answers.get(`${turn.conversation}:${turn.turn}`),
       response: own,
-      source: turn.reply?.source,
+      // A response still being answered has no reply yet. Its source is the
+      // completed turn that carried it.
+      source: own === undefined ? undefined : (turn.reply?.source ?? turn.source),
       controls:
         own === undefined
           ? undefined

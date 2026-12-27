@@ -8,7 +8,10 @@ import type { SidekickOperation } from "./sidekick/model.ts";
 import { inertCommandText } from "./command-output.ts";
 
 /** One command a response ran, with what it was given and how it ended. */
-export type ReplResponseOperation = Pick<SidekickOperation, "component" | "status" | "arguments"> & {
+export type ReplResponseOperation = Pick<
+  SidekickOperation,
+  "component" | "status" | "arguments"
+> & {
   readonly failure?: string;
 };
 

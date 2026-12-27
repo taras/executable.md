@@ -6,7 +6,10 @@ import {
   type ReplReceiptText,
   type ReplResponseOperation,
 } from "../src/repl/exploring.ts";
+import type { Operation } from "effection";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplPage } from "./support/repl-page.ts";
+import type { ReplPage } from "./support/repl-page.ts";
 import {
   dismissFailureNotice,
   paneLines,
@@ -169,5 +172,80 @@ describe("Automatic turns outside an exploring group", () => {
     expect(rows.at(-1)).toContain("(unfinished)");
     expect(rows.filter((row) => row === "[S] Explored")).toHaveLength(1);
     expect(settled.shows("Exploring")).toBe(false);
+  });
+});
+
+describe("Sidekick's steps under a Round", () => {
+  /** The foreground of the cell where this text starts in the Sidekick pane. */
+  function* inkOf(page: ReplPage, said: string): Operation<number | undefined> {
+    const at = page.screen().locate(said);
+    return page.repl.terminal.screen?.styleAt(at.column, at.row).foreground;
+  }
+
+  it("lists a failed start after a reply without an Automatic feedback heading", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+    page.repl.fake.script({ reply: "<Output>Checking.</Output>\n<REPL.Bindings />\n" });
+    page.repl.fake.script({ reply: "<REPL.Submit />\n" });
+    page.repl.fake.script({ reply: "<Output>Done.</Output>\n" });
+    yield* sendMessage(page, "look around");
+    const settled = yield* page.until(
+      "the reply after the refused Submit",
+      (one) => sidekickIdle(one) && one.shows("Done."),
+    );
+    const rows = paneLines(settled)
+      .map((row) => row.trim())
+      .filter((row) => /^\[S\]|↳/.test(row));
+    expect(rows).toEqual([
+      "[S] Checking.",
+      "[S] Explored",
+      "↳ Ran REPL.Bindings",
+      "↳ × Couldn’t start the next Round",
+      "[S] Done.",
+    ]);
+  });
+
+  it("brightens an open receipt's row and returns focus to it on Escape", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+    page.repl.fake.script({ reply: "<Output>Checking.</Output>\n<REPL.Bindings />\n" });
+    page.repl.fake.script({ reply: "<Output>Done.</Output>\n" });
+    yield* sendMessage(page, "look around");
+    yield* page.until("the reply", (one) => sidekickIdle(one) && one.shows("Done."));
+    expect(yield* inkOf(page, "↳ Ran REPL.Bindings")).toBe(REPL_PALETTE.feedbackReceipt);
+    yield* page.press("↳ Ran REPL.Bindings");
+    yield* page.until("the receipt", (one) => one.shows("Receipt · turn"));
+    expect(yield* inkOf(page, "↳ Ran REPL.Bindings")).toBe(REPL_PALETTE.heading);
+    yield* page.key("Escape");
+    const back = yield* page.until(
+      "the chat row that opened it",
+      (one) => !one.shows("Receipt · turn") && one.focuses("↳ Ran REPL.Bindings"),
+    );
+    expect(back.shows("Done.")).toBe(true);
+    expect(yield* inkOf(page, "↳ Ran REPL.Bindings")).not.toBe(REPL_PALETTE.feedbackReceipt);
+  });
+
+  it("keeps Exploring cyan where a narrow row says the shorter sentence", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+    page.repl.fake.script({
+      reply: "<REPL.EntryInput>Count.</REPL.EntryInput>\n<REPL.Submit />\n",
+    });
+    page.repl.fake.script({
+      reply:
+        "<REPL.Entry.Output entry={1} />\n<REPL.Entry.Journal entry={1} />\n<REPL.Bindings />\n",
+    });
+    // The read above is listed once the next turn has received it.
+    page.repl.fake.script({ reply: "<REPL.Bindings />\n" });
+    page.repl.fake.script({ held: true, reply: "<Output>Done.</Output>\n" });
+    yield* sendMessage(page, "count");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* page.resize({ columns: 72, rows: 20 });
+    yield* page.until("the shorter exploring row", (one) =>
+      one.shows("↳ Exploring · Ran 3 commands"),
+    );
+    const at = page.screen().locate("Exploring · Ran 3 commands");
+    expect(page.repl.terminal.screen?.styleAt(at.column, at.row).foreground).toBe(
+      REPL_PALETTE.lifecycleActive,
+    );
+    page.repl.fake.releaseTurn();
+    yield* page.until("the reply", (one) => sidekickIdle(one) && one.shows("Done."));
   });
 });
