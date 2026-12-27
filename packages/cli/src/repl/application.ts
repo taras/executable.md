@@ -1971,6 +1971,8 @@ export interface ReplWorkspace {
   readonly queueHeld?: NonNullable<SidekickQueueSnapshot["held"]>;
   readonly work: readonly ReplAssociatedWork[];
   readonly feedback?: readonly ReplRecordedFeedback[];
+  /** The saved response that started each Round, readable before its result is delivered. */
+  readonly started?: readonly ReplReceiptReading[];
   /**
    * How far the tray's own window is scrolled through those messages.
    *
@@ -2029,6 +2031,69 @@ export function workspaceOf(
     ...(queue?.held === undefined ? {} : { queueHeld: queue.held }),
     work,
     feedback,
+    started: startedReceipts(model, sidekick, work, feedback),
+  });
+}
+
+/**
+ * What a receipt's reading is drawn from: a delivered packet, or the saved
+ * response that started a Round whose result has not been delivered.
+ */
+type ReplReceiptReading = Pick<
+  ReplRecordedFeedback,
+  "key" | "text" | "fileOutput" | "containingSource" | "entries" | "round"
+> & {
+  /** The receiving turn, which a result not yet delivered has none of. */
+  readonly turn?: number;
+  readonly pending?: true;
+};
+
+/**
+ * The saved response behind each Round a Sidekick Submit admitted, keyed by
+ * the conversation and response alone.
+ *
+ * Its Source is retained once the response is saved, before any result is
+ * delivered. Once one is, the key reads that delivered receipt. A response
+ * whose source this history does not hold has none.
+ */
+function startedReceipts(
+  model: ReplModel | undefined,
+  reading: ReplSidekickReading | undefined,
+  work: readonly ReplAssociatedWork[],
+  feedback: readonly ReplRecordedFeedback[],
+): readonly ReplReceiptReading[] {
+  if (model === undefined || reading === undefined || work.length === 0) {
+    return [];
+  }
+  const orders = new Map(model.entries.map((entry) => [entry.key, entry.order]));
+  const byMessage = new Map<string, ReplRoundRef[]>();
+  for (const item of work) {
+    const round = orders.get(item.entry);
+    if (round !== undefined) {
+      byMessage.set(item.message, [
+        ...(byMessage.get(item.message) ?? []),
+        { key: item.entry, round },
+      ]);
+    }
+  }
+  const turns = new Map(reading.turns.map((turn) => [turn.key, turn]));
+  const delivered = new Map(
+    feedback.map((packet) => [`${packet.conversation}:${packet.response}`, packet]),
+  );
+  return [...byMessage].flatMap(([message, entries]): ReplReceiptReading[] => {
+    const id = message.slice("chat:".length);
+    const origin = turns.get(`sidekick:${id}`);
+    if (origin === undefined || origin.running || origin.source === undefined) {
+      return [];
+    }
+    const packet = delivered.get(id);
+    return [
+      Object.freeze(
+        packet === undefined
+          ? { key: id, text: "", containingSource: origin.source, entries, pending: true as const }
+          : { ...packet, key: id },
+      ),
+    ];
   });
 }
 
@@ -2137,9 +2202,7 @@ function recordedFeedback(
     const round =
       linked.length === 1
         ? linked[0]
-        : linked.length === 0 &&
-            silent &&
-            (exploration !== undefined || startFailure !== undefined)
+        : linked.length === 0 && silent && (exploration !== undefined || startFailure !== undefined)
           ? (carried.get(`${packet.conversation}:${packet.source}`) ?? undefined)
           : undefined;
     const answers = packet.roundDelivery === undefined ? round : undefined;
@@ -3725,6 +3788,10 @@ function reduced(
     case "inspect-sidekick": {
       if (action.target === "feedback") {
         const tab = action.tab ?? "output";
+        // A row opened from the chat is where Escape returns, with the reading
+        // the receipt replaced. Another row opened while a receipt is showing
+        // replaces only the row: the reading to go back to is still the first.
+        const prior = state.route.receipt === undefined ? undefined : state.conversationOrigin;
         return navigate(
           {
             ...state,
@@ -3733,6 +3800,17 @@ function reduced(
             packetOpen: undefined,
             linkedEntry: action.entry,
             receiptReturn: undefined,
+            conversationOrigin:
+              action.origin === undefined
+                ? undefined
+                : {
+                    route: prior?.route ?? state.route,
+                    key: action.origin,
+                    from:
+                      prior?.from ??
+                      admission.windows.get(SESSIONS_WINDOW)?.from ??
+                      state.viewports.sessions,
+                  },
             restore: { kind: "reveal", key: `round-tab:${tab}` },
           },
           model,
@@ -5672,7 +5750,7 @@ function revealedAt(
   return Math.min(Math.max(0, at - capacity + 1), at);
 }
 
-function returnToConversation(state: ReplState): ReplState {
+export function returnToConversation(state: ReplState): ReplState {
   const origin = state.conversationOrigin;
   return origin === undefined
     ? state
@@ -5824,6 +5902,8 @@ type ReplChatComposed =
        * is drawn in the row's own role.
        */
       readonly lines?: readonly ReplMarkdownLine[];
+      /** The lines {@link short} is drawn as, where it is drawn instead of `text`. */
+      readonly shortLines?: readonly ReplMarkdownLine[];
     }
   | (ReplChatControl & { readonly companion?: ReplChatControl });
 
@@ -6885,6 +6965,13 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       );
     }
   }
+  facts.push(undefined);
+  // Which Started rows can open their saved response before a result arrives.
+  for (const one of staging?.started ?? []) {
+    if (one.pending === true) {
+      facts.push(one.key);
+    }
+  }
   const delivery = reading?.liveRoundDelivery;
   facts.push(
     undefined,
@@ -7079,8 +7166,9 @@ export function createChatPreparationStore(
             ...one,
             text: retained.fitted,
             short: undefined,
-            // Runs describe the whole text, never the shorter one.
-            lines: retained.fitted === one.text ? one.lines : undefined,
+            shortLines: undefined,
+            // Each text has its own runs.
+            lines: retained.fitted === one.text ? one.lines : one.shortLines,
           });
         } else if (one.kind === "text" && one.tail !== undefined) {
           let retained = previous?.statusFits.get(one.key);
@@ -10185,7 +10273,11 @@ export function readingOf(
   const packet = selectedReceipt(view);
   if (packet !== undefined) {
     const output =
-      view.state.packetOpen === packet.key ? packet.text : (packet.fileOutput ?? packet.text);
+      packet.pending === true
+        ? NOT_YET_SENT
+        : view.state.packetOpen === packet.key
+          ? packet.text
+          : (packet.fileOutput ?? packet.text);
     return receiptReading(
       packet.containingSource ?? "Response source unavailable.",
       output,
@@ -16588,6 +16680,7 @@ interface ReplChatStaging {
   /** The linked Round the open receipt is on. */
   readonly linkedEntry?: string;
   readonly feedback: readonly ReplRecordedFeedback[];
+  readonly started: readonly ReplReceiptReading[];
   readonly inspection?: ReplInspection;
   readonly notice?: ReplSidekickNotice;
   readonly showUsage: boolean;
@@ -16746,6 +16839,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     work: workspace.work,
     follow: workspace.follow,
     feedback: workspace.feedback ?? [],
+    started: workspace.started ?? [],
     inspection: presentedInspection(view),
     receipt: view.state.route.receipt,
     receiptTab: view.state.route.tab,
@@ -16796,9 +16890,12 @@ function roundStateWord(state: ReturnType<typeof workState>): string {
 function workComposed(
   staging: ReplChatStaging,
   key: string,
-  delivery?: { readonly entry: string; readonly packet?: ReplRecordedFeedback },
-): readonly ReplChatComposed[] {
+  delivery: { readonly entry: string; readonly packet?: ReplRecordedFeedback } | undefined,
+  /** The submitting response's own receipt, or its saved response where none is delivered yet. */
+  opener: { readonly packet?: ReplRecordedFeedback; readonly started?: ReplReceiptReading },
+): { readonly rows: readonly ReplChatComposed[]; readonly admitted?: string } {
   const found: ReplChatComposed[] = [];
+  let admitted: string | undefined;
   for (const one of staging.work) {
     if (`sidekick:${one.message}` !== key) {
       continue;
@@ -16808,6 +16905,7 @@ function workComposed(
       // An entry this prefix does not hold is not work this reading can show.
       continue;
     }
+    admitted = entry.key;
     const state = workState(entry, staging.model, staging.live);
     const running = state.style.role === "lifecycle-active";
     const waiting = staging.waiting?.entry === entry.key ? staging.waiting.kind : undefined;
@@ -16919,9 +17017,9 @@ function workComposed(
         style: styleOf("output"),
       });
     }
-    found.push(...roundStartRows(staging, entry.key, one.message, delivered ? delivery : undefined));
+    found.push(...roundStartRows(staging, entry.key, delivered ? delivery : undefined, opener));
   }
-  return found;
+  return { rows: found, admitted };
 }
 
 const STEP = `${CONTROL_ROOM}${MARKER_ROOM}↳ `;
@@ -16936,12 +17034,12 @@ const STEP = `${CONTROL_ROOM}${MARKER_ROOM}↳ `;
 function roundStartRows(
   staging: ReplChatStaging,
   entry: string,
-  message: string,
   delivery: { readonly entry: string; readonly packet?: ReplRecordedFeedback } | undefined,
+  opener: { readonly packet?: ReplRecordedFeedback; readonly started?: ReplReceiptReading },
 ): readonly ReplChatComposed[] {
-  const packet =
-    delivery?.packet ??
-    staging.feedback.find((one) => `chat:${one.conversation}:${one.response}` === message);
+  const packet = delivery?.packet ?? opener.packet;
+  // Before its result is delivered, the saved response that started it.
+  const starting = packet ?? opener.started;
   const several = packet !== undefined && packet.entries.length > 1;
   const on = several ? { entry } : {};
   const open = packet !== undefined && staging.receipt === packet.key;
@@ -16952,11 +17050,15 @@ function roundStartRows(
       key: `sidekick:work:${entry}:started`,
       text: `${STEP}Started by Sidekick`,
       style: styleOf("feedback-receipt", {
-        selected: open && staging.receiptTab === "source" && (!several || linked === entry),
+        selected:
+          staging.receipt !== undefined &&
+          staging.receipt === starting?.key &&
+          staging.receiptTab === "source" &&
+          (!several || linked === entry),
       }),
-      ...(packet === undefined
+      ...(starting === undefined
         ? {}
-        : { action: inspectionAction("feedback", packet.key, { tab: "source", ...on }) }),
+        : { action: inspectionAction("feedback", starting.key, { tab: "source", ...on }) }),
     },
   ];
   const result = delivery !== undefined || packet?.entries.some((one) => one.key === entry);
@@ -17250,6 +17352,12 @@ function workspaceChatComposed(
   const savedTurns = new Map(
     reading.turns.map((turn) => [`${turn.conversation}:${turn.turn}`, turn]),
   );
+  const pending = new Map<string, ReplReceiptReading>();
+  for (const one of staging.started) {
+    if (one.pending === true) {
+      pending.set(`chat:${one.key}`, one);
+    }
+  }
   const shownChat = reading.chat.filter((item) => item.conversation === reading.reading);
   if (shownChat.length === 0) {
     items.push(text("sidekick:empty", "No messages yet.", styleOf("metadata"), SIDEKICK_MARK));
@@ -17373,7 +17481,11 @@ function workspaceChatComposed(
     }
     const key = `sidekick:${item.key}`;
     const packets = feedback.get(item.key) ?? [];
-    const work = workComposed(staging, key, deliveries.get(item.key));
+    const composed = workComposed(staging, key, deliveries.get(item.key), {
+      packet: feedback.get(item.key)?.[0],
+      started: pending.get(item.key),
+    });
+    const work = composed.rows;
     const answered = item.kind === "reply" && item.failure === undefined && work.length === 0;
     const operations = savedTurns.get(`${item.conversation}:${item.turn}`)?.operations;
     const reads =
@@ -17570,7 +17682,9 @@ function workspaceChatComposed(
       !item.hasOutput &&
       group === undefined &&
       !owned &&
-      !starts
+      !starts &&
+      // A failed start is its own row, wherever it is listed.
+      !(packets.length > 0 && packets.every((one) => one.startFailure !== undefined))
     ) {
       items.push(text(key, "Automatic feedback", styleOf("metadata"), SIDEKICK_MARK));
     }
@@ -17600,12 +17714,8 @@ function workspaceChatComposed(
       round.end = items.length;
     }
     items.push(...work);
-    const admitted = staging.work.findLast(
-      (one) =>
-        one.message === item.key && staging.model.entries.some((entry) => entry.key === one.entry),
-    );
-    if (admitted !== undefined) {
-      under = { entry: admitted.entry, end: items.length };
+    if (composed.admitted !== undefined) {
+      under = { entry: composed.admitted, end: items.length };
     }
     const told = answersOf(item.key);
     if (told.length > 0) {
@@ -17700,7 +17810,14 @@ function workspaceChatComposed(
     });
   }
   const spaced: ReplChatComposed[] = [];
-  for (const row of items) {
+  for (const one of items) {
+    // A receipt opened from a row returns to that row.
+    const row =
+      one.kind === "text" &&
+      one.action?.["select"] === "inspect-sidekick" &&
+      one.action["target"] === "feedback"
+        ? { ...one, action: { ...one.action, origin: one.key } }
+        : one;
     if (row.kind === "text" && row.mark !== undefined && spaced.length > 0) {
       // A marked row brings its own blank row, so the requests above it need none.
       if (spaced.at(-1)?.key.endsWith(PERMISSIONS_END)) {
@@ -17718,24 +17835,25 @@ function workspaceChatComposed(
 
 /** The first exploration row under a Round, said while the Sidekick is still at it. */
 function exploringRow(row: Extract<ReplChatComposed, { kind: "text" }>): ReplChatComposed {
+  const exploring = (said: string): readonly ReplMarkdownLine[] => [
+    {
+      text: `${STEP}Exploring${said}`,
+      runs: tokenRuns([
+        { text: STEP, token: row.style.role },
+        { text: "Exploring", token: "lifecycle-active" },
+        { text: said, token: row.style.role },
+      ]),
+    },
+  ];
   const said = row.text.slice(`${STEP}Explored`.length);
-  const text = `${STEP}Exploring${said}`;
+  const short = row.short?.slice(`${STEP}Explored`.length);
   return Object.freeze({
     ...row,
-    text,
-    ...(row.short === undefined
+    text: `${STEP}Exploring${said}`,
+    lines: exploring(said),
+    ...(short === undefined
       ? {}
-      : { short: `${STEP}Exploring${row.short.slice(`${STEP}Explored`.length)}` }),
-    lines: [
-      {
-        text,
-        runs: tokenRuns([
-          { text: STEP, token: row.style.role },
-          { text: "Exploring", token: "lifecycle-active" },
-          { text: said, token: row.style.role },
-        ]),
-      },
-    ],
+      : { short: `${STEP}Exploring${short}`, shortLines: exploring(short) }),
   });
 }
 
@@ -17762,11 +17880,12 @@ function failedStartRows(
   ];
 }
 
-function selectedReceipt(view: ReplView) {
+function selectedReceipt(view: ReplView): ReplReceiptReading | undefined {
   const key = view.state.route.receipt;
   return key === undefined
     ? undefined
-    : view.workspace?.feedback?.find((packet) => packet.key === key);
+    : (view.workspace?.feedback?.find((packet) => packet.key === key) ??
+        view.workspace?.started?.find((one) => one.key === key));
 }
 
 function workspaceEntry(view: ReplView): ReplEntry | undefined {
@@ -18128,6 +18247,9 @@ function workspaceHeadings(
 
 const SIDEKICK_WORK = "Sidekick’s work";
 
+/** Output of a Round's starting response while no result of it has been delivered. */
+const NOT_YET_SENT = "No result has been sent to Sidekick yet.";
+
 /**
  * The title of an open receipt: the Round it is listed under, where it has
  * one, and otherwise the turn it was delivered into.
@@ -18136,7 +18258,7 @@ const SIDEKICK_WORK = "Sidekick’s work";
  */
 function receiptHeading(
   view: ReplView,
-  receipt: ReplRecordedFeedback,
+  receipt: ReplReceiptReading,
   width: number | undefined,
 ): Described {
   const round =
@@ -18148,11 +18270,9 @@ function receiptHeading(
     return line("work:crumbs", `Receipt · turn ${receipt.turn}`, styleOf("pane-heading"));
   }
   const which = `  Round ${round}`;
-  const beside = roundTabsShown(view) && !sidesShown(view) ? width : undefined;
-  const said =
-    beside === undefined || SIDEKICK_WORK.length + which.length + 2 + ROUND_TABS_CELLS <= beside
-      ? which
-      : "";
+  // The Round link and the tabs follow on the next row where they do not fit
+  // beside the heading, so the heading needs room only for itself.
+  const said = width === undefined || SIDEKICK_WORK.length + which.length + 2 <= width ? which : "";
   return line(
     "work:crumbs",
     SIDEKICK_WORK + said,

@@ -74,6 +74,11 @@
       <Terminal.WaitForText text="Entry entry-1 completed." />
       <Terminal.WaitForText text="Show recorded feedback" present={false} />
       <Terminal.Screenshot name={"activated-receipt-"+size[0]} />
+      {/* Escape closes it and returns to Round 7's row, where the chat was */}
+      <Terminal.Key key="Escape" />
+      <Terminal.WaitForText text="Sidekick’s work" present={false} />
+      <Terminal.WaitForText text="↳ Result sent to Sidekick" focused={true} row={seventh.row} />
+      <Terminal.WaitForText text="[R] Round 7 · ✓ completed" row={last.row} />
       <If condition={size[0] === 160}>
         <Terminal.WaitForText text="[S] Parcel lines recorded." as="ending" />
         <Terminal.Scroll at={ending} delta={-1} />

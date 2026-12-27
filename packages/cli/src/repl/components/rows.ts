@@ -385,6 +385,7 @@ function activation(input: ReplViewData): ReplAction | undefined {
     const key = named["key"];
     const tab = named["tab"];
     const entry = named["entry"];
+    const origin = named["origin"];
     return (target === "feedback" || target === "exchange" || target === "person") &&
       typeof key === "string"
       ? {
@@ -393,6 +394,7 @@ function activation(input: ReplViewData): ReplAction | undefined {
           key,
           ...(target === "feedback" && tab === "source" ? { tab } : {}),
           ...(target === "feedback" && typeof entry === "string" ? { entry } : {}),
+          ...(target === "feedback" && typeof origin === "string" ? { origin } : {}),
         }
       : undefined;
   }

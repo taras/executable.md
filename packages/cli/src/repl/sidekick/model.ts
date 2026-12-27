@@ -323,6 +323,13 @@ export interface SidekickSavedTurn {
   /** The exact saved message this turn carried, for a person's request. */
   readonly title: string | undefined;
   /**
+   * What the provider returned for this completed turn, as its own record holds it.
+   *
+   * Retained before the response it carries has been evaluated, so it is not
+   * evidence of a reply. {@link reply} repeats it once one is recorded.
+   */
+  readonly source?: string;
+  /**
    * The evaluated response this turn produced, where one was recorded.
    *
    * None is the inert case: a saved Prompt is not evidence that the program it
@@ -1633,6 +1640,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
             : ("automatic" as const),
       title:
         request?.kind === "message" && beginning?.kind === "message" ? beginning.text : undefined,
+      ...(one.source === undefined ? {} : { source: one.source }),
       reply:
         reply === undefined
           ? undefined

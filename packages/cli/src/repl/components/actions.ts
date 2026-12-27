@@ -208,6 +208,8 @@ export type ReplAction =
       readonly tab?: "source";
       /** The Round, among the receipt's linked ones, whose row opened it. */
       readonly entry?: string;
+      /** The chat row that opened it, which Escape returns to. */
+      readonly origin?: string;
     }
   | { readonly kind: "inspect-saved-turn"; readonly turn: number | null }
   | { readonly kind: "read-receipt"; readonly tab: "source" | "output" }

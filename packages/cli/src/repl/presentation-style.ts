@@ -508,7 +508,10 @@ export function runStyleOf(
   return Object.freeze({
     colour:
       (focused || row.selected) &&
-      (role === "field-label" || role === "metadata" || role === "field-hint")
+      (role === "field-label" ||
+        role === "metadata" ||
+        role === "field-hint" ||
+        role === "feedback-receipt")
         ? REPL_PALETTE.heading
         : focused && role === "form-edge"
           ? REPL_PALETTE.focus
