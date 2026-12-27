@@ -1,6 +1,6 @@
 {
   "name": "@executablemd/git",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "The Git Plugin for executable.md: repositories, worktrees, Git operations, pull requests and issues.",
   "type": "module",
   "exports": {
