@@ -6,8 +6,9 @@
  * test file and follows imports, re-exports, type imports and literal dynamic
  * imports, resolved by the locked TypeScript under the Bun conditions. What an
  * import cannot show is added where the repository already states it: a string
- * literal that names a repository file or directory, the CLI entrypoint the
- * test launcher runs, and the files each Markdown suite runs with.
+ * literal that names a repository file or directory, the directory a template
+ * loads files from by name, the CLI entrypoint the test launcher runs, and the
+ * files each Markdown suite runs with.
  *
  * A computed import, or a path assembled at run time, stays invisible. When
  * that could hide a consumer the selection widens and says so, rather than
@@ -32,6 +33,7 @@ import {
   MARKDOWN_SUITES,
   memberOf,
 } from "./test-files.ts";
+import { exclusions } from "../runtime-test-exclusions.ts";
 
 /** What `--changed`, `--changed=REF` or `--related=PATH` asks for. */
 export type Selector = { by: "changed"; since?: string } | { by: "related"; path: string };
@@ -74,15 +76,16 @@ const DOCUMENTS = "packages/cli/tests/document-suites/";
 
 /**
  * What a Markdown suite runs with. A name ending in `/` is a directory and
- * covers everything beneath it.
+ * covers everything beneath it. A suite kept beside sources has only the
+ * `files` that share its name.
  */
-function suiteInputs(suite: string): string[] {
+function suiteInputs(suite: string, files: Set<string>): string[] {
+  if (suite.startsWith(DOCUMENTS)) {
+    return [BUN_CLI, `${posix.dirname(suite)}/`, `${DOCUMENTS}xmd.json`, `${DOCUMENTS}fixtures/`];
+  }
   if (DOCUMENT_SUITES.has(suite)) {
-    return [
-      BUN_CLI,
-      `${posix.dirname(suite)}/`,
-      ...(suite.startsWith(DOCUMENTS) ? [`${DOCUMENTS}xmd.json`, `${DOCUMENTS}fixtures/`] : []),
-    ];
+    const name = suite.slice(0, -"test.md".length);
+    return [BUN_CLI, ...[...files].filter((file) => file.startsWith(name))];
   }
   return [
     BUN_CLI,
@@ -187,6 +190,8 @@ function* relatedPath(root: string, path: string): Operation<string> {
 interface Graph {
   /** Test files that `paths` are, or that reach them. */
   reaching(paths: string[]): string[];
+  /** The same without scans, which say nothing about any one file. */
+  consuming(path: string): string[];
   /** The same for everything the graph knows beneath `directory`. */
   reachingInto(directory: string): string[];
 }
@@ -214,6 +219,8 @@ function* readGraph(
   const directories = new Set([...files].flatMap(directoriesOf));
   const discovered = new Set(tests);
   const importers = new Map<string, Set<string>>();
+  // Directories a module reads as a whole, kept apart from what it is known to use.
+  const scanners = new Map<string, Set<string>>();
   const pending = [...tests];
   const visited = new Set(tests);
 
@@ -224,15 +231,20 @@ function* readGraph(
     }
   }
 
-  function refer(from: string, to: string): void {
-    const known = importers.get(to);
+  function refer(from: string, to: string, edges = importers): void {
+    const known = edges.get(to);
     if (known === undefined) {
-      importers.set(to, new Set([from]));
+      edges.set(to, new Set([from]));
     } else {
       known.add(from);
     }
     if (!to.endsWith("/")) {
       visit(to);
+      // A Markdown component keeps its parts in the directory named after it.
+      const parts = to.replace(/\.md$/, "/");
+      if (parts !== to && directories.has(parts)) {
+        refer(to, parts);
+      }
       return;
     }
     for (const file of files) {
@@ -296,10 +308,24 @@ function* readGraph(
       }
       return;
     }
+    if (local) {
+      referDirectory(from, path, false);
+    }
+  }
+
+  /** `named` when `from` loads files there by a name it computes. */
+  function referDirectory(from: string, path: string, named: boolean): void {
     const directory = path.endsWith("/") ? path : `${path}/`;
     // A directory the module is itself beneath is where it builds other paths from.
-    if (local && directories.has(directory) && !from.startsWith(directory)) {
-      refer(from, directory);
+    if (directories.has(directory) && !from.startsWith(directory)) {
+      refer(from, directory, isScan(directory, named, patterns) ? scanners : importers);
+    }
+  }
+
+  function referTemplate(from: string, head: string): void {
+    if (RELATIVE.test(head)) {
+      const prefix = head.slice(0, head.lastIndexOf("/") + 1);
+      referDirectory(from, posix.join(posix.dirname(from), prefix), true);
     }
   }
 
@@ -308,7 +334,7 @@ function* readGraph(
       refer(file, BUN_CLI);
     }
     if (discovered.has(file) && isMarkdownSuite(file)) {
-      for (const input of suiteInputs(file)) {
+      for (const input of suiteInputs(file, files)) {
         refer(file, input);
       }
     }
@@ -324,19 +350,23 @@ function* readGraph(
     const literals = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) && !specifiers.has(node.text)) {
         referLiteral(from, node.text);
+      } else if (ts.isTemplateExpression(node)) {
+        referTemplate(from, node.head.text);
       }
       ts.forEachChild(node, literals);
     };
     literals(source);
   }
 
-  function reaching(paths: string[]): string[] {
+  function follow(paths: string[], kinds: Map<string, Set<string>>[]): string[] {
     const reached = new Set(paths);
     const next = [...paths];
     for (let path = next.pop(); path !== undefined; path = next.pop()) {
       // A test file belongs to no other suite, even inside a directory one covers.
       const names = isTestPath(path, patterns) ? [path] : [path, ...directoriesOf(path)];
-      for (const importer of names.flatMap((name) => [...(importers.get(name) ?? [])])) {
+      for (const importer of names.flatMap((name) =>
+        kinds.flatMap((edges) => [...(edges.get(name) ?? [])]),
+      )) {
         if (!reached.has(importer)) {
           reached.add(importer);
           next.push(importer);
@@ -346,11 +376,31 @@ function* readGraph(
     return tests.filter((file) => reached.has(file));
   }
 
+  const reaching = (paths: string[]) => follow(paths, [importers, scanners]);
   return {
     reaching,
+    consuming: (path) => follow([path], [importers]),
     reachingInto: (directory) =>
       reaching([...visited].filter((file) => file.startsWith(directory))),
   };
+}
+
+/**
+ * Whether naming `directory` reads whatever is in it rather than known inputs.
+ *
+ * A member, its `src/` and its `tests/` hold unrelated files, so they always
+ * do. Any other source directory does unless files are loaded from it by name.
+ * A fixture directory, or one outside every member, does not.
+ */
+function isScan(directory: string, named: boolean, patterns: string[]): boolean {
+  const member = memberOf(`${directory}file`, patterns);
+  if (member === undefined) {
+    return false;
+  }
+  return (
+    [`${member}/`, `${member}/src/`, `${member}/tests/`].includes(directory) ||
+    (!named && !directory.startsWith(`${member}/tests/`))
+  );
 }
 
 /** A workspace import nothing answers, which leaves its real target unknown. */
@@ -426,12 +476,14 @@ export function* affectedTests(selector: Selector, root: URL): Operation<Affecte
     throw error;
   }
 
+  const excluded = new Set(exclusions.bun.map((entry) => entry.path));
   const files = new Set<string>();
   const notes: string[] = [];
   for (const path of paths) {
     const reached = graph.reaching([path]);
     const deleted = !(yield* exists(join(at, path)));
-    const settled = isTestPath(path, patterns) || (reached.length > 0 && !deleted);
+    const known = !deleted && graph.consuming(path).some((file) => !excluded.has(file));
+    const settled = isTestPath(path, patterns) || known;
     const owner = settled ? undefined : ownerOf(path, patterns);
     const widened = owner === undefined ? [] : graph.reachingInto(owner);
     for (const file of [...reached, ...widened]) {
@@ -439,7 +491,7 @@ export function* affectedTests(selector: Selector, root: URL): Operation<Affecte
     }
     if (widened.length > 0) {
       notes.push(
-        `${path} ${deleted ? "was deleted" : "has no known test"}, so every test that reaches ${owner} is selected`,
+        `${path} ${deleted ? "was deleted" : "has no known test that Bun runs"}, so every test that reaches ${owner} is selected`,
       );
     } else if (reached.length === 0) {
       notes.push(`no test is known to reach ${path}`);
