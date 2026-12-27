@@ -602,7 +602,6 @@ export function nextPage(link: string | undefined, endpoint: string): PageWalk {
   return /rel\s*=\s*"?next"?/.test(link) ? UNFOLLOWABLE : COMPLETE;
 }
 
-// Checks that a next link changes only the page or uses a verified alternate path.
 export function sameNumberedPage(
   link: string,
   first: URL,
@@ -612,7 +611,6 @@ export function sameNumberedPage(
   const next = new URL(link);
   const expected = new URLSearchParams(first.searchParams);
   expected.set("page", String(page));
-  // Accepts GitHub's query parameter order.
   expected.sort();
   next.searchParams.sort();
   // Keeps credentials on the API origin and the same resource.

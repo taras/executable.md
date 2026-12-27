@@ -35,7 +35,6 @@ const REPOSITORY = "https://github.com/octo/project";
 const ENDPOINT = "https://api.github.com";
 const HEAD = "a".repeat(40);
 
-// Describes one run as GitHub sends it, with members the contract leaves out.
 const PAYLOAD = {
   id: 30433642,
   run_attempt: 2,
@@ -51,7 +50,6 @@ const PAYLOAD = {
   html_url: `${REPOSITORY}/actions/runs/30433642`,
   created_at: "2026-01-22T19:33:08Z",
   updated_at: "2026-01-22T19:34:08Z",
-  // Identifies the repository by its name and GitHub's numeric route.
   repository: { id: 42, full_name: "Octo/Project" },
   actor: { login: "not-part-of-the-contract" },
 };
@@ -159,7 +157,6 @@ describe("GitHub Actions workflow runs", () => {
   });
 
   it("binds null for an absent name or attempt and a null status", function* () {
-    // Omits both optional members and reports no status, as GitHub's schema permits.
     const sparse = { ...PAYLOAD, name: undefined, run_attempt: undefined, status: null };
     const github = provider(({ url }) =>
       new URL(url).pathname.endsWith("/runs") ? pageOf(sparse) : ok(sparse),
@@ -177,7 +174,6 @@ describe("GitHub Actions workflow runs", () => {
   });
 
   it("sends workflow, branch, event, head and page filters", function* () {
-    // Uses a branch whose slash and ampersand need encoding.
     const branch = "feature/a&b";
     const github = provider(() => pageOf({ ...PAYLOAD, head_branch: branch }));
     yield* runOrdinaryDocument(
@@ -202,9 +198,7 @@ describe("GitHub Actions workflow runs", () => {
   });
 
   it("walks workflow pages under the authorized repository", function* () {
-    // Uses the name-based route for the first request and the numeric route for the next.
     const first = `${ENDPOINT}/repos/octo/project/actions/workflows/ci.yml/runs?page=2&per_page=1&branch=main`;
-    // Preserves the filters in GitHub's alternate query order.
     const second = `${ENDPOINT}/repositories/42/actions/workflows/ci.yml/runs?branch=main&per_page=1&page=3`;
     const github = provider(({ url }) =>
       url === first
@@ -311,7 +305,6 @@ describe("GitHub Actions workflow runs", () => {
   });
 
   it("stops a filtered walk before the first inaccessible page", function* () {
-    // Offers page 11 even though its first result would be beyond the filtered limit.
     const link = `<${ENDPOINT}/repositories/42/actions/runs?page=11&per_page=100&event=push>; rel="next"`;
     const github = provider(() => ({
       ...ok({ total_count: 1500, workflow_runs: [PAYLOAD] }),
@@ -349,7 +342,6 @@ describe("GitHub Actions workflow runs", () => {
           gitHubPullRequests: github.options,
         }),
       );
-      // Distinguishes link validation from a provider failure on an attempted second page.
       expect(String(error)).toContain(
         "<GitHub.Actions.Runs>: XMD couldn’t follow GitHub’s next-page link. Remove `paginate` and use `page` to read one page at a time.",
       );
@@ -368,7 +360,6 @@ describe("GitHub Actions workflow runs", () => {
   });
 
   it("fails the unfiltered walk when a later page fails", function* () {
-    // Offers the next page after result 1,000 on a repository-wide listing.
     const next = `${ENDPOINT}/repositories/42/actions/runs?page=1001&per_page=1`;
     const github = provider(({ url }) =>
       url === next
@@ -551,7 +542,6 @@ describe("GitHub Actions workflow runs", () => {
     expect(yield* failure(get, unreachable)).toBe(
       "Error: <GitHub.Actions.Runs.Get>: XMD couldn’t complete the request to GitHub. Run the document again to retry.",
     );
-    // Expects one attempt, with no automatic retry.
     expect(unreachable.requests).toHaveLength(1);
 
     const missing = yield* failure(
@@ -608,7 +598,6 @@ describe("GitHub Actions workflow runs", () => {
     const github = provider(({ url }) =>
       new URL(url).pathname.endsWith("/runs") ? pageOf(PAYLOAD) : ok(PAYLOAD),
     );
-    // Selects the repository explicitly, as a workflow must.
     const source = [
       `<Repository name="runs" url="${REPOSITORY}">`,
       '<GitHub.Actions.Runs event="push" as="page" />',
@@ -641,7 +630,6 @@ describe("GitHub Actions workflow runs", () => {
       expect(JSON.stringify(yield* database.journal.readAll())).not.toContain("private-test-token");
 
       const path = runPath(root, "release-1.4");
-      // Reopens the completed run.
       dropRootClose(path);
       expect(yield* runWorkflowDocument(database, source, options)).toEqual(first);
       expect(github.requests).toHaveLength(2);
@@ -778,9 +766,7 @@ describe("GitHub Actions workflow runs", () => {
         ),
         JSON.stringify(RUN, null, 2),
       ]);
-      // Expects four total live requests: one page, two walked pages, and Get.
       expect(github.requests).toHaveLength(4);
-      // Expects three credential reads: one per component invocation.
       expect(github.credentials).toHaveLength(3);
       dropRootClose(runPath(root, "release-1.4"));
       expect(String(yield* runWorkflowDocument(database, source, options))).toBe(first);

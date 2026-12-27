@@ -276,7 +276,6 @@ describe("Tier SX — the run profile the command describes", () => {
     for (const name of ["GitHub.Actions.Runs", "GitHub.Actions.Runs.Get"]) {
       const entry = entries.find((candidate) => candidate.name === name);
       expect(entry?.forms).toEqual(["self-closing"]);
-      // Expects text return mode, which lets documents omit `as` and render JSON.
       expect(entry?.returnMode).toBe("text");
       expect(entry?.returns).toEqual({ type: "string" });
     }

@@ -639,7 +639,6 @@ describe("joined entry diagnostics", () => {
   it("lists and reads workflow runs of the selected repository under the REPL policy", function* () {
     const token = "repl-actions-test-token";
     const server = yield* usePullRequestServer({ token });
-    // Points the REPL there, with an ordinary-run list that would refuse the repository.
     yield* replGitHub(
       server.url,
       JSON.stringify({ allowed: ["https://github.com/octo/other"] }),
