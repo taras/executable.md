@@ -201,7 +201,12 @@ export function applyDocumentPatch(
   return { text, spans, ranges };
 }
 
-function mapPosition(pos: number, spans: readonly PatchSpan[], stickyRight: boolean): number {
+/** Where a place in the text before a patch is after it, on either side of what was inserted there. */
+export function mapPosition(
+  pos: number,
+  spans: readonly PatchSpan[],
+  stickyRight: boolean,
+): number {
   let delta = 0;
   for (const span of spans) {
     if (stickyRight ? pos < span.from : pos <= span.from) {

@@ -1812,7 +1812,7 @@ for (const size of [
       yield* page.until(
         "shifted literal replacement applied",
         (one) =>
-          one.shows("3 New <File /> text.") &&
+          one.shows("3▎New <File /> text.") &&
           one.shows("1 Note # Release") &&
           one.shows("docs/release.md  Edited") &&
           !one.shows("Working · line 3"),
@@ -2014,7 +2014,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.press("Use Sidekick's");
     yield* page.until(
       "Use Sidekick's applied",
-      (one) => one.shows("3 Final Sidekick text.") && !one.shows("Use Sidekick's"),
+      (one) => one.shows("3▎Final Sidekick text.") && !one.shows("Use Sidekick's"),
     );
 
     // One Undo restores the person's text, and Round 1 is still running undisturbed.
@@ -2319,7 +2319,7 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
       "verbatim multi-line proposal applied to buffer",
       (one) =>
         !one.shows("Use Sidekick's") &&
-        one.shows("4   first indented line") &&
+        one.shows("4▎  first indented line") &&
         one.shows("docs/release.md  Edited"),
     );
     // Buffer edit only: disk stays untouched until explicit Save.

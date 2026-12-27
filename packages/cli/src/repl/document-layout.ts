@@ -4,6 +4,7 @@ import type { ReplTerminalSize } from "./terminal.ts";
 import { boundaries, moveCaret } from "./caret.ts";
 import type { ReplCaret, ReplCaretRange, ReplCaretRow } from "./caret.ts";
 import type { ReplCaretKey } from "./components/actions.ts";
+import type { ReplDocumentMark } from "./document-mount.ts";
 import { markEditorRows, measureCellWidths, ReplFitRefusal } from "./fitting.ts";
 import type { ReplEditor, ReplEditorInlineGap, ReplEditorPassageTrigger } from "./fitting.ts";
 import { SOURCE_START, sourceLineRuns } from "./presentation-text.ts";
@@ -53,6 +54,32 @@ export interface ReplDocumentInline {
   readonly keepVisible?: boolean;
 }
 
+/** Lines whose gutter carries a bar, or a short edge where lines beside one were deleted. */
+export interface ReplLineBar extends ReplDocumentMark {
+  readonly token: ReplTokenRun["token"];
+}
+
+const BAR_GLYPHS: Readonly<Record<ReplLineBar["kind"], string>> = {
+  changed: "▎",
+  "deleted-above": "▔",
+  "deleted-below": "▁",
+};
+
+/** The bar one visible row carries: the first that names its line and stands on this row of it. */
+function barAt(
+  bars: readonly ReplLineBar[],
+  line: number,
+  first: boolean,
+  last: boolean,
+): ReplLineBar | undefined {
+  return bars.find(
+    ({ from, to, kind }) =>
+      from <= line &&
+      line <= to &&
+      (kind === "changed" || (kind === "deleted-above" ? first : last)),
+  );
+}
+
 export interface ReplDocumentLayout {
   /** Return the source line-number gutter width, reusing the cached line index. */
   gutterWidth(value: string): number;
@@ -69,6 +96,7 @@ export interface ReplDocumentLayout {
     inline?: ReplDocumentInline,
     /** The passage to place a button over the rows for, without moving any. */
     offered?: ReplCaretRange,
+    bars?: readonly ReplLineBar[],
   ): Operation<Result<ReplEditor>>;
   /** Move a caret by one key, over the rows of the last fit. */
   move(renderer: ReplRenderer, caret: ReplCaret, key: ReplCaretKey): Operation<Result<ReplCaret>>;
@@ -998,7 +1026,7 @@ export function createDocumentLayout(): ReplDocumentLayout {
       const index = indexed(value);
       return Math.max(2, String(index.lines.length).length) + 1;
     },
-    *fit(renderer, size, caret, room, count, focused, window, marked, inline, offered) {
+    *fit(renderer, size, caret, room, count, focused, window, marked, inline, offered, bars) {
       const index = indexed(caret.value);
       const digits = Math.max(2, String(index.lines.length).length);
       const gutter = digits + 1;
@@ -1091,10 +1119,16 @@ export function createDocumentLayout(): ReplDocumentLayout {
         rows: stops,
         display: display.map((one, position) => {
           const { line, row } = shown[position];
-          const number = `${(row === 0 ? String(line + 1) : "").padStart(digits)} `;
+          const number = (row === 0 ? String(line + 1) : "").padStart(digits);
+          const bar = barAt(bars ?? [], line + 1, row === 0, shown[position + 1]?.line !== line);
+          const edge = bar === undefined ? " " : BAR_GLYPHS[bar.kind];
           return {
-            text: number + one.text,
-            runs: tokenRuns([{ text: number, token: "metadata" }, ...one.runs]),
+            text: number + edge + one.text,
+            runs: tokenRuns([
+              { text: number, token: "metadata" },
+              { text: edge, token: bar?.token ?? "metadata" },
+              ...one.runs,
+            ]),
           };
         }),
         active,

@@ -1058,7 +1058,7 @@ describe("Document editor", () => {
     const patchFeedback = page.repl.fake.prompts[beforeRetry + 2] ?? "";
     expect(patchFeedback).toContain('"saved": false');
     expect(patchFeedback).toContain('"notice": "In the editor, not saved."');
-    expect(page.screen().shows("5 SIDEKICK-REVISED tests")).toBe(true);
+    expect(page.screen().shows("5▎SIDEKICK-REVISED tests")).toBe(true);
     expect(page.screen().shows("docs/release.md  Edited")).toBe(true);
     expect(yield* readTextFile(file)).toBe(initial);
 
@@ -1082,7 +1082,7 @@ describe("Document editor", () => {
     yield* page.type("BELOW ");
     yield* page.until("edit below patch", (one) => one.shows("8 BELOW Footer line."));
     yield* exchange(page, [editorPatch("docs/release.md", freshDiff)], "Applied with edit below.");
-    expect(page.screen().shows("5 SIDEKICK-REVISED tests")).toBe(true);
+    expect(page.screen().shows("5▎SIDEKICK-REVISED tests")).toBe(true);
     expect(page.screen().shows("8 BELOW Footer line.")).toBe(true);
     // Caret stayed right after "BELOW " on line 8.
     yield* focusDocument(page);
@@ -1123,7 +1123,7 @@ describe("Document editor", () => {
       "Open document in Rounds: docs/script.sh (saved).",
     );
     expect(page.repl.fake.prompts[before + 1]).toContain('"saved": true');
-    expect(page.screen().shows("2 echo new")).toBe(true);
+    expect(page.screen().shows("2▎echo new")).toBe(true);
     expect(page.screen().shows("Edited")).toBe(false);
     expect(yield* readTextFile(file)).toBe("#!/bin/sh\r\necho new\r\n");
     if (process.platform !== "win32") {
@@ -1249,7 +1249,7 @@ describe("Document editor", () => {
     expect(yield* exists(file)).toBe(false);
     yield* page.until(
       "deleted notice",
-      (one) => one.shows("Not saved: the file was deleted") && one.shows("1 # Reborn"),
+      (one) => one.shows("Not saved: the file was deleted") && one.shows("1▎# Reborn"),
     );
     yield* page.press("Save");
     yield* page.until("deleted save choices", (one) => one.shows("Save anyway"));
@@ -1290,7 +1290,7 @@ describe("Document editor", () => {
     yield* writeStarted.operation;
     yield* page.until(
       "patched text shown while auto-save is paused",
-      (one) => one.shows("5 Tell everyone.") && one.shows("Stop Sidekick"),
+      (one) => one.shows("5▎Tell everyone.") && one.shows("Stop Sidekick"),
     );
 
     // While auto-save is in flight, type concurrently and click Save.
@@ -1377,7 +1377,7 @@ describe("Document editor", () => {
       (one) =>
         one.shows("docs/release.md  Edited") &&
         one.shows("3 mine Check") &&
-        one.shows("5 Tell the team."),
+        one.shows("5▎Tell the team."),
     );
     const diskAfterOlderWrite = yield* readTextFile(file);
     expect(diskAfterOlderWrite).toContain("mine Check");
@@ -1501,7 +1501,7 @@ describe("Document editor", () => {
     expect(yield* readTextFile(emptyFile)).toBe("First line\nSecond line\n");
 
     // Secret-looking text typed into the live buffer refuses <Editor /> read without leaking it.
-    yield* page.until("empty populated", (one) => one.shows("1 First line"));
+    yield* page.until("empty populated", (one) => one.shows("1▎First line"));
     const first = page.screen().locate("First line");
     const { index: secretClick } = page.screen();
     yield* page.click(first);

@@ -751,6 +751,36 @@ while a passage request is queued asks even when the document is clean; **Not
 now** keeps the document and lets the queued request run next, while opening
 another file drops it and records its wording as not sent.
 
+### What Sidekick changed
+
+A passage replacement, **Use Sidekick's** and a matching patch each mark what they
+changed: a green bar stands beside the changed line numbers, on every row those
+lines take, and one row above the document's buttons names the lines.
+
+```text
+ 15
+ 16▎Check that all tests pass and the changelog
+ 17▎is up to date.
+ 18
+
+Sidekick changed lines 16–17
+```
+
+Where Sidekick only deleted whole lines, no new text is left to mark. The gutter
+then shows a short green edge where they were: `▔` at the top of the line that
+follows them, or `▁` under the last line when none follows. The row reads
+`Sidekick deleted text before line 17`, `… after line 16`, or `Sidekick deleted
+all the text`. A line that lost only part of its text counts as changed. Several
+changes are named together, as in `Sidekick changed lines 3, 16–17`, and a later
+one moves or replaces the marks of an earlier one with the text it changed.
+
+The marks and their row go at the person's next edit, including **Undo**,
+**Redo** and a **Format** that changes the text, or when they press **Save**.
+Moving the caret, scrolling, a Format that changes nothing or fails, and the
+write that follows a patch to a clean document keep them. A message about the
+last action takes that row while it stands, and the bars remain. Loading the
+file again starts without marks, and they are not kept with unsaved edits.
+
 ## Testing session components
 
 After ordinary File entries create a component and its companion test, a

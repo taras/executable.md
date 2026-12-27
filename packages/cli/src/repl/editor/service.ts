@@ -37,6 +37,8 @@ import { formatDocument } from "./format.ts";
 import { applyEdit, applyPatchEdit, NO_HISTORY, redo, undo } from "./history.ts";
 import type { EditHistory, SpanChange } from "./history.ts";
 import { formatPassageLines, passageRangeOf, shiftPassageAnchor } from "./passage.ts";
+import { sidekickChanged } from "./sidekick-change.ts";
+import type { SidekickChange } from "./sidekick-change.ts";
 import type {
   PassageAnchor,
   PassageProgram,
@@ -114,6 +116,7 @@ interface OpenDocument {
   readonly asking?: Asking;
   readonly pendingSwitch?: PendingSwitch;
   readonly notice?: ReplDocumentNotice;
+  readonly sidekick?: SidekickChange;
 }
 
 export interface EditorReadResult {
@@ -539,7 +542,7 @@ function questionOf(document: OpenDocument): string | undefined {
 }
 
 function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentReading {
-  const { path, loaded, opening, caret, line, asking } = document;
+  const { path, loaded, opening, caret, line, asking, sidekick } = document;
   const notice = noticeOf(document);
   const question = questionOf(document);
   const passage = passageReadingOf(document, hasProgram);
@@ -554,6 +557,9 @@ function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentRea
     ...(asking === undefined ? {} : { prompting: true }),
     ...(passage === undefined ? {} : { passage }),
     ...(notice === undefined ? {} : { notice }),
+    ...(sidekick === undefined
+      ? {}
+      : { changed: { marks: sidekick.marks, summary: sidekick.summary } }),
     ...(question === undefined ? {} : { question }),
   });
 }
@@ -759,6 +765,11 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   /** The document with its own controls back, whatever it was asking or saying. */
   function settled(document: OpenDocument): OpenDocument {
     return { ...document, asking: undefined, pendingSwitch: undefined, notice: undefined };
+  }
+
+  /** The document as the person's own edit finds it: what Sidekick changed is no longer new. */
+  function byPerson(document: OpenDocument): OpenDocument {
+    return { ...settled(document), sidekick: undefined };
   }
 
   function applyLinePosition(
@@ -1166,6 +1177,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       ),
       history: edited.history,
       passage: undefined,
+      sidekick: sidekickChanged(held.sidekick, edited.applied, edited.caret.value),
     });
   }
 
@@ -1330,7 +1342,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         textVersion += 1;
         const edited = applyEdit(held.caret, held.history, edit);
         put({
-          ...settled(held),
+          ...byPerson(held),
           caret: edited.caret,
           line: sourceLineAfterSpans(
             held.caret.offset,
@@ -1478,6 +1490,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
             ),
             history: edited.history,
             passage: undefined,
+            sidekick: sidekickChanged(held.sidekick, edited.applied, edited.caret.value),
           });
           return;
         }
@@ -1633,7 +1646,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         case "undo": {
           const edited = undo(held.caret, held.history);
           hold({
-            ...settled(held),
+            ...byPerson(held),
             caret: edited.caret,
             line: sourceLineAfterSpans(
               held.caret.offset,
@@ -1653,7 +1666,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         case "redo": {
           const edited = redo(held.caret, held.history);
           hold({
-            ...settled(held),
+            ...byPerson(held),
             caret: edited.caret,
             line: sourceLineAfterSpans(
               held.caret.offset,
@@ -1690,7 +1703,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
             spans,
           );
           hold({
-            ...settled(held),
+            ...byPerson(held),
             caret: edited.caret,
             history: edited.history,
             passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
@@ -1720,6 +1733,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           return yield* reload();
         case "save":
         case "overwrite":
+          hold({ ...held, sidekick: undefined });
           yield* save(id === "overwrite");
           return;
         case "save-close": {
@@ -2016,6 +2030,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         ),
         history: edited.history,
         passage: shiftDocumentPassage(before.passage, edited.applied, edited.caret.value),
+        sidekick: sidekickChanged(before.sidekick, edited.applied, edited.caret.value),
       });
       if (!wasClean || before.saved === undefined) {
         yield* flushRecovery();

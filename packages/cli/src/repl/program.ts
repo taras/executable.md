@@ -8730,7 +8730,7 @@ export function* prepareFrame(
     measuredDocumentWidth > 0
   ) {
     documentWidth = measuredDocumentWidth;
-    const { caret, passage, loaded } = view.live.document;
+    const { caret, passage, loaded, changed } = view.live.document;
     const { layout, window, proposal } = view.documentFit;
     const offered = passage?.kind === "ready" ? passage.range : undefined;
     const marked = offered === undefined ? passage?.range : undefined;
@@ -8806,6 +8806,7 @@ export function* prepareFrame(
       marked,
       inline,
       offered,
+      (changed?.marks ?? []).map((mark) => ({ ...mark, token: "successful-outcome" as const })),
     );
     if (!fitted.ok) {
       return fitted;

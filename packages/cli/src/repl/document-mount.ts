@@ -53,6 +53,14 @@ export type ReplDocumentPassage =
       readonly controls: readonly ReplDocumentControl[];
     };
 
+/** Source lines the gutter marks, or the edge of one where lines beside it were deleted. */
+export interface ReplDocumentMark {
+  /** One-based, both ends included. */
+  readonly from: number;
+  readonly to: number;
+  readonly kind: "changed" | "deleted-above" | "deleted-below";
+}
+
 /** Why the document's last action did not do what it says. */
 export interface ReplDocumentNotice {
   readonly text: string;
@@ -78,6 +86,8 @@ export interface ReplDocumentReading {
   /** Ask Sidekick trigger, inline instruction, status or conflict below the passage. */
   readonly passage?: ReplDocumentPassage;
   readonly notice?: ReplDocumentNotice;
+  /** What Sidekick changed since the person last edited or saved. */
+  readonly changed?: { readonly marks: readonly ReplDocumentMark[]; readonly summary: string };
   /** A question standing in place of the text until one of the controls answers it. */
   readonly question?: string;
 }
