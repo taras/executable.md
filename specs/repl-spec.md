@@ -1919,7 +1919,7 @@ every value already typed into it.
 Root actions still check the actual current conversation, so the selector can
 never redirect an operation into old work.
 
-**[Back to current chat]** sits outside the scrolling transcript (currently
+**Back to current chat** is a filled button outside the scrolling transcript (currently
 reachable only after a cold `?sidekick=` launch; mid-session return to live
 unsent composer text or in-flight work awaits
 [#1758](https://github.com/taras/executable.md/issues/1758)). It clears only
@@ -1975,8 +1975,11 @@ request opens by itself at most once, so one that was closed stays closed until 
 person asks for it. A different request can still open by itself. While another modal holds
 focus, or while a person is typing unfinished text in the Draft or the
 Sidekick's message, that input keeps focus. The request is then offered as
-**Answer** in [the timeline](#choosing-a-round-from-the-timeline), and inside an open
-modal as a `Permission requested` action. A question that closes over a draft gives
+**Answer** in [the timeline](#choosing-a-round-from-the-timeline). With a
+drawer or Configure open, **Answer** stays in its timeline position and is
+available by pointer and Tab. It opens the permission request over the current
+view. While a Round question is open, **Answer** appears only when a permission
+request also waits and opens that request. A question that closes over a draft gives
 the draft its focus back, so a waiting request does not open over it. If a request arrives while the
 person is typing in either editor and its Round offers delegation, the chat
 buttons and **Answer** remain available after typing ends. The drawer
@@ -3079,7 +3082,16 @@ shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
 
 Follow starts pressed and keeps its live setting across rounds, navigation and
-resizing. A held queue offers **Resume queue** beside the other fixed actions.
+resizing. A held queue offers a filled **Resume queue** beside the other
+fixed actions.
+
+The three-column workspace and the 72×20 views use filled buttons for
+**Back to current chat**, **Resume queue**, and **Close**. **Close** sits at
+the right end of a drawer's heading. The failure notice uses a plain **X**
+for dismissal. **Use saved instruction**, **Start new chat**, **Continue**,
+and **Cancel** are filled buttons in the recovery conversation, with a blank
+row above them. Recovery buttons sit side by side when they fit. Message
+markers keep their brackets. The older layout keeps its bracketed controls.
 When Stop holds the queue, it shows `Held · Sidekick stopped` in gold.
 Stop adds no separate notice, with or without a queue. It still cancels the
 turn, resolves its waits and preserves recorded outcomes and execution work.
@@ -3390,8 +3402,9 @@ message. An entry that did not fail is given no failure text.
 **A waiting permission is presented, not decided.** Permission belongs to
 Sessions. A live request that needs a person opens the Sessions permission drawer
 on a free screen and changes neither the draft nor the history position. Under
-another modal it is offered as `Permission requested`, and that modal keeps focus
-and its input. Over unfinished text it is offered as **Answer** in the timeline. Neither presentation answers the request. The control that answers
+another modal or over unfinished text it is offered as **Answer** in the
+timeline. The current input stays in place until the person opens the request.
+Opening the request leaves it unanswered. The control that answers
 it is the one Sessions already had.
 
 **A frozen position says what it cannot do.** It begins by naming itself, states
@@ -4991,10 +5004,13 @@ starting a replacement; prepared Sidekick attachments grant no submission rights
 **Start new chat** in an established child offers a fresh reference inline to
 the same live REPL before selecting its different conversation. The receipt shows
 the actual `xmd repl --attach <sessionId>` command and `{sessionId: "<sessionId>"}`
-for later parent composition. `[saved reference; continue]` retains the person's
-acknowledgement and activates that conversation; frame acknowledgement and UI
-loss do neither. Before that action, reattaching with the original ID shows the
-same pending offer. `[cancel switch]` joins and retires its unused endpoint.
+for later parent composition. In the workspace, the receipt says
+“Save this reference before you continue.” above **Continue** and **Cancel**.
+**Continue** retains the person's acknowledgement and activates that
+conversation. Frame acknowledgement and UI loss leave the offer pending.
+Before **Continue**, reattaching with the original ID shows the same offer.
+**Cancel** joins and retires its unused endpoint. The older layout labels these
+actions `[saved reference; continue]` and `[cancel switch]`.
 After activation the old endpoint/UI service and host lease join before the new
 instruction starts. Explicit fresh attachment sends nothing. Old references
 refuse attachment and selection but retain the owning parent's Shutdown authority
