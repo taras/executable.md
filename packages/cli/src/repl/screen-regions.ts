@@ -456,6 +456,10 @@ function screenPlacement(
   if (key.startsWith("asking:")) {
     return askingPlacement(key, input);
   }
+  // Recovery's buttons share a row for layout, but stay with Message's controls.
+  if (key.startsWith("sidekick:recovery:")) {
+    return { region: MESSAGE_REGION };
+  }
   const reading = outlet(READING_REGION, facts);
   const buttonGroup = fields(input)?.["buttonGroup"];
   if (typeof buttonGroup === "string") {

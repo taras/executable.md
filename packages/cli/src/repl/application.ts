@@ -7805,7 +7805,11 @@ function recoveryButtons(
   if (second !== undefined && start + drawn(first) + BUTTON_GAP + drawn(second) <= width) {
     return [space, { ...first, companion: second }, ...rest];
   }
-  return [space, ...buttons];
+  // A group of its own each, so the layout gives each button its own row.
+  return [
+    space,
+    ...buttons.map((one) => ({ ...one, action: { ...one.action, buttonGroup: one.key } })),
+  ];
 }
 
 /**
@@ -10064,9 +10068,18 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           { claim, ...(workspace === undefined ? {} : { button: true }) },
         )
       : undefined;
-  // In the workspace it is reparented into an open modal the way the way out
-  // is, so pointer and Tab still reach it in its timeline cell.
-  const answerInDrawer = workspace !== undefined && modal && drawable ? answer : undefined;
+  // In the workspace a waiting permission's Answer is reparented into an open
+  // modal drawer the way the way out is, so pointer and Tab still reach it in
+  // its timeline cell. Only where that drawer mounts as the modal: an inline one
+  // leaves it on the screen like any other control.
+  const answerInDrawer =
+    workspace !== undefined &&
+    modal &&
+    drawable &&
+    !drawerBeside(view) &&
+    wait?.kind === "permission"
+      ? answer
+      : undefined;
   if (answer !== undefined && answerInDrawer === undefined) {
     items.push(answer);
   }
@@ -21063,7 +21076,7 @@ export function workspaceHeaderLines(
       // fitted without it would move `∞` when a question arrives.
       const named = (key: string): string => {
         const said = text.get(key) ?? "";
-        return key === "sidekick:resume" || statedButton(key) ? said : `${said} `;
+        return statedButton(key) ? said : `${said} `;
       };
       const answer = answerAmongControls(widths) ? [` ${ANSWER_SIDEKICK} `] : [];
       const left = [
@@ -21330,7 +21343,7 @@ function workspacePresentation(input: {
       }
       const filled = (group: readonly ReplBox[]): readonly ReplBox[] =>
         group.map((one) =>
-          one.key === "sidekick:answer" || one.key === "sidekick:resume"
+          one.key === "sidekick:answer"
             ? one
             : box({ ...one, props: one.key === "follow" ? LOOP_PROPS : BUTTON_PROPS }),
         );
