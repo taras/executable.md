@@ -3249,7 +3249,8 @@ row, and only its divider stands between it and the round bar.
 
 ## What the screen says the execution is doing
 
-At the wide and medium sizes the top bar holds **XMD REPL** alone, in every
+At the wide and medium sizes the top bar holds **XMD REPL**, **←** and
+**→**, in every
 state. At the narrow size it also holds the view switcher at its right end:
 Sessions, Rounds and Sidekick, in that order. A second row that belongs to the bar
 holds the divider under them, with a line under the view on the screen. The two cells after Sidekick stay free for the mark a waiting question puts
@@ -4856,6 +4857,36 @@ Pausing stops expansion, not work that has already started elsewhere. A head
 that changes while nothing is appended publishes through the wake the session
 and the controller already send. The row draws a new frame each second for as long
 as it shows a time, a paused Round's included.
+
+## Back and Forward in the REPL
+
+At wide and medium sizes, **←** and **→** beside **XMD REPL** go back and
+forward through the destinations shown since opening the screen. Each action is
+inactive when there is no destination in that direction. **Alt+Left** and
+**Alt+Right** invoke the same actions when the terminal reports an Alt-modified
+arrow, including while a text field has focus. An open confirmation keeps
+ownership of its own input.
+
+Showing a document, a Round, its Source or Output, a nested step, an earlier
+position, a receipt, a filtered session or a saved chat records a destination.
+A Sidekick action that brings a document into the visible Round pane records
+the same destination as opening it directly. Local return controls retain
+their own behavior and record the destination they show. Navigating somewhere
+new after going back replaces the available forward steps.
+
+Moving the caret updates the line for the current document destination.
+Editing a Round draft preserves that draft across navigation. Scrolling,
+selecting text, changing focus, pausing and opening or closing a menu add no
+destination. The list is local to the open screen and starts empty on reopen.
+
+When the destination names the document still held by the editor, reveal its
+current text, caret, selection and undo history. When it names a closed
+document, open it from disk at the recorded line. If switching files requires
+**Keep editing**, **Save and open**, or **Discard and open**, adopt the
+destination only after the requested file opens. Cancelling or failing to
+open leaves the prior destination and the available steps in place. A failure
+shows its reason. Navigation leaves running work and queued input with their
+owners.
 
 ## History is immutable; the present is explicit
 
