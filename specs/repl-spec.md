@@ -635,8 +635,9 @@ reports `{ path, saved: false, lines, notice: "In the editor, not saved." }`. A
 patch to a clean document writes disk against the editor's saved base under the
 same reply authority and file-permission rules as **Save**. If disk changed or
 was deleted meanwhile, disk is left untouched, the patched text stays **Edited**
-under `Not saved: the file changed on disk` or `Not saved: the file was deleted`, the reply reports `saved: false` with the reason, **Save** offers
-the ordinary conflict choices, and undoing the patch back to no unsaved edits
+under `Not saved: the file changed on disk` (at 72×20 `Not saved: file changed on
+disk`) or `Not saved: the file was deleted`, the reply reports `saved: false`
+with the reason, **Save** offers the ordinary conflict choices, and undoing the patch back to no unsaved edits
 loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
 durable outcomes so replay returns the recorded result without re-reading or
 re-applying. Ordinary entries have no `Editor` declaration.
@@ -646,9 +647,9 @@ a line: every line and line number keeps its screen row while the selection
 changes, when it is finished and while the button is shown. While the pointer
 drags, only the highlight is drawn. On release the button stands over the first
 cells of the row under the passage, whether that row holds text or is blank, and
-the rest of that row stays readable. A keyboard selection offers it once the
-selection has stood still for a quarter of a second, or at the next key that does
-not extend it. When the passage ends on or after the last visible row, the button
+the rest of that row stays readable. Its label is cyan, as **Submit** is. A
+keyboard selection offers it once the selection has stood still for a quarter of a
+second, or at the next key that does not extend it. When the passage ends on or after the last visible row, the button
 stands in the blank row under the text. At 72×20 there is no blank row, so it
 stands at the right end of that last row, over the passage. It never takes a row
 and never covers the document's own buttons.
@@ -741,7 +742,8 @@ and falls as they finish. The time is counted from when Sidekick starts on the
 request, over every turn it takes, and changes once a second. Both share one row
 with their button and drop words rather than take another, so a new count or time
 moves no line of the document. Any other status shares its row with the buttons
-where they fit and otherwise wraps above them. A reason takes at most four rows.
+where they fit and otherwise wraps above them. A reason takes at most four rows, and
+one that says more ends in `…`.
 
 **Ask again** opens the instruction box with the same instruction and sends
 nothing until the person asks. The request is then about the passage's text as it

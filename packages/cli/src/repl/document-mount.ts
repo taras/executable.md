@@ -26,13 +26,11 @@ export type ReplDocumentPassage =
   | {
       readonly kind: "ready";
       readonly range: ReplCaretRange;
-      readonly lines: string;
       readonly controls: readonly ReplDocumentControl[];
     }
   | {
       readonly kind: "drafting";
       readonly range: ReplCaretRange;
-      readonly lines: string;
       readonly caret: ReplCaret;
       readonly notice?: string;
       readonly controls: readonly ReplDocumentControl[];
@@ -40,7 +38,6 @@ export type ReplDocumentPassage =
   | {
       readonly kind: "running";
       readonly range: ReplCaretRange;
-      readonly lines: string;
       /** The source lines the passage covers, one-based with both ends included. */
       readonly span: { readonly from: number; readonly to: number };
       readonly state: "queued" | "held" | "working" | "cancelled" | "failed";
@@ -56,7 +53,6 @@ export type ReplDocumentPassage =
   | {
       readonly kind: "conflict";
       readonly range: ReplCaretRange;
-      readonly lines: string;
       readonly span: { readonly from: number; readonly to: number };
       readonly replacement: string;
       readonly controls: readonly ReplDocumentControl[];
@@ -73,6 +69,8 @@ export interface ReplDocumentMark {
 /** Why the document's last action did not do what it says. */
 export interface ReplDocumentNotice {
   readonly text: string;
+  /** The same in fewer words, for the smallest layout. */
+  readonly short?: string;
   /** What it is about: something refused, text that cannot be formatted, or an unsaved change. */
   readonly about: "refusal" | "format" | "unsaved";
 }

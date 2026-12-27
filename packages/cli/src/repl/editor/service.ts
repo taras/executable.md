@@ -37,7 +37,7 @@ import type {
 import { formatDocument } from "./format.ts";
 import { applyEdit, applyPatchEdit, NO_HISTORY, redo, undo } from "./history.ts";
 import type { EditHistory, SpanChange } from "./history.ts";
-import { formatPassageLines, passageRangeOf, shiftPassageAnchor } from "./passage.ts";
+import { passageRangeOf, shiftPassageAnchor } from "./passage.ts";
 import { sidekickChanged } from "./sidekick-change.ts";
 import type { SidekickChange } from "./sidekick-change.ts";
 import type {
@@ -484,24 +484,20 @@ function passageReadingOf(
     if (selected === undefined) {
       return undefined;
     }
-    const lines = formatPassageLines(passageRangeOf(caret.value, selected));
     return Object.freeze({
       kind: "ready" as const,
       range: selected,
-      lines,
-      controls: [button("ask-start", "Ask Sidekick")],
+      controls: [button("ask-start", "Ask Sidekick", "commit")],
     });
   }
   const range = Object.freeze({ from: passage.anchor.from, to: passage.anchor.to });
   const covered = passageRangeOf(caret.value, range);
-  const lines = formatPassageLines(covered);
   const span = Object.freeze({ from: covered.startLine, to: covered.endLine });
   switch (passage.kind) {
     case "drafting":
       return Object.freeze({
         kind: "drafting" as const,
         range,
-        lines,
         caret: passage.caret,
         ...(passage.notice === undefined ? {} : { notice: passage.notice }),
         controls: [
@@ -513,7 +509,6 @@ function passageReadingOf(
       return Object.freeze({
         kind: "drafting" as const,
         range,
-        lines,
         caret: passage.caret,
         controls: [button("ask-cancel", "Cancel"), button("ask-send", "Ask", "commit", false)],
       });
@@ -521,7 +516,6 @@ function passageReadingOf(
       return Object.freeze({
         kind: "running" as const,
         range,
-        lines,
         span,
         ...runningWords(passage),
       });
@@ -529,7 +523,6 @@ function passageReadingOf(
       return Object.freeze({
         kind: "conflict" as const,
         range,
-        lines,
         span,
         replacement: passage.replacement,
         controls: [
@@ -944,6 +937,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           ? {
               notice: {
                 text: "Not saved: the file changed on disk",
+                short: "Not saved: file changed on disk",
                 about: "unsaved",
               },
             }

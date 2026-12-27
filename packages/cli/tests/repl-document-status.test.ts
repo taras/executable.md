@@ -6,6 +6,7 @@ import { PASSAGE_REPLACEMENT_INFO } from "../src/repl/editor/passage.ts";
 import { fitPassageWords } from "../src/repl/passage-words.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
+import { useCountingRenderer } from "./fixtures/repl/presentation.ts";
 import {
   documentPane,
   EDITOR_SIZES,
@@ -244,7 +245,6 @@ describe("Passage request status in a narrow pane", () => {
         {
           kind: "running",
           range: { from: 0, to: 1 },
-          lines: "line 1",
           span: { from: 1, to: 1 },
           state: "working",
           status: "Asking Sidekick",
@@ -266,5 +266,47 @@ describe("Passage request status in a narrow pane", () => {
     expect(yield* said(4)).toBe("Asking Sidekick · 4s");
     expect(yield* said(59)).toBe("Asking Sidekick · 59s");
     expect(yield* said(65)).toBe("Asking · 1m 05s");
+  });
+
+  it("shows the start of a long reason without measuring the rest of it", function* () {
+    const size = { columns: 120, rows: 30 };
+    const renderer = yield* useCountingRenderer(size);
+    function* detail(reason: string) {
+      renderer.reset();
+      const fitted = yield* fitPassageWords(
+        renderer,
+        size,
+        {
+          kind: "running",
+          range: { from: 0, to: 1 },
+          span: { from: 1, to: 1 },
+          state: "failed",
+          status: "Sidekick couldn't reply. Your text is unchanged.",
+          short: "Sidekick couldn't reply.",
+          reason,
+          controls: [],
+        },
+        32,
+        22,
+        0,
+      );
+      if (!fitted.ok) {
+        throw fitted.error;
+      }
+      return { rows: fitted.value?.detail ?? [], texts: renderer.texts() };
+    }
+    expect((yield* detail("No reply came.\nTry again.")).rows).toEqual([
+      "No reply came. Try again.",
+    ]);
+    for (const part of ["a few words ", "x", "日本語", "e\u0301 "]) {
+      const some = yield* detail(part.repeat(400));
+      const many = yield* detail(part.repeat(20_000));
+      expect(many).toEqual(some);
+      expect(some.rows).toHaveLength(4);
+      expect(some.rows.slice(0, 3).join("")).toBe(
+        part.repeat(400).slice(0, some.rows.slice(0, 3).join("").length),
+      );
+      expect(some.rows[3]).toMatch(/^.+…$/);
+    }
   });
 });

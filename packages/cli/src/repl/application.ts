@@ -19933,10 +19933,12 @@ function documentPassageItems(
 
 /** Why the document's last action did not do what it says. */
 function documentNotice(
-  { text, about }: ReplDocumentNotice,
+  { text: full, short, about }: ReplDocumentNotice,
   fitted: readonly string[] | undefined,
   room: number | undefined,
+  narrow: boolean,
 ): readonly Described[] {
+  const text = narrow ? (short ?? full) : full;
   const style = styleOf(about === "unsaved" ? "waiting" : "failed-outcome");
   // One cell further out than the text, where every choice's reason fits whole.
   const rows = fitted ?? [
@@ -19952,6 +19954,7 @@ function documentAnswers(
   room: number | undefined,
   /** Digits in the document's last line number. */
   lineDigits: number,
+  narrow: boolean,
 ): readonly Described[] {
   const { notice, loaded, changed } = document;
   const inset = " ".repeat(BODY_GUTTER);
@@ -19980,7 +19983,7 @@ function documentAnswers(
       line(`document:question:${at}`, inset + own, styleOf("pane-heading")),
     ),
     ...(notice !== undefined
-      ? documentNotice(notice, noticeRows, room)
+      ? documentNotice(notice, noticeRows, room, narrow)
       : changed === undefined || question.length > 0
         ? []
         : [
@@ -20024,6 +20027,7 @@ function workspaceDraft(
         context.documentNotice,
         room,
         lineDigits,
+        profileFor(view.size) === "narrow",
       ),
     );
     if (documentTextVisible(view)) {

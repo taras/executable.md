@@ -29,7 +29,49 @@ const MARKS = {
 } as const;
 
 /** The most rows a reason takes, so a long one leaves the text it is about in view. */
-const DETAIL_ROWS = 4;
+const REASON_ROWS = 4;
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** The start of a text, at most this many graphemes long. */
+function opening(text: string, graphemes: number): string {
+  let seen = 0;
+  for (const { index } of GRAPHEMES.segment(text)) {
+    if (seen === graphemes) {
+      return text.slice(0, index);
+    }
+    seen += 1;
+  }
+  return text;
+}
+
+/**
+ * Wrap a reason over at most `REASON_ROWS` rows, the last ending in `…` where it says more.
+ *
+ * Only as much as could fill those rows and one more is measured, because a
+ * reason can be a whole program's output and this runs for every frame.
+ */
+function* fitReason(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  reason: string,
+  room: number,
+): Operation<Result<readonly string[]>> {
+  const whole = reason.replace(/\s+/g, " ").trim();
+  const text = opening(whole, (REASON_ROWS + 1) * (Math.max(0, room) + 1));
+  const fitted = yield* fitPlain(renderer, size, [{ key: "reason", text }], room);
+  if (!fitted.ok) {
+    return fitted;
+  }
+  const rows = fitted.value.map((one) => one.text);
+  if (rows.length === 0 || (rows.length <= REASON_ROWS && text.length === whole.length)) {
+    return Ok(rows);
+  }
+  const kept = rows.slice(0, REASON_ROWS);
+  const rest = `${kept[kept.length - 1]}${rows[REASON_ROWS] ?? ""}…`;
+  const last = yield* fitCells(renderer, size, rest, "", room);
+  return last.ok ? Ok([...kept.slice(0, -1), last.value.text]) : last;
+}
 
 /**
  * Fit what a passage's request says of itself, beside `buttons` cells of controls.
@@ -75,42 +117,18 @@ export function* fitPassageWords(
     return said.ok ? Ok({ mark, said: [said.value.text], detail: [], beside: true }) : said;
   }
   const mark = MARKS[passage.state];
-  const said = yield* fitPlain(
-    renderer,
-    size,
-    [{ key: "said", text: passage.status }],
-    room - mark.length,
-  );
+  const said = yield* fitReason(renderer, size, passage.status, room - mark.length);
   if (!said.ok) {
     return said;
   }
-  const detail: string[] = [];
-  if (passage.reason !== undefined) {
-    const fitted = yield* fitPlain(
-      renderer,
-      size,
-      [{ key: "reason", text: passage.reason.replace(/\s+/g, " ").trim() }],
-      room - mark.length,
-    );
-    if (!fitted.ok) {
-      return fitted;
-    }
-    detail.push(...fitted.value.slice(0, DETAIL_ROWS).map((one) => one.text));
-    if (fitted.value.length > DETAIL_ROWS) {
-      const last = yield* fitCells(
-        renderer,
-        size,
-        `${detail[DETAIL_ROWS - 1]}${fitted.value[DETAIL_ROWS].text}`,
-        "",
-        room - mark.length,
-      );
-      if (!last.ok) {
-        return last;
-      }
-      detail[DETAIL_ROWS - 1] = last.value.text;
-    }
+  const detail =
+    passage.reason === undefined
+      ? Ok([])
+      : yield* fitReason(renderer, size, passage.reason, room - mark.length);
+  if (!detail.ok) {
+    return detail;
   }
-  const rows = said.value.map((one) => one.text);
+  const rows = said.value;
   const cells = yield* measureCellWidths(renderer, size, [rows[0] ?? ""]);
   if (!cells.ok) {
     return cells;
@@ -118,7 +136,7 @@ export function* fitPassageWords(
   return Ok({
     mark,
     said: rows,
-    detail,
+    detail: detail.value,
     beside: rows.length === 1 && mark.length + cells.value[0] + 1 + buttons <= room,
   });
 }
