@@ -6,9 +6,9 @@
  * this one namespaced Api, so a host that bootstraps a package gets both by
  * invoking one thing. The alternative — a host-maintained list of every
  * package's documentation, kept beside a host-maintained list of every
- * package's registrations — is two lists that drift, and they did: a nested run
- * registered `<WebForm>` and then reported it undocumented, because one list
- * had been updated and the other had not.
+ * package's registrations — is two lists that drift: a nested run registers a
+ * package's component and then reports it undocumented, because one list was
+ * updated and the other was not.
  *
  * ## The terminal is core's own
  *
@@ -18,7 +18,7 @@
  * ```ts
  * yield* Documentation.around({
  *   *contributions([read], next) {
- *     return [...(yield* next(read)), yield* webDocumentation(read)];
+ *     return [...(yield* next(read)), yield* agentDocumentation(read)];
  *   },
  * });
  * ```

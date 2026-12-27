@@ -91,7 +91,7 @@ interface ProbeOptions {
 }
 
 /**
- * The WebForm shape: validate the content, then perform the effect that must
+ * A component that validates its content, then performs the effect that must
  * not happen when the content is invalid.
  */
 function probe(name: string, log: Trace, options: ProbeOptions = {}): FunctionComponentDefinition {

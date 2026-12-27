@@ -559,7 +559,7 @@ describe("Tier FC — Function components", () => {
 });
 
 /**
- * Tier FC-WF — the invocation shape a component like `<WebForm>` needs.
+ * Tier FC-WF — a component that takes a schema, wraps content and returns a value.
  *
  * An object-valued schema resolved from the document reaches the function
  * through validated props; the content it renders is validated before the
