@@ -64,6 +64,7 @@ release channel.
         <Terminal.WaitForText text="19 check that the changelog" />
         <Terminal.WaitForText text="16 In order" as="passage" />
         <Terminal.Click at={{row: passage.row, column: passage.column + 3}} />
+        <Terminal.WaitForText text="Copy #L16" />
         {/* At 120 columns each of the four lines takes two rows */}
         <Let as="rows" value={size[0] === 120 ? [1,2,3,4,5,6,7] : [1,2,3]} />
         <Each in={rows} let="row">
