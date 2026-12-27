@@ -2540,12 +2540,12 @@ The session error page offers **Exit REPL** or **Quit** directly.
 ### When the session cannot be shown
 
 A session error page replaces the entire workspace when no session reading can
-be drawn. It covers a failed opening or restoration and a failure to read the
-live session or the selected earlier history position. If the workspace is
-readable and only an action is refused, the refusal stays beside that workspace.
-An error recorded by a Round is part of its Output. A terminal below the minimum
-size and a question or restoration still in progress keep their own screens.
-A failure that ends the process is reported to the terminal.
+be drawn. It covers an opening refusal outside the restore screen and a failure
+to read the live session or the selected earlier history position. If the
+workspace is readable and only an action is refused, the refusal stays beside
+that workspace. An error recorded by a Round is part of its Output. A terminal
+below the minimum size, a question before opening, and the restore screen keep
+their own layouts. A failure that ends the process is reported to the terminal.
 
 The top bar shows **XMD REPL**. A centered 56-cell block begins at the same row
 as the opening screen. It has a bright bold heading, a blank row, and a red
