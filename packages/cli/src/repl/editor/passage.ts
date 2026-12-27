@@ -793,7 +793,10 @@ export function* createBuiltinPassageProgram(
         return yield* race([reply.operation, endedWithoutReply(sent)]);
       }
 
+      const templateClosed = withResolvers<void>();
       const template = owner.run(function* (): Operation<void> {
+        // Shutdown can halt the task while an exchange observer is still settling.
+        yield* ensure(() => templateClosed.resolve());
         const outcome = yield* screenReplacement(yield* runDetached(source, request, ask), scanner);
         if (outcome.ok) {
           replacement = outcome.value;
@@ -822,7 +825,7 @@ export function* createBuiltinPassageProgram(
         return outcome;
       });
       if (!started.ok) {
-        yield* template;
+        yield* templateClosed.operation;
         return started;
       }
       const exchange = started.value;
@@ -868,7 +871,7 @@ export function* createBuiltinPassageProgram(
       /** Report a finished exchange only once its template has been torn down. */
       function* reported(snapshot: SidekickDispatchSnapshot): Operation<PassageStatus> {
         if (snapshot.terminal !== undefined) {
-          yield* template;
+          yield* templateClosed.operation;
         }
         return statusOf(snapshot);
       }
@@ -876,7 +879,7 @@ export function* createBuiltinPassageProgram(
       const completion: Operation<Result<PassageResult>> = {
         *[Symbol.iterator]() {
           const terminal = yield* exchange.completion;
-          yield* template;
+          yield* templateClosed.operation;
           return resultOf(terminal);
         },
       };
@@ -904,7 +907,7 @@ export function* createBuiltinPassageProgram(
             cancelledByRun = true;
           }
           yield* exchange.cancel(reason);
-          yield* template;
+          yield* templateClosed.operation;
         },
       };
 
