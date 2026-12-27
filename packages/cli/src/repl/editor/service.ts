@@ -92,7 +92,6 @@ type PassageState =
       readonly kind: "conflict";
       readonly anchor: PassageAnchor;
       readonly replacement: string;
-      readonly summary: string;
     };
 
 interface OpenDocument {
@@ -1114,7 +1113,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           kind: "conflict",
           anchor,
           replacement: result.replacement,
-          summary: result.summary,
         },
       });
       return;

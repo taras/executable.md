@@ -218,21 +218,23 @@ export interface SidekickAssembly {
 }
 
 /**
- * Pre-evaluation decision for a dedicated reply path (such as Ask Sidekick passage requests).
+ * What becomes of one raw reply to a message that supplied a {@link SidekickReplyPolicy}.
  *
- * Scoped to the single message that supplies a policy; ordinary Sidekick messages omit it and run
- * standard preview and generated-XMD evaluation unchanged.
+ * `correct` asks the same conversation again within the same exchange, so nothing waiting in the
+ * queue runs in between and stopping the exchange stops the correction.
  */
 export type SidekickReplyDecision =
-  | { readonly kind: "evaluate"; readonly allow: readonly ("read" | "write")[] }
-  | { readonly kind: "accept"; readonly output: string; readonly hasOutput: boolean }
+  | { readonly kind: "accept"; readonly output: string }
+  | { readonly kind: "correct"; readonly text: string }
   | { readonly kind: "reject"; readonly error: Error };
 
-/** Per-message pre-evaluation policy checked before preview or generated-XMD evaluation. */
+/**
+ * Takes a message's replies as raw text: they are neither previewed nor evaluated as generated XMD.
+ *
+ * Scoped to the message that supplies it. Every other message keeps preview and evaluation.
+ */
 export interface SidekickReplyPolicy {
-  /** Suppress live streaming preview so unvalidated text cannot echo into chat. */
-  readonly suppressPreview?: boolean;
-  decide(source: string): SidekickReplyDecision;
+  decide(source: string): Operation<SidekickReplyDecision>;
 }
 
 /**
@@ -247,6 +249,8 @@ export interface SidekickMessageOptions {
   readonly origin: MessageOrigin;
   readonly acknowledgeRecovery?: boolean;
   readonly replyPolicy?: SidekickReplyPolicy;
+  /** What the chat shows in place of the text, or `null` to show no row for it. */
+  readonly display?: string | null;
   advance?(
     settled: SidekickTurn,
   ): Operation<
@@ -309,6 +313,8 @@ interface Responded {
    * nothing a correction could fix, so the next move is the person's.
    */
   readonly next: string | undefined;
+  /** What the reply policy asks this conversation next, instead of feedback. */
+  readonly correction?: string;
   readonly images?: readonly PromptImage[];
   readonly round?: string;
   /**
@@ -1148,7 +1154,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         // takes the body away rather than showing source: a preview that cannot
         // be read as a root is not something to put in front of somebody.
         let shown = "";
-        if (watching.replyPolicy?.suppressPreview !== true) {
+        if (watching.replyPolicy === undefined) {
           const read = previewGeneratedXmdRoot(text);
           shown = read.ok ? read.value.output : "";
         }
@@ -2515,6 +2521,15 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               );
         }
         last = settled;
+        if (responded.value.correction !== undefined) {
+          sending = {
+            kind: "message",
+            text: responded.value.correction,
+            revision,
+            options: { origin: options.origin, display: null },
+          };
+          continue;
+        }
         if (responded.value.round !== undefined && input.follow?.() === false) {
           followSkipped = new Set([...followSkipped, responded.value.round]);
           moved();
@@ -2836,6 +2851,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           turn,
           revision: sending.revision,
           text: sending.text,
+          ...(sending.options.display === undefined ? {} : { display: sending.options.display }),
         });
         // The message begins this request's records, superseding any feedback
         // text written just before it: the turn that follows is the person's
@@ -2882,12 +2898,18 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         // whichever agent this command was started with: a conversation never
         // changes agent in place, so its row says what answered in it.
         agent: agentOf(current.value, conversation),
-        asked: sending.kind === "message" ? ("person" as const) : ("automatic" as const),
+        asked:
+          sending.kind === "message" && sending.options.display !== null
+            ? ("person" as const)
+            : ("automatic" as const),
         origin: sending.kind === "message" ? sending.options.origin : undefined,
         // A person's own words, and nothing for a delivery of a response's
         // results: that request is this host's account of what a reply did, and
         // it is not something anybody said.
-        title: sending.kind === "message" ? sending.text : undefined,
+        title:
+          sending.kind === "message" && sending.options.display !== null
+            ? (sending.options.display ?? sending.text)
+            : undefined,
         ...(replyPolicy === undefined ? {} : { replyPolicy }),
         begun: false,
         evaluating: false,
@@ -3144,68 +3166,40 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         });
       }
 
-      let allow: readonly ("read" | "write")[] = ceiling.allow;
       if (replyPolicy !== undefined) {
-        const decision = replyPolicy.decide(replied.value);
-        if (decision.kind === "reject") {
-          yield* paired.writer.append({
-            kind: "response",
+        const decision = yield* replyPolicy.decide(replied.value);
+        const failure = decision.kind === "reject" ? decision.error : undefined;
+        const output = decision.kind === "accept" ? decision.output : "";
+        const hasOutput = decision.kind === "accept";
+        yield* paired.writer.append({
+          kind: "response",
+          conversation,
+          turn: actual,
+          response,
+          outcome:
+            failure === undefined
+              ? { status: "ok" }
+              : { status: "err", error: { name: failure.name, message: failure.message } },
+          hasOutput,
+          output,
+        });
+        yield* refresh();
+        relinquish(asked);
+        unwatch();
+        return Ok({
+          held: {
             conversation,
             turn: actual,
             response,
-            outcome: {
-              status: "err",
-              error: { name: decision.error.name, message: decision.error.message },
-            },
-            hasOutput: false,
-            output: "",
-          });
-          yield* refresh();
-          relinquish(asked);
-          unwatch();
-          return Ok({
-            held: {
-              conversation,
-              turn: actual,
-              response,
-              output: "",
-              hasOutput: false,
-              failure: decision.error.message,
-            },
-            answered: true,
-            next: undefined,
-            refusals: 0,
-          });
-        }
-        if (decision.kind === "accept") {
-          const output = decision.hasOutput ? decision.output : "";
-          yield* paired.writer.append({
-            kind: "response",
-            conversation,
-            turn: actual,
-            response,
-            outcome: { status: "ok" },
-            hasOutput: decision.hasOutput,
             output,
-          });
-          yield* refresh();
-          relinquish(asked);
-          unwatch();
-          return Ok({
-            held: {
-              conversation,
-              turn: actual,
-              response,
-              output,
-              hasOutput: decision.hasOutput,
-              failure: undefined,
-            },
-            answered: true,
-            next: undefined,
-            refusals: 0,
-          });
-        }
-        allow = decision.allow;
+            hasOutput,
+            failure: failure?.message,
+          },
+          answered: true,
+          next: undefined,
+          ...(decision.kind === "correct" ? { correction: decision.text } : {}),
+          refusals: 0,
+        });
       }
 
       // Questions asked while this root runs belong to this response, so they
@@ -3230,7 +3224,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           const opened = yield* handle.useGeneratedXmdEvaluation({
             id: response,
             source: replied.value,
-            allow: [...allow],
+            allow: [...ceiling.allow],
           });
           if (!opened.ok) {
             return opened;
@@ -3577,9 +3571,9 @@ function desired(known: SidekickReading, conversation: string): SessionConfigura
 
 function nextTurn(known: SidekickReading, conversation: string): number {
   const attempted = known.conversations.find((one) => one.id === conversation)?.attempted ?? [];
-  const given = known.chat
-    .filter((item) => item.conversation === conversation)
-    .flatMap((item) => (item.kind === "person" ? [item.message] : []));
+  const given = known.requests
+    .filter((request) => request.conversation === conversation)
+    .flatMap((request) => (request.message === undefined ? [] : [request.message]));
   return Math.max(0, ...attempted, ...given) + 1;
 }
 

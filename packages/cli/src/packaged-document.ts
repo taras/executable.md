@@ -26,8 +26,8 @@ export const PLAN_COMMAND_DOCUMENT = "plan-command.md";
 /** The document `xmd upgrade` executes to select and install a release. */
 export const UPGRADE_COMMAND_DOCUMENT = "upgrade-command.md";
 
-/** The packaged Markdown component that renders an Ask Sidekick passage prompt. */
-export const PASSAGE_PROMPT_DOCUMENT = "sidekick/PassagePrompt.md";
+/** The packaged component that asks Sidekick for one passage replacement. */
+export const ASK_SIDEKICK_DOCUMENT = "sidekick/Editor.AskSidekick.md";
 
 /**
  * The packaged `<Plan>` Component, which owns the workflow that writes a Plan

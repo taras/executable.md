@@ -154,6 +154,8 @@ export interface SidekickQueueSnapshot {
 }
 export interface SidekickSendOptions {
   readonly replyPolicy?: SidekickReplyPolicy;
+  /** What the queue and the chat show in place of the text that is sent. */
+  readonly display?: string;
 }
 export interface SidekickDispatch {
   send(
@@ -408,20 +410,19 @@ export function* useSidekickDispatch(options: {
       instruction?: Instruction,
       sendOptions?: SidekickSendOptions,
     ): Operation<Result<SidekickExchange>> {
-      return enqueue(text, instruction, { replyPolicy: sendOptions?.replyPolicy });
+      return enqueue(text, instruction, { ...sendOptions });
     },
   } satisfies SidekickDispatch;
 
   function* enqueue(
     text: string,
     instruction?: Instruction,
-    sendOptions: {
+    sendOptions: SidekickSendOptions & {
       readonly idleOnly?: boolean;
       readonly restoring?: boolean;
-      readonly replyPolicy?: SidekickReplyPolicy;
     } = {},
   ): Operation<Result<SidekickExchange>> {
-    const { idleOnly = false, restoring = false, replyPolicy } = sendOptions;
+    const { idleOnly = false, restoring = false, replyPolicy, display } = sendOptions;
     if (explicitRecovery) {
       return Err(new Error("The Sidekick is preparing a recovery message."));
     }
@@ -589,7 +590,7 @@ export function* useSidekickDispatch(options: {
       },
     };
     const entry: Pending = {
-      row: Object.freeze({ key: `pending-${++sequence}`, text, exchange }),
+      row: Object.freeze({ key: `pending-${++sequence}`, text: display ?? text, exchange }),
       stop,
       local: restoring || (origin.kind === "ui" && instruction?.from === "composer"),
       conversation: () => conversation ?? association,
@@ -645,6 +646,7 @@ export function* useSidekickDispatch(options: {
           options: {
             origin,
             ...(replyPolicy === undefined ? {} : { replyPolicy }),
+            ...(display === undefined ? {} : { display }),
             ...(prepared === undefined
               ? {}
               : {

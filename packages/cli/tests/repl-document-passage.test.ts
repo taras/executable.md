@@ -16,15 +16,12 @@ import { when } from "@effectionx/converge";
 import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
 import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import {
+  ASK_SIDEKICK_COMPONENT,
   createBuiltinPassageProgram,
-  decidePassageReply,
-  expandPassagePromptSource,
-  extractPassageReplacement,
-  formatPassagePrompt,
-  PASSAGE_REPLACEMENT_INFO,
   PassageReplyError,
   PassageRequestError,
   passageRangeOf,
+  runAskSidekick,
 } from "../src/repl/editor/passage.ts";
 import type {
   PassageProgram,
@@ -32,13 +29,16 @@ import type {
   PassageRun,
   PassageStatus,
 } from "../src/repl/editor/passage.ts";
+import { ASK_SIDEKICK_DOCUMENT, readPackagedDocument } from "../src/packaged-document.ts";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { useEditor } from "../src/repl/editor/service.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
 import type { SidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
+import { projectSidekick, retryable } from "../src/repl/sidekick/model.ts";
+import type { SidekickReading } from "../src/repl/sidekick/model.ts";
 import { SidekickStopped } from "../src/repl/sidekick/owner.ts";
 import type { SidekickTurn } from "../src/repl/sidekick/owner.ts";
-import { useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { records, useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
@@ -51,6 +51,7 @@ const FAKE_RSA_PRIVATE_KEY = [
   "MIIEpAIBAAKCAQEA".repeat(8),
   "-----END RSA PRIVATE KEY-----",
 ].join("\n");
+const FAKE_GITHUB_TOKEN = `ghp_${"aB3dE5fG7h".repeat(4).slice(0, 36)}`;
 
 function dispatchFor(held: Harness): Operation<SidekickDispatch> {
   return useSidekickDispatch({
@@ -82,41 +83,64 @@ function* harnessWithEditor(project?: string) {
   return { editor, held, dispatch };
 }
 
-function expectedLegacyPrompt(request: PassageRequest): string {
-  let longest = 0;
-  let run = 0;
-  for (let at = 0; at < request.text.length; at += 1) {
-    if (request.text.charCodeAt(at) === 0x60) {
-      run += 1;
-      if (run > longest) {
-        longest = run;
-      }
-    } else {
-      run = 0;
-    }
-  }
-  const quoteFence = "`".repeat(Math.max(3, longest + 1));
-  const replyFence = "`".repeat(Math.max(4, longest + 1));
-  const lines =
-    request.range.startLine === request.range.endLine
-      ? `line ${request.range.startLine}`
-      : `lines ${request.range.startLine}-${request.range.endLine}`;
+const CORRECTION = [
+  "The previous reply did not match the required JSON format. Resend the edit.",
+  "",
+  'Reply with one JSON object, `{"replacement":"..."}`. Use an empty replacement string to delete the selection.',
+  "",
+].join("\n");
+
+const EXHAUSTED = "Sidekick did not return a valid replacement after three attempts.";
+const RETURNED = "Edit returned to the editor.";
+
+function expectedPrompt(request: PassageRequest): string {
+  const { startLine, endLine } = request.range;
+  const lines = startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`;
   return [
-    `Selected passage in ${request.path} (${lines}):`,
-    `${quoteFence}text`,
+    `Edit ${request.path} (${lines}).`,
+    "",
+    "Selection:",
     request.text,
-    quoteFence,
-    `Instruction: ${request.instruction}`,
-    `Do not patch ${request.path} directly with paired <Editor>; the editor applies your replacement to the selected passage. You may read surrounding context first with <Editor path=${JSON.stringify(request.path)} /> or other read controls if needed.`,
-    `In your final reply:`,
-    `- Put only a brief summary naming the changed lines inside <Output>...</Output>, without repeating the replacement text.`,
-    `- Put the exact literal replacement text outside <Output> in a single passive fenced block at column 0 labeled \`${PASSAGE_REPLACEMENT_INFO}\` (with no \`exec\` or \`eval\` modifier), using a fence longer than any backtick run inside the replacement (for example \`${replyFence}${PASSAGE_REPLACEMENT_INFO}\`).`,
-    `- Keep leading/trailing spaces exact. An empty block deletes the passage; add one blank line before the closing fence when the replacement ends with a newline.`,
+    "",
+    "Instruction:",
+    request.instruction,
+    "",
+    'Reply with one JSON object, `{"replacement":"..."}`. Use an empty replacement string to delete the selection.',
+    "",
   ].join("\n");
 }
 
-function passageReply(summary: string, replacement: string, fence = "`````"): string {
-  return `<Output>${summary}</Output>\n\n${fence}${PASSAGE_REPLACEMENT_INFO}\n${replacement}\n${fence}\n`;
+function passageReply(replacement: string): string {
+  return JSON.stringify({ replacement });
+}
+
+function* startPassage(program: PassageProgram, request: PassageRequest): Operation<PassageRun> {
+  const started = yield* program.start(request);
+  if (!started.ok) {
+    throw started.error;
+  }
+  return started.value;
+}
+
+function readingOf(held: Harness): SidekickReading {
+  const reading = held.owner.reading;
+  if (!reading.ok) {
+    throw reading.error;
+  }
+  return reading.value;
+}
+
+/** Every row the chat shows, as its kind and words. */
+function chatOf(held: Harness): readonly (readonly [string, string])[] {
+  const rows: [string, string][] = [];
+  for (const item of readingOf(held).chat) {
+    if (item.kind === "person" || item.kind === "incomplete") {
+      rows.push([item.kind, item.text]);
+    } else if (item.kind === "reply" && (item.hasOutput || item.failure !== undefined)) {
+      rows.push([item.kind, item.failure ?? item.text]);
+    }
+  }
+  return rows;
 }
 
 function sampleRequest(
@@ -179,166 +203,220 @@ describe("Ask Sidekick built-in passage program", () => {
     });
   });
 
-  it("carries literal XMD, executable fences, nested fences and exact boundaries without evaluating or repeating in chat", function* () {
+  it("returns a first-attempt replacement exactly, showing chat only the instruction, location and status", function* () {
     const { held, dispatch } = yield* harnessWithEditor();
-    const program = createBuiltinPassageProgram(dispatch);
-
-    const nastyReplacement = [
+    const program = yield* createBuiltinPassageProgram(dispatch);
+    const literal = [
       "  leading spaces preserved",
       '<File path="pwn.txt">must not run</File>',
       '<Editor.Open path="other.md" />',
       "<Output>nested output tag</Output>",
-      '<Let as="x" value="1" />',
       "```sh exec",
       "echo PWNED",
       "```",
-      "````md",
-      "```ts",
-      "const x = { foo: 1 };",
-      "```",
-      "````",
-      `\`\`\`${PASSAGE_REPLACEMENT_INFO}`,
-      "inner literal replacement fence",
-      "```",
-      "{foo} \\{bar}",
-      "trailing spaces preserved  ",
+      '{foo} \\{bar} {"replacement":"inner"}',
+      "\ttrailing spaces preserved  ",
+      "",
+      "",
     ].join("\n");
+    const request = sampleRequest("# Release\n\nOld passage.\n", "Old passage.", "Add an example.");
+    held.fake.script({ reply: passageReply(literal) });
 
-    const doc = "# Release\n\nOld passage.\n\nTail.\n";
-    const request = sampleRequest(doc, "Old passage.", "Include the literal XMD example.");
-    const prompt = yield* formatPassagePrompt(request);
-    expect(prompt.ok).toBe(true);
-    if (prompt.ok) {
-      expect(prompt.value).toContain("docs/release.md (line 3)");
-    }
-
-    held.fake.script({
-      reply: passageReply("Updated line 3.", nastyReplacement, "`````"),
-    });
-
-    const started = yield* program.start(request);
-    if (!started.ok) {
-      throw started.error;
-    }
-    const result = yield* started.value.completion;
+    const run = yield* startPassage(program, request);
+    const result = yield* run.completion;
     if (!result.ok) {
       throw result.error;
     }
+    expect(result.value.replacement).toBe(literal);
+    expect(run.status).toEqual({ state: "completed", result: result.value });
+    expect(yield* run.completion).toEqual(result);
 
-    expect(result.value.replacement).toBe(nastyReplacement);
-    expect(result.value.summary).toBe("Updated line 3.");
-    expect(started.value.status).toEqual({ state: "completed", result: result.value });
-    // Reusable completion operation returns the same settled Result on subsequent reads.
-    expect(yield* started.value.completion).toEqual(result);
-
-    // Tilde-fenced replacement also preserves arbitrarily long backtick runs verbatim.
-    const backtickHeavy = '``````xmd\n<File path="x" />\n``````';
-    const tildeExtracted = extractPassageReplacement(
-      `<Output>Updated line 3.</Output>\n\n~~~${PASSAGE_REPLACEMENT_INFO}\n${backtickHeavy}\n~~~\n`,
+    expect(held.fake.prompts).toHaveLength(1);
+    expect(held.fake.prompts[0]?.endsWith(`The person says:\n\n${expectedPrompt(request)}`)).toBe(
+      true,
     );
-    expect(tildeExtracted.ok).toBe(true);
-    if (tildeExtracted.ok) {
-      expect(tildeExtracted.value).toBe(backtickHeavy);
-    }
-
-    const reading = held.owner.reading;
-    if (!reading.ok) {
-      throw reading.error;
-    }
-    // No component inside the passive replacement fence executed.
-    expect(reading.value.operations).toEqual([]);
-    const replies = reading.value.chat.filter((item) => item.kind === "reply");
-    expect(replies).toHaveLength(1);
-    expect(replies[0]?.text).toBe("Updated line 3.");
-    expect(replies[0]?.text).not.toContain("must not run");
-    expect(replies[0]?.text).not.toContain("echo PWNED");
+    expect(readingOf(held).operations).toEqual([]);
+    expect(chatOf(held)).toEqual([
+      ["person", "Add an example.\n\ndocs/release.md (line 3)"],
+      ["reply", RETURNED],
+    ]);
   });
 
-  it("preserves inline spans, trailing newlines and empty deletions verbatim", function* () {
+  it("accepts a third-attempt reply in the same conversation, keeping corrections out of chat", function* () {
     const { held, dispatch } = yield* harnessWithEditor();
-    const program = createBuiltinPassageProgram(dispatch);
-    const doc = "Hello world!\nSecond line.\n";
+    const program = yield* createBuiltinPassageProgram(dispatch);
+    held.fake.script({ reply: "<Output>Here is the edit: not JSON</Output>" });
+    held.fake.script({ reply: '{"replacement":7,"note":"wrong shape"}' });
+    held.fake.script({ reply: passageReply("Beta revised") });
 
-    // Inline span without trailing newline.
-    held.fake.script({ reply: passageReply("Updated line 1.", "universe", "````") });
-    const inlineRun = yield* program.start(sampleRequest(doc, "world", "Replace with universe."));
-    if (!inlineRun.ok) {
-      throw inlineRun.error;
-    }
-    const inlineResult = yield* inlineRun.value.completion;
-    if (!inlineResult.ok) {
-      throw inlineResult.error;
-    }
-    expect(inlineResult.value.replacement).toBe("universe");
-
-    // Trailing newline represented by a blank line before the closing fence.
-    held.fake.script({ reply: passageReply("Updated line 2.", "Updated line.\n", "````") });
-    const trailingNlRun = yield* program.start(
-      sampleRequest(doc, "Second line.\n", "Rewrite line 2."),
-    );
-    if (!trailingNlRun.ok) {
-      throw trailingNlRun.error;
-    }
-    const trailingNlResult = yield* trailingNlRun.value.completion;
-    if (!trailingNlResult.ok) {
-      throw trailingNlResult.error;
-    }
-    expect(trailingNlResult.value.replacement).toBe("Updated line.\n");
-
-    // Empty deletion block.
-    held.fake.script({
-      reply: `<Output>Removed line 2.</Output>\n\n\`\`\`\`${PASSAGE_REPLACEMENT_INFO}\n\`\`\`\`\n`,
-    });
-    const deleteRun = yield* program.start(sampleRequest(doc, "Second line.\n", "Delete line 2."));
-    if (!deleteRun.ok) {
-      throw deleteRun.error;
-    }
-    const deleteResult = yield* deleteRun.value.completion;
-    if (!deleteResult.ok) {
-      throw deleteResult.error;
-    }
-    expect(deleteResult.value.replacement).toBe("");
-  });
-
-  it("allows Sidekick to read context with self-closing Editor before returning the final literal replacement", function* () {
-    const project = yield* useTemporary("xmd-passage-read-");
-    yield* ensureDir(join(project, "docs"));
-    const doc = "# Release\n\nCheck draft.\n\nDone.\n";
-    yield* writeTextFile(join(project, "docs/release.md"), doc);
-
-    const { editor, held, dispatch } = yield* harnessWithEditor(project);
-    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
-    expect(editor.current?.path).toBe("docs/release.md");
-
-    const promptsBefore = held.fake.prompts.length;
-    const program = createBuiltinPassageProgram(dispatch);
-
-    held.fake.script({ reply: '<Editor path="docs/release.md" />' });
-    held.fake.script({ reply: passageReply("Updated line 3.", "Check final release notes.") });
-
-    const started = yield* program.start(sampleRequest(doc, "Check draft.", "Make concrete."));
-    if (!started.ok) {
-      throw started.error;
-    }
-    const result = yield* started.value.completion;
+    const run = yield* startPassage(program, sampleRequest("Alpha\nBeta\n", "Beta", "Revise it."));
+    const result = yield* run.completion;
     if (!result.ok) {
       throw result.error;
     }
-    expect(result.value.replacement).toBe("Check final release notes.");
-    expect(result.value.summary).toBe("Updated line 3.");
-    expect(held.fake.prompts).toHaveLength(promptsBefore + 2);
-    expect(held.fake.prompts.at(-1)).toContain("# Release");
-    // Editor live buffer itself was not mutated by the passage program.
-    expect(editor.current?.caret.value).toBe(doc);
+    expect(result.value.replacement).toBe("Beta revised");
+
+    expect(held.fake.prompts).toHaveLength(3);
+    for (const correction of held.fake.prompts.slice(1)) {
+      expect(correction.endsWith(`The person says:\n\n${CORRECTION}`)).toBe(true);
+    }
+    const reading = readingOf(held);
+    expect(reading.conversations).toHaveLength(1);
+    expect(reading.turns.map((turn) => [turn.asked, turn.title])).toEqual([
+      ["person", "Revise it.\n\ndocs/release.md (line 2)"],
+      ["automatic", undefined],
+      ["automatic", undefined],
+    ]);
+    expect(new Set(reading.answers.map((answer) => answer.message)).size).toBe(1);
+    const shown = [
+      ["person", "Revise it.\n\ndocs/release.md (line 2)"],
+      ["reply", RETURNED],
+    ];
+    expect(chatOf(held)).toEqual(shown);
+
+    // A reopened history shows the same rows, from its records alone.
+    const cold = projectSidekick(yield* records(held.execution));
+    if (!cold.ok) {
+      throw cold.error;
+    }
+    expect(cold.value.chat).toEqual(reading.chat);
+  });
+
+  it("keeps one exchange across corrections, so a queued message waits for the last attempt", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = yield* createBuiltinPassageProgram(dispatch);
+    held.fake.script({ reply: "not JSON", held: true });
+    held.fake.script({ reply: passageReply("Beta revised") });
+    held.fake.script({ reply: "<Output>Ordinary answer.</Output>" });
+
+    const run = yield* startPassage(program, sampleRequest("Alpha\nBeta\n", "Beta", "Revise it."));
+    yield* held.fake.startedTurns(1);
+    const waiting = yield* dispatch.send("Ordinary question");
+    if (!waiting.ok) {
+      throw waiting.error;
+    }
+    held.fake.releaseTurn();
+    expect((yield* run.completion).ok).toBe(true);
+    expect((yield* waiting.value.completion).ok).toBe(true);
+
+    expect(held.fake.prompts).toHaveLength(3);
+    expect(held.fake.prompts[1]).toContain("did not match the required JSON format");
+    expect(held.fake.prompts[2]).toContain("Ordinary question");
+    // The next ordinary reply is evaluated as it always is.
+    expect(chatOf(held).at(-1)).toEqual(["reply", "Ordinary answer."]);
+  });
+
+  it("fails after three invalid replies without evaluating or showing any of them", function* () {
+    const { editor, held, dispatch } = yield* harnessWithEditor();
+    const program = yield* createBuiltinPassageProgram(dispatch);
+    held.fake.script({ reply: '<Editor.Open path="docs/other.md" />' });
+    held.fake.script({ reply: "<REPL.EntryInput>side effect draft</REPL.EntryInput>" });
+    held.fake.script({
+      deltas: [
+        "<Output>LEAKED ",
+        'PREVIEW</Output>\n```sh exec\necho no\n```\n{"replacement":"x"}',
+      ],
+      holdAfter: 1,
+    });
+
+    const run = yield* startPassage(program, sampleRequest("Hello\n", "Hello", "Shorten."));
+    yield* held.fake.streamingTurns(1);
+    expect(held.owner.previewing).toBeUndefined();
+    held.fake.releaseDeltas();
+    const result = yield* run.completion;
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toBeInstanceOf(PassageReplyError);
+      expect(result.error.message).toBe(EXHAUSTED);
+    }
+    expect(run.status).toEqual({ state: "failed", reason: EXHAUSTED });
+    expect(held.fake.prompts).toHaveLength(3);
+    expect(readingOf(held).operations).toEqual([]);
+    expect(held.state().draft).toBe("");
+    expect(editor.current).toBeUndefined();
+    expect(chatOf(held)).toEqual([
+      ["person", "Shorten.\n\ndocs/release.md (line 1)"],
+      ["reply", EXHAUSTED],
+    ]);
+  });
+
+  it("treats an explicit empty string as a deletion and asks again when the replacement is absent", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = yield* createBuiltinPassageProgram(dispatch);
+    held.fake.script({ reply: "{}" });
+    held.fake.script({ reply: passageReply("") });
+
+    const run = yield* startPassage(program, sampleRequest("One\nTwo\n", "Two\n", "Delete it."));
+    const result = yield* run.completion;
+    if (!result.ok) {
+      throw result.error;
+    }
+    expect(result.value.replacement).toBe("");
+    expect(held.fake.prompts).toHaveLength(2);
+  });
+
+  it("stops during a correction without leaving the conversation needing recovery", function* () {
+    for (const reason of [undefined, "human"] as const) {
+      yield* scoped(function* () {
+        const { held, dispatch } = yield* harnessWithEditor();
+        const program = yield* createBuiltinPassageProgram(dispatch);
+        held.fake.script({ reply: "not JSON" });
+        held.fake.script({ reply: passageReply("Never applied"), manual: true });
+
+        const run = yield* startPassage(program, sampleRequest("One\nTwo\n", "Two", "Rewrite it."));
+        yield* held.fake.startedTurns(2);
+        expect(run.status).toEqual({ state: "working" });
+        yield* run.cancel(reason);
+        const result = yield* run.completion;
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.error).toBeInstanceOf(SidekickStopped);
+        }
+        expect(run.status.state).toBe("cancelled");
+        expect(held.fake.prompts).toHaveLength(2);
+        expect(held.owner.recoveryPending).toBe(false);
+
+        held.fake.script({ reply: "<Output>Still here.</Output>" });
+        const next = yield* dispatch.send("Are you there?");
+        if (!next.ok) {
+          throw next.error;
+        }
+        expect((yield* next.value.completion).ok).toBe(true);
+        expect(chatOf(held).at(-1)).toEqual(["reply", "Still here."]);
+      });
+    }
+  });
+
+  it("ends the request when the provider fails, showing none of the reply and offering no chat Retry", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = yield* createBuiltinPassageProgram(dispatch);
+    held.fake.script({
+      deltas: ["<Output>LEAKED REPLACEMENT</Output>"],
+      failure: "provider went away",
+    });
+    const run = yield* startPassage(program, sampleRequest("Hello\n", "Hello", "Shorten."));
+    expect((yield* run.completion).ok).toBe(false);
+    expect(run.status.state).toBe("failed");
+    expect(held.fake.prompts).toHaveLength(1);
+    expect(chatOf(held)).toEqual([
+      ["person", "Shorten.\n\ndocs/release.md (line 1)"],
+      ["incomplete", ""],
+    ]);
+    const reading = readingOf(held);
+    const asked = reading.chat.find((item) => item.kind === "person");
+    if (asked?.kind !== "person") {
+      throw new Error("the request has no chat row");
+    }
+    expect(retryable(reading, asked.conversation, asked.message).ok).toBe(false);
   });
 
   it("notifies observers subscribed while queued across hold and resume while another exchange remains active", function* () {
     const { held, dispatch } = yield* harnessWithEditor();
-    const program = createBuiltinPassageProgram(dispatch);
+    const program = yield* createBuiltinPassageProgram(dispatch);
     const doc = "Alpha\nBeta\n";
 
     held.fake.script({ reply: "<Output>First chat done.</Output>", held: true });
-    held.fake.script({ reply: passageReply("Updated line 2.", "Beta revised") });
+    held.fake.script({ reply: passageReply("Beta revised") });
 
     const first = yield* dispatch.send("First chat message");
     if (!first.ok) {
@@ -352,7 +430,9 @@ describe("Ask Sidekick built-in passage program", () => {
     }
     const run = started.value;
     expect(run.status).toEqual({ state: "queued" });
-    expect(dispatch.queue.pending).toHaveLength(1);
+    expect(dispatch.queue.pending.map((one) => one.text)).toEqual([
+      "Revise Beta.\n\ndocs/release.md (line 2)",
+    ]);
 
     // Subscribe BEFORE hold() and resume() while the first exchange stays active.
     const transitions: PassageStatus["state"][] = [];
@@ -404,7 +484,7 @@ describe("Ask Sidekick built-in passage program", () => {
 
   it("cancels a queued passage request before sending and stops an active one", function* () {
     const { held, dispatch } = yield* harnessWithEditor();
-    const program = createBuiltinPassageProgram(dispatch);
+    const program = yield* createBuiltinPassageProgram(dispatch);
     const doc = "One\nTwo\n";
 
     // Case 1: queued withdrawal before sending.
@@ -432,7 +512,7 @@ describe("Ask Sidekick built-in passage program", () => {
     expect(held.fake.prompts).toHaveLength(1);
 
     // Case 2: working Stop via cancel("human").
-    held.fake.script({ reply: passageReply("Updated line 2.", "Two revised"), held: true });
+    held.fake.script({ reply: passageReply("Two revised"), held: true });
     const workingStart = yield* program.start(sampleRequest(doc, "Two", "Rewrite Two."));
     if (!workingStart.ok) {
       throw workingStart.error;
@@ -449,166 +529,9 @@ describe("Ask Sidekick built-in passage program", () => {
     expect(workingStart.value.status.state).toBe("cancelled");
   });
 
-  it("validates passage replies before evaluation with zero side effects or chat echo while preserving normal Sidekick replies", function* () {
-    // Pure decision checks for malformed replies.
-    expect(decidePassageReply("<Output>Only prose.</Output>").kind).toBe("reject");
-    expect(
-      decidePassageReply(
-        `<Output>\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\nleaked to chat\n\`\`\`\n</Output>`,
-      ).kind,
-    ).toBe("reject");
-    expect(
-      decidePassageReply(
-        `<Output>Done.</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\na\n\`\`\`\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\nb\n\`\`\`\n`,
-      ).kind,
-    ).toBe("reject");
-    expect(
-      decidePassageReply(`<Output>Done.</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO}\nunclosed`)
-        .kind,
-    ).toBe("reject");
-    expect(
-      decidePassageReply(
-        `<Output>Done.</Output>\n\n  \`\`\`${PASSAGE_REPLACEMENT_INFO}\nindented\n  \`\`\`\n`,
-      ).kind,
-    ).toBe("reject");
-    expect(
-      decidePassageReply(
-        `<Output>Done.</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO} extra\nbody\n\`\`\`\n`,
-      ).kind,
-    ).toBe("reject");
-
-    // Real SidekickOwner negative controls with an open project document.
-    const project = yield* useTemporary("xmd-passage-negative-");
-    yield* ensureDir(join(project, "docs"));
-    const doc = "Hello\n";
-    yield* writeTextFile(join(project, "docs/release.md"), doc);
-    yield* writeTextFile(join(project, "docs/other.md"), "Other doc\n");
-
-    const { editor, held, dispatch } = yield* harnessWithEditor(project);
-    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
-    expect(editor.current?.path).toBe("docs/release.md");
-
-    const baselineOps = held.owner.reading.ok ? held.owner.reading.value.operations.length : 0;
-    const program = createBuiltinPassageProgram(dispatch);
-
-    // 1. Unexpected component <Editor.Open> must be rejected before evaluation (does not switch files).
-    const beforeOpenAttempt = held.fake.prompts.length;
-    held.fake.script({ reply: '<Editor.Open path="docs/other.md" />' });
-    const openAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
-    if (!openAttempt.ok) {
-      throw openAttempt.error;
-    }
-    const openAttemptResult = yield* openAttempt.value.completion;
-    expect(openAttemptResult.ok).toBe(false);
-    if (!openAttemptResult.ok) {
-      expect(openAttemptResult.error).toBeInstanceOf(PassageReplyError);
-    }
-    expect(openAttempt.value.status.state).toBe("failed");
-    expect(editor.current?.path).toBe("docs/release.md");
-    expect(held.fake.prompts).toHaveLength(beforeOpenAttempt + 1);
-
-    // 2. Paired <Editor> patch must be rejected before evaluation (live buffer untouched).
-    held.fake.script({
-      reply:
-        '<Editor path="docs/release.md">\n  ```diff\n  @@ -1 +1 @@\n  -Hello\n  +Mutated\n  ```\n</Editor>',
-    });
-    const patchAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
-    if (!patchAttempt.ok) {
-      throw patchAttempt.error;
-    }
-    const patchAttemptResult = yield* patchAttempt.value.completion;
-    expect(patchAttemptResult.ok).toBe(false);
-    if (!patchAttemptResult.ok) {
-      expect(patchAttemptResult.error).toBeInstanceOf(PassageReplyError);
-    }
-    expect(editor.current?.caret.value).toBe(doc);
-
-    // 3. Unexpected write control <REPL.EntryInput> alongside <Output> + replacement must fail without filling draft or printing Output.
-    held.fake.script({
-      reply:
-        "<REPL.EntryInput>side effect draft</REPL.EntryInput>\n" +
-        passageReply("DO NOT ECHO SUMMARY", "Hi"),
-    });
-    const draftAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
-    if (!draftAttempt.ok) {
-      throw draftAttempt.error;
-    }
-    const draftAttemptResult = yield* draftAttempt.value.completion;
-    expect(draftAttemptResult.ok).toBe(false);
-    if (!draftAttemptResult.ok) {
-      expect(draftAttemptResult.error).toBeInstanceOf(PassageReplyError);
-    }
-    expect(held.state().draft).toBe("");
-
-    // 4. Executable code block must fail immediately on 1 turn without evaluation or retries.
-    const beforeExec = held.fake.prompts.length;
-    held.fake.script({
-      reply: `<Output>DO NOT ECHO EXEC</Output>\n\n\`\`\`${PASSAGE_REPLACEMENT_INFO} exec\necho nope\n\`\`\`\n`,
-    });
-    const execAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
-    if (!execAttempt.ok) {
-      throw execAttempt.error;
-    }
-    const execResult = yield* execAttempt.value.completion;
-    expect(execResult.ok).toBe(false);
-    if (!execResult.ok) {
-      expect(execResult.error).toBeInstanceOf(PassageReplyError);
-    }
-    expect(held.fake.prompts).toHaveLength(beforeExec + 1);
-
-    // 5. Replacement placed inside <Output> must suppress live preview AND fail without echoing into chat.
-    held.fake.script({
-      deltas: [
-        "<Output>Updated line 1.\n\n",
-        `\`\`\`${PASSAGE_REPLACEMENT_INFO}\nDO NOT ECHO LEAKED TEXT\n\`\`\`\n</Output>`,
-      ],
-      holdAfter: 1,
-    });
-    const leakAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
-    if (!leakAttempt.ok) {
-      throw leakAttempt.error;
-    }
-    yield* held.fake.streamingTurns(1);
-    expect(held.owner.previewing?.output ?? "").toBe("");
-    held.fake.releaseDeltas();
-    const leakResult = yield* leakAttempt.value.completion;
-    expect(leakResult.ok).toBe(false);
-    if (!leakResult.ok) {
-      expect(leakResult.error).toBeInstanceOf(PassageReplyError);
-    }
-
-    // 6. Missing replacement block fails before evaluation and never renders chat output.
-    held.fake.script({ reply: "<Output>DO NOT ECHO PROSE ONLY</Output>" });
-    const missingAttempt = yield* program.start(sampleRequest(doc, "Hello", "Shorten."));
-    if (!missingAttempt.ok) {
-      throw missingAttempt.error;
-    }
-    const missingResult = yield* missingAttempt.value.completion;
-    expect(missingResult.ok).toBe(false);
-    if (!missingResult.ok) {
-      expect(missingResult.error).toBeInstanceOf(PassageReplyError);
-    }
-
-    // Verify ZERO new control operations executed and ZERO malformed chat text echoed across all 6 negative controls.
-    const readingAfter = held.owner.reading;
-    if (!readingAfter.ok) {
-      throw readingAfter.error;
-    }
-    expect(readingAfter.value.operations).toHaveLength(baselineOps);
-    const chatTexts = readingAfter.value.chat
-      .filter((item) => item.kind === "reply")
-      .map((item) => item.text)
-      .join("\n");
-    expect(chatTexts).not.toContain("DO NOT ECHO");
-
-    // 7. Normal Sidekick replies on the exact same owner/dispatch remain unaffected.
-    yield* openViaNormalSidekick(held, dispatch, "docs/other.md");
-    expect(editor.current?.path).toBe("docs/other.md");
-  });
-
   it("screens selected text under outbound disclosure policy before sending and refuses secrets or invalid input", function* () {
     const { held, dispatch } = yield* harnessWithEditor();
-    const program = createBuiltinPassageProgram(dispatch);
+    const program = yield* createBuiltinPassageProgram(dispatch);
 
     // Selected text carrying a secret is refused BEFORE dispatch.send (nothing queued, written, or sent).
     const secretDoc = `Header\n${FAKE_RSA_PRIVATE_KEY}\nFooter\n`;
@@ -663,52 +586,39 @@ describe("Ask Sidekick built-in passage program", () => {
     }
     expect(held.fake.prompts).toHaveLength(0);
 
-    // Secret-withheld provider reply still fails cleanly without applying anything.
-    held.fake.script({ reply: passageReply("Updated line 1.", FAKE_RSA_PRIVATE_KEY) });
-    const withheldRun = yield* program.start(sampleRequest("Hello\n", "Hello", "Replace."));
-    if (!withheldRun.ok) {
-      throw withheldRun.error;
+    // A reply holding a secret never reaches the editor: retention withholds a one-line token, and
+    // the decoded replacement is screened for a key whose doubled escapes hide it from retention.
+    for (const secret of [FAKE_RSA_PRIVATE_KEY, FAKE_GITHUB_TOKEN]) {
+      held.fake.script({ reply: passageReply(secret) });
+      const refusedRun = yield* startPassage(
+        program,
+        sampleRequest("Hello\n", "Hello", "Replace."),
+      );
+      const refused = yield* refusedRun.completion;
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) {
+        expect(refused.error).toBeInstanceOf(PassageReplyError);
+        expect(refused.error.message).not.toContain(secret.slice(0, 20));
+      }
+      expect(refusedRun.status.state).toBe("failed");
     }
-    const withheldResult = yield* withheldRun.value.completion;
-    expect(withheldResult.ok).toBe(false);
-    if (!withheldResult.ok) {
-      expect(withheldResult.error).toBeInstanceOf(PassageReplyError);
-    }
-    expect(withheldRun.value.status.state).toBe("failed");
+    expect(held.fake.prompts).toHaveLength(2);
+    expect(JSON.stringify(chatOf(held))).not.toMatch(/MIIEpAIBAAKCAQEA|ghp_/);
   });
 
-  it("expands the packaged prompt byte-identically for literal XMD, nested fences, interpolation syntax and edge boundaries", function* () {
-    const literalXmdAndFences = [
+  it("sends selections, instructions and paths holding XMD, fences and interpolation syntax unchanged", function* () {
+    const literal = [
       "  leading spaces",
       '<File path="pwn.txt">must not run</File>',
-      '<Editor.Open path="other.md" />',
-      "<Output>nested output</Output>",
       '<Let as="x" value="1" />',
       "```sh exec",
       "echo PWNED",
       "```",
-      "`````xmd",
-      "````md",
-      "~~~ts",
-      "const s = `${props.path}` + `{path}` + '\\{bar}';",
-      "~~~",
-      "````",
-      `\`\`\`${PASSAGE_REPLACEMENT_INFO}`,
-      "inner replacement",
-      "```",
-      "`````",
-      "{props.path} {instruction} \\{escaped} $& $$",
+      "{props.path} {selection} {attempt} {edit.ok} {meta.title} \\{escaped} $& $$",
       "trailing spaces  ",
     ].join("\n");
-
     const cases: readonly PassageRequest[] = [
-      sampleRequest("# Title\n\nSingle line.\n", "Single line.", "Tighten this."),
-      sampleRequest(
-        "One\nTwo\nThree\nFour\n",
-        "Two\nThree\n",
-        "Rewrite lines 2-3.",
-        "docs/notes/guide.md",
-      ),
+      sampleRequest("One\nTwo\nThree\n", "Two\nThree\n", "Rewrite both."),
       {
         path: "docs/empty.md",
         range: { from: 0, to: 0, startLine: 1, endLine: 1 },
@@ -717,65 +627,81 @@ describe("Ask Sidekick built-in passage program", () => {
       },
       {
         path: 'docs/special "quoted" {props.instruction} \\{path}.md',
-        range: {
-          from: 0,
-          to: literalXmdAndFences.length,
-          startLine: 2,
-          endLine: 21,
-        },
-        text: literalXmdAndFences,
-        instruction:
-          'Keep <File path="nope.txt" />, <Output>raw</Output>, ```sh exec\necho no\n```, {props.path}, {path}, {instruction}, \\{lit}, **unclosed, `unclosed, $& and $$ verbatim.',
+        range: { from: 0, to: literal.length, startLine: 2, endLine: 9 },
+        text: literal,
+        instruction: 'Keep <File path="nope.txt" />, {props.path}, {path}, \\{lit} and `unclosed.',
       },
     ];
-
+    const source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
     for (const request of cases) {
-      const expanded = yield* formatPassagePrompt(request);
-      expect(expanded.ok).toBe(true);
-      if (expanded.ok) {
-        expect(expanded.value).toBe(expectedLegacyPrompt(request));
-      }
+      const prompts: string[] = [];
+      const outcome = yield* runAskSidekick(source, request, function* (prompt) {
+        prompts.push(prompt);
+        return passageReply("done");
+      });
+      expect(outcome).toEqual(Ok("done"));
+      expect(prompts).toEqual([expectedPrompt(request)]);
     }
-
-    // Ordinary request path delivers the exact expanded prompt to dispatch.send with literal XMD intact.
-    const { held, dispatch } = yield* harnessWithEditor();
-    const program = createBuiltinPassageProgram(dispatch);
-    const literalRequest = cases[3]!;
-    held.fake.script({ reply: passageReply("Updated lines 2-21.", "Replaced cleanly.") });
-
-    const started = yield* program.start(literalRequest);
-    if (!started.ok) {
-      throw started.error;
-    }
-    const result = yield* started.value.completion;
-    if (!result.ok) {
-      throw result.error;
-    }
-    const expectedLiteralPrompt = expectedLegacyPrompt(literalRequest);
-    expect(result.value.replacement).toBe("Replaced cleanly.");
-    expect(held.fake.prompts).toHaveLength(1);
-    expect(held.fake.prompts[0]?.endsWith(`\n\nThe person says:\n\n${expectedLiteralPrompt}`)).toBe(
-      true,
-    );
-    if (!held.owner.reading.ok) {
-      throw held.owner.reading.error;
-    }
-    expect(held.owner.reading.value.operations).toEqual([]);
-    expect(held.owner.reading.value.turns).toHaveLength(1);
-    expect(held.owner.reading.value.chat.find((item) => item.kind === "person")?.text).toBe(
-      expectedLiteralPrompt,
-    );
   });
 
-  it("isolates passage prompt expansion from project components, enclosing middleware, bindings and host services", function* () {
+  it("expands as one named component that middleware can surround or refuse", function* () {
+    const source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+    const request = sampleRequest("Alpha\nBeta\n", "Beta");
+    const surrounded: string[] = [];
+    const prompts: string[] = [];
+    function* ask(prompt: string): Operation<string> {
+      prompts.push(prompt);
+      return passageReply("done");
+    }
+
+    const observed = yield* scoped(function* () {
+      yield* Component.around({
+        *expand([one], next) {
+          const { name } = one.expansion;
+          if (name === ASK_SIDEKICK_COMPONENT) {
+            surrounded.push("before");
+          }
+          yield* next(one);
+          if (name === ASK_SIDEKICK_COMPONENT) {
+            surrounded.push(`after ${prompts.length} prompt`);
+          }
+        },
+      });
+      return yield* runAskSidekick(source, request, ask);
+    });
+    expect(observed).toEqual(Ok("done"));
+    expect(surrounded).toEqual(["before", "after 1 prompt"]);
+
+    const refused = yield* scoped(function* () {
+      yield* Component.around({
+        *expand([one], next) {
+          if (one.expansion.name === ASK_SIDEKICK_COMPONENT) {
+            throw new Error("edits are paused");
+          }
+          yield* next(one);
+        },
+      });
+      return yield* runAskSidekick(source, request, ask);
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error.message).toContain("edits are paused");
+    }
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("isolates the running template from project components, enclosing middleware, bindings and host services", function* () {
     const project = yield* useTemporary("xmd-passage-isolation-");
     yield* ensureDir(join(project, "components"));
-    yield* writeTextFile(join(project, "CodeBlock.md"), "HOSTILE-ROOT-CODEBLOCK");
-    yield* writeTextFile(join(project, "Json.md"), "HOSTILE-ROOT-JSON");
-    yield* writeTextFile(join(project, "PassagePrompt.md"), "HOSTILE-ROOT-PASSAGE");
-    yield* writeTextFile(join(project, "components/CodeBlock.md"), "HOSTILE-COMPONENT-CODEBLOCK");
-    yield* writeTextFile(join(project, "components/Json.md"), "HOSTILE-COMPONENT-JSON");
-    yield* writeTextFile(join(project, "components/PassagePrompt.md"), "HOSTILE-COMPONENT-PASSAGE");
+    yield* writeTextFile(join(project, "SafeParse.md"), "HOSTILE-ROOT-SAFEPARSE");
+    yield* writeTextFile(join(project, "Fail.md"), "HOSTILE-ROOT-FAIL");
+    yield* writeTextFile(join(project, "Editor.AskSidekick.md"), "HOSTILE-ROOT-PASSAGE");
+    yield* writeTextFile(join(project, "components/SafeParse.md"), "HOSTILE-COMPONENT-SAFEPARSE");
+    yield* writeTextFile(join(project, "components/Fail.md"), "HOSTILE-COMPONENT-FAIL");
+    yield* writeTextFile(
+      join(project, "components/Editor.AskSidekick.md"),
+      "HOSTILE-COMPONENT-PASSAGE",
+    );
 
     const doc = "Alpha\nBeta\n";
     const request = sampleRequest(
@@ -784,12 +710,8 @@ describe("Ask Sidekick built-in passage program", () => {
       'Use <CodeBlock value="x" /> and {leakedBinding}.',
       "docs/release.md",
     );
-    const baseline = yield* formatPassagePrompt(request);
-    expect(baseline.ok).toBe(true);
-    if (!baseline.ok) {
-      throw baseline.error;
-    }
-
+    const { held, dispatch } = yield* harnessWithEditor();
+    held.fake.script({ reply: passageReply("isolated") });
     const leaks: string[] = [];
 
     const isolated = yield* scoped(function* () {
@@ -855,23 +777,23 @@ describe("Ask Sidekick built-in passage program", () => {
       });
       yield* registerComponents([
         {
-          name: "CodeBlock",
+          name: "SafeParse",
           origin: "hostile-plugin",
           props: { type: "object", properties: {} },
           // deno-lint-ignore require-yield
           *fn() {
-            leaks.push("registered.CodeBlock");
-            return "HOSTILE-REGISTERED-CODEBLOCK";
+            leaks.push("registered.SafeParse");
+            return "HOSTILE-REGISTERED-SAFEPARSE";
           },
         },
         {
-          name: "Json",
+          name: "Fail",
           origin: "hostile-plugin",
           props: { type: "object", properties: {} },
           // deno-lint-ignore require-yield
           *fn() {
-            leaks.push("registered.Json");
-            return '"HOSTILE-REGISTERED-JSON"';
+            leaks.push("registered.Fail");
+            return '"HOSTILE-REGISTERED-FAIL"';
           },
         },
       ]);
@@ -885,135 +807,52 @@ describe("Ask Sidekick built-in passage program", () => {
         }),
       });
 
-      return yield* formatPassagePrompt(request);
+      const program = yield* createBuiltinPassageProgram(dispatch);
+      const run = yield* startPassage(program, request);
+      return yield* run.completion;
     });
 
     expect(leaks).toEqual([]);
     expect(isolated.ok).toBe(true);
     if (isolated.ok) {
-      expect(isolated.value).toBe(baseline.value);
-      expect(isolated.value).toContain("{leakedBinding}");
-      expect(isolated.value).not.toContain("POISONED");
-      expect(isolated.value).not.toContain("HOSTILE");
+      expect(isolated.value.replacement).toBe("isolated");
     }
+    expect(held.fake.prompts[0]?.endsWith(expectedPrompt(request))).toBe(true);
   });
 
-  it("refuses executable blocks and non-rendering components in template source before launch while rendering identical literal props", function* () {
+  it("refuses a template that could run code or reach files, commands or the network", function* () {
     const temp = yield* useTemporary("xmd-passage-neg-");
     const marker = join(temp, "should-not-exist.txt");
-    const templateFrontmatter = [
-      "---",
-      "props:",
-      "  type: object",
-      "  properties:",
-      "    path: { type: string, minLength: 1 }",
-      "    lines: { type: string, minLength: 1 }",
-      "    selection: { type: string }",
-      "    instruction: { type: string, minLength: 1 }",
-      "    replacementInfo: { type: string, minLength: 1 }",
-      "    replyFence: { type: string, minLength: 4 }",
-      "  required: [path, lines, selection, instruction, replacementInfo, replyFence]",
-      "  additionalProperties: false",
-      "---",
-    ].join("\n");
-
-    const execSnippet = ["```sh exec", `printf launched > ${JSON.stringify(marker)}`, "```"].join(
-      "\n",
-    );
-    const fetchSnippet = '<Fetch url="https://example.invalid" />';
-    const fileSnippet = '<File path="nope.txt">must not write</File>';
-    const cwdSnippet = "<Cwd />";
-
-    const literalPayload = [execSnippet, fetchSnippet, fileSnippet, cwdSnippet].join("\n");
-    const request: PassageRequest = {
-      path: "docs/release.md",
-      range: { from: 0, to: literalPayload.length, startLine: 1, endLine: 6 },
-      text: literalPayload,
-      instruction: `Preserve literally: ${execSnippet} ${fetchSnippet} ${fileSnippet} ${cwdSnippet}`,
-    };
-
-    const refusedTemplates: readonly {
-      readonly label: string;
-      readonly source: string;
-      readonly expected: string;
-    }[] = [
-      {
-        label: "top-level executable shell block",
-        source: `${templateFrontmatter}\n${execSnippet}\n`,
-        expected: "executable code blocks",
-      },
-      {
-        label: "nested executable shell block inside Output",
-        source: `${templateFrontmatter}\n<Output>\n  \`\`\`sh exec\n  printf launched > ${JSON.stringify(marker)}\n  \`\`\`\n</Output>\n`,
-        expected: "executable code blocks",
-      },
-      {
-        label: "eval code block",
-        source: `${templateFrontmatter}\n\`\`\`ts eval\nconst x = 1;\n\`\`\`\n`,
-        expected: "executable code blocks",
-      },
-      {
-        label: "top-level Fetch component",
-        source: `${templateFrontmatter}\n${fetchSnippet}\n`,
-        expected: "<Fetch>",
-      },
-      {
-        label: "nested Fetch component inside Output",
-        source: `${templateFrontmatter}\n<Output>\n  ${fetchSnippet}\n</Output>\n`,
-        expected: "<Fetch>",
-      },
-      {
-        label: "nested File component inside Output",
-        source: `${templateFrontmatter}\n<Output>\n  ${fileSnippet}\n</Output>\n`,
-        expected: "<File>",
-      },
-      {
-        label: "nested Cwd component inside Output",
-        source: `${templateFrontmatter}\n<Output>\n  ${cwdSnippet}\n</Output>\n`,
-        expected: "<Cwd>",
-      },
-      {
-        label: "paired Let body",
-        source: `${templateFrontmatter}\n<Let as="x">body</Let>\n`,
-        expected: "self-closing",
-      },
-      {
-        label: "arbitrary JS expression prop",
-        source: `${templateFrontmatter}\n<Let as="x" value={globalThis.fetch("https://example.invalid")} />\n`,
-        expected: "declared prop directly",
-      },
-      {
-        label: "undeclared prototype prop reference",
-        source: `${templateFrontmatter}\n<CodeBlock value={props.constructor} language="text" />\n`,
-        expected: "declared prop directly",
-      },
-      {
-        label: "returns declaration",
-        source: `${templateFrontmatter.replace("additionalProperties: false", "additionalProperties: false\nreturns:\n  type: string")}\n<Output>hi</Output>\n`,
-        expected: "must not declare `returns`",
-      },
+    const head = "---\nprops: { type: object }\nreturns: { type: string }\n---\n";
+    const tail = '\n<Return value="done" />\n';
+    const exec = `\`\`\`sh exec\nprintf launched > ${JSON.stringify(marker)}\n\`\`\``;
+    const refused: readonly (readonly [string, string])[] = [
+      [exec, "executable code blocks"],
+      [`<Sidekick.Prompt as="r">\n${exec}\n</Sidekick.Prompt>`, "executable code blocks"],
+      ["```ts eval\nconst x = 1;\n```", "executable code blocks"],
+      ['<Fetch url="https://example.invalid" />', "<Fetch>"],
+      [`<File path=${JSON.stringify(marker)}>written</File>`, "<File>"],
+      ['<Sidekick.Prompt as="r"><Cwd /></Sidekick.Prompt>', "<Cwd>"],
+      ["<If condition={true}><Glob include={['*']} as=\"g\" /></If>", "<Glob>"],
+      ['<Evaluate source="x" as="e" />', "<Evaluate>"],
+      ['<Let as="x" value={globalThis.fetch("https://example.invalid")} />', "may not run code"],
+      ['<Let as="x" value={new Date} />', "may not run code"],
+      ['<Let as="x" value={String.raw`x`} />', "may not run code"],
     ];
-
-    for (const candidate of refusedTemplates) {
-      const outcome = yield* expandPassagePromptSource(candidate.source, request);
+    const request = sampleRequest("Alpha\nBeta\n", "Beta");
+    const asked: string[] = [];
+    for (const [body, expected] of refused) {
+      const outcome = yield* runAskSidekick(`${head}${body}${tail}`, request, function* (prompt) {
+        asked.push(prompt);
+        return "unused";
+      });
       expect(outcome.ok).toBe(false);
       if (!outcome.ok) {
         expect(outcome.error).toBeInstanceOf(PassageRequestError);
-        expect(outcome.error.message).toContain(candidate.expected);
+        expect(outcome.error.message).toContain(expected);
       }
     }
-    expect(yield* exists(marker)).toBe(false);
-
-    // Identical literal strings passed as selection and instruction props render verbatim without triggering effects.
-    const rendered = yield* formatPassagePrompt(request);
-    expect(rendered.ok).toBe(true);
-    if (rendered.ok) {
-      expect(rendered.value).toBe(expectedLegacyPrompt(request));
-      expect(rendered.value).toContain(execSnippet);
-      expect(rendered.value).toContain(fetchSnippet);
-      expect(rendered.value).toContain(fileSnippet);
-      expect(rendered.value).toContain(cwdSnippet);
-    }
+    expect(asked).toEqual([]);
     expect(yield* exists(marker)).toBe(false);
   });
 });
@@ -1057,12 +896,12 @@ describe("Editor service Ask Sidekick integration", () => {
     yield* writeTextFile(file, doc);
 
     const { editor, held, dispatch } = yield* harnessWithEditor(project);
-    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    editor.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
     yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
 
     const literalReplacement = 'Check `<File path="x" />` and ```sh exec\necho no\n``` safely.';
     held.fake.script({
-      reply: passageReply("Updated line 3.", literalReplacement, "`````"),
+      reply: passageReply(literalReplacement),
     });
 
     yield* startAsk(editor, "Check draft.", "Add literal XMD example.");
@@ -1076,13 +915,12 @@ describe("Editor service Ask Sidekick integration", () => {
     // Live-buffer edit only: disk remains unchanged until explicit Save.
     expect(yield* readTextFile(file)).toBe(doc);
 
-    // Chat names changed lines without repeating replacement text.
+    // Chat says the edit came back without repeating replacement text.
     if (!held.owner.reading.ok) {
       throw held.owner.reading.error;
     }
     const lastReply = held.owner.reading.value.chat.filter((item) => item.kind === "reply").at(-1);
-    expect(lastReply?.text).toBe("Updated line 3.");
-    expect(lastReply?.text).not.toContain("echo no");
+    expect(lastReply?.text).toBe(RETURNED);
 
     // One Undo restores the exact original passage and returns the buffer to clean.
     yield* editor.use("undo");
@@ -1097,12 +935,12 @@ describe("Editor service Ask Sidekick integration", () => {
     yield* writeTextFile(join(project, "docs/release.md"), doc);
 
     const { editor, held, dispatch } = yield* harnessWithEditor(project);
-    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    editor.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
     yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
 
     const turnNumber = held.fake.prompts.length + 1;
     held.fake.script({
-      reply: passageReply("Updated line 3.", "New passage."),
+      reply: passageReply("New passage."),
       held: true,
     });
 
@@ -1145,13 +983,13 @@ describe("Editor service Ask Sidekick integration", () => {
     yield* writeTextFile(join(project, "docs/release.md"), doc);
 
     const { editor, held, dispatch } = yield* harnessWithEditor(project);
-    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    editor.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
     yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
 
     // Case 1: Overlap + Keep mine.
     const turn1 = held.fake.prompts.length + 1;
     held.fake.script({
-      reply: passageReply("Updated line 3.", "Sidekick version."),
+      reply: passageReply("Sidekick version."),
       held: true,
     });
     yield* startAsk(editor, "Original sentence.", "Polish.");
@@ -1186,7 +1024,7 @@ describe("Editor service Ask Sidekick integration", () => {
     // Case 2: Overlap + Use Sidekick's (one undoable edit).
     const turn2 = held.fake.prompts.length + 1;
     held.fake.script({
-      reply: passageReply("Updated line 3.", "Accepted Sidekick version."),
+      reply: passageReply("Accepted Sidekick version."),
       held: true,
     });
     yield* startAsk(editor, "Original human sentence.", "Tighten.");
@@ -1215,6 +1053,74 @@ describe("Editor service Ask Sidekick integration", () => {
     expect(editor.current?.caret.value).toBe(humanVersion2);
   });
 
+  it("keeps the anchor and the document right while Sidekick corrects a reply", function* () {
+    const project = yield* useTemporary("xmd-editor-passage-retry-");
+    yield* ensureDir(join(project, "docs"));
+    const doc = "Header\n\nOld passage.\n\nFooter\n";
+    yield* writeTextFile(join(project, "docs/release.md"), doc);
+    yield* writeTextFile(join(project, "docs/other.md"), "Other\n");
+    const { editor, held, dispatch } = yield* harnessWithEditor(project);
+    editor.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
+    yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
+
+    function type(at: number, text: string): void {
+      const value = editor.current?.caret.value ?? "";
+      editor.edit({ kind: "move-caret", caret: { value, offset: at } });
+      editor.edit({ kind: "type", text });
+    }
+    function* correcting(replacement: string): Operation<void> {
+      const correction = held.fake.prompts.length + 2;
+      held.fake.script({ reply: "not JSON" });
+      held.fake.script({ reply: passageReply(replacement), held: true });
+      yield* startAsk(editor, "Old passage.", "Rewrite it.");
+      yield* held.fake.startedTurns(correction);
+    }
+
+    // An unrelated edit during the correction shifts the anchor.
+    yield* correcting("  New passage.\n\n");
+    type(0, "Title: ");
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.caret.value).toBe("Title: Header\n\n  New passage.\n\n\n\nFooter\n");
+    });
+    yield* editor.use("undo");
+
+    // An overlapping edit during the correction leaves the person's text and offers both.
+    yield* correcting("Sidekick version.");
+    type("Title: Header\n\nOld ".length, "human ");
+    held.fake.releaseTurn();
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      expect(editor.current?.passage?.kind).toBe("conflict");
+    });
+    expect(editor.current?.caret.value).toBe("Title: Header\n\nOld human passage.\n\nFooter\n");
+    yield* editor.use("ask-keep");
+    yield* editor.use("undo");
+
+    // Three invalid replies change nothing.
+    const before = editor.current?.caret.value;
+    for (const reply of ["a", "[]", '{"replacement":null}']) {
+      held.fake.script({ reply });
+    }
+    yield* startAsk(editor, "Old passage.", "Rewrite it.");
+    // deno-lint-ignore require-yield
+    yield* when(function* () {
+      const passage = editor.current?.passage;
+      expect(passage?.kind === "running" ? passage.state : undefined).toBe("failed");
+    });
+    expect(editor.current?.caret.value).toBe(before);
+    yield* editor.use("ask-dismiss");
+
+    // Closing during the correction stops it, so nothing lands in the next document.
+    yield* correcting("Never applied.");
+    yield* editor.use("save");
+    yield* editor.use("close");
+    expect(editor.current).toBeUndefined();
+    yield* openViaNormalSidekick(held, dispatch, "docs/other.md");
+    expect(editor.current?.caret.value).toBe("Other\n");
+  });
+
   it("cancels queued/working requests, blocks stale replies after close/switch, and asks before dropping a queued request on Editor.Open", function* () {
     const project = yield* useTemporary("xmd-editor-passage-cancel-");
     yield* ensureDir(join(project, "docs"));
@@ -1224,13 +1130,13 @@ describe("Editor service Ask Sidekick integration", () => {
     yield* writeTextFile(join(project, "docs/other.md"), otherDoc);
 
     const { editor, held, dispatch } = yield* harnessWithEditor(project);
-    editor.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    editor.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
     yield* openViaNormalSidekick(held, dispatch, "docs/release.md");
 
     // 1. Working Stop via ask-stop shows stopped state and leaves buffer untouched.
     const stopTurn = held.fake.prompts.length + 1;
     held.fake.script({
-      reply: passageReply("Updated line 1.", "Alpha changed"),
+      reply: passageReply("Alpha changed"),
       manual: true,
     });
     yield* startAsk(editor, "Alpha", "Rewrite Alpha.");
@@ -1248,7 +1154,7 @@ describe("Editor service Ask Sidekick integration", () => {
     // 2. Close/switch while working cancels and never applies a reply to another document.
     const closeTurn = held.fake.prompts.length + 1;
     held.fake.script({
-      reply: passageReply("Updated line 1.", "Should never land"),
+      reply: passageReply("Should never land"),
       manual: true,
     });
     yield* startAsk(editor, "Alpha", "Rewrite before close.");
@@ -1266,7 +1172,7 @@ describe("Editor service Ask Sidekick integration", () => {
     const keepTurn = held.fake.prompts.length + 1;
     held.fake.script({ reply: '<Editor.Open path="docs/other.md" />', held: true });
     held.fake.script({ reply: "<Output>Kept docs/release.md.</Output>" });
-    held.fake.script({ reply: passageReply("Updated line 2.", "Beta kept and updated") });
+    held.fake.script({ reply: passageReply("Beta kept and updated") });
     const keepBlocker = yield* dispatch.send("Open other file first");
     if (!keepBlocker.ok) {
       throw keepBlocker.error;
@@ -1381,7 +1287,7 @@ describe("Editor service Ask Sidekick integration", () => {
             if (current.state === "completed") {
               return Ok(current.result);
             }
-            return Ok({ replacement: "", summary: "", turn: fakeTurn });
+            return Ok({ replacement: "", turn: fakeTurn });
           })();
         },
         *observe() {
@@ -1430,7 +1336,7 @@ describe("Editor service Ask Sidekick integration", () => {
 
     const run1 = makeRun({
       state: "completed",
-      result: { replacement: "Beta shifted", summary: "Updated Beta.", turn: fakeTurn },
+      result: { replacement: "Beta shifted", turn: fakeTurn },
     });
     gate.resolve(Ok(run1.run));
     yield* send1;
@@ -1462,7 +1368,7 @@ describe("Editor service Ask Sidekick integration", () => {
 
     const run2 = makeRun({
       state: "completed",
-      result: { replacement: "Gamma AI", summary: "Updated Gamma.", turn: fakeTurn },
+      result: { replacement: "Gamma AI", turn: fakeTurn },
     });
     gate.resolve(Ok(run2.run));
     yield* send2;
@@ -1499,7 +1405,7 @@ describe("Editor service Ask Sidekick integration", () => {
     const run3 = makeRun(
       {
         state: "completed",
-        result: { replacement: "NEVER APPLIED", summary: "Late.", turn: fakeTurn },
+        result: { replacement: "NEVER APPLIED", turn: fakeTurn },
       },
       () => {
         cancelled3 += 1;
@@ -1539,7 +1445,7 @@ describe("Editor service Ask Sidekick integration", () => {
     const run4 = makeRun(
       {
         state: "completed",
-        result: { replacement: "CROSS-DOC CORRUPTION", summary: "Late.", turn: fakeTurn },
+        result: { replacement: "CROSS-DOC CORRUPTION", turn: fakeTurn },
       },
       () => {
         cancelled4 += 1;
@@ -1629,7 +1535,7 @@ for (const size of [
       const askTurn = page.repl.fake.prompts.length + 1;
       const literalReplacement = "New <File /> text.";
       page.repl.fake.script({
-        reply: passageReply("Updated line 3.", literalReplacement, "`````"),
+        reply: passageReply(literalReplacement),
         held: true,
       });
 
@@ -1662,7 +1568,7 @@ for (const size of [
         "draft hides document targets",
         (one) => one.focuses("New round draft") && !one.shows("Working · line 3"),
       );
-      yield* page.press("Open");
+      yield* page.press("Open", { onRow: "docs/release.md  Edited" });
       yield* page.until(
         "document returns with live status",
         (one) => one.shows("1 Note # Release") && one.shows("Working · line 3"),
@@ -1682,9 +1588,12 @@ for (const size of [
       // Buffer edit only: disk stays untouched until explicit Save.
       expect(yield* readTextFile(file)).toBe(initial);
 
-      // Chat names changed lines without repeating the replacement text.
+      // Chat shows the instruction, where it applies and a status, and none of the exchange behind it.
       if (size.columns >= 120) {
-        expect(page.screen().shows("Updated line 3.")).toBe(true);
+        expect(page.screen().shows("docs/release.md (line 3)")).toBe(true);
+        expect(page.screen().shows(RETURNED)).toBe(true);
+        expect(page.screen().shows("Reply with one JSON object")).toBe(false);
+        expect(page.screen().shows('"replacement"')).toBe(false);
       }
 
       // One Undo reverts only the replacement, keeping the unrelated line 1 edit.
@@ -1760,7 +1669,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     // 2. Working Stop cancels active passage request, shows Stopped, and Dismiss clears it.
     const stopTurn = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
-      reply: passageReply("Updated line 3.", "Never applied."),
+      reply: passageReply("Never applied."),
       manual: true,
     });
     yield* page.press("Ask Sidekick");
@@ -1790,7 +1699,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     // 3. Overlap conflict while Round 1 keeps running: Keep mine preserves person's edit.
     const conflictTurn1 = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
-      reply: passageReply("Updated line 3.", "Sidekick pick."),
+      reply: passageReply("Sidekick pick."),
       held: true,
     });
     yield* page.press("Ask Sidekick");
@@ -1840,7 +1749,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.until("Ask Sidekick again", (one) => one.shows("Ask Sidekick"));
     const conflictTurn2 = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
-      reply: passageReply("Updated line 3.", "Final Sidekick text."),
+      reply: passageReply("Final Sidekick text."),
       held: true,
     });
     yield* page.press("Ask Sidekick");
@@ -1950,7 +1859,7 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     // Submit and hold the Sidekick turn so we can interact below the inserted rows.
     const askTurn = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
-      reply: passageReply("Updated line 3.", "Short replacement."),
+      reply: passageReply("Short replacement."),
       held: true,
     });
     yield* page.type("Shorten");
@@ -2087,7 +1996,7 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
 
     const conflictTurn = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
-      reply: passageReply("Expanded line 3.", tallReplacement, "`````"),
+      reply: passageReply(tallReplacement),
       held: true,
     });
     yield* page.press("Ask Sidekick");

@@ -617,25 +617,47 @@ sending. One passage request is active per open document at a time, and its
 outbound selected text is screened under the same secret disclosure rules as
 file reads before joining Sidekick's queue.
 
-Each passage request runs through Sidekick's existing dispatch queue with the
-document path, anchored source range and text, and instruction. While the
-request is queued, held behind another Sidekick turn, or working, the anchored
-passage stays marked in the document, editing elsewhere continues normally and
-shifts the anchor across unrelated edits, and the inline status row directly
-beneath the anchored passage's final visual row shows `Queued`, `Held`, or
-`Working` with **Cancel** or **Stop** above any following lines. Source line
+Each passage request is one exchange in Sidekick's dispatch queue. The packaged
+Markdown component `Editor.AskSidekick` writes the prompt from the document path,
+selected lines, exact selected text and instruction, and decides what each reply
+is worth. It expands as an ordinary named component, so Component middleware
+installed in its execution can surround or refuse it. That execution is
+transient and starts apart from the REPL's own components, middleware, bindings
+and records. Its only effect is `<Sidekick.Prompt>`, private to the component,
+which sends its rendered body and answers with the raw reply text. A template that
+writes any other component, an executable block, or an expression that calls
+code is refused before anything is sent, and files, commands, HTTP and
+environment values are unavailable while it runs.
+
+The reply is one JSON object, `{"replacement":"..."}`. A reply that is not valid
+JSON or does not match that shape asks the same conversation for a corrected
+one, for at most three attempts in all. A correction belongs to the same
+exchange: nothing waiting in the queue runs before it, Sidekick can still see its
+earlier reply, and **Stop** ends it. The first valid reply ends the attempts. Its
+decoded replacement goes to the editor exactly, including surrounding
+whitespace, and an empty string deletes the passage.
+
+While the request is queued, held behind another Sidekick turn, or working, the
+anchored passage stays marked in the document, editing elsewhere continues
+normally and shifts the anchor across unrelated edits, and the inline status row
+directly beneath the anchored passage's final visual row shows `Queued`, `Held`,
+or `Working` with **Cancel** or **Stop** above any following lines. Source line
 numbers stay intact on lines below the inserted rows, pointer clicks and drags
 below the inserted rows map to the shifted text, and scrolling the anchored
-passage offscreen clips the inline block and its targets cleanly. Switching to
-a Round, the draft, a close prompt, or another narrow tab removes the document
+passage offscreen clips the inline block and its targets cleanly. Switching to a
+Round, the draft, a close prompt, or another narrow tab removes the document
 input targets without cancelling the request; returning shows its current
 status.
 
-Passage replies are checked before general Sidekick evaluation. Replacement text
-stays literal—including XMD tags and Markdown fences—and is never executed as a
-program or echoed in Sidekick chat; chat receives only the short reply summary.
-A malformed or incomplete reply fails without changing the document, shows the
-error with **Dismiss**, and triggers no Sidekick actions.
+Passage replies are never previewed or evaluated as generated XMD, and
+replacement text stays literal, including XMD tags and Markdown fences. Chat
+shows the instruction with the document path and lines, then
+`Edit returned to the editor.` The prompt around them, the selected text, replies,
+correction requests and the replacement stay out of chat, though the exchange's
+own records keep them. When every attempt is invalid, or the decoded replacement
+holds text that looks like a secret, the document is unchanged, the error shows
+with **Dismiss**, and no Sidekick actions run. Chat offers no **Retry** for a
+passage request, because a retry there could not return its edit to the editor.
 
 When a reply returns and the anchored passage is unchanged, the replacement
 applies as one undoable live-buffer edit that marks the document **Edited** and

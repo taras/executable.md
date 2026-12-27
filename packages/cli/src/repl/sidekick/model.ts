@@ -198,6 +198,8 @@ export type SidekickChatItem =
        */
       readonly turn: number | null;
       readonly text: string;
+      /** The request sent a composed prompt, and `text` is what the chat shows for it. */
+      readonly composed?: true;
     }
   | {
       /**
@@ -708,6 +710,13 @@ export function retryable(
       ),
     );
   }
+  if (asked.composed === true) {
+    return Err(
+      new SidekickProjectionError(
+        "That request came from another surface, which is where to ask again.",
+      ),
+    );
+  }
   const failed = known.chat.some(
     (item) =>
       item.kind === "incomplete" && item.conversation === conversation && item.turn === asked.turn,
@@ -720,6 +729,15 @@ export function retryable(
     );
   }
   return Ok(asked.text);
+}
+
+/** What the chat shows for a composed request, or `undefined` for every other request. */
+function displayOf(
+  records: readonly SidekickRecord[],
+  request: SidekickRequest,
+): string | null | undefined {
+  const beginning = records[request.at];
+  return beginning?.kind === "message" ? beginning.display : undefined;
 }
 
 /**
@@ -1015,6 +1033,14 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   const began = new Map<number, SidekickRequest>(
     requests.value.map((request) => [request.at, request]),
   );
+  /** The saved turns whose reply is an answer to parse rather than chat. */
+  const composed = new Set<string>(
+    requests.value.flatMap((request) =>
+      request.turn === undefined || displayOf(records, request) === undefined
+        ? []
+        : [`${request.conversation}\u0000${request.turn}`],
+    ),
+  );
   /** The turn each conversation's message IDs became. */
   const owned = new Map<string, Map<number, number>>();
   for (const request of requests.value) {
@@ -1045,7 +1071,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   /** The person request each conversation is currently answering. */
   const asking = new Map<string, number>();
   for (const request of requests.value) {
-    if (request.kind === "message") {
+    if (request.kind === "message" && displayOf(records, request) !== null) {
       if (request.message === undefined) {
         continue;
       }
@@ -1297,6 +1323,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
         });
         break;
       case "message":
+        if (record.display === null) {
+          break;
+        }
         chatAt.push(index);
         chat.push({
           kind: "person",
@@ -1307,7 +1336,8 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           // is unknown when that request's records hold no saved turn.
           message: record.turn,
           turn: began.get(index)?.turn ?? null,
-          text: record.text,
+          text: record.display ?? record.text,
+          ...(record.display === undefined ? {} : { composed: true as const }),
         });
         break;
       case "event": {
@@ -1350,6 +1380,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
         if (prompt.configuration !== undefined) {
           held.verified.set(turn, prompt.configuration);
         }
+        // An unfinished answer to a composed request is not chat, so none of
+        // what it streamed is shown.
+        const streamed = composed.has(`${record.conversation}\u0000${turn}`) ? "" : prompt.text;
         // This turn as a unit of work, whatever became of it. A failed or
         // cancelled turn is still a turn somebody did, and its own record is
         // the only thing that knows its key, its status and what it streamed.
@@ -1368,7 +1401,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           incomplete:
             prompt.status === "completed"
               ? undefined
-              : { output: literalOutput(prompt.text), failure: incompleteFailure(prompt) },
+              : { output: literalOutput(streamed), failure: incompleteFailure(prompt) },
           source: prompt.status === "completed" && !prompt.withheld ? prompt.text : undefined,
           withheld: prompt.withheld === true,
         });
@@ -1390,7 +1423,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           kind: "incomplete",
           conversation: record.conversation,
           turn,
-          text: prompt.text,
+          text: streamed,
           failure: incompleteFailure(prompt),
         });
         break;
@@ -1602,7 +1635,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       kind: "saved",
       conversation: one.conversation,
       turn: one.turn,
-      automatic: request?.kind === "feedback",
+      automatic:
+        request !== undefined &&
+        (request.kind === "feedback" || displayOf(records, request) === null),
       status: one.withheld ? REPLY_WITHHELD : SAVED_WITHOUT_REPLY,
     });
   }
@@ -1635,11 +1670,15 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       asked:
         request === undefined
           ? undefined
-          : request.kind === "message"
+          : request.kind === "message" && displayOf(records, request) !== null
             ? ("person" as const)
             : ("automatic" as const),
       title:
-        request?.kind === "message" && beginning?.kind === "message" ? beginning.text : undefined,
+        request?.kind === "message" && beginning?.kind === "message"
+          ? beginning.display === null
+            ? undefined
+            : (beginning.display ?? beginning.text)
+          : undefined,
       ...(one.source === undefined ? {} : { source: one.source }),
       reply:
         reply === undefined
