@@ -1975,10 +1975,11 @@ request opens by itself at most once, so one that was closed stays closed until 
 person asks for it. A different request can still open by itself. While another modal holds
 focus, or while a person is typing unfinished text in the Draft or the
 Sidekick's message, that input keeps focus. The request is then offered as
-**Answer** in [the timeline](#choosing-a-round-from-the-timeline). With a
-drawer or Configure open, **Answer** stays in its timeline position and is
-available by pointer and Tab. It opens the permission request over the current
-view. While a Round question is open, **Answer** appears only when a permission
+**Answer** in [the timeline](#choosing-a-round-from-the-timeline). When a
+permission request waits with a drawer or Configure open, **Answer** stays in
+its timeline position and is available by pointer and Tab. It opens the
+permission request over the current view, even if a Round question arrived first.
+A waiting question alone adds no **Answer** while another drawer is open. While a Round question is open, **Answer** appears only when a permission
 request also waits and opens that request. A question that closes over a draft gives
 the draft its focus back, so a waiting request does not open over it. If a request arrives while the
 person is typing in either editor and its Round offers delegation, the chat

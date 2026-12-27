@@ -426,35 +426,28 @@ for (const size of SIZES) {
       yield* page.until("the composer", composerShown);
       yield* openConfigure(page);
       yield* until(writeFile(join(root, "question"), ""));
-      yield* page.until("Answer", (one) => answerShown(one) && one.shows("Refresh"));
+      yield* page.until("the waiting question", (one) => timeline(one).includes("1 ?"));
+      expect(answerShown(page.screen())).toBe(false);
 
-      // Only a waiting permission is offered over the settings: the question's
-      // Answer stays outside their keyboard and pointer reach.
+      // Only a waiting permission is offered over the settings: the question
+      // has no timeline shortcut while settings own input.
       for (let press = 0; press < 12; press += 1) {
         const before = page.screen().index;
         yield* page.key("Tab");
         yield* page.until("focus moving", (one) => one.index > before);
         expect(page.screen().focuses("Answer")).toBe(false);
       }
-      yield* pressAnswer(page);
-      yield* sleep(300);
       expect(questionOpen(page.screen())).toBe(false);
       expect(page.screen().shows("Refresh")).toBe(true);
     });
 
     it("offers Answer by pointer and Tab over model settings, and gives them back", function* () {
       const root = yield* useTemporary("xmd-round-permission-");
+      const clock = yield* stoppedClock();
       const page = yield* useReplPage({ size });
       const { fake } = page.repl;
       fake.script({ requestsTool: COMMAND, reply: "Pushed." });
-      yield* pasteDraft(
-        page,
-        [
-          `\`\`\`sh exec\nwhile [ ! -f ${join(root, "permission")} ]; do sleep 0.02; done\n\`\`\``,
-          "",
-          '<Session><Prompt text="publish" /></Session>',
-        ].join("\n"),
-      );
+      yield* pasteDraft(page, bothAsk(root));
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("the Round at work", (one) => one.shows("Round 1") && !draftOpen(one));
       if (size.columns === 72) {
@@ -469,10 +462,23 @@ for (const size of SIZES) {
         one.shows("Refresh") && !permissionOpen(one) && agentName(one) === typedAgent;
 
       // The request arrives under the settings, which keep the keyboard.
+      yield* until(writeFile(join(root, "question"), ""));
+      yield* page.until("the older question is waiting", (one) => timeline(one).includes("1 ?"));
+      clock.now += 1;
       yield* until(writeFile(join(root, "permission"), ""));
-      yield* page.until("Answer", (one) => answerShown(one) && settingsKept(one));
+      yield* page.until(
+        "the permission's turn under settings",
+        (one) => fake.prompts.includes("publish") && answerShown(one) && settingsKept(one),
+      );
       expect(page.screen().shows(HANDED_OVER)).toBe(false);
       expect(page.screen().shows("Permission requested")).toBe(false);
+
+      for (let press = 0; press < 12 && !page.screen().focuses("Answer"); press += 1) {
+        const before = page.screen().index;
+        yield* page.key("Tab");
+        yield* page.until("focus moving", (one) => one.index > before);
+      }
+      expect(page.screen().focuses("Answer")).toBe(true);
 
       // By pointer: the request opens over the settings, and Close gives them back.
       yield* pressAnswer(page);
