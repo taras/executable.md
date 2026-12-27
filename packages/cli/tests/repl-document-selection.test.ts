@@ -2,6 +2,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
   documentPane,
   documentRows,
@@ -78,6 +79,9 @@ for (const size of EDITOR_SIZES) {
       expect(gutter(released)).toEqual(standing);
       const trigger = released.locate(TRIGGER);
       expect(trigger).toEqual({ row: last.row + 1, column: start.column + 1 });
+      const label = page.repl.terminal.screen?.styleAt(trigger.column, trigger.row);
+      expect(label?.foreground).toBe(REPL_PALETTE.focus);
+      expect(label?.background).toBe(REPL_PALETTE.buttonSurface);
       // The button covers the start of the next line and leaves the rest of it.
       expect(released.rows[trigger.row]).toContain(
         `9  ${TRIGGER} ${LINES[8].slice(TRIGGER.length + 2)}`,
