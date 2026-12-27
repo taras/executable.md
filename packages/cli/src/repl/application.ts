@@ -19891,8 +19891,9 @@ function documentAnswers(
   /** Digits in the document's last line number. */
   lineDigits: number,
 ): readonly Described[] {
-  const { notice, loaded } = document;
+  const { notice, loaded, changed } = document;
   const inset = " ".repeat(BODY_GUTTER);
+  const within = room === undefined ? undefined : room - BODY_GUTTER;
   const copyControls: readonly Described[] = document.prompting
     ? []
     : [
@@ -19916,7 +19917,17 @@ function documentAnswers(
     ...question.map((own, at) =>
       line(`document:question:${at}`, inset + own, styleOf("pane-heading")),
     ),
-    ...(notice === undefined ? [] : documentNotice(notice, noticeRows, room)),
+    ...(notice !== undefined
+      ? documentNotice(notice, noticeRows, room)
+      : changed === undefined || question.length > 0
+        ? []
+        : [
+            line(
+              "document:notice:changed",
+              inset + fitLine([{ text: changed.summary, elide: true }], within),
+              styleOf("metadata"),
+            ),
+          ]),
     ...copyControls,
     ...document.controls.map(({ id, label, role, available }) =>
       available
