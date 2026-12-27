@@ -53,6 +53,13 @@ export type ReplDocumentPassage =
       readonly controls: readonly ReplDocumentControl[];
     };
 
+/** Why the document's last action did not do what it says. */
+export interface ReplDocumentNotice {
+  readonly text: string;
+  /** What it is about: something refused, text that cannot be formatted, or an unsaved change. */
+  readonly about: "refusal" | "format" | "unsaved";
+}
+
 /** The open document as its owner last left it. */
 export interface ReplDocumentReading {
   readonly path: string;
@@ -70,8 +77,7 @@ export interface ReplDocumentReading {
   readonly prompting?: boolean;
   /** Ask Sidekick trigger, inline instruction, status or conflict below the passage. */
   readonly passage?: ReplDocumentPassage;
-  /** Why the last control did not do what it says. */
-  readonly notice?: string;
+  readonly notice?: ReplDocumentNotice;
   /** A question standing in place of the text until one of the controls answers it. */
   readonly question?: string;
 }

@@ -112,7 +112,7 @@ export function unmaskedCaret(value: string, masked: ReplCaret): ReplCaret {
 }
 
 /** A physical line starts after LF, CRLF or a lone CR, as the formatter reads them. */
-const LINE_START = /(?<=\n|\r(?!\n))/u;
+export const LINE_START = /(?<=\n|\r(?!\n))/u;
 
 /**
  * The caret on the same characters after formatting changed line indentation.

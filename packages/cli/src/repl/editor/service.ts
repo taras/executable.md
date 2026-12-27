@@ -22,16 +22,18 @@ import type { SecretScanner } from "@executablemd/core";
 import { retainsOptionalText } from "@executablemd/core/host";
 import { API, parseFilesFailure, parseFileWriteFailure, useHostFiles } from "@executablemd/runtime";
 import type { FilesReason } from "@executablemd/runtime";
-import { caretFor, eraseAt, insertAt, selectionRange } from "../caret.ts";
+import { caretFor, eraseAt, insertAt, reindentedCaret, selectionRange } from "../caret.ts";
 import type { ReplCaret } from "../caret.ts";
 import { ReplDocument, ReplProjectAccess } from "../document-mount.ts";
 import type {
   ReplDocumentControl,
   ReplDocumentMount,
+  ReplDocumentNotice,
   ReplDocumentOpenOutcome,
   ReplDocumentPassage,
   ReplDocumentReading,
 } from "../document-mount.ts";
+import { formatDocument } from "./format.ts";
 import { applyEdit, applyPatchEdit, NO_HISTORY, redo, undo } from "./history.ts";
 import type { EditHistory, SpanChange } from "./history.ts";
 import { formatPassageLines, passageRangeOf, shiftPassageAnchor } from "./passage.ts";
@@ -111,7 +113,7 @@ interface OpenDocument {
   readonly passage?: PassageState;
   readonly asking?: Asking;
   readonly pendingSwitch?: PendingSwitch;
-  readonly notice?: string;
+  readonly notice?: ReplDocumentNotice;
 }
 
 export interface EditorReadResult {
@@ -228,6 +230,10 @@ function onDisk(text: string, { crlf }: Pick<OpenDocument, "crlf">): string {
   return crlf ? text.replaceAll("\n", "\r\n") : text;
 }
 
+function refused(text: string): ReplDocumentNotice {
+  return { text, about: "refusal" };
+}
+
 function button(
   id: string,
   label: string,
@@ -330,9 +336,11 @@ function offsetOfSourceLine(text: string, line: number): number | undefined {
   return undefined;
 }
 
-function unavailableLineNotice(path: string, line: number, text: string): string {
+function unavailableLineNotice(path: string, line: number, text: string): ReplDocumentNotice {
   const total = countSourceLines(text);
-  return `Line ${line} is unavailable (${path} has ${total} ${total === 1 ? "line" : "lines"})`;
+  return refused(
+    `Line ${line} is unavailable (${path} has ${total} ${total === 1 ? "line" : "lines"})`,
+  );
 }
 
 function normalizedSamePath(authored: string): string | undefined {
@@ -382,6 +390,7 @@ function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
       return [
         button("undo", "Undo", "button", past.length > 0),
         button("redo", "Redo", "button", future.length > 0),
+        button("format", "Format", "button", document.caret.value.length > 0),
         button("save", "Save", "commit", isEdited(document)),
         button("close", "Close"),
       ];
@@ -389,11 +398,11 @@ function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
   }
 }
 
-function noticeOf({ asking, notice }: OpenDocument): string | undefined {
+function noticeOf({ asking, notice }: OpenDocument): ReplDocumentNotice | undefined {
   return asking === "changed"
-    ? "Changed on disk since you opened it"
+    ? refused("Changed on disk since you opened it")
     : asking === "deleted"
-      ? "Deleted on disk since you opened it"
+      ? refused("Deleted on disk since you opened it")
       : notice;
 }
 
@@ -800,7 +809,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           error instanceof Error
             ? error.message
             : `${target.path} could not be read, so it was not opened.`;
-        hold({ ...settled(held), notice: message });
+        hold({ ...settled(held), notice: refused(message) });
       }
       return;
     }
@@ -895,14 +904,19 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     failure: ReturnType<typeof parseFileWriteFailure>,
     auto: boolean,
   ): {
-    readonly failed: { readonly asking?: Asking; readonly notice?: string };
+    readonly failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice };
     readonly why: string;
   } {
     const reason = failure?.reason;
     if (reason === "changed-content") {
       return {
         failed: auto
-          ? { notice: "Not saved: changed on disk since you opened it" }
+          ? {
+              notice: {
+                text: "Not saved: the file changed on disk",
+                about: "unsaved",
+              },
+            }
           : { asking: "changed" },
         why: "it changed on disk",
       };
@@ -910,25 +924,30 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     if (reason === "missing") {
       return {
         failed: auto
-          ? { notice: "Not saved: deleted on disk since you opened it" }
+          ? {
+              notice: {
+                text: "Not saved: the file was deleted",
+                about: "unsaved",
+              },
+            }
           : { asking: "deleted" },
         why: "it was deleted on disk",
       };
     }
     if (reason === "permission-denied" || reason === "read-only") {
       return {
-        failed: { notice: "Not saved: this file cannot be written" },
+        failed: { notice: refused("Not saved: this file cannot be written") },
         why: "this file cannot be written",
       };
     }
     if (reason === "no-space" || reason === "quota-exhausted") {
       return {
-        failed: { notice: "Not saved: the disk is full" },
+        failed: { notice: refused("Not saved: the disk is full") },
         why: "the disk is full",
       };
     }
     return {
-      failed: { notice: "Not saved: the file could not be written" },
+      failed: { notice: refused("Not saved: the file could not be written") },
       why: "it could not be saved",
     };
   }
@@ -942,7 +961,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       const { path, loaded, caret, baseSha256 } = held;
       const content = onDisk(caret.value, held);
       let expectedContent: string | undefined;
-      let failed: { readonly asking?: Asking; readonly notice?: string } | undefined;
+      let failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice } | undefined;
       let why = "it could not be saved";
       if (!overwrite) {
         if (held.saved !== undefined) {
@@ -955,10 +974,10 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               failed = { asking: "deleted" };
               why = "it was deleted on disk";
             } else if (reason === "permission-denied") {
-              failed = { notice: "Not saved: this file cannot be written" };
+              failed = { notice: refused("Not saved: this file cannot be written") };
               why = "this file cannot be written";
             } else {
-              failed = { notice: "Not saved: the file could not be written" };
+              failed = { notice: refused("Not saved: the file could not be written") };
               why = "it could not be saved";
             }
           } else if (sha256Text(disk.value) !== baseSha256) {
@@ -1027,7 +1046,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           expectedContent: onDisk(expectedSaved, { crlf }),
         }),
       );
-      let failed: { readonly asking?: Asking; readonly notice?: string } | undefined;
+      let failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice } | undefined;
       let why = "it could not be saved";
       if (!written.ok) {
         const failure = parseFileWriteFailure(written.error);
@@ -1191,7 +1210,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       hold(
         disk.ok
           ? load(path, disk.value, held.caret)
-          : { ...settled(held), notice: "Not reloaded: the file could not be read" },
+          : { ...settled(held), notice: refused("Not reloaded: the file could not be read") },
       );
       if (disk.ok) {
         yield* flushRecovery();
@@ -1651,6 +1670,36 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           }
           return;
         }
+        case "format": {
+          const formatted = formatDocument(held.caret.value);
+          if (!formatted.ok) {
+            hold({
+              ...held,
+              notice: { text: `Format: ${formatted.error.message}`, about: "format" },
+            });
+            return;
+          }
+          const { text, spans } = formatted.value;
+          if (spans.length === 0) {
+            return;
+          }
+          const edited = applyPatchEdit(
+            held.caret,
+            held.history,
+            reindentedCaret(held.caret, text),
+            spans,
+          );
+          hold({
+            ...settled(held),
+            caret: edited.caret,
+            history: edited.history,
+            passage: shiftDocumentPassage(held.passage, edited.applied, edited.caret.value),
+          });
+          if (!isEdited(held)) {
+            yield* flushRecovery();
+          }
+          return;
+        }
         case "keep":
           return hold(settled(held));
         case "close":
@@ -1740,7 +1789,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
             ? error
             : new EditorError(error instanceof Error ? error.message : String(error));
         if (held !== undefined) {
-          hold({ ...held, notice: failure.message });
+          hold({ ...held, notice: refused(failure.message) });
         }
         return Err(failure);
       }
@@ -2066,9 +2115,11 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               caret: restoredCaret,
               line: restoredLine,
               history: NO_HISTORY,
-              notice: missing
-                ? "Deleted on disk since you opened it"
-                : "Changed on disk since you opened it",
+              notice: refused(
+                missing
+                  ? "Deleted on disk since you opened it"
+                  : "Changed on disk since you opened it",
+              ),
             },
             false,
           );

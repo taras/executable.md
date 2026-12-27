@@ -470,7 +470,8 @@ beside **+ New Round** as **Draft**. Submitting shows the new Round.
   3 Check that every test has passed and
     that the changelog names each change.
 
-Copy link Copy #L3 Undo Redo Save Close
+Copy link  Copy #L3  Undo  Redo
+Format  Save  Close
 ────────────────────────────────────────
 ● Round 2  git status --short        14s
  + New Round  Draft         Pause   Stop
@@ -482,6 +483,27 @@ selects as the caret moves. **Undo** takes back one word, one erased
 run or one replaced selection, and **Redo** puts it back. A new edit ends what
 Redo can put back. Loading the file again ends both. The history is kept while
 the document is open.
+
+**Format**, between **Redo** and **Save**, indents the whole document by the
+[formatting rules](formatter-spec.md) of `xmd fmt`. It is one ordinary edit: the
+document becomes **Edited**, nothing is written to disk, and one **Undo**
+restores the text and the caret. The caret and each end of the selection stay on
+the characters they were beside, the first visible line stays first, and focus
+stays where it was. A document that is formatted already does not change: it does
+not become **Edited**, and **Undo** and **Redo** hold what they held. A document
+that cannot be formatted keeps its text and its history, and the reason and place
+stand above the buttons, on as many rows as they need, until the next edit:
+
+```text
+Format: Incomplete XMD element <Prompt>
+at 9:1
+```
+
+**Format** is unavailable while the document is empty. Typing, **Save** and
+Sidekick's changes never format the document. While Sidekick works on a passage,
+Format is like any other edit: indenting other lines carries the passage with
+them, and changing the passage itself leads to the choice between the two
+versions.
 
 **Save** writes the file and is available while the document is **Edited**. A
 Sidekick patch to a clean document also writes the file; typing, undo, redo and
@@ -574,8 +596,9 @@ edits and caret intact, and reports the document's line count as a notice.
 
 While the document's ordinary controls are shown, **Copy link** and
 **Copy #L<n>** (naming the caret's current one-based source line independent of
-soft wrap, in a button as wide for every line of the document) stand beside **Undo**, **Redo**, **Save**, and **Close** in the
-document control region, reachable by keyboard and pointer. Activating either
+soft wrap, in a button as wide for every line of the document) stand beside
+**Undo**, **Redo**, **Format**, **Save**, and **Close** in the document control
+region, reachable by keyboard and pointer. Activating either
 writes the canonical document or line address through the clipboard boundary
 and shows the ordinary confirmed-copy receipt only on a confirmed host write.
 Copied document addresses carry only the execution identifier, `entries`, the
@@ -603,7 +626,7 @@ reports `{ path, saved: false, lines, notice: "In the editor, not saved." }`. A
 patch to a clean document writes disk against the editor's saved base under the
 same reply authority and file-permission rules as **Save**. If disk changed or
 was deleted meanwhile, disk is left untouched, the patched text stays **Edited**
-with a notice, the reply reports `saved: false` with the reason, **Save** offers
+under `Not saved: the file changed on disk` or `Not saved: the file was deleted`, the reply reports `saved: false` with the reason, **Save** offers
 the ordinary conflict choices, and undoing the patch back to no unsaved edits
 loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
 durable outcomes so replay returns the recorded result without re-reading or

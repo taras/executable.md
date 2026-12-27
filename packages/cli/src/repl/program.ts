@@ -3716,7 +3716,14 @@ function* drive(
               yield* remount();
             }
           } else {
+            const before = documents.current.caret;
             yield* documents.use(control);
+            const after = documents.current?.caret;
+            if (control === "format" && after !== undefined && after.value !== before.value) {
+              // Its lines are the ones that were there, so the view keeps the first of them.
+              documentWindow.caret = after;
+              documentWindow.manual = true;
+            }
             if (
               (control === "save-open" || control === "drop-open") &&
               documents.current !== undefined &&
@@ -8026,6 +8033,20 @@ export function* prepareFrame(
     return documentQuestion;
   }
   const questionRows = documentQuestion.value?.map((one) => one.text);
+  const said = documentVisible(view) ? view.live.document?.notice : undefined;
+  const documentNotice =
+    said?.about !== "format"
+      ? Ok(undefined)
+      : yield* fitPlain(
+          renderer,
+          view.size,
+          [{ key: "document:notice", text: said.text }],
+          (roundFooterWidth(widths.surface) ?? 0) - 1,
+        );
+  if (!documentNotice.ok) {
+    return documentNotice;
+  }
+  const noticeRows = documentNotice.value?.map((one) => one.text);
   const drawerRoom = widths.drawer ?? 0;
   const help =
     !workspace ||
@@ -8183,6 +8204,7 @@ export function* prepareFrame(
     timeline,
     actionRefusal,
     ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
+    ...(noticeRows === undefined ? {} : { documentNotice: noticeRows }),
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
@@ -8866,6 +8888,7 @@ export function* prepareFrame(
     guidance: guidanceRows,
     actionRefusal,
     ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
+    ...(noticeRows === undefined ? {} : { documentNotice: noticeRows }),
     drawerHelp,
     refusal: refusalRows,
     ...(errorDetails.value === undefined ? {} : { errorDetails: errorDetails.value }),
