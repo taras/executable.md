@@ -13,12 +13,13 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { readTextFile, writeTextFile } from "@effectionx/fs";
-import { join } from "node:path";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   packagedDocumentUrl,
+  PASSAGE_PROMPT_DOCUMENT,
   PLAN_COMMAND_DOCUMENT,
   PLAN_DOCUMENT,
   readPackagedDocument,
@@ -233,6 +234,27 @@ describe("packaged documents", () => {
     // Nothing in this program touches the caller's machine. Every act that
     // does belongs to the four phases above.
     for (const absent of ["```bash", "```sh", "<File", "<Fetch", "<Agent", "<Elicit"]) {
+      expect({ absent, present: source.includes(absent) }).toEqual({ absent, present: false });
+    }
+  });
+
+  it("reads the packaged passage prompt component from beside its module, whatever the cwd is", function* () {
+    const source = yield* useWorkingDirectory(function* (dir) {
+      const shadowed = join(dir, PASSAGE_PROMPT_DOCUMENT);
+      yield* ensureDir(dirname(shadowed));
+      yield* writeTextFile(shadowed, "# not the shipped prompt\n");
+      return yield* readPackagedDocument(PASSAGE_PROMPT_DOCUMENT);
+    });
+
+    const committed = yield* readTextFile(
+      fileURLToPath(packagedDocumentUrl(PASSAGE_PROMPT_DOCUMENT)),
+    );
+    expect(source).toBe(committed);
+    expect(source).not.toContain("returns:");
+    expect(source).toContain('<CodeBlock value={props.selection} language="text" />');
+    expect(source).toContain("<Json value={props.path} />");
+    expect(source).toContain("<Output>");
+    for (const absent of ["```ts eval", "```js eval", "<File", "<Fetch", "<Agent", "<Prompt"]) {
       expect({ absent, present: source.includes(absent) }).toEqual({ absent, present: false });
     }
   });
