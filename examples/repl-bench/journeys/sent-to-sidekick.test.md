@@ -56,7 +56,7 @@
           <Terminal.WaitForText text="[X] Round 1 result" at={sent} />
         </Terminal.Region>
         <Terminal.Click at={sent} />
-        <Terminal.WaitForText text="Receipt · turn" />
+        <Terminal.WaitForText text="Sidekick’s work  Round 1" />
       </XMD.Repl>
     </TempDir>
   </Test>
