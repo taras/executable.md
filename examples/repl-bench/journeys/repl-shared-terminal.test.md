@@ -17,7 +17,7 @@
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Try>
-        <XMD.Repl><Terminal.WaitForText text="XMD REPL" /><Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} /></XMD.Repl>
+        <XMD.Repl><Terminal.WaitForText text="XMD REPL" /><Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} /></XMD.Repl>
         <Fail message="The overlapping bench started" />
         <Catch as="overlap"><AssertStringIncludes actual={overlap.message} expected="already has an active" /></Catch>
       </Try>

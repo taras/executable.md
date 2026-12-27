@@ -107,7 +107,7 @@
     <Terminal.Screenshot name="failed-folded-157x45" />
     <Terminal.WaitForText text="Transcript" row={0} as="transcript" />
     <Terminal.Click at={transcript} />
-    <Terminal.WaitForText text="Transcript" row={2} />
+    <Terminal.WaitForText text="Transcript" row={2} bold={true} />
     <Terminal.WaitForText text="Output" row={2} bold={true} />
     <Terminal.Screenshot name="failed-open-157x45" />
   </XMD.Repl>
