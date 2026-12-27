@@ -1776,7 +1776,8 @@ describe("attached child mouse press, drag motion and release", () => {
     // Ordinary press + release in one terminal feed on a real linked Transcript row.
     const linkedRow = yield* locate(terminal, "[X] Round 1 result");
     terminal.feed(pointerClick(linkedRow));
-    yield* visible(terminal, "Receipt · turn 2");
+    yield* visible(terminal, "Sidekick’s work  Round 1");
+    yield* visible(terminal, "Entry entry-1 completed.");
     yield* held.input.ready(terminal);
     terminal.feed(pointerClick(yield* locate(terminal, "Round 1 ›")));
     yield* visible(terminal, "ATTACH_DRAG_TEXT");

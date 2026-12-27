@@ -311,6 +311,12 @@ for (const size of SIZES) {
         one.rows.some((line) => /Answer permission {3}Let Sidekick decide/.test(line)),
       );
       yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
+      if (size.columns === 72) {
+        // The Round's rows end with Started by Sidekick, which leaves its heading
+        // just above a 72x20 conversation following its newest row.
+        const path = page.screen().locate("Session (release) › Prompt");
+        yield* page.wheel("up", path, 1);
+      }
       yield* page.until("the heading", (one) =>
         one.rows.some((line) => line.includes(heading) && line.includes("  12s")),
       );
@@ -622,13 +628,14 @@ for (const size of SIZES) {
       expect(above.at(-1)).toBe("");
       expect(
         below(page, COMMAND_IN_CHAT)
-          .slice(0, compact ? 4 : 5)
+          .slice(0, compact ? 5 : 6)
           .map((one) => one.split("  ")[0]),
       ).toEqual([
         COMMAND_IN_CHAT,
         ...(compact ? [] : [""]),
         " Answer permission",
         "",
+        "↳ Started by Sidekick",
         expect.stringMatching(/^\S Sidekick · waiting for Round 1$/),
       ]);
       const screen = page.repl.terminal.screen;
@@ -641,7 +648,18 @@ for (const size of SIZES) {
       );
       expect(screen?.styleAt(text.column, buttons)?.background).toBe(REPL_PALETTE.buttonSurface);
 
-      expect(page.screen().shows(heading)).toBe(true);
+      if (compact) {
+        // The Round's rows end with Started by Sidekick, which leaves its heading
+        // just above a 72x20 conversation following its newest row.
+        yield* page.wheel("up", text, 1);
+        yield* page.until("the heading", (one) => one.shows(heading));
+        yield* page.wheel("down", text, 1);
+        yield* page.until("the command where it was", (one) =>
+          one.rows[text.row].includes(COMMAND_IN_CHAT),
+        );
+      } else {
+        expect(page.screen().shows(heading)).toBe(true);
+      }
 
       // Its first cell is part of the button, and nothing typed is lost by using it.
       yield* page.click({ column: text.column, row: buttons });
@@ -770,7 +788,12 @@ for (const size of SIZES) {
       const top = 4;
       const gap = compact ? 1 : 2;
       const height = page.screen().locate("Queue").row - 1 - top;
-      const steps = Array.from({ length: height - 3 - 2 * gap }, (_, one) => `step ${one}`);
+      // Below the later command: its buttons, the blank ending the requests, Started by
+      // Sidekick and the waiting row. A 72x20 pane leaves no row for the command, so its one
+      // row pushes the first request that much further out, and so do the rows that follow.
+      const room = height - 4 - 2 * gap;
+      const steps = Array.from({ length: Math.max(1, room) }, (_, one) => `step ${one}`);
+      const further = steps.length - room;
       fake.script({ requestsTool: steps.join("\n"), reply: "Tagged." });
       yield* until(writeFile(second, ""));
       const offers = (one: ScreenReading): number[] =>
@@ -778,7 +801,7 @@ for (const size of SIZES) {
       const step = (one: ScreenReading, at: number) =>
         one.rows.findIndex((text) => text.trimEnd().endsWith(`│ step ${at}`));
       const resting = (one: ScreenReading) =>
-        step(one, 0) === top + gap + 1 && one.shows("Sidekick · waiting for Round 1");
+        step(one, 0) === top + gap + 1 - further && one.shows("Sidekick · waiting for Round 1");
       yield* page.until("both requests", resting);
       const column = page.screen().locate("│ step 0").column;
       const later = step(page.screen(), steps.length - 1) + gap;
@@ -793,7 +816,7 @@ for (const size of SIZES) {
       // The first request's buttons leave their row blank, and nothing else moves.
       const rest = page.screen();
       expect(offers(rest)).toEqual([later]);
-      for (let at = top; at <= top + gap; at += 1) {
+      for (let at = top; at <= top + gap - further; at += 1) {
         expect(rest.rows[at].slice(column, column + 45).trim()).toBe("");
       }
 
@@ -820,7 +843,7 @@ for (const size of SIZES) {
         yield* page.until("one row further up", (one) => step(one, 0) === from + 1);
         shown += 1;
         const whole = page.screen().shows("│ git add ");
-        const first = top + shown - 1 + gap;
+        const first = top + shown - 1 + gap - further;
         expect(offers(page.screen()).includes(first)).toBe(whole);
         expect(
           page
