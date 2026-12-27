@@ -311,7 +311,11 @@ import type {
   ReplProposalWindow,
 } from "./document-layout.ts";
 import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT, DOCUMENT_PASSAGE_TRIGGER } from "./document-mount.ts";
-import type { ReplDocumentControl, ReplDocumentReading } from "./document-mount.ts";
+import type {
+  ReplDocumentControl,
+  ReplDocumentNotice,
+  ReplDocumentReading,
+} from "./document-mount.ts";
 import {
   drawerLine,
   field,
@@ -7885,6 +7889,9 @@ export function documentControlled(
   document: ReplDocumentReading | undefined,
   control: string,
 ): ReplState {
+  if (control === "format") {
+    return state;
+  }
   if (control === "ask-start" && document?.passage?.kind === "drafting") {
     return Object.freeze({
       ...state,
@@ -14284,6 +14291,8 @@ export interface ReplPresentationContext {
   readonly actionRefusal?: string | undefined;
   /** The rows the open document's question is drawn in, fitted to its pane. */
   readonly documentQuestion?: readonly string[];
+  /** The rows of why the document cannot be formatted, fitted so where it fails always shows. */
+  readonly documentNotice?: readonly string[];
   readonly drawerHelp?: readonly string[];
   /**
    * The rows this frame is drawing a refusal's own explanation in, or none.
@@ -19855,10 +19864,24 @@ function documentPassageItems(
   return rows.slice(0, visibleRows).flat();
 }
 
+/** Why the document's last action did not do what it says. */
+function documentNotice(
+  { text, about }: ReplDocumentNotice,
+  fitted: readonly string[] | undefined,
+  room: number | undefined,
+): readonly Described[] {
+  const style = styleOf(about === "unsaved" ? "waiting" : "failed-outcome");
+  // One cell further out than the text, where every choice's reason fits whole.
+  const rows = fitted ?? [
+    fitLine([{ text: about === "refusal" ? `× ${text}` : text, elide: true }], room),
+  ];
+  return rows.map((own, at) => line(`document:notice:${at}`, ` ${own}`, style));
+}
 /** The document's own controls, and what they are about to do or did not do. */
 function documentAnswers(
   document: ReplDocumentReading,
   question: readonly string[],
+  noticeRows: readonly string[] | undefined,
   room: number | undefined,
   /** Digits in the document's last line number. */
   lineDigits: number,
@@ -19888,16 +19911,7 @@ function documentAnswers(
     ...question.map((own, at) =>
       line(`document:question:${at}`, inset + own, styleOf("pane-heading")),
     ),
-    ...(notice === undefined
-      ? []
-      : [
-          line(
-            "document:notice",
-            // One cell further out than the text, where every choice's reason fits whole.
-            ` ${fitLine([{ text: `× ${notice}`, elide: true }], room)}`,
-            styleOf("failed-outcome"),
-          ),
-        ]),
+    ...(notice === undefined ? [] : documentNotice(notice, noticeRows, room)),
     ...copyControls,
     ...document.controls.map(({ id, label, role, available }) =>
       available
@@ -19925,7 +19939,15 @@ function workspaceDraft(
   if (document !== undefined && documentVisible(view)) {
     const room = roundFooterWidth(context.widths?.surface);
     const lineDigits = (view.documentFit?.layout.gutterWidth(document.caret.value) ?? 1) - 1;
-    items.push(...documentAnswers(document, context.documentQuestion ?? [], room, lineDigits));
+    items.push(
+      ...documentAnswers(
+        document,
+        context.documentQuestion ?? [],
+        context.documentNotice,
+        room,
+        lineDigits,
+      ),
+    );
     if (documentTextVisible(view)) {
       const documentEditor = context.editors?.get(DOCUMENT_INPUT);
       const inlineRows = documentEditor?.inlineGap?.rows ?? 0;
@@ -21508,9 +21530,9 @@ function workspacePresentation(input: {
                       }),
                     ],
                   }),
-                  ...byKey("document:notice").map((one) =>
+                  ...startingWith("document:notice:").map((one) =>
                     box({
-                      id: "box:document:notice",
+                      id: `box:${one.key}`,
                       region,
                       props: partsRowProps(1, 0),
                       children: parts([one.key], region),

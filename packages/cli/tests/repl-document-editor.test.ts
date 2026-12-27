@@ -1209,7 +1209,7 @@ describe("Document editor", () => {
       "conflict notice with ordinary controls",
       (one) =>
         one.shows("docs/release.md  Edited") &&
-        one.shows("× Not saved: changed on disk") &&
+        one.shows("Not saved: the file changed on disk") &&
         one.shows("Undo") &&
         one.shows("Save"),
     );
@@ -1249,7 +1249,7 @@ describe("Document editor", () => {
     expect(yield* exists(file)).toBe(false);
     yield* page.until(
       "deleted notice",
-      (one) => one.shows("× Not saved: deleted on disk") && one.shows("1 # Reborn"),
+      (one) => one.shows("Not saved: the file was deleted") && one.shows("1 # Reborn"),
     );
     yield* page.press("Save");
     yield* page.until("deleted save choices", (one) => one.shows("Save anyway"));
