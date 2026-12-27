@@ -21541,8 +21541,7 @@ function workspacePresentation(input: {
               region,
               hint.length > 0 ? 2 : boxed ? width - INSTRUCTION_BOX_CELLS : width,
             ),
-            // The box's own edge shows focus, as the Sidekick composer's does.
-            style: boxed ? styleOf("field-value") : one.style,
+            style: boxed ? styleOf("outlined-value") : one.style,
           }),
           ...hint.map((own) =>
             box({ ...rowBox(own, region, undefined), props: fittedRowProps(0) }),

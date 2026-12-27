@@ -119,6 +119,7 @@ export type ReplPresentationRole =
   | "form-option"
   /** The filled row a text field of an answer form is typed into. */
   | "form-value"
+  | "outlined-value"
   /** The edge that row starts with, and the same edge on an answer that was refused. */
   | "form-edge"
   | "form-edge-invalid"
@@ -495,7 +496,11 @@ export function runStyleOf(
 ): ReplTextStyle {
   const struck = row.role === "subdued-strikethrough";
   const labelled =
-    focused && role !== "control-room" && role !== "focus-edge" && row.role !== "form-value";
+    focused &&
+    role !== "control-room" &&
+    role !== "focus-edge" &&
+    row.role !== "form-value" &&
+    row.role !== "outlined-value";
   if (focused && fillsOnFocus(row)) {
     return Object.freeze({
       // The loop toggle has no text that says it is off, so its ink still does.
@@ -549,6 +554,10 @@ export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undef
   // place to type, and stays.
   if (style.role === "form-value") {
     return REPL_PALETTE.formFieldSurface;
+  }
+  // The outline around it shows focus and paints what is inside.
+  if (style.role === "outlined-value") {
+    return undefined;
   }
   if (focused && fillsOnFocus(style)) {
     return REPL_PALETTE.focus;
@@ -682,6 +691,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "field-value":
     case "form-label":
     case "form-value":
+    case "outlined-value":
     case "configure-agent-value":
       return REPL_PALETTE.output;
     case "pane-heading":

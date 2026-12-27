@@ -4,6 +4,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
 import { PASSAGE_REPLACEMENT_INFO } from "../src/repl/editor/passage.ts";
 import { fitPassageWords } from "../src/repl/passage-words.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import {
   documentPane,
@@ -126,6 +127,12 @@ for (const size of EDITOR_SIZES) {
         one.shows("│ Tighten this"),
       );
       expect(barred(reopened)).toEqual([]);
+      const end = cell(reopened, "│ Tighten this", "│ Tighten this".length);
+      yield* page.until(
+        "the caret after the instruction",
+        () =>
+          page.repl.terminal.screen?.styleAt(end.column, end.row).background === REPL_PALETTE.focus,
+      );
       expect(page.repl.fake.prompts).toHaveLength(before);
       page.repl.fake.script({ reply: replacing("first\nsecond") });
       yield* page.type(" more");
