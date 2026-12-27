@@ -407,6 +407,41 @@ for (const size of SIZES) {
       expect(answerShown(page.screen())).toBe(false);
     });
 
+    it("leaves a question that arrives alone under model settings where it was", function* () {
+      const root = yield* useTemporary("xmd-round-permission-");
+      const page = yield* useReplPage({ size });
+      yield* pasteDraft(
+        page,
+        [
+          `\`\`\`sh exec\nwhile [ ! -f ${join(root, "question")} ]; do sleep 0.02; done\n\`\`\``,
+          "",
+          '<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Load the van?</Elicit>',
+        ].join("\n"),
+      );
+      yield* page.press("Submit", { onRow: "Discard" });
+      yield* page.until("the Round at work", (one) => one.shows("Round 1") && !draftOpen(one));
+      if (size.columns === 72) {
+        yield* page.press("Sidekick", { within: { top: 0, left: 0, bottom: 1, right: 72 } });
+      }
+      yield* page.until("the composer", composerShown);
+      yield* openConfigure(page);
+      yield* until(writeFile(join(root, "question"), ""));
+      yield* page.until("Answer", (one) => answerShown(one) && one.shows("Refresh"));
+
+      // Only a waiting permission is offered over the settings: the question's
+      // Answer stays outside their keyboard and pointer reach.
+      for (let press = 0; press < 12; press += 1) {
+        const before = page.screen().index;
+        yield* page.key("Tab");
+        yield* page.until("focus moving", (one) => one.index > before);
+        expect(page.screen().focuses("Answer")).toBe(false);
+      }
+      yield* pressAnswer(page);
+      yield* sleep(300);
+      expect(questionOpen(page.screen())).toBe(false);
+      expect(page.screen().shows("Refresh")).toBe(true);
+    });
+
     it("offers Answer by pointer and Tab over model settings, and gives them back", function* () {
       const root = yield* useTemporary("xmd-round-permission-");
       const page = yield* useReplPage({ size });
