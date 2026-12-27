@@ -67,7 +67,7 @@ import { openReplSession } from "../src/repl/session.ts";
 import { Markdown, sourceDigest, previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import type { SidekickReading } from "../src/repl/sidekick/model.ts";
-import { sidekickChatLines } from "../src/repl/application.ts";
+import { sidekickChatLines, type ReplSidekickChatRow } from "../src/repl/application.ts";
 import {
   createSidekickRowProjection,
   sidekickChatRows,
@@ -1803,6 +1803,180 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
       expect(after[0]?.text).toBe("Visible.");
     }
   }
+
+  it("1895: a control-bearing turn keeps live and reopened compaction notices separate", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      activity: ["a", "a", "b"].map((compactionId) => ({
+        type: "status",
+        text: "provider summary",
+        tag: "compaction_update",
+        compaction: { compactionId, status: "completed" },
+      })),
+      deltas: ["<Output>Visible.</Output>\n<REPL.Bindings />", "\n"],
+      holdAfter: 4,
+    });
+    held.fake.script({ reply: "<Output>Done.</Output>\n" });
+    const notices = (chat: readonly ReplSidekickChatRow[], conversation: string | undefined) =>
+      sidekickChatLines({
+        chat,
+        turns: [],
+        busy: false,
+        agent: AGENT,
+        refusal: undefined,
+        question: undefined,
+        conversation: conversation,
+        requested: undefined,
+        verified: undefined,
+        reading: conversation,
+        setup: undefined,
+        current: true,
+        availability: { chats: [], sessions: [], refusal: undefined },
+      }).filter((line) => line.text.trim() === "Context compacted");
+    const task = yield* spawn(() => held.owner.message("inspect"));
+    yield* held.fake.streamingTurns(1);
+    yield* awaited(
+      "compactions in the live preview",
+      () =>
+        held.owner.previewing?.contextCompactions === 2 &&
+        held.owner.previewing.output === "Visible.",
+    );
+    const during = held.owner.reading;
+    if (!during.ok) {
+      throw during.error;
+    }
+    const before = sidekickChatRows(during.value, held.owner.previewing).filter(
+      (row) => row.kind !== "person",
+    );
+    expect(before).toHaveLength(1);
+    expect(before[0]?.contextCompactions).toBe(2);
+    expect(notices(before, during.value.active)).toHaveLength(2);
+    expect(before[0]?.text).toBe("Visible.");
+    held.fake.releaseDeltas();
+    expect((yield* task).ok).toBe(true);
+    const reopened = yield* projected(yield* records(held.execution));
+    const rows = sidekickChatRows(reopened, undefined);
+    expect(rows.reduce((count, row) => count + (row.contextCompactions ?? 0), 0)).toBe(2);
+    expect(notices(rows, reopened.active)).toHaveLength(2);
+    expect(reopened.operations.some((operation) => operation.component === "REPL.Bindings")).toBe(
+      true,
+    );
+    expect(JSON.stringify(rows)).not.toContain("provider summary");
+  });
+
+  for (const cancelled of [false, true]) {
+    it(`1895 correction: retained ${cancelled ? "cancelled" : "failed"} compactions survive reopening`, function* () {
+      const held = yield* useHarness();
+      held.fake.script({
+        reply: "<Output>Partial.</Output>",
+        cancelled,
+        ...(cancelled ? {} : { stopReason: "max_tokens" }),
+        activity: [
+          {
+            type: "status",
+            text: "",
+            tag: "compaction_update",
+            compaction: { compactionId: "a", status: "completed" },
+          },
+        ],
+      });
+      yield* held.owner.message("inspect");
+      const all = yield* records(held.execution);
+      const known = yield* projected(all);
+      expect(
+        sidekickChatRows(known, undefined).filter((row) => row.kind === "incomplete")[0]
+          ?.contextCompactions,
+      ).toBe(1);
+      const cold = yield* held.repository.open(held.execution.id);
+      if (cold.chat.form !== "paired") {
+        throw new Error("Expected paired history");
+      }
+      const read = projectSidekick(yield* cold.chat.writer.readAll());
+      if (!read.ok) {
+        throw read.error;
+      }
+      expect(
+        sidekickChatRows(read.value, undefined).filter((row) => row.kind === "incomplete")[0]
+          ?.contextCompactions,
+      ).toBe(1);
+    });
+  }
+  it("1895 correction: saved turns without evaluated replies retain notices", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: "<Output>Done.</Output>",
+      activity: [
+        {
+          type: "status",
+          text: "",
+          tag: "compaction_update",
+          compaction: { compactionId: "a", status: "completed" },
+        },
+      ],
+    });
+    yield* held.owner.message("inspect");
+    const all = (yield* records(held.execution)).filter((record) => record.kind !== "response");
+    const known = yield* projected(all);
+    expect(
+      sidekickChatRows(known, undefined).filter((row) => row.kind === "saved")[0]
+        ?.contextCompactions,
+    ).toBe(1);
+  });
+
+  it("1895 correction: mounted chat repaints count-only notices without a blank preview", function* () {
+    const page = yield* useReplPage();
+    const repl = page.repl;
+    repl.fake.script({
+      activity: ["a", "b"].map((compactionId) => ({
+        type: "status",
+        text: "",
+        tag: "compaction_update",
+        compaction: { compactionId, status: "completed" },
+      })),
+      deltas: ["<Output>Done.</Output>"],
+      holdsEachPiece: true,
+    });
+    yield* sendMessage(page, "inspect");
+    for (const count of [1, 2]) {
+      yield* repl.fake.streamingTurns(1);
+      yield* page.until(
+        `the ${count} notices`,
+        (screen) => screen.rows.filter((row) => row.includes("Context compacted")).length === count,
+      );
+      expect(page.screen().shows("(preview)")).toBe(false);
+      repl.fake.releaseDeltas();
+    }
+    yield* savedReplies(repl, 1);
+    yield* page.until("the saved notice group", (screen) => screen.shows("Done."));
+    expect(page.screen().rows.filter((row) => row.includes("Context compacted"))).toHaveLength(2);
+  });
+
+  it("1895 correction: a notice-only follow-up preserves the open exploration group", function* () {
+    const page = yield* useReplPage();
+    const repl = page.repl;
+    repl.fake.script({ reply: "<REPL.Bindings />\n<REPL.Environment />" });
+    repl.fake.script({
+      activity: [
+        {
+          type: "status",
+          text: "",
+          tag: "compaction_update",
+          compaction: { compactionId: "a", status: "completed" },
+        },
+      ],
+      deltas: [""],
+      holdsEachPiece: true,
+    });
+    yield* sendMessage(page, "look");
+    yield* repl.fake.streamingTurns(1);
+    yield* page.until("the notice-only follow-up", (screen) => screen.shows("Context compacted"));
+    expect(page.screen().shows("(preview)")).toBe(false);
+    expect(page.screen().found("[S] Exploring", SIDEKICK_PANE)).toBe(1);
+    repl.fake.releaseDeltas();
+    yield* savedReplies(repl, 2);
+    yield* page.until("the settled exploration group", sidekickIdle);
+    expect(page.screen().found("[S] Explored", SIDEKICK_PANE)).toBe(1);
+  });
 
   it("PV1: a failed generation leaves one Incomplete in the item it was shown in", function* () {
     yield* oneItem(true);

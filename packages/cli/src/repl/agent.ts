@@ -100,6 +100,7 @@ export interface ReplLiveChoice {
  * name a session the provider never issued.
  */
 export interface ReplLiveTurn {
+  readonly contextCompactions?: number;
   /** The live invocation that opened this provider stream. */
   readonly occurrence?: string;
   /** Whole reply prefix cleared by the Prompt publisher. Null withdraws it. */
@@ -349,6 +350,7 @@ export class ReplAgentCorrelationError extends Error {
 
 /** Mutable bookkeeping for one observed turn. */
 interface LiveTurn {
+  contextCompactions?: number;
   occurrence?: string;
   preview?: string | null;
   readonly slot: Slot;
@@ -411,6 +413,7 @@ function frozenTurn(turn: LiveTurn): ReplLiveTurn {
     prompt: turn.prompt,
     state: turn.state,
     text: turn.text,
+    contextCompactions: turn.contextCompactions,
     inputResults: Object.freeze([...turn.inputResults]),
     agent: turn.agent,
     sessionKey: turn.sessionKey,
@@ -788,6 +791,8 @@ export function useReplAgent(
         turn.sessionKey = event.session.sessionKey;
         turn.sessionName = event.sessionName;
         turn.agentSessionId = event.session.agentSessionId;
+      } else if (event.type === "context_compacted") {
+        turn.contextCompactions = (turn.contextCompactions ?? 0) + 1;
       } else if (event.type === "tool_activity") {
         slot.calls = calledWith(slot.calls, event.toolCallId, event.label);
         const at = yield* ReplClock.operations.now();

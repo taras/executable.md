@@ -123,7 +123,7 @@ The upstream npm package records the tag commit as its `gitHead`. Its
 unmodified tarball has SHA-256
 `5469c82d3545b1112622544e16b4d6931c22adf322fbf20e7664ee8fc8937ab2`.
 The readable `codex/adapter.patch` applies to that tag and reproduces local
-`patchedCommit` with tree `712c1b5dcc7902b79fc56bc9ec496eb49ed675df`.
+`patchedCommit` with tree `98fff30249b8fc6f9542eaf31072ae2752d9a858`.
 It carries the metadata contracts, launches `CODEX_PATH` or the host's
 `codex`, and removes the upstream `@openai/codex` dependency and lock entries.
 It also removes the automatic title generation hook. Upstream opens a separate
@@ -296,3 +296,22 @@ conversation to replace. The marker is never passed into SDK options. Fresh,
 unmarked and effort-only initialization keep the existing priority. The recipe
 records the changed patch, `src/acp-agent.ts` postimage, `dist/acp-agent.js`
 runtime and output hashes; source, SDK and compiler pins are unchanged.
+
+## Context compaction transport (#1895)
+
+The local Codex producer commit `aac96541c68ffb22335108d8f840abb8c33a50f7`
+normalizes compaction item lifecycle and legacy thread notifications into
+structured ACP completions. Correlation belongs to one turn; lifecycle IDs
+distinguish multiple completions, and the legacy turn signal contributes at
+most one completion without duplicating the first identified item. It emits no
+assistant banner or ordinary tool activity for compaction.
+
+The Claude recipe extends the reviewed producer with structured completion
+updates from status success and compact boundaries. One active compaction joins
+those signals; boundary UUIDs suppress repeats. Starts and failures emit no
+assistant banners. The existing usage refresh stays independent. The recipe
+pins the source postimages, compiled runtime and deterministic archive.
+
+Claude compaction correlation also ends an in-progress attempt on a neutral
+status without a result. Distinct compact-boundary UUIDs remain distinct while
+repeated boundaries share a completion; cancellation alone confirms nothing.

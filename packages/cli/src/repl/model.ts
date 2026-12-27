@@ -187,6 +187,7 @@ export interface ReplAgentConfiguration {
  * which is durable identity rather than something to read.
  */
 export interface ReplAgentTurn {
+  readonly contextCompactions?: number;
   readonly marker: string;
   /**
    * The admission-order key of the entry whose execution recorded this turn.
@@ -1576,6 +1577,7 @@ function agentTurn(
     stopReason: record.stopReason,
     ...(record.recovery === undefined ? {} : { recovery: freeze({ ...record.recovery }) }),
     text: record.text,
+    contextCompactions: record.contextCompactions,
     failure: record.error === undefined ? undefined : readablePromptFailure(record.error),
     error:
       record.error === undefined

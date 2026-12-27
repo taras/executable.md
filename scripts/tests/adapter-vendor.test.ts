@@ -33,7 +33,7 @@ const VENDOR = "packages/acp/vendor/adapters";
 const PINNED = {
   codex: {
     upstreamBase: "87997e2627e8fa246a49de533c612f6196c4004e",
-    patchedCommit: "5586332feb31a26e6c1d6aab2798132e2753d9dd",
+    patchedCommit: "aac96541c68ffb22335108d8f840abb8c33a50f7",
   },
   claude: {
     upstreamBase: "8710ce1cbccf562cb04b4bcc30e053e960aee05f",

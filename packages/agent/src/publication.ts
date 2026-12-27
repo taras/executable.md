@@ -73,6 +73,7 @@ export type AgentPromptHandle = unknown;
  * checkpoint, no turn number and no append.
  */
 export interface AgentPromptObservation {
+  readonly contextCompactions?: number;
   /** The exact value this turn's host `begin()` returned. */
   readonly begun: AgentPromptHandle;
   /**

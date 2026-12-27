@@ -442,6 +442,7 @@ export interface ReplLive {
  * reader left it on when the next reply arrives.
  */
 export interface ReplSidekickChatRow {
+  readonly contextCompactions?: number;
   readonly usageLine?: string;
   readonly usageDetails?: readonly string[];
   readonly origin?: MessageOrigin;
@@ -546,6 +547,7 @@ export interface ReplSidekickChatRow {
  * the row they had focus on is the same row afterwards.
  */
 export interface ReplSidekickTurnRow {
+  readonly contextCompactions?: number;
   readonly usage?: ReplUsage;
   readonly usageLine?: string;
   readonly origin?: MessageOrigin;
@@ -809,6 +811,7 @@ export interface ReplPreparing {
  * `key` preserves mounted identity and focus across that transition.
  */
 export interface ReplSessionTurn {
+  readonly contextCompactions?: number;
   /** The mounted identity: this process's slot, or a record's own marker. */
   readonly key: string;
   /**
@@ -916,6 +919,7 @@ function liveTurn(key: string, turn: ReplLiveTurn, live: ReplLive): ReplSessionT
     sessionName: turn.sessionName,
     state: turn.state,
     text: turn.text,
+    contextCompactions: turn.contextCompactions,
     inputResults: turn.inputResults,
     agent: turn.agent,
     sessionKey: turn.sessionKey,
@@ -937,6 +941,7 @@ function retainedTurn(key: string, turn: ReplAgentTurn): ReplSessionTurn {
     sessionName: turn.sessionName,
     state: "retained",
     text: turn.text,
+    contextCompactions: turn.contextCompactions,
     agent: turn.agent,
     sessionKey: turn.sessionKey.length === 0 ? undefined : turn.sessionKey,
     ...(turn.sessionName === undefined ? {} : { sessionName: turn.sessionName }),
@@ -5801,6 +5806,14 @@ function sidekickComposedRows(
     items.push(text("sidekick:empty", "  No messages yet.", styleOf("metadata")));
   }
   for (const item of shownChat) {
+    for (let index = 0; index < (item.contextCompactions ?? 0); index++) {
+      items.push({
+        kind: "text",
+        key: `sidekick:${item.key}:compacted:${index}`,
+        text: "Context compacted",
+        style: styleOf("metadata"),
+      });
+    }
     const metadata = () => {
       if (!showUsage) {
         return;
@@ -5826,6 +5839,10 @@ function sidekickComposedRows(
           styleOf("source"),
         ),
       );
+      metadata();
+      continue;
+    }
+    if (item.kind === "preview" && !item.hasOutput) {
       metadata();
       continue;
     }
@@ -6677,6 +6694,7 @@ function chatRowFacts(reading: ReplSidekickReading | undefined, showUsage: boole
       one.kind,
       one.text,
       one.hasOutput,
+      one.contextCompactions,
       one.failure,
       one.incomplete,
       showUsage ? one.usageLine : undefined,
@@ -10496,6 +10514,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           turn.prompt,
           turn.state,
           turn.text,
+          turn.contextCompactions,
           turn.agent,
           turn.sessionKey,
           turn.sessionName,
@@ -10555,6 +10574,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
             view.state.showUsage === true ? turn.usageLine : undefined,
             turn.sessionKey,
             turn.text,
+            turn.contextCompactions,
             turn.failure,
           );
         }
@@ -10915,6 +10935,15 @@ function sessionRows(
       );
     }
     entries.push(...inputResultRows(turn, width));
+    for (let index = 0; index < (turn.contextCompactions ?? 0); index++) {
+      entries.push(
+        sessionLine(
+          `sessions:turn:${turn.key}:compacted:${index}`,
+          "Context compacted",
+          styleOf("metadata"),
+        ),
+      );
+    }
     if (turn.text.length > 0) {
       const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
       entries.push(
@@ -11083,6 +11112,15 @@ function sessionRows(
         styleOf("metadata"),
       ),
     );
+    for (let index = 0; index < (turn.contextCompactions ?? 0); index++) {
+      items.push(
+        sessionLine(
+          `sessions:${turn.key}:compacted:${index}`,
+          "Context compacted",
+          styleOf("metadata"),
+        ),
+      );
+    }
     if (turn.text.length > 0) {
       const sidekickText = fittedMessage([{ text: "      " }], turn.text, [], width, 0);
       items.push(
@@ -17104,6 +17142,14 @@ function workspaceChatComposed(
     }
   };
   for (const item of shownChat) {
+    for (let index = 0; index < (item.contextCompactions ?? 0); index++) {
+      items.push({
+        kind: "text",
+        key: `sidekick:${item.key}:compacted:${index}`,
+        text: "Context compacted",
+        style: styleOf("metadata"),
+      });
+    }
     const key = `sidekick:${item.key}`;
     const packets = feedback.get(item.key) ?? [];
     const work = workComposed(staging, key, deliveries.get(item.key));
@@ -18261,6 +18307,13 @@ function compactTurn(
     }),
   );
   rows.push(...inputResultRows(turn, width));
+  for (let index = 0; index < (turn.contextCompactions ?? 0); index++) {
+    rows.push({
+      key: `sessions:turn:${turn.key}:compacted:${index}`,
+      label: "Context compacted",
+      style: styleOf("metadata"),
+    });
+  }
   const reply = inertCommandText(firstTextLine(turn.text));
   if (reply.length > 0) {
     // One row standing for the whole reply. The fitted preparation cuts its

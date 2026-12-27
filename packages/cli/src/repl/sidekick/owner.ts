@@ -327,6 +327,7 @@ interface Responded {
  * replaced.
  */
 interface Watching {
+  contextCompactions?: number;
   readonly at: ResponseAt;
   readonly roundDelivery?: SidekickRoundDelivery & { readonly response: string };
   /** The agent and request this turn is being asked on behalf of. */
@@ -384,6 +385,7 @@ export interface SidekickTurn {
  * reached through.
  */
 export interface SidekickPreview {
+  readonly contextCompactions?: number;
   readonly conversation: string;
   /**
    * The response this belongs to, which is also what the acknowledged reply
@@ -435,6 +437,7 @@ export interface SidekickPreview {
  * saved Prompt and an evaluated reply are separate facts.
  */
 export interface SidekickLiveTurn {
+  readonly contextCompactions?: number;
   readonly conversation: string;
   readonly roundDelivery?: Watching["roundDelivery"];
   readonly componentActivity?: ReplActivity;
@@ -1017,19 +1020,25 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         sessionKey: watching.sessionKey,
         turn: watching.turn,
         output: watching.shown,
+        contextCompactions: watching.contextCompactions,
         incomplete: watching.incomplete,
       });
     }
 
     /** The preview a screen would draw, or none because nothing is being said. */
     function previewing(): SidekickPreview | undefined {
-      if (watching === undefined || watching.revoked || watching.shown === "") {
+      if (
+        watching === undefined ||
+        watching.revoked ||
+        (watching.shown === "" && !watching.contextCompactions)
+      ) {
         return undefined;
       }
       return Object.freeze({
         conversation: watching.at.conversation,
         response: watching.at.response,
         output: watching.shown,
+        contextCompactions: watching.contextCompactions,
         incomplete: watching.incomplete,
         turn: watching.turn,
       });
@@ -1120,7 +1129,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         }
         return handle;
       },
-      *observe({ begun: handle, text }): Operation<void> {
+      *observe({ begun: handle, text, contextCompactions }): Operation<void> {
         const slot = typeof handle === "object" && handle !== null ? begun.get(handle) : undefined;
         if (slot === undefined || watching === undefined || watching.at !== slot) {
           // A turn this process is no longer watching: stopped, replaced, or
@@ -1131,6 +1140,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           // Withdrawn. What was on the screen goes, and nothing further about
           // this turn will arrive.
           watching.shown = "";
+          watching.contextCompactions = undefined;
           moved();
           return;
         }
@@ -1142,10 +1152,11 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           const read = previewGeneratedXmdRoot(text);
           shown = read.ok ? read.value.output : "";
         }
-        if (shown === watching.shown) {
+        if (shown === watching.shown && contextCompactions === watching.contextCompactions) {
           return;
         }
         watching.shown = shown;
+        watching.contextCompactions = contextCompactions;
         moved();
       },
       *publish(publication): Operation<void> {

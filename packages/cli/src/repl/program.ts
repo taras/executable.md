@@ -5636,6 +5636,7 @@ function savedTurnRows(
       title: titleOf(turn.asked, turn.title),
       state: savedState(turn),
       usage: turn.usage,
+      contextCompactions: turn.contextCompactions,
       usageLine: turnUsage(turn.usage),
       running: false,
       failed,
@@ -5685,6 +5686,7 @@ function withLiveTurnRow(
       failed: false,
       sessionKey: live.sessionKey,
       text: live.output,
+      contextCompactions: live.contextCompactions,
       failure: undefined,
     }),
   ]);
@@ -5793,6 +5795,7 @@ function savedChatRows(
           conversation: item.conversation,
           turn: item.turn,
           kind: item.kind,
+          contextCompactions: turn?.contextCompactions,
           usageLine,
           usageDetails: details,
           text: projected.ok ? projected.value.output : "",
@@ -5814,6 +5817,7 @@ function savedChatRows(
           conversation: item.conversation,
           turn: item.turn,
           kind: item.kind,
+          contextCompactions: turn?.contextCompactions,
           usageLine,
           usageDetails: details,
           text: item.status,
@@ -5840,6 +5844,7 @@ function savedChatRows(
         // so it cannot depend on whether the response that failed happened to
         // select any Output.
         failure: item.kind === "reply" ? item.failure : undefined,
+        contextCompactions: item.kind === "person" ? undefined : turn?.contextCompactions,
         ...(item.kind === "reply" && item.refused !== undefined ? { refused: item.refused } : {}),
         // And the request it answered, where this history establishes one: a
         // reply that says nothing to a person draws no row of its own, and the
@@ -5896,8 +5901,9 @@ function withSpeakingRows(
           conversation: previewing.conversation,
           turn: previewing.turn,
           kind: "preview",
+          contextCompactions: previewing.contextCompactions,
           text: previewing.output,
-          hasOutput: true,
+          hasOutput: previewing.output.length > 0,
           failure: undefined,
           incomplete: previewing.incomplete,
           ...(previewing.incomplete ? { usageLine: "Usage unavailable · turn not recorded" } : {}),

@@ -1,8 +1,7 @@
 diff --git a/README.md b/README.md
-index 092f61b..7ba355d 100644
 --- a/README.md
 +++ b/README.md
-@@ -33,7 +33,7 @@ npm install -g @agentclientprotocol/codex-acp
+@@ -33,7 +33,7 @@
  codex-acp --version
  ```
  
@@ -12,10 +11,9 @@ index 092f61b..7ba355d 100644
  ```bash
  CODEX_PATH=/path/to/codex npx -y @agentclientprotocol/codex-acp
 diff --git a/build.mjs b/build.mjs
-index cfd9581..3c8cb3a 100644
 --- a/build.mjs
 +++ b/build.mjs
-@@ -6,7 +6,6 @@ await build({
+@@ -6,7 +6,6 @@
    platform: 'node',
    format: 'esm',
    outfile: 'dist/index.js',
@@ -24,7 +22,6 @@ index cfd9581..3c8cb3a 100644
    banner: {
      js: "import { createRequire as __createRequire } from 'module'; const require = __createRequire(import.meta.url);",
 diff --git a/package-lock.json b/package-lock.json
-index c0851ef..c504670 100644
 --- a/package-lock.json
 +++ b/package-lock.json
 @@ -10,7 +10,6 @@
@@ -35,10 +32,12 @@ index c0851ef..c504670 100644
          "diff": "^9.0.0",
          "open": "^11.0.1",
          "vscode-jsonrpc": "^9.0.1",
-@@ -900,128 +899,6 @@
+@@ -898,128 +897,6 @@
+       "funding": {
+         "type": "opencollective",
          "url": "https://opencollective.com/express"
-       }
-     },
+-      }
+-    },
 -    "node_modules/@openai/codex": {
 -      "version": "0.152.0",
 -      "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.152.0.tgz",
@@ -159,13 +158,10 @@ index c0851ef..c504670 100644
 -      ],
 -      "engines": {
 -        "node": ">=16"
--      }
--    },
+       }
+     },
      "node_modules/@oxc-project/types": {
-       "version": "0.146.0",
-       "resolved": "https://registry.npmjs.org/@oxc-project/types/-/types-0.146.0.tgz",
 diff --git a/package.json b/package.json
-index 8367fef..d4f360f 100644
 --- a/package.json
 +++ b/package.json
 @@ -66,7 +66,6 @@
@@ -177,7 +173,6 @@ index 8367fef..d4f360f 100644
      "open": "^11.0.1",
      "vscode-jsonrpc": "^9.0.1",
 diff --git a/readme-dev.md b/readme-dev.md
-index bc14780..e70c264 100644
 --- a/readme-dev.md
 +++ b/readme-dev.md
 @@ -1,11 +1,11 @@
@@ -195,7 +190,7 @@ index bc14780..e70c264 100644
  - `CODEX_CONFIG` - JSON object merged into the Codex session config.
  - `MODEL_PROVIDER` - model provider to pass to Codex for new sessions.
  - `DEFAULT_AUTH_REQUEST` - ACP auth request JSON used when Codex requires authentication.
-@@ -81,6 +81,6 @@ npm run package:all
+@@ -81,6 +81,6 @@
  
  ### Update supported Codex version
  
@@ -204,10 +199,9 @@ index bc14780..e70c264 100644
  2. Regenerate Codex types in `src/app-server/`: `npm run generate-types`
  3. Ensure there are no type errors or failed tests: `npm run typecheck` and `npm run test`
 diff --git a/src/CodexAcpClient.ts b/src/CodexAcpClient.ts
-index a5590ce..3d85f3d 100644
 --- a/src/CodexAcpClient.ts
 +++ b/src/CodexAcpClient.ts
-@@ -488,6 +488,7 @@ export class CodexAcpClient {
+@@ -488,6 +488,7 @@
          const currentModelId = this.createModelId(codexModels, response.model, response.reasoningEffort).toString();
          return {
              sessionId: request.sessionId,
@@ -215,7 +209,7 @@ index a5590ce..3d85f3d 100644
              currentModelId: currentModelId,
              models: codexModels,
              collaborationMode: this.getCollaborationMode(response.thread.id),
-@@ -531,6 +532,7 @@ export class CodexAcpClient {
+@@ -531,6 +532,7 @@
          const currentModelId = this.createModelId(codexModels, response.model, response.reasoningEffort).toString();
          return {
              sessionId: request.sessionId,
@@ -223,7 +217,7 @@ index a5590ce..3d85f3d 100644
              currentModelId: currentModelId,
              models: codexModels,
              collaborationMode: this.getCollaborationMode(response.thread.id),
-@@ -565,6 +567,7 @@ export class CodexAcpClient {
+@@ -565,6 +567,7 @@
          const currentModelId = this.createModelId(codexModels, response.model, response.reasoningEffort).toString();
          return {
              sessionId: response.thread.id,
@@ -231,7 +225,7 @@ index a5590ce..3d85f3d 100644
              currentModelId: currentModelId,
              models: codexModels,
              collaborationMode: this.getCollaborationMode(response.thread.id),
-@@ -594,7 +597,7 @@ export class CodexAcpClient {
+@@ -594,7 +597,7 @@
      async runReview(
          sessionId: string,
          target: ReviewTarget,
@@ -240,7 +234,7 @@ index a5590ce..3d85f3d 100644
      ): Promise<TurnCompletedNotification> {
          return await this.codexClient.runReview({
              threadId: sessionId,
-@@ -615,7 +618,7 @@ export class CodexAcpClient {
+@@ -615,7 +618,7 @@
      async setGoal(
          sessionId: string,
          objective: string,
@@ -249,7 +243,7 @@ index a5590ce..3d85f3d 100644
          onGoalSet?: (goal: ThreadGoal) => void,
      ): Promise<TurnCompletedNotification | null> {
          const params = {
-@@ -645,7 +648,7 @@ export class CodexAcpClient {
+@@ -645,7 +648,7 @@
  
      async resumeGoal(
          sessionId: string,
@@ -258,7 +252,7 @@ index a5590ce..3d85f3d 100644
          onGoalSet?: (goal: ThreadGoal) => void,
      ): Promise<TurnCompletedNotification | null> {
          const params = {
-@@ -882,7 +885,7 @@ export class CodexAcpClient {
+@@ -882,7 +885,7 @@
          disableSummary: boolean,
          cwd: string,
          additionalDirectories: string[],
@@ -268,10 +262,9 @@ index a5590ce..3d85f3d 100644
      ): Promise<TurnCompletedNotification | null> {
          const input = buildPromptItems(request.prompt);
 diff --git a/src/CodexAcpServer.ts b/src/CodexAcpServer.ts
-index 234e1cd..4e1f668 100644
 --- a/src/CodexAcpServer.ts
 +++ b/src/CodexAcpServer.ts
-@@ -107,7 +107,6 @@ import {
+@@ -107,7 +107,6 @@
  import {CodexSubagentEventRouter} from "./subagents/CodexSubagentEventRouter";
  import {nameFromAgentPath} from "./subagents/CodexAgentPath";
  import {randomUUID} from "node:crypto";
@@ -279,7 +272,7 @@ index 234e1cd..4e1f668 100644
  import {once} from "node:events";
  import {
      AIR_AGENT_FILE_CHANGE_REPORT_KEY,
-@@ -131,6 +130,11 @@ import {
+@@ -131,6 +130,11 @@
  
  export interface SessionState {
      sessionId: string,
@@ -291,7 +284,7 @@ index 234e1cd..4e1f668 100644
      currentModelId: string,
      availableModels: Array<Model>,
      supportedReasoningEfforts: Array<ReasoningEffortOption>,
-@@ -157,7 +161,6 @@ export interface SessionState {
+@@ -157,7 +161,6 @@
      sessionTitle: string | null;
      sessionTitleSource: "unset" | "fallback" | "explicit" | "unknown";
      sessionFailure?: SessionFailure;
@@ -299,10 +292,11 @@ index 234e1cd..4e1f668 100644
      subagents: CodexSubagentEventRouter;
  }
  
-@@ -184,6 +187,15 @@ export interface SessionFailure {
+@@ -183,6 +186,15 @@
+ }
  
  const CODEX_PROCESS_EXITED_ERROR_CODE = 1001;
- 
++
 +/**
 + * The metadata key naming a backend's acceptance of a turn.
 + *
@@ -311,11 +305,10 @@ index 234e1cd..4e1f668 100644
 + * old one.
 + */
 +const SESSION_MATERIALIZATION_META = "executablemd.session-materialization/v1";
-+
+ 
  function clientSupportsTypedSessionFailures(capabilities: acp.ClientCapabilities | null): boolean {
      return clientSupportsAirCapability(capabilities, AIR_SESSION_FAILURE_KEY);
- }
-@@ -617,6 +629,7 @@ export class CodexAcpServer {
+@@ -617,6 +629,7 @@
          const currentModelSupportsFast = modelSupportsFast(currentModel);
          const sessionState: SessionState = {
              sessionId: sessionId,
@@ -323,7 +316,7 @@ index 234e1cd..4e1f668 100644
              currentModelId: currentModelId,
              availableModels: models,
              supportedReasoningEfforts: currentModel?.supportedReasoningEfforts ?? [],
-@@ -647,12 +660,6 @@ export class CodexAcpServer {
+@@ -647,12 +660,6 @@
                  new ACPSessionConnection(this.connection, sessionId),
              ),
          };
@@ -336,7 +329,7 @@ index 234e1cd..4e1f668 100644
          this.sessions.set(sessionId, sessionState);
          resumeSubscribed = false;
  
-@@ -732,6 +739,7 @@ export class CodexAcpServer {
+@@ -732,6 +739,7 @@
              models: modelState,
              modes: modeState,
              ...this.createSessionConfigOptionsResponse(this.getSessionState(sessionId)),
@@ -344,7 +337,7 @@ index 234e1cd..4e1f668 100644
          };
      }
  
-@@ -751,6 +759,7 @@ export class CodexAcpServer {
+@@ -751,6 +759,7 @@
              models: modelState,
              modes: modeState,
              ...this.createSessionConfigOptionsResponse(this.getSessionState(sessionId)),
@@ -352,7 +345,7 @@ index 234e1cd..4e1f668 100644
          };
      }
  
-@@ -884,6 +893,7 @@ export class CodexAcpServer {
+@@ -884,6 +893,7 @@
              models: modelState,
              modes: modeState,
              ...this.createSessionConfigOptionsResponse(this.getSessionState(sessionId)),
@@ -360,7 +353,7 @@ index 234e1cd..4e1f668 100644
          };
      }
  
-@@ -1515,6 +1525,19 @@ export class CodexAcpServer {
+@@ -1515,6 +1525,19 @@
          };
      }
  
@@ -380,7 +373,7 @@ index 234e1cd..4e1f668 100644
      private isSessionConfigEnabled(): boolean {
          // Temporarily disabled for JB IDEs 2026.1 due to issues in session_config (LLM-28118)
          return !isJetBrains2026_1Client(this.clientInfo);
-@@ -1668,6 +1691,7 @@ export class CodexAcpServer {
+@@ -1668,6 +1691,7 @@
          const currentModelSupportsFast = modelSupportsFast(currentModel);
          const sessionState: SessionState = {
              sessionId: sessionId,
@@ -388,7 +381,7 @@ index 234e1cd..4e1f668 100644
              currentModelId: currentModelId,
              availableModels: models,
              supportedReasoningEfforts: currentModel?.supportedReasoningEfforts ?? [],
-@@ -1698,12 +1722,6 @@ export class CodexAcpServer {
+@@ -1698,12 +1722,6 @@
                  new ACPSessionConnection(this.connection, sessionId),
              ),
          };
@@ -401,7 +394,7 @@ index 234e1cd..4e1f668 100644
          this.sessions.set(sessionId, sessionState);
          subscribed = false;
  
-@@ -1870,7 +1888,6 @@ export class CodexAcpServer {
+@@ -1870,7 +1888,6 @@
          if (explicitTitle) {
              sessionState.sessionTitle = explicitTitle;
              sessionState.sessionTitleSource = "explicit";
@@ -409,7 +402,7 @@ index 234e1cd..4e1f668 100644
              await session.update({
                  sessionUpdate: "session_info_update",
                  title: explicitTitle,
-@@ -2473,6 +2490,25 @@ export class CodexAcpServer {
+@@ -2473,6 +2490,25 @@
          return turnId;
      }
  
@@ -435,7 +428,7 @@ index 234e1cd..4e1f668 100644
      async prompt(
          params: acp.PromptRequest,
          signal?: AbortSignal,
-@@ -2492,6 +2528,12 @@ export class CodexAcpServer {
+@@ -2492,6 +2528,12 @@
          let agentFileChangeReportTurnId: string | null = null;
          let agentFileChangeReportUnavailableReason: AgentFileChangeReportUnavailableReason = "providerError";
          let promptWasCancelled = false;
@@ -448,7 +441,7 @@ index 234e1cd..4e1f668 100644
          let recoverableSessionFailure = sessionState.sessionFailure;
          sessionState.currentTurnId = null;
          sessionState.lastTokenUsage = null;
-@@ -2582,7 +2624,7 @@ export class CodexAcpServer {
+@@ -2582,7 +2624,7 @@
                  onTurnStartPending: () => {
                      ensurePendingTurnStart();
                  },
@@ -457,7 +450,7 @@ index 234e1cd..4e1f668 100644
                      const turn = {threadId, turnId};
                      activePrompt.currentTurn = turn;
                      if (this.promptShouldStop(params.sessionId, activePrompt)) {
-@@ -2591,6 +2633,10 @@ export class CodexAcpServer {
+@@ -2591,6 +2633,10 @@
                      }
                      sessionState.currentTurnId = turnId;
                      pendingTurnStart?.resolve(turnId);
@@ -468,7 +461,7 @@ index 234e1cd..4e1f668 100644
                      onTurnStarted?.();
                  },
                  setConfigOption: async (configId, value) => {
-@@ -2646,6 +2692,7 @@ export class CodexAcpServer {
+@@ -2646,6 +2692,7 @@
                  }
                  if (commandResult.turnCompleted?.turn.status === "completed") {
                      agentFileChangeReportTurnId = commandResult.turnCompleted.turn.id;
@@ -476,7 +469,7 @@ index 234e1cd..4e1f668 100644
                  } else if (commandResult.turnCompleted === undefined) {
                      agentFileChangeReportUnavailableReason = "notReported";
                  }
-@@ -2653,7 +2700,10 @@ export class CodexAcpServer {
+@@ -2653,7 +2700,10 @@
                  return {
                      stopReason: "end_turn",
                      usage: this.buildPromptUsage(sessionState.lastTokenUsage),
@@ -488,7 +481,7 @@ index 234e1cd..4e1f668 100644
                  };
              }
  
-@@ -2695,7 +2745,7 @@ export class CodexAcpServer {
+@@ -2695,7 +2745,7 @@
                      disableSummary,
                      sessionState.cwd,
                      sessionState.additionalDirectories,
@@ -497,7 +490,7 @@ index 234e1cd..4e1f668 100644
                          const turn = {threadId: params.sessionId, turnId};
                          activePrompt.currentTurn = turn;
                          if (this.promptShouldStop(params.sessionId, activePrompt)) {
-@@ -2704,6 +2754,7 @@ export class CodexAcpServer {
+@@ -2704,6 +2754,7 @@
                          }
                          sessionState.currentTurnId = turnId;
                          pendingTurnStart?.resolve(turnId);
@@ -505,7 +498,7 @@ index 234e1cd..4e1f668 100644
                          onTurnStarted?.();
                      },
                      () => this.promptShouldStop(params.sessionId, activePrompt),
-@@ -2861,23 +2912,14 @@ export class CodexAcpServer {
+@@ -2861,22 +2912,13 @@
              }
              if (turnCompleted.turn.status === "completed") {
                  agentFileChangeReportTurnId = turnCompleted.turn.id;
@@ -516,7 +509,7 @@ index 234e1cd..4e1f668 100644
              }
  
              await clearRecoveredSessionFailure(eventHandler);
- 
+-
 -            // Fire-and-forget: generate an AI title from the first turn.
 -            // Never await — must not block the prompt response.
 -            // Note: turn.items contains only agent output, not the user message —
@@ -529,11 +522,10 @@ index 234e1cd..4e1f668 100644
 -                    .trim();
 -                sessionState.titleGen.onTurnCompleted(promptText);
 -            }
--
+ 
              await this.publishFallbackSessionTitle(
                  sessionState,
-                 this.createPromptFallbackTitle(params.prompt),
-@@ -2886,7 +2928,10 @@ export class CodexAcpServer {
+@@ -2886,7 +2928,10 @@
              return {
                  stopReason: "end_turn",
                  usage: this.buildPromptUsage(sessionState.lastTokenUsage),
@@ -545,7 +537,7 @@ index 234e1cd..4e1f668 100644
              };
          } catch (err) {
              logger.error(`Prompt for session ${params.sessionId} failed`, err);
-@@ -3011,6 +3056,21 @@ export class CodexAcpServer {
+@@ -3011,6 +3056,21 @@
          };
      }
  
@@ -568,10 +560,9 @@ index 234e1cd..4e1f668 100644
          const lastTokenUsage = sessionState.lastTokenUsage;
  
 diff --git a/src/CodexAppServerClient.ts b/src/CodexAppServerClient.ts
-index 5152192..a3c1c73 100644
 --- a/src/CodexAppServerClient.ts
 +++ b/src/CodexAppServerClient.ts
-@@ -282,7 +282,7 @@ export class CodexAppServerClient {
+@@ -282,7 +282,7 @@
          return await this.sendRequest({ method: "turn/start", params: params });
      }
  
@@ -580,7 +571,7 @@ index 5152192..a3c1c73 100644
          const capturedCompletions: Array<TurnCompletedNotification> = [];
          const releaseCapture = this.captureTurnCompletions(params.threadId, (event) => {
              capturedCompletions.push(event);
-@@ -290,7 +290,9 @@ export class CodexAppServerClient {
+@@ -290,7 +290,9 @@
  
          try {
              const turnStarted = await this.turnStart(params);
@@ -591,7 +582,7 @@ index 5152192..a3c1c73 100644
              const earlyCompletion = capturedCompletions.find(event => event.turn.id === turnStarted.turn.id);
              releaseCapture();
              if (earlyCompletion) {
-@@ -306,7 +308,7 @@ export class CodexAppServerClient {
+@@ -306,7 +308,7 @@
  
      async runReview(
          params: ReviewStartParams,
@@ -600,7 +591,7 @@ index 5152192..a3c1c73 100644
      ): Promise<TurnCompletedNotification> {
          const capturedCompletions: Array<TurnCompletedNotification> = [];
          const releaseCapture = this.captureTurnCompletions(params.threadId, (event) => {
-@@ -315,7 +317,10 @@ export class CodexAppServerClient {
+@@ -315,7 +317,10 @@
  
          try {
              const reviewStarted = await this.reviewStart(params);
@@ -612,7 +603,7 @@ index 5152192..a3c1c73 100644
              const earlyCompletion = capturedCompletions.find(event => event.turn.id === reviewStarted.turn.id);
              releaseCapture();
              if (earlyCompletion) {
-@@ -329,7 +334,7 @@ export class CodexAppServerClient {
+@@ -329,7 +334,7 @@
  
      async runGoalSet(
          params: ThreadGoalSetParams,
@@ -621,7 +612,7 @@ index 5152192..a3c1c73 100644
          runtimeEffectsGraceMs = GOAL_RUNTIME_EFFECTS_GRACE_MS,
          onGoalSet?: (goal: ThreadGoal) => void,
      ): Promise<TurnCompletedNotification | null> {
-@@ -357,12 +362,17 @@ export class CodexAppServerClient {
+@@ -357,12 +362,17 @@
          let expectedGoal: ThreadGoal | null = null;
          const noGoalTurnStarted = this.createNoGoalTurnStartedPromise(runtimeEffectsGraceMs);
          const capturedGoalUpdates: Array<ThreadGoalUpdatedNotification> = [];
@@ -640,7 +631,7 @@ index 5152192..a3c1c73 100644
              resolveGoalTurnStarted(turnId);
          });
          const releaseGoalUpdateCapture = this.captureThreadGoalUpdates(params.threadId, (event) => {
-@@ -394,6 +404,7 @@ export class CodexAppServerClient {
+@@ -394,6 +404,7 @@
                  return null;
              }
              const turnId = goalTurnId ?? await Promise.race([goalTurnStarted, noGoalTurnStarted.promise]);
@@ -649,7 +640,6 @@ index 5152192..a3c1c73 100644
              releaseRoutingCapture();
              releaseStatusCapture();
 diff --git a/src/CodexCli.ts b/src/CodexCli.ts
-index 4998ed1..dac2ff4 100644
 --- a/src/CodexCli.ts
 +++ b/src/CodexCli.ts
 @@ -1,6 +1,5 @@
@@ -659,7 +649,7 @@ index 4998ed1..dac2ff4 100644
  
  export function runCodexCli(codexPath: string | undefined, args: Array<string>): Promise<number> {
      const child = spawnCodexCli(codexPath, args);
-@@ -23,9 +22,5 @@ function spawnCodexCli(codexPath: string | undefined, args: Array<string>): Chil
+@@ -23,9 +22,5 @@
          stdio: "inherit",
      };
  
@@ -671,10 +661,9 @@ index 4998ed1..dac2ff4 100644
 +    return spawn(codexPath || "codex", args, {...options, shell: process.platform === "win32"});
  }
 diff --git a/src/CodexCommands.ts b/src/CodexCommands.ts
-index 002cfae..c0bafbf 100644
 --- a/src/CodexCommands.ts
 +++ b/src/CodexCommands.ts
-@@ -30,7 +30,7 @@ export const GOAL_CONTINUATION_PROMPT: acp.ContentBlock[] = [{
+@@ -30,7 +30,7 @@
  
  export type CommandHandleOptions = {
      onTurnStartPending?: () => void;
@@ -683,7 +672,7 @@ index 002cfae..c0bafbf 100644
      setConfigOption?: (configId: string, value: string) => Promise<void>;
  };
  
-@@ -328,8 +328,8 @@ export class CodexCommands {
+@@ -328,8 +328,8 @@
          return await this.runWithProcessCheck(() => this.codexAcpClient.runReview(
              sessionState.sessionId,
              target,
@@ -694,7 +683,7 @@ index 002cfae..c0bafbf 100644
              },
          ));
      }
-@@ -354,8 +354,8 @@ export class CodexCommands {
+@@ -354,8 +354,8 @@
                  options.onTurnStartPending?.();
                  return this.createGoalCommandResult(await this.runWithProcessCheck(() => this.codexAcpClient.resumeGoal(
                      sessionId,
@@ -705,7 +694,7 @@ index 002cfae..c0bafbf 100644
                      },
                  )));
              case "clear":
-@@ -373,20 +373,24 @@ export class CodexCommands {
+@@ -373,20 +373,24 @@
          return this.createGoalCommandResult(await this.runWithProcessCheck(() => this.codexAcpClient.setGoal(
              sessionId,
              argument,
@@ -736,10 +725,9 @@ index 002cfae..c0bafbf 100644
              sessionState.currentTurnId = turnId;
          }
 diff --git a/src/CodexJsonRpcConnection.ts b/src/CodexJsonRpcConnection.ts
-index 0f79117..aa6173c 100644
 --- a/src/CodexJsonRpcConnection.ts
 +++ b/src/CodexJsonRpcConnection.ts
-@@ -2,7 +2,6 @@ import * as rpc from "vscode-jsonrpc/node";
+@@ -2,7 +2,6 @@
  import type {MessageConnection} from "vscode-jsonrpc/node";
  import type {ChildProcessWithoutNullStreams} from "node:child_process";
  import {spawn} from "node:child_process";
@@ -747,7 +735,7 @@ index 0f79117..aa6173c 100644
  
  import {createJSONRPCReader, createJSONRPCWriter} from "./StdUtils";
  import {logger} from "./Logger";
-@@ -15,15 +14,11 @@ export interface CodexConnection {
+@@ -15,15 +14,11 @@
  export function startCodexConnection(codexPath?: string, env?: NodeJS.ProcessEnv): CodexConnection {
      const spawnEnv = env ?? process.env;
  
@@ -769,10 +757,9 @@ index 0f79117..aa6173c 100644
      attachLogs(codex);
  
 diff --git a/src/SessionFork.ts b/src/SessionFork.ts
-index b52b7ca..5d4bd9b 100644
 --- a/src/SessionFork.ts
 +++ b/src/SessionFork.ts
-@@ -44,6 +44,7 @@ export async function forkSession(
+@@ -44,6 +44,7 @@
      const models = await dependencies.fetchAvailableModels();
      return {
          sessionId: response.thread.id,
@@ -781,10 +768,9 @@ index b52b7ca..5d4bd9b 100644
          models,
          collaborationMode: dependencies.getCollaborationMode(response.thread.id),
 diff --git a/src/SessionMetadata.ts b/src/SessionMetadata.ts
-index 5056205..82b327b 100644
 --- a/src/SessionMetadata.ts
 +++ b/src/SessionMetadata.ts
-@@ -4,6 +4,8 @@ import type {Model, Thread} from "./app-server/v2";
+@@ -4,6 +4,8 @@
  
  export type SessionMetadata = {
      sessionId: string,
@@ -793,3 +779,87 @@ index 5056205..82b327b 100644
      currentModelId: string,
      models: Model[],
      collaborationMode: ModeKind,
+diff --git a/src/CodexEventHandler.ts b/src/CodexEventHandler.ts
+--- a/src/CodexEventHandler.ts
++++ b/src/CodexEventHandler.ts
+@@ -42,8 +42,6 @@
+ import {
+     commandExecutionUsesTerminalOutput,
+     createCommandExecutionUpdate,
+-    createContextCompactionCompleteUpdate,
+-    createContextCompactionStartUpdate,
+     createDynamicToolCallUpdate,
+     createFileChangeUpdate,
+     createGuardianApprovalReviewToolCall,
+@@ -193,6 +191,22 @@
+ } satisfies Record<StructuredCodexErrorKind, CodexFailureKind>;
+ 
+ export class CodexEventHandler {
++    private compactionIds = new Set<string>();
++    private firstCompactionId: string | undefined;
++    private legacyCompaction = false;
++    private compactionEvent(id?: string): UpdateSessionEvent | null {
++        const key = id ?? this.firstCompactionId ?? "legacy";
++        if (id === undefined) {
++            if (this.legacyCompaction || this.compactionIds.size > 0) return null;
++            this.legacyCompaction = true;
++        } else {
++            if (this.compactionIds.has(id)) return null;
++            this.compactionIds.add(id);
++            if (this.compactionIds.size === 1 && this.legacyCompaction) return null;
++        }
++        return { sessionUpdate: "compaction_update", compactionId: key, status: "completed" };
++    }
++
+ 
+     private static readonly PLAN_UPDATE_INTERVAL_MS = 150;
+ 
+@@ -456,6 +470,9 @@
+             case "error":
+                 return await this.createErrorEvent(notification.params);
+             case "turn/started":
++                this.compactionIds.clear();
++                this.firstCompactionId = undefined;
++                this.legacyCompaction = false;
+                 this.sessionState.currentTurnId = notification.params.turn.id;
+                 await this.flushPendingErrors();
+                 return null;
+@@ -513,7 +530,7 @@
+             case "item/autoApprovalReview/completed":
+                 return this.handleGuardianApprovalReviewCompleted(notification.params);
+             case "thread/compacted":
+-                return this.createContextCompactedEvent();
++                return this.compactionEvent();
+             case "item/reasoning/summaryTextDelta":
+                 this.completeRetryIncidentOnTurnProgress();
+                 return this.createReasoningDeltaEvent(notification.params);
+@@ -724,7 +741,8 @@
+                 this.rememberAgentMessagePhase(event.item);
+                 return null;
+             case "contextCompaction":
+-                return createContextCompactionStartUpdate(event.item);
++                this.firstCompactionId ??= event.item.id;
++                return null;
+             case "subAgentActivity":
+                 return this.subagents.legacyActivityStarted(event.item);
+             case "sleep":
+@@ -787,7 +805,7 @@
+             case "exitedReviewMode":
+                 return this.createExitedReviewModeEvent(event.item);
+             case "contextCompaction":
+-                return createContextCompactionCompleteUpdate(event.item);
++                return this.compactionEvent(event.item.id);
+             //ignored types
+             case "subAgentActivity":
+                 return this.subagents.legacyActivityCompleted(event.item);
+@@ -896,9 +914,7 @@
+         return createAgentTextMessageChunk(text);
+     }
+ 
+-    private createContextCompactedEvent(): UpdateSessionEvent {
+-        return createAgentTextMessageChunk("*Context compacted to fit the model's context window.*\n\n");
+-    }
++
+ 
+     private createCommandOutputDeltaEvent(event: CommandExecutionOutputDeltaNotification): UpdateSessionEvent {
+         if (this.terminalCommandIds.has(event.itemId) && event.delta.length > 0) {

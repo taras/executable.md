@@ -107,9 +107,21 @@ export function* consumeTurn(
   try {
     const reading = function* (): Operation<void> {
       const notices = new Set<string>();
+      const compactions = new Set<string>();
       const shells = new Map<string, "active" | "exited">();
       for (const event of yield* each(stream(turn.events))) {
         usage?.observe(event);
+        if (
+          event.type === "status" &&
+          event.tag === "compaction_update" &&
+          event.compaction?.status === "completed"
+        ) {
+          const id = event.compaction.compactionId;
+          if (!compactions.has(id)) {
+            compactions.add(id);
+            yield* channel.send({ type: "context_compacted" });
+          }
+        }
         if (event.type === "text_delta" && (event.stream ?? "output") === "output") {
           text += event.text;
           yield* channel.send({ type: "text_delta", text: event.text });

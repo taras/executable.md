@@ -87,6 +87,72 @@ function* runtimeWorld() {
   return { ...current, runtime, handle };
 }
 
+describe("1895 structured compaction", () => {
+  it("keeps completion identity per turn, filters non-completions and preserves reply text", function* () {
+    const base = yield* world();
+    const updates = [
+      { sessionUpdate: "compaction_update", compactionId: "a", status: "in_progress" },
+      {
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "a",
+        content: { type: "text", text: "summary" },
+      },
+      { sessionUpdate: "compaction_update", compactionId: "failed", status: "failed" },
+      { sessionUpdate: "compaction_update", compactionId: "cancelled", status: "cancelled" },
+      { sessionUpdate: "compaction_update", compactionId: "a", status: "completed" },
+      { sessionUpdate: "compaction_update", compactionId: "a", status: "completed" },
+      { sessionUpdate: "compaction_update", compactionId: "b", status: "completed" },
+    ];
+    yield* writeTextFile(
+      base.agent,
+      AGENT_SOURCE.replace(
+        'if (text !== "no-accept")',
+        updates.map((value) => `update(${JSON.stringify(value)});`).join("\n") +
+          '\nif (text !== "no-accept")',
+      ),
+    );
+    const runtime = createAcpRuntime({
+      cwd: base.dir,
+      sessionStore: base.store,
+      agentRegistry: base.registry,
+      permissionMode: "deny-all",
+      nonInteractivePermissions: "deny",
+    });
+    yield* ensure(() => until(runtime.shutdown()));
+    const handle = yield* until(
+      runtime.ensureSession({ sessionKey: "released", agent: "scribe", mode: "persistent" }),
+    );
+    const current = { ...base, runtime, handle };
+    for (const requestId of ["first", "second"]) {
+      const turn = current.runtime.startTurn({
+        handle: current.handle,
+        text: "hello",
+        mode: "prompt",
+        requestId,
+      });
+      const channel = createChannel<AgentPromptEvent, string>();
+      const subscription = yield* channel;
+      const task = yield* spawn(() =>
+        consumeTurn(
+          turn,
+          { agent: "scribe", session: { sessionKey: "released", cwd: current.dir } },
+          channel,
+          () => {},
+        ),
+      );
+      const events: AgentPromptEvent[] = [];
+      let next = yield* subscription.next();
+      while (!next.done) {
+        events.push(next.value);
+        next = yield* subscription.next();
+      }
+      yield* task;
+      expect(events.filter((event) => event.type === "context_compacted")).toHaveLength(2);
+      expect(next.value).toBe("answer:hello");
+    }
+  });
+});
+
 describe("Client version", { sanitizeOps: false, sanitizeResources: false }, () => {
   it("tells an agent the version of the package the runtime is in", function* () {
     const current = yield* world();

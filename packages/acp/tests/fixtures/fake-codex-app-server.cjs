@@ -330,6 +330,21 @@ function handle(message) {
         params: { threadId, turn: { id: turnId, status: "inProgress" } },
       });
       reply(message.id, { turn: { id: turnId, items: [], status: "inProgress", error: null } });
+      if (process.env.FAKE_CODEX_COMPACTION) {
+        for (const id of ["compact-a", "compact-a", "compact-b"]) {
+          send({
+            jsonrpc: "2.0",
+            method: "item/started",
+            params: { threadId, turnId, item: { type: "contextCompaction", id } },
+          });
+          send({
+            jsonrpc: "2.0",
+            method: "item/completed",
+            params: { threadId, turnId, item: { type: "contextCompaction", id } },
+          });
+          send({ jsonrpc: "2.0", method: "thread/compacted", params: { threadId, turnId } });
+        }
+      }
       if (ACTIVITY) {
         const notify = (method, item) =>
           send({ jsonrpc: "2.0", method, params: { threadId, turnId, item } });

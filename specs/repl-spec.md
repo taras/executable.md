@@ -2449,6 +2449,17 @@ question open with its issues under the fields they belong to. A field that was
 deliberately cleared of its text is present and empty; one nobody touched, or
 whose choice was let go, is absent.
 
+## Context compaction notices
+
+Sidekick and ordinary Agent chat show `Context compacted` as a fixed system
+notice in the owning turn's group, before its reply. Each confirmed completion
+adds one notice. The live cumulative count is replaced by the canonical saved
+count when the turn settles; settlement adds no duplicate. Reopening uses that
+same saved count, with absence in historical records meaning zero. Notices are
+separate from assistant text, generated source, summaries, normal tool activity
+and usage. A start, failure or cancellation alone adds no notice. A later turn
+failure does not remove completions retained in its acknowledged Prompt record.
+
 ## Cold Agent reconstruction
 
 A cold process over a retained location shows the Agent work the history holds:
