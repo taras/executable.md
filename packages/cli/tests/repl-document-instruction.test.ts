@@ -2,6 +2,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
   documentPane,
   documentRows,
@@ -66,6 +67,16 @@ for (const size of EDITOR_SIZES) {
       for (const label of [" Undo ", " Format ", " Close"]) {
         expect(cell(shown, label)).toEqual(cell(before, label));
       }
+
+      yield* page.type("Zq ");
+      yield* page.until("the first letter", (one) => one.shows("│ Zq"));
+      // The box's edge shows focus, so its text has no fill of its own.
+      const { screen } = page.repl.terminal;
+      const letter = cell(page.screen(), "│ Zq", 2);
+      const surface = screen?.styleAt(letter.column, letter.row).background;
+      expect(surface).toBe(REPL_PALETTE.draftSurface);
+      expect(screen?.styleAt(letter.column + 3, letter.row).background).toBe(REPL_PALETTE.focus);
+      expect(screen?.styleAt(letter.column + 6, letter.row).background).toBe(surface);
 
       yield* page.type(LONG);
       const typed = yield* page.until("the end of a long instruction", (one) =>
