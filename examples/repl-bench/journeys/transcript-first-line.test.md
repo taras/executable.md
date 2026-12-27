@@ -10,7 +10,7 @@
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="1 ✓" />
-      <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+      <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
 
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Sessions" row={0} as="surface" />

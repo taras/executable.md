@@ -77,7 +77,7 @@
     <ReplBench.WaitForText text="Choice 99" at={last} />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+    <ReplBench.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Source" as="output" />
     <ReplBench.WaitForText text="Permission prompt completed." row={output.row+2} />
     <ReplBench.WaitForText text="Round 1" row={2} />

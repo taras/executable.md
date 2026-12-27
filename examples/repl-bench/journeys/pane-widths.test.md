@@ -13,7 +13,7 @@
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[2]}} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[0] - size[3]}} />
-      <Terminal.WaitForText text="  XMD REPL" at={{row:0,column:1}} endOfLine={true} />
+      <Terminal.WaitForText text="  XMD REPL  ←  →" at={{row:0,column:1}} endOfLine={true} />
       <Terminal.WaitForText text="Sessions" at={{row:2,column:size[0] === 120 ? 1 : 3}} />
       <Terminal.WaitForText text="‹" at={{row:2,column:size[0] === 120 ? 23 : size[2] - 3}} as="fold" />
       <Terminal.WaitForText text="kept-draft" />

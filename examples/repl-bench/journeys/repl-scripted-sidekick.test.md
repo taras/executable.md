@@ -9,7 +9,7 @@
     <AssertEquals actual={entry.status} expected="completed" />
     <AssertStringIncludes actual={entry.text} expected="Fixture entry ran." />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+    <ReplBench.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
     <ReplBench.Key key="Ctrl+C" />
   </ReplBench>
   <AssertEquals actual={closed.exitCode} expected={0} />
@@ -38,7 +38,7 @@
       <ReplBench.WaitForText text="Submit" focused={true} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text={(index+1)+" ✓"} />
-      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+      <ReplBench.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
     </Each>
 
     <ReplBench.Focus target="sidekick-composer" />
