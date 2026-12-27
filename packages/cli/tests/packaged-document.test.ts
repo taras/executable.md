@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   packagedDocumentUrl,
-  ASK_SIDEKICK_DOCUMENT,
+  CHANGE_WITH_SIDEKICK_DOCUMENT,
   PLAN_COMMAND_DOCUMENT,
   PLAN_DOCUMENT,
   readPackagedDocument,
@@ -238,16 +238,16 @@ describe("packaged documents", () => {
     }
   });
 
-  it("reads the packaged Ask Sidekick component from beside its module, whatever the cwd is", function* () {
+  it("reads the packaged ChangeWithSidekick component from beside its module, whatever the cwd is", function* () {
     const source = yield* useWorkingDirectory(function* (dir) {
-      const shadowed = join(dir, ASK_SIDEKICK_DOCUMENT);
+      const shadowed = join(dir, CHANGE_WITH_SIDEKICK_DOCUMENT);
       yield* ensureDir(dirname(shadowed));
       yield* writeTextFile(shadowed, "# not the shipped prompt\n");
-      return yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+      return yield* readPackagedDocument(CHANGE_WITH_SIDEKICK_DOCUMENT);
     });
 
     const committed = yield* readTextFile(
-      fileURLToPath(packagedDocumentUrl(ASK_SIDEKICK_DOCUMENT)),
+      fileURLToPath(packagedDocumentUrl(CHANGE_WITH_SIDEKICK_DOCUMENT)),
     );
     expect(source).toBe(committed);
     // The prompt, the reply schema, the retry limit and the failure are all the document's.

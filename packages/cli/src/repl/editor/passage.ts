@@ -21,7 +21,7 @@ import { InMemoryStream } from "@executablemd/durable-streams";
 import { API } from "@executablemd/runtime";
 import { createScope, ensure, Err, Ok, race, scoped, useScope, withResolvers } from "effection";
 import type { Operation, Result, Subscription } from "effection";
-import { ASK_SIDEKICK_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
+import { CHANGE_WITH_SIDEKICK_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
 import type { ReplCaretRange } from "../caret.ts";
 import type {
   SidekickDispatch,
@@ -39,9 +39,9 @@ import type {
   SidekickTurn,
 } from "../sidekick/owner.ts";
 
-/** The packaged component an Ask Sidekick request invokes. */
-export const ASK_SIDEKICK_COMPONENT = "Editor.AskSidekick";
-const ASK_SIDEKICK_ORIGIN = "@executablemd/cli/sidekick/Editor.AskSidekick.md";
+/** The packaged component that rewrites the selected passage. */
+export const CHANGE_WITH_SIDEKICK_COMPONENT = "Editor.ChangeWithSidekick";
+const CHANGE_WITH_SIDEKICK_ORIGIN = "@executablemd/cli/sidekick/Editor.ChangeWithSidekick.md";
 
 /** What chat says once the replacement is in the editor's hands. */
 const EDIT_RETURNED = "Edit returned to the editor.";
@@ -63,11 +63,11 @@ const TEMPLATE_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 /** Invokes the component by name, so its expansion is one Component middleware can surround. */
-const ASK_SIDEKICK_ROOT = `---
+const CHANGE_WITH_SIDEKICK_ROOT = `---
 props: { type: object }
 returns: { type: string }
 ---
-<${ASK_SIDEKICK_COMPONENT}
+<${CHANGE_WITH_SIDEKICK_COMPONENT}
   path={props.path}
   lines={props.lines}
   selection={props.selection}
@@ -410,8 +410,8 @@ export function* admitTemplate(source: string): Operation<Result<void>> {
       return refuseTemplate("must not contain executable code blocks.");
     }
     const definition = yield* parseMarkdownDefinition(
-      ASK_SIDEKICK_COMPONENT,
-      ASK_SIDEKICK_ORIGIN,
+      CHANGE_WITH_SIDEKICK_COMPONENT,
+      CHANGE_WITH_SIDEKICK_ORIGIN,
       source,
     );
     if (definition.returns === undefined) {
@@ -522,7 +522,7 @@ function* installNoEffectsBoundary(): Operation<void> {
 function sidekickPrompt(ask: (prompt: string) => Operation<string>): IdentityComponent {
   return {
     name: "Sidekick.Prompt",
-    origin: `${ASK_SIDEKICK_ORIGIN}#Sidekick.Prompt`,
+    origin: `${CHANGE_WITH_SIDEKICK_ORIGIN}#Sidekick.Prompt`,
     forms: ["paired"],
     props: { type: "object", properties: {}, additionalProperties: false },
     returns: { type: "string" },
@@ -536,7 +536,7 @@ function sidekickPrompt(ask: (prompt: string) => Operation<string>): IdentityCom
 
 const passageText: IdentityComponent = {
   name: "Sidekick.Text",
-  origin: `${ASK_SIDEKICK_ORIGIN}#Sidekick.Text`,
+  origin: `${CHANGE_WITH_SIDEKICK_ORIGIN}#Sidekick.Text`,
   forms: ["self-closing"],
   props: {
     type: "object",
@@ -553,13 +553,13 @@ const passageText: IdentityComponent = {
 };
 
 /**
- * Run an Ask Sidekick template to its replacement text.
+ * Run the change template to its replacement text.
  *
  * `ask` is the only effect the template has. Nothing is retained: the execution keeps its records
  * in memory and ends with this operation. Failing before the template asks anything is a
  * {@link PassageRequestError}, because nothing was sent.
  */
-export function* runAskSidekick(
+export function* runChangeWithSidekick(
   source: string,
   request: PassageRequest,
   ask: (prompt: string) => Operation<string>,
@@ -578,7 +578,7 @@ export function* runAskSidekick(
       yield* installNoEffectsBoundary();
       const execution = yield* executeInstalled(
         {
-          ...retainedSource("<ask-sidekick>", ASK_SIDEKICK_ROOT),
+          ...retainedSource("<change-with-sidekick>", CHANGE_WITH_SIDEKICK_ROOT),
           stream: new InMemoryStream(),
           includes: [],
           props: {
@@ -594,8 +594,8 @@ export function* runAskSidekick(
           {
             declarations: [
               Markdown({
-                name: ASK_SIDEKICK_COMPONENT,
-                origin: ASK_SIDEKICK_ORIGIN,
+                name: CHANGE_WITH_SIDEKICK_COMPONENT,
+                origin: CHANGE_WITH_SIDEKICK_ORIGIN,
                 source,
                 digest: sourceDigest(source),
                 forms: ["self-closing"],
@@ -632,7 +632,7 @@ function runDetached(
   return scoped(function* () {
     const [scope, destroy] = createScope();
     yield* ensure(() => destroy());
-    return yield* scope.run(() => runAskSidekick(source, request, ask));
+    return yield* scope.run(() => runChangeWithSidekick(source, request, ask));
   });
 }
 
@@ -746,7 +746,7 @@ function isCancelledError(error: Error, cancelledByRun: boolean): boolean {
  */
 export function* createBuiltinPassageProgram(
   dispatch: SidekickDispatch,
-  readTemplate: () => Operation<string> = () => readPackagedDocument(ASK_SIDEKICK_DOCUMENT),
+  readTemplate: () => Operation<string> = () => readPackagedDocument(CHANGE_WITH_SIDEKICK_DOCUMENT),
 ): Operation<PassageProgram> {
   const owner = yield* useScope();
   let fallbackScanner: SecretScanner | undefined;

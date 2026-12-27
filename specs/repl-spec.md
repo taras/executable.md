@@ -692,7 +692,7 @@ outbound selected text is screened under the same secret disclosure rules as
 file reads before joining Sidekick's queue.
 
 Each passage request is one exchange in Sidekick's dispatch queue. The packaged
-Markdown component `Editor.AskSidekick` writes the prompt from the document path,
+Markdown component `Editor.ChangeWithSidekick` writes the prompt from the document path,
 selected lines, exact selected text and instruction, and decides what each reply
 is worth. It expands as an ordinary named component, so Component middleware
 installed in its execution can surround or refuse it. That execution is
