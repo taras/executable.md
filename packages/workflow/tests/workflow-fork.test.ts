@@ -94,12 +94,10 @@ describe("Tier WFK — forkability and fork selection", () => {
       { id: "e5", event: retained("github_search", "search:octo/project"), root: ROOT_B },
       { id: "e6", event: retained("sleep", "sleep:abc"), root: ROOT_B },
       { id: "e7", event: closed("root"), root: ROOT_B },
-      // Adds a retained workflow-run read, which a fork restores without GitHub.
       { id: "e8", event: retained("github_actions_runs", "runs:octo/project"), root: ROOT_B },
     ]);
 
     expect(forkability.map((entry) => entry.forkable)).toEqual([
-      // Expects the added read to leave the history forkable.
       true,
       true,
       true,

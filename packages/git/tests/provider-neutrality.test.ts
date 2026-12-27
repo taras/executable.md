@@ -30,14 +30,12 @@ const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
 
 // The bundled vocabulary names GitHub features in their declarations.
 const VOCABULARY_NAMES: Readonly<Record<string, RegExp>> = {
-  // Exempts the workflow-run vocabulary's own names and prose, and nothing else.
   "packages/git/src/composition/components/GitHubActionsRuns.ts":
     /\b(?:GitHubActionsRuns(?:Api)?|githubActionsRunsRegistrations|GitHub(?=\.Actions\.Runs| Actions| limits runs filtered by)|executablemd\.git\.github\.actions\.runs)\b/gu,
   "packages/git/src/composition/components/GitHubSearch.ts":
     /\b(?:GitHubSearch|GitHubSearchApi|githubSearchRegistration|GitHub\.Search|GitHub(?= search provider|'s| repository| response object)|executablemd\.git\.github\.search)\b/gu,
   "packages/git/src/composition/components/PullRequestReads.ts": /\bGitHub Actions\b/gu,
   "packages/git/src/composition/installation.ts":
-    // Also exempts the names this module registers the workflow-run reads by.
     /\b(?:githubSearchRegistration|GitHubSearch\.ts|githubActionsRunsRegistrations|GitHubActionsRuns\.ts)\b/gu,
   "packages/git/src/composition/pull-request-read-execution.ts": /\bGitHubSearch\.ts\b/gu,
 };

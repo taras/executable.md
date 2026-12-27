@@ -41,7 +41,6 @@
 
 import { useProjectItems } from "../composition/project-items.ts";
 import { useGitHubSearch } from "../composition/github-search.ts";
-// Installs the workflow-run reads for an ordinary run.
 import { useGitHubActionsRuns } from "../composition/github-actions-runs.ts";
 import { useScope } from "effection";
 import type { Operation, Scope } from "effection";
@@ -618,7 +617,6 @@ export function* useRunComposition(options: RunCompositionOptions): Operation<vo
     gitHubPullRequestReadResolver(gitHubReads),
     // deno-lint-ignore require-yield
     function* (selection, element) {
-      // Answers only for a selection this execution made, and names the asking element.
       return selections.authenticate(selection, () => new RepositorySelectionError(element))
         .checkout.origin;
     },

@@ -64,9 +64,7 @@ const OPERATIONS: readonly { readonly name: string; readonly source: string }[] 
     name: "PullRequest.Checks",
     source: `<PullRequest.Checks url="https://github.com/o/r/pull/1" as="v" />`,
   },
-  // Expects the listing to report an absent provider.
   { name: "GitHub.Actions.Runs", source: `<GitHub.Actions.Runs as="v" />` },
-  // Expects the single read to report an absent provider.
   { name: "GitHub.Actions.Runs.Get", source: `<GitHub.Actions.Runs.Get id={1} as="v" />` },
   {
     name: "Project.Fields",
@@ -100,9 +98,7 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
-  // Expects every runtime to register the listing.
   "GitHub.Actions.Runs",
-  // Expects every runtime to register the single read.
   "GitHub.Actions.Runs.Get",
   "Project.Fields",
   "Project.Items",

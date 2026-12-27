@@ -245,9 +245,7 @@ describe("one registry for every repository operation, and the policy an executi
     // this vocabulary registers the same twenty-one, which is what says the names
     // exist — to a run, to validation and to `xmd syntax` alike.
     const registered = COMPOSITION_REGISTRATIONS.map((entry) => entry.name);
-    // Expects the two workflow-run reads beside the earlier nineteen.
     expect(registered).toHaveLength(21);
-    // Expects every name to be registered once.
     expect(new Set(registered).size).toBe(21);
     expect(registered).toContain("Project.Fields");
     expect(registered).toContain("Project.Items");

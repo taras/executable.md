@@ -609,15 +609,11 @@ export function sameNumberedPage(
   page: number,
   alternatePath?: string,
 ): boolean {
-  // Parses the URL already admitted by the Link reader.
   const next = new URL(link);
-  // Copies the admitted query before substituting the next page number.
   const expected = new URLSearchParams(first.searchParams);
-  // Requires an immediately advancing page.
   expected.set("page", String(page));
   // Accepts GitHub's query parameter order.
   expected.sort();
-  // Compares the complete query, including any extra or repeated fields.
   next.searchParams.sort();
   // Keeps credentials on the API origin and the same resource.
   return (

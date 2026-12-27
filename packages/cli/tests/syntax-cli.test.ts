@@ -166,9 +166,7 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
-  // Expects the catalog to describe the listing.
   "GitHub.Actions.Runs",
-  // Expects the catalog to describe the single read.
   "GitHub.Actions.Runs.Get",
   "Project.Fields",
   "Project.Items",
@@ -275,49 +273,36 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entries.find((entry) => entry.name === "Git.Commit")?.as).toContain("object id");
     expect(entries.find((entry) => entry.name === "PullRequest.Reviews")?.as).toContain("Required");
     expect(entries.find((entry) => entry.name === "Git.Push")?.as).toBe(undefined);
-    // Checks each workflow-run read separately, so one cannot hide the other's metadata.
     for (const name of ["GitHub.Actions.Runs", "GitHub.Actions.Runs.Get"]) {
-      // Looks up the entry once for its form and optional-binding checks.
       const entry = entries.find((candidate) => candidate.name === name);
-      // Expects exactly the self-closing form, which is all the dispatcher accepts.
       expect(entry?.forms).toEqual(["self-closing"]);
       // Expects text return mode, which lets documents omit `as` and render JSON.
       expect(entry?.returnMode).toBe("text");
-      // Expects the default string return schema when `as` is optional.
       expect(entry?.returns).toEqual({ type: "string" });
     }
-    // Looks up the listing without changing the separate Get contract.
     const actionsRuns = entries.find((entry) => entry.name === "GitHub.Actions.Runs");
-    // Preserves the maintainer's approved wording and inline example.
     expect(actionsRuns?.description).toBe(
       "List GitHub Actions runs for the current repository. " +
         '`<GitHub.Actions.Runs workflow="ci.yml" branch="main" paginate as="pages" />` ' +
         "reads all available pages of CI runs on `main`, starting at the first page.",
     );
-    // Documents optional binding and JSON display for both listing modes.
     expect(actionsRuns?.as).toBe(
       "Optional. Binds one page with the total count and runs, or an ordered array of pages " +
         "with paginate enabled. Omit `as` to display the result as JSON.",
     );
-    // Documents automatic pagination as an optional boolean prop.
     expect(actionsRuns?.props).toMatchObject({
-      // Checks the boolean type and updated return wording.
       properties: {
-        // Expects paginate to describe returning an ordered page array.
         paginate: {
           type: "boolean",
           description: "Return all available pages in order, starting at `page`.",
         },
       },
     });
-    // Looks up the single read separately.
     const actionsRunGet = entries.find((entry) => entry.name === "GitHub.Actions.Runs.Get");
-    // Preserves the maintainer's approved Get description verbatim.
     expect(actionsRunGet?.description).toBe(
       "Get a GitHub Actions run by ID in the current repository. " +
         '`<GitHub.Actions.Runs.Get id={30433642} as="run" />` returns the latest attempt for run `30433642`.',
     );
-    // Verifies the approved optional `as` help for Get.
     expect(actionsRunGet?.as).toBe(
       "Optional. Binds the run record. Omit `as` to display the record as JSON.",
     );

@@ -60,7 +60,6 @@ import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import {
   denoPullRequestOperations,
   useDenoRepositoryOperations,
-  // Installs the workflow-run reads for an entry.
   useReplGitHubActionsRuns,
   useReplGitHubCheckLogs,
   useReplGitHubSearch,
@@ -332,30 +331,22 @@ export function* replRepositoryInstallation(
     *install() {
       yield* useEntryIssueTransport({});
       yield* useReplProjectItems(owner);
-      // Authenticates a selection for whichever GitHub read names itself here.
       const origin = function* (
         selection: RepositorySelection,
         element: string,
       ): Operation<string | undefined> {
-        // Builds the refusal in the asking element's name.
         const refuse = () =>
           new GitOperationAdmissionError(
             element,
             "the Repository in scope is not one this entry selected, so it names no checkout",
           );
-        // Reads this entry's state, which is gone once the entry ends.
         const entry = access();
-        // Stops a read that outlived its entry.
         if (entry === undefined) {
-          // Refuses before any repository question is asked.
           throw refuse();
         }
-        // Answers only for a selection this entry made.
         return yield* entry.selections.authenticate(selection, refuse).origin();
       };
-      // Installs search with its own element name.
       yield* useReplGitHubSearch(owner, (selection) => origin(selection, "<GitHub.Search>"));
-      // Installs both workflow-run reads, which pass their own element names.
       yield* useReplGitHubActionsRuns(owner, origin);
       yield* useReplGitHubCheckLogs(
         options.access?.project ?? options.projectCwd ?? (yield* cwd()),

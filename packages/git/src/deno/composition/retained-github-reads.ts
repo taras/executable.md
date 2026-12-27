@@ -17,9 +17,7 @@ import type { RepositorySelection } from "../../composition/selection.ts";
 import { useGitHubCheckLogs } from "./github-check-log.ts";
 import type { CheckLogRetention } from "./github-check-log.ts";
 import { denoGitHubSource } from "./github-host.ts";
-// Names search to the host when it authenticates a search's selection.
 import { SEARCH_ELEMENT } from "../../composition/components/GitHubSearch.ts";
-// Installs the workflow-run reads beside the other retained reads.
 import { useGitHubActionsRuns } from "./github-actions-runs.ts";
 import { useGitHubSearch } from "./github-search.ts";
 import { retainGitHubSearch } from "./pull-request-operations.ts";
@@ -82,17 +80,13 @@ export function* installRetainedGitHubReads(
   );
   yield* useGitHubSearch(
     options,
-    // Authenticates a search's selection in the search's own name.
     (selection) => retained.repository(selection, SEARCH_ELEMENT),
     undefined,
     resolved,
   );
-  // Retains both workflow-run reads under this run, with the same authorization.
   yield* useGitHubActionsRuns(
     resolved,
-    // Authenticates the selection in the name of whichever read asked.
     (selection, element) => retained.repository(selection, element),
-    // Asks whose run this is only once a read is admitted.
     () => retained.owner(),
   );
   yield* useGitHubPullRequestReads(options, resolved);

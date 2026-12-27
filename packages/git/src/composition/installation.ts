@@ -79,7 +79,6 @@ import {
 import { projectFieldsRegistration } from "./components/ProjectFields.ts";
 import { projectItemsRegistration } from "./components/ProjectItems.ts";
 import { githubSearchRegistration } from "./components/GitHubSearch.ts";
-// Supplies the workflow-run listing and single read.
 import { githubActionsRunsRegistrations } from "./components/GitHubActionsRuns.ts";
 import { issueRegistration } from "./components/Issue.ts";
 import IssueTracker, { props as issueTrackerProps } from "./components/IssueTracker.ts";
@@ -274,7 +273,6 @@ const EXTERNAL_OPERATIONS: readonly ComponentRegistration[] = [
   pullRequestRegistration,
   ...PULL_REQUEST_READ_KINDS.map(pullRequestReadRegistration),
   githubSearchRegistration,
-  // Registers both workflow-run reads for every command that carries this vocabulary.
   ...githubActionsRunsRegistrations,
   projectFieldsRegistration,
   projectItemsRegistration,
