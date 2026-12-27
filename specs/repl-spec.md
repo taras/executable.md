@@ -628,10 +628,13 @@ which sends its rendered body and answers with the raw reply text. Files,
 commands, HTTP and environment values are unavailable while it runs.
 
 The template is admitted whole before it runs, and anything it does not need is
-refused. It may write `<Let>`, `<Loop>`, `<If>`, `<Else>`, `<Sidekick.Prompt>`,
-`<SafeParse>`, `<Break>`, `<Fail>` and `<Return>`, each with exactly its own
-props, and no executable block. A binding is named by a quoted string. An
-expression is data by Core's generated-expression grammar over the bindings
+refused. It may write `<Let>`, `<Loop>`, `<If>`, `<Else>`,
+`<Sidekick.Prompt>`, `<Sidekick.Text>`, `<SafeParse>`, `<Break>`, `<Fail>` and
+`<Return>`, each with only its own props, and no executable block.
+`<Sidekick.Text value={props.selection} />` inserts a string as literal text,
+including braces and backslashes. Its optional `line` prop appends a newline
+even if the value already ends in one. A binding is named by a quoted string.
+An expression is data by Core's generated-expression grammar over the bindings
 already made there, a declared prop, a parse result's `ok` or
 `value.replacement`, `!` on one of those, or a counting binding with `+` or
 `===` and a whole number. A malformed definition, a refused form, or a template
