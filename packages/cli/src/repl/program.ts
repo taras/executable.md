@@ -3577,6 +3577,9 @@ function* drive(
      * the question; the step waits for its answer.
      */
     function* travel(direction: "back" | "forward"): Operation<void> {
+      if (broken !== undefined) {
+        return;
+      }
       const showing = yield* inputView(state, yield* screen.size(), false);
       const step = stepTo(state.backForward, direction === "back" ? -1 : 1);
       if (step === undefined || !travelAvailable(showing, direction)) {
@@ -3782,7 +3785,7 @@ function* drive(
       if (errorShown && action !== undefined && (yield* answerErrorPage(action))) {
         return false;
       }
-      if (!errorShown && action?.kind === "travel") {
+      if (action?.kind === "travel") {
         yield* travel(action.direction);
         return false;
       }
