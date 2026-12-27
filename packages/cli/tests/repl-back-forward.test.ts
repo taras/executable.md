@@ -10,7 +10,14 @@ import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenReading } from "./support/repl-page.ts";
-import { intoComposer, pasteDraft, pressNumber, typed } from "./support/screen-journeys.ts";
+import {
+  draftOpen,
+  draftShows,
+  intoComposer,
+  pasteDraft,
+  pressNumber,
+  typed,
+} from "./support/screen-journeys.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const OWNER = "packages/cli/tests/repl-back-forward.test.ts";
@@ -336,6 +343,40 @@ describe("Back and Forward while the editor asks", () => {
         "the Output again",
         (one) => roundShown(one) && !sourceShown(one),
       );
+    });
+
+    it(`reopens the Round editor it asked over, and lets it leave the question at ${at}`, function* () {
+      const { page } = yield* mounted(size);
+      yield* askedOnTheWayBack(page);
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the edited text",
+        (one) => one.shows("1 mine Another") && one.shows("Undo"),
+      );
+      yield* pasteDraft(page, "kept draft");
+
+      // Asked from the open Round editor, Keep editing opens it again as it is.
+      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Keep editing"));
+      expect(draftOpen(page.screen())).toBe(false);
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the Round editor again",
+        (one) => draftOpen(one) && draftShows(one, "kept draft") && one.focuses("New round draft"),
+      );
+      yield* page.type("!");
+      yield* page.until("typing at its caret", (one) => draftShows(one, "kept draft!"));
+
+      // Opening the Round editor over the question leaves it with the editor.
+      yield* go(page, "←", "the question again", (one) => one.focuses("Keep editing"));
+      expect(active(page, "←")).toBe(false);
+      yield* page.press("+ New Round");
+      yield* page.until(
+        "the Round editor",
+        (one) => draftOpen(one) && draftShows(one, "kept draft!"),
+      );
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+      yield* go(page, "Alt+ArrowRight", "the Round", roundShown);
     });
 
     it(`keeps the place and the history when saving meets a changed file at ${at}`, function* () {

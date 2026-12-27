@@ -51,6 +51,8 @@ export interface ReplPendingStep {
   readonly showing: ReplDestination;
   /** What the Round pane showed before the question took it. */
   readonly pane: ReplRoundPaneChoice;
+  /** Whether the Round editor stood over that pane, to open again if the step is not taken. */
+  readonly draft: boolean;
 }
 
 /** The members of a route that name a place rather than how it is being read. */
