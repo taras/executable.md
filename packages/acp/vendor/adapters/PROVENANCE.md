@@ -173,6 +173,29 @@ they never download producer inputs or repair output. Two private fresh setups
 prove reproducibility; distribution tests exercise the actual selected/emitted
 module and installed runtime. Build cache purity is checked by `verify:clean`.
 
+## Which session Claude's notices name
+
+When a person approves a plan with a "clear context" choice, the Claude adapter
+continues the same ACP session in a new Claude conversation. Its replies kept
+naming the ACP session, but notices such as a hook's reason for stopping named the
+new conversation. ACPX records and publishes only updates for the session it
+opened, so those notices were lost, and a turn that a hook stopped had an empty
+reply.
+
+The recipe names the ACP session in all thirteen of those places. Eleven are the
+lines of upstream
+[`bf0d25f`](https://github.com/agentclientprotocol/claude-agent-acp/commit/bf0d25f90dfbdeae5c5fa4ff60f4d85f197072aa),
+merged in claude-agent-acp#1153 and released in 0.82.0. The other two report a
+completed compaction (#1895). Upstream moved its own compaction messages to the
+ACP session in
+[`543a9a2`](https://github.com/agentclientprotocol/claude-agent-acp/commit/543a9a2f97429659bb28d09691a71e4c99e41ed5)
+(claude-agent-acp#1134) while also changing their lifecycle; this recipe keeps
+XMD's. Tier EA19 covers a hook's reason, a compaction and the context reading
+after it.
+
+A later load or resume still reopens the conversation from before the approval.
+Upstream ended that in 0.117.1 by removing the choice.
+
 ## How one reaches the disk
 
 `packages/acp/src/adapter-snapshots.ts` materializes a snapshot under its own

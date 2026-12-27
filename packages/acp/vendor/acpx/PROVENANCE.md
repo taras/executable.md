@@ -280,16 +280,22 @@ it. Reopened, attached and configured sessions already know their id. The
 runtime advertises no `subagents` client capability, and without it the embedded
 Codex adapter reports subagent work under the root session.
 
-The embedded Claude adapter sends some secondary updates under the Claude SDK's
-own session id: compaction and informational notices, local command output,
-memory recall and denied-permission activity, tool progress, command-list
-changes and mid-turn context readings. That id equals the ACP session id for
-created, resumed and attached sessions, which the adapter confirms before
+The embedded Claude adapter names the ACP session in every update it sends,
+including compaction and informational notices, local command output, memory
+recall and denied-permission activity, tool progress, command-list changes and
+mid-turn context readings. The Claude SDK's own session id equals the ACP session
+id for created, resumed and attached sessions, which the adapter confirms before
 answering. It differs after a person approves a plan with a "clear context"
 option, because the adapter then continues the same ACP session in a new Claude
-conversation. The released filter drops those secondary updates from that point.
-Reply text, ordinary tool calls, the acceptance marker and the end-of-turn result
-use the ACP session id and are unaffected.
+conversation. Version 0.70.0 named that conversation in those secondary updates,
+and the released filter dropped them. XMD's adapter recipe carries the upstream
+correction, described in `../adapters/PROVENANCE.md`, so the filter now accepts
+them.
+
+One clear-context problem remains, and neither the filter nor that correction
+changes it. A later load or resume reopens the Claude conversation from before
+the approval, so a next Prompt that reopens the session does not continue the
+work done after it.
 
 ## Released process helper timeout
 
