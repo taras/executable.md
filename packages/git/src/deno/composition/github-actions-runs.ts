@@ -375,7 +375,7 @@ function validResponse<T>(value: T | undefined, element: string): T {
   // Rejects an invalid page or run as a whole.
   if (value === undefined) {
     // Withholds the response body.
-    throw new Error(`${element}: GitHub returned an invalid workflow run response.`);
+    throw new Error(`${element}: GitHub returned unexpected data for this Actions request.`);
   }
   // Returns the validated observation.
   return value;
