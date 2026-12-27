@@ -838,6 +838,9 @@ Effection.
    complete executables remain intact and a failed setup leaves no valid
    readiness certificate.
 
+`scripts/verify-clean-bun.ts` proves this sequence for a commit in a disposable
+clone ([testing spec](testing-spec.md#verify-a-commit-from-a-clean-bun-checkout)).
+
 `ci.yml`'s `standalone-bun-inputs` job runs on `ubuntu-24.04`, verifies Deno
 2.9.5, and uploads `bun-markdown` and `bun-markdown-tty` alongside
 `standalone-bun-inputs`. After the existing suites, every `standalone-bun` row
