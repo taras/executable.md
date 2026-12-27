@@ -27,6 +27,7 @@ import {
   parseWeightSource,
   PROVENANCE_VARIABLES,
   RUN_FIELDS,
+  runAttemptFrom,
   runIdentityFrom,
   TestWeightsError,
   weightsFile,
@@ -41,6 +42,7 @@ import type {
   WeightSource,
 } from "../lib/test-weights.ts";
 import {
+  assembleJourneyMeasurements,
   assembleMeasurements,
   assembleTestWeights,
   measureJourneys,
@@ -1038,6 +1040,209 @@ describe("assembling the measurement", () => {
     expect(reason).toContain(`node is failed: 1 of 2 files passed; ${BETA} exited 3`);
     expect(yield* exists(weightsFile(root))).toBe(false);
     expect(yield* stagedNames(root)).toEqual([]);
+  });
+});
+
+/** What an older run left committed: its own provenance, and different journeys. */
+const COMMITTED: TestWeights = {
+  ...WITH_JOURNEYS,
+  source: {
+    ...SOURCE,
+    commit: "f".repeat(40),
+    runUrl: "https://github.com/taras/executable.md/actions/runs/7",
+    attempt: 3,
+    node: "v20.0.0",
+  },
+};
+
+const RUN = { commit: SOURCE.commit, runUrl: SOURCE.runUrl, attempt: SOURCE.attempt };
+
+/** A checkout with committed weights and a directory of journey records. */
+function* installation(
+  records: Measurements["journeys"],
+  committed: TestWeights = COMMITTED,
+): Operation<{ root: URL; output: URL }> {
+  const root = yield* workspace();
+  const output = new URL("measurements/", root);
+  yield* ensureDir(output);
+  yield* writeTextFile(weightsFile(root), formatTestWeights(committed));
+  for (const host of BENCH_HOSTS) {
+    const record = records[host];
+    if (record !== undefined) {
+      yield* writeTextFile(benchMeasurementFile(output, host), formatBenchMeasurement(record));
+    }
+  }
+  return { root, output };
+}
+
+describe("installing one run's journeys alone", () => {
+  it("replaces only the journeys, with or without earlier ones", function* () {
+    for (const committed of [COMMITTED, { ...VALID, source: COMMITTED.source }]) {
+      const { root, output } = yield* installation(allJourneys(), committed);
+      // What the run's unfinished runtime left behind has no say here.
+      yield* writeTextFile(
+        measurementFile(output, "deno"),
+        formatRuntimeMeasurement(complete("deno", { status: "partial", measured: [] })),
+      );
+
+      const weights = yield* assembleJourneyMeasurements(root, output, RUN);
+      yield* writeTestWeights(weightsFile(root), weights);
+
+      expect(parseTestWeights(yield* readTextFile(weightsFile(root)))).toEqual({
+        version: 1,
+        source: COMMITTED.source,
+        runtimes: VALID.runtimes,
+        benchJourneys: {
+          "macos-latest": {
+            source: BENCH_SOURCES["macos-latest"],
+            files: { [FIRST_JOURNEY]: 30, [NESTED_JOURNEY]: 40 },
+          },
+          "ubuntu-latest": {
+            source: BENCH_SOURCES["ubuntu-latest"],
+            files: { [FIRST_JOURNEY]: 30, [NESTED_JOURNEY]: 40 },
+          },
+        },
+      });
+      expect(yield* stagedNames(root)).toEqual([]);
+    }
+  });
+
+  it("refuses records that do not prove both hosts' whole corpus in one run", function* () {
+    const macos = BENCH_SOURCES["macos-latest"];
+    const withMacos = (overrides: Partial<BenchMeasurement>): Measurements["journeys"] => ({
+      ...allJourneys(),
+      "macos-latest": completeJourneys("macos-latest", overrides),
+    });
+    const measured = completeJourneys("macos-latest").measured;
+    const elsewhere = "examples/repl-bench/journeys/elsewhere.test.md";
+    const otherRun = "https://github.com/taras/executable.md/actions/runs/2";
+    const cases: Array<[string, Measurements["journeys"], string]> = [
+      ["no record", {}, "no measurement was recorded for macos-latest journeys, ubuntu-latest"],
+      [
+        "one host",
+        { "macos-latest": completeJourneys("macos-latest") },
+        "no measurement was recorded for ubuntu-latest journeys",
+      ],
+      [
+        "a partial host",
+        withMacos({ status: "partial", measured: measured.slice(0, 1) }),
+        "macos-latest journeys is partial: 1 of 2 files passed",
+      ],
+      [
+        "a partial host that had measured everything",
+        withMacos({ status: "partial" }),
+        "macos-latest journeys is partial: 2 of 2 files passed",
+      ],
+      [
+        "a failed host",
+        withMacos({
+          status: "failed",
+          measured: measured.slice(0, 1),
+          failure: { file: NESTED_JOURNEY, status: 1 },
+        }),
+        `macos-latest journeys is failed: 1 of 2 files passed; ${NESTED_JOURNEY} exited 1`,
+      ],
+      [
+        "another commit",
+        withMacos({ source: { ...macos, commit: "a".repeat(40) } }),
+        "macos-latest journeys was measured with commit",
+      ],
+      [
+        "another run",
+        withMacos({ source: { ...macos, runUrl: otherRun } }),
+        "macos-latest journeys was measured with runUrl",
+      ],
+      [
+        "another attempt",
+        withMacos({ source: { ...macos, attempt: 2 } }),
+        "macos-latest journeys was measured with attempt 2, not 1",
+      ],
+      [
+        "another host's runner",
+        withMacos({ source: { ...macos, runner: "ubuntu-latest" } }),
+        "source.runner is ubuntu-latest, not macos-latest",
+      ],
+      [
+        "another host's platform",
+        withMacos({ source: { ...SOURCE, runner: "macos-latest" } }),
+        "source.deno does not name a macos-latest target",
+      ],
+      [
+        "another host's record under this host's name",
+        { ...allJourneys(), "macos-latest": completeJourneys("ubuntu-latest") },
+        "the macos-latest journeys record describes ubuntu-latest",
+      ],
+      [
+        "another Deno release",
+        withMacos({ source: { ...macos, deno: macos.deno.replace("2.9.5", "2.9.4") } }),
+        "was measured with deno deno 2.9",
+      ],
+      [
+        "another Node",
+        withMacos({ source: { ...macos, node: "v24.0.0" } }),
+        "was measured with node",
+      ],
+      ["another Bun", withMacos({ source: { ...macos, bun: "1.4.0" } }), "was measured with bun"],
+      [
+        "a journey never measured",
+        withMacos({ measured: measured.slice(0, 1) }),
+        `macos-latest journeys has no measurement for 1 applicable files: ${NESTED_JOURNEY}`,
+      ],
+      [
+        "a journey measured twice",
+        withMacos({ measured: [...measured, ...measured.slice(1)] }),
+        `macos-latest journeys measured more than once: ${NESTED_JOURNEY}`,
+      ],
+      [
+        "a journey this checkout does not hold",
+        withMacos({
+          applicable: [elsewhere, FIRST_JOURNEY, NESTED_JOURNEY],
+          measured: [...measured, { file: elsewhere, ms: 5 }],
+        }),
+        `macos-latest journeys measured files this checkout does not apply: ${elsewhere}`,
+      ],
+    ];
+
+    for (const [what, records, reason] of cases) {
+      const { root, output } = yield* installation(records);
+      const refused = yield* refusalOf(() => assembleJourneyMeasurements(root, output, RUN));
+      expect({ what, named: refused.includes(reason), refused }).toEqual({
+        what,
+        named: true,
+        refused,
+      });
+    }
+  });
+
+  it("refuses a pair of records from a run other than the one named", function* () {
+    const { root, output } = yield* installation(allJourneys());
+    const refused = yield* refusalOf(() =>
+      assembleJourneyMeasurements(root, output, { ...RUN, attempt: 2 }),
+    );
+    for (const host of BENCH_HOSTS) {
+      expect(refused).toContain(`${host} journeys was measured with attempt 1, not 2`);
+    }
+  });
+
+  it("needs the run's commit, URL and attempt, and no runner", function* () {
+    const environment: Record<string, string> = {
+      WEIGHTS_COMMIT: RUN.commit,
+      WEIGHTS_RUN_URL: RUN.runUrl,
+      WEIGHTS_ATTEMPT: "1",
+    };
+    expect(runAttemptFrom((name) => environment[name])).toEqual(RUN);
+    for (const variable of Object.keys(environment)) {
+      const partial: Record<string, string> = { ...environment, [variable]: "" };
+      expect(() => runAttemptFrom((name) => partial[name])).toThrow(variable);
+    }
+  });
+
+  it("refuses when there are no committed weights to keep", function* () {
+    const { root, output } = yield* installation(allJourneys());
+    yield* writeTextFile(weightsFile(root), "{}");
+    expect(yield* refusalOf(() => assembleJourneyMeasurements(root, output, RUN))).toContain(
+      "weights.version",
+    );
   });
 });
 

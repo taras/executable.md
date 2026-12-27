@@ -7,6 +7,7 @@
  *   deno task weights:measure <deno|node|bun> <directory>
  *   deno task weights:measure journeys <macos-latest|ubuntu-latest> <directory>
  *   deno task weights:measure assemble <directory>
+ *   deno task weights:measure assemble-journeys <directory>
  *
  * The first form writes `<directory>/test-weights-<runtime>.json` and keeps it
  * current file by file, so a job that is cut off still leaves the files it
@@ -14,7 +15,10 @@
  * `<directory>/test-weights-journeys-<host>.json`, and refuses provenance from
  * any other host. The third reads all five records from `<directory>` and writes
  * `test-weights.json` only when every job completed in the same run under the
- * same toolchain and covered exactly the corpus this checkout applies.
+ * same toolchain and covered exactly the corpus this checkout applies. The
+ * fourth reads only the two journey records, under the same rules, and replaces
+ * the journey section of the committed file. It leaves the runtime weights and
+ * their provenance alone.
  * This is the only command that writes those weights. It is meant to run on the
  * hosted runner the CI suites run on, through
  * `.github/workflows/measure-test-weights.yml`, because a weight measured
@@ -34,6 +38,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  assembleJourneyMeasurements,
   assembleMeasurements,
   measureJourneys,
   measureRuntime,
@@ -45,12 +50,13 @@ import {
   measurementFile,
   parseBenchHost,
   parseBenchSource,
+  runAttemptFrom,
   runIdentityFrom,
   TestWeightsError,
   weightsFile,
   weightSourceFrom,
 } from "./lib/test-weights.ts";
-import type { RunIdentity, WeightSource } from "./lib/test-weights.ts";
+import type { RunAttempt, TestWeights, WeightSource } from "./lib/test-weights.ts";
 import { parseRuntime, RUNTIMES } from "./runtime-test-exclusions.ts";
 
 const repoRoot = new URL("../", import.meta.url);
@@ -59,6 +65,7 @@ const USAGE = [
   `usage: measure-test-weights.ts <${RUNTIMES.join("|")}> <directory>`,
   `       measure-test-weights.ts journeys <${BENCH_HOSTS.join("|")}> <directory>`,
   "       measure-test-weights.ts assemble <directory>",
+  "       measure-test-weights.ts assemble-journeys <directory>",
 ].join("\n");
 
 function* refuse(message: unknown): Operation<void> {
@@ -70,10 +77,15 @@ function directoryUrl(path: string): URL {
   return pathToFileURL(`${resolve(path)}/`);
 }
 
-function* assemble(directory: string | undefined): Operation<void> {
-  let identity: RunIdentity;
+/** Writes what `assembled` returns, for the run the environment names, or refuses. */
+function* assemble<Run extends RunAttempt>(
+  runFrom: (read: (variable: string) => string | undefined) => Run,
+  assembled: (root: URL, directory: URL, run: Run) => Operation<TestWeights>,
+  directory: string | undefined,
+): Operation<void> {
+  let run: Run;
   try {
-    identity = runIdentityFrom((variable) => Deno.env.get(variable));
+    run = runFrom((variable) => Deno.env.get(variable));
   } catch (error) {
     yield* refuse(error);
     return;
@@ -85,10 +97,7 @@ function* assemble(directory: string | undefined): Operation<void> {
 
   const target = weightsFile(repoRoot);
   try {
-    yield* writeTestWeights(
-      target,
-      yield* assembleMeasurements(repoRoot, directoryUrl(directory), identity),
-    );
+    yield* writeTestWeights(target, yield* assembled(repoRoot, directoryUrl(directory), run));
   } catch (error) {
     if (error instanceof TestWeightsError) {
       yield* refuse(error);
@@ -97,7 +106,7 @@ function* assemble(directory: string | undefined): Operation<void> {
     throw error;
   }
 
-  console.log(`wrote ${target.pathname} from ${identity.runUrl} attempt ${identity.attempt}`);
+  console.log(`wrote ${target.pathname} from ${run.runUrl} attempt ${run.attempt}`);
 }
 
 /** Time every journey, once the provenance is known to describe `host`. */
@@ -125,7 +134,11 @@ function* journeys(source: WeightSource, name = "", directory?: string): Operati
 main(function* () {
   const [command, directory, ...extra] = Deno.args;
   if (command === "assemble" && extra.length === 0) {
-    yield* assemble(directory);
+    yield* assemble(runIdentityFrom, assembleMeasurements, directory);
+    return;
+  }
+  if (command === "assemble-journeys" && extra.length === 0) {
+    yield* assemble(runAttemptFrom, assembleJourneyMeasurements, directory);
     return;
   }
 

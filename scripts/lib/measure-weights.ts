@@ -15,7 +15,7 @@ import { basename } from "node:path";
 import { replaceThroughStaging } from "./staged-write.ts";
 import { listBenchJourneys, runJourneys } from "./bench-journeys.ts";
 import { applicableTestFiles } from "./test-files.ts";
-import { runOneFile } from "./runtime-tests.ts";
+import { readTestWeights, runOneFile } from "./runtime-tests.ts";
 import {
   BENCH_HOSTS,
   benchMeasurementFile,
@@ -35,6 +35,7 @@ import type {
   BenchWeights,
   MeasuredFile,
   Measurement,
+  RunAttempt,
   RunIdentity,
   RuntimeMeasurement,
   TestWeights,
@@ -236,6 +237,95 @@ export interface Measurements {
   journeys: Partial<Record<BenchHost, BenchMeasurement>>;
 }
 
+function journeysName(host: BenchHost): string {
+  return `${host} journeys`;
+}
+
+function absentJourneys(measurements: Measurements["journeys"]): string[] {
+  return BENCH_HOSTS.filter((host) => measurements[host] === undefined).map(journeysName);
+}
+
+function refusedAssembly(problems: string[]): TestWeightsError {
+  return new TestWeightsError(
+    `the measurement cannot be assembled:\n${problems.map((problem) => `  ${problem}`).join("\n")}`,
+  );
+}
+
+/**
+ * Both hosts' journey weights, and every reason a recorded host cannot supply
+ * them. A host with no record leaves the weights out, for the caller to name
+ * beside whatever else is absent.
+ */
+function checkJourneys(
+  run: RunAttempt,
+  journeys: string[],
+  measurements: Measurements["journeys"],
+  reference: Reference | undefined,
+): { problems: string[]; weights: Record<BenchHost, BenchWeights> | undefined } {
+  const problems: string[] = [];
+  const weights: Partial<Record<BenchHost, BenchWeights>> = {};
+  for (const host of BENCH_HOSTS) {
+    const measurement = measurements[host];
+    if (measurement === undefined || reference === undefined) {
+      continue;
+    }
+    const name = journeysName(host);
+    if (measurement.host !== host) {
+      problems.push(`the ${name} record describes ${measurement.host}`);
+      continue;
+    }
+    problems.push(
+      ...provenanceProblems(
+        name,
+        measurement.source,
+        { ...run, runner: host },
+        reference,
+        (field, version) => (field === "deno" ? denoRelease(version) : version),
+      ),
+      ...completionProblems(name, measurement),
+      ...(measurement.status === "complete" ? coverageProblems(name, measurement, journeys) : []),
+    );
+    weights[host] = { source: measurement.source, files: measuredWeights(measurement) };
+  }
+  const { "macos-latest": macos, "ubuntu-latest": ubuntu } = weights;
+  return {
+    problems,
+    weights:
+      macos === undefined || ubuntu === undefined
+        ? undefined
+        : { "macos-latest": macos, "ubuntu-latest": ubuntu },
+  };
+}
+
+/**
+ * `weights` with its journey section replaced by both hosts' records of `run`.
+ *
+ * The runtime weights and their provenance are `weights`'s own: a run whose
+ * runtime measurement did not finish can still supply its journeys, and
+ * nothing here attributes a runtime weight to that run.
+ */
+function installJourneys(
+  weights: TestWeights,
+  run: RunAttempt,
+  journeys: string[],
+  measurements: Measurements["journeys"],
+): TestWeights {
+  const absent = absentJourneys(measurements);
+  const [first] = BENCH_HOSTS.flatMap((host) => {
+    const measurement = measurements[host];
+    return measurement ? [{ name: journeysName(host), source: measurement.source }] : [];
+  });
+  const bench = checkJourneys(run, journeys, measurements, first);
+  const problems = [
+    ...(absent.length > 0 ? [`no measurement was recorded for ${absent.join(", ")}`] : []),
+    ...bench.problems,
+  ];
+  if (problems.length > 0 || bench.weights === undefined) {
+    throw refusedAssembly(problems);
+  }
+  return { ...weights, benchJourneys: bench.weights };
+}
+
 /**
  * The committed weights, from one complete record per runtime and one complete
  * journey record per host.
@@ -255,9 +345,7 @@ export function assembleTestWeights(
   const problems: string[] = [];
   const absent = [
     ...RUNTIMES.filter((runtime) => measurements.runtimes[runtime] === undefined),
-    ...BENCH_HOSTS.filter((host) => measurements.journeys[host] === undefined).map(
-      (host) => `${host} journeys`,
-    ),
+    ...absentJourneys(measurements.journeys),
   ];
   if (absent.length > 0) {
     problems.push(`no measurement was recorded for ${absent.join(", ")}`);
@@ -288,43 +376,10 @@ export function assembleTestWeights(
     runtimes[runtime] = measuredWeights(measurement);
   }
 
-  const journeys: Partial<Record<BenchHost, BenchWeights>> = {};
-  for (const host of BENCH_HOSTS) {
-    const measurement = measurements.journeys[host];
-    if (measurement === undefined || reference === undefined) {
-      continue;
-    }
-    const name = `${host} journeys`;
-    if (measurement.host !== host) {
-      problems.push(`the ${name} record describes ${measurement.host}`);
-      continue;
-    }
-    problems.push(
-      ...provenanceProblems(
-        name,
-        measurement.source,
-        { ...identity, runner: host },
-        reference,
-        (field, version) => (field === "deno" ? denoRelease(version) : version),
-      ),
-      ...completionProblems(name, measurement),
-      ...(measurement.status === "complete"
-        ? coverageProblems(name, measurement, applied.journeys)
-        : []),
-    );
-    journeys[host] = { source: measurement.source, files: measuredWeights(measurement) };
-  }
-
-  const { "macos-latest": macos, "ubuntu-latest": ubuntu } = journeys;
-  if (
-    problems.length > 0 ||
-    reference === undefined ||
-    macos === undefined ||
-    ubuntu === undefined
-  ) {
-    throw new TestWeightsError(
-      `the measurement cannot be assembled:\n${problems.map((problem) => `  ${problem}`).join("\n")}`,
-    );
+  const bench = checkJourneys(identity, applied.journeys, measurements.journeys, reference);
+  problems.push(...bench.problems);
+  if (problems.length > 0 || reference === undefined || bench.weights === undefined) {
+    throw refusedAssembly(problems);
   }
 
   return {
@@ -336,7 +391,7 @@ export function assembleTestWeights(
       bun: reference.source.bun,
     },
     runtimes,
-    benchJourneys: { "macos-latest": macos, "ubuntu-latest": ubuntu },
+    benchJourneys: bench.weights,
   };
 }
 
@@ -354,7 +409,10 @@ export function* assembleMeasurements(
     runtimes: { deno: [], node: [], bun: [] },
     journeys: yield* listBenchJourneys(root),
   };
-  const measurements: Measurements = { runtimes: {}, journeys: {} };
+  const measurements: Measurements = {
+    runtimes: {},
+    journeys: yield* readJourneyRecords(directory),
+  };
 
   for (const runtime of RUNTIMES) {
     applied.runtimes[runtime] = yield* applicableTestFiles(runtime, root);
@@ -363,14 +421,35 @@ export function* assembleMeasurements(
       parseRuntimeMeasurement,
     );
   }
+  return assembleTestWeights(identity, applied, measurements);
+}
+
+/**
+ * Read only the two journey records from `directory` and install them in the
+ * weights the checkout at `root` commits, against the journeys it holds.
+ */
+export function* assembleJourneyMeasurements(
+  root: URL,
+  directory: URL,
+  run: RunAttempt,
+): Operation<TestWeights> {
+  return installJourneys(
+    yield* readTestWeights(root),
+    run,
+    yield* listBenchJourneys(root),
+    yield* readJourneyRecords(directory),
+  );
+}
+
+function* readJourneyRecords(directory: URL): Operation<Measurements["journeys"]> {
+  const measurements: Measurements["journeys"] = {};
   for (const host of BENCH_HOSTS) {
-    measurements.journeys[host] = yield* readRecord(
+    measurements[host] = yield* readRecord(
       benchMeasurementFile(directory, host),
       parseBenchMeasurement,
     );
   }
-
-  return assembleTestWeights(identity, applied, measurements);
+  return measurements;
 }
 
 function* readRecord<T>(
