@@ -17,6 +17,7 @@ import { chmod, realpath } from "node:fs/promises";
 import { API } from "@executablemd/runtime";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { ensure, withResolvers, scoped, sleep, spawn, until } from "effection";
+import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { decodeLocation, encodeLocation } from "../src/repl/route.ts";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
@@ -2187,6 +2188,67 @@ describe("Transcript ownership and immutable older chat readings", () => {
     expect(composerHolds(page.screen(), "not sent yet")).toBe(true);
     expect(trayFound(page.screen(), SEND)).toBe(1);
     expect(page.screen().shows("Back to current chat")).toBe(false);
+  });
+
+  it("SS4: Ask from a document beside an older chat returns to the current chat", function* () {
+    const project = yield* useTemporary("xmd-ss4-ask-");
+    yield* writeTextFile(join(project, "notes.md"), "# Notes\n\nA context witness.\n");
+    const host = yield* useMountedHost({ projectCwd: project, plugins: [editorPlugin] });
+    const { execution, older } = yield* scoped(function* () {
+      const page = yield* useReplPage({ host });
+      yield* twoChats(page);
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved older conversation");
+      }
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const page = yield* useReplPage({
+      host,
+      size: WIDE,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}&document=notes.md`,
+    });
+    const opened = yield* page.until(
+      "the document beside the older chat",
+      (one) => one.shows("A context witness.") && sidekickShows(one, "Older answer."),
+    );
+    assertReadOnly(opened);
+    const passage = opened.locate("A context witness.");
+    yield* page.drag(passage, {
+      row: passage.row,
+      column: passage.column + "A context witness.".length - 1,
+    });
+    yield* page.until("both passage actions", (one) => one.shows("Change   Ask"));
+    yield* page.press("Ask", { onRow: "Change   Ask" });
+    yield* page.until("the question box", (one) => one.shows("What do you want to know?"));
+    yield* page.type("Why is this here?");
+    host.fake.script({ reply: "<Output>It explains the release.</Output>" });
+    yield* page.key("Enter");
+    const answered = yield* page.until(
+      "the answer in the current chat",
+      (one) => sidekickShows(one, "It explains the release.") && composerFocused(one),
+    );
+    expect(sidekickShows(answered, "Newer answer.")).toBe(true);
+    expect(sidekickShows(answered, "Older answer.")).toBe(false);
+    yield* page.type("Follow-up");
+    yield* page.until("typing in the composer", (one) => composerHolds(one, "Follow-up"));
+
+    // The question chose no narrow view, so shrinking keeps the document a person went back to.
+    yield* page.click(page.screen().locate("# Notes"));
+    yield* page.until("the document caret", (one) => one.shows("Copy #L1"));
+    yield* page.resize(NARROW);
+    yield* page.until(
+      "the document at narrow",
+      (one) => one.size.columns === NARROW.columns && one.shows("A context witness."),
+    );
+    const left = decodeLocation(yield* leaveLocation(page));
+    if (!left.ok) {
+      throw left.error;
+    }
+    expect(left.value.view).toBe(undefined);
+    expect(left.value.sidekick).toBe(undefined);
   });
 
   it("SS4: the active chat keeps its controls, and a current update leaves the reading alone", function* () {

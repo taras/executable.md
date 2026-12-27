@@ -57,6 +57,7 @@ import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
+import { MOUNTED_AGENT } from "./support/mounted-repl.ts";
 import { intoComposer, typed } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-document-passage.test.ts";
@@ -1814,6 +1815,25 @@ function* dragText(page: ReplPage, text: string): Operation<void> {
 
 describe("Mounted Ask Retry", () => {
   beforeEach(journalBeforeEach(OWNER));
+
+  it("says in chat why a question never reached an agent that could not start", function* () {
+    const project = yield* useTemporary("xmd-mounted-question-start-");
+    yield* writeTextFile(join(project, "notes.md"), "# Notes\n\nA context witness.\n");
+    const page = yield* useReplPage({
+      size: { columns: 160, rows: 36 },
+      projectCwd: project,
+      plugins: [editorPlugin],
+    });
+    yield* openMountedDocument(page, "notes.md", "Notes open.");
+    yield* dragText(page, "A context witness.");
+    yield* page.until("both passage actions", (one) => one.shows("Change   Ask"));
+    yield* page.press("Ask", { onRow: "Change   Ask" });
+    yield* page.until("the question box", (one) => one.shows("What do you want to know?"));
+    yield* page.type("Why is this here?");
+    page.repl.fake.unavailable(MOUNTED_AGENT, new Error("the agent process is missing"));
+    yield* page.key("Enter");
+    yield* page.until("the reason", (one) => one.shows("the agent process is missing"));
+  });
 
   it("resends the original selection after the document changed, and its replies may only read", function* () {
     const project = yield* useTemporary("xmd-mounted-question-retry-");

@@ -495,6 +495,14 @@ export function* useSidekickDispatch(options: {
     if (new TextEncoder().encode(text).length > SIDEKICK_MESSAGE_BYTES) {
       return Err(new Error("A Sidekick message may contain at most 65536 UTF-8 bytes."));
     }
+    if (
+      answerOnly === true &&
+      (display === undefined ||
+        display.trim().length === 0 ||
+        new TextEncoder().encode(display).length > SIDEKICK_MESSAGE_BYTES)
+    ) {
+      return Err(new Error("A Sidekick question must show 1 to 65536 UTF-8 bytes of text."));
+    }
     if (!recover && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
       return Err(
         new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
@@ -615,7 +623,9 @@ export function* useSidekickDispatch(options: {
       stop,
       saved:
         answerOnly === true && display !== undefined
-          ? { text, display }
+          ? restoring || (origin.kind === "ui" && instruction === undefined)
+            ? { text, display }
+            : undefined
           : restoring || (origin.kind === "ui" && instruction?.from === "composer")
             ? text
             : undefined,

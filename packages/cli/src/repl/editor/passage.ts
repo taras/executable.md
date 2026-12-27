@@ -594,8 +594,15 @@ const passageText: IdentityComponent = {
     },
 };
 
-/** Render and enqueue a document question as one ordinary chat exchange. */
-export function createPassageQuestion(dispatch: SidekickDispatch) {
+/**
+ * Render and enqueue a document question as one ordinary chat exchange.
+ *
+ * `sent` receives the exchange, whose outcome belongs to the chat rather than the document.
+ */
+export function createPassageQuestion(
+  dispatch: SidekickDispatch,
+  sent: (exchange: SidekickExchange) => void = () => {},
+) {
   let scanner: SecretScanner | undefined;
   return function* (request: PassageRequest, current: () => boolean): Operation<Result<void>> {
     const valid = validateRequest(request);
@@ -663,11 +670,15 @@ export function createPassageQuestion(dispatch: SidekickDispatch) {
       if (!current()) {
         return Err(new PassageRequestError("The selected passage is no longer open."));
       }
-      const sent = yield* dispatch.send(prompt.value, undefined, {
+      const admitted = yield* dispatch.send(prompt.value, undefined, {
         display: `${request.instruction}\n\n${request.path} · ${lines}`,
         answerOnly: true,
       });
-      return sent.ok ? Ok(undefined) : sent;
+      if (!admitted.ok) {
+        return admitted;
+      }
+      sent(admitted.value);
+      return Ok(undefined);
     } catch (error) {
       return Err(
         new PassageRequestError(error instanceof Error ? error.message : "Ask could not finish.", {

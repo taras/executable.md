@@ -17,6 +17,7 @@ import {
 import type { SidekickDispatch, SidekickExchange } from "../src/repl/sidekick/dispatch.ts";
 import { ReplHost } from "../src/repl/host.ts";
 import { SidekickOwnerError } from "../src/repl/sidekick/owner.ts";
+import { SIDEKICK_MESSAGE_BYTES } from "../src/repl/sidekick/repository.ts";
 import { records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { awaited, awaitedFact } from "./support/mounted-repl.ts";
@@ -708,6 +709,66 @@ describe("shared Sidekick dispatch", () => {
       messages: ["Receipt alpha.", "Tax beta."],
     });
     expect(held.fake.prompts).toHaveLength(1);
+  });
+
+  it("takes only waiting editor questions, not their Retry or another origin's, for a clean Exit", function* () {
+    const held = yield* useHarness();
+    held.fake.script({ reply: "", manual: true });
+    const dispatch = yield* service(held);
+    yield* send(dispatch, "Already active.");
+    yield* held.fake.startedTurns(1);
+    const conversation = conversationOf(held);
+    if (conversation === undefined) {
+      throw new Error("the active turn has no conversation");
+    }
+    function* asks(
+      text: string,
+      instruction?: Parameters<SidekickDispatch["send"]>[1],
+    ): Operation<void> {
+      const sent = yield* dispatch.send(text, instruction, {
+        display: `${text} shown`,
+        answerOnly: true,
+      });
+      if (!sent.ok) {
+        throw sent.error;
+      }
+    }
+
+    yield* asks("Editor question.");
+    yield* asks("Retried question.", { from: "saved", conversation, message: 0, draft: 0 });
+    yield* SidekickOrigin.with({ kind: "acp", attachment: "client" }, () =>
+      asks("Client question."),
+    );
+    yield* SidekickOrigin.with({ kind: "todo" }, () => asks("Automatic question."));
+    const shown = dispatch.queue.pending.map((one) => one.text);
+    expect(shown).toEqual([
+      "Editor question. shown",
+      "Retried question. shown",
+      "Client question. shown",
+      "Automatic question. shown",
+    ]);
+    for (const display of [undefined, " \n", "é".repeat(SIDEKICK_MESSAGE_BYTES / 2 + 1)]) {
+      const refused = yield* dispatch.send("Unshowable question.", undefined, {
+        ...(display === undefined ? {} : { display }),
+        answerOnly: true,
+      });
+      expect(refused.ok).toBe(false);
+    }
+    expect(dispatch.queue.pending.map((one) => one.text)).toEqual(shown);
+
+    const saved = dispatch.closeQueue();
+    expect(saved).toEqual({
+      conversation,
+      messages: [{ text: "Editor question.", display: "Editor question. shown" }],
+    });
+    if (saved === undefined) {
+      throw new Error("the editor question was not saved");
+    }
+
+    // Restored and left waiting, it is saved again by the next Exit.
+    const reopened = yield* service(held);
+    yield* reopened.restoreQueue(saved);
+    expect(reopened.closeQueue()).toEqual(saved);
   });
 
   it("disposes unsaved pending handles when the live owner ends", function* () {

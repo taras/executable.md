@@ -7964,12 +7964,17 @@ export function documentControlled(
   state: ReplState,
   document: ReplDocumentReading | undefined,
   control: string,
-  questionSent = false,
+  questionSent?: { readonly narrow: boolean },
 ): ReplState {
-  if (questionSent) {
+  if (questionSent !== undefined) {
     return Object.freeze({
       ...state,
-      route: Object.freeze({ ...state.route, view: "sidekick", right: "sidekick" }),
+      route: Object.freeze({
+        ...state.route,
+        ...(questionSent.narrow ? { view: "sidekick" as const } : {}),
+        right: "sidekick",
+        sidekick: undefined,
+      }),
       sidekickTab: undefined,
       restore: Object.freeze({ kind: "message" }),
     });
