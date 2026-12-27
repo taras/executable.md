@@ -324,6 +324,32 @@ describe("the measurement command", () => {
     expect(yield* committedWeights()).toEqual(before);
   });
 
+  it("installs no journeys without their run's identity or records", function* () {
+    const before = yield* committedWeights();
+    const output = yield* useTempDirectory("measure-weights-");
+    const { WEIGHTS_COMMIT, WEIGHTS_RUN_URL, WEIGHTS_ATTEMPT } = COMPLETE;
+    const run = { WEIGHTS_COMMIT, WEIGHTS_RUN_URL, WEIGHTS_ATTEMPT };
+    const refused: Array<[Record<string, string>, string[], string]> = [
+      [{}, ["assemble-journeys", output], "WEIGHTS_COMMIT, WEIGHTS_RUN_URL, WEIGHTS_ATTEMPT;"],
+      [run, ["assemble-journeys"], "usage:"],
+      [
+        run,
+        ["assemble-journeys", output],
+        `no measurement was recorded for ${BENCH_HOSTS.map((host) => `${host} journeys`).join(", ")}`,
+      ],
+    ];
+
+    for (const [provenance, args, reason] of refused) {
+      const { code, stderr } = yield* measure(provenance, args);
+      expect({ args, code, named: stderr.includes(reason) }).toEqual({
+        args,
+        code: 1,
+        named: true,
+      });
+    }
+    expect(yield* committedWeights()).toEqual(before);
+  });
+
   it("is the only task that writes the weights", function* () {
     const manifest = object(
       JSON.parse(yield* readTextFile(new URL("deno.json", ROOT))),
@@ -695,7 +721,7 @@ describe("the measurement workflow", () => {
     expect(download?.with.path).toEqual("${{ runner.temp }}/measurements");
 
     const assembles = stepRunning(assemble, "weights:measure assemble");
-    expect(assembles.run).toContain('"$RUNNER_TEMP/measurements"');
+    expect(assembles.run).toEqual('deno task weights:measure assemble "$RUNNER_TEMP/measurements"');
     expect(assembles.env.WEIGHTS_COMMIT).toContain("github.sha");
     expect(assembles.env.WEIGHTS_RUN_URL).toContain("github.run_id");
     expect(assembles.env.WEIGHTS_ATTEMPT).toContain("github.run_attempt");

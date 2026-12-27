@@ -946,7 +946,8 @@ a missing or unknown host, a path that is not a journey document, a `runner`
 other than the host's key, and a Deno version string that names another
 platform. A file without the section is valid.
 
-`deno task weights:measure` is the only command that writes it, in two steps.
+`deno task weights:measure` is the only command that writes it: it measures,
+then assembles.
 
 `weights:measure <runtime> <directory>` measures one runtime. It runs each
 applicable file alone, in sorted order, through that runtime's exact one-file
@@ -979,7 +980,17 @@ Otherwise it refuses with every problem named and writes nothing — a file
 assembled from a runtime that failed halfway, or from two runs, would be
 indistinguishable from one measured on a healthy corpus.
 
-Both writes go through a staged copy of the invocation's own, so each is atomic
+`weights:measure assemble-journeys <directory>` installs a run's journeys when
+its runtime measurement did not finish. It reads only the two journey records
+from `<directory>` and holds them to the same rules, against the commit, run URL
+and attempt the environment names, each other's runtime versions and the
+checkout's journeys. It then replaces the `benchJourneys` section of the existing
+`test-weights.json`. Every runtime weight and the file's own `source` keep their
+values, so the file names one run for the runtimes and another for the journeys.
+It ignores runtime records, and refuses when `test-weights.json` is missing or
+invalid.
+
+These writes go through a staged copy of the invocation's own, so each is atomic
 and a cancelled run removes only its own staging. Ordinary verification never
 rewrites either.
 
@@ -1346,6 +1357,11 @@ journeys job has 90, its step 75; and assembly has 10, so the run's execution
 fits in 175 minutes; time queued for a runner is outside it. Committing that
 artifact is a deliberate act, which is what keeps the provenance true of the run
 that produced it. Milliseconds are never edited by hand.
+
+A run whose journey jobs both completed but whose runtime jobs did not has no
+artifact. Its two journey records can still be downloaded and installed with
+[`weights:measure assemble-journeys`](#versioned-weights). The runtimes then
+need a measurement of their own.
 
 Each runtime measuring job sets `XMD_TEST_ARTIFACTS` to the absolute workspace
 path `${{ github.workspace }}/.xmd/test-artifacts`. On failure or cancellation it

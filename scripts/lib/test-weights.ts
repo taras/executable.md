@@ -188,8 +188,11 @@ export const PROVENANCE_VARIABLES: Record<keyof WeightSource, string> = {
   bun: "WEIGHTS_BUN",
 };
 
+/** The provenance fields that name a run, whichever hosts it ran on. */
+export type RunAttempt = Pick<WeightSource, "commit" | "runUrl" | "attempt">;
+
 /** The provenance fields that name a run, as opposed to the toolchain that ran in it. */
-export type RunIdentity = Pick<WeightSource, "commit" | "runUrl" | "attempt" | "runner">;
+export type RunIdentity = RunAttempt & Pick<WeightSource, "runner">;
 
 /**
  * Every field of a run's identity, in one place.
@@ -245,11 +248,19 @@ export function weightSourceFrom(read: (variable: string) => string | undefined)
  */
 export function runIdentityFrom(read: (variable: string) => string | undefined): RunIdentity {
   const source = supplied(RUN_FIELDS, read);
+  return { ...parseRunAttempt(source), runner: text(source.runner, "source.runner") };
+}
+
+/** The run a journeys assembly belongs to, whose records each name their own runner. */
+export function runAttemptFrom(read: (variable: string) => string | undefined): RunAttempt {
+  return parseRunAttempt(supplied(["commit", "runUrl", "attempt"], read));
+}
+
+function parseRunAttempt(source: Record<string, unknown>): RunAttempt {
   return {
     commit: text(source.commit, "source.commit", COMMIT),
     runUrl: text(source.runUrl, "source.runUrl", RUN_URL),
     attempt: positiveInteger(source.attempt, "source.attempt"),
-    runner: text(source.runner, "source.runner"),
   };
 }
 
