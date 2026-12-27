@@ -267,6 +267,108 @@ describe("Back and Forward between documents", () => {
   }
 });
 
+/**
+ * Edit the second of two documents, go to the Round, back to the edited
+ * document, and Back again toward the first: the editor asks about the
+ * unsaved edits, with the Round still a step Forward.
+ */
+function* askedOnTheWayBack(page: ReplPage): Operation<void> {
+  yield* firstRound(page);
+  yield* open(page, "docs/release.md", "The first is in Rounds.");
+  yield* page.until("the first document", (one) => one.shows(" 3 Check that every"));
+  yield* open(page, "docs/other.md", "The second is in Rounds.");
+  const second = yield* page.until("the second document", (one) =>
+    one.shows("1 Another document."),
+  );
+  yield* page.click(second.locate("Another"));
+  yield* page.after(second.index);
+  yield* page.type("mine ");
+  yield* page.until("the edit", (one) => one.shows("1 mine Another"));
+  yield* pressNumber(page, 1);
+  yield* page.until("the Round", roundShown);
+  yield* go(page, "←", "the edited second document", (one) => one.shows("1 mine Another"));
+  yield* go(page, "←", "the question", (one) => one.focuses("Keep editing"));
+  expect(active(page, "←")).toBe(false);
+  expect(active(page, "→")).toBe(false);
+}
+
+function sourceShown(one: ScreenReading): boolean {
+  return one.shows("# Round one") && !one.shows(" 3 ");
+}
+
+describe("Back and Forward while the editor asks", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  for (const size of [WIDE, MEDIUM]) {
+    const at = `${size.columns}x${size.rows}`;
+
+    it(`records somewhere else chosen before the question is answered at ${at}`, function* () {
+      const { page } = yield* mounted(size);
+      yield* askedOnTheWayBack(page);
+
+      // Unanswered, the question stays the editor's, and choosing the Round
+      // ends the wait: Back works from there, and what is shown next is recorded.
+      yield* pressNumber(page, 1);
+      yield* page.until("the Round", roundShown);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(false);
+      yield* page.press("Source", { onRow: "Round 1" });
+      yield* page.until("the Source", sourceShown);
+      yield* go(page, "Alt+ArrowLeft", "the Output", (one) => roundShown(one) && !sourceShown(one));
+      expect(active(page, "→")).toBe(true);
+
+      // Back to the edited document, where its question still waits.
+      yield* go(page, "←", "the edited document and its question", (one) =>
+        one.focuses("Keep editing"),
+      );
+      expect(active(page, "←")).toBe(false);
+      expect(active(page, "→")).toBe(false);
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the edited text",
+        (one) => one.shows("1 mine Another") && one.shows("Undo"),
+      );
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+      yield* go(
+        page,
+        "Alt+ArrowRight",
+        "the Output again",
+        (one) => roundShown(one) && !sourceShown(one),
+      );
+    });
+
+    it(`keeps the place and the history when saving meets a changed file at ${at}`, function* () {
+      const { page, project } = yield* mounted(size);
+      yield* askedOnTheWayBack(page);
+      yield* writeTextFile(join(project, "docs/other.md"), "Changed elsewhere.\n");
+      yield* page.press("Save and open");
+      yield* page.until(
+        "the conflict",
+        (one) => one.shows("× Changed on disk since you opened it") && one.focuses("Keep editing"),
+      );
+      expect(active(page, "←")).toBe(false);
+      expect(active(page, "→")).toBe(false);
+      yield* page.key("Alt+ArrowLeft");
+      yield* sleep(100);
+      expect(page.screen().shows("× Changed on disk since you opened it")).toBe(true);
+
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the edited text",
+        (one) => one.shows("1 mine Another") && one.shows("Undo"),
+      );
+      expect(page.screen().shows(" 3 Check that every")).toBe(false);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+      // The history is where it was: Forward is the Round, Back asks again.
+      yield* go(page, "→", "the Round", roundShown);
+      yield* go(page, "←", "the edited document", (one) => one.shows("1 mine Another"));
+      yield* go(page, "Alt+ArrowLeft", "the question again", (one) => one.focuses("Keep editing"));
+    });
+  }
+});
+
 describe("Back and Forward beside running work", () => {
   beforeEach(journalBeforeEach(OWNER));
 

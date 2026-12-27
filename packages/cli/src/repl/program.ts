@@ -192,8 +192,14 @@ import {
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
-import { arrivedAt, destinationOf, recorded, stepTo } from "./back-forward.ts";
-import type { ReplRoundPaneChoice } from "./back-forward.ts";
+import {
+  arrivedAt,
+  destinationOf,
+  recorded,
+  samePlace,
+  stepTo,
+  waitingFor,
+} from "./back-forward.ts";
 import type { Json } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
@@ -228,7 +234,7 @@ import {
   NO_LIVE,
   resolveLocation,
 } from "./route.ts";
-import type { ReplRoute, ReplSidekickAvailability } from "./route.ts";
+import type { ReplSidekickAvailability } from "./route.ts";
 import { entryKey } from "./entries.ts";
 // The one gate, shared with the reduction. A pure decision module: the root
 // adds the slot it owns and nothing else crosses it.
@@ -3555,48 +3561,25 @@ function* drive(
       }
     }
 
-    /**
-     * A Back or Forward waiting on the document's question before it is adopted.
-     *
-     * Returning to a document the editor no longer holds may ask first whether
-     * to keep, save or discard the one it does. The question is shown at the
-     * step being returned to, and the history moves only once the document it
-     * names has opened. Any other answer puts back what was showing.
-     */
-    let pendingTravel:
-      | {
-          readonly at: number;
-          readonly path: string;
-          readonly shown: ReplRoute;
-          readonly prior: {
-            readonly route: ReplRoute;
-            readonly pane: ReplRoundPaneChoice;
-            readonly draftOpen: boolean | undefined;
-          };
-        }
-      | undefined;
-
     /** The facts a reduction reads about this process, as they stand. */
     function liveNow(): ReplLive {
       return liveOf(current, preparingOf(admitting), sidekickReading(state), documents?.current);
     }
 
     /**
-     * Show the step one move away, adopting it only once it shows.
+     * Show the step one move away, taking it only once it shows.
      *
      * A document the editor holds is revealed as it stands — text, caret,
      * selection and undo — without asking the editor to open it again. Any
      * other document is opened from disk at the step's line. A failed open
-     * says why and leaves the screen and the history as they were.
+     * says why and leaves the screen and the history as they were. An open
+     * the editor asks about first leaves the place where it is and draws only
+     * the question; the step waits for its answer.
      */
     function* travel(direction: "back" | "forward"): Operation<void> {
       const showing = yield* inputView(state, yield* screen.size(), false);
       const step = stepTo(state.backForward, direction === "back" ? -1 : 1);
-      if (
-        pendingTravel !== undefined ||
-        step === undefined ||
-        !travelAvailable(showing, direction)
-      ) {
+      if (step === undefined || !travelAvailable(showing, direction)) {
         return;
       }
       const target = step.destination.document;
@@ -3610,15 +3593,12 @@ function* drive(
           yield* remount();
           return;
         }
-        const prior = {
-          route: state.route,
-          pane: roundPaneChoice(state, documents.current),
-          draftOpen: state.draftOpen,
-        };
+        const pane = roundPaneChoice(state, documents.current);
+        const hidden = pane !== "document" || state.draftOpen === true;
         const opened = yield* documents.openLocation(target.path, target.line);
         if (!opened.ok) {
           // A document on screen says why itself; anywhere else the Round pane does.
-          if (prior.pane !== "document" || prior.draftOpen === true) {
+          if (hidden) {
             state = Object.freeze({
               ...state,
               refusal: opened.error.message,
@@ -3629,21 +3609,19 @@ function* drive(
           return;
         }
         if (opened.value.status === "prompted") {
-          // Shown where it is going, so the question is on the screen; adopted
-          // only once the document opens.
-          const asked = traveled(
-            state,
-            reading.model,
-            liveNow(),
-            step.destination,
-            state.backForward?.at ?? 0,
-          );
-          if (asked.state.refusal === undefined) {
+          const held = documents.current;
+          if (state.backForward !== undefined) {
             state = Object.freeze({
-              ...asked.state,
+              ...state,
+              ...choosingRoundPane(held, "document"),
+              backForward: waitingFor(state.backForward, {
+                at: step.at,
+                destination: step.destination,
+                showing: destinationOf(state.route, "document", held),
+                pane,
+              }),
               restore: Object.freeze({ kind: "reveal" as const, key: "document:control:keep" }),
             });
-            pendingTravel = { at: step.at, path: opened.value.path, shown: state.route, prior };
           }
           yield* remount();
           return;
@@ -3658,39 +3636,64 @@ function* drive(
     }
 
     /**
-     * Settle a Back or Forward that was waiting on the document's question,
-     * then record what the screen shows.
+     * End a step that was waiting on the editor's question, once its answer
+     * or another choice has ended it.
      *
-     * Recorded only where Back and Forward are drawn. A caret on another line
-     * of the same document updates the step it is on; any other place is a
-     * new step.
+     * Taken when the document it names has opened. Ended without moving when
+     * somewhere else was chosen in the meantime, which is then recorded as any
+     * choice is. Otherwise, once the question is gone, the Round pane shows
+     * again what it showed before it, and the history stays where it was.
+     * Before the reading is projected, because taking the step may name
+     * another history position.
      */
-    function recordDestination(size: ReplTerminalSize): void {
-      const held = documents?.current;
-      const pending = pendingTravel;
-      if (pending !== undefined) {
-        if (held?.prompting === true) {
-          return;
-        }
-        pendingTravel = undefined;
-        if (held?.path === pending.path && state.backForward !== undefined) {
-          state = Object.freeze({
-            ...state,
-            backForward: arrivedAt(state.backForward, pending.at),
-          });
-        } else if (state.route === pending.shown) {
-          state = Object.freeze({
-            ...state,
-            route: pending.prior.route,
-            ...choosingRoundPane(held, pending.prior.pane),
-            draftOpen: pending.prior.draftOpen,
-          });
-        }
-      }
-      const profile = profileFor(size);
-      if (profile !== "wide" && profile !== "medium") {
+    function settleTravel(): void {
+      const history = state.backForward;
+      const pending = history?.pending;
+      if (history === undefined || pending === undefined) {
         return;
       }
+      const held = documents?.current;
+      if (held?.prompting !== true && held?.path === pending.destination.document?.path) {
+        const taken = traveled(
+          { ...state, backForward: arrivedAt(history, history.at) },
+          reading.model,
+          liveNow(),
+          pending.destination,
+          pending.at,
+        );
+        state = taken.state;
+        return;
+      }
+      const showing = destinationOf(state.route, roundPaneChoice(state, held), held);
+      if (!samePlace(showing, pending.showing)) {
+        state = Object.freeze({ ...state, backForward: arrivedAt(history, history.at) });
+        return;
+      }
+      if (held?.prompting === true) {
+        return;
+      }
+      state = Object.freeze({
+        ...state,
+        ...choosingRoundPane(held, pending.pane),
+        backForward: arrivedAt(history, history.at),
+      });
+    }
+
+    /**
+     * Record what the screen shows, where Back and Forward are drawn.
+     *
+     * A caret on another line of the same document updates the step it is on;
+     * any other place is a new step. Nothing is recorded while a step waits.
+     */
+    function recordDestination(size: ReplTerminalSize): void {
+      const profile = profileFor(size);
+      if (
+        (profile !== "wide" && profile !== "medium") ||
+        state.backForward?.pending !== undefined
+      ) {
+        return;
+      }
+      const held = documents?.current;
       const history = recorded(
         state.backForward,
         destinationOf(state.route, roundPaneChoice(state, held), held),
@@ -5448,6 +5451,7 @@ function* drive(
       // History selection and resizing alike. Here rather than in a reduction
       // because publication is the owner's, not a keystroke's.
       state = askingFor(state, askingNow(), focused);
+      settleTravel();
 
       if (liveScreen !== undefined && generation !== liveScreen.generation) {
         yield* cancelClipboardCopy();

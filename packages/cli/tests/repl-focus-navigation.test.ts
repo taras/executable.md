@@ -484,6 +484,8 @@ describe("region navigation: the keys the decoder names", () => {
     // Every other Alt chord is still dropped whole, its letter included:
     // `ESC b` and `ESC f` may be a word motion, not Back and Forward.
     expect(named("\x1bb\x1bf\x1ba\x1b[1;5D")).toEqual([]);
+    // Shift+Alt arrows are not Back and Forward.
+    expect(named("\x1b[1;4D\x1b[1;4C")).toEqual([]);
     // Shift+Tab in both of its spellings stays Backtab.
     expect(named("\x1b[Z\x1b[9;2u")).toEqual(["Backtab", "Backtab"]);
   });

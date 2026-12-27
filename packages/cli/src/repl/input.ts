@@ -117,14 +117,22 @@ const EXTENDING: ReadonlySet<ReplKey> = new Set<ReplKey>([
  * The Alt chords that are keys rather than letters.
  *
  * Alt+Up and Alt+Down step to the neighbouring control from inside a field,
- * whose plain arrows move its caret. Alt+Left and Alt+Right go Back and
- * Forward. Each is an arrow the terminal reported with its Alt modifier: `ESC b`
- * and `ESC f` decode as Alt with a letter and stay dropped. They carry no text,
- * so naming them cannot type the letter a chord was pressed with.
+ * whose plain arrows move its caret. They carry no text, so naming them cannot
+ * type the letter a chord was pressed with.
  */
 const ALT_KEYS: ReadonlyMap<string, ReplKey> = new Map([
   ["ArrowUp", "Alt+ArrowUp"],
   ["ArrowDown", "Alt+ArrowDown"],
+]);
+
+/**
+ * Back and Forward: Alt+Left and Alt+Right, without Shift.
+ *
+ * Only an arrow the terminal reported with its Alt modifier. `ESC b` and
+ * `ESC f` decode as Alt with a letter and stay dropped, and a shifted arrow
+ * is not one of these.
+ */
+const TRAVEL_KEYS: ReadonlyMap<string, ReplKey> = new Map([
   ["ArrowLeft", "Alt+ArrowLeft"],
   ["ArrowRight", "Alt+ArrowRight"],
 ]);
@@ -233,7 +241,11 @@ export function normalize(event: InputEvent): ReplNormalized {
     if (event.ctrl === true && event.alt !== true && event.shift !== true && event.code === "g") {
       return { event: Object.freeze({ kind: "key", key: "Ctrl+G" }), at: undefined };
     }
-    const neighbour = event.ctrl === true ? undefined : ALT_KEYS.get(event.code);
+    const neighbour =
+      event.ctrl === true
+        ? undefined
+        : (ALT_KEYS.get(event.code) ??
+          (event.shift === true ? undefined : TRAVEL_KEYS.get(event.code)));
     if (event.alt === true && neighbour !== undefined) {
       return { event: Object.freeze({ kind: "key", key: neighbour }), at: undefined };
     }
