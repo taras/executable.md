@@ -2516,11 +2516,9 @@ a drawer or on a reading that is not shown, because it does not have the focus, 
 an attached child UI, where leaving detaches it as **Detach REPL** does. A burst that
 clears and then leaves acts on nothing after the leaving keystroke.
 
-Control-C therefore leaves both screens a running command can be sitting on, and
-they are not the same screen: the refusal below the minimum size, which places no
-control at all and offers Escape besides; and the one shown for a location this
-command cannot show, which does place a control. Before the first frame is
-presented there is no focused Message, and Control-C leaves.
+Control-C also leaves a session error page or a screen below the minimum size.
+Before the first frame is presented there is no focused Message, and Control-C
+leaves.
 
 A stopped cold restore offers **Retry**, **Show details**, and **Quit**
 when the terminal fits the controls. Retry joins the failed passive read and
@@ -2536,11 +2534,53 @@ reopen command. Leaving during restoration joins the active attempt and
 prevents a live frame from that attempt. The history refusal remains whole,
 including when part of the journal projected before the failure.
 
-**Exit REPL** stays one visible control away regardless, because leaving has to
-be something a person can find rather than a key they have to know — and because a
-pointer reaches a control and reaches no keystroke. A screen shown before the
-workspace, such as a refused location, a restoration in progress or a project
-review, has no **XMD REPL** button and keeps its own `[exit]`.
+A project review shown before the workspace keeps its own `[exit]`.
+The session error page offers **Exit REPL** or **Quit** directly.
+
+### When the session cannot be shown
+
+A session error page replaces the entire workspace when no session reading can
+be drawn. It covers a failed opening or restoration and a failure to read the
+live session or the selected earlier history position. If the workspace is
+readable and only an action is refused, the refusal stays beside that workspace.
+An error recorded by a Round is part of its Output. A terminal below the minimum
+size and a question or restoration still in progress keep their own screens.
+A failure that ends the process is reported to the terminal.
+
+The top bar shows **XMD REPL**. A centered 56-cell block begins at the same row
+as the opening screen. It has a bright bold heading, a blank row, and a red
+`×` followed by the wrapped reason. Long reasons end in an ellipsis before they
+can push the actions off screen. Buttons take their usual theme styles and can
+be reached by keyboard and pointer. Focus begins on the first button.
+
+| Where the read failed | Heading | Left actions | Right action |
+| --- | --- | --- | --- |
+| Before the workspace opened | Session could not be opened | Retry, Show details | Quit |
+| While reading the latest point | Session history could not be read | Retry, Show details | Exit REPL |
+| While reading an earlier point | This point in history could not be read | Jump to latest, Show details | Exit REPL |
+
+While the workspace is open, a Round that is still running is named with a cyan
+`●` and its elapsed time at the right edge of the block. An unsent message held
+by the session is indicated by a green `✓` and **Your unsent message is kept**.
+Each line appears only while its condition holds.
+
+**Retry** rereads the same location once immediately. An open REPL continues its
+ordinary rereads and restores the workspace at its selected Round, tab and
+unsent message when the history becomes readable. **Jump to latest** leaves the
+earlier position and reads the latest one. Neither action starts or replays a
+Round. **Exit REPL** leaves through the established session exit and stops any
+work that exit would stop. **Quit** leaves through the established startup
+refusal, with the same error on stderr and the same status. Control-C uses the
+corresponding exit. Escape quits before the workspace opens. On the open
+session’s error page Escape leaves the session running.
+
+**Show details** opens the same **Error details** reading from the session
+error page and from a stopped cold restore. Its sections show the error type
+and reason, the session ID, the reopen command, and the complete available
+diagnostic, in that order, wherever those values are available. Details offers
+a readable, scrollable selection for copying. It respects the same secret
+disclosure decision as the original error. **Close** or Escape returns to the
+previous error page.
 
 Leaving takes no further keystroke. The terminal's bytes arrive on a stream the
 command owns, and releasing it cancels the read it was holding rather than asking
