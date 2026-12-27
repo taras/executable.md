@@ -4,7 +4,7 @@
  * Usage:
  *   deno run --allow-all --frozen scripts/runtime-tests.ts deno [<index>/<count> | <test file>...]
  *   tsx scripts/runtime-tests.ts node [<index>/<count> | <test file>...]
- *   bun scripts/runtime-tests.ts bun [<index>/<count> | <test file>...]
+ *   bun scripts/runtime-tests.ts bun [<index>/<count> | <test file>... | --changed[=<ref>] | --related=<path>]
  *
  * Scope is derived: every `*.test.ts` discovery finds, minus the entries
  * `runtime-test-exclusions.ts` records for that runtime. Adding a test file

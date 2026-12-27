@@ -22,6 +22,28 @@ function parseWorkspace(source: string): RootManifest {
   return JSON.parse(source);
 }
 
+/** The workspace patterns whose members' `tests/` discovery walks, and `scripts`. */
+export function* listMemberPatterns(root: URL): Operation<string[]> {
+  const { workspace } = parseWorkspace(yield* readTextFile(new URL("deno.json", root)));
+  return [...workspace, ...EXTRA_MEMBERS];
+}
+
+/** The member `path` is beneath, whether or not that member still exists. */
+export function memberOf(path: string, patterns: string[]): string | undefined {
+  for (const pattern of patterns) {
+    const depth = pattern.split("/").length;
+    const segments = path.split("/");
+    const member = segments.slice(0, depth).join("/");
+    const matches = pattern.endsWith("/*")
+      ? member.startsWith(pattern.slice(0, -1))
+      : member === pattern;
+    if (matches && segments.length > depth) {
+      return member;
+    }
+  }
+  return undefined;
+}
+
 /** Whether `file` is a Markdown suite rather than a TypeScript test file. */
 export function isMarkdownSuite(file: string): boolean {
   return file.endsWith(".test.md");
@@ -38,8 +60,7 @@ export function isMarkdownSuite(file: string): boolean {
  * `MARKDOWN_SUITES` and the individually registered regular files.
  */
 export function* listTestFiles(root: URL): Operation<string[]> {
-  const { workspace } = parseWorkspace(yield* readTextFile(new URL("deno.json", root)));
-  const members = [...(yield* listWorkspacePaths(workspace, root)), ...EXTRA_MEMBERS];
+  const members = yield* listWorkspacePaths(yield* listMemberPatterns(root), root);
 
   const files: string[] = [];
   for (const member of members) {

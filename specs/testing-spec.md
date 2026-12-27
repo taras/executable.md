@@ -998,7 +998,8 @@ applicable corpus — every applicable file runs exactly once per runtime.
 ### Execution
 
 `runtime-tests.ts <deno|node|bun> [<index>/<count> | <test file>...]` runs a
-runtime's tests. With no selection it runs the applicable TypeScript files in one
+runtime's tests. Under Bun it also takes `--changed[=<ref>]` or
+`--related=<path>`, described in [Affected tests](#affected-tests). With no selection it runs the applicable TypeScript files in one
 native invocation, then each applicable Markdown suite through its one-file
 command, and exits with the first failure of either portion.
 
@@ -1010,7 +1011,7 @@ fails, the remaining suites still run, and the run exits with the first failure.
 The runner lists the files before it starts. It checks every name first and
 starts nothing if one is not a discovered test file or is excluded from that
 runtime. For an excluded file it prints the recorded reason and issue.
-Directories, partial names and options such as `--changed` are refused. Each
+Directories, partial names and other options are refused. Each
 TypeScript path reaches the native runner with a leading `./`, because Bun
 treats a bare path as a filter that also matches nested copies.
 
@@ -1114,6 +1115,56 @@ include native test paths and must contain only paths. Each portion runs only
 when it is nonempty, and the first failure is the status. `pnpm test:node` and
 `bun run test:bun` are the `runtime-tests.ts` run of their runtime. Alone they run
 its whole corpus, and `bun run test:bun <test file>...` runs the named files.
+
+### Affected tests
+
+`bun run test:bun` selects test files from a change:
+
+| Selector | Paths it starts from |
+| --- | --- |
+| `--changed` | uncommitted changes: staged, unstaged and untracked |
+| `--changed=<ref>` | those, and what the branch changed since its merge base with `<ref>` |
+| `--related=<path>` | one repository file |
+
+Both sides of a rename or copy count as changed. A selector stands alone. The
+runner starts nothing, and exits with 1, when the selector is combined with
+another argument or has an empty value, when the ref names no commit or shares
+no history with `HEAD`, or when the related path is not a repository file. Under
+Deno and Node `runtime-tests.ts` refuses both options. `deno task test` keeps
+Deno's own.
+
+A changed or related test file selects itself. Any other path selects every test
+that reaches it through one import graph. The graph covers TypeScript and
+JavaScript imports, re-exports, type imports and literal dynamic imports. The
+locked TypeScript compiler resolves them with the Bun conditions, across
+workspace packages. It adds these relations, which an import does not show:
+
+- A string literal that names a repository file or, relative to its module, a
+  directory. This covers fixtures, child entrypoints and workflow files.
+- The CLI, for a suite that starts it through the test launcher and for every
+  Markdown suite.
+- For a registered Markdown suite, the files in its directory. The CLI document
+  suites also share their `xmd.json` and `fixtures/`.
+- For an adversarial suite, everything in `examples/adversarial-implementation/`
+  except the other suites, its permissions plugin, the Deno CLI its fixtures run,
+  `AGENTS.md` and `.agents/`.
+
+The selection widens where that graph could miss a test:
+
+| Change | Selected |
+| --- | --- |
+| Root manifest, lock or resolver configuration; a member's `package.json` or `deno.json`; test discovery, exclusions or the runner | every test |
+| A workspace import that does not resolve | every test |
+| A deleted file, or one no test is known to reach, in a member's `tests/` | tests that reach anything in that `tests/` |
+| The same elsewhere in a member | tests that reach anything in that member |
+
+A deleted test file widens nothing. A path outside every member that no test
+reaches selects nothing. A computed import, or a path assembled at run time, is
+invisible to the graph when other tests do reach the file; name those tests.
+
+Before it starts, the runner prints each widening with its reason, each path no
+test reaches, each affected test that Bun excludes, and the files it runs. They
+run as named files do. An empty selection says so and exits with 0.
 
 ### CI topology
 
