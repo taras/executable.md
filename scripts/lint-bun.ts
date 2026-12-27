@@ -13,6 +13,9 @@ async function runCli(args: readonly string[]): Promise<void> {
   const root = fileURLToPath(new URL("../", import.meta.url));
   assertBunPrepared({ root });
 
+  // Knip loads its configuration through jiti, which otherwise caches in node_modules.
+  process.env.JITI_FS_CACHE = "false";
+
   const { exit, main } = await import("effection");
   const { lintWithBun } = await import("./lib/lint-bun.ts");
   await main(function* () {
