@@ -28,16 +28,16 @@ returns:
 
   <Sidekick.Prompt as="reply">
     <If condition={attempt === 1}>
-Edit {path} ({lines}).
+      Edit {path} ({lines}).
 
-Selection:
-{selection}
+      Selection:
+      {selection}
 
-Instruction:
-{instruction}
-    <Else>
-The previous reply did not match the required JSON format. Resend the edit.
-    </Else>
+      Instruction:
+      {instruction}
+          <Else>
+        The previous reply did not match the required JSON format. Resend the edit.
+          </Else>
     </If>
 
     Reply with one JSON object, `{"replacement":"..."}`. Use an empty replacement string to delete the selection.
