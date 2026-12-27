@@ -3,12 +3,21 @@ import {
   createSecretScanner,
   execute,
   inspectSourceDraft,
+  parseMarkdownDefinition,
   retainedSource,
   secretPolicy,
 } from "@executablemd/core";
-import type { Json, SecretScanner, SourceElement } from "@executablemd/core";
+import type {
+  ComponentElement,
+  Json,
+  PropsSchema,
+  SecretScanner,
+  Segment,
+  SourceElement,
+} from "@executablemd/core";
 import { retainsOptionalText } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
+import { API } from "@executablemd/runtime";
 import { createScope, ensure, Err, Ok, scoped } from "effection";
 import type { Operation, Result, Subscription } from "effection";
 import { PASSAGE_PROMPT_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
@@ -33,6 +42,7 @@ import type {
 export const PASSAGE_REPLACEMENT_INFO = "xmd-passage-replacement";
 
 const PASSAGE_PROMPT_ORIGIN = "@executablemd/cli/sidekick/PassagePrompt.md";
+const PASSAGE_PROMPT_PROP_EXPRESSION = /^props\.([A-Za-z_][A-Za-z0-9_]*)$/;
 
 /** Read-only context controls a passage exchange may invoke before its final replacement turn. */
 const PASSAGE_CONTEXT_READS: ReadonlySet<string> = new Set([
@@ -220,18 +230,330 @@ export function shiftPassageAnchor(
   });
 }
 
-/** Expand the packaged passage-prompt component in a transient, isolated Core scope. */
-export function* formatPassagePrompt(request: PassageRequest): Operation<Result<string>> {
-  let source: string;
+function declaredPropNames(schema: PropsSchema): ReadonlySet<string> {
+  const properties = schema.properties;
+  if (typeof properties !== "object" || properties === null || Array.isArray(properties)) {
+    return new Set();
+  }
+  return new Set(Object.keys(properties));
+}
+
+function admitPropExpression(
+  elementName: string,
+  propName: string,
+  expression: string,
+  allowedProps: ReadonlySet<string>,
+): Result<void> {
+  const matched = PASSAGE_PROMPT_PROP_EXPRESSION.exec(expression.trim());
+  if (matched === null || !allowedProps.has(matched[1]!)) {
+    return Err(
+      new PassageRequestError(
+        `Passage prompt template expression on <${elementName}> (${propName}) must reference a declared prop directly.`,
+      ),
+    );
+  }
+  return Ok(undefined);
+}
+
+function admitRenderingElement(
+  segment: ComponentElement,
+  allowedProps: ReadonlySet<string>,
+): Result<void> {
+  const propKeys = Object.keys(segment.props);
+  const exprKeys = Object.keys(segment.expressions);
+  const authoredKeys = Object.keys(segment.authoredExpressions ?? {});
+  const allKeys = new Set([...propKeys, ...exprKeys, ...authoredKeys]);
+
+  for (const key of exprKeys) {
+    const check = admitPropExpression(segment.name, key, segment.expressions[key]!, allowedProps);
+    if (!check.ok) {
+      return check;
+    }
+  }
+  if (segment.authoredExpressions !== undefined) {
+    for (const key of authoredKeys) {
+      const check = admitPropExpression(
+        segment.name,
+        key,
+        segment.authoredExpressions[key]!,
+        allowedProps,
+      );
+      if (!check.ok) {
+        return check;
+      }
+    }
+  }
+
+  switch (segment.name) {
+    case "Output": {
+      if (segment.selfClosing || allKeys.size > 0) {
+        return Err(
+          new PassageRequestError("Passage prompt template <Output> must be a bare paired region."),
+        );
+      }
+      return admitRenderingSegments(segment.children, allowedProps);
+    }
+    case "Let": {
+      if (!segment.selfClosing || segment.children.length > 0) {
+        return Err(
+          new PassageRequestError(
+            "Passage prompt template <Let> must be self-closing with no body.",
+          ),
+        );
+      }
+      for (const key of allKeys) {
+        if (key !== "as" && key !== "value") {
+          return Err(
+            new PassageRequestError(
+              `Passage prompt template <Let> does not permit prop ${JSON.stringify(key)}.`,
+            ),
+          );
+        }
+      }
+      if (typeof segment.props.as !== "string" || "as" in segment.expressions) {
+        return Err(
+          new PassageRequestError(
+            "Passage prompt template <Let> requires a string literal `as` binding name.",
+          ),
+        );
+      }
+      if (!("value" in segment.expressions) && typeof segment.props.value !== "string") {
+        return Err(
+          new PassageRequestError(
+            "Passage prompt template <Let> requires a string literal or declared prop reference for `value`.",
+          ),
+        );
+      }
+      return Ok(undefined);
+    }
+    case "CodeBlock": {
+      if (!segment.selfClosing || segment.children.length > 0) {
+        return Err(
+          new PassageRequestError("Passage prompt template <CodeBlock> must be self-closing."),
+        );
+      }
+      for (const key of allKeys) {
+        if (key !== "value" && key !== "language") {
+          return Err(
+            new PassageRequestError(
+              `Passage prompt template <CodeBlock> does not permit prop ${JSON.stringify(key)}.`,
+            ),
+          );
+        }
+      }
+      if (!("value" in segment.expressions) && typeof segment.props.value !== "string") {
+        return Err(
+          new PassageRequestError(
+            "Passage prompt template <CodeBlock> requires a string literal or declared prop reference for `value`.",
+          ),
+        );
+      }
+      if (
+        "language" in segment.expressions ||
+        ("language" in segment.props && typeof segment.props.language !== "string")
+      ) {
+        return Err(
+          new PassageRequestError(
+            "Passage prompt template <CodeBlock> requires a string literal `language`.",
+          ),
+        );
+      }
+      return Ok(undefined);
+    }
+    case "Json": {
+      if (!segment.selfClosing || segment.children.length > 0) {
+        return Err(new PassageRequestError("Passage prompt template <Json> must be self-closing."));
+      }
+      if (allKeys.size !== 1 || !allKeys.has("value")) {
+        return Err(
+          new PassageRequestError("Passage prompt template <Json> accepts only the `value` prop."),
+        );
+      }
+      if (!("value" in segment.expressions) && typeof segment.props.value !== "string") {
+        return Err(
+          new PassageRequestError(
+            "Passage prompt template <Json> requires a string literal or declared prop reference for `value`.",
+          ),
+        );
+      }
+      return Ok(undefined);
+    }
+    default:
+      return Err(
+        new PassageRequestError(
+          `Passage prompt template attempted disallowed component <${segment.name}>.`,
+        ),
+      );
+  }
+}
+
+function admitRenderingSegments(
+  segments: readonly Segment[],
+  allowedProps: ReadonlySet<string>,
+): Result<void> {
+  for (const segment of segments) {
+    if (segment.type === "text") {
+      continue;
+    }
+    if (segment.type === "codeBlock") {
+      return Err(
+        new PassageRequestError("Passage prompt template must not contain executable code blocks."),
+      );
+    }
+    if (segment.type === "component") {
+      const admitted = admitRenderingElement(segment, allowedProps);
+      if (!admitted.ok) {
+        return admitted;
+      }
+      continue;
+    }
+    return Err(
+      new PassageRequestError(
+        `Passage prompt template contains unsupported segment type ${JSON.stringify(segment.type)}.`,
+      ),
+    );
+  }
+  return Ok(undefined);
+}
+
+/**
+ * Admit only text-rendering template forms before entering Core `execute()`.
+ *
+ * Uses Core's scanner (`inspectSourceDraft`) and definition parser (`parseMarkdownDefinition`) to
+ * refuse executable blocks, non-rendering components, disallowed forms, `returns` declarations,
+ * and arbitrary expression props across top-level and nested bodies.
+ */
+function* admitPassagePromptTemplate(source: string): Operation<Result<void>> {
+  const inspection = inspectSourceDraft(source, "document");
+  if (inspection.diagnostics.length > 0) {
+    return Err(new PassageRequestError(inspection.diagnostics[0].message));
+  }
+  if (inspection.unfinished.length > 0) {
+    return Err(
+      new PassageRequestError(
+        "Passage prompt template ended with an unfinished construct or fence.",
+      ),
+    );
+  }
+  if (inspection.fences.some((fence) => fence.executable)) {
+    return Err(
+      new PassageRequestError("Passage prompt template must not contain executable code blocks."),
+    );
+  }
+
+  let definition;
   try {
-    source = yield* readPackagedDocument(PASSAGE_PROMPT_DOCUMENT);
+    definition = yield* parseMarkdownDefinition("PassagePrompt", PASSAGE_PROMPT_ORIGIN, source);
   } catch (error) {
     return Err(
       new PassageRequestError(
-        error instanceof Error ? error.message : "Could not read packaged passage prompt.",
+        error instanceof Error ? error.message : "Passage prompt template could not be parsed.",
         { cause: error },
       ),
     );
+  }
+  if (definition.returns !== undefined) {
+    return Err(
+      new PassageRequestError(
+        "Passage prompt template must render text and must not declare `returns`.",
+      ),
+    );
+  }
+  return admitRenderingSegments(definition.bodySegments, declaredPropNames(definition.props));
+}
+
+function refuseTemplateEffect(capability: string): never {
+  throw new PassageRequestError(`Passage prompt template expansion does not allow ${capability}.`);
+}
+
+function* installNoEffectsBoundary(): Operation<void> {
+  // Defense in depth: deny default host process, HTTP, filesystem and env APIs inside the transient scope.
+  yield* API.Process.around({
+    // deno-lint-ignore require-yield
+    *exec() {
+      refuseTemplateEffect("subprocess execution");
+    },
+  });
+  yield* API.Fetch.around({
+    // deno-lint-ignore require-yield
+    *fetch() {
+      refuseTemplateEffect("HTTP requests");
+    },
+  });
+  yield* API.Fs.around({
+    // deno-lint-ignore require-yield
+    *readTextFile() {
+      refuseTemplateEffect("filesystem reads");
+    },
+    // deno-lint-ignore require-yield
+    *writeTextFile() {
+      refuseTemplateEffect("filesystem writes");
+    },
+    // deno-lint-ignore require-yield
+    *stat() {
+      refuseTemplateEffect("filesystem stat");
+    },
+    // deno-lint-ignore require-yield
+    *lstat() {
+      refuseTemplateEffect("filesystem stat");
+    },
+    // deno-lint-ignore require-yield
+    *readDirectory() {
+      refuseTemplateEffect("directory reads");
+    },
+    // deno-lint-ignore require-yield
+    *glob() {
+      refuseTemplateEffect("filesystem glob");
+    },
+    // deno-lint-ignore require-yield
+    *realpath() {
+      refuseTemplateEffect("filesystem realpath");
+    },
+    // deno-lint-ignore require-yield
+    *ensureDir() {
+      refuseTemplateEffect("directory creation");
+    },
+    // deno-lint-ignore require-yield
+    *rename() {
+      refuseTemplateEffect("filesystem rename");
+    },
+    // deno-lint-ignore require-yield
+    *remove() {
+      refuseTemplateEffect("filesystem removal");
+    },
+  });
+  yield* API.Env.around({
+    // deno-lint-ignore require-yield
+    *cwd() {
+      refuseTemplateEffect("working directory access");
+    },
+    // deno-lint-ignore require-yield
+    *env() {
+      refuseTemplateEffect("environment variable access");
+    },
+    // deno-lint-ignore require-yield
+    *platform() {
+      refuseTemplateEffect("platform inspection");
+    },
+    // deno-lint-ignore require-yield
+    *command() {
+      refuseTemplateEffect("command inspection");
+    },
+    // deno-lint-ignore require-yield
+    *compile() {
+      refuseTemplateEffect("eval compilation");
+    },
+  });
+}
+
+/** Expand an admitted text-only passage prompt template in a transient, isolated Core scope. */
+export function* expandPassagePromptSource(
+  source: string,
+  request: PassageRequest,
+): Operation<Result<string>> {
+  const admitted = yield* admitPassagePromptTemplate(source);
+  if (!admitted.ok) {
+    return admitted;
   }
 
   const props: Record<string, Json> = {
@@ -249,6 +571,7 @@ export function* formatPassagePrompt(request: PassageRequest): Operation<Result<
     yield* ensure(() => destroy());
     try {
       const rendered = yield* scope.run(function* (): Operation<Json> {
+        yield* installNoEffectsBoundary();
         const execution = yield* execute({
           ...retainedSource(PASSAGE_PROMPT_ORIGIN, source),
           stream: new InMemoryStream(),
@@ -272,6 +595,22 @@ export function* formatPassagePrompt(request: PassageRequest): Operation<Result<
       );
     }
   });
+}
+
+/** Expand the packaged passage-prompt component in a transient, isolated Core scope. */
+export function* formatPassagePrompt(request: PassageRequest): Operation<Result<string>> {
+  let source: string;
+  try {
+    source = yield* readPackagedDocument(PASSAGE_PROMPT_DOCUMENT);
+  } catch (error) {
+    return Err(
+      new PassageRequestError(
+        error instanceof Error ? error.message : "Could not read packaged passage prompt.",
+        { cause: error },
+      ),
+    );
+  }
+  return yield* expandPassagePromptSource(source, request);
 }
 
 function validateRequest(request: PassageRequest): Result<void> {
