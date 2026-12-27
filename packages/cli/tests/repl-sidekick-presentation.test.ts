@@ -1842,7 +1842,10 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
     yield* inlineFailure(page);
     yield* page.until(
       "the older failure",
-      (one) => sidekickShows(one, "(unfinished)") && sidekickIdle(one),
+      (one) =>
+        sidekickShows(one, "× Reply failed") &&
+        sidekickShows(one, "Older attempt.") &&
+        sidekickIdle(one),
     );
   }
   yield* newConversation(page);
@@ -2716,7 +2719,11 @@ describe("Older chats retain their identity across failure and cold opening", ()
     host.fake.releaseDeltas();
     yield* background;
     expect(page.repl.terminal.fed).toBe(fed);
-    yield* inlineFailure(page);
+    // Not drawn in the older chat being read, so the tab marks it.
+    yield* page.until(
+      "the current failure's mark",
+      (one) => one.found("Sidekick ×", SIDEKICK_TABS) === 1,
+    );
     const read = projectSidekick((yield* settledReading(page.repl)).chat);
     if (!read.ok) {
       throw read.error;
@@ -2729,15 +2736,25 @@ describe("Older chats retain their identity across failure and cold opening", ()
     for (const absent of ["goes wrong", "Current half."]) {
       expect(sidekickShows(page.screen(), absent)).toBe(false);
     }
-    expect(sidekickShows(page.screen(), "(unfinished)")).toBe(true);
+    // The older chat's own failure, said inline with what it had said.
+    expect(sidekickShows(page.screen(), "× Reply failed")).toBe(true);
+    expect(sidekickShows(page.screen(), "Older attempt.")).toBe(true);
     expect(chatLines(page.screen(), "[S] Older answer.").join(" ")).toContain("max_tokens");
     yield* page.press("Back to current chat");
-    yield* page.until("the failed request after dismissal", (one) =>
-      sidekickShows(one, "goes wrong"),
+    const current = yield* page.until(
+      "the failed request in its own chat, seen",
+      (one) =>
+        sidekickShows(one, "goes wrong") &&
+        sidekickShows(one, "× Reply failed") &&
+        one.found("Sidekick ×", SIDEKICK_TABS) === 0,
     );
-    expect(page.screen().shows("× Sidekick reply failed")).toBe(false);
-    expect(chatLines(page.screen(), "[C] goes wrong").join(" ")).toContain("refusal");
-    expect(sidekickShows(page.screen(), "Current half.")).toBe(true);
+    expect(current.shows("Click X or press Esc")).toBe(false);
+    expect(chatLines(current, "[C] goes wrong").join(" ")).toContain("refusal");
+    const title = current.locate("× Reply failed");
+    expect(current.rows[title.row + 1]?.slice(title.column).trim()).toBe(
+      'agent prompt failed with stop reason "refusal"',
+    );
+    expect(current.rows[title.row + 2]?.slice(title.column).trim()).toBe("Current half.");
   });
 
   it("SS5: the same older chat is selected read-only, with no provider work and no writes", function* () {
@@ -4044,10 +4061,18 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* compose(page, "failed ask");
     yield* sendComposed(page);
     yield* inlineFailure(page);
-    yield* page.until(
+    const later = yield* page.until(
       "the later failed turn",
-      (one) => sidekickShows(one, "(unfinished)") && sidekickIdle(one),
+      (one) =>
+        sidekickShows(one, "× Reply failed") &&
+        sidekickShows(one, "Half said.") &&
+        sidekickIdle(one),
     );
+    const title = later.locate("× Reply failed");
+    expect(later.rows[title.row + 1]?.slice(title.column).trim()).toBe(
+      'agent prompt failed with stop reason "max_tokens"',
+    );
+    expect(later.rows[title.row + 2]?.slice(title.column).trim()).toBe("Half said.");
     const read = yield* settledReading(page.repl);
     const named = read.chat.flatMap((one) => (one.kind === "response" ? [one.response] : []));
     expect(named).toHaveLength(1);
@@ -4535,7 +4560,16 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
   const RECOVERY = "Feedback receipt unknown";
   /** The person's own message, which is this chat's first item. */
   const ASKED = "A long retained reply.";
-  const UNFINISHED = "(unfinished): Internal error";
+  const FEEDBACK_FAILED = "↳ × Sidekick reply failed";
+
+  /** Whether the chat says the interrupted feedback, its full reason under its title. */
+  function interrupted(reading: ScreenReading): boolean {
+    if (!chatShows(reading, FEEDBACK_FAILED)) {
+      return false;
+    }
+    const title = reading.locate(FEEDBACK_FAILED);
+    return reading.rows[title.row + 1]?.slice(title.column).trim() === "Internal error";
+  }
 
   /** The Sidekick's own reading, which a narrow frame routes as the whole screen. */
   function chatShows(reading: ScreenReading, text: string): boolean {
@@ -4562,7 +4596,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       yield* inlineFailure(page);
       yield* page.until(
         "the interrupted automatic feedback",
-        (one) => one.shows(RECOVERY) && sidekickShows(one, UNFINISHED),
+        (one) => one.shows(RECOVERY) && interrupted(one),
       );
       expect(host.fake.prompts).toHaveLength(3);
       const execution = yield* mountedExecution(page.repl);
@@ -4583,7 +4617,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       const before = yield* pairBytes(retained.root, retained.execution);
       const cold = yield* useMountedHost({ dataRoot });
       const page = yield* useReplPage({ host: cold, location: retained.location, size });
-      yield* page.until("the retained chat tail", (one) => chatShows(one, UNFINISHED));
+      yield* page.until("the retained chat tail", interrupted);
       yield* page.until(
         "the inline fallback",
         (one) => one.shows(RECOVERY) && one.shows("Start new chat"),
@@ -4826,13 +4860,19 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       origin: "runtime" as const,
       acp: { code: -32603, message: "Internal error", ...(data === undefined ? {} : { data }) },
     });
-    // The failure notice's own two rows below its title, cut to its column.
+    // The newest inline failure's three rows below its title, cut to the
+    // title's own column: its reason first, whole on one row at this size.
     const notice = (one: ScreenReading) => {
-      const at = one.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
-      const column = (one.rows[at] ?? "").indexOf("× Sidekick reply failed");
+      const at = one.rows.findLastIndex(
+        (row) => row.includes("× Reply failed") || row.includes("× Sidekick reply failed"),
+      );
+      const title = one.rows[at] ?? "";
+      const column = Math.min(
+        ...["[S] ×", "↳ ×"].map((mark) => title.indexOf(mark)).filter((at) => at >= 0),
+      );
       return at < 0
         ? undefined
-        : [one.rows[at + 1], one.rows[at + 2]].map((row) => row?.slice(column) ?? "");
+        : [1, 2, 3].map((below) => one.rows[at + below]?.slice(column).trim() ?? "");
     };
     page.repl.fake.script({
       reply: "",
@@ -4840,14 +4880,11 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       failureFacts: facts({ message: reason, details: "" }),
     });
     yield* sendMessage(page, "Summarize the entry.");
-    const first = yield* page.until(
-      "the structured reason",
-      (one) => notice(one)?.[0]?.includes(reason) === true,
-    );
-    expect(notice(first)?.[1]).not.toContain("Internal error");
+    const first = yield* page.until("the structured reason", (one) => notice(one)?.[0] === reason);
+    // Its own Retry under the reason, after a blank row, and no box to dismiss.
+    expect(notice(first)?.slice(1)).toEqual(["", "Retry"]);
     expect(first.shows("Internal error")).toBe(false);
-    yield* page.key("Escape");
-    yield* page.until("the notice dismissed", (one) => notice(one) === undefined);
+    expect(first.shows("Click X or press Esc")).toBe(false);
     // Automatic feedback reads its own turn's reason the same way.
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({
@@ -4856,15 +4893,9 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       failureFacts: facts({ message: feedbackReason }),
     });
     yield* sendMessage(page, "Inspect the bindings.");
-    yield* page.until(
-      "the automatic feedback notification",
-      (one) =>
-        notice(one)?.[0]?.includes("The provider is over capacity.") === true &&
-        notice(one)?.[1]?.includes("shortly.") === true,
-    );
-    yield* inlineFailure(page);
-    const feedback = yield* page.until("the automatic feedback's reason", (one) =>
-      one.shows("(unfinished): The provider is over capacity."),
+    const feedback = yield* page.until(
+      "the automatic feedback's reason",
+      (one) => one.shows("↳ × Sidekick reply failed") && notice(one)?.[0] === feedbackReason,
     );
     expect(feedback.shows("Internal error")).toBe(false);
     // The same sentence streamed as reply text is not a failure fact: without a
@@ -4873,7 +4904,7 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
     yield* sendMessage(page, "Try once more.");
     const generic = yield* page.until(
       "the generic failure",
-      (one) => notice(one)?.[0]?.includes("Internal error") === true,
+      (one) => notice(one)?.[0] === "Internal error",
     );
     expect(notice(generic)?.join("\n")).not.toContain("usage limit");
     expect(page.repl.fake.prompts).toHaveLength(4);
