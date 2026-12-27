@@ -61,6 +61,12 @@ const OUTPUT_REGION: ReplFocusRegion = Object.freeze({
   rank: 2.5,
   axis: "vertical",
 });
+/** What a selected passage offers or is answering, reached straight from the text it is about. */
+const PASSAGE_REGION: ReplFocusRegion = Object.freeze({
+  key: "document-passage",
+  rank: 2.6,
+  axis: "horizontal",
+});
 /** The open document's own controls, or the way back to it while the pane shows another view. */
 const DOCUMENT_REGION: ReplFocusRegion = Object.freeze({
   key: "document",
@@ -407,12 +413,10 @@ function screenPlacement(
   if (key === DOCUMENT_INPUT) {
     return { region: selected, entry: 0 };
   }
-  if (
-    key === "document:open" ||
-    key === DOCUMENT_ASK_INPUT ||
-    key.startsWith("document:control:") ||
-    key.startsWith("document:passage:control:")
-  ) {
+  if (key === DOCUMENT_ASK_INPUT || key.startsWith("document:passage:control:")) {
+    return { region: outlet(PASSAGE_REGION, facts), entry: 0 };
+  }
+  if (key === "document:open" || key.startsWith("document:control:")) {
     return { region: outlet(DOCUMENT_REGION, facts), entry: 0 };
   }
   if (key === "footer:input") {

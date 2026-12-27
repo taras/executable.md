@@ -3153,6 +3153,22 @@ function* drive(
     /** The Error details open in front of the session error page, or none. */
     let errorDetails: ReplErrorDetails | undefined;
 
+    /**
+     * The document as this frame offers it. A passage still being chosen shows its
+     * highlight alone, so nothing is drawn over text the selection is moving through.
+     */
+    function documentShown(): ReplDocumentReading | undefined {
+      const shown = documents?.current;
+      const choosing =
+        selectionSettlesAt !== undefined ||
+        (activeDrag?.kind === "editor" && activeDrag.hit.purpose === "document");
+      if (!choosing || shown?.passage?.kind !== "ready") {
+        return shown;
+      }
+      const { passage: _offered, ...rest } = shown;
+      return rest;
+    }
+
     function build(
       candidate: ReplState,
       resolved: ReplReading,
@@ -3163,7 +3179,7 @@ function* drive(
       const view = viewFor(
         candidate,
         resolved.model,
-        liveOf(current, preparingOf(admitting), sidekick, documents?.current),
+        liveOf(current, preparingOf(admitting), sidekick, documentShown()),
         at,
         focused,
         resolved.navigation,
@@ -3633,7 +3649,13 @@ function* drive(
           if (!to.ok) {
             throw to.error;
           }
-          documents.edit({ kind: "move-caret", caret: to.value });
+          if (action.extend === true) {
+            const anchor = caret.anchor ?? caret.offset;
+            documents.edit({ kind: "move-caret", caret: { ...to.value, anchor } });
+            selectionSettlesAt = (yield* ReplClock.operations.now()) + SELECTION_SETTLE_SECONDS;
+          } else {
+            documents.edit({ kind: "move-caret", caret: to.value });
+          }
         }
         return false;
       }
@@ -4454,6 +4476,8 @@ function* drive(
           moved: boolean;
         };
     let activeDrag: ActiveDrag | undefined;
+    /** When a selection being made with the keyboard counts as chosen. */
+    let selectionSettlesAt: number | undefined;
     let followHover: ReplPointerAt | undefined;
     let copyReceipt: { readonly label: string; readonly expiresAt: number } | undefined;
     let copyGeneration = 0;
@@ -4759,12 +4783,10 @@ function* drive(
       first === undefined ? undefined : nextActivitySecond(first.view, first.admission);
     while (true) {
       const receiptExpiry = copyReceipt?.expiresAt;
-      const second =
-        activitySecond === undefined
-          ? receiptExpiry
-          : receiptExpiry === undefined
-            ? activitySecond
-            : Math.min(activitySecond, receiptExpiry);
+      const due = [activitySecond, receiptExpiry, selectionSettlesAt].filter(
+        (one) => one !== undefined,
+      );
+      const second = due.length === 0 ? undefined : Math.min(...due);
       const taken = yield* second === undefined
         ? wakes.take()
         : race([
@@ -4785,6 +4807,14 @@ function* drive(
       ) {
         copyReceipt = undefined;
         expiredReceipt = true;
+      }
+      let selectionSettled = false;
+      if (
+        selectionSettlesAt !== undefined &&
+        (yield* ReplClock.operations.now()) >= selectionSettlesAt
+      ) {
+        selectionSettlesAt = undefined;
+        selectionSettled = true;
       }
       if (observer !== undefined) {
         observedPass++;
@@ -4814,7 +4844,7 @@ function* drive(
       let ended = false;
       /** Whether the person asked to leave, as opposed to input having ended. */
       let departing = false;
-      let skipFrame = taken !== undefined && !expiredReceipt;
+      let skipFrame = taken !== undefined && !expiredReceipt && !selectionSettled;
       for (const wake of taken ?? []) {
         // Leaving was decided earlier in this batch, and everything after it is
         // input that arrived before the decision. A wake reader hands over
@@ -5082,6 +5112,15 @@ function* drive(
           const delivered = wake.event.event;
           if (delivered === undefined) {
             continue;
+          }
+          if (
+            selectionSettlesAt !== undefined &&
+            !(delivered.kind === "key" && delivered.extend === true)
+          ) {
+            // The selection is finished as soon as another key is pressed, and that
+            // key may be the one reaching for the button it offers.
+            selectionSettlesAt = undefined;
+            yield* remount();
           }
           const prefixed: boolean = focusPrefix;
           focusPrefix = false;
@@ -7465,6 +7504,9 @@ type ReplCompose = (size: ReplTerminalSize) => Operation<ReplView>;
  */
 const PREPARATIONS = 8;
 
+/** How long a keyboard selection stands still before its passage is offered to Sidekick. */
+const SELECTION_SETTLE_SECONDS = 0.25;
+
 /** The one failure a caller recovers from by building the frame again. */
 export class ReplStaleFrameError extends Error {
   override name = "ReplStaleFrameError";
@@ -8659,7 +8701,8 @@ export function* prepareFrame(
     documentWidth = measuredDocumentWidth;
     const { caret, passage, loaded } = view.live.document;
     const { layout, window, proposal } = view.documentFit;
-    const marked = passage !== undefined && passage.kind !== "ready" ? passage.range : undefined;
+    const offered = passage?.kind === "ready" ? passage.range : undefined;
+    const marked = offered === undefined ? passage?.range : undefined;
     const capacity = Math.max(1, capacityOf(documentBounds));
     let inlineRows = 0;
     if (passage !== undefined) {
@@ -8714,8 +8757,7 @@ export function* prepareFrame(
     }
     const keepVisible =
       passage !== undefined &&
-      (passage.kind === "ready" ||
-        passage.kind === "drafting" ||
+      (passage.kind === "drafting" ||
         view.focused?.startsWith("document:passage:control:") === true ||
         (caret.offset >= passage.range.from && caret.offset <= passage.range.to));
     const inline =
@@ -8732,6 +8774,7 @@ export function* prepareFrame(
       window,
       marked,
       inline,
+      offered,
     );
     if (!fitted.ok) {
       return fitted;

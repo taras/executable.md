@@ -111,6 +111,8 @@ export type ReplAction =
   | {
       readonly kind: "move-caret";
       readonly key: ReplCaretKey;
+      /** Keep the selection's other end where it is, or start one at the caret. */
+      readonly extend?: true;
       readonly purpose?: ReplFieldPurpose;
       readonly question?: string;
       readonly field?: string;
