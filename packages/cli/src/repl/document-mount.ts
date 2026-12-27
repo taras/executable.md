@@ -2,7 +2,7 @@ import { createContext } from "effection";
 import type { Operation, Result, Stream } from "effection";
 import type { HostFilesAccess } from "@executablemd/runtime";
 import type { ReplCaret, ReplCaretRange } from "./caret.ts";
-import type { PassageProgram } from "./editor/passage.ts";
+import type { createPassageQuestion, PassageProgram } from "./editor/passage.ts";
 
 /** The mounted field the document is edited in, which is never the draft's. */
 export const DOCUMENT_INPUT = "document:input";
@@ -12,6 +12,9 @@ export const DOCUMENT_ASK_INPUT = "document:ask:input";
 
 /** The mounted button that starts a change to the selected passage. */
 export const DOCUMENT_PASSAGE_TRIGGER = "document:passage:control:ask-start";
+
+/** The mounted button that starts a question about the selected passage. */
+export const DOCUMENT_QUESTION_TRIGGER = "document:passage:control:question-start";
 
 /** One of the editor's own controls, as the pane draws and offers it. */
 export interface ReplDocumentControl {
@@ -32,6 +35,7 @@ export type ReplDocumentPassage =
       readonly kind: "drafting";
       readonly range: ReplCaretRange;
       readonly caret: ReplCaret;
+      readonly question?: true;
       readonly notice?: string;
       readonly controls: readonly ReplDocumentControl[];
     }
@@ -128,9 +132,12 @@ export interface ReplDocumentMount {
   /** Edit the inline Change instruction box when drafting a passage request. */
   editAsk?(edit: ReplDocumentEdit): void;
   /** Connect the live passage program once Sidekick dispatch is initialized. */
-  connectPassage?(program: PassageProgram): void;
+  connectPassage?(
+    program: PassageProgram,
+    question?: ReturnType<typeof createPassageQuestion>,
+  ): void;
   /** Use one of the reading's controls. */
-  use(control: string): Operation<void>;
+  use(control: string): Operation<void | "question-sent">;
   /** Open or reveal a project document from a deep-link route, preserving unsaved edits. */
   openLocation?(path: string, line?: number): Operation<Result<ReplDocumentOpenOutcome>>;
   /** Flush pending unsaved-document recovery work before leaving the session. */

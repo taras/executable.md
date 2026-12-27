@@ -251,6 +251,7 @@ export interface SidekickMessageOptions {
   readonly replyPolicy?: SidekickReplyPolicy;
   /** What the chat shows in place of the text, or `null` to show no row for it. */
   readonly display?: string | null;
+  readonly answerOnly?: true;
   advance?(
     settled: SidekickTurn,
   ): Operation<
@@ -2478,6 +2479,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // the conversation itself rather than a number chosen here.
       let sending: Sending = { kind: "message", text, revision, options };
       let replyPolicy = options.replyPolicy;
+      let answerOnly = options.answerOnly;
       let observation: ReplPrinting | undefined;
       let last: SidekickTurn | undefined;
       // Refusals in a row across this message's turns. A program that passes
@@ -2497,6 +2499,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             },
             before,
             replyPolicy,
+            answerOnly,
           ),
         );
         if (!responded.ok) {
@@ -2544,6 +2547,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           const queued = offered.value;
           if (queued !== undefined) {
             replyPolicy = queued.options.replyPolicy;
+            answerOnly = queued.options.answerOnly;
             sending = {
               kind: "message",
               text: queued.text,
@@ -2594,6 +2598,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       /** How many programs in a row had failed the check before this one. */
       refusedBefore: number,
       replyPolicy?: SidekickReplyPolicy,
+      answerOnly?: true,
     ): Operation<Result<Responded>> {
       // Re-read, because the turn before this one wrote to the history: the
       // ordinal and whether this conversation has been oriented are both facts
@@ -2852,6 +2857,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           revision: sending.revision,
           text: sending.text,
           ...(sending.options.display === undefined ? {} : { display: sending.options.display }),
+          ...(sending.options.answerOnly === true ? { answerOnly: true } : {}),
         });
         // The message begins this request's records, superseding any feedback
         // text written just before it: the turn that follows is the person's
@@ -3224,7 +3230,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           const opened = yield* handle.useGeneratedXmdEvaluation({
             id: response,
             source: replied.value,
-            allow: [...ceiling.allow],
+            allow: answerOnly === true ? ["read"] : [...ceiling.allow],
           });
           if (!opened.ok) {
             return opened;

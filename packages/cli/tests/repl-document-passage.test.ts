@@ -29,6 +29,7 @@ import {
   admitTemplate,
   CHANGE_WITH_SIDEKICK_COMPONENT,
   createBuiltinPassageProgram,
+  createPassageQuestion,
   PassageReplyError,
   PassageRequestError,
   passageRangeOf,
@@ -49,10 +50,13 @@ import { projectSidekick, retryable } from "../src/repl/sidekick/model.ts";
 import type { SidekickReading } from "../src/repl/sidekick/model.ts";
 import { SidekickStopped } from "../src/repl/sidekick/owner.ts";
 import type { SidekickTurn } from "../src/repl/sidekick/owner.ts";
+import { pairedReplRepository } from "../src/repl/sidekick/repository.ts";
+import { useRepositoryRoot } from "./fixtures/repl/issue-883/host.ts";
 import { records, useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
+import { settledReading } from "./support/mounted-history.ts";
 import { intoComposer, typed } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-document-passage.test.ts";
@@ -191,6 +195,88 @@ function* openViaNormalSidekick(
 
 describe("Change built-in passage program", () => {
   beforeEach(journalBeforeEach(OWNER));
+
+  it("queues an Ask snapshot, screens secrets and preserves exact literal selection text", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const ask = createPassageQuestion(dispatch);
+    const secret = yield* ask(sampleRequest(FAKE_GITHUB_TOKEN, FAKE_GITHUB_TOKEN), () => true);
+    expect(secret.ok).toBe(false);
+    expect(held.fake.prompts).toHaveLength(0);
+
+    held.fake.script({ reply: "<Output>First answer.</Output>", held: true });
+    held.fake.script({ reply: "<Output>Question answer.</Output>", held: true });
+    const first = yield* dispatch.send("First question.");
+    if (!first.ok) {
+      throw first.error;
+    }
+    yield* held.fake.startedTurns(1);
+    const selection = String.raw`literal {props.question} and \{braces}`;
+    expect(yield* ask(sampleRequest(selection, selection, "Explain it."), () => true)).toEqual(
+      Ok(undefined),
+    );
+    const waiting = dispatch.queue.pending[0];
+    expect(waiting?.text).toBe("Explain it.\n\ndocs/release.md · line 1");
+    expect(held.fake.prompts).toHaveLength(1);
+    held.fake.releaseTurn();
+    yield* held.fake.startedTurns(2);
+    expect(held.fake.prompts[1]).toContain(selection);
+    held.fake.releaseTurn();
+    expect((yield* waiting.exchange.completion).ok).toBe(true);
+    expect(chatOf(held).slice(-2)).toEqual([
+      ["person", waiting.text],
+      ["reply", "Question answer."],
+    ]);
+  });
+
+  it("restores a waiting Ask with its prompt, its shown question and its read-only limit", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    held.fake.script({ reply: "<Output>First answer.</Output>", held: true });
+    const first = yield* dispatch.send("First question.");
+    if (!first.ok) {
+      throw first.error;
+    }
+    yield* held.fake.startedTurns(1);
+    const ask = createPassageQuestion(dispatch);
+    expect(yield* ask(sampleRequest("Hello\n", "Hello", "Why?"), () => true)).toEqual(
+      Ok(undefined),
+    );
+    const saved = dispatch.closeQueue();
+    if (saved === undefined) {
+      throw new Error("the waiting question was not saved");
+    }
+    const [message] = saved.messages;
+    if (message === undefined || typeof message === "string") {
+      throw new Error("the waiting question was saved as an ordinary message");
+    }
+    expect(message.display).toBe("Why?\n\ndocs/release.md · line 1");
+    expect(message.text).toContain("Selection:\nHello\n");
+
+    const root = yield* useRepositoryRoot();
+    const repository = pairedReplRepository(root.repository);
+    const execution = yield* repository.create();
+    yield* repository.saveSidekickQueue(execution, saved);
+    const taken = yield* repository.takeSidekickQueue(execution);
+    expect(taken).toEqual(saved);
+    if (taken === undefined) {
+      throw new Error("the saved queue was not read back");
+    }
+
+    held.fake.releaseTurn();
+    yield* first.value.completion;
+    expect(held.fake.prompts).toHaveLength(1);
+    const reopened = yield* dispatchFor(held);
+    yield* reopened.restoreQueue(taken);
+    const [waiting] = reopened.queue.pending;
+    expect(waiting?.text).toBe(message.display);
+    held.fake.script({ reply: "<Output>Because.</Output>" });
+    expect(yield* reopened.resume()).toEqual(Ok(undefined));
+    expect((yield* waiting.exchange.completion).ok).toBe(true);
+    const asked = (yield* records(held.execution)).flatMap((record) =>
+      record.kind === "message" ? [record] : [],
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toMatchObject({ ...message, answerOnly: true });
+  });
 
   it("derives inclusive 1-based line bounds including selections ending on a newline", function* () {
     const doc = "first line\nsecond line\nthird line\n";
@@ -1726,6 +1812,79 @@ function* dragText(page: ReplPage, text: string): Operation<void> {
   yield* page.drag(start, { row: start.row, column: start.column + text.length - 1 });
 }
 
+describe("Mounted Ask Retry", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("resends the original selection after the document changed, and its replies may only read", function* () {
+    const project = yield* useTemporary("xmd-mounted-question-retry-");
+    const file = join(project, "notes.md");
+    const original = "# Notes\n\nA context witness.\n";
+    yield* writeTextFile(file, original);
+    const page = yield* useReplPage({
+      size: { columns: 160, rows: 36 },
+      projectCwd: project,
+      plugins: [editorPlugin],
+    });
+    const { fake } = page.repl;
+    yield* openMountedDocument(page, "notes.md", "Notes open.");
+    yield* dragText(page, "A context witness.");
+    yield* page.until("both passage actions", (one) => one.shows("Change   Ask"));
+    yield* page.press("Ask", { onRow: "Change   Ask" });
+    yield* page.until("the question box", (one) => one.shows("What do you want to know?"));
+    yield* page.type("Why is this here?");
+    fake.script({ reply: "", stopReason: "refusal" });
+    yield* page.key("Enter");
+    const failed = yield* page.until(
+      "the failed question",
+      (one) => one.shows("Sidekick reply failed") && one.shows("Retry"),
+    );
+
+    yield* page.click(failed.locate("A context witness."));
+    yield* page.until("the selection cleared", (one) => !one.shows("Change   Ask"));
+    yield* page.key("Home");
+    yield* page.type("Later ");
+    yield* page.until("the edited document", (one) => one.shows("Later A context witness."));
+
+    // The patch fits the live text, so only the question's own limit keeps it out.
+    const patch = [
+      '<Editor path="notes.md">',
+      "  ```diff",
+      "@@ -1,3 +1,3 @@",
+      " # Notes",
+      " ",
+      "-Later A context witness.",
+      "+Rewritten by Sidekick.",
+      "  ```",
+      "</Editor>",
+    ].join("\n");
+    const before = fake.prompts.length;
+    fake.script({ reply: patch });
+    fake.script({ reply: patch });
+    fake.script({ reply: "<Output>It explains the release context.</Output>" });
+    yield* page.press("Retry");
+    const answered = yield* page.until("the answer", (one) =>
+      one.shows("It explains the release context."),
+    );
+    expect(answered.shows("Later A context witness.")).toBe(true);
+    expect(answered.shows("Rewritten by Sidekick.")).toBe(false);
+    expect(fake.prompts).toHaveLength(before + 3);
+
+    const read = yield* settledReading(page.repl);
+    const asked = read.chat.flatMap((record) =>
+      record.kind === "message" && record.answerOnly === true ? [record] : [],
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[0].text).toContain("Selection:\nA context witness.\n");
+    expect(asked[1].text).toBe(asked[0].text);
+    expect(asked.map((one) => one.display)).toEqual([
+      "Why is this here?\n\nnotes.md · line 3",
+      "Why is this here?\n\nnotes.md · line 3",
+    ]);
+    expect(fake.prompts[before]).toContain(asked[0].text.trimEnd());
+    expect(yield* readTextFile(file)).toBe(original);
+  });
+});
+
 for (const size of [
   { columns: 160, rows: 36 },
   { columns: 120, rows: 30 },
@@ -1733,6 +1892,61 @@ for (const size of [
 ]) {
   describe(`Mounted Change at ${size.columns}x${size.rows}`, () => {
     beforeEach(journalBeforeEach(OWNER));
+
+    it("asks about the live selection and returns focus and a plain answer to chat", function* () {
+      const project = yield* useTemporary("xmd-mounted-question-");
+      const name = "notes.md";
+      const file = join(project, name);
+      const original = "# Notes\n\nA context witness.\n";
+      yield* writeTextFile(file, original);
+      const page = yield* useReplPage({ size, projectCwd: project, plugins: [editorPlugin] });
+      yield* openMountedDocument(page, name, "Notes open.");
+
+      const source = yield* page.until("the passage", (one) => one.shows("A context witness."));
+      yield* page.click(source.locate("A context witness."));
+      yield* page.until("the document caret", (one) => one.shows("Copy #L3"));
+      yield* page.type("Unsaved ");
+      const selection = "Unsaved A context witness.";
+      yield* dragText(page, selection);
+      yield* page.until("both passage actions", (one) => one.shows("Change   Ask"));
+      yield* page.key("Tab");
+      yield* page.until("Change focused", (one) => one.focuses("Change"));
+      yield* page.key("Tab");
+      yield* page.until("Ask focused", (one) => one.focuses("Ask"));
+      yield* page.key("Backtab");
+      yield* page.until("Change focused again", (one) => one.focuses("Change"));
+      yield* page.key("Tab");
+      yield* page.until("Ask focused again", (one) => one.focuses("Ask"));
+      yield* page.key("Enter");
+      yield* page.until("the question box", (one) => one.shows("What do you want to know?"));
+      yield* page.type("Why is this here?");
+      page.repl.fake.script({ reply: "<Output>It explains the release context.</Output>" });
+      yield* page.key("Enter");
+      const answered = yield* page.until("the answer", (one) =>
+        one.shows("It explains the release context."),
+      );
+      yield* page.type("Follow-up draft");
+      yield* page.until("typing goes into the chat composer", (one) =>
+        one.shows("│ Follow-up draft"),
+      );
+      expect(answered.shows("notes.md · line 3")).toBe(true);
+      expect(page.repl.fake.prompts.at(-1)).toContain(selection);
+      expect(page.repl.fake.prompts.at(-1)).toContain("Why is this here?");
+      expect(yield* readTextFile(file)).toBe(original);
+      if (size.columns < 120) {
+        expect(answered.shows(selection)).toBe(false);
+        yield* page.press("Rounds", { onRow: "Sessions" });
+      }
+      yield* page.until(
+        "the selection remains available",
+        (one) => one.shows(selection) && one.shows("Change   Ask") && !one.shows("Changing"),
+      );
+      yield* page.press("Undo");
+      yield* page.until(
+        "Undo reverts the person's edit",
+        (one) => one.shows("A context witness.") && !one.shows(selection) && !one.shows("Edited"),
+      );
+    });
 
     it("selects a passage, asks inline, allows unrelated edits and hiding the pane, applies literal XMD with Undo and Save", function* () {
       const project = yield* useTemporary("xmd-mounted-ask-");

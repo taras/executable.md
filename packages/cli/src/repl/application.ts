@@ -319,7 +319,12 @@ import type {
   ReplLineBar,
   ReplProposalWindow,
 } from "./document-layout.ts";
-import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT, DOCUMENT_PASSAGE_TRIGGER } from "./document-mount.ts";
+import {
+  DOCUMENT_ASK_INPUT,
+  DOCUMENT_INPUT,
+  DOCUMENT_PASSAGE_TRIGGER,
+  DOCUMENT_QUESTION_TRIGGER,
+} from "./document-mount.ts";
 import type {
   ReplDocumentControl,
   ReplDocumentNotice,
@@ -7959,12 +7964,21 @@ export function documentControlled(
   state: ReplState,
   document: ReplDocumentReading | undefined,
   control: string,
+  questionSent = false,
 ): ReplState {
+  if (questionSent) {
+    return Object.freeze({
+      ...state,
+      route: Object.freeze({ ...state.route, view: "sidekick", right: "sidekick" }),
+      sidekickTab: undefined,
+      restore: Object.freeze({ kind: "message" }),
+    });
+  }
   if (control === "format") {
     return state;
   }
   if (
-    (control === "ask-start" || control === "ask-again") &&
+    (control === "ask-start" || control === "question-start" || control === "ask-again") &&
     document?.passage?.kind === "drafting"
   ) {
     return Object.freeze({
@@ -20081,7 +20095,13 @@ function documentPassageItems(
           here: focused,
         }),
         ...(passage.caret.value === ""
-          ? [line("document:passage:placeholder", INSTRUCTION_PLACEHOLDER, styleOf("metadata"))]
+          ? [
+              line(
+                "document:passage:placeholder",
+                passage.question === true ? "What do you want to know?" : INSTRUCTION_PLACEHOLDER,
+                styleOf("metadata"),
+              ),
+            ]
           : []),
       ]);
       if (visibleRows >= INSTRUCTION_BOX_ROWS) {
@@ -21854,26 +21874,41 @@ function workspacePresentation(input: {
       const passageGutter = documentEditor?.left === undefined ? 3 : -documentEditor.left;
       const trigger = documentEditor?.passageTrigger;
       if (trigger !== undefined) {
-        const offered = byKey(DOCUMENT_PASSAGE_TRIGGER);
-        const cells = offered.reduce((sum, one) => sum + one.text.length, 0);
+        const offered = [...byKey(DOCUMENT_PASSAGE_TRIGGER), ...byKey(DOCUMENT_QUESTION_TRIGGER)];
+        const cells =
+          offered.reduce((sum, one) => sum + one.text.length, 0) + Math.max(0, offered.length - 1);
         // Where no row of text follows the passage, the blank row under the text holds it.
         const below = trigger.trailing && documentTextSpacing(view.size) > 0;
         return [
           ...docBoxes,
-          ...offered.map((one) =>
-            box({
-              id: "box:document:passage:trigger",
-              region,
-              props: passageTriggerProps(
-                trigger.trailing && !below
-                  ? Math.max(passageGutter, (documentWidth ?? 0) - cells)
-                  : passageGutter,
-                below ? trigger.row + 1 : trigger.row,
-                cells,
-              ),
-              children: parts([one.key], region),
-            }),
-          ),
+          ...(offered.length === 0
+            ? []
+            : [
+                box({
+                  id: "box:document:passage:trigger",
+                  region,
+                  props: passageTriggerProps(
+                    trigger.trailing && !below
+                      ? Math.max(passageGutter, (documentWidth ?? 0) - cells)
+                      : passageGutter,
+                    below ? trigger.row + 1 : trigger.row,
+                    cells,
+                  ),
+                  children: [
+                    ...parts([DOCUMENT_PASSAGE_TRIGGER], region),
+                    ...(offered.length < 2
+                      ? []
+                      : [
+                          box({
+                            id: "box:document:passage:trigger-gap",
+                            region,
+                            props: statedPartProps(1),
+                          }),
+                          ...parts([DOCUMENT_QUESTION_TRIGGER], region),
+                        ]),
+                  ],
+                }),
+              ]),
         ];
       }
       if (inlineGap === undefined || inlineGap.rows <= 0) {

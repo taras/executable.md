@@ -29,6 +29,9 @@ export const UPGRADE_COMMAND_DOCUMENT = "upgrade-command.md";
 /** The packaged component that asks Sidekick for one passage replacement. */
 export const CHANGE_WITH_SIDEKICK_DOCUMENT = "sidekick/Editor.ChangeWithSidekick.md";
 
+/** The packaged component that writes the prompt for a question about a passage. */
+export const ASK_SIDEKICK_DOCUMENT = "sidekick/Editor.AskSidekick.md";
+
 /**
  * The packaged `<Plan>` Component, which owns the workflow that writes a Plan
  * wherever a Plan is written.

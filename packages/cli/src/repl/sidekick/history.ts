@@ -262,6 +262,7 @@ export interface MessageRecord {
    * the message corrects the reply to the shown message before it.
    */
   readonly display?: string | null;
+  readonly answerOnly?: true;
 }
 
 /**
@@ -670,13 +671,17 @@ function message(value: Record<string, unknown>): MessageRecord | undefined {
     !exactly(
       value,
       ["kind", "id", "origin", "conversation", "turn", "revision", "text"],
-      ["display"],
+      ["display", "answerOnly"],
     )
   ) {
     return undefined;
   }
   const display = value.display === null ? null : str(value.display);
-  if (Object.hasOwn(value, "display") && display === undefined) {
+  if (
+    (Object.hasOwn(value, "display") && display === undefined) ||
+    (Object.hasOwn(value, "answerOnly") &&
+      (value.answerOnly !== true || typeof display !== "string"))
+  ) {
     return undefined;
   }
   const id = str(value.id);
@@ -700,6 +705,7 @@ function message(value: Record<string, unknown>): MessageRecord | undefined {
     revision,
     text,
     ...(display === undefined ? {} : { display }),
+    ...(value.answerOnly === true ? { answerOnly: true } : {}),
   };
 }
 

@@ -158,6 +158,8 @@ export interface SidekickSendOptions {
   readonly replyPolicy?: SidekickReplyPolicy;
   /** What the queue and the chat show in place of the text that is sent. */
   readonly display?: string;
+  /** Every reply to this message, automatic follow-ups included, may read but not write. */
+  readonly answerOnly?: true;
 }
 export interface SidekickDispatch {
   send(
@@ -220,7 +222,7 @@ export function* useSidekickDispatch(options: {
   interface Pending {
     readonly row: SidekickPendingMessage;
     readonly stop: number | undefined;
-    readonly local: boolean;
+    readonly saved?: SavedSidekickQueue["messages"][number];
     conversation(): string | undefined;
     publishSnapshot(): void;
     start(): void;
@@ -342,8 +344,15 @@ export function* useSidekickDispatch(options: {
         return;
       }
       setHeld(Object.freeze({ kind: "paused" }));
-      for (const text of saved.messages) {
-        const staged = yield* enqueue(text, undefined, { restoring: true });
+      for (const message of saved.messages) {
+        const staged =
+          typeof message === "string"
+            ? yield* enqueue(message, undefined, { restoring: true })
+            : yield* enqueue(message.text, undefined, {
+                restoring: true,
+                display: message.display,
+                answerOnly: true,
+              });
         if (!staged.ok) {
           throw staged.error;
         }
@@ -357,7 +366,7 @@ export function* useSidekickDispatch(options: {
       }
       const conversation = reading.value.active;
       const texts = pending.flatMap((one) =>
-        one.local && one.conversation() === conversation ? [one.row.text] : [],
+        one.saved !== undefined && one.conversation() === conversation ? [one.saved] : [],
       );
       return texts.length === 0
         ? undefined
@@ -428,7 +437,7 @@ export function* useSidekickDispatch(options: {
       readonly restoring?: boolean;
     } = {},
   ): Operation<Result<SidekickExchange>> {
-    const { idleOnly = false, restoring = false, replyPolicy, display } = sendOptions;
+    const { idleOnly = false, restoring = false, replyPolicy, display, answerOnly } = sendOptions;
     if (explicitRecovery) {
       return Err(new Error("The Sidekick is preparing a recovery message."));
     }
@@ -604,7 +613,12 @@ export function* useSidekickDispatch(options: {
     const entry: Pending = {
       row: Object.freeze({ key: `pending-${++sequence}`, text: display ?? text, exchange }),
       stop,
-      local: restoring || (origin.kind === "ui" && instruction?.from === "composer"),
+      saved:
+        answerOnly === true && display !== undefined
+          ? { text, display }
+          : restoring || (origin.kind === "ui" && instruction?.from === "composer")
+            ? text
+            : undefined,
       conversation: () => conversation ?? association,
       publishSnapshot,
       dispose,
@@ -661,6 +675,7 @@ export function* useSidekickDispatch(options: {
             origin,
             ...(replyPolicy === undefined ? {} : { replyPolicy }),
             ...(display === undefined ? {} : { display }),
+            ...(answerOnly === true ? { answerOnly: true } : {}),
             ...(prepared === undefined
               ? {}
               : {

@@ -28,6 +28,7 @@ const HELD = [
   { gate: 3, reply: "{}" },
   { gate: 3, reply: "{}" },
   { gate: 4, reply: replacing("Check the tests.") },
+  { gate: 5, reply: "<Output>It confirms the release is ready before publishing.</Output>" },
 ];
 
 export default Plugin({

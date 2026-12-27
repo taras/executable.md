@@ -41,6 +41,7 @@ import { passageRangeOf, shiftPassageAnchor } from "./passage.ts";
 import { sidekickChanged } from "./sidekick-change.ts";
 import type { SidekickChange } from "./sidekick-change.ts";
 import type {
+  createPassageQuestion,
   PassageAnchor,
   PassageProgram,
   PassageResult,
@@ -70,6 +71,7 @@ type PassageState =
       readonly kind: "drafting";
       readonly anchor: PassageAnchor;
       readonly caret: ReplCaret;
+      readonly question?: true;
       readonly notice?: string;
     }
   | {
@@ -81,6 +83,7 @@ type PassageState =
       readonly anchor: PassageAnchor;
       readonly caret: ReplCaret;
       readonly instruction: string;
+      readonly question?: true;
     }
   | {
       readonly kind: "running";
@@ -471,6 +474,7 @@ function runningWords({
 function passageReadingOf(
   document: OpenDocument,
   hasProgram: boolean,
+  hasQuestion: boolean,
 ): ReplDocumentPassage | undefined {
   if (document.asking !== undefined) {
     return undefined;
@@ -487,7 +491,10 @@ function passageReadingOf(
     return Object.freeze({
       kind: "ready" as const,
       range: selected,
-      controls: [button("ask-start", "Change", "commit")],
+      controls: [
+        button("ask-start", "Change", "commit"),
+        ...(hasQuestion ? [button("question-start", "Ask")] : []),
+      ],
     });
   }
   const range = Object.freeze({ from: passage.anchor.from, to: passage.anchor.to });
@@ -499,10 +506,16 @@ function passageReadingOf(
         kind: "drafting" as const,
         range,
         caret: passage.caret,
+        ...(passage.question === true ? { question: true as const } : {}),
         ...(passage.notice === undefined ? {} : { notice: passage.notice }),
         controls: [
           button("ask-cancel", "Cancel"),
-          button("ask-send", "Change", "commit", passage.caret.value.trim().length > 0),
+          button(
+            "ask-send",
+            passage.question === true ? "Ask" : "Change",
+            "commit",
+            passage.caret.value.trim().length > 0,
+          ),
         ],
       });
     case "starting":
@@ -510,7 +523,11 @@ function passageReadingOf(
         kind: "drafting" as const,
         range,
         caret: passage.caret,
-        controls: [button("ask-cancel", "Cancel"), button("ask-send", "Change", "commit", false)],
+        ...(passage.question === true ? { question: true as const } : {}),
+        controls: [
+          button("ask-cancel", "Cancel"),
+          button("ask-send", passage.question === true ? "Ask" : "Change", "commit", false),
+        ],
       });
     case "running":
       return Object.freeze({
@@ -553,11 +570,15 @@ function questionOf(document: OpenDocument): string | undefined {
   return undefined;
 }
 
-function readingOf(document: OpenDocument, hasProgram: boolean): ReplDocumentReading {
+function readingOf(
+  document: OpenDocument,
+  hasProgram: boolean,
+  hasQuestion: boolean,
+): ReplDocumentReading {
   const { path, loaded, opening, caret, line, asking, sidekick } = document;
   const notice = noticeOf(document);
   const question = questionOf(document);
-  const passage = passageReadingOf(document, hasProgram);
+  const passage = passageReadingOf(document, hasProgram, hasQuestion);
   return Object.freeze({
     path,
     loaded,
@@ -596,6 +617,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   const access = yield* ReplProjectAccess.get();
   const changes = createSignal<void, never>();
   let passageProgram: PassageProgram | undefined;
+  let passageQuestion: ReturnType<typeof createPassageQuestion> | undefined;
   let fallbackScanner: SecretScanner | undefined;
   let passageSequence = 0;
   let passageObserver: Task<void> | undefined;
@@ -740,7 +762,10 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   function put(next: OpenDocument | undefined, trackRecovery = true): void {
     const previous = held;
     held = next;
-    current = next === undefined ? undefined : readingOf(next, passageProgram !== undefined);
+    current =
+      next === undefined
+        ? undefined
+        : readingOf(next, passageProgram !== undefined, passageQuestion !== undefined);
     if (trackRecovery && workspace !== undefined && recoveryRelevantChanged(previous, next)) {
       recoveryRevision += 1;
       if (next !== undefined && isEdited(next)) {
@@ -1350,8 +1375,9 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       return current;
     },
     changes,
-    connectPassage(program) {
+    connectPassage(program, question) {
       passageProgram = program;
+      passageQuestion = question;
       if (held !== undefined) {
         put(held, false);
         changes.send();
@@ -1416,12 +1442,14 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       }
       const availableControls = [
         ...controlsOf(held),
-        ...(passageReadingOf(held, passageProgram !== undefined)?.controls ?? []),
+        ...(passageReadingOf(held, passageProgram !== undefined, passageQuestion !== undefined)
+          ?.controls ?? []),
       ];
       if (!availableControls.some((control) => control.id === id && control.available)) {
         return;
       }
       switch (id) {
+        case "question-start":
         case "ask-start": {
           if (held.passage !== undefined || passageProgram === undefined) {
             return;
@@ -1442,6 +1470,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
                 overlapped: false,
               }),
               caret: { value: "", offset: 0 },
+              ...(id === "question-start" ? { question: true } : {}),
             },
           });
           return;
@@ -1552,7 +1581,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
             return;
           }
           const { opening, loaded, path } = held;
-          const { anchor, caret: askCaret } = held.passage;
+          const { anchor, caret: askCaret, question } = held.passage;
           const from = Math.max(0, Math.min(anchor.from, held.caret.value.length));
           const to = Math.max(from, Math.min(anchor.to, held.caret.value.length));
           const currentText = held.caret.value.slice(from, to);
@@ -1578,8 +1607,43 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               anchor: sendAnchor,
               caret: askCaret,
               instruction,
+              ...(question === true ? { question } : {}),
             },
           });
+          if (question === true && passageQuestion !== undefined) {
+            const current = () => {
+              const document = held;
+              return document?.opening === opening &&
+                document.loaded === loaded &&
+                document.passage?.kind === "starting" &&
+                document.passage.id === runId
+                ? document
+                : undefined;
+            };
+            const sent = yield* passageQuestion(
+              { path, range, text: currentText, instruction },
+              () => current() !== undefined,
+            );
+            const document = current();
+            if (document?.passage?.kind !== "starting") {
+              return;
+            }
+            if (!sent.ok) {
+              hold({
+                ...document,
+                passage: {
+                  kind: "drafting",
+                  question,
+                  anchor: document.passage.anchor,
+                  caret: document.passage.caret,
+                  notice: sent.error.message,
+                },
+              });
+              return;
+            }
+            hold({ ...document, passage: undefined });
+            return "question-sent";
+          }
           const started = yield* program.start({
             path,
             range,

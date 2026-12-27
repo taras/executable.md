@@ -21,7 +21,11 @@ import { InMemoryStream } from "@executablemd/durable-streams";
 import { API } from "@executablemd/runtime";
 import { createScope, ensure, Err, Ok, race, scoped, useScope, withResolvers } from "effection";
 import type { Operation, Result, Subscription } from "effection";
-import { CHANGE_WITH_SIDEKICK_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
+import {
+  ASK_SIDEKICK_DOCUMENT,
+  CHANGE_WITH_SIDEKICK_DOCUMENT,
+  readPackagedDocument,
+} from "../../packaged-document.ts";
 import type { ReplCaretRange } from "../caret.ts";
 import type {
   SidekickDispatch,
@@ -41,6 +45,19 @@ import type {
 
 /** The packaged component that rewrites the selected passage. */
 export const CHANGE_WITH_SIDEKICK_COMPONENT = "Editor.ChangeWithSidekick";
+const ASK_SIDEKICK_COMPONENT = "Editor.AskSidekick";
+const ASK_SIDEKICK_ORIGIN = "@executablemd/cli/sidekick/Editor.AskSidekick.md";
+const ASK_SIDEKICK_ROOT = `---
+props: { type: object }
+---
+<${ASK_SIDEKICK_COMPONENT}
+  path={props.path}
+  lines={props.lines}
+  selection={props.selection}
+  question={props.question}
+/>
+`;
+
 const CHANGE_WITH_SIDEKICK_ORIGIN = "@executablemd/cli/sidekick/Editor.ChangeWithSidekick.md";
 
 /** What chat says once the replacement is in the editor's hands. */
@@ -48,7 +65,13 @@ const EDIT_RETURNED = "Edit returned to the editor.";
 
 const REPLY_UNAVAILABLE = "Sidekick's reply was withheld, so there is no replacement to apply.";
 
-/** Every component the packaged template may write, with the props each one takes. */
+/** Every component the packaged Ask template may write, with the props each one takes. */
+const QUESTION_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["Output", []],
+  ["Sidekick.Text", ["value", "line"]],
+]);
+
+/** Every component the packaged Change template may write, with the props each one takes. */
 const TEMPLATE_COMPONENTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["Let", ["as", "value"]],
   ["Loop", ["max"]],
@@ -292,8 +315,12 @@ function refuseTemplate(reason: string): Result<void> {
   return Err(new PassageRequestError(`Change template ${reason}`));
 }
 
-function admitProps(segment: ComponentElement, scope: TemplateScope): Result<void> {
-  const allowed = TEMPLATE_COMPONENTS.get(segment.name);
+function admitProps(
+  segment: ComponentElement,
+  scope: TemplateScope,
+  components: ReadonlyMap<string, readonly string[]>,
+): Result<void> {
+  const allowed = components.get(segment.name);
   if (allowed === undefined) {
     return refuseTemplate(`may not use <${segment.name}>.`);
   }
@@ -366,7 +393,11 @@ function admitBinding(segment: ComponentElement, scope: TemplateScope): Result<v
   return Ok(undefined);
 }
 
-function admitTemplateSegments(segments: readonly Segment[], scope: TemplateScope): Result<void> {
+function admitTemplateSegments(
+  segments: readonly Segment[],
+  scope: TemplateScope,
+  components: ReadonlyMap<string, readonly string[]>,
+): Result<void> {
   for (const segment of segments) {
     if (segment.type === "text") {
       continue;
@@ -374,13 +405,13 @@ function admitTemplateSegments(segments: readonly Segment[], scope: TemplateScop
     if (segment.type !== "component") {
       return refuseTemplate(`may not use ${segment.type}.`);
     }
-    const props = admitProps(segment, scope);
+    const props = admitProps(segment, scope, components);
     if (!props.ok) {
       return props;
     }
     // A loop's bindings outlive it. Names bound in any other body are not offered after it.
     const inner = segment.name === "Loop" ? scope : { ...scope, bindings: new Map(scope.bindings) };
-    const children = admitTemplateSegments(segment.children, inner);
+    const children = admitTemplateSegments(segment.children, inner, components);
     if (!children.ok) {
       return children;
     }
@@ -397,7 +428,11 @@ function admitTemplateSegments(segments: readonly Segment[], scope: TemplateScop
  *
  * It expands and evaluates nothing, and a definition Core cannot parse is refused as well.
  */
-export function* admitTemplate(source: string): Operation<Result<void>> {
+export function admitTemplate(source: string): Operation<Result<void>> {
+  return admitPassageTemplate(source, false);
+}
+
+function* admitPassageTemplate(source: string, question: boolean): Operation<Result<void>> {
   try {
     const inspection = inspectSourceDraft(source, "document");
     if (inspection.diagnostics.length > 0) {
@@ -410,18 +445,25 @@ export function* admitTemplate(source: string): Operation<Result<void>> {
       return refuseTemplate("must not contain executable code blocks.");
     }
     const definition = yield* parseMarkdownDefinition(
-      CHANGE_WITH_SIDEKICK_COMPONENT,
-      CHANGE_WITH_SIDEKICK_ORIGIN,
+      question ? ASK_SIDEKICK_COMPONENT : CHANGE_WITH_SIDEKICK_COMPONENT,
+      question ? ASK_SIDEKICK_ORIGIN : CHANGE_WITH_SIDEKICK_ORIGIN,
       source,
     );
-    if (definition.returns === undefined) {
+    if (!question && definition.returns === undefined) {
       return refuseTemplate("must declare what it returns.");
     }
     const declared = definition.props.properties;
     const props = new Set(
       typeof declared === "object" && declared !== null ? Object.keys(declared) : [],
     );
-    return admitTemplateSegments(definition.bodySegments, { props, bindings: new Map() });
+    if (question && definition.returns !== undefined) {
+      return Err(new PassageRequestError("The Ask template renders prompt text."));
+    }
+    return admitTemplateSegments(
+      definition.bodySegments,
+      { props, bindings: new Map() },
+      question ? QUESTION_COMPONENTS : TEMPLATE_COMPONENTS,
+    );
   } catch (error) {
     return Err(
       new PassageRequestError(
@@ -551,6 +593,90 @@ const passageText: IdentityComponent = {
       return props.line === true ? `${props.value}\n` : props.value;
     },
 };
+
+/** Render and enqueue a document question as one ordinary chat exchange. */
+export function createPassageQuestion(dispatch: SidekickDispatch) {
+  let scanner: SecretScanner | undefined;
+  return function* (request: PassageRequest, current: () => boolean): Operation<Result<void>> {
+    const valid = validateRequest(request);
+    if (!valid.ok) {
+      return valid;
+    }
+    const screened = yield* screenSelectedText(
+      request.path,
+      request.text,
+      () => (scanner ??= createSecretScanner("/passage-question.txt")),
+    );
+    if (!screened.ok) {
+      return screened;
+    }
+    try {
+      const source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+      const lines = formatPassageLines(request.range);
+      const prompt = yield* scoped(function* (): Operation<Result<string>> {
+        const [scope, destroy] = createScope();
+        yield* ensure(() => destroy());
+        return yield* scope.run(function* (): Operation<Result<string>> {
+          const admitted = yield* admitPassageTemplate(source, true);
+          if (!admitted.ok) {
+            return admitted;
+          }
+          yield* installNoEffectsBoundary();
+          const execution = yield* executeInstalled(
+            {
+              ...retainedSource("<ask-sidekick>", ASK_SIDEKICK_ROOT),
+              stream: new InMemoryStream(),
+              includes: [],
+              props: {
+                path: request.path,
+                lines,
+                selection: request.text,
+                question: request.instruction,
+              },
+              secretDetection: false,
+              retainProcessOutput: false,
+            },
+            [
+              {
+                declarations: [
+                  Markdown({
+                    name: ASK_SIDEKICK_COMPONENT,
+                    origin: ASK_SIDEKICK_ORIGIN,
+                    source,
+                    digest: sourceDigest(source),
+                    forms: ["self-closing"],
+                    privates: [{ ...passageText, origin: `${ASK_SIDEKICK_ORIGIN}#Sidekick.Text` }],
+                  }),
+                ],
+              },
+            ],
+          );
+          const text = yield* collect(execution);
+          return typeof text === "string" && text.trim().length > 0
+            ? Ok(text)
+            : Err(new PassageRequestError("The Ask template did not render a prompt."));
+        });
+      });
+      if (!prompt.ok) {
+        return prompt;
+      }
+      if (!current()) {
+        return Err(new PassageRequestError("The selected passage is no longer open."));
+      }
+      const sent = yield* dispatch.send(prompt.value, undefined, {
+        display: `${request.instruction}\n\n${request.path} · ${lines}`,
+        answerOnly: true,
+      });
+      return sent.ok ? Ok(undefined) : sent;
+    } catch (error) {
+      return Err(
+        new PassageRequestError(error instanceof Error ? error.message : "Ask could not finish.", {
+          cause: error,
+        }),
+      );
+    }
+  };
+}
 
 /**
  * Run the change template to its replacement text.

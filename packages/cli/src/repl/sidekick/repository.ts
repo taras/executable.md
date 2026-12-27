@@ -86,17 +86,21 @@ export interface PairedReplExecution {
 export const SIDEKICK_QUEUE_CAPACITY = 16;
 export const SIDEKICK_MESSAGE_BYTES = 65536;
 
+const queuedMessageText = z
+  .string()
+  .refine(
+    (text) =>
+      text.trim().length > 0 && new TextEncoder().encode(text).length <= SIDEKICK_MESSAGE_BYTES,
+  );
+
 const savedSidekickQueue = z.object({
   conversation: z.string().nullable(),
   messages: z
     .array(
-      z
-        .string()
-        .refine(
-          (text) =>
-            text.trim().length > 0 &&
-            new TextEncoder().encode(text).length <= SIDEKICK_MESSAGE_BYTES,
-        ),
+      z.union([
+        queuedMessageText,
+        z.strictObject({ text: queuedMessageText, display: queuedMessageText }),
+      ]),
     )
     .min(1)
     .max(SIDEKICK_QUEUE_CAPACITY),
