@@ -1,6 +1,6 @@
 import { Writable } from "node:stream";
-import { mkdtemp, chmod, realpath } from "node:fs/promises";
-import { cliBase } from "@executablemd/test-support/launch";
+import { mkdtemp, chmod, realpath, symlink } from "node:fs/promises";
+import { cliBase, cliRuntime } from "@executablemd/test-support/launch";
 import { fileURLToPath } from "node:url";
 /**
  * Tier AE — embedded adapters on the run and plan paths
@@ -24,7 +24,8 @@ import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@ef
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import process from "node:process";
 import { API, exec, useHostFiles, useQuietProcessOutput } from "@executablemd/runtime";
 import { collect, retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
@@ -365,6 +366,22 @@ function* assemblyInputs(
   );
 }
 
+/**
+ * The child PATH for a scripted peer launched as `["node", entry]`.
+ *
+ * A host's own Node always wins. Under Bun, a `node` that is the running Bun
+ * follows it, so a host without Node can still run the peer. That stands in for
+ * the peer's interpreter only: a carried adapter still requires Node.
+ */
+function* peerPath(root: string): Operation<string> {
+  const fallback = join(root, "node-fallback");
+  yield* ensureDir(fallback);
+  if (cliRuntime() === "bun") {
+    yield* until(symlink(process.execPath, join(fallback, "node")));
+  }
+  return [process.env.PATH, fallback].join(delimiter);
+}
+
 describe(ASSEMBLY_SUITE, () => {
   for (const [agent, prefix] of [
     ["claude", "HC3/HC4"],
@@ -400,6 +417,7 @@ describe(ASSEMBLY_SUITE, () => {
       const legacyKey = deriveSessionKey(legacyCommand, workdir, "repl-chat");
       expect(deriveSessionKey(rendered, workdir, "repl-chat")).not.toBe(legacyKey);
       const variable = agent === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
+      const childPath = yield* peerPath(root);
       const selectedCommands: string[] = [];
 
       function* runReplTurn(promptText: string): Operation<unknown> {
@@ -430,7 +448,7 @@ describe(ASSEMBLY_SUITE, () => {
               *agentProcessEnv(name: string, command: string) {
                 selectedCommands.push(command);
                 return name === agent && command === legacyCommand
-                  ? { [variable]: `/selected/${agent}` }
+                  ? { [variable]: `/selected/${agent}`, PATH: childPath }
                   : undefined;
               },
             },
