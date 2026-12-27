@@ -410,6 +410,86 @@ describe("Back and Forward while the editor asks", () => {
   }
 });
 
+describe("Back and Forward when a confirmed open fails", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  for (const size of [WIDE, MEDIUM]) {
+    const at = `${size.columns}x${size.rows}`;
+
+    it(`says why over the Round editor it returns to at ${at}`, function* () {
+      const { page, project } = yield* mounted(size);
+      const release = join(project, "docs/release.md");
+      yield* askedOnTheWayBack(page);
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the edited text",
+        (one) => one.shows("1 mine Another") && one.shows("Undo"),
+      );
+      yield* pasteDraft(page, "kept draft");
+
+      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Keep editing"));
+      yield* rm(release);
+      yield* page.press("Discard and open");
+      const failed = yield* page.until(
+        "the Round editor and the reason",
+        (one) =>
+          draftOpen(one) &&
+          draftShows(one, "kept draft") &&
+          one.shows("docs/release.md does not exist"),
+      );
+      expect(failed.occurrences("docs/release.md does not exist")).toBe(1);
+      expect(failed.focuses("New round draft")).toBe(true);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+      yield* page.type("!");
+      yield* page.until("typing at its caret", (one) => draftShows(one, "kept draft!"));
+
+      // Keeping the edits is no failure: nothing is said once the question goes.
+      yield* writeTextFile(release, SOURCE);
+      yield* go(page, "←", "the question again", (one) => one.focuses("Keep editing"));
+      expect(page.screen().shows("does not exist")).toBe(false);
+      yield* page.press("Keep editing");
+      yield* page.until(
+        "the Round editor again",
+        (one) => draftOpen(one) && draftShows(one, "kept draft!"),
+      );
+      expect(page.screen().shows("does not exist")).toBe(false);
+      yield* go(page, "→", "the Round", roundShown);
+    });
+
+    it(`says why over the Round it returns to at ${at}`, function* () {
+      const { page, project } = yield* mounted(size);
+      yield* firstRound(page);
+      yield* open(page, "docs/other.md", "The other is in Rounds.");
+      yield* page.until("the other document", (one) => one.shows("1 Another document."));
+      yield* pressNumber(page, 1);
+      yield* page.until("the Round", roundShown);
+      yield* open(page, "docs/release.md", "The release is in Rounds.");
+      const opened = yield* page.until("the release document", (one) =>
+        one.shows(" 3 Check that every"),
+      );
+      yield* page.click(onThirdLine(opened, "Check"));
+      yield* page.after(opened.index);
+      yield* page.type("mine ");
+      yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+      yield* go(page, "←", "the Round", roundShown);
+
+      // Toward the other document, under the Round, the editor asks first.
+      yield* go(page, "←", "the question", (one) => one.focuses("Keep editing"));
+      yield* rm(join(project, "docs/other.md"));
+      yield* page.press("Discard and open");
+      const failed = yield* page.until(
+        "the Round and the reason",
+        (one) => roundShown(one) && one.shows("docs/other.md does not exist"),
+      );
+      expect(failed.occurrences("docs/other.md does not exist")).toBe(1);
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+      yield* go(page, "→", "the edited release document", (one) => one.shows("3 mine Check"));
+    });
+  }
+});
+
 describe("Back and Forward beside running work", () => {
   beforeEach(journalBeforeEach(OWNER));
 
