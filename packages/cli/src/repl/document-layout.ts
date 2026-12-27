@@ -54,6 +54,21 @@ export interface ReplDocumentInline {
   readonly keepVisible?: boolean;
 }
 
+/**
+ * One line's highlighting in an open document.
+ *
+ * A fence is drawn in grey and what it holds as plain text, where a draft and a
+ * Source reading give both the code colour.
+ */
+function documentLineRuns(text: string, state: ReplSourceState): readonly ReplTokenRun[] {
+  const { runs, next } = sourceLineRuns(text, state);
+  if (state.fence === undefined && next.fence === undefined) {
+    return runs;
+  }
+  const held = state.fence !== undefined && next.fence !== undefined;
+  return tokenRuns([{ text, token: held ? "source" : "metadata" }]);
+}
+
 /** Lines whose gutter carries a bar, or a short edge where lines beside one were deleted. */
 export interface ReplLineBar extends ReplDocumentMark {
   readonly token: ReplTokenRun["token"];
@@ -1016,7 +1031,7 @@ export function createDocumentLayout(): ReplDocumentLayout {
     ) {
       return lastHighlight.runs;
     }
-    const runs = sourceLineRuns(text, state).runs;
+    const runs = documentLineRuns(text, state);
     lastHighlight = { text, state, runs };
     return runs;
   }

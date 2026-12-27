@@ -605,6 +605,11 @@ Copied document addresses carry only the execution identifier, `entries`, the
 percent-encoded project path, and optional `#L<n>` — never document text,
 private recovery data, or a Round draft.
 
+An open document is highlighted as a Round draft is, except for its fences: the
+lines that open and close one are grey, and the code between them has the
+ordinary text colour. Inline code keeps the code colour. A Round draft and a
+Source reading keep the code colour for a whole fence.
+
 While a document is open, each Sidekick turn receives its path and whether it
 holds unsaved edits. A Sidekick reply reads the live buffer with
 `<Editor path="docs/release.md" />` and receives `{ path, text, saved }`. The

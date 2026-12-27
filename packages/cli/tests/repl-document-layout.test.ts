@@ -43,7 +43,16 @@ function* whole(renderer: ReplRenderer, caret: ReplCaret, room: number, focused:
   if (!fitted.ok) {
     throw fitted.error;
   }
-  const highlighted = sourceDocumentRuns(lines);
+  // A document's fences are grey and the code in them is plain text.
+  let fenced = false;
+  const highlighted = sourceDocumentRuns(lines).map((runs, at) => {
+    const text = lines[at];
+    if (fenced ? /^```\s*$/.test(text) : text.startsWith("```")) {
+      fenced = !fenced;
+      return tokenRuns([{ text, token: "metadata" }]);
+    }
+    return fenced ? tokenRuns([{ text, token: "source" }]) : runs;
+  });
   let line = -1;
   const display = fitted.value.display.map((one, at) => {
     const from = fitted.value.rows[at].stops[0].offset;
@@ -100,7 +109,7 @@ function* matches(
   for (const [at, one] of shown.display.entries()) {
     expect(runText(one.runs)).toBe(one.text);
     if (at !== shown.active) {
-      const digits = one.runs[0].text.length;
+      const digits = layout.gutterWidth(caret.value);
       const own = slicedRuns(one.runs, digits, one.text.length);
       const expected = all.display[from + at].tokens.map((run) => ({
         ...run,
