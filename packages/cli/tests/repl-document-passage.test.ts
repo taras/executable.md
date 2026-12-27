@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
-import { readTextFile, ensureDir, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import {
   Component,
   DocumentOutput,
@@ -18,6 +18,7 @@ import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import {
   createBuiltinPassageProgram,
   decidePassageReply,
+  expandPassagePromptSource,
   extractPassageReplacement,
   formatPassagePrompt,
   PASSAGE_REPLACEMENT_INFO,
@@ -895,6 +896,125 @@ describe("Ask Sidekick built-in passage program", () => {
       expect(isolated.value).not.toContain("POISONED");
       expect(isolated.value).not.toContain("HOSTILE");
     }
+  });
+
+  it("refuses executable blocks and non-rendering components in template source before launch while rendering identical literal props", function* () {
+    const temp = yield* useTemporary("xmd-passage-neg-");
+    const marker = join(temp, "should-not-exist.txt");
+    const templateFrontmatter = [
+      "---",
+      "props:",
+      "  type: object",
+      "  properties:",
+      "    path: { type: string, minLength: 1 }",
+      "    lines: { type: string, minLength: 1 }",
+      "    selection: { type: string }",
+      "    instruction: { type: string, minLength: 1 }",
+      "    replacementInfo: { type: string, minLength: 1 }",
+      "    replyFence: { type: string, minLength: 4 }",
+      "  required: [path, lines, selection, instruction, replacementInfo, replyFence]",
+      "  additionalProperties: false",
+      "---",
+    ].join("\n");
+
+    const execSnippet = ["```sh exec", `printf launched > ${JSON.stringify(marker)}`, "```"].join(
+      "\n",
+    );
+    const fetchSnippet = '<Fetch url="https://example.invalid" />';
+    const fileSnippet = '<File path="nope.txt">must not write</File>';
+    const cwdSnippet = "<Cwd />";
+
+    const literalPayload = [execSnippet, fetchSnippet, fileSnippet, cwdSnippet].join("\n");
+    const request: PassageRequest = {
+      path: "docs/release.md",
+      range: { from: 0, to: literalPayload.length, startLine: 1, endLine: 6 },
+      text: literalPayload,
+      instruction: `Preserve literally: ${execSnippet} ${fetchSnippet} ${fileSnippet} ${cwdSnippet}`,
+    };
+
+    const refusedTemplates: readonly {
+      readonly label: string;
+      readonly source: string;
+      readonly expected: string;
+    }[] = [
+      {
+        label: "top-level executable shell block",
+        source: `${templateFrontmatter}\n${execSnippet}\n`,
+        expected: "executable code blocks",
+      },
+      {
+        label: "nested executable shell block inside Output",
+        source: `${templateFrontmatter}\n<Output>\n  \`\`\`sh exec\n  printf launched > ${JSON.stringify(marker)}\n  \`\`\`\n</Output>\n`,
+        expected: "executable code blocks",
+      },
+      {
+        label: "eval code block",
+        source: `${templateFrontmatter}\n\`\`\`ts eval\nconst x = 1;\n\`\`\`\n`,
+        expected: "executable code blocks",
+      },
+      {
+        label: "top-level Fetch component",
+        source: `${templateFrontmatter}\n${fetchSnippet}\n`,
+        expected: "<Fetch>",
+      },
+      {
+        label: "nested Fetch component inside Output",
+        source: `${templateFrontmatter}\n<Output>\n  ${fetchSnippet}\n</Output>\n`,
+        expected: "<Fetch>",
+      },
+      {
+        label: "nested File component inside Output",
+        source: `${templateFrontmatter}\n<Output>\n  ${fileSnippet}\n</Output>\n`,
+        expected: "<File>",
+      },
+      {
+        label: "nested Cwd component inside Output",
+        source: `${templateFrontmatter}\n<Output>\n  ${cwdSnippet}\n</Output>\n`,
+        expected: "<Cwd>",
+      },
+      {
+        label: "paired Let body",
+        source: `${templateFrontmatter}\n<Let as="x">body</Let>\n`,
+        expected: "self-closing",
+      },
+      {
+        label: "arbitrary JS expression prop",
+        source: `${templateFrontmatter}\n<Let as="x" value={globalThis.fetch("https://example.invalid")} />\n`,
+        expected: "declared prop directly",
+      },
+      {
+        label: "undeclared prototype prop reference",
+        source: `${templateFrontmatter}\n<CodeBlock value={props.constructor} language="text" />\n`,
+        expected: "declared prop directly",
+      },
+      {
+        label: "returns declaration",
+        source: `${templateFrontmatter.replace("additionalProperties: false", "additionalProperties: false\nreturns:\n  type: string")}\n<Output>hi</Output>\n`,
+        expected: "must not declare `returns`",
+      },
+    ];
+
+    for (const candidate of refusedTemplates) {
+      const outcome = yield* expandPassagePromptSource(candidate.source, request);
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(outcome.error).toBeInstanceOf(PassageRequestError);
+        expect(outcome.error.message).toContain(candidate.expected);
+      }
+    }
+    expect(yield* exists(marker)).toBe(false);
+
+    // Identical literal strings passed as selection and instruction props render verbatim without triggering effects.
+    const rendered = yield* formatPassagePrompt(request);
+    expect(rendered.ok).toBe(true);
+    if (rendered.ok) {
+      expect(rendered.value).toBe(expectedLegacyPrompt(request));
+      expect(rendered.value).toContain(execSnippet);
+      expect(rendered.value).toContain(fetchSnippet);
+      expect(rendered.value).toContain(fileSnippet);
+      expect(rendered.value).toContain(cwdSnippet);
+    }
+    expect(yield* exists(marker)).toBe(false);
   });
 });
 
