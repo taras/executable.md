@@ -446,7 +446,10 @@ function* readResponse(
     });
   } catch {
     // Withholds the transport's own text, which can carry private detail.
-    throw new Error(`${element} could not complete the GitHub request.`);
+    throw new Error(
+      // Names the failed read and the retry available to the reader.
+      `${element}: XMD couldn’t complete the request to GitHub. Run the document again to retry.`,
+    );
   }
   // Treats every other status as no answer, including a 404 that hides a permission.
   if (response.status !== 200) {
