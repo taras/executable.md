@@ -849,7 +849,7 @@ Run `bun --no-install --no-env-file scripts/check-bun.ts` for strict TypeScript
 checking of the Bun CLI and the separate Bun setup, build, and check tools.
 The projects start from those entry points and follow their imports using
 Bun package conditions. The installed TypeScript compiler emits no files.
-The existing checks cover the remaining source, browser, site, and tests.
+The existing checks cover the remaining source, site, and tests.
 The native Bun setup proof runs lint and both type projects before building,
 in the same offline environment.
 

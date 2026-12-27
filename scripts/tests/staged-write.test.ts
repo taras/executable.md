@@ -3,10 +3,12 @@ import { expect } from "@executablemd/test-support/expect";
 import { all, race, scoped, sleep, spawn, suspend, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { chmod, rename, writeFile } from "node:fs/promises";
+import { chmod, readFile, rename, writeFile } from "node:fs/promises";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { BunCompileBuilds, compileBunStaged } from "../lib/compile-bun.ts";
+import type { BunBuildInvoker } from "../lib/compile-bun.ts";
 import {
   FileRenames,
   FileWrites,
@@ -349,5 +351,120 @@ describe("replaceDirectoryThroughStaging", () => {
       throw new Error(`No recoverable path in: ${second}`);
     }
     expect((yield* readdir(kept)).sort()).toEqual(Object.keys(PREVIOUS));
+  });
+});
+
+describe("compileBunStaged", () => {
+  const SIBLING = ".xmd-bun.other-invocation.staged";
+
+  function* priorExecutable(): Operation<URL> {
+    const base = yield* useTempDirectory("compile-bun-staged-");
+    const file = new URL("xmd-bun", pathToFileURL(`${base}/`));
+    yield* until(writeFile(file, "prior", { mode: 0o755 }));
+    yield* writeTextFile(new URL(SIBLING, file), "another invocation's");
+    return file;
+  }
+
+  /** `Bun.build` standing in as a compiler that writes `contents` where it is told to. */
+  function compiler(contents: string, success = true, ready?: Promise<void>): BunBuildInvoker {
+    return (options) => {
+      const outfile: unknown = Reflect.get(Object(Reflect.get(options, "compile")), "outfile");
+      if (typeof outfile !== "string") {
+        throw new Error("the build names no compile.outfile");
+      }
+      return Promise.resolve(ready)
+        .then(() => writeFile(outfile, contents, { mode: 0o755 }))
+        .then(() => ({ success, logs: success ? [] : ["compile refused"] }));
+    };
+  }
+
+  function compile(file: URL): Operation<string> {
+    return compileBunStaged({ output: fileURLToPath(file), assets: [] });
+  }
+
+  function* expectPublished(file: URL, contents: string): Operation<void> {
+    expect(yield* until(readFile(file, "utf8"))).toEqual(contents);
+    expect(yield* directoryOf(file)).toEqual([SIBLING, "xmd-bun"]);
+    expect(yield* readTextFile(new URL(SIBLING, file))).toEqual("another invocation's");
+  }
+
+  function* failure(operation: () => Operation<unknown>): Operation<string> {
+    try {
+      yield* operation();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    throw new Error("the compile published");
+  }
+
+  it("keeps the prior executable when the compiler fails after writing part of one", function* () {
+    const file = yield* priorExecutable();
+    const message = yield* BunCompileBuilds.with(compiler("partial", false), () =>
+      failure(() => compile(file)),
+    );
+    expect(message).toContain("compile refused");
+    yield* expectPublished(file, "prior");
+  });
+
+  it("keeps the prior executable when the system refuses the rename", function* () {
+    const file = yield* priorExecutable();
+    const message = yield* BunCompileBuilds.with(compiler("new"), () =>
+      FileRenames.with(
+        () => Promise.reject(new Error("EPERM: operation not permitted, rename")),
+        () => failure(() => compile(file)),
+      ),
+    );
+    expect(message).toContain("EPERM");
+    yield* expectPublished(file, "prior");
+  });
+
+  /** Halts a compile once `started` opens, and returns only after proving the halt waited for `held`. */
+  function* haltWhileHeld(file: URL, started: Gate, held: Gate): Operation<void> {
+    try {
+      const task = yield* spawn(() => scoped(() => compile(file)));
+      yield* until(started.promise);
+      let returned = false;
+      const halting = yield* spawn(function* () {
+        yield* task.halt();
+        returned = true;
+      });
+      yield* race([halting, sleep(250)]);
+      expect(returned).toBe(false);
+      held.open();
+      yield* halting;
+    } finally {
+      held.open();
+    }
+  }
+
+  it("waits for a running compiler when halted, then removes what it wrote", function* () {
+    const file = yield* priorExecutable();
+    const started = gate();
+    const held = gate();
+    const build = compiler("halted", true, held.promise);
+    yield* BunCompileBuilds.with(
+      (options) => {
+        started.open();
+        return build(options);
+      },
+      () => haltWhileHeld(file, started, held),
+    );
+    yield* expectPublished(file, "prior");
+  });
+
+  it("waits for a rename that has started when halted, and leaves it complete", function* () {
+    const file = yield* priorExecutable();
+    const started = gate();
+    const held = gate();
+    yield* BunCompileBuilds.with(compiler("new"), () =>
+      FileRenames.with(
+        (from, to) => {
+          started.open();
+          return held.promise.then(() => rename(from, to));
+        },
+        () => haltWhileHeld(file, started, held),
+      ),
+    );
+    yield* expectPublished(file, "new");
   });
 });
