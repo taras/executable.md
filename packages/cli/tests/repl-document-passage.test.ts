@@ -10,7 +10,17 @@ import {
   registerComponents,
   useNormalizedOutput,
 } from "@executablemd/core";
-import { createSignal, ensure, Err, Ok, scoped, sleep, spawn, withResolvers } from "effection";
+import {
+  createSignal,
+  ensure,
+  Err,
+  Ok,
+  scoped,
+  sleep,
+  spawn,
+  suspend,
+  withResolvers,
+} from "effection";
 import type { Operation, Result } from "effection";
 import { when } from "@effectionx/converge";
 import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
@@ -988,6 +998,23 @@ describe("Ask Sidekick built-in passage program", () => {
     }
     expect(dispatch.queue.pending).toEqual([]);
     expect(held.fake.prompts).toHaveLength(0);
+  });
+
+  it("settles a passage when its template owner shuts down before its exchange settles", function* () {
+    const { held, dispatch } = yield* harnessWithEditor();
+    const ready = withResolvers<PassageProgram>();
+    const owner = yield* spawn(function* () {
+      ready.resolve(yield* createBuiltinPassageProgram(dispatch));
+      yield* suspend();
+    });
+    held.fake.script({ reply: passageReply("Never applied"), held: true });
+    const run = yield* startPassage(yield* ready.operation, sampleRequest("Alpha\nBeta\n", "Beta"));
+    yield* held.fake.startedTurns(1);
+
+    yield* owner.halt();
+    yield* run.cancel("human");
+    expect((yield* run.observe()).status.state).toBe("cancelled");
+    expect((yield* run.completion).ok).toBe(false);
   });
 
   it("joins the template's teardown before reporting a dispatch refusal or a finished exchange", function* () {
