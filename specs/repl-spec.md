@@ -2363,18 +2363,19 @@ columns alone, from 120 up. Each width includes the column's margins and divider
 #### Folding Sessions and Transcript
 
 `‹` at the right end of the row holding the **Sessions** and **Transcript** tabs
-folds their column. The column takes no cell, no divider is left behind, and the
+folds their column. It is grey with no fill until it has keyboard focus.
+The column takes no cell, no divider is left behind, and the
 Round and Sidekick take its room by the widths above. The Round's text then starts
 under the name in the top bar.
 
-While the column is folded, **Sessions** and **Transcript** are buttons in the top
-bar, after **XMD REPL**. Neither is marked as the open one. Either opens the column
-on its tab. Focus goes to the row that tab last held, or to the tab where it held
-none. Folding puts focus on the button of the tab that was open.
+While the column is folded, one filled button after the navigation arrows
+names the tab that was open. It reopens the column on that tab and returns
+focus to its last row, or to the tab itself if it held none. Folding focuses
+this button.
 
-A click works each of the three. By keyboard, Tab enters the column's tabs, or their
-buttons while it is folded; Left and Right move along them and to `‹`; Enter
-activates. Ctrl+G 4 reaches this area's tabs.
+The fold and reopen controls work by click and by Tab and Enter. While the
+column is open, Left and Right move along its tabs and to `‹`. Ctrl+G 4
+reaches this area.
 
 The column starts open each time the REPL starts, and the choice is in no location
 and no record. Resizing neither folds nor opens it. A narrow frame shows one view at
@@ -2383,9 +2384,8 @@ to a message or Round opened from the column opens it, because the focus it rest
 is in there. Folding keeps each tab's place, filter and scroll, both drafts, the open
 Round and any waiting request. The timeline stays whole.
 
-From 120 to 131 columns the row of tabs is too short for everything on it. The cell
-after `‹` goes first, then the cells before **Sessions**, then the cell of fill after
-`‹`. Both names stay whole at every width.
+At tighter widths the cells around the tabs and `‹` give way so both tab
+names stay whole.
 
 Outside the staged workspace the sidebar is thirty-six columns at both the
 wide and the medium profile, and what is left is split equally between the
@@ -3114,8 +3114,8 @@ fixed actions.
 
 The three-column workspace and the 72×20 views use filled buttons for
 **Back to current chat**, **Resume queue**, and **Close**. **Close** sits at
-the right end of a drawer's heading. The failure notice uses a plain **X**
-for dismissal. **Use saved instruction**, **Start new chat**, **Continue**,
+the right end of a drawer's heading.
+**Use saved instruction**, **Start new chat**, **Continue**,
 and **Cancel** are filled buttons in the recovery conversation, with a blank
 row above them. Recovery buttons sit side by side when they fit. Message
 markers keep their brackets. The older layout keeps its bracketed controls.
@@ -3125,20 +3125,25 @@ turn, resolves its waits and preserves recorded outcomes and execution work.
 A reply failure shows
 `Held · Sidekick reply failed` in gold.
 
-A new Sidekick reply failure in the active conversation opens a notification
-without moving focus, including when an automatic feedback turn fails. The
-notification belongs to the exact conversation and turn. It also appears
-when another pane is visible or the exchange has scrolled out of view.
-With Sidekick visible, it sits one cell inside the right
-edge below the Sidekick header and spans 52 columns in a three-column frame. In the
-narrow Sidekick outlet it leaves one column on each side. The notification
-includes a short diagnostic and offers a filled **Retry** button while the saved
-request is still eligible. On the failed exchange, Retry uses the same button
-style. Escape or X dismisses it. A modal takes precedence while open. The
-notification has no timeout. The conversation keeps the failed reply and its
-diagnostic after dismissal, and the Sidekick header shows the failed status
-until the next turn. Dismissal and retry presentation belong to the current
-process, and reopening a saved failure shows its record without a notification.
+A failed reply to a person's message reads `[S] × Reply failed`. A failed
+automatic turn reads `↳ × Sidekick reply failed` under the Round it was
+answering. `Couldn’t start the next Round` keeps its wording. The full
+reason wraps below. The workspace has no failure overlay or repeated
+status in the Sidekick header. Eligible **Retry**, **Start new chat**
+and **Use saved instruction** are filled buttons below the reason, after a
+blank row. Buttons share a row when they fit. **Resume queue** stays with
+the composer controls. Each eligible failed message keeps its own **Retry**.
+
+The control that shows Sidekick marks the newest unseen failure in the
+current conversation with a red `×`. It uses the two cells reserved for
+the amber `?`, which takes precedence while a question waits. The mark
+clears when the failure's row appears on screen or Sidekick starts another
+turn. Reopening a session shows the recorded failure without a mark.
+
+Activating Sidekick while it shows `×` reveals the marked failure and
+focuses its first available action. With no action, normal tab focus applies.
+The composer keeps its draft. A new failure arriving while Sidekick is
+already open never takes focus.
 
 <a id="waiting-messages"></a>
 
@@ -3288,15 +3293,18 @@ row, and only its divider stands between it and the round bar.
 
 ## What the screen says the execution is doing
 
-In the workspace at wide and medium sizes, the top bar holds **XMD REPL**,
-**←** and **→**. At the narrow size the top bar holds the view switcher at its
-right end:
-Sessions, Rounds and Sidekick, in that order. A second row that belongs to the bar
-holds the divider under them, with a line under the view on the screen. The two cells after Sidekick stay free for the mark a waiting question puts
-there, an amber `?` (`#c99a3f`), so the switcher keeps its place whichever view
-is showing and whatever is waiting. It is reached first by Tab and by digit 9,
-while **XMD REPL** stays last in the cycle. The top bar says nothing about a
-Round at any size.
+The workspace top bar starts with **XMD REPL**, two empty cells, and
+**←** and **→** in one filled block. Each arrow has a three-cell click
+and focus area. Inactive arrows are dimmed and keep their fill, including
+while a modal owns input. When Sessions and Transcript are folded, two
+empty cells separate the block from the reopen button.
+
+At the narrow size the view switcher stays at the right end of the same
+row: Sessions, Rounds and Sidekick, in that order. A divider underneath
+marks the selected view. Two cells after Sidekick hold an amber `?`
+for a waiting question or a red `×` for an unseen failure, so the switcher
+keeps its place. Tab reaches the switcher first, digit 9 reaches it
+directly, and **XMD REPL** stays last in the cycle.
 
 **+ New Round** belongs to the Round pane, so at the narrow size only the Rounds
 view shows it. Digit 4 goes there from the other two. Each view starts directly
