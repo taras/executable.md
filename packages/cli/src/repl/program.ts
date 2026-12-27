@@ -98,6 +98,7 @@ import {
   ENTRIES_WINDOW,
   entriesRowCount,
   filled,
+  failureSettled,
   focusSettled,
   initialRoute,
   initialState,
@@ -162,7 +163,6 @@ import {
   modalOpen,
   inlineInspectionOpen,
   returnToConversation,
-  visibleSidekickNotice,
   readsGeometry,
   reduceRepl,
   refusedView,
@@ -299,7 +299,6 @@ import {
   profileFor,
   roundFooterWidth,
   routeDrawerRect,
-  sidekickNoticeWidth,
   skeletonOps,
   workspaceMessageRows,
 } from "./layout.ts";
@@ -317,7 +316,6 @@ import {
 } from "./fitting.ts";
 import type { ReplEditor, ReplFittedLabel, ReplFitStore, ReplPlainFitStore } from "./fitting.ts";
 import { prepareRail } from "./history-rail.ts";
-import { inertCommandText } from "./command-output.ts";
 import { sourceDocumentRuns, sourceRuns } from "./presentation-text.ts";
 import type { ReplBounds, ReplBox, ReplLayoutManifest, ReplRegion } from "./layout.ts";
 import { capacityOf, NOTHING_ADMITTED } from "./layout-admission.ts";
@@ -2738,7 +2736,6 @@ function* drive(
       return {
         conversation: latest.conversation,
         turn: latest.turn,
-        failure: latest.reply?.failure ?? latest.incomplete?.failure,
         failed: latest.status === "failed" || latest.reply?.failure !== undefined,
       };
     }
@@ -3755,24 +3752,6 @@ function* drive(
         event.kind === "key" &&
         event.key === "Escape" &&
         state.details !== true &&
-        state.sidekickNotice !== undefined &&
-        state.sidekickNotice.decision === undefined
-      ) {
-        const view = yield* inputView(state, yield* screen.size());
-        if (visibleSidekickNotice(view) !== undefined) {
-          state = {
-            ...state,
-            sidekickNotice: { ...state.sidekickNotice, decision: "dismissed" },
-          };
-          yield* remount();
-          return false;
-        }
-      }
-
-      if (
-        event.kind === "key" &&
-        event.key === "Escape" &&
-        state.details !== true &&
         state.inspection !== undefined &&
         state.conversationReturn === undefined &&
         focused?.startsWith("asking:") !== true &&
@@ -4587,14 +4566,6 @@ function* drive(
         // The action was taken, or refused for its own reasons and then cleared.
         // Either way whatever the readiness last refused is not what is showing.
         refusedByReadiness = false;
-      }
-      if (
-        action?.kind === "retry-message" &&
-        performed.remounted === true &&
-        state.sidekickNotice?.conversation === action.conversation &&
-        state.sidekickNotice.turn === action.noticeTurn
-      ) {
-        state = { ...state, sidekickNotice: { ...state.sidekickNotice, decision: "retried" } };
       }
       if (
         performed.remounted === true ||
@@ -5482,11 +5453,7 @@ function* drive(
         state = {
           ...state,
           sidekickNotice: sidekickOutcome?.failed
-            ? {
-                conversation: sidekickOutcome.conversation,
-                turn: sidekickOutcome.turn,
-                failure: sidekickOutcome.failure,
-              }
+            ? { conversation: sidekickOutcome.conversation, turn: sidekickOutcome.turn }
             : undefined,
         };
       }
@@ -5747,7 +5714,11 @@ function* drive(
       // A focus claim this commit satisfied is spent here, at the commit that
       // satisfied it: what the tree answers is the only thing that says whether
       // the control a claim named actually took it.
-      state = focusSettled(view, settledFocus, painted.admission, previousFocus);
+      state = failureSettled(
+        focusSettled(view, settledFocus, painted.admission, previousFocus),
+        view,
+        painted.context,
+      );
       if (settledFocus !== focused) {
         focused = settledFocus;
         const again = yield* draw();
@@ -5758,7 +5729,11 @@ function* drive(
         rememberCommitted(again);
         presenting = presentedDrawer(again.view);
         settledFocus = keyOfFocus(tree);
-        state = focusSettled(again.view, settledFocus, again.admission);
+        state = failureSettled(
+          focusSettled(again.view, settledFocus, again.admission),
+          again.view,
+          again.context,
+        );
         focused = settledFocus;
         committed = again;
       }
@@ -9070,27 +9045,6 @@ export function* prepareFrame(
     editors.set(DOCUMENT_INPUT, fitted.value);
     document = fitted.value.display.map((one) => one.text);
   }
-  // The drawer's own notices, fitted to the interior this frame measured. Here
-  // rather than in the builder that draws them: the engine is what knows how
-  // many cells a grapheme takes, and the same answer has to serve the window's
-  // row count, its admission, its offsets and the rows finally described.
-  const failure = visibleSidekickNotice(view)?.failure;
-  const diagnostic =
-    failure === undefined
-      ? Ok(undefined)
-      : yield* fitPlain(
-          renderer,
-          view.size,
-          [{ key: "notice:reason", text: inertCommandText(failure).replaceAll("\n", " ") }],
-          sidekickNoticeWidth(view.size) - 4,
-        );
-  if (!diagnostic.ok) {
-    return diagnostic;
-  }
-  const reason = diagnostic.value?.slice(0, 3).map((row) => row.text);
-  if (reason !== undefined && (diagnostic.value?.length ?? 0) > reason.length) {
-    reason.push("…");
-  }
   const detailLines = widths.drawer < 1 ? [] : retainedDetailsOf(view);
   const details =
     detailLines.length === 0
@@ -9172,7 +9126,6 @@ export function* prepareFrame(
     ...(documentPassage === undefined ? {} : { documentPassage }),
     editors,
     notices: notices.value,
-    noticeReason: reason,
     details: details.value,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     queue: queued.value,

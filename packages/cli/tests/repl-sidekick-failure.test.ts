@@ -1,0 +1,131 @@
+import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
+import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { expect } from "@executablemd/test-support/expect";
+import type { Operation } from "effection";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
+import type { ReplTerminalSize } from "../src/repl/terminal.ts";
+import { useReplPage } from "./support/repl-page.ts";
+import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import {
+  composerFocused,
+  composerHolds,
+  sidekickIdle,
+  SIDEKICK_TABS,
+  typed,
+} from "./support/screen-journeys.ts";
+
+const OWNER = "packages/cli/tests/repl-sidekick-failure.test.ts";
+const NARROW: ReplTerminalSize = { columns: 72, rows: 20 };
+const BAR = { onRow: "XMD REPL" };
+const FIRST = "The provider dropped the first reply.";
+const SECOND = "The provider dropped the second reply.";
+const THIRD = "The provider dropped the third reply.";
+
+/** Whether the narrow switcher carries the red failure mark after Sidekick. */
+function marked(reading: ScreenReading): boolean {
+  return (reading.rows[0] ?? "").trimEnd().endsWith("Sidekick ×");
+}
+
+/** Whether the line under the conversation's tabs marks the one at `column`. */
+function underlined(reading: ScreenReading, column: number): boolean {
+  return reading.rows[3]?.[column + 1] === "━";
+}
+
+/** Select Sidekick's conversation from its Todo tab, so the composer takes the keys. */
+function* intoMessage(page: ReplPage): Operation<void> {
+  const todo = page.screen().locate("Todo", SIDEKICK_TABS).column;
+  const sidekick = page.screen().locate("Sidekick", SIDEKICK_TABS).column;
+  yield* page.press("Todo", SIDEKICK_TABS);
+  yield* page.until("Todo open", (one) => underlined(one, todo));
+  yield* page.press("Sidekick", SIDEKICK_TABS);
+  yield* page.until(
+    "the conversation with its composer focused",
+    (one) => underlined(one, sidekick) && composerFocused(one),
+  );
+}
+
+function* send(page: ReplPage, text: string): Operation<void> {
+  yield* intoMessage(page);
+  yield* typed(page, text);
+  yield* page.key("Enter");
+  yield* page.until("the message sent", (one) => !composerHolds(one, text));
+}
+
+describe("A failed Sidekick reply in the workspace", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("marks only a failure nobody has seen and reveals it with focus on its own Retry at 72x20", function* () {
+    const page = yield* useReplPage({ size: NARROW });
+
+    // Arriving in view: said inline, no mark, no box, and focus stays put.
+    page.repl.fake.script({ reply: "", failure: FIRST });
+    yield* send(page, "Where is parcel A-14?");
+    const seen = yield* page.until(
+      "the first failure inline",
+      (one) => one.shows("× Reply failed") && one.shows(FIRST) && sidekickIdle(one),
+    );
+    expect(marked(seen)).toBe(false);
+    expect(seen.shows("Click X or press Esc")).toBe(false);
+    expect(seen.shows("× reply failed")).toBe(false);
+    expect(seen.shows("Retry")).toBe(true);
+    expect(composerFocused(seen)).toBe(true);
+
+    // Arriving behind Rounds: the switcher marks it in its reserved cells.
+    page.repl.fake.script({ held: true, reply: "", failure: SECOND });
+    yield* send(page, "Weigh parcel A-14.");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* typed(page, "unsent note");
+    const before = page.screen().locate("Sidekick", BAR).column;
+    yield* page.press("Rounds", BAR);
+    yield* page.until("Rounds open", (one) => one.composer === undefined);
+    page.repl.fake.releaseTurn();
+    const hidden = yield* page.until("the failure mark", marked);
+    const mark = hidden.locate("Sidekick ×", BAR);
+    expect(mark.column).toBe(before);
+    expect(page.repl.terminal.screen?.styleAt(mark.column + 9, 0).foreground).toBe(
+      REPL_PALETTE.failure,
+    );
+
+    // Activating the marked view reveals the failure and focuses its Retry.
+    yield* page.press("Sidekick", BAR);
+    const revealed = yield* page.until(
+      "the second failure revealed with Retry focused",
+      (one) => one.shows(SECOND) && one.focuses("Retry"),
+    );
+    expect(marked(revealed)).toBe(false);
+    expect(composerHolds(revealed, "unsent note")).toBe(true);
+
+    // That Retry sends the second request again, and the draft stays.
+    page.repl.fake.script({ reply: "<Output>Weighed at 2 kg.</Output>" });
+    yield* page.key("Enter");
+    const retried = yield* page.until(
+      "the retried reply",
+      (one) => one.shows("Weighed at 2 kg.") && sidekickIdle(one),
+    );
+    expect(page.repl.fake.prompts.at(-1)).toContain("Weigh parcel A-14.");
+    expect(page.repl.fake.prompts.at(-1)).not.toContain("Where is parcel A-14?");
+    expect(composerHolds(retried, "unsent note")).toBe(true);
+    expect(marked(retried)).toBe(false);
+
+    // Arriving below a conversation scrolled away from its end: marked while open.
+    // The kept note is the message this time.
+    page.repl.fake.script({ held: true, reply: "", failure: THIRD });
+    yield* intoMessage(page);
+    yield* page.key("Enter");
+    yield* page.repl.fake.holdingTurns(1);
+    const chat = page.screen().locate("Weigh parcel A-14.");
+    yield* page.wheel("up", chat, 10);
+    yield* page.until("scrolled to the first message", (one) => one.shows("[U] Where is"));
+    page.repl.fake.releaseTurn();
+    const away = yield* page.until("the mark while scrolled away", marked);
+    expect(away.shows(THIRD)).toBe(false);
+    expect(composerHolds(away, "unsent note")).toBe(false);
+
+    yield* page.press("Sidekick", BAR);
+    const back = yield* page.until(
+      "the third failure revealed",
+      (one) => one.shows(THIRD) && !marked(one),
+    );
+    expect(back.shows("Click X or press Esc")).toBe(false);
+  });
+});
