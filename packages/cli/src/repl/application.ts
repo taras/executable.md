@@ -8800,14 +8800,21 @@ function roundWait(entry: ReplEntry, view: ReplView): ReplRoundWait | undefined 
 /**
  * What the timeline's Answer opens in this frame, or none.
  *
- * The older request that is not already on the screen. While the Round's
+ * An open workspace modal offers its waiting permission. Otherwise, the
+ * older request that is not already on the screen. While the Round's
  * question is open in the workspace, only a permission request waiting beside it.
  */
 function answerable(view: ReplView): ReplRoundWait | undefined {
   if (view.state.route.at !== undefined) {
     return undefined;
   }
-  return pendingWaits(view.live).find((wait) =>
+  const waits = pendingWaits(view.live);
+  if (staged(view) !== undefined && modalOpen(view) && !drawerBeside(view)) {
+    return permissionRequested(view) === undefined
+      ? undefined
+      : waits.find((wait) => wait.kind === "permission");
+  }
+  return waits.find((wait) =>
     wait.kind === "answer"
       ? staged(view) === undefined || !questionOpen(view)
       : permissionRequested(view) !== undefined &&
