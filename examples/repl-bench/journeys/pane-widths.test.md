@@ -13,7 +13,7 @@
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[2]}} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[0] - size[3]}} />
-      <Terminal.WaitForText text="  XMD REPL  ←  →" at={{row:0,column:1}} endOfLine={true} />
+      <Terminal.WaitForText text="  XMD REPL    ←  →" at={{row:0,column:1}} endOfLine={true} />
       <Terminal.WaitForText text="Sessions" at={{row:2,column:size[0] === 120 ? 1 : 3}} />
       <Terminal.WaitForText text="‹" at={{row:2,column:size[0] === 120 ? 23 : size[2] - 3}} as="fold" />
       <Terminal.WaitForText text="kept-draft" />
@@ -22,10 +22,10 @@
       </Terminal.Region>
       <Terminal.Screenshot name={"open-" + name} />
 
-      {/* By pointer. The column leaves nothing behind, and focus goes to the button that brings its tab back */}
+      {/* By pointer. The column leaves nothing behind, and focus goes to the one button that brings its tab back */}
       <Terminal.Click at={fold} />
-      <Terminal.WaitForText text="Transcript" at={{row:0,column:32}} focused={true} />
-      <Terminal.WaitForText text="Sessions" at={{row:0,column:21}} />
+      <Terminal.WaitForText text="Transcript" at={{row:0,column:23}} focused={true} />
+      <Terminal.WaitForText text="Sessions" row={0} present={false} />
       <Terminal.WaitForText text="New round draft" at={{row:2,column:3}} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[0] - size[4]}} />
       <Terminal.WaitForText text="Show token usage" present={false} />
@@ -34,22 +34,28 @@
       <Terminal.WaitForText text="kept-message" />
       <Terminal.Screenshot name={"folded-" + name} />
 
-      {/* By pointer, and by keyboard to the other tab */}
-      <Terminal.Click at={{row:0,column:21}} />
-      <Terminal.WaitForText text="Sessions" row={2} bold={true} focused={true} />
-      <Terminal.WaitForText text="Sessions" row={0} present={false} />
+      {/* By pointer it opens on the same tab, and by keyboard from the other tab its button names that tab */}
+      <Terminal.Click at={{row:0,column:23}} />
+      <Terminal.WaitForText text="Transcript" row={2} bold={true} focused={true} />
+      <Terminal.WaitForText text="Transcript" row={0} present={false} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[2]}} />
+      <Terminal.Key key="ArrowLeft" />
+      <Terminal.WaitForText text="Sessions" row={2} focused={true} />
+      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="Sessions" row={2} bold={true} />
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="Transcript" row={2} focused={true} />
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="‹" at={fold} focused={true} />
       <Terminal.Screenshot name={"fold-focused-" + name} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Sessions" row={0} focused={true} />
-      <Terminal.Key key="ArrowRight" />
-      <Terminal.WaitForText text="Transcript" row={0} focused={true} />
+      <Terminal.WaitForText text="Sessions" at={{row:0,column:23}} focused={true} />
+      <Terminal.WaitForText text="Transcript" row={0} present={false} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Transcript" row={2} bold={true} focused={true} />
+      <Terminal.WaitForText text="Sessions" row={2} bold={true} />
+      <Terminal.WaitForText text="Transcript" row={2} as="transcript" />
+      <Terminal.Click at={transcript} />
+      <Terminal.WaitForText text="Transcript" row={2} bold={true} />
       <Repl.Focus.Message />
     </Each>
 
@@ -70,7 +76,7 @@
     <Terminal.WaitForText text="‹" row={2} present={false} />
     <Terminal.Screenshot name="narrow-72x20" />
     <Terminal.Resize columns={157} rows={45} />
-    <Terminal.WaitForText text="Transcript" at={{row:0,column:32}} />
+    <Terminal.WaitForText text="Transcript" at={{row:0,column:23}} />
     <Terminal.WaitForText text="│" at={{row:2,column:68}} />
     <Terminal.WaitForText text="kept-draft" />
     <Terminal.WaitForText text="kept-message" />

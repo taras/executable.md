@@ -7,7 +7,7 @@
     <Each in={[[160,36],[120,30]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="kept-message" />
-      <Terminal.WaitForText text="  XMD REPL  ←  →" at={{row:0,column:1}} endOfLine={true} />
+      <Terminal.WaitForText text="  XMD REPL    ←  →" at={{row:0,column:1}} endOfLine={true} />
       <Terminal.WaitForText text="Sidekick" row={2} />
       <Terminal.WaitForText text="Rounds" present={false} />
       <Terminal.Screenshot name={"top-bar-" + size.join("x")} />
@@ -89,7 +89,7 @@
     <Terminal.WaitForText text="Exit REPL" present={false} />
 
     <Terminal.Resize columns={120} rows={30} />
-    <Terminal.WaitForText text="  XMD REPL  ←  →" at={{row:0,column:1}} endOfLine={true} />
+    <Terminal.WaitForText text="  XMD REPL    ←  →" at={{row:0,column:1}} endOfLine={true} />
     <Terminal.WaitForText text="kept-message" />
   </XMD.Repl>
 </Test>

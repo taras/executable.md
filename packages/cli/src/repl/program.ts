@@ -3718,11 +3718,7 @@ function* drive(
      * any other place is a new step. Nothing is recorded while a step waits.
      */
     function recordDestination(size: ReplTerminalSize): void {
-      const profile = profileFor(size);
-      if (
-        (profile !== "wide" && profile !== "medium") ||
-        state.backForward?.pending !== undefined
-      ) {
+      if (profileFor(size) === "too-small" || state.backForward?.pending !== undefined) {
         return;
       }
       const held = documents?.current;

@@ -225,7 +225,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <AssertEquals actual={dismissal.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit B complete" />
       <ReplBench.WaitForText text="2 ✓" />
-      <ReplBench.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+      <ReplBench.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
       <File path="permission-peer.log" as="finished" />
       <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"deny-B"}]} />
       <File path="sidekick-prompts.jsonl" as="done" />

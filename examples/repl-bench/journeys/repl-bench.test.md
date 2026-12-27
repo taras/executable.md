@@ -79,7 +79,7 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+    <ReplBench.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="1 ✓" row={35} endOfLine={true} />
     <ReplBench.WaitForText text="Round 1" row={2} />
     <ReplBench.WaitForText text="Draft result 42" />
@@ -232,7 +232,7 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+    <ReplBench.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Round 1" row={2} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="Output" row={2} as="sentOutput" />
