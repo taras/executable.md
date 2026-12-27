@@ -5386,17 +5386,32 @@ describe("993 mounted nested Output journeys", () => {
           reading.shows(`${MOUNTED_AGENT} (unfinished): ABC`),
         );
       } else {
-        yield* page.until("the refusal notification", (reading) => reading.shows(notice));
-        yield* page.key("Escape");
-        yield* page.until(
-          "the dismissed refusal remaining in its item",
+        // The refusal is said where it happened: its title, the full reason,
+        // the preview it had reached, then its own Retry after a blank row.
+        const failed = yield* page.until(
+          "the refusal remaining inline in its item",
           (reading) =>
-            !reading.shows(notice) &&
-            reading.shows(
-              `[S] ${MOUNTED_AGENT} (unfinished): agent prompt failed with stop reason`,
-            ) &&
-            reading.shows('"refusal" · dismissed'),
+            reading.shows("[S] × Reply failed") &&
+            reading.shows('agent prompt failed with stop reason "refusal"'),
         );
+        const title = failed.locate("[S] × Reply failed");
+        const reason = failed.locate('agent prompt failed with stop reason "refusal"');
+        const said = failed.locate("ABC");
+        const retry = failed.locate("Retry");
+        expect([reason.row, said.row, retry.row]).toEqual([
+          title.row + 1,
+          title.row + 2,
+          title.row + 4,
+        ]);
+        expect(failed.rows[title.row + 3]?.slice(title.column).trim()).toBe("");
+        expect([reason.column, said.column, retry.column]).toEqual([
+          title.column + 4,
+          title.column + 4,
+          title.column + 4,
+        ]);
+        expect(failed.occurrences("Retry")).toBe(1);
+        expect(failed.shows(notice)).toBe(false);
+        expect(failed.shows("(unfinished)")).toBe(false);
       }
       const saved = yield* settledReading(repl);
       expect(
