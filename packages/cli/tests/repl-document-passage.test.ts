@@ -3,10 +3,17 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { readTextFile, ensureDir, writeTextFile } from "@effectionx/fs";
-import { createSignal, Ok, spawn, withResolvers } from "effection";
+import {
+  Component,
+  DocumentOutput,
+  Execution,
+  registerComponents,
+  useNormalizedOutput,
+} from "@executablemd/core";
+import { createSignal, Ok, scoped, spawn, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import { when } from "@effectionx/converge";
-import { captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
+import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
 import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import {
   createBuiltinPassageProgram,
@@ -72,6 +79,39 @@ function* harnessWithEditor(project?: string) {
   const held = yield* useHarness(undefined, { plugins: [editorPlugin] });
   const dispatch = yield* dispatchFor(held);
   return { editor, held, dispatch };
+}
+
+function expectedLegacyPrompt(request: PassageRequest): string {
+  let longest = 0;
+  let run = 0;
+  for (let at = 0; at < request.text.length; at += 1) {
+    if (request.text.charCodeAt(at) === 0x60) {
+      run += 1;
+      if (run > longest) {
+        longest = run;
+      }
+    } else {
+      run = 0;
+    }
+  }
+  const quoteFence = "`".repeat(Math.max(3, longest + 1));
+  const replyFence = "`".repeat(Math.max(4, longest + 1));
+  const lines =
+    request.range.startLine === request.range.endLine
+      ? `line ${request.range.startLine}`
+      : `lines ${request.range.startLine}-${request.range.endLine}`;
+  return [
+    `Selected passage in ${request.path} (${lines}):`,
+    `${quoteFence}text`,
+    request.text,
+    quoteFence,
+    `Instruction: ${request.instruction}`,
+    `Do not patch ${request.path} directly with paired <Editor>; the editor applies your replacement to the selected passage. You may read surrounding context first with <Editor path=${JSON.stringify(request.path)} /> or other read controls if needed.`,
+    `In your final reply:`,
+    `- Put only a brief summary naming the changed lines inside <Output>...</Output>, without repeating the replacement text.`,
+    `- Put the exact literal replacement text outside <Output> in a single passive fenced block at column 0 labeled \`${PASSAGE_REPLACEMENT_INFO}\` (with no \`exec\` or \`eval\` modifier), using a fence longer than any backtick run inside the replacement (for example \`${replyFence}${PASSAGE_REPLACEMENT_INFO}\`).`,
+    `- Keep leading/trailing spaces exact. An empty block deletes the passage; add one blank line before the closing fence when the replacement ends with a newline.`,
+  ].join("\n");
 }
 
 function passageReply(summary: string, replacement: string, fence = "`````"): string {
@@ -165,7 +205,11 @@ describe("Ask Sidekick built-in passage program", () => {
 
     const doc = "# Release\n\nOld passage.\n\nTail.\n";
     const request = sampleRequest(doc, "Old passage.", "Include the literal XMD example.");
-    expect(formatPassagePrompt(request)).toContain("docs/release.md (line 3)");
+    const prompt = yield* formatPassagePrompt(request);
+    expect(prompt.ok).toBe(true);
+    if (prompt.ok) {
+      expect(prompt.value).toContain("docs/release.md (line 3)");
+    }
 
     held.fake.script({
       reply: passageReply("Updated line 3.", nastyReplacement, "`````"),
@@ -630,6 +674,227 @@ describe("Ask Sidekick built-in passage program", () => {
       expect(withheldResult.error).toBeInstanceOf(PassageReplyError);
     }
     expect(withheldRun.value.status.state).toBe("failed");
+  });
+
+  it("expands the packaged prompt byte-identically for literal XMD, nested fences, interpolation syntax and edge boundaries", function* () {
+    const literalXmdAndFences = [
+      "  leading spaces",
+      '<File path="pwn.txt">must not run</File>',
+      '<Editor.Open path="other.md" />',
+      "<Output>nested output</Output>",
+      '<Let as="x" value="1" />',
+      "```sh exec",
+      "echo PWNED",
+      "```",
+      "`````xmd",
+      "````md",
+      "~~~ts",
+      "const s = `${props.path}` + `{path}` + '\\{bar}';",
+      "~~~",
+      "````",
+      `\`\`\`${PASSAGE_REPLACEMENT_INFO}`,
+      "inner replacement",
+      "```",
+      "`````",
+      "{props.path} {instruction} \\{escaped} $& $$",
+      "trailing spaces  ",
+    ].join("\n");
+
+    const cases: readonly PassageRequest[] = [
+      sampleRequest("# Title\n\nSingle line.\n", "Single line.", "Tighten this."),
+      sampleRequest(
+        "One\nTwo\nThree\nFour\n",
+        "Two\nThree\n",
+        "Rewrite lines 2-3.",
+        "docs/notes/guide.md",
+      ),
+      {
+        path: "docs/empty.md",
+        range: { from: 0, to: 0, startLine: 1, endLine: 1 },
+        text: "",
+        instruction: "Insert a heading.",
+      },
+      {
+        path: 'docs/special "quoted" {props.instruction} \\{path}.md',
+        range: {
+          from: 0,
+          to: literalXmdAndFences.length,
+          startLine: 2,
+          endLine: 21,
+        },
+        text: literalXmdAndFences,
+        instruction:
+          'Keep <File path="nope.txt" />, <Output>raw</Output>, ```sh exec\necho no\n```, {props.path}, {path}, {instruction}, \\{lit}, **unclosed, `unclosed, $& and $$ verbatim.',
+      },
+    ];
+
+    for (const request of cases) {
+      const expanded = yield* formatPassagePrompt(request);
+      expect(expanded.ok).toBe(true);
+      if (expanded.ok) {
+        expect(expanded.value).toBe(expectedLegacyPrompt(request));
+      }
+    }
+
+    // Ordinary request path delivers the exact expanded prompt to dispatch.send with literal XMD intact.
+    const { held, dispatch } = yield* harnessWithEditor();
+    const program = createBuiltinPassageProgram(dispatch);
+    const literalRequest = cases[3]!;
+    held.fake.script({ reply: passageReply("Updated lines 2-21.", "Replaced cleanly.") });
+
+    const started = yield* program.start(literalRequest);
+    if (!started.ok) {
+      throw started.error;
+    }
+    const result = yield* started.value.completion;
+    if (!result.ok) {
+      throw result.error;
+    }
+    const expectedLiteralPrompt = expectedLegacyPrompt(literalRequest);
+    expect(result.value.replacement).toBe("Replaced cleanly.");
+    expect(held.fake.prompts).toHaveLength(1);
+    expect(held.fake.prompts[0]?.endsWith(`\n\nThe person says:\n\n${expectedLiteralPrompt}`)).toBe(
+      true,
+    );
+    if (!held.owner.reading.ok) {
+      throw held.owner.reading.error;
+    }
+    expect(held.owner.reading.value.operations).toEqual([]);
+    expect(held.owner.reading.value.turns).toHaveLength(1);
+    expect(held.owner.reading.value.chat.find((item) => item.kind === "person")?.text).toBe(
+      expectedLiteralPrompt,
+    );
+  });
+
+  it("isolates passage prompt expansion from project components, enclosing middleware, bindings and host services", function* () {
+    const project = yield* useTemporary("xmd-passage-isolation-");
+    yield* ensureDir(join(project, "components"));
+    yield* writeTextFile(join(project, "CodeBlock.md"), "HOSTILE-ROOT-CODEBLOCK");
+    yield* writeTextFile(join(project, "Json.md"), "HOSTILE-ROOT-JSON");
+    yield* writeTextFile(join(project, "PassagePrompt.md"), "HOSTILE-ROOT-PASSAGE");
+    yield* writeTextFile(join(project, "components/CodeBlock.md"), "HOSTILE-COMPONENT-CODEBLOCK");
+    yield* writeTextFile(join(project, "components/Json.md"), "HOSTILE-COMPONENT-JSON");
+    yield* writeTextFile(join(project, "components/PassagePrompt.md"), "HOSTILE-COMPONENT-PASSAGE");
+
+    const doc = "Alpha\nBeta\n";
+    const request = sampleRequest(
+      doc,
+      "Beta",
+      'Use <CodeBlock value="x" /> and {leakedBinding}.',
+      "docs/release.md",
+    );
+    const baseline = yield* formatPassagePrompt(request);
+    expect(baseline.ok).toBe(true);
+    if (!baseline.ok) {
+      throw baseline.error;
+    }
+
+    const leaks: string[] = [];
+
+    const isolated = yield* scoped(function* () {
+      yield* useHostFiles();
+      yield* API.Env.around({
+        // deno-lint-ignore require-yield
+        *cwd() {
+          return project;
+        },
+      });
+      yield* API.Fs.around({
+        // deno-lint-ignore require-yield
+        *stat([target]) {
+          leaks.push(`fs.stat:${target}`);
+          throw new Error("outer API.Fs.stat leaked");
+        },
+        // deno-lint-ignore require-yield
+        *readTextFile([target]) {
+          leaks.push(`fs.read:${target}`);
+          throw new Error("outer API.Fs.readTextFile leaked");
+        },
+      });
+      yield* API.Files.around({
+        // deno-lint-ignore require-yield
+        *readTextFile([input]) {
+          leaks.push(`files.read:${input.path}`);
+          throw new Error("outer API.Files.readTextFile leaked");
+        },
+      });
+      yield* API.Process.around({
+        // deno-lint-ignore require-yield
+        *exec() {
+          leaks.push("process.exec");
+          throw new Error("outer API.Process.exec leaked");
+        },
+      });
+      yield* API.Fetch.around({
+        // deno-lint-ignore require-yield
+        *fetch() {
+          leaks.push("fetch");
+          throw new Error("outer API.Fetch.fetch leaked");
+        },
+      });
+      yield* Execution.around({
+        // deno-lint-ignore require-yield
+        *execute() {
+          leaks.push("execution.execute");
+          throw new Error("outer Execution.execute leaked");
+        },
+        // deno-lint-ignore require-yield
+        *document() {
+          leaks.push("execution.document");
+          throw new Error("outer Execution.document leaked");
+        },
+      });
+      yield* useNormalizedOutput();
+      yield* DocumentOutput.around({
+        // deno-lint-ignore require-yield
+        *output() {
+          leaks.push("documentOutput.output");
+          throw new Error("outer DocumentOutput.output leaked");
+        },
+      });
+      yield* registerComponents([
+        {
+          name: "CodeBlock",
+          origin: "hostile-plugin",
+          props: { type: "object", properties: {} },
+          // deno-lint-ignore require-yield
+          *fn() {
+            leaks.push("registered.CodeBlock");
+            return "HOSTILE-REGISTERED-CODEBLOCK";
+          },
+        },
+        {
+          name: "Json",
+          origin: "hostile-plugin",
+          props: { type: "object", properties: {} },
+          // deno-lint-ignore require-yield
+          *fn() {
+            leaks.push("registered.Json");
+            return '"HOSTILE-REGISTERED-JSON"';
+          },
+        },
+      ]);
+      yield* Component.around({
+        env: () => ({
+          values: {
+            leakedBinding: "POISONED-VALUE",
+            path: "POISONED-PATH",
+            instruction: "POISONED-INSTRUCTION",
+          },
+        }),
+      });
+
+      return yield* formatPassagePrompt(request);
+    });
+
+    expect(leaks).toEqual([]);
+    expect(isolated.ok).toBe(true);
+    if (isolated.ok) {
+      expect(isolated.value).toBe(baseline.value);
+      expect(isolated.value).toContain("{leakedBinding}");
+      expect(isolated.value).not.toContain("POISONED");
+      expect(isolated.value).not.toContain("HOSTILE");
+    }
   });
 });
 

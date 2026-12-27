@@ -1,8 +1,17 @@
-import { createSecretScanner, inspectSourceDraft, secretPolicy } from "@executablemd/core";
-import type { SecretScanner, SourceElement } from "@executablemd/core";
+import {
+  collect,
+  createSecretScanner,
+  execute,
+  inspectSourceDraft,
+  retainedSource,
+  secretPolicy,
+} from "@executablemd/core";
+import type { Json, SecretScanner, SourceElement } from "@executablemd/core";
 import { retainsOptionalText } from "@executablemd/core/host";
-import { Err, Ok } from "effection";
+import { InMemoryStream } from "@executablemd/durable-streams";
+import { createScope, ensure, Err, Ok, scoped } from "effection";
 import type { Operation, Result, Subscription } from "effection";
+import { PASSAGE_PROMPT_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
 import type { ReplCaretRange } from "../caret.ts";
 import type {
   SidekickDispatch,
@@ -22,6 +31,8 @@ import type {
 
 /** Passive fence info token carrying literal replacement text outside `<Output>`. */
 export const PASSAGE_REPLACEMENT_INFO = "xmd-passage-replacement";
+
+const PASSAGE_PROMPT_ORIGIN = "@executablemd/cli/sidekick/PassagePrompt.md";
 
 /** Read-only context controls a passage exchange may invoke before its final replacement turn. */
 const PASSAGE_CONTEXT_READS: ReadonlySet<string> = new Set([
@@ -209,23 +220,58 @@ export function shiftPassageAnchor(
   });
 }
 
-/** Format one passage request for the existing Sidekick conversation. */
-export function formatPassagePrompt(request: PassageRequest): string {
-  const quoteFence = "`".repeat(Math.max(3, longestBacktickRun(request.text) + 1));
-  const replyFence = "`".repeat(Math.max(4, longestBacktickRun(request.text) + 1));
-  const lines = formatPassageLines(request.range);
-  return [
-    `Selected passage in ${request.path} (${lines}):`,
-    `${quoteFence}text`,
-    request.text,
-    quoteFence,
-    `Instruction: ${request.instruction}`,
-    `Do not patch ${request.path} directly with paired <Editor>; the editor applies your replacement to the selected passage. You may read surrounding context first with <Editor path=${JSON.stringify(request.path)} /> or other read controls if needed.`,
-    `In your final reply:`,
-    `- Put only a brief summary naming the changed lines inside <Output>...</Output>, without repeating the replacement text.`,
-    `- Put the exact literal replacement text outside <Output> in a single passive fenced block at column 0 labeled \`${PASSAGE_REPLACEMENT_INFO}\` (with no \`exec\` or \`eval\` modifier), using a fence longer than any backtick run inside the replacement (for example \`${replyFence}${PASSAGE_REPLACEMENT_INFO}\`).`,
-    `- Keep leading/trailing spaces exact. An empty block deletes the passage; add one blank line before the closing fence when the replacement ends with a newline.`,
-  ].join("\n");
+/** Expand the packaged passage-prompt component in a transient, isolated Core scope. */
+export function* formatPassagePrompt(request: PassageRequest): Operation<Result<string>> {
+  let source: string;
+  try {
+    source = yield* readPackagedDocument(PASSAGE_PROMPT_DOCUMENT);
+  } catch (error) {
+    return Err(
+      new PassageRequestError(
+        error instanceof Error ? error.message : "Could not read packaged passage prompt.",
+        { cause: error },
+      ),
+    );
+  }
+
+  const props: Record<string, Json> = {
+    path: request.path,
+    lines: formatPassageLines(request.range),
+    selection: request.text,
+    instruction: request.instruction,
+    replacementInfo: PASSAGE_REPLACEMENT_INFO,
+    replyFence: "`".repeat(Math.max(4, longestBacktickRun(request.text) + 1)),
+  };
+
+  return yield* scoped(function* (): Operation<Result<string>> {
+    // Detached scope prevents REPL middleware, plugins, host services and bindings from entering.
+    const [scope, destroy] = createScope();
+    yield* ensure(() => destroy());
+    try {
+      const rendered = yield* scope.run(function* (): Operation<Json> {
+        const execution = yield* execute({
+          ...retainedSource(PASSAGE_PROMPT_ORIGIN, source),
+          stream: new InMemoryStream(),
+          includes: [],
+          props,
+          secretDetection: false,
+          retainProcessOutput: false,
+        });
+        return yield* collect(execution);
+      });
+      if (typeof rendered !== "string") {
+        return Err(new PassageRequestError("Packaged passage prompt did not render text output."));
+      }
+      return Ok(rendered);
+    } catch (error) {
+      return Err(
+        new PassageRequestError(
+          error instanceof Error ? error.message : "Could not expand packaged passage prompt.",
+          { cause: error },
+        ),
+      );
+    }
+  });
 }
 
 function validateRequest(request: PassageRequest): Result<void> {
@@ -584,6 +630,11 @@ export function createBuiltinPassageProgram(dispatch: SidekickDispatch): Passage
         return screened;
       }
 
+      const prompt = yield* formatPassagePrompt(request);
+      if (!prompt.ok) {
+        return prompt;
+      }
+
       let rejectedByPolicy: Error | undefined;
       const replyPolicy: SidekickReplyPolicy = {
         suppressPreview: true,
@@ -596,7 +647,7 @@ export function createBuiltinPassageProgram(dispatch: SidekickDispatch): Passage
         },
       };
 
-      const admitted = yield* dispatch.send(formatPassagePrompt(request), undefined, {
+      const admitted = yield* dispatch.send(prompt.value, undefined, {
         replyPolicy,
       });
       if (!admitted.ok) {
