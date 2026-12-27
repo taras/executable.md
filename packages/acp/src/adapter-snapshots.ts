@@ -26,7 +26,14 @@
  */
 
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
-import { readdir, readFile, rename as renamePath, rm as rmPath, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename as renamePath,
+  rm as rmPath,
+  writeFile,
+} from "node:fs/promises";
 import {
   exec,
   hostClaudeExecutable,
@@ -40,11 +47,12 @@ import { ensure, type Operation, scoped, sleep } from "effection";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { until } from "effection";
 import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
 import { CLAUDE_SNAPSHOT } from "../generated/claude-snapshot.ts";
+import { readPackageArchive } from "./adapter-archive.ts";
 import type { EmbeddedAdapterSnapshot } from "./adapter-snapshot-type.ts";
 const EMBEDDED_ADAPTER_SNAPSHOTS: readonly EmbeddedAdapterSnapshot[] = Object.freeze([
   ...CODEX_SNAPSHOTS,
@@ -226,7 +234,7 @@ function tarballOf(snapshot: EmbeddedAdapterSnapshot): Uint8Array {
   return bytes;
 }
 
-/** Where one snapshot's entry point lands once npm has installed it. */
+/** Where one snapshot's entry point lands once it is installed. */
 function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
   return join(installedPackage(root, snapshot), "dist", "index.js");
 }
@@ -242,7 +250,7 @@ function legacyCommandFor(entry: string): string {
   return `node "${entry.replaceAll('"', '\\"')}"`;
 }
 
-/** The adapter package itself, as npm unpacked it from the snapshot. */
+/** The adapter package itself, as installed from the snapshot. */
 function installedPackage(root: string, snapshot: EmbeddedAdapterSnapshot): string {
   return join(root, snapshot.sha256, "node_modules", snapshot.package);
 }
@@ -250,10 +258,10 @@ function installedPackage(root: string, snapshot: EmbeddedAdapterSnapshot): stri
 /**
  * A digest over the adapter package's own installed content.
  *
- * The adapter, not its dependency tree. Those belong to npm, legitimately vary
- * between resolutions, and hashing them would make an ordinary reinstall look
- * like tampering. What this covers is the code this repository vendored and
- * this host executes.
+ * The adapter, not a dependency tree beside it. Dependencies belong to npm,
+ * legitimately vary between resolutions, and hashing them would make an ordinary
+ * reinstall look like tampering. What this covers is the code this repository
+ * vendored and this host executes.
  *
  * Path and bytes together, in one deterministic order, so a renamed file is as
  * visible as an edited one.
@@ -280,15 +288,64 @@ function* contentDigest(directory: string): Operation<string> {
 }
 
 /**
+ * Install the snapshot into `directory`.
+ *
+ * Codex's archive is the whole adapter: its entry point has every dependency its
+ * manifest names compiled in and imports nothing but Node's own modules, so its
+ * files are written as they are. Claude's entry point imports packages its
+ * archive does not hold, and npm resolves those. Both adapters use the host CLI,
+ * so neither installs one.
+ */
+function install(
+  directory: string,
+  snapshot: EmbeddedAdapterSnapshot,
+  bytes: Uint8Array,
+): Operation<void> {
+  return snapshot.provider === "codex"
+    ? unpackAdapter(directory, snapshot, bytes)
+    : installWithNpm(directory, snapshot, bytes);
+}
+
+/** Write the archive's files where npm would have put the package. */
+export function* unpackAdapter(
+  directory: string,
+  snapshot: EmbeddedAdapterSnapshot,
+  bytes: Uint8Array,
+): Operation<void> {
+  const target = join(directory, "node_modules", snapshot.package);
+  try {
+    yield* scoped(function* () {
+      // A halt stops observing a write, not the write itself. Held and waited for
+      // here, so the caller's removal of `directory` never races one.
+      let pending: Promise<unknown> = Promise.resolve();
+      yield* ensure(() => until(pending.catch(() => {})));
+
+      for (const file of readPackageArchive(bytes)) {
+        const path = join(target, file.path);
+        pending = mkdir(dirname(path), { recursive: true });
+        yield* until(pending);
+        pending = writeFile(path, file.bytes, { mode: file.mode });
+        yield* until(pending);
+      }
+    });
+  } catch (error) {
+    throw new AdapterSnapshotError(
+      `installing the embedded ${snapshot.provider} adapter failed: ` +
+        `${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+}
+
+/**
  * Install the snapshot into `directory`, using npm's own resolution.
  *
  * A `file:` dependency rather than an unpacked tree, so the adapter's own
  * runtime dependencies are resolved the way they are for anybody installing it
- * from the registry. Both adapters use the host CLI: Codex depends on no CLI
- * package, and Claude's SDK library remains installed while platform
+ * from the registry. Claude's SDK library remains installed while platform
  * executable optional dependencies are omitted.
  */
-function* install(
+function* installWithNpm(
   directory: string,
   snapshot: EmbeddedAdapterSnapshot,
   bytes: Uint8Array,
