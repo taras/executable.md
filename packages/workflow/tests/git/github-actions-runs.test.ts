@@ -773,13 +773,15 @@ describe("GitHub Actions workflow runs", () => {
       // Rejects a run for another commit.
       [`<GitHub.Actions.Runs headSha="${"b".repeat(40)}"`, pageOf(PAYLOAD)],
     ] as const) {
-      // Expects the whole read to fail.
+      // Names the component that reports the failure.
+      const name = element === get ? "<GitHub.Actions.Runs.Get>" : "<GitHub.Actions.Runs>";
+      // Expects the whole read to fail with the exact approved message, which withholds the body.
       expect(
         yield* failure(
           element,
           provider(() => answer),
         ),
-      ).toContain("invalid workflow run response");
+      ).toBe(`Error: ${name}: GitHub returned unexpected data for this Actions request.`);
     }
   });
 
