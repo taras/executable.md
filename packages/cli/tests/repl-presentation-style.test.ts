@@ -4085,6 +4085,109 @@ describe("REPL responsiveness: a chat the keystroke did not change", () => {
     expect(after?.exploration?.text).toBe("Ran Guide.Entries");
   });
 
+  it("keeps each Round's Started row and its open highlight while the result is delivered", function* () {
+    const model = yield* settledFailedAndRunning();
+    const [first, second] = model.entries;
+    const renderer = yield* useCountingRenderer(WIDE);
+    const chat: ReplSidekickReading = {
+      ...chatOf([{ ...replyRow("chat-one", 1, ""), key: "chat:chat-one:pair", hasOutput: false }]),
+      availability: {
+        chats: ["chat-one"],
+        sessions: [],
+        refusal: undefined,
+        started: ["chat-one:pair"],
+      },
+      turns: [
+        silentTurn("pair", 1, [
+          { component: "REPL.Submit", arguments: {}, status: "ok" },
+          { component: "REPL.Submit", arguments: {}, status: "ok" },
+        ]),
+      ],
+      submits: [first, second].map((entry, ordinal) => ({
+        conversation: "chat-one",
+        response: "pair",
+        ordinal,
+        entry: entry.key,
+        source: entry.source,
+        settled: true,
+        admitted: true,
+      })),
+    };
+    // Opened from Round 2's Started row before any result was delivered.
+    const base = initialState(EXECUTION);
+    const state: ReplState = Object.freeze({
+      ...base,
+      linkedEntry: second.key,
+      route: Object.freeze({
+        ...base.route,
+        right: "sidekick" as const,
+        surface: "entries" as const,
+        receipt: "chat-one:pair",
+        tab: "source" as const,
+      }),
+    });
+    const startedRows = function* (delivered: boolean) {
+      const shown: ReplSidekickReading = delivered
+        ? {
+            ...chat,
+            feedback: [
+              { conversation: "chat-one", response: "pair", turn: 2, source: 1, text: "done" },
+            ],
+          }
+        : chat;
+      const view = withWorkspace(
+        reading(state, model, { ...NOTHING_LIVE, sidekick: shown }, WIDE),
+        workspaceOf(model, shown),
+      );
+      const prepared = yield* createChatPreparationStore(createPlainFitStore()).prepare(
+        view,
+        renderer,
+        60,
+      );
+      if (!prepared.ok) {
+        throw prepared.error;
+      }
+      return [first, second].map((entry) => {
+        const row = prepared.value.rows.find(
+          (one) => one.kind === "text" && one.key === `sidekick:work:${entry.key}:started`,
+        );
+        return row?.kind === "text"
+          ? { selected: row.item.style.selected === true, action: row.item.action }
+          : undefined;
+      });
+    };
+    expect(yield* startedRows(false)).toEqual([
+      {
+        selected: false,
+        action: {
+          select: "inspect-sidekick",
+          target: "feedback",
+          key: "chat-one:pair",
+          tab: "source",
+          entry: first.key,
+          origin: `sidekick:work:${first.key}:started`,
+        },
+      },
+      {
+        selected: true,
+        action: {
+          select: "inspect-sidekick",
+          target: "feedback",
+          key: "chat-one:pair",
+          tab: "source",
+          entry: second.key,
+          origin: `sidekick:work:${second.key}:started`,
+        },
+      },
+    ]);
+    const delivered = yield* startedRows(true);
+    expect(delivered.map((one) => one?.selected)).toEqual([false, true]);
+    expect(delivered.map((one) => one?.action?.["key"])).toEqual([
+      "chat-one:pair:2",
+      "chat-one:pair:2",
+    ]);
+  });
+
   it("feedback links retain exact identities, order and selected-prefix settlement", function* () {
     const model = yield* settledFailedAndRunning();
     const identities = ["response", "response-extra", "unsettled"];

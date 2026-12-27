@@ -17040,21 +17040,24 @@ function roundStartRows(
   const packet = delivery?.packet ?? opener.packet;
   // Before its result is delivered, the saved response that started it.
   const starting = packet ?? opener.started;
-  const several = packet !== undefined && packet.entries.length > 1;
+  // Whether the response started several Rounds, delivered or not.
+  const several = starting !== undefined && starting.entries.length > 1;
   const on = several ? { entry } : {};
   const open = packet !== undefined && staging.receipt === packet.key;
-  const linked = staging.linkedEntry ?? packet?.entries[0]?.key;
+  const linked = staging.linkedEntry ?? starting?.entries[0]?.key;
+  // Opened before its result was delivered, the receipt is named by its
+  // response alone, and stays open under that name once the result arrives.
+  const started =
+    starting !== undefined &&
+    (staging.receipt === starting.key ||
+      (packet !== undefined && staging.receipt === `${packet.conversation}:${packet.response}`));
   const rows: ReplChatComposed[] = [
     {
       kind: "text",
       key: `sidekick:work:${entry}:started`,
       text: `${STEP}Started by Sidekick`,
       style: styleOf("feedback-receipt", {
-        selected:
-          staging.receipt !== undefined &&
-          staging.receipt === starting?.key &&
-          staging.receiptTab === "source" &&
-          (!several || linked === entry),
+        selected: started && staging.receiptTab === "source" && (!several || linked === entry),
       }),
       ...(starting === undefined
         ? {}
@@ -17069,7 +17072,7 @@ function roundStartRows(
         delivery !== undefined
           ? `sidekick:round-delivery:${entry}`
           : several
-            ? `sidekick:feedback:${packet.key}:${entry}`
+            ? `sidekick:feedback:${packet!.key}:${entry}`
             : `sidekick:feedback:${packet!.key}`,
       text: `${STEP}Result sent to Sidekick${delivery === undefined ? "" : " with 1 waiting message"}`,
       style: styleOf("feedback-receipt", {
