@@ -42,23 +42,22 @@ import { ensure, type Operation, scoped, sleep } from "effection";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { until } from "effection";
 import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
 import { CLAUDE_SNAPSHOT } from "../generated/claude-snapshot.ts";
 import { isLoadable, readPackageArchive } from "./adapter-archive.ts";
 import type { ArchivedFile } from "./adapter-archive.ts";
-import type { EmbeddedAdapterSnapshot, EmbeddedArchive } from "./adapter-snapshot-type.ts";
+import type { EmbeddedAdapterSnapshot } from "./adapter-snapshot-type.ts";
+import { AdapterSnapshotError, verifiedBytes } from "./verified-archive.ts";
+
+export { AdapterSnapshotError };
+
 const EMBEDDED_ADAPTER_SNAPSHOTS: readonly EmbeddedAdapterSnapshot[] = Object.freeze([
   ...CODEX_SNAPSHOTS,
   CLAUDE_SNAPSHOT,
 ]);
-
-/** A snapshot this host will not run, and why. */
-export class AdapterSnapshotError extends Error {
-  override name = "AdapterSnapshotError";
-}
 
 /**
  * What a materialized directory must contain before anything executes from it.
@@ -207,35 +206,6 @@ export interface EmbeddedAdapters {
    * Idempotent, and safe to run concurrently with itself in another process.
    */
   materialize(provider: string): Operation<void>;
-}
-
-function digestOf(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-/**
- * The bytes an archive carries, once they have proven they are the ones recorded.
- *
- * Both the length and the digest, because a truncated decode with a colliding
- * prefix is the failure a length check alone reads as success.
- */
-function verifiedBytes(name: string, archive: EmbeddedArchive): Uint8Array {
-  // `node:buffer` rather than a JSR encoding module: this is production code and
-  // has to decode identically under Deno, the dnt npm artifact and Bun.
-  const bytes = new Uint8Array(Buffer.from(archive.base64, "base64"));
-  if (bytes.byteLength !== archive.byteLength) {
-    throw new AdapterSnapshotError(
-      `the embedded ${name} is ${bytes.byteLength} bytes, and this build records ` +
-        `${archive.byteLength}`,
-    );
-  }
-  const digest = digestOf(bytes);
-  if (digest !== archive.sha256) {
-    throw new AdapterSnapshotError(
-      `the embedded ${name} hashes to ${digest}, and this build records ${archive.sha256}`,
-    );
-  }
-  return bytes;
 }
 
 /** Where one snapshot's entry point lands once it is installed. */
@@ -417,8 +387,9 @@ export interface EmbeddedAdapterObservers {
 export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
   /**
    * The complete invocation that starts this program again, from a host that
-   * answers {@link isCarriedAdapterMode} before it parses anything public. Codex's
-   * adapter then runs in this program. Without it, `node` runs both.
+   * answers {@link isCarriedAdapterMode} before it parses anything public and holds
+   * Codex's adapter as a module. That adapter then runs in this program and is never
+   * put on disk for it. Without it, `node` runs both.
    */
   readonly relaunch?: readonly string[];
 }
@@ -442,36 +413,32 @@ export function isCarriedAdapterMode(argv: readonly string[]): boolean {
   return argv[0] === CARRIED_ADAPTER_MODE;
 }
 
+/** The arguments that ask a relaunched program to be `snapshot`'s adapter. */
+function carriedAdapterArguments(snapshot: EmbeddedAdapterSnapshot): readonly string[] {
+  return [CARRIED_ADAPTER_MODE, snapshot.provider, snapshot.sha256];
+}
+
 /**
- * The adapter entry an internal launch names, once it has proven to be the one this
- * build carries.
+ * Refuse an internal launch that asks for anything but the adapter this build carries.
  *
- * The path is an argument, and any caller can write one. It has to be the carried
- * adapter's own path beneath some store, and the package there has to hold exactly
- * the carried files. The marker beside a tree is not asked: whoever wrote another
- * file there could have written that as well.
+ * Any caller can write these arguments, so they choose nothing: a launch names the
+ * provider and the digest, and both have to be this build's own. A process started by
+ * a build that carries another adapter is refused the same way.
  */
-export function* carriedAdapterEntry(argv: readonly string[]): Operation<string> {
-  const snapshot = CODEX_SNAPSHOTS.find((one) => one.provider === RELAUNCHED_PROVIDER);
-  const [, entry, ...rest] = argv;
-  if (snapshot !== undefined && entry !== undefined && rest.length === 0 && isAbsolute(entry)) {
-    const root = entry.slice(0, -entryPoint("", snapshot).length);
-    if (entry === entryPoint(root, snapshot)) {
-      const files = readPackageArchive(verifiedBytes(`${snapshot.provider} adapter`, snapshot));
-      const modules = join(root, snapshot.sha256, "node_modules");
-      if (
-        yield* holds(
-          modules,
-          files.map((file) => ({ ...file, path: `${snapshot.package}/${file.path}` })),
-        )
-      ) {
-        return entry;
-      }
-    }
+export function assertCarriedAdapter(argv: readonly string[]): void {
+  const carried = CODEX_SNAPSHOTS.some((snapshot) => {
+    const expected = carriedAdapterArguments(snapshot);
+    return (
+      snapshot.provider === RELAUNCHED_PROVIDER &&
+      argv.length === expected.length &&
+      expected.every((argument, at) => argv[at] === argument)
+    );
+  });
+  if (!carried) {
+    throw new AdapterSnapshotError(
+      `an internal launch did not name the ${RELAUNCHED_PROVIDER} adapter this build carries`,
+    );
   }
-  throw new AdapterSnapshotError(
-    `an internal launch did not name the ${RELAUNCHED_PROVIDER} adapter this build carries`,
-  );
 }
 
 /**
@@ -758,7 +725,7 @@ export function createEmbeddedAdapters(
       const argv = Object.freeze(["node", entry] as const);
       const live =
         options.relaunch !== undefined && snapshot.provider === RELAUNCHED_PROVIDER
-          ? Object.freeze([...options.relaunch, CARRIED_ADAPTER_MODE, entry])
+          ? Object.freeze([...options.relaunch, ...carriedAdapterArguments(snapshot)])
           : argv;
       return [
         snapshot.provider,
@@ -845,6 +812,23 @@ export function createEmbeddedAdapters(
 }
 
 /**
+ * How this host launches one provider's carried adapter, or nothing when `adapters`
+ * names some other command or entry for it.
+ */
+function carriedLaunchFor(
+  adapters: EmbeddedAdapters,
+  provider: string,
+): CarriedAgentLaunch | undefined {
+  const launch = carriedLaunchTable(adapters)?.get(provider);
+  return launch !== undefined &&
+    adapters.providers.includes(provider) &&
+    adapters.command(provider) === launch.legacyCommand &&
+    adapters.executablePath(provider) === launch.argv[1]
+    ? launch
+    : undefined;
+}
+
+/**
  * ACPX's own agent registry, with this host's embedded adapters over the top.
  *
  * An overlay, not a replacement. The two providers this build carries a patched
@@ -879,31 +863,13 @@ export function overlaidAdapterRegistry(
   baseline: AcpAgentRegistry = createAgentRegistry(),
 ): AcpAgentRegistry {
   const embedded = new Set(adapters.providers);
-  const carried = carriedLaunchTable(adapters);
-
-  function carriedFor(agentName: string): CarriedAgentLaunch | undefined {
-    if (!embedded.has(agentName) || carried === undefined) {
-      return undefined;
-    }
-    const pair = carried.get(agentName);
-    if (pair === undefined) {
-      return undefined;
-    }
-    if (
-      adapters.command(agentName) !== pair.legacyCommand ||
-      adapters.executablePath(agentName) !== pair.argv[1]
-    ) {
-      return undefined;
-    }
-    return pair;
-  }
 
   return {
     resolve: (agentName: string) => {
       if (!embedded.has(agentName)) {
         return baseline.resolve(agentName);
       }
-      const pair = carriedFor(agentName);
+      const pair = carriedLaunchFor(adapters, agentName);
       return pair === undefined ? adapters.command(agentName) : tagCarriedAgentArgv(pair);
     },
     // Both, deduplicated: the embedded providers are ACPX names this build
@@ -930,6 +896,9 @@ export function carriesEmbeddedAdapter(adapters: EmbeddedAdapters, agentName: st
  * which is its availability probe — earlier than a `<Session>` request, and
  * earlier than any turn. A snapshot that cannot prove itself refuses the agent
  * there rather than surfacing later as an adapter that would not start.
+ *
+ * A launch that names no file needs none, so an adapter this program runs itself is
+ * neither read from disk nor written there.
  *
  * It is asked only about an agent this build actually carries. An agent ACPX
  * resolves is already a command on this machine, so there is nothing to put on
@@ -976,6 +945,10 @@ export function embeddedAdapterDependencies(
     },
     *prepareAgent(agentName: string): Operation<void> {
       if (!carriesEmbeddedAdapter(adapters, agentName)) {
+        return;
+      }
+      const launch = carriedLaunchFor(adapters, agentName);
+      if (launch !== undefined && !launch.live.includes(launch.argv[1])) {
         return;
       }
       yield* adapters.materialize(agentName);

@@ -216,6 +216,11 @@ operation that could spawn that adapter — the provider's availability probe,
 which is earlier than any `<Session>` request and earlier than any turn. A
 document that opens no `<Session>` installs nothing.
 
+The standalone Bun executable is the exception. Its build compiles Codex's
+`dist/index.js` into it from the same verified archive, unmodified, and it runs that
+instead of a tree. It carries the archive as well, `LICENSE` included, because
+diagnosis still runs the adapter from disk.
+
 Both adapters are unpacked from verified archives:
 `packages/acp/src/adapter-archive.ts` reads them, and no command runs. Codex's
 archive holds the whole adapter; Claude's dependencies come from the second one.

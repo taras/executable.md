@@ -51,7 +51,7 @@ export interface MachineSessionAssembly {
   usage?: PromptUsageHost;
   /**
    * The invocation that starts this copy again as a carried adapter, from a host
-   * that is the JavaScript runtime itself. Elsewhere `node` runs them.
+   * that holds one as a module. Elsewhere `node` runs them.
    */
   adapterRelaunch?: readonly string[];
 }

@@ -860,6 +860,17 @@ path in place of that shared URL and embeds each asset at its repository path, s
 the lookup in §9 is unchanged. Those paths resolve from the entry's URL, so the
 build's entry is a module of its own at the repository root.
 
+The build also compiles the carried Codex adapter (§11) into the executable, which
+runs it itself ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
+Before Bun starts, the build checks the archive's length and SHA-256 against its
+record and reads the archive whole. An archive that does not match, or lacks the
+adapter's entry, fails the build. The verified bytes of `dist/index.js` then stand in
+for one module of the repository, `packages/cli/src/carried-codex-adapter.ts`, so the
+module's identity does not depend on the machine. A build that leaves that module out
+fails too. Nothing is unpacked to disk, and the adapter imports only Node's own
+modules, so nothing is resolved or installed for it. The executable still carries the
+whole archive, with the adapter's licence, for diagnosis.
+
 It builds with Bun 1.5.0 or later. An executable an earlier Bun compiles runs,
 but an eval block that uses an import fails in it.
 
@@ -939,10 +950,13 @@ are scripted.
 `scripts/tests/carried-adapter-parity.test.ts` runs the executable on every macOS
 and Linux row with a `PATH` that holds a scripted Codex CLI, compiled so that it
 needs no runtime, and failing stand-ins for Node, Bun, Deno and the package
-managers. A first turn installs the carried Codex adapter into an empty store and a
-second process reuses it. A chat the Deno `xmd` saved is continued and then
-continued by Deno again. The internal launch refuses every file but the carried
-adapter ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
+managers. A first turn and a second process run the compiled Codex adapter, and no
+adapter store exists afterwards. A store that cannot be read, holding a damaged
+adapter, changes neither. A chat the Deno `xmd` saved is continued and then
+continued by Deno again. The internal launch refuses everything but the carried
+adapter's own digest, and answers and ends as `node` running the same adapter does. An
+archive that does not match its record yields no source to compile
+([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
@@ -1113,7 +1127,7 @@ Linux. That module stays the input of the row's suites and of every release.
 
 ### Maintained Codex adapter
 
-Codex retains its maintained archive and generated snapshot route. Its adapter launches the selected host-installed Codex CLI and has no bundled Codex CLI dependency or executable fallback. Readable source changes, exact source, lock and compiler inputs, and a repeatable source build and pack procedure reproduce the shipped executable bytes. The archive, manifest and generated snapshot agree on content and digest. Source, JSR, npm and compiled distributions carry that same adapter. Producer preparation precedes builds and checks, which fetch and install no producer inputs. The build compiles every dependency the package manifest names into `dist/index.js`, which imports only Node's own modules. The archive is therefore complete, and a host installs it by unpacking it ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)). Fresh materialization contains the adapter package alone, with no @openai/codex or Codex platform executable packages. Both adapters use the existing byte-digest identity; repacking does not migrate saved records or equate another snapshot identity.
+Codex retains its maintained archive and generated snapshot route. Its adapter launches the selected host-installed Codex CLI and has no bundled Codex CLI dependency or executable fallback. Readable source changes, exact source, lock and compiler inputs, and a repeatable source build and pack procedure reproduce the shipped executable bytes. The archive, manifest and generated snapshot agree on content and digest. Source, JSR, npm and compiled distributions carry that same adapter. Producer preparation precedes builds and checks, which fetch and install no producer inputs. The build compiles every dependency the package manifest names into `dist/index.js`, which imports only Node's own modules. The archive is therefore complete. A host installs it by unpacking it, and the standalone Bun build compiles that one file into its executable ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)). Fresh materialization contains the adapter package alone, with no @openai/codex or Codex platform executable packages. Both adapters use the existing byte-digest identity; repacking does not migrate saved records or equate another snapshot identity.
 
 Reproducibility covers the adapter bytes only. The host supplies the Codex CLI the adapter launches. Updating that CLI can change ordinary availability and the advertised model catalog without changing the adapter digest. Native-bound work remains governed separately by its exact executable build binding. [Decision 004](decisions/004-host-installed-codex-cli.md) records this trade-off.
 

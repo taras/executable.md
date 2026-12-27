@@ -5,13 +5,16 @@ import { useComponentModuleLoader } from "@executablemd/test-support/host";
 import { scoped, spawn } from "effection";
 import type { Operation } from "effection";
 import { join, resolve } from "node:path";
-import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { collect, registerComponents, useNormalizedOutput } from "@executablemd/core";
 import { agentIdentityComponents } from "@executablemd/agent/host";
 import { API, cwd, Permissions, realpath, useHostFiles } from "@executablemd/runtime";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { z } from "zod";
-import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import { executeInstalled } from "@executablemd/core/host";
 import { installAgentProviderStack } from "../src/agent-stack.ts";
 import { git, gitOutput } from "../../git/tests/support/git-remotes.ts";
@@ -732,6 +735,49 @@ describe("adversarial problem-solver phase", () => {
     test.changeRevision();
     yield* expectRefusal(test.run(join(test.root, "stale")), "exact assigned revision");
     expect(test.fake.prompts).toHaveLength(1);
+  });
+
+  it("puts Codex's adapter on disk for its own command on a host that runs it itself", function* () {
+    const root = yield* useTempDirectory("xmd-diagnosis-prepare-");
+    git(["init", root], root, root);
+    const adapters = createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] });
+    const { prepareAgent } = embeddedAdapterDependencies(adapters);
+    yield* prepareAgent!("codex");
+    expect(yield* exists(adapters.executablePath("codex"))).toBe(false);
+
+    const fake = createFakeAcp();
+    fake.script({ reply: "diagnosed" });
+    yield* useHostFiles();
+    yield* useComponentModuleLoader();
+    yield* API.Env.around({
+      // deno-lint-ignore require-yield
+      *cwd() {
+        return root;
+      },
+    });
+    yield* API.Process.around({
+      *exec([options], next) {
+        return options.command.includes("/usr/bin/true")
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : yield* next(options);
+      },
+    });
+    yield* installAgentProviderStack(
+      { provider: "acpx", defaultAgent: "codex", permissionMode: "deny-all", adapters },
+      { prepareAgent, createRuntime: fake.create, sessionStore: makeStore() },
+    );
+    const path = join(root, "document.md");
+    yield* writeTextFile(
+      path,
+      '<AgentProvider name="diagnostic-acpx" defaultAgent="codex">\n\n<Prompt text="ask" />\n\n</AgentProvider>\n',
+    );
+    const output = yield* collect(
+      yield* executeInstalled({ path, stream: new InMemoryStream() }, [
+        { components: agentIdentityComponents() },
+      ]),
+    );
+    expect(output).toContain("diagnosed");
+    expect(yield* exists(adapters.executablePath("codex"))).toBe(true);
   });
 });
 

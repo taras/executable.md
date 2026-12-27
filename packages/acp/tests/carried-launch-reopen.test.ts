@@ -19,10 +19,12 @@ import { InMemoryStream } from "@executablemd/durable-streams";
 import { scoped, until } from "effection";
 import type { Operation } from "effection";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { agentCommandIdentity, carriedSessionStore } from "../src/acpx-runtime.ts";
 import {
   createEmbeddedAdapters,
   embeddedAdapterDependencies,
+  embeddedAdapterIdentities,
   overlaidAdapterRegistry,
 } from "../src/adapter-snapshots.ts";
 import { createAcpxProvider } from "../src/provider.ts";
@@ -34,6 +36,14 @@ import { makeCoordinator, makeRecord, useGitWorld } from "./helpers.ts";
 import { readPeerMethods, writeEmbeddedPeer } from "./released-peer.ts";
 
 type Registry = NonNullable<AcpxProviderDependencies["agentRegistry"]>;
+
+function digestOf(provider: string): string {
+  const carried = embeddedAdapterIdentities().find((one) => one.provider === provider);
+  if (carried === undefined) {
+    throw new Error(`this build carries no ${provider} adapter`);
+  }
+  return carried.sha256;
+}
 
 describe(
   "a carried launch that relaunches its host",
@@ -48,22 +58,21 @@ describe(
         yield* ensureDir(storeDir);
 
         const started = join(root, "started.txt");
-        const program = join(root, "program.mjs");
-        yield* writeTextFile(
-          program,
-          `import { appendFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
-const [mode, entry] = process.argv.slice(2);
-appendFileSync(${JSON.stringify(started)}, mode + "\\n");
-process.argv = [process.execPath, entry];
-await import(pathToFileURL(entry).href);
-`,
-        );
-
         const adapterRoot = join(root, "adapters");
         const viaNode = createEmbeddedAdapters(adapterRoot);
         const coordinate = viaNode.command("codex");
         const entry = viaNode.executablePath("codex");
+        // It holds the adapter, so a launch names no file for it to run.
+        const program = join(root, "program.mjs");
+        yield* writeTextFile(
+          program,
+          `import { appendFileSync } from "node:fs";
+const adapter = ${JSON.stringify(pathToFileURL(entry).href)};
+appendFileSync(${JSON.stringify(started)}, process.argv.slice(2).join(" ") + "\\n");
+process.argv = process.argv.slice(0, 2);
+await import(adapter);
+`,
+        );
         yield* writeEmbeddedPeer(entry, root);
         // The adapter says that it ran, whoever started it.
         yield* writeTextFile(
@@ -141,8 +150,10 @@ ${yield* readTextFile(entry)}`,
           const starts = (yield* readTextFile(started)).split("\n").filter((line) => line !== "");
           const ran = starts.filter((line) => line === "entry");
           expect(ran.length).toBeGreaterThan(0);
-          expect(starts.filter((line) => line === "__xmd-carried-adapter")).toHaveLength(
-            registry === relaunching ? ran.length : 0,
+          expect(starts.filter((line) => line !== "entry")).toEqual(
+            registry === relaunching
+              ? ran.map(() => `__xmd-carried-adapter codex ${digestOf("codex")}`)
+              : [],
           );
 
           const methods = (yield* readPeerMethods(log)).map(([method]) => method);
@@ -172,7 +183,7 @@ ${yield* readTextFile(entry)}`,
       const adapters = createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] });
       const registry = overlaidAdapterRegistry(adapters);
       const entry = adapters.executablePath("codex");
-      const live = ["/opt/xmd", "__xmd-carried-adapter", entry];
+      const live = ["/opt/xmd", "__xmd-carried-adapter", "codex", digestOf("codex")];
       const store = createAcpxSessionStore(join(root, "store"));
       const view = carriedSessionStore(store, registry, "codex");
 

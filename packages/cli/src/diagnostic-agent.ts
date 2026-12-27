@@ -56,6 +56,10 @@ export function diagnosticAgent(
       adapterBuild(agent) {
         return dependencies.adapterBuild?.(agent, adapters.command(agent));
       },
+      // The command below runs the adapter from disk with `node`, on every host.
+      ...(dependencies.prepareAgent === undefined
+        ? {}
+        : { prepareAgent: (agent: string) => adapters.materialize(agent) }),
       agentRegistry: {
         resolve(agent) {
           return [...prefix, "node", adapters.executablePath(agent)];

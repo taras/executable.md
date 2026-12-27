@@ -2,8 +2,8 @@
  * The carried Codex adapter through the standalone Bun `xmd`, on a host whose PATH
  * holds the Codex CLI and no JavaScript runtime or package manager.
  *
- * Every row runs `xmd run` on a document, with a private home and therefore an empty
- * adapter store. The adapter is the one the build carries. The Codex CLI is the
+ * The adapter is the one compiled into the executable, and every row has a private
+ * home, so a row can say what became of its adapter store. The Codex CLI is the
  * scripted one, compiled so that it needs no runtime of its own. That also makes it a
  * Bun executable, so it answers no turn if a launch leaves `BUN_BE_BUN` in its
  * environment. No row reaches a provider or a registry.
@@ -19,17 +19,23 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
-import { until } from "effection";
+import { ensure, scoped, sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
-import { appendFile, chmod, readdir, readFile, realpath, stat, symlink } from "node:fs/promises";
+import { Buffer } from "node:buffer";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { chmod, readdir, readFile, realpath, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { createAcpxSessionStore } from "@executablemd/acp";
-import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterIdentities,
+} from "@executablemd/acp/embedded-adapters";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import { deriveSessionKey } from "../../packages/acp/src/session-key.ts";
-import { compileBun } from "../lib/compile-bun.ts";
+import { codexAdapterSource, compileBun } from "../lib/compile-bun.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SESSION = "parity";
@@ -50,12 +56,36 @@ const DENO = [
   join(ROOT, "packages/cli/src/deno.ts"),
 ];
 
+/** The digest of the adapter this checkout carries for `provider`. */
+function digestOf(provider: string): string {
+  const carried = embeddedAdapterIdentities().find((one) => one.provider === provider);
+  if (carried === undefined) {
+    throw new Error(`this build carries no ${provider} adapter`);
+  }
+  return carried.sha256;
+}
+
+interface Ending {
+  readonly code: number | null;
+  readonly signal: string | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
 interface Host {
   readonly root: string;
   readonly store: string;
   readonly entry: string;
   /** Run the standalone `xmd`. PATH holds the Codex CLI, or failing stand-ins alone. */
   xmd(args: readonly string[], options?: { readonly codex?: boolean }): Operation<ProcessResult>;
+  /**
+   * Start an adapter process, wait for its answer to `initialize` unless it is given no
+   * input, and end it: by closing its input, or with a signal.
+   */
+  adapter(
+    command: readonly string[],
+    ending: "eof" | "no input" | NodeJS.Signals,
+  ): Operation<Ending>;
   /** Ask one question in the row's one session, through the standalone `xmd` or Deno's. */
   ask(text: string, build?: "bun" | "deno"): Operation<ProcessResult>;
   document(source: string): Operation<string>;
@@ -144,8 +174,70 @@ describe("the carried Codex adapter on a host with no JavaScript runtime", () =>
       }).join();
     }
 
+    function* adapter(
+      [program, ...args]: readonly string[],
+      ending: "eof" | "no input" | NodeJS.Signals,
+    ): Operation<Ending> {
+      return yield* scoped(function* () {
+        let child: ChildProcess | undefined;
+        let stdout = "";
+        let stderr = "";
+        const closed = withResolvers<[number | null, NodeJS.Signals | null]>();
+        const onStdout = (chunk: Buffer): void => {
+          stdout += chunk;
+        };
+        const onStderr = (chunk: Buffer): void => {
+          stderr += chunk;
+        };
+        const onClose = (code: number | null, signal: NodeJS.Signals | null): void => {
+          closed.resolve([code, signal]);
+        };
+        yield* ensure(function* () {
+          if (child !== undefined) {
+            try {
+              child.kill("SIGKILL");
+              yield* closed.operation;
+            } finally {
+              child.stdout?.off("data", onStdout);
+              child.stderr?.off("data", onStderr);
+              child.off("close", onClose);
+            }
+          }
+        });
+        child = spawn(program!, args, {
+          cwd: workspace,
+          env: { ...env, PATH: `${guard}:${bin}`, CODEX_PATH: codex },
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        child.on("close", onClose);
+        child.stdout?.on("data", onStdout);
+        child.stderr?.on("data", onStderr);
+        if (ending !== "no input") {
+          child.stdin?.write(
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "initialize",
+              params: { protocolVersion: 1, clientCapabilities: {} },
+            })}\n`,
+          );
+          while (!stdout.includes("\n") && child.exitCode === null) {
+            yield* sleep(10);
+          }
+        }
+        if (ending === "eof" || ending === "no input") {
+          child.stdin?.end();
+        } else {
+          child.kill(ending);
+        }
+        const [code, signal] = yield* closed.operation;
+        return { code, signal, stdout, stderr };
+      });
+    }
+
     const host: Host = {
       root,
+      adapter,
       store,
       entry: adapters.executablePath("codex"),
       xmd: (args, { codex: installed = true } = {}) =>
@@ -223,16 +315,11 @@ describe("the carried Codex adapter on a host with no JavaScript runtime", () =>
     expect(new Set([...began, ...resumed, ...accepted].map((one) => one.thread)).size).toBe(1);
   }
 
-  it("a first turn materializes into an empty store, and a second process reuses it", function* () {
+  it("a first turn and a second process run the compiled adapter, and neither creates a store", function* () {
     const host = yield* useHost();
-    expect(yield* exists(host.store)).toBe(false);
     expectAnswered(yield* host.ask("one"));
-
-    const before = yield* until(stat(host.entry));
-    expect((yield* until(readdir(host.store))).filter((name) => name.startsWith("."))).toEqual([]);
     expectAnswered(yield* host.ask("two"));
-    const after = yield* until(stat(host.entry));
-    expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
+    expect(yield* exists(host.store)).toBe(false);
     expect(yield* host.tripped()).toBe("");
 
     yield* expectOneConversation(host, 2);
@@ -248,13 +335,20 @@ describe("the carried Codex adapter on a host with no JavaScript runtime", () =>
     });
   });
 
-  it("an edited adapter is replaced before anything runs from it", function* () {
+  it("a store it cannot read, holding a damaged adapter, decides nothing", function* () {
     const host = yield* useHost();
+    const damaged = "throw new Error('the adapter on disk ran');\n";
+    yield* ensureDir(dirname(host.entry));
+    yield* writeTextFile(host.entry, damaged);
+    yield* ensure(() => until(chmod(host.store, 0o755)));
+    yield* until(chmod(host.store, 0o000));
     expectAnswered(yield* host.ask("one"));
-    const carried = yield* until(readFile(host.entry));
-    yield* until(appendFile(host.entry, "\nthrow new Error('edited adapter ran');\n"));
     expectAnswered(yield* host.ask("two"));
-    expect((yield* until(readFile(host.entry))).equals(carried)).toBe(true);
+    yield* until(chmod(host.store, 0o755));
+
+    yield* expectOneConversation(host, 2);
+    expect(yield* until(readdir(host.store))).toEqual([digestOf("codex")]);
+    expect(yield* until(readFile(host.entry, "utf8"))).toBe(damaged);
   });
 
   for (const form of ["string", "vector"] as const) {
@@ -294,29 +388,94 @@ describe("the carried Codex adapter on a host with no JavaScript runtime", () =>
     });
   }
 
-  it("the internal launch runs the carried adapter and no other file", function* () {
+  it("the internal launch accepts the carried adapter's digest and nothing else", function* () {
     const host = yield* useHost();
-    expectAnswered(yield* host.ask("one"));
-
     const marker = join(host.root, "ran");
-    const script = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");\n`;
-    const other = join(host.root, "other.cjs");
-    yield* writeTextFile(other, script);
-    // The right name in a store of somebody's own, beside a marker that vouches for it.
-    const forged = host.entry.replace(host.store, join(host.root, "forged"));
-    const tree = dirname(dirname(forged));
-    yield* ensureDir(dirname(forged));
-    yield* writeTextFile(join(tree, "package.json"), '{ "type": "commonjs" }\n');
-    yield* writeTextFile(forged, script);
+    const script = join(host.root, "other.cjs");
+    yield* writeTextFile(
+      script,
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");\n`,
+    );
+    yield* ensureDir(dirname(host.entry));
+    yield* writeTextFile(host.entry, yield* readTextFile(script));
 
-    for (const args of [[], [other], [forged], [host.entry, "extra"], ["codex"]]) {
+    const digest = digestOf("codex");
+    for (const args of [
+      [],
+      [script],
+      [host.entry],
+      ["codex"],
+      [digest],
+      ["codex", script],
+      ["codex", host.entry],
+      ["codex", "0".repeat(64)],
+      ["codex", digest.toUpperCase()],
+      ["codex", digestOf("claude")],
+      ["claude", digestOf("claude")],
+      ["claude", digest],
+      ["codex", digest, "login"],
+      ["codex", digest, script],
+    ]) {
       const refused = yield* host.xmd([MODE, ...args]);
-      expect([refused.code, refused.stdout]).toEqual([1, ""]);
+      expect([args, refused.code, refused.stdout]).toEqual([args, 1, ""]);
       expect(refused.stderr).toContain("carries");
     }
-    yield* until(appendFile(host.entry, `\n${script}`));
-    expect((yield* host.xmd([MODE, host.entry])).code).toBe(1);
     expect(yield* exists(marker)).toBe(false);
+    // The adapter starts the Codex CLI before it reads any input, so none of it ran.
+    expect(yield* host.events()).toEqual([]);
+    expect(yield* host.tripped()).toBe("");
+  });
+
+  it("the internal launch answers and ends as `node` running the same adapter does", function* () {
+    const host = yield* useHost();
+    const reference = createEmbeddedAdapters(join(host.root, "reference"));
+    yield* reference.materialize("codex");
+    const node = (yield* exec("node", { arguments: ["-p", "process.execPath"] }).expect()).stdout;
+
+    let started = 0;
+    for (const ending of ["eof", "no input", "SIGTERM", "SIGINT"] as const) {
+      const expected = yield* host.adapter(
+        [node.trim(), reference.executablePath("codex")],
+        ending,
+      );
+      const actual = yield* host.adapter([xmd, MODE, "codex", digestOf("codex")], ending);
+      expect([ending, actual]).toEqual([ending, expected]);
+      if (ending !== "no input") {
+        expect(JSON.parse(actual.stdout)).toMatchObject({ id: 1, result: { protocolVersion: 1 } });
+      }
+
+      // Each launch had one Codex CLI, and it saw its input close.
+      started += 2;
+      const count = function* (name: string): Operation<number> {
+        return (yield* host.events()).filter((one) => one.event === name).length;
+      };
+      for (let waited = 0; (yield* count("eof")) < started && waited < 5_000; waited += 25) {
+        yield* sleep(25);
+      }
+      expect([yield* count("connected"), yield* count("eof")]).toEqual([started, started]);
+    }
+    expect(yield* exists(host.store)).toBe(false);
+  });
+
+  it("the build takes the adapter's source from an archive that matches its record", function* () {
+    const carried = embeddedAdapterIdentities().find((one) => one.provider === "codex");
+    if (carried === undefined) {
+      throw new Error("this build carries no codex adapter");
+    }
+    const reference = createEmbeddedAdapters(join(yield* useTempDirectory("xmd-source-"), "tree"));
+    yield* reference.materialize("codex");
+    const installed = yield* until(readFile(reference.executablePath("codex")));
+    expect(installed.equals(codexAdapterSource())).toBe(true);
+
+    const bytes = Buffer.from(carried.base64, "base64");
+    bytes[bytes.length >> 1]! ^= 1;
+    for (const [tampered, why] of [
+      [{ ...carried, base64: bytes.toString("base64") }, "hashes to"],
+      [{ ...carried, base64: carried.base64.slice(0, -4) }, "bytes, and this build records"],
+      [{ ...carried, sha256: "0".repeat(64) }, "hashes to"],
+    ] as const) {
+      expect(() => codexAdapterSource(tampered)).toThrow(why);
+    }
   });
 
   it("a host without the Codex CLI is refused before anything is asked", function* () {

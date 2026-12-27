@@ -7,6 +7,9 @@
  * the six `components.md` files would share one address and no document would be
  * where its reader looks. The build therefore states each module's repository
  * path in place of the shared URL and embeds every asset at its repository path.
+ *
+ * The executable also runs the carried Codex adapter. Its source is one more module,
+ * read from the archive this build carries and never from an unpacked copy.
  */
 
 import { readTextFile } from "@effectionx/fs";
@@ -17,6 +20,10 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { readPackageArchive } from "../../packages/acp/src/adapter-archive.ts";
+import type { EmbeddedAdapterSnapshot } from "../../packages/acp/src/adapter-snapshot-type.ts";
+import { verifiedBytes } from "../../packages/acp/src/verified-archive.ts";
+import { EMBEDDED_ADAPTER_SNAPSHOTS } from "../../packages/acp/vendor/adapters/generated/snapshots.ts";
 import { EMBEDDED_ASSETS } from "./compile.ts";
 import { FileRenames } from "./staged-write.ts";
 
@@ -84,9 +91,40 @@ exports.ctrlc = (pid) => {
 };
 `;
 
+/** The module the carried Codex adapter's source takes the place of. */
+const CODEX_ADAPTER = join(ROOT, "packages", "cli", "src", "carried-codex-adapter.ts");
+
 /** One module the bundler asks this build to read. */
 interface Module {
   readonly path: string;
+}
+
+/** What the bundler reads in place of a module's own file. */
+interface Loaded {
+  readonly contents: string | Uint8Array;
+  readonly loader: string;
+}
+
+/**
+ * The Codex adapter's source, from an archive whose bytes match its record.
+ *
+ * It imports only Node's own modules, so this one file is all of it.
+ */
+export function codexAdapterSource(
+  snapshot: EmbeddedAdapterSnapshot | undefined = EMBEDDED_ADAPTER_SNAPSHOTS.find(
+    (one) => one.provider === "codex",
+  ),
+): Uint8Array {
+  if (snapshot === undefined) {
+    throw new Error("this checkout carries no Codex adapter to build into the executable");
+  }
+  const entry = readPackageArchive(verifiedBytes("codex adapter", snapshot)).find(
+    (file) => file.path === "dist/index.js",
+  );
+  if (entry === undefined) {
+    throw new Error("the carried Codex adapter's archive holds no dist/index.js");
+  }
+  return entry.bytes;
 }
 
 /** Every embedded file: a directory entry contributes everything beneath it. */
@@ -111,7 +149,7 @@ function* embeddedFiles(assets: readonly string[]): Operation<string[]> {
  * One module's source with its own URL spelled as its repository path, or
  * nothing when it never asks for one.
  */
-function* located(path: string): Operation<{ contents: string; loader: string } | undefined> {
+function* located(path: string): Operation<Loaded | undefined> {
   const source = yield* readTextFile(path);
   if (!source.includes("import.meta.url")) {
     return undefined;
@@ -177,6 +215,7 @@ function settled(promise: Promise<unknown>): Operation<void> {
 export function compileBun(request: BunCompileRequest): Operation<void> {
   return scoped(function* () {
     const invoke = yield* BunCompileBuilds.expect();
+    const codex = codexAdapterSource();
 
     const entrypoints = [ENTRYPOINT, ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS))];
     const scope = yield* useScope();
@@ -221,9 +260,16 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
           setup(build: {
             onLoad(
               match: { filter: RegExp },
-              load: (module: Module) => Promise<{ contents: string; loader: string } | undefined>,
+              load: (module: Module) => Promise<Loaded | undefined>,
             ): void;
+            onEnd(check: () => void): void;
           }) {
+            let carried = false;
+            build.onEnd(() => {
+              if (!carried) {
+                throw new Error("the standalone Bun build left out the carried Codex adapter");
+              }
+            });
             if (process.platform === "win32") {
               build.onLoad({ filter: /[\\/]ctrlc-windows[\\/]lib[\\/]index\.js$/ }, async () => ({
                 contents: WINDOWS_CONSOLE_ADDON,
@@ -233,6 +279,10 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
             build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
               if (settledBuild) {
                 return undefined;
+              }
+              if (path === CODEX_ADAPTER) {
+                carried = true;
+                return { contents: codex, loader: "js" };
               }
               if (path.startsWith(join(ROOT, "packages") + sep) && !path.includes("node_modules")) {
                 return await track(scope.run(() => located(path)));

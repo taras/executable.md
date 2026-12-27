@@ -18,6 +18,7 @@ import { XMD_VERSION } from "./cli.ts";
 await runBunHost({
   command: [process.execPath],
   binary: process.execPath,
+  codexAdapter: () => import("./carried-codex-adapter.ts"),
   upgrade: {
     provenance: process.platform === "win32" ? "compiled-windows" : "compiled",
     currentVersion: XMD_VERSION,

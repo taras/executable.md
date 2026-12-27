@@ -1880,11 +1880,12 @@ before it prepares a document.
 
 Both commands resolve `codex` and `claude` to the ACP adapter this build
 carries, and every other agent to the
-command ACPX resolves for it. The snapshot is installed under
+command ACPX resolves for it. A snapshot that `node` runs is installed under
 `~/.xmd/adapters/<sha256>` at the provider's availability probe — the first
 point either command would run an agent — so an invocation that asks for no
-agent installs nothing, and a second one runs what the first put there. An
-embedded agent never falls through to the published adapter ACPX's own table
+agent installs nothing, and a second one runs what the first put there. The
+standalone Bun executable holds Codex's adapter as part of its own program and
+installs nothing to run it. An embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
 A snapshot is installed by unpacking the verified bytes this build carries. That
@@ -1925,11 +1926,16 @@ command-line splitting or Windows raw-string refusal:
 
 | Host | Codex | Claude |
 | --- | --- | --- |
-| Standalone Bun `xmd` | `[<xmd>, "__xmd-carried-adapter", <entry>]` | `["node", <entry>]` |
+| Standalone Bun `xmd` | `[<xmd>, "__xmd-carried-adapter", "codex", <sha256>]` | `["node", <entry>]` |
 | Every other host | `["node", <entry>]` | `["node", <entry>]` |
 
-The standalone executable is a JavaScript runtime, so it runs Codex's adapter
-itself and needs no `node`. Claude's adapter gives its CLI a hook that names the
+The standalone executable is a JavaScript runtime. Its build compiles Codex's
+adapter into it, from the archive whose digest is `<sha256>`
+([release process — The standalone Bun build](release-process-spec.md#the-standalone-bun-build)),
+so it runs that adapter itself and needs no `node`. Such a launch names no file, and
+nothing beneath `~/.xmd/adapters` is read, checked, repaired or created for it.
+`<entry>` remains part of what is recorded, whether or not a file is there. Another
+host that shares the store installs its own tree at that path. Claude's adapter gives its CLI a hook that names the
 running executable, which has to be a runtime that runs a script by its path, so
 it still requires `node`.
 
@@ -1939,15 +1945,22 @@ launch, and is written back in the released form. The translation covers only a
 launch this build resolved for an adapter it carries. A custom command, a pinned
 one and a replaced registry entry are launched and recorded as they were given.
 The [diagnostic profile](#diagnostic-profile) states its own sandboxed `node` command
-and is one of these.
+and is one of these. That command runs an adapter from disk, so diagnosis installs
+the snapshot it names on every host, the standalone executable included.
 
 `__xmd-carried-adapter` is an internal execution mode of the standalone executable
 and absent from its help and grammar. It is answered before anything public is
-parsed. It takes one path and runs only the Codex adapter: the path must be that
-adapter's own beneath an adapter store, and the package there must hold exactly the
-files this build carries. Anything else is refused with exit code 1 before any of it
-runs. The adapter then has the process's standard streams to itself and sees the
-arguments `node <entry>` would give it. No environment variable selects the mode, so
+parsed. It takes exactly two arguments, the provider `codex` and the digest of the
+adapter this build carries. It never takes a path. Another provider, another digest,
+a missing argument or an extra one is refused with exit code 1, with a message on
+standard error and nothing on standard output, before any adapter code is evaluated.
+A process still running from before its executable was replaced therefore cannot
+start an adapter that the new executable does not carry.
+
+The adapter's code is evaluated in that process alone, and never in one that runs a
+public command. It has the process's standard streams to itself and sees no
+arguments, as under `node <entry>`. Its answers, exit codes and response to a closed
+input or a signal are the same as there. No environment variable selects the mode, so
 the Codex CLI the adapter starts inherits nothing from it.
 
 The adapter entry is separate from the host-selected `claude` or `codex` CLI

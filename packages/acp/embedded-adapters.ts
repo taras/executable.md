@@ -19,7 +19,7 @@
 
 export {
   AdapterSnapshotError,
-  carriedAdapterEntry,
+  assertCarriedAdapter,
   carriesEmbeddedAdapter,
   createEmbeddedAdapters,
   embeddedAdapterDependencies,

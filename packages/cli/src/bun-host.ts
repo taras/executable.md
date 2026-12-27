@@ -9,8 +9,7 @@ import { action, createSignal, main, run, spawn, withResolvers } from "effection
 import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 import { isReplSubmit, runReplSubmit } from "./sidekick-acp/submit.ts";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
-import { carriedAdapterEntry, isCarriedAdapterMode } from "@executablemd/acp/embedded-adapters";
+import { assertCarriedAdapter, isCarriedAdapterMode } from "@executablemd/acp/embedded-adapters";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
@@ -29,32 +28,32 @@ import { useBunService } from "./bun-service.ts";
 export interface BunHost {
   /** The complete invocation that launches this copy again, without arguments. */
   readonly command: readonly string[];
-  /** The standalone executable, when this copy is one. It runs a carried adapter itself. */
+  /** The standalone executable, when this copy is one. */
   readonly binary?: string;
+  /** Evaluate the carried Codex adapter, from a copy that holds it as a module. */
+  readonly codexAdapter?: () => Promise<unknown>;
   readonly upgrade: UpgradeAssembly;
 }
 
 /**
- * Be the carried adapter: the module a launch named, on this process's own standard
- * streams, seeing the arguments `node <entry>` would have given it. Nothing of `xmd`
- * is running beside it.
+ * Be the carried adapter, on this process's own standard streams. It sees no arguments,
+ * as under `node <entry>`, and nothing of `xmd` is running beside it.
  */
-async function runCarriedAdapter(argv: readonly string[]): Promise<void> {
-  let entry: string;
+async function runCarriedAdapter(adapter: () => Promise<unknown>): Promise<void> {
   try {
-    entry = await run(() => carriedAdapterEntry(argv));
+    assertCarriedAdapter(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
     return;
   }
-  process.argv = [process.execPath, entry];
-  await import(pathToFileURL(entry).href);
+  process.argv = process.argv.slice(0, 2);
+  await adapter();
 }
 
 export async function runBunHost(host: BunHost): Promise<void> {
-  if (host.binary !== undefined && isCarriedAdapterMode(process.argv.slice(2))) {
-    await runCarriedAdapter(process.argv.slice(2));
+  if (host.codexAdapter !== undefined && isCarriedAdapterMode(process.argv.slice(2))) {
+    await runCarriedAdapter(host.codexAdapter);
   } else if (isReplSubmit(process.argv.slice(2))) {
     try {
       process.exitCode = await run(function* () {
@@ -132,7 +131,7 @@ export async function runBunHost(host: BunHost): Promise<void> {
         importPluginModule,
         {
           ...useBunMachineSessions(),
-          ...(host.binary === undefined ? {} : { adapterRelaunch: host.command }),
+          ...(host.codexAdapter === undefined ? {} : { adapterRelaunch: host.command }),
         },
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );

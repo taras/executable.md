@@ -1895,10 +1895,14 @@ session recorded, and ACPX continues a record in place only when the two agree.
 
 ### Decision
 
-The executable starts itself with an internal first argument and the adapter's path,
-and that process becomes the adapter once the files match the ones the build carries.
-The live vector and the recorded one are separate. Records keep `["node", <entry>]`,
-and the provider's private store view translates between them.
+The build compiles the adapter into the executable from the archive's verified bytes.
+The executable starts itself with an internal first argument, the provider and the
+archive's digest, and that process becomes the adapter. It writes no adapter tree and
+reads none. The live vector and the recorded one are separate. Records keep
+`["node", <entry>]`, and the provider's private store view translates between them.
+
+Diagnosis is unchanged. Its own `node` command is its saved identity, so it still
+installs the tree, and the executable still carries the archive for it.
 
 ### Alternatives
 
@@ -1908,11 +1912,17 @@ and the provider's private store view translates between them.
   with Bun then acts as Bun too and answers no turn.
 - A mode that runs any script would make `xmd` a general runner for files nobody
   verified.
+- Running the adapter from the installed tree needs a path argument to defend, a tree
+  written on first use, and a comparison of its files at every start.
+- Unpacking the archive for the build to read would let a file on disk reach the
+  executable after the archive was verified.
 
 ### Consequences
 
-Codex needs only its own CLI on the host. Starting its adapter loads the whole
-executable, which takes a few hundred milliseconds longer than `node`. An executable
-replaced by a build that carries another adapter refuses the earlier one's path, so a
-process still running from before the replacement cannot start Codex again. Claude
-still needs `node` until its hook names a runtime.
+Codex needs only its own CLI on the host, and a home it cannot write adapters to is
+enough. Starting its adapter loads the whole executable, which takes about a quarter
+of a second longer than `node`. The executable grows by the adapter's 1.2 MB beside
+the archive, and every start of `xmd` takes about 15 ms longer. An executable replaced
+by a build that carries another adapter refuses the earlier one's digest, so a process
+still running from before the replacement cannot start Codex again. Claude still needs
+`node` until its hook names a runtime.
