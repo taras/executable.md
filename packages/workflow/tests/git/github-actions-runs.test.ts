@@ -476,9 +476,27 @@ describe("GitHub Actions workflow runs", () => {
         }),
       );
       // Distinguishes link validation from a provider failure on an attempted second page.
-      expect(String(error)).toContain("invalid next page link");
+      expect(String(error)).toContain(
+        // States the exact approved refusal, including its component prefix.
+        "<GitHub.Actions.Runs>: XMD couldn’t follow GitHub’s next-page link. Remove `paginate` and use `page` to read one page at a time.",
+      );
       // Sends credentials only to the original endpoint.
       expect(github.requests).toHaveLength(1);
+      // Follows the refusal's advice against the same response and unusable link.
+      const output = yield* runOrdinaryDocument(
+        // Replaces `paginate` with an explicit page.
+        `${source.replace("paginate", "page={1}")}\n<Json value={pages} />`,
+        { ...place, gitHubPullRequests: github.options },
+      );
+      // Binds the one page despite the link.
+      expect(JSON.parse(String(output))).toEqual({ totalCount: 1, runs: [RUN] });
+      // Repeats only the original address and never contacts the advertised one.
+      expect(github.requests.map((request) => request.url)).toEqual([
+        // Records the refused walk's only request.
+        `${ENDPOINT}/repos/octo/project/actions/workflows/ci.yml/runs${query.replace("page=2", "page=1")}`,
+        // Records the one-page read.
+        `${ENDPOINT}/repos/octo/project/actions/workflows/ci.yml/runs${query.replace("page=2", "page=1")}`,
+      ]);
     }
   });
 
