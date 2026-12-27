@@ -54,6 +54,7 @@
     "scripts/runtime-test-exclusions.ts",
     "scripts/tests/claude-snapshot-module.test.ts",
     "scripts/tests/claude-preparation.test.ts",
+    "scripts/lib/bench-journeys.ts",
     "scripts/lib/changed-paths.ts",
     "scripts/lib/consumer-cycle.ts",
     "scripts/lib/github.ts",

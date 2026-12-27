@@ -14,6 +14,9 @@ const EXTRA_MEMBERS = ["scripts"];
  */
 export const MARKDOWN_SUITES = "examples/adversarial-implementation/tests/";
 
+/** The directory target of the REPL Bench journeys, which no runtime corpus includes. */
+export const BENCH_JOURNEYS = "examples/repl-bench/journeys/";
+
 interface RootManifest {
   workspace: string[];
 }

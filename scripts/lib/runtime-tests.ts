@@ -31,6 +31,7 @@ import { applicableTestFiles, isMarkdownSuite } from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
 import { parseTestWeights, weightsFile } from "./test-weights.ts";
+import type { TestWeights } from "./test-weights.ts";
 import { exclusions, parseRuntime, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 
@@ -533,9 +534,9 @@ export function* runShardFiles(
 }
 
 /** What a shard prints before it invokes its first file. */
-export function describeShard(runtime: Runtime, shard: Shard): string {
+export function describeShard(corpus: string, shard: Shard): string {
   return [
-    `${runtime} shard ${shard.index}/${shard.count}: ${shard.files.length} files, ${shard.weight}ms predicted`,
+    `${corpus} shard ${shard.index}/${shard.count}: ${shard.files.length} files, ${shard.weight}ms predicted`,
     ...shard.files.map((file) => `  ${file}`),
     ...shard.unmeasured.map(
       (file) => `  unmeasured, charged the heaviest recorded weight: ${file}`,
@@ -545,9 +546,8 @@ export function describeShard(runtime: Runtime, shard: Shard): string {
 
 const USAGE = `usage: runtime-tests.ts <${RUNTIMES.join("|")}> [<index>/<count>]`;
 
-/** The applicable corpus and the recorded weights, resolved into one shard. */
-function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): Operation<Shard> {
-  const files = yield* applicableTestFiles(runtime, root);
+/** The committed weights, which every partition reads. */
+export function* readTestWeights(root: URL): Operation<TestWeights> {
   const path = weightsFile(root);
 
   // Named before it is read: a shard cannot be assigned without weights, and
@@ -559,7 +559,13 @@ function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): O
     );
   }
 
-  const weights = parseTestWeights(yield* readTextFile(path));
+  return parseTestWeights(yield* readTextFile(path));
+}
+
+/** The applicable corpus and the recorded weights, resolved into one shard. */
+function* selectShard(runtime: Runtime, root: URL, selection: ShardSelection): Operation<Shard> {
+  const files = yield* applicableTestFiles(runtime, root);
+  const weights = yield* readTestWeights(root);
   return testShard(files, weights.runtimes[runtime], selection.index, selection.count);
 }
 

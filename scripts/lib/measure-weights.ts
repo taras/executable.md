@@ -1,8 +1,8 @@
 /**
- * Produce a measurement: run every applicable test file of one runtime alone,
- * under that runtime's own runner, and record what each one took — then, once
- * every runtime has a complete record from the same run, assemble the three
- * into the committed weights.
+ * Produce a measurement: run every applicable test file of one runtime, or
+ * every REPL Bench journey on one host, alone, through the command CI uses, and
+ * record what each one took — then, once every runtime and every host has a
+ * complete record from the same run, assemble them into the committed weights.
  *
  * Kept apart from `test-weights.ts` on purpose. Reading a weight is what every
  * shard job does, on every runner; measuring one spawns hundreds of processes
@@ -10,21 +10,31 @@
  */
 import type { Operation } from "effection";
 import { exists, readTextFile } from "@effectionx/fs";
+import { basename } from "node:path";
 
 import { replaceThroughStaging } from "./staged-write.ts";
+import { listBenchJourneys, runJourneys } from "./bench-journeys.ts";
 import { applicableTestFiles } from "./test-files.ts";
 import { runOneFile } from "./runtime-tests.ts";
 import {
+  BENCH_HOSTS,
+  benchMeasurementFile,
+  formatBenchMeasurement,
   formatRuntimeMeasurement,
   formatTestWeights,
   measurementFile,
+  parseBenchMeasurement,
   parseRuntimeMeasurement,
   RUN_FIELDS,
   TestWeightsError,
   WEIGHTS_VERSION,
 } from "./test-weights.ts";
 import type {
+  BenchHost,
+  BenchMeasurement,
+  BenchWeights,
   MeasuredFile,
+  Measurement,
   RunIdentity,
   RuntimeMeasurement,
   TestWeights,
@@ -33,13 +43,18 @@ import type {
 import { RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 
-function writeMeasurement(target: URL, measurement: RuntimeMeasurement): Operation<void> {
-  return replaceThroughStaging(target, formatRuntimeMeasurement(measurement));
+interface Corpus {
+  /** What is measured, as the log names it. */
+  name: string;
+  applicable: string[];
+  source: WeightSource;
+  run(file: string): Operation<number>;
+  write(measurement: Measurement): Operation<void>;
 }
 
 /**
- * Time every applicable file under `runtime`, one file per process, and keep
- * `target` current as it goes.
+ * Time every file of `corpus`, one file per process, and keep its record
+ * current as it goes.
  *
  * The record is rewritten before the first file and after every one, so a job
  * that is cut off leaves a `partial` record holding every file that finished.
@@ -47,51 +62,74 @@ function writeMeasurement(target: URL, measurement: RuntimeMeasurement): Operati
  * corpus that cannot pass is a corpus whose timings describe an error path
  * rather than a test run. Only `complete` is ever assembled into weights.
  */
+function* measureCorpus(corpus: Corpus): Operation<Measurement> {
+  const { name, applicable, source } = corpus;
+  const measured: MeasuredFile[] = [];
+  const recorded = (
+    status: Measurement["status"],
+    failure: Measurement["failure"] = null,
+  ): Measurement => ({ status, source, applicable, measured: [...measured], failure });
+
+  yield* corpus.write(recorded("partial"));
+  console.error(`measuring ${applicable.length} test files under ${name}`);
+
+  for (const file of applicable) {
+    const started = performance.now();
+    const code = yield* corpus.run(file);
+    // The schema admits positive integers only, and a file that finishes in
+    // under half a millisecond would otherwise round to a weight of zero.
+    const ms = Math.max(1, Math.round(performance.now() - started));
+
+    if (code !== 0) {
+      yield* corpus.write(recorded("failed", { file, status: code }));
+      throw new Error(
+        `${name} exited ${code} on ${file}; measurement stopped after ${measured.length} of ${applicable.length} files and recorded it as failed`,
+      );
+    }
+
+    measured.push({ file, ms });
+    yield* corpus.write(recorded("partial"));
+    console.error(`  ${file} ${ms}ms`);
+  }
+
+  const complete = recorded("complete");
+  yield* corpus.write(complete);
+  return complete;
+}
+
+/** Time every file `runtime` applies, keeping `target` current. */
 export function* measureRuntime(
   runtime: Runtime,
   root: URL,
   source: WeightSource,
   target: URL,
 ): Operation<RuntimeMeasurement> {
-  const applicable = yield* applicableTestFiles(runtime, root);
-  const measured: MeasuredFile[] = [];
-  const recorded = (
-    status: RuntimeMeasurement["status"],
-    failure: RuntimeMeasurement["failure"] = null,
-  ): RuntimeMeasurement => ({
-    runtime,
-    status,
+  const measurement = yield* measureCorpus({
+    name: runtime,
+    applicable: yield* applicableTestFiles(runtime, root),
     source,
-    applicable,
-    measured: [...measured],
-    failure,
+    run: (file) => runOneFile(runtime, file, root, { compactReport: true }),
+    write: (current) =>
+      replaceThroughStaging(target, formatRuntimeMeasurement({ runtime, ...current })),
   });
+  return { runtime, ...measurement };
+}
 
-  yield* writeMeasurement(target, recorded("partial"));
-  console.error(`measuring ${applicable.length} test files under ${runtime}`);
-
-  for (const file of applicable) {
-    const started = performance.now();
-    const code = yield* runOneFile(runtime, file, root, { compactReport: true });
-    // The schema admits positive integers only, and a file that finishes in
-    // under half a millisecond would otherwise round to a weight of zero.
-    const ms = Math.max(1, Math.round(performance.now() - started));
-
-    if (code !== 0) {
-      yield* writeMeasurement(target, recorded("failed", { file, status: code }));
-      throw new Error(
-        `${runtime} exited ${code} on ${file}; measurement stopped after ${measured.length} of ${applicable.length} files and recorded it as failed`,
-      );
-    }
-
-    measured.push({ file, ms });
-    yield* writeMeasurement(target, recorded("partial"));
-    console.error(`  ${file} ${ms}ms`);
-  }
-
-  const complete = recorded("complete");
-  yield* writeMeasurement(target, complete);
-  return complete;
+/** Time every Bench journey on `host`, the machine this runs on, keeping `target` current. */
+export function* measureJourneys(
+  host: BenchHost,
+  root: URL,
+  source: WeightSource,
+  target: URL,
+): Operation<BenchMeasurement> {
+  const measurement = yield* measureCorpus({
+    name: `${host} journeys`,
+    applicable: yield* listBenchJourneys(root),
+    source,
+    run: (file) => runJourneys([file], root),
+    write: (current) => replaceThroughStaging(target, formatBenchMeasurement({ host, ...current })),
+  });
+  return { host, ...measurement };
 }
 
 function described(paths: string[]): string {
@@ -100,41 +138,65 @@ function described(paths: string[]): string {
     : `${paths.slice(0, 5).join(", ")} and ${paths.length - 5} more`;
 }
 
+/** What the other records are held to: the first record present, and what it is called. */
+interface Reference {
+  name: string;
+  source: WeightSource;
+}
+
+/** `deno 2.9.5` without the target after it, which differs between hosts by design. */
+function denoRelease(version: string): string {
+  return version.split(" ").slice(0, 2).join(" ");
+}
+
 function provenanceProblems(
-  runtime: Runtime,
+  name: string,
   source: WeightSource,
   identity: RunIdentity,
-  reference: RuntimeMeasurement,
+  reference: Reference,
+  comparable: (field: Runtime, version: string) => string = (_field, version) => version,
 ): string[] {
   const problems: string[] = [];
   for (const field of RUN_FIELDS) {
     if (source[field] !== identity[field]) {
-      problems.push(
-        `${runtime} was measured with ${field} ${source[field]}, not ${identity[field]}`,
-      );
+      problems.push(`${name} was measured with ${field} ${source[field]}, not ${identity[field]}`);
     }
   }
   for (const field of RUNTIMES) {
-    if (source[field] !== reference.source[field]) {
+    if (comparable(field, source[field]) !== comparable(field, reference.source[field])) {
       problems.push(
-        `${runtime} was measured with ${field} ${source[field]}, but ${reference.runtime} with ${reference.source[field]}`,
+        `${name} was measured with ${field} ${source[field]}, but ${reference.name} with ${reference.source[field]}`,
       );
     }
   }
   return problems;
 }
 
-function coverageProblems(
-  runtime: Runtime,
-  measurement: RuntimeMeasurement,
-  applicable: string[],
-): string[] {
+/** Why a record that did not finish cannot be used, or nothing when it did. */
+function completionProblems(name: string, measurement: Measurement): string[] {
+  if (measurement.status === "complete") {
+    return [];
+  }
+  const stopped =
+    measurement.failure === null
+      ? ""
+      : `; ${measurement.failure.file} exited ${measurement.failure.status}`;
+  return [
+    `${name} is ${measurement.status}: ${measurement.measured.length} of ${measurement.applicable.length} files passed${stopped}`,
+  ];
+}
+
+function measuredWeights(measurement: Measurement): Record<string, number> {
+  return Object.fromEntries(measurement.measured.map((entry) => [entry.file, entry.ms]));
+}
+
+function coverageProblems(name: string, measurement: Measurement, applicable: string[]): string[] {
   const problems: string[] = [];
   const expected = new Set(applicable);
 
   if (measurement.applicable.join("\n") !== applicable.join("\n")) {
     problems.push(
-      `${runtime} was measured against a corpus of ${measurement.applicable.length} files, but this checkout applies ${applicable.length}`,
+      `${name} was measured against a corpus of ${measurement.applicable.length} files, but this checkout applies ${applicable.length}`,
     );
   }
 
@@ -150,48 +212,65 @@ function coverageProblems(
   const unexpected = [...seen].filter((file) => !expected.has(file));
 
   if (duplicated.size > 0) {
-    problems.push(`${runtime} measured more than once: ${described([...duplicated])}`);
+    problems.push(`${name} measured more than once: ${described([...duplicated])}`);
   }
   if (missing.length > 0) {
     problems.push(
-      `${runtime} has no measurement for ${missing.length} applicable files: ${described(missing)}`,
+      `${name} has no measurement for ${missing.length} applicable files: ${described(missing)}`,
     );
   }
   if (unexpected.length > 0) {
-    problems.push(
-      `${runtime} measured files this checkout does not apply: ${described(unexpected)}`,
-    );
+    problems.push(`${name} measured files this checkout does not apply: ${described(unexpected)}`);
   }
   return problems;
 }
 
+/** Every corpus this checkout applies, which a measurement must cover exactly. */
+export interface AppliedCorpora {
+  runtimes: Record<Runtime, string[]>;
+  journeys: string[];
+}
+
+export interface Measurements {
+  runtimes: Partial<Record<Runtime, RuntimeMeasurement>>;
+  journeys: Partial<Record<BenchHost, BenchMeasurement>>;
+}
+
 /**
- * The committed weights, from one complete record per runtime.
+ * The committed weights, from one complete record per runtime and one complete
+ * journey record per host.
  *
- * Every runtime must have finished, in the run `identity` names, under the same
+ * Every job must have finished, in the run `identity` names, under the same
  * toolchain versions as the others, and covering exactly the corpus this
- * checkout applies — each file once. Anything else is refused with every
- * problem named, because weights stitched from different runs, or missing a
- * file, would carry a provenance no single measurement supports.
+ * checkout applies — each file once. A journey record names its own host as
+ * its runner. Anything else is refused with every problem named, because
+ * weights stitched from different runs, or missing a file, would carry a
+ * provenance no single measurement supports.
  */
 export function assembleTestWeights(
   identity: RunIdentity,
-  applicable: Record<Runtime, string[]>,
-  measurements: Partial<Record<Runtime, RuntimeMeasurement>>,
+  applied: AppliedCorpora,
+  measurements: Measurements,
 ): TestWeights {
   const problems: string[] = [];
-  const absent = RUNTIMES.filter((runtime) => measurements[runtime] === undefined);
+  const absent = [
+    ...RUNTIMES.filter((runtime) => measurements.runtimes[runtime] === undefined),
+    ...BENCH_HOSTS.filter((host) => measurements.journeys[host] === undefined).map(
+      (host) => `${host} journeys`,
+    ),
+  ];
   if (absent.length > 0) {
     problems.push(`no measurement was recorded for ${absent.join(", ")}`);
   }
 
-  const reference = RUNTIMES.map((runtime) => measurements[runtime]).find(
+  const first = RUNTIMES.map((runtime) => measurements.runtimes[runtime]).find(
     (measurement) => measurement !== undefined,
   );
+  const reference = first && { name: first.runtime, source: first.source };
   const runtimes: Record<Runtime, Record<string, number>> = { deno: {}, node: {}, bun: {} };
 
   for (const runtime of RUNTIMES) {
-    const measurement = measurements[runtime];
+    const measurement = measurements.runtimes[runtime];
     if (measurement === undefined || reference === undefined) {
       continue;
     }
@@ -199,25 +278,50 @@ export function assembleTestWeights(
       problems.push(`the ${runtime} record describes ${measurement.runtime}`);
       continue;
     }
-    problems.push(...provenanceProblems(runtime, measurement.source, identity, reference));
-    if (measurement.status !== "complete") {
-      const stopped =
-        measurement.failure === null
-          ? ""
-          : `; ${measurement.failure.file} exited ${measurement.failure.status}`;
-      problems.push(
-        `${runtime} is ${measurement.status}: ${measurement.measured.length} of ${measurement.applicable.length} files passed${stopped}`,
-      );
-      continue;
-    }
-    problems.push(...coverageProblems(runtime, measurement, applicable[runtime]));
-
-    runtimes[runtime] = Object.fromEntries(
-      measurement.measured.map((entry) => [entry.file, entry.ms]),
+    problems.push(
+      ...provenanceProblems(runtime, measurement.source, identity, reference),
+      ...completionProblems(runtime, measurement),
+      ...(measurement.status === "complete"
+        ? coverageProblems(runtime, measurement, applied.runtimes[runtime])
+        : []),
     );
+    runtimes[runtime] = measuredWeights(measurement);
   }
 
-  if (problems.length > 0 || reference === undefined) {
+  const journeys: Partial<Record<BenchHost, BenchWeights>> = {};
+  for (const host of BENCH_HOSTS) {
+    const measurement = measurements.journeys[host];
+    if (measurement === undefined || reference === undefined) {
+      continue;
+    }
+    const name = `${host} journeys`;
+    if (measurement.host !== host) {
+      problems.push(`the ${name} record describes ${measurement.host}`);
+      continue;
+    }
+    problems.push(
+      ...provenanceProblems(
+        name,
+        measurement.source,
+        { ...identity, runner: host },
+        reference,
+        (field, version) => (field === "deno" ? denoRelease(version) : version),
+      ),
+      ...completionProblems(name, measurement),
+      ...(measurement.status === "complete"
+        ? coverageProblems(name, measurement, applied.journeys)
+        : []),
+    );
+    journeys[host] = { source: measurement.source, files: measuredWeights(measurement) };
+  }
+
+  const { "macos-latest": macos, "ubuntu-latest": ubuntu } = journeys;
+  if (
+    problems.length > 0 ||
+    reference === undefined ||
+    macos === undefined ||
+    ubuntu === undefined
+  ) {
     throw new TestWeightsError(
       `the measurement cannot be assembled:\n${problems.map((problem) => `  ${problem}`).join("\n")}`,
     );
@@ -232,12 +336,13 @@ export function assembleTestWeights(
       bun: reference.source.bun,
     },
     runtimes,
+    benchJourneys: { "macos-latest": macos, "ubuntu-latest": ubuntu },
   };
 }
 
 /**
- * Read each runtime's record from `directory` and assemble them against the
- * corpus the checkout at `root` applies. A record that is absent is reported
+ * Read every job's record from `directory` and assemble them against the
+ * corpora the checkout at `root` applies. A record that is absent is reported
  * with the others rather than on its own.
  */
 export function* assembleMeasurements(
@@ -245,21 +350,36 @@ export function* assembleMeasurements(
   directory: URL,
   identity: RunIdentity,
 ): Operation<TestWeights> {
-  const applicable: Record<Runtime, string[]> = { deno: [], node: [], bun: [] };
-  const measurements: Partial<Record<Runtime, RuntimeMeasurement>> = {};
+  const applied: AppliedCorpora = {
+    runtimes: { deno: [], node: [], bun: [] },
+    journeys: yield* listBenchJourneys(root),
+  };
+  const measurements: Measurements = { runtimes: {}, journeys: {} };
 
   for (const runtime of RUNTIMES) {
-    applicable[runtime] = yield* applicableTestFiles(runtime, root);
-    const path = measurementFile(directory, runtime);
-    if (yield* exists(path)) {
-      measurements[runtime] = parseRuntimeMeasurement(
-        yield* readTextFile(path),
-        `test-weights-${runtime}.json`,
-      );
-    }
+    applied.runtimes[runtime] = yield* applicableTestFiles(runtime, root);
+    measurements.runtimes[runtime] = yield* readRecord(
+      measurementFile(directory, runtime),
+      parseRuntimeMeasurement,
+    );
+  }
+  for (const host of BENCH_HOSTS) {
+    measurements.journeys[host] = yield* readRecord(
+      benchMeasurementFile(directory, host),
+      parseBenchMeasurement,
+    );
   }
 
-  return assembleTestWeights(identity, applicable, measurements);
+  return assembleTestWeights(identity, applied, measurements);
+}
+
+function* readRecord<T>(
+  path: URL,
+  parse: (source: string, label: string) => T,
+): Operation<T | undefined> {
+  return (yield* exists(path))
+    ? parse(yield* readTextFile(path), basename(path.pathname))
+    : undefined;
 }
 
 /** Replace the committed weights atomically, staging beside them first. */
