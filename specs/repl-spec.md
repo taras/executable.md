@@ -3249,9 +3249,9 @@ row, and only its divider stands between it and the round bar.
 
 ## What the screen says the execution is doing
 
-At the wide and medium sizes the top bar holds **XMD REPL**, **←** and
-**→**, in every
-state. At the narrow size it also holds the view switcher at its right end:
+In the workspace at wide and medium sizes, the top bar holds **XMD REPL**,
+**←** and **→**. At the narrow size the top bar holds the view switcher at its
+right end:
 Sessions, Rounds and Sidekick, in that order. A second row that belongs to the bar
 holds the divider under them, with a line under the view on the screen. The two cells after Sidekick stay free for the mark a waiting question puts
 there, an amber `?` (`#c99a3f`), so the switcher keeps its place whichever view
