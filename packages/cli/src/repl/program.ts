@@ -3614,6 +3614,7 @@ function* drive(
             state = Object.freeze({
               ...state,
               ...choosingRoundPane(held, "document"),
+              refusal: undefined,
               backForward: waitingFor(state.backForward, {
                 at: step.at,
                 destination: step.destination,
@@ -3677,8 +3678,15 @@ function* drive(
       if (held?.prompting === true) {
         return;
       }
+      // Keep editing clears the editor's notice, so one standing now is why the
+      // requested file did not open. A pane that hides the document says it.
+      const failure =
+        held?.notice !== undefined && (pending.pane !== "document" || pending.draft)
+          ? { refusal: held.notice, refusalOwner: "round" as const }
+          : {};
       state = Object.freeze({
         ...state,
+        ...failure,
         ...choosingRoundPane(held, pending.pane),
         ...(pending.draft
           ? {
