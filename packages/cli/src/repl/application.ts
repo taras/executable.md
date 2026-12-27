@@ -3673,7 +3673,9 @@ function reduced(
       }
       // A marked failure is what this activation shows, with focus on its
       // first button where it has one. The frame that measures the chat places it.
-      const failure = unseenFailure(state, live);
+      // Only one the control could be marking: a question's mark, or a turn
+      // still working, leaves the activation what it always was.
+      const failure = markableFailure(state, live);
       const notice = moved.state.sidekickNotice;
       if (
         failure !== undefined &&
@@ -12177,20 +12179,40 @@ function failureShown(
 }
 
 /**
- * Whether the control that shows Sidekick carries the failure mark.
+ * The unseen failure the control that shows Sidekick may mark.
  *
  * Not while Sidekick works on another turn, and not while it asks something:
- * the question's own mark takes those cells.
+ * the question's own mark takes those cells, and activating the control then
+ * goes to the question rather than to this failure.
  */
+function markableFailure(
+  state: ReplState,
+  live: Pick<ReplLive, "sidekick">,
+): ReplSidekickChatRow | undefined {
+  const reading = live.sidekick;
+  return reading?.busy === true || reading?.question !== undefined
+    ? undefined
+    : unseenFailure(state, live);
+}
+
+/** Whether the control that shows Sidekick carries the failure mark. */
 function failureMarked(view: ReplView, context: ReplPresentationContext): boolean {
-  const reading = view.live.sidekick;
-  const failure = unseenFailure(view.state, view.live);
+  const failure = markableFailure(view.state, view.live);
   return (
-    staged(view) !== undefined &&
-    failure !== undefined &&
-    reading?.busy !== true &&
-    reading?.question === undefined &&
-    !failureShown(view, context, failure)
+    staged(view) !== undefined && failure !== undefined && !failureShown(view, context, failure)
+  );
+}
+
+/**
+ * Whether the Sidekick tab's label carries a mark in the two cells after it.
+ *
+ * Those cells are the gap before the next tab, so no tab moves when a mark
+ * comes or goes. The narrow switcher keeps its own reserved cells instead.
+ */
+function sidekickTabMarked(view: ReplView, context: ReplPresentationContext): boolean {
+  return (
+    askingOutOfSight(view) ||
+    (profileFor(view.size) !== "narrow" && failureMarked(view, context))
   );
 }
 
@@ -21113,8 +21135,12 @@ function headingDivider(
   let open = "";
   for (const [at, tab] of tabs.entries()) {
     if (tab.style?.selected === true) {
+      // The line is the label's own: a failure mark beside it stands in the gap.
+      const label = tab.text.trim();
       before += 1;
-      open = "━".repeat(tab.text.trim().length);
+      open = "━".repeat(
+        label.endsWith(FAILURE_MARK) ? label.length - FAILURE_MARK.length : label.length,
+      );
       break;
     }
     before += tab.text.length + gap(at);
@@ -21473,7 +21499,7 @@ function workspacePresentation(input: {
     }
     const spec = WORKSPACE_HEADERS.find((one) => one.id === id);
     const tabs = headerKeysOf(spec?.left ?? [], candidates).flatMap(byKey);
-    const asking = id === "conversation" && tabs.length > 1 && askingOutOfSight(view);
+    const asking = id === "conversation" && tabs.length > 1 && sidekickTabMarked(view, context);
     const line = headingDivider(
       `${rows[0].id}:open`,
       region,
@@ -21580,7 +21606,7 @@ function workspacePresentation(input: {
     const rightCells = right.reduce((sum, one) => sum + cellsOf(one) + spec.gap, 0);
     // The mark takes the cells between this tab and the next, so no tab moves
     // when a question arrives or goes.
-    if (id === "conversation" && left.length > 1 && askingOutOfSight(view)) {
+    if (id === "conversation" && left.length > 1 && sidekickTabMarked(view, context)) {
       left.splice(
         0,
         2,
