@@ -1005,13 +1005,14 @@ command, and exits with the first failure of either portion.
 Test files are named by repository-relative path, optionally prefixed with `./`.
 TypeScript files and Markdown suites can be named together. Each runs once: the
 TypeScript files in one native invocation, then each Markdown suite in the order
-named, even when a suite is named first. The runner lists them before it
-starts. It checks every name first and starts nothing if one is not a discovered
-test file or is excluded from that runtime. For an excluded file it prints the
-recorded reason and issue. Directories, partial names and options such as
-`--changed` are refused. Each TypeScript path reaches the native runner with a
-leading `./`, because Bun treats a bare path as a filter that also matches
-nested copies.
+named, even when a suite is named first. If the TypeScript invocation or a suite
+fails, the remaining suites still run, and the run exits with the first failure.
+The runner lists the files before it starts. It checks every name first and
+starts nothing if one is not a discovered test file or is excluded from that
+runtime. For an excluded file it prints the recorded reason and issue.
+Directories, partial names and options such as `--changed` are refused. Each
+TypeScript path reaches the native runner with a leading `./`, because Bun
+treats a bare path as a filter that also matches nested copies.
 
 With `<index>/<count>` it resolves that shard and invokes its files serially, in
 sorted order, each through that runtime's one-file command:
