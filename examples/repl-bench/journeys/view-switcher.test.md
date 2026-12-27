@@ -1,4 +1,4 @@
-<Test name="The top bar holds the view switcher at 72×20 and the title alone at wider sizes" timeout="60s">
+<Test name="The top bar holds the view switcher at 72×20 and navigation arrows at wider sizes" timeout="60s">
   <XMD.Repl columns={160} rows={36}>
     <Repl.Focus.Message />
     <Terminal.Type text="kept-message" />

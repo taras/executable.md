@@ -24,8 +24,8 @@
 
       {/* By pointer. The column leaves nothing behind, and focus goes to the button that brings its tab back */}
       <Terminal.Click at={fold} />
-      <Terminal.WaitForText text="Transcript" at={{row:0,column:26}} focused={true} />
-      <Terminal.WaitForText text="Sessions" at={{row:0,column:15}} />
+      <Terminal.WaitForText text="Transcript" at={{row:0,column:32}} focused={true} />
+      <Terminal.WaitForText text="Sessions" at={{row:0,column:21}} />
       <Terminal.WaitForText text="New round draft" at={{row:2,column:3}} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[0] - size[4]}} />
       <Terminal.WaitForText text="Show token usage" present={false} />
@@ -35,7 +35,7 @@
       <Terminal.Screenshot name={"folded-" + name} />
 
       {/* By pointer, and by keyboard to the other tab */}
-      <Terminal.Click at={{row:0,column:15}} />
+      <Terminal.Click at={{row:0,column:21}} />
       <Terminal.WaitForText text="Sessions" row={2} bold={true} focused={true} />
       <Terminal.WaitForText text="Sessions" row={0} present={false} />
       <Terminal.WaitForText text="│" at={{row:2,column:size[2]}} />
@@ -70,7 +70,7 @@
     <Terminal.WaitForText text="‹" row={2} present={false} />
     <Terminal.Screenshot name="narrow-72x20" />
     <Terminal.Resize columns={157} rows={45} />
-    <Terminal.WaitForText text="Transcript" at={{row:0,column:26}} />
+    <Terminal.WaitForText text="Transcript" at={{row:0,column:32}} />
     <Terminal.WaitForText text="│" at={{row:2,column:68}} />
     <Terminal.WaitForText text="kept-draft" />
     <Terminal.WaitForText text="kept-message" />

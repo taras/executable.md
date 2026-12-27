@@ -15,7 +15,7 @@
 
     {/* What the center holds stays open while the column goes */}
     <Terminal.Click at={{row:2,column:32}} />
-    <Terminal.WaitForText text="Transcript" at={{row:0,column:26}} focused={true} />
+    <Terminal.WaitForText text="Transcript" at={{row:0,column:32}} focused={true} />
     <Terminal.WaitForText text="[A] Count the northb" present={false} />
     <Terminal.WaitForText text="Originating Round  Round 1" />
     <Terminal.Screenshot name="event-folded-157x45" />
