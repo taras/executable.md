@@ -3511,7 +3511,7 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
       expect([order, newestNumber(page.screen()), page.screen().rows[0]?.trim()]).toEqual([
         order,
         order,
-        "XMD REPL  ←  →",
+        "XMD REPL    ←  →",
       ]);
     }
     // The draft survives every entry submitted before it.
@@ -3545,7 +3545,7 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
       yield* submitPast(page, order);
     }
     expect(newestNumber(page.screen())).toBe(30);
-    expect(page.screen().rows[0]?.trim()).toBe("XMD REPL  ←  →");
+    expect(page.screen().rows[0]?.trim()).toBe("XMD REPL    ←  →");
   });
 });
 

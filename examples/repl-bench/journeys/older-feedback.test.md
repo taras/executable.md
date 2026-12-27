@@ -33,6 +33,8 @@
           <Terminal.WaitForText text="Automatic feedback · generating" />
           <Terminal.WaitForText text="Stop Sidekick" as="stop" />
           <Terminal.Click at={stop} />
+          <Terminal.WaitForText text="Feedback receipt unknown." />
+          <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="failed" />
           <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:failed.row+1,column:failed.column+4}} />
           <Terminal.WaitForText text="Feedback receipt unknown." at={{row:failed.row+2,column:failed.column+4}} />
@@ -51,6 +53,7 @@
           <Repl.Focus.Message />
           <Terminal.Type text="Inspect the next run separately." />
           <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Sidekick · waiting for Round 250" />
           <Terminal.WaitForText text="[R] Round 250 · ● running" as="running" />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="prior" />
           <Terminal.WaitForText text="↳ Started by Sidekick" at={{row:prior.row+1,column:prior.column+4}} />
