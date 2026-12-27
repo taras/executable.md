@@ -21907,7 +21907,11 @@ function workspacePresentation(input: {
                           box({
                             id: "box:document:passage:trigger-gap",
                             region,
-                            props: statedPartProps(1),
+                            // Filled, or the document's own text shows between the buttons.
+                            props: {
+                              ...statedPartProps(1),
+                              bg: terminalColour(REPL_PALETTE.applicationSurface),
+                            },
                           }),
                           ...parts([DOCUMENT_QUESTION_TRIGGER], region),
                         ]),

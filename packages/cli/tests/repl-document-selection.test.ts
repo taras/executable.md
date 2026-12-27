@@ -22,6 +22,8 @@ const LINES = Array.from({ length: 60 }, (_, at) =>
 const SOURCE = LINES.join("\n");
 const ACTIONS = ["Copy link", " Undo ", " Redo ", " Save ", " Close"];
 const TRIGGER = "Change";
+/** Both buttons as they are drawn, one blank cell apart. */
+const BUTTONS = " Change   Ask ";
 
 /** Press or move one step and answer with the frame it drew. */
 function* framed(page: ReplPage, step: Operation<void>): Operation<ScreenReading> {
@@ -82,10 +84,20 @@ for (const size of EDITOR_SIZES) {
       const label = page.repl.terminal.screen?.styleAt(trigger.column, trigger.row);
       expect(label?.foreground).toBe(REPL_PALETTE.focus);
       expect(label?.background).toBe(REPL_PALETTE.buttonSurface);
-      // The button covers the start of the next line and leaves the rest of it.
-      expect(released.rows[trigger.row]).toContain(
-        `9  ${TRIGGER} ${LINES[8].slice(TRIGGER.length + 2)}`,
+      // The buttons and the blank between them cover the start of the next line and leave the rest.
+      expect(released.rows[trigger.row]).toContain(`9 ${BUTTONS}${LINES[8].slice(BUTTONS.length)}`);
+      const grounds = Array.from(
+        { length: BUTTONS.length + 1 },
+        (_, at) => page.repl.terminal.screen?.styleAt(start.column + at, trigger.row).background,
       );
+      const ground = grounds[BUTTONS.length];
+      expect(ground).not.toBe(REPL_PALETTE.buttonSurface);
+      expect(grounds).toEqual([
+        ...Array.from(" Change ", () => REPL_PALETTE.buttonSurface),
+        ground,
+        ...Array.from(" Ask ", () => REPL_PALETTE.buttonSurface),
+        ground,
+      ]);
 
       yield* page.press(TRIGGER);
       yield* page.until("the instruction field", (one) => one.shows("What should change?"));
@@ -106,7 +118,8 @@ for (const size of EDITOR_SIZES) {
       const shown = yield* offered(page);
       expect(gutter(shown)).toEqual(standing);
       const spacing = documentSpacing(shown);
-      expect(shown.locate(TRIGGER).row).toBe(to + spacing);
+      // A row's trailing blanks are not in its text, and narrow ends at the last button.
+      expect(shown.locate(BUTTONS.trimEnd()).row).toBe(to + spacing);
       // The passage stays readable: all of it over a blank row, else its start.
       const kept = spacing > 0 ? before.rows[to].length : left + 9;
       expect(shown.rows[to].slice(left, kept)).toBe(before.rows[to].slice(left, kept));

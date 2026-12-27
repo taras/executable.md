@@ -647,7 +647,8 @@ a line: every line and line number keeps its screen row while the selection
 changes, when it is finished and while the buttons are shown. While the pointer
 drags, only the highlight is drawn. On release the buttons stand side by side over
 the first cells of the row under the passage, whether that row holds text or is
-blank, and the rest of that row stays readable. **Change** has a cyan label, as
+blank, and the rest of that row stays readable. One blank cell separates them,
+and no covered text shows through it. **Change** has a cyan label, as
 **Submit** has. A keyboard selection offers them once the selection has stood
 still for a quarter of a second, or at the next key that does not extend it. When
 the passage ends on or after the last visible row, the buttons stand in the blank
