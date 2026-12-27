@@ -302,12 +302,12 @@ function install(
   bytes: Uint8Array,
 ): Operation<void> {
   return snapshot.provider === "codex"
-    ? unpack(directory, snapshot, bytes)
+    ? unpackAdapter(directory, snapshot, bytes)
     : installWithNpm(directory, snapshot, bytes);
 }
 
 /** Write the archive's files where npm would have put the package. */
-function* unpack(
+export function* unpackAdapter(
   directory: string,
   snapshot: EmbeddedAdapterSnapshot,
   bytes: Uint8Array,

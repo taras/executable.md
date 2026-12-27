@@ -1891,7 +1891,8 @@ Codex's archive is the whole adapter, so it is installed by unpacking the
 verified bytes this build carries. That step runs no program and reaches no
 network: it needs no npm, registry, `tar` or JavaScript runtime beyond the
 process already running `xmd`. Only ordinary files beneath the archive's package
-directory are written; an archive holding anything else refuses before a file is
+directory are written. An archive that holds anything else, is damaged or
+incomplete, or names files that cannot exist together refuses before any file is
 written. Claude's adapter imports packages its archive does not carry, and npm
 installs those. How a snapshot was installed is not part of its identity: a
 published tree whose adapter package still matches its record is reused,

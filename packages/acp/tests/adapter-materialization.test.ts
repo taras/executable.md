@@ -34,8 +34,8 @@ import {
   embeddedAdapterDependencies,
   embeddedAdapterIdentities,
   overlaidAdapterRegistry,
+  unpackAdapter,
 } from "../src/adapter-snapshots.ts";
-import { readPackageArchive } from "../src/adapter-archive.ts";
 import { API } from "@executablemd/runtime";
 import { cp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { Buffer } from "node:buffer";
@@ -1097,56 +1097,107 @@ describe("Tier AM — embedded adapter materialization", () => {
 function member(
   name: string,
   content = "",
-  options: { type?: string; size?: string } = {},
+  options: { type?: string; size?: string; prefix?: string; format?: string } = {},
 ): Buffer {
   const header = Buffer.alloc(512);
   header.write(name, 0);
   header.write("000755 \0", 100);
-  header.write(options.size ?? `${content.length.toString(8).padStart(11, "0")} `, 124);
+  header.write(options.size ?? `${content.length.toString(8).padStart(10, "0")} \0`, 124);
+  header.write("        ", 148);
   header.write(options.type ?? "0", 156);
-  header.write("ustar\u000000", 257);
+  header.write(options.format ?? "ustar\u000000", 257);
+  header.write(options.prefix ?? "", 345);
+  const sum = header.reduce((total, byte) => total + byte, 0);
+  header.write(`${sum.toString(8).padStart(6, "0")} \0`, 148);
   const body = Buffer.alloc(Math.ceil(content.length / 512) * 512);
   body.write(content);
   return Buffer.concat([header, body]);
 }
 
-function archive(...members: Buffer[]): Uint8Array {
-  return gzipSync(Buffer.concat([...members, Buffer.alloc(1024)]));
+/** The same member with one byte changed after its checksum was taken. */
+function altered(source: Buffer, at: number): Buffer {
+  const copy = Buffer.from(source);
+  copy[at] = copy[at]! ^ 1;
+  return copy;
+}
+
+const END = Buffer.alloc(1024);
+
+/** Unpack `tar` as this build unpacks the Codex archive, into `directory`. */
+function unpackCodex(directory: string, tar: Buffer): Operation<void> {
+  const snapshot = embeddedAdapterIdentities().find((each) => each.provider === "codex");
+  if (snapshot === undefined) {
+    throw new Error("no embedded snapshot for codex");
+  }
+  return unpackAdapter(directory, snapshot, gzipSync(tar));
 }
 
 describe("AM — reading a carried archive", () => {
-  it("reads each file's path, mode and exact bytes", function* () {
+  it("installs each file at its path with its exact bytes", function* () {
+    const directory = join(yield* useRoot(), "staging");
     const long = "x".repeat(700);
-    const prefixed = member("deep.js", "deep");
-    prefixed.write("package/dist", 345);
-    const files = readPackageArchive(
-      archive(member("package/a.js", long), member("package/empty"), prefixed),
+
+    yield* unpackCodex(
+      directory,
+      Buffer.concat([
+        member("package/dist/index.js", long),
+        member("package/empty"),
+        member("deep.js", "deep", { prefix: "package/dist" }),
+        END,
+      ]),
     );
-    expect(files.map((file) => [file.path, file.mode, Buffer.from(file.bytes).toString()])).toEqual(
-      [
-        ["a.js", 0o755, long],
-        ["empty", 0o755, ""],
-        ["dist/deep.js", 0o755, "deep"],
-      ],
-    );
+
+    const installed = join(directory, "node_modules", CODEX_PACKAGE);
+    expect(yield* filesBeneath(installed)).toEqual(["dist/deep.js", "dist/index.js", "empty"]);
+    expect(yield* until(readFile(join(installed, "dist", "index.js"), "utf8"))).toBe(long);
+    expect(yield* until(readFile(join(installed, "dist", "deep.js"), "utf8"))).toBe("deep");
+    expect(yield* until(readFile(join(installed, "empty"), "utf8"))).toBe("");
   });
 
-  for (const [name, members] of [
-    ["a parent segment", [member("package/../../escape.js")]],
-    ["a name outside the package", [member("elsewhere/index.js")]],
-    ["an absolute name", [member("/package/index.js")]],
-    ["an empty segment", [member("package//index.js")]],
-    ["a backslash", [member("package/..\\escape.js")]],
-    ["a drive", [member("package/C:escape.js")]],
-    ["the same file twice", [member("package/a.js"), member("package/a.js")]],
-    ["a symbolic link", [member("package/link", "", { type: "2" })]],
-    ["an extended header", [member("package/long", "", { type: "x" })]],
-    ["a size past the end", [member("package/a.js", "", { size: "77777777777 " })]],
-    ["an unreadable size", [member("package/a.js", "", { size: "not a number" })]],
+  const first = member("package/dist/index.js", "ok");
+  for (const [name, tar] of [
+    ["a parent segment", [first, member("package/../../escape.js"), END]],
+    ["a name outside the package", [first, member("elsewhere/index.js"), END]],
+    ["an absolute name", [first, member("/package/index.js"), END]],
+    ["an empty segment", [first, member("package//index.js"), END]],
+    ["a backslash", [first, member("package/..\\escape.js"), END]],
+    ["a drive", [first, member("package/C:escape.js"), END]],
+    ["the same file twice", [first, first, END]],
+    ["a file beneath an earlier file", [first, member("package/a"), member("package/a/b/c"), END]],
+    ["a file where an earlier one needs a directory", [first, member("package/dist"), END]],
+    ["a symbolic link", [first, member("package/link", "", { type: "2" }), END]],
+    ["an extended header", [first, member("package/long", "", { type: "x" }), END]],
+    ["a link with no name", [first, member("", "", { type: "2" }), END]],
+    ["a file with only a prefix", [first, member("", "", { prefix: "package/dist" }), END]],
+    ["a size past the end", [first, member("package/a", "", { size: "7777777777 " }), END]],
+    ["an unreadable size", [first, member("package/a", "", { size: "not digits" }), END]],
+    ["another tar format", [first, member("package/a", "", { format: "ustar  \0" }), END]],
+    ["a header its checksum does not match", [first, altered(member("package/a"), 100), END]],
+    ["no files", [END]],
+    ["nothing at all", []],
+    ["less than one block", [Buffer.from("not a tar archive")]],
+    ["a partial header at the end", [first, member("package/a").subarray(0, 300)]],
+    ["content without its padding", [first.subarray(0, 514)]],
+    ["no end marker", [first]],
+    ["an end marker that stops inside a block", [first, END, Buffer.alloc(100)]],
+    ["half an end marker", [first, END.subarray(512)]],
+    ["a file after the end marker", [first, END, member("package/late.js"), END]],
+    ["a file after one empty block", [first, END.subarray(512), member("package/late.js"), END]],
   ] as const) {
-    it(`refuses ${name}`, function* () {
-      const read = () => readPackageArchive(archive(member("package/first.js", "ok"), ...members));
-      expect(read).toThrow(/^the archive /);
+    it(`refuses ${name} before writing anything`, function* () {
+      const root = yield* useRoot();
+
+      const refused = yield* refusal(() =>
+        unpackCodex(join(root, "staging"), Buffer.concat([...tar])),
+      );
+
+      // Unpacking leaves cleanup to its caller, so a file written before the
+      // refusal would still be here.
+      expect(yield* until(readdir(root))).toEqual([]);
+      expect(refused).toBeInstanceOf(AdapterSnapshotError);
+      expect(String(refused)).toContain(
+        "installing the embedded codex adapter failed: the archive ",
+      );
     });
   }
 });

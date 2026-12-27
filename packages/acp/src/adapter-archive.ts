@@ -10,33 +10,52 @@ export interface ArchivedFile {
 
 const BLOCK = 512;
 const PACKAGE = "package/";
+/** The magic and version `npm pack` marks each header with. */
+const USTAR = "ustar\u000000";
 
 /**
  * Every file in one `npm pack` archive, in archive order.
  *
- * Reads what `npm pack` writes for an adapter and refuses everything else:
- * ordinary files, each once, each beneath `package/`. A link, an extended
- * header or a name that could land outside the package raises before the caller
- * has written anything, so an archive is unpacked whole or not at all.
+ * Reads what `npm pack` writes for an adapter and refuses everything else: whole
+ * ustar blocks with matching checksums, holding ordinary files that can all exist
+ * together beneath `package/`, then nothing but empty blocks. The whole archive is
+ * read before the caller has written anything, so it is unpacked whole or not at
+ * all.
  */
 export function readPackageArchive(archive: Uint8Array): ArchivedFile[] {
   const tar = gunzipSync(archive);
+  if (tar.length % BLOCK !== 0) {
+    throw new Error("the archive is not a whole number of blocks");
+  }
   const files: ArchivedFile[] = [];
-  const seen = new Set<string>();
+  const taken = new Set<string>();
+  const directories = new Set<string>();
   let at = 0;
-  while (at + BLOCK <= tar.length && tar[at] !== 0) {
+  while (at < tar.length && !empty(tar.subarray(at, at + BLOCK))) {
     const header = tar.subarray(at, at + BLOCK);
+    if (header.toString("latin1", 257, 265) !== USTAR || octal(header, 148, 156) !== sum(header)) {
+      throw new Error(`the archive holds an invalid header at byte ${at}`);
+    }
     const prefix = text(header, 345, 500);
     const name = prefix === "" ? text(header, 0, 100) : `${prefix}/${text(header, 0, 100)}`;
-    const type = text(header, 156, 157);
-    if (type !== "0" && type !== "") {
+    if (text(header, 156, 157) !== "0") {
       throw new Error(`the archive member ${JSON.stringify(name)} is not an ordinary file`);
     }
     const path = name.slice(PACKAGE.length);
-    if (!name.startsWith(PACKAGE) || !contained(path) || seen.has(path)) {
+    const parents = parentsOf(path);
+    if (
+      !name.startsWith(PACKAGE) ||
+      !contained(path) ||
+      taken.has(path) ||
+      directories.has(path) ||
+      parents.some((parent) => taken.has(parent))
+    ) {
       throw new Error(`the archive names an unexpected file ${JSON.stringify(name)}`);
     }
-    seen.add(path);
+    taken.add(path);
+    for (const parent of parents) {
+      directories.add(parent);
+    }
 
     const start = at + BLOCK;
     const end = start + octal(header, 124, 136);
@@ -46,7 +65,28 @@ export function readPackageArchive(archive: Uint8Array): ArchivedFile[] {
     files.push({ path, mode: octal(header, 100, 108) & 0o777, bytes: tar.subarray(start, end) });
     at = start + Math.ceil((end - start) / BLOCK) * BLOCK;
   }
+  if (tar.length - at < 2 * BLOCK || !empty(tar.subarray(at))) {
+    throw new Error("the archive does not end after its last file");
+  }
+  if (files.length === 0) {
+    throw new Error("the archive holds no files");
+  }
   return files;
+}
+
+function empty(blocks: Buffer): boolean {
+  return blocks.every((byte) => byte === 0);
+}
+
+/** A header's checksum: its bytes added up, with the checksum itself read as spaces. */
+function sum(header: Buffer): number {
+  return header.reduce((total, byte, at) => total + (at >= 148 && at < 156 ? 0x20 : byte), 0);
+}
+
+/** Every directory a file needs, outermost first. */
+function parentsOf(path: string): string[] {
+  const segments = path.split("/");
+  return segments.slice(1).map((_, depth) => segments.slice(0, depth + 1).join("/"));
 }
 
 /** Whether every segment names something below its parent on any host. */
