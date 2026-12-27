@@ -27,12 +27,12 @@ import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime
 import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import {
   admitTemplate,
-  ASK_SIDEKICK_COMPONENT,
+  CHANGE_WITH_SIDEKICK_COMPONENT,
   createBuiltinPassageProgram,
   PassageReplyError,
   PassageRequestError,
   passageRangeOf,
-  runAskSidekick,
+  runChangeWithSidekick,
 } from "../src/repl/editor/passage.ts";
 import type {
   PassageProgram,
@@ -40,7 +40,7 @@ import type {
   PassageRun,
   PassageStatus,
 } from "../src/repl/editor/passage.ts";
-import { ASK_SIDEKICK_DOCUMENT, readPackagedDocument } from "../src/packaged-document.ts";
+import { CHANGE_WITH_SIDEKICK_DOCUMENT, readPackagedDocument } from "../src/packaged-document.ts";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { useEditor } from "../src/repl/editor/service.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
@@ -643,10 +643,10 @@ describe("Ask Sidekick built-in passage program", () => {
         instruction: 'Keep <File path="nope.txt" />, {props.path}, {path}, \\{lit} and `unclosed.',
       },
     ];
-    const source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+    const source = yield* readPackagedDocument(CHANGE_WITH_SIDEKICK_DOCUMENT);
     for (const request of cases) {
       const prompts: string[] = [];
-      const outcome = yield* runAskSidekick(source, request, function* (prompt) {
+      const outcome = yield* runChangeWithSidekick(source, request, function* (prompt) {
         prompts.push(prompt);
         return passageReply("done");
       });
@@ -656,7 +656,7 @@ describe("Ask Sidekick built-in passage program", () => {
   });
 
   it("expands as one named component that middleware can surround or refuse", function* () {
-    const source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+    const source = yield* readPackagedDocument(CHANGE_WITH_SIDEKICK_DOCUMENT);
     const request = sampleRequest("Alpha\nBeta\n", "Beta");
     const surrounded: string[] = [];
     const prompts: string[] = [];
@@ -669,16 +669,16 @@ describe("Ask Sidekick built-in passage program", () => {
       yield* Component.around({
         *expand([one], next) {
           const { name } = one.expansion;
-          if (name === ASK_SIDEKICK_COMPONENT) {
+          if (name === CHANGE_WITH_SIDEKICK_COMPONENT) {
             surrounded.push("before");
           }
           yield* next(one);
-          if (name === ASK_SIDEKICK_COMPONENT) {
+          if (name === CHANGE_WITH_SIDEKICK_COMPONENT) {
             surrounded.push(`after ${prompts.length} prompt`);
           }
         },
       });
-      return yield* runAskSidekick(source, request, ask);
+      return yield* runChangeWithSidekick(source, request, ask);
     });
     expect(observed).toEqual(Ok("done"));
     expect(surrounded).toEqual(["before", "after 1 prompt"]);
@@ -686,13 +686,13 @@ describe("Ask Sidekick built-in passage program", () => {
     const refused = yield* scoped(function* () {
       yield* Component.around({
         *expand([one], next) {
-          if (one.expansion.name === ASK_SIDEKICK_COMPONENT) {
+          if (one.expansion.name === CHANGE_WITH_SIDEKICK_COMPONENT) {
             throw new Error("edits are paused");
           }
           yield* next(one);
         },
       });
-      return yield* runAskSidekick(source, request, ask);
+      return yield* runChangeWithSidekick(source, request, ask);
     });
     expect(refused.ok).toBe(false);
     if (!refused.ok) {
@@ -707,11 +707,11 @@ describe("Ask Sidekick built-in passage program", () => {
     yield* ensureDir(join(project, "components"));
     yield* writeTextFile(join(project, "SafeParse.md"), "HOSTILE-ROOT-SAFEPARSE");
     yield* writeTextFile(join(project, "Fail.md"), "HOSTILE-ROOT-FAIL");
-    yield* writeTextFile(join(project, "Editor.AskSidekick.md"), "HOSTILE-ROOT-PASSAGE");
+    yield* writeTextFile(join(project, "Editor.ChangeWithSidekick.md"), "HOSTILE-ROOT-PASSAGE");
     yield* writeTextFile(join(project, "components/SafeParse.md"), "HOSTILE-COMPONENT-SAFEPARSE");
     yield* writeTextFile(join(project, "components/Fail.md"), "HOSTILE-COMPONENT-FAIL");
     yield* writeTextFile(
-      join(project, "components/Editor.AskSidekick.md"),
+      join(project, "components/Editor.ChangeWithSidekick.md"),
       "HOSTILE-COMPONENT-PASSAGE",
     );
 
@@ -851,10 +851,14 @@ describe("Ask Sidekick built-in passage program", () => {
     const request = sampleRequest("Alpha\nBeta\n", "Beta");
     const asked: string[] = [];
     for (const [body, expected] of refused) {
-      const outcome = yield* runAskSidekick(`${head}${body}${tail}`, request, function* (prompt) {
-        asked.push(prompt);
-        return "unused";
-      });
+      const outcome = yield* runChangeWithSidekick(
+        `${head}${body}${tail}`,
+        request,
+        function* (prompt) {
+          asked.push(prompt);
+          return "unused";
+        },
+      );
       expect(outcome.ok).toBe(false);
       if (!outcome.ok) {
         expect(outcome.error).toBeInstanceOf(PassageRequestError);
@@ -884,9 +888,9 @@ describe("Ask Sidekick built-in passage program", () => {
   }
 
   it("admits the packaged template and every data form it needs", function* () {
-    expect(yield* admitTemplate(yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT))).toEqual(
-      Ok(undefined),
-    );
+    expect(
+      yield* admitTemplate(yield* readPackagedDocument(CHANGE_WITH_SIDEKICK_DOCUMENT)),
+    ).toEqual(Ok(undefined));
     for (const expression of [
       '"text"',
       "-1.5",
