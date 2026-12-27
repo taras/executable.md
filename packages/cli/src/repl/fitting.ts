@@ -1818,7 +1818,7 @@ export interface ReplEditorInlineGap {
 export interface ReplEditorPassageTrigger {
   /** The visible row it covers part of, which may be blank space after the text. */
   readonly row: number;
-  /** Whether it stands at the row's end, over the passage, because no row follows it. */
+  /** Whether that row is the passage's own last one, because no visible row follows it. */
   readonly trailing: boolean;
 }
 

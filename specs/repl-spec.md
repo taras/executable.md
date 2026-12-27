@@ -605,6 +605,10 @@ Copied document addresses carry only the execution identifier, `entries`, the
 percent-encoded project path, and optional `#L<n>` — never document text,
 private recovery data, or a Round draft.
 
+One blank row stands above an open document's text and one below it, at 160×36 and
+at 120×30. At 72×20 the text takes those rows too. They stay blank while the text
+scrolls.
+
 An open document is highlighted as a Round draft is, except for its fences: the
 lines that open and close one are grey, and the code between them has the
 ordinary text colour. Inline code keeps the code colour. A Round draft and a
@@ -644,9 +648,10 @@ drags, only the highlight is drawn. On release the button stands over the first
 cells of the row under the passage, whether that row holds text or is blank, and
 the rest of that row stays readable. A keyboard selection offers it once the
 selection has stood still for a quarter of a second, or at the next key that does
-not extend it. When the passage ends on or after the last visible row, no row
-follows it, so the button stands at the right end of that last row, over the
-passage. It never takes a row and never covers the document's own buttons.
+not extend it. When the passage ends on or after the last visible row, the button
+stands in the blank row under the text. At 72×20 there is no blank row, so it
+stands at the right end of that last row, over the passage. It never takes a row
+and never covers the document's own buttons.
 
 `Tab` goes from the text to **Ask Sidekick**, and pressing it with the pointer or
 `Enter` keeps the selection. Clicking elsewhere in the text clears the selection

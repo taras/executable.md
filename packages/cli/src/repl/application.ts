@@ -129,6 +129,7 @@ import {
   roundFooterRowProps,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
+  documentTextSpacing,
   workspaceActivitySpacing,
   workspaceBarRows,
   workspaceBodyRows,
@@ -21609,6 +21610,8 @@ function workspacePresentation(input: {
       if (trigger !== undefined) {
         const offered = byKey(DOCUMENT_PASSAGE_TRIGGER);
         const cells = offered.reduce((sum, one) => sum + one.text.length, 0);
+        // Where no row of text follows the passage, the blank row under the text holds it.
+        const below = trigger.trailing && documentTextSpacing(view.size) > 0;
         return [
           ...docBoxes,
           ...offered.map((one) =>
@@ -21616,10 +21619,10 @@ function workspacePresentation(input: {
               id: "box:document:passage:trigger",
               region,
               props: passageTriggerProps(
-                trigger.trailing
+                trigger.trailing && !below
                   ? Math.max(passageGutter, (documentWidth ?? 0) - cells)
                   : passageGutter,
-                trigger.row,
+                below ? trigger.row + 1 : trigger.row,
                 cells,
               ),
               children: parts([one.key], region),
@@ -21673,7 +21676,12 @@ function workspacePresentation(input: {
                   box({
                     id: "box:document:gutter",
                     region,
-                    props: workspaceBodyProps(BODY_GUTTER, 0, inside),
+                    props: workspaceBodyProps(
+                      BODY_GUTTER,
+                      documentTextSpacing(view.size),
+                      inside,
+                      documentTextSpacing(view.size),
+                    ),
                     children: [
                       box({
                         id: DOCUMENT_BODY,

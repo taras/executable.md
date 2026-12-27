@@ -75,12 +75,17 @@ export function* openDocument(
   return { page, file };
 }
 
+/** The blank rows above a document's text, and below it. */
+export function documentSpacing(shown: ScreenReading): number {
+  return shown.size.columns >= 120 ? 1 : 0;
+}
+
 /** The first and last screen rows of the document's text. */
 export function documentRows(shown: ScreenReading): { readonly from: number; readonly to: number } {
   const pane = documentPane(shown);
-  const from = shown.locate(DOCUMENT_PATH, { within: pane }).row + 2;
+  const from = shown.locate(DOCUMENT_PATH, { within: pane }).row + 2 + documentSpacing(shown);
   const actions = shown.rows.findIndex((row, at) => at > from && /Copy link| Undo /.test(row));
-  return { from, to: actions - 1 };
+  return { from, to: actions - 1 - documentSpacing(shown) };
 }
 
 /** The columns the document's pane is drawn in. */

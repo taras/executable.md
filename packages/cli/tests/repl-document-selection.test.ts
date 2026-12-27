@@ -5,6 +5,7 @@ import type { Operation } from "effection";
 import {
   documentPane,
   documentRows,
+  documentSpacing,
   EDITOR_SIZES,
   gutter,
   openDocument,
@@ -100,9 +101,11 @@ for (const size of EDITOR_SIZES) {
       yield* page.drag(start, end);
       const shown = yield* offered(page);
       expect(gutter(shown)).toEqual(standing);
-      expect(shown.locate(TRIGGER).row).toBe(to);
-      // The passage's own start stays readable beside the button.
-      expect(shown.rows[to].slice(left, left + 9)).toBe(before.rows[to].slice(left, left + 9));
+      const spacing = documentSpacing(shown);
+      expect(shown.locate(TRIGGER).row).toBe(to + spacing);
+      // The passage stays readable: all of it over a blank row, else its start.
+      const kept = spacing > 0 ? before.rows[to].length : left + 9;
+      expect(shown.rows[to].slice(left, kept)).toBe(before.rows[to].slice(left, kept));
       for (const action of ACTIONS) {
         expect(shown.locate(action, { within: documentPane(shown) }).row).toBe(
           before.locate(action, { within: documentPane(before) }).row,

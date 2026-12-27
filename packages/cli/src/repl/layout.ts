@@ -1492,6 +1492,11 @@ export function workspaceActivitySpacing(size: ReplTerminalSize): number {
   return profileFor(size) === "narrow" ? 0 : 2;
 }
 
+/** How many blank rows an open document has above its text, and how many below. */
+export function documentTextSpacing(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 0 : 1;
+}
+
 /** How many rows the staged body has between what is above it and History. */
 export function workspaceBodyRows(size: ReplTerminalSize): number {
   return Math.max(0, size.rows - workspaceTopRows(size) - WORKSPACE_HISTORY_ROWS);
@@ -1730,13 +1735,14 @@ export function workspaceBodyProps(
    * engine's padding, so the room inside is still the engine's answer.
    */
   width?: number,
+  bottom = 0,
 ): ReplBoxProps {
   return {
     layout: {
       width: width === undefined ? grow() : fixed(Math.max(0, width)),
       height: grow(),
       direction: "ttb",
-      padding: { left: gutter, right: gutter, top },
+      padding: { left: gutter, right: gutter, top, bottom },
     },
   };
 }
