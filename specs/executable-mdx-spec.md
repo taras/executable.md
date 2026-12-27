@@ -10248,15 +10248,43 @@ are not results and a directory's path says nothing about the paths beneath it:
 - `exclude: ["vendor/**"]` removes the whole subtree, because `**` after a
   separator matches any number of further segments.
 
-Only the last of those lets the directory be **skipped** instead of walked. A
-subtree is pruned when an exclusion provably covers every path beneath it, which
+Only the last of those lets an exclusion **skip** the directory instead of
+walking it. A subtree is pruned when an exclusion provably covers every path beneath it, which
 is exactly a pattern ending in `/**` whose leading part matches the directory —
 so `.git/**` and `**/node_modules/**` are never walked. Every other exclusion
 walks the subtree and filters its files individually.
 
-Pruning is an optimization and never changes the answer. `**/*` excludes every
-file at any depth and earns no pruning, because it ends at a single `*`; the
-result is the same empty array either way.
+`**/*` excludes every file at any depth and earns no pruning, because it ends at
+a single `*`; the result is the same empty array either way.
+
+#### Which directories are read
+
+A search of the host filesystem reads `Env.cwd` and then only the directories
+some `include` pattern can match beneath. What decides that is the literal
+directories a pattern begins with:
+
+| `include` | Directories read |
+|---|---|
+| `docs/a.md` | `Env.cwd` and `docs` |
+| `docs/**/*.md` | `Env.cwd`, and `docs` with everything beneath it |
+| `docs/a.md`, `src/deep/*.md` | `Env.cwd`, `docs`, `src`, and `src/deep` with everything beneath it |
+| `**/x.md` | everything |
+
+A pattern with no wildcard names one path, so only the directories leading to it
+are read. Any other pattern is searched for everywhere beneath its last literal
+directory, and from `Env.cwd` when it begins with none. A directory is skipped
+only when every `include` rules it out, so adding a broad pattern makes the whole
+search broad.
+
+A literal directory is one every path the pattern matches must begin with, as the
+dialect compiles the pattern. A segment holding a wildcard, a class or a group
+is not one, and neither is anything after it. Where the compiled pattern has an
+alternative that can match elsewhere, there is no literal directory at all.
+
+Skipping never changes which existing files match. It does decide which
+directories can fail the search: one that cannot be read fails it when an
+`include` reaches it, and is not noticed otherwise. A provider over a logical
+filesystem may read more directories than this and returns the same paths.
 
 #### Only files
 
@@ -10282,7 +10310,7 @@ filesystem:
 | A pattern that is empty | `include holds an empty pattern, which matches nothing; give a pattern relative to the working directory.` |
 | A pattern the dialect cannot compile | `one of these patterns cannot be used: "*.md", "[bad".` |
 | A missing or non-directory `Env.cwd` | `the working directory does not exist.` / `the working directory is not a directory.` |
-| A failed directory read | `cannot search the working directory: permission denied.` |
+| A failed read of a directory the search reaches | `cannot search the working directory: permission denied.` |
 
 The first three are patterns that cannot match anything a relative search
 produces. Returning `[]` for them would make a typo indistinguishable from an
@@ -13707,6 +13735,12 @@ platform's.
 | HF31 | Cleanup needs no fresh permission | A temporary acquired before a write restriction is installed is still released when its scope ends, and its root is empty afterwards |
 | HF32 | Permissions of a replaced file | An existing file keeps its read, write and execute bits through a compared write and through an internal link, set-user-ID is dropped, and a new file gets the bits of any other file the host creates. Not run on Windows |
 | HF32b | Permissions that cannot be carried over | The write fails in preparation with a sanitized reason, the previous file keeps its content and bits, and no temporary is left. Not run on Windows |
+| HF33 | A literal include | Only the directories leading to the named file are read, counted by `glob.read-dir`; a file directly in the working directory costs one read |
+| HF34 | Several includes | Each literal prefix contributes its own subtree, a sibling whose name merely begins the same way is skipped, and a broad include makes the whole walk broad |
+| HF35 | Ambiguous prefixes | Classes, groups, wildcards, escapes and an alternation leaked from a class match what the dialect matches, and prune only where the compiled pattern allows it |
+| HF36 | Excludes and links under a literal include | An exclusion still wins and still prunes, and an include through a directory link matches nothing |
+| HF37 | An unreadable directory | It fails a search whose includes reach it and does not affect one whose includes do not |
+| HF38 | Captured roots under a literal include | A private directory named outright is neither read nor reported |
 
 ### Tier PM — The Permissions Api
 

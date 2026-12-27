@@ -49,7 +49,7 @@ import {
 } from "node:fs/promises";
 import { renameSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import process from "node:process";
 import { API } from "../apis.ts";
 import {
@@ -59,7 +59,7 @@ import {
   useHostFiles,
 } from "../host-files.ts";
 import { Permissions } from "../permissions.ts";
-import type { HostFilesEvent } from "../host-files.ts";
+import type { HostFilesAccess, HostFilesEvent } from "../host-files.ts";
 import {
   FILES_ERROR,
   FILES_WRITE_SUCCESS,
@@ -125,6 +125,34 @@ function value<T>(result: Result<T>): T {
 /** Everything in a directory, sorted, so an assertion names a set. */
 function* entries(directory: string): Operation<string[]> {
   return (yield* until(readdir(directory))).sort();
+}
+
+/** Create each file beneath `root`, along with the directories above it. */
+function* plant(root: string, paths: string[]): Operation<void> {
+  for (const path of paths) {
+    yield* until(mkdir(dirname(join(root, path)), { recursive: true }));
+    yield* writeTextFile(join(root, path), path);
+  }
+}
+
+/** What a search answers, and how many directories it read to answer it. */
+function* searchCounting(
+  cwd: string,
+  include: string[],
+  exclude: string[] = [],
+  options: { access?: HostFilesAccess } = {},
+): Operation<{ paths: string[]; reads: number }> {
+  let reads = 0;
+  const files = hostFilesHandler({
+    ...options,
+    observe(event) {
+      if (event.operation === "glob" && event.phase === "read-dir") {
+        reads += 1;
+      }
+    },
+  });
+  const paths = value(yield* files.globFiles({ cwd, include, exclude }));
+  return { paths, reads };
 }
 
 /** A platform error shaped like the ones that leak: a code, and a path. */
@@ -1746,6 +1774,150 @@ describe("host Files — permission", () => {
 
     expect(yield* exists(acquired)).toBe(false);
     expect((yield* entries(root)).filter((entry) => entry.startsWith("xmd-tempdir-"))).toEqual([]);
+  });
+
+  // HF33: the case the pruning exists for. A path written out in full can only
+  // be in one directory, so the walk reads the way to it and nothing else.
+  it("HF33: a literal include reads only the directories on the way to it", function* () {
+    const { workspace } = yield* useFixture();
+    yield* plant(workspace, ["docs/a.md", "src/deep/x.md", "other/y.md"]);
+
+    expect(yield* searchCounting(workspace, ["docs/a.md"])).toEqual({
+      paths: ["docs/a.md"],
+      reads: 2,
+    });
+    expect(yield* searchCounting(workspace, ["src/deep/x.md"])).toEqual({
+      paths: ["src/deep/x.md"],
+      reads: 3,
+    });
+
+    yield* plant(workspace, ["top.md", "docs/guide/b.md"]);
+    expect(yield* searchCounting(workspace, ["docs/a.md"])).toEqual({
+      paths: ["docs/a.md"],
+      reads: 2,
+    });
+    expect(yield* searchCounting(workspace, ["top.md"])).toEqual({ paths: ["top.md"], reads: 1 });
+  });
+
+  // HF34: a directory is walked when any include can reach it, so the includes
+  // widen each other and never narrow each other.
+  it("HF34: includes combine the subtrees their literal prefixes name", function* () {
+    const { workspace } = yield* useFixture();
+    yield* plant(workspace, [
+      "docs/a.md",
+      "docs/guide/b.md",
+      "docs-old/c.md",
+      "src/deep/x.md",
+      "src/wide/z.md",
+      "other/y.md",
+    ]);
+
+    expect(yield* searchCounting(workspace, ["docs/**/*.md"])).toEqual({
+      paths: ["docs/a.md", "docs/guide/b.md"],
+      reads: 3,
+    });
+    expect(
+      yield* searchCounting(workspace, ["src/deep/*.md", "docs/**/*.md", "docs/a.md"]),
+    ).toEqual({
+      paths: ["docs/a.md", "docs/guide/b.md", "src/deep/x.md"],
+      reads: 5,
+    });
+    expect(yield* searchCounting(workspace, ["docs/a.md", "**/x.md"])).toEqual({
+      paths: ["docs/a.md", "src/deep/x.md"],
+      reads: 8,
+    });
+  });
+
+  // HF35: what a prefix may be read from is the matcher, not the text. Each
+  // pattern here either looks as if it begins with a directory and does not, or
+  // hides one behind an escape.
+  it("HF35: ambiguous prefixes match what they always matched", function* () {
+    const { workspace } = yield* useFixture();
+    yield* plant(workspace, ["docs/a.md", "docs/guide/b.md", "docs1/c.md", "other/x"]);
+    const everything = 5;
+
+    for (const [pattern, paths, reads] of [
+      // `{` inside a class still turns the comma into an alternation, and that
+      // one is outside every group: the second branch is `x` at the end of any path.
+      ["docs/[{],x", ["other/x"], everything],
+      ["{docs,docs1}/*.md", ["docs/a.md", "docs1/c.md"], everything],
+      ["docs**/*.md", ["docs/a.md", "docs/guide/b.md", "docs1/c.md"], everything],
+      ["doc?/a.md", ["docs/a.md"], everything],
+      ["[d]ocs/a.md", ["docs/a.md"], everything],
+      // An escaped letter is a class of the expression rather than the letter.
+      ["docs\\d/c.md", ["docs1/c.md"], everything],
+      ["docs\\/a.md", ["docs/a.md"], 2],
+      // Grouping past the prefix leaves the prefix proven.
+      ["docs/{guide,other}/[b].md", ["docs/guide/b.md"], 3],
+      // Paths never begin with `./`, so this has always matched nothing.
+      ["./docs/a.md", [], 1],
+    ] as const) {
+      expect({ pattern, ...(yield* searchCounting(workspace, [pattern])) }).toEqual({
+        pattern,
+        paths,
+        reads,
+      });
+    }
+  });
+
+  it("HF36: excludes and directory links keep their rules under a literal include", function* () {
+    const { workspace } = yield* useFixture();
+    yield* plant(workspace, ["docs/a.md", "docs/b.md", "docs/guide/c.md"]);
+    yield* linkDirectory(join(workspace, "docs"), join(workspace, "linked"));
+
+    expect(yield* searchCounting(workspace, ["docs/a.md", "docs/b.md"], ["docs/a.md"])).toEqual({
+      paths: ["docs/b.md"],
+      reads: 2,
+    });
+    expect(yield* searchCounting(workspace, ["docs/**"], ["docs/guide/**"])).toEqual({
+      paths: ["docs/a.md", "docs/b.md"],
+      reads: 2,
+    });
+    expect(yield* searchCounting(workspace, ["linked/a.md"])).toEqual({ paths: [], reads: 1 });
+  });
+
+  // HF37: an unreadable directory fails the search that needs it and no other.
+  it("HF37: only a directory an include can reach fails the search", function* () {
+    const { workspace } = yield* useFixture();
+    yield* plant(workspace, ["docs/a.md", "other/y.md"]);
+    yield* FsApi.around({
+      *readdirDirents([directory], next) {
+        if (String(directory) === join(workspace, "other")) {
+          throw planted("EACCES");
+        }
+        return yield* next(directory);
+      },
+    });
+
+    expect(yield* searchCounting(workspace, ["docs/a.md"])).toEqual({
+      paths: ["docs/a.md"],
+      reads: 2,
+    });
+    for (const include of [["other/y.md"], ["docs/a.md", "**/y.md"]]) {
+      const result = yield* handler().globFiles({ cwd: workspace, include, exclude: [] });
+      expect(parseFilesFailure(failed(result))).toEqual({
+        type: FILES_ERROR,
+        operation: "glob",
+        phase: "traversal",
+        reason: "permission-denied",
+      });
+    }
+  });
+
+  it("HF38: a literal include does not reach past the captured roots", function* () {
+    const { workspace } = yield* useFixture();
+    const storage = join(workspace, "docs", "private");
+    yield* plant(workspace, ["docs/a.md", "docs/private/canary.md"]);
+    const access = yield* captureHostFilesAccess({
+      project: workspace,
+      private: storage,
+      assets: join(storage, "assets"),
+      components: join(storage, "components"),
+    });
+
+    expect(
+      yield* searchCounting(workspace, ["docs/a.md", "docs/private/canary.md"], [], { access }),
+    ).toEqual({ paths: ["docs/a.md"], reads: 2 });
   });
 });
 

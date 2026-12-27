@@ -415,8 +415,66 @@ function pruneMatcher(pattern: string): RegExp | undefined {
   return toRegExp(pattern.slice(0, -SUBTREE.length));
 }
 
+/** The part of the tree one include can match in. */
+interface Reach {
+  /** What every matching path begins with: `""`, or whole segments ending in `/`. */
+  directory: string;
+  /** Whether the include names a single path, held by `directory` itself. */
+  exact: boolean;
+}
+
+/** One escape, one character class, or one character of an expression's source. */
+const TOKEN = /\\[^]|\[(?:\\[^]|[^\]\\])*\]|[^]/g;
+
+/** The character a token always matches, when it matches exactly one. */
+function literalOf(token: string): string | undefined {
+  if (token.length === 1) {
+    return /[\\^$.*+?()[\]{}|]/.test(token) ? undefined : token;
+  }
+  // An escaped letter or digit may be a class, an assertion or a back-reference.
+  return /^\\\W$/.test(token) ? token.slice(1) : undefined;
+}
+
+/**
+ * The reach of an include, read from the expression that does the matching.
+ *
+ * The pattern's own text would mislead: `docs/[{],x` compiles to
+ * `^docs\/[(]|x$`, whose second branch matches outside `docs`. An alternation
+ * outside every group therefore leaves no prefix, wherever it appears.
+ */
+function reachOf(include: RegExp): Reach {
+  let literal = "";
+  let exact = true;
+  let depth = 0;
+  // Without the `^` and `$` that `globToRegExp` puts around every pattern.
+  for (const token of include.source.slice(1, -1).match(TOKEN) ?? []) {
+    if (token === "(") {
+      depth += 1;
+    } else if (token === ")") {
+      depth -= 1;
+    } else if (token === "|" && depth === 0) {
+      return { directory: "", exact: false };
+    }
+    const character = exact ? literalOf(token) : undefined;
+    if (character === undefined) {
+      exact = false;
+    } else {
+      literal += character;
+    }
+  }
+  return { directory: literal.slice(0, literal.lastIndexOf("/") + 1), exact };
+}
+
+/** Whether a path beneath the directory at `path` can be one the include matches. */
+function reaches({ directory, exact }: Reach, path: string): boolean {
+  const beneath = `${path}/`;
+  return directory.startsWith(beneath) || (!exact && beneath.startsWith(directory));
+}
+
 interface Traversal {
   include: RegExp[];
+  /** Where the includes can match; a directory none of them reaches is not read. */
+  reach: Reach[];
   exclude: RegExp[];
   /** Directories whose whole subtree an exclusion provably covers. */
   prune: RegExp[];
@@ -440,7 +498,8 @@ interface Traversal {
  * exclude pattern matches is not reported, which is what makes exclusions win.
  * A directory is not a candidate — it is never reported — so its own path is
  * not tested against exclusions at all. The only question a directory raises is
- * whether walking it can still produce something, and that is `pruneMatcher`'s.
+ * whether walking it can still produce something: some include has to reach it,
+ * and no exclusion may cover all of it.
  */
 function* descend(directory: string, prefix: string, walk: Traversal): Operation<void> {
   for (const entry of yield* FsApi.operations.readdirDirents(directory)) {
@@ -451,7 +510,10 @@ function* descend(directory: string, prefix: string, walk: Traversal): Operation
     // A symlink to a directory takes the branches below instead — `isDirectory`
     // is false for one — so traversal never follows it.
     if (entry.isDirectory()) {
-      if (!walk.prune.some((re) => re.test(path))) {
+      if (
+        walk.reach.some((reach) => reaches(reach, path)) &&
+        !walk.prune.some((re) => re.test(path))
+      ) {
         yield* descend(join(directory, entry.name), path, walk);
       }
       continue;
@@ -509,6 +571,10 @@ interface FsHandler {
    * exclusion matching a directory does not remove what is beneath it — only a
    * pattern ending in `/**`, which provably covers every descendant, lets the
    * subtree be skipped rather than walked and filtered.
+   *
+   * A directory that no pattern can match beneath is not read, so one that is
+   * unreadable there does not fail the search. That is decided from the literal
+   * directories a pattern begins with; `root` itself is always read.
    *
    * Symbolic links are reported but never followed: a link's own path can
    * match, and a link to a directory is not descended into. Traversal
@@ -648,8 +714,10 @@ export const API: {
       const { patterns, root, exclude = [] } = options;
 
       const matched: Array<{ path: string; isFile: boolean }> = [];
+      const include = patterns.map(toRegExp);
       yield* descend(root, "", {
-        include: patterns.map(toRegExp),
+        include,
+        reach: include.map(reachOf),
         exclude: exclude.map(toRegExp),
         prune: exclude.map(pruneMatcher).filter(isRegExp),
         matched,
