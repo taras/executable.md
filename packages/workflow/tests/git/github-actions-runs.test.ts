@@ -724,12 +724,13 @@ describe("GitHub Actions workflow runs", () => {
       // Stands in for a connection failure.
       throw new Error("private-transport-detail");
     });
-    // Keeps the failure for two assertions.
-    const failed = yield* failure(get, unreachable);
-    // Expects the transport to be named as the problem.
-    expect(failed).toContain("could not complete the GitHub request");
-    // Expects its text to be withheld.
-    expect(failed).not.toContain("private-transport-detail");
+    // Expects the exact approved message, which leaves no room for the transport's own text.
+    expect(yield* failure(get, unreachable)).toBe(
+      // Expects the component prefix, colon, space, typographic apostrophe, and both periods.
+      "Error: <GitHub.Actions.Runs.Get>: XMD couldn’t complete the request to GitHub. Run the document again to retry.",
+    );
+    // Expects one attempt, with no automatic retry.
+    expect(unreachable.requests).toHaveLength(1);
 
     // Builds a provider that refuses with private text.
     const missing = yield* failure(
