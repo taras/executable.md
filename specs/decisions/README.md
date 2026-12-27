@@ -21,3 +21,4 @@ do not govern behavior.
 - [004 — Host-installed Codex CLI](004-host-installed-codex-cli.md)
 - [005 — Sessions continue on the current executable](005-current-executable-session-continuation.md)
 - [006 — Structural indentation is not content](006-structural-indentation.md)
+- [007 — Glob reads only directories an include can reach](007-glob-prefix-pruning.md)
