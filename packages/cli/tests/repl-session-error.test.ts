@@ -2,7 +2,13 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import type { Operation } from "effection";
-import { initialState, refusedView, withView } from "../src/repl/application.ts";
+import {
+  initialState,
+  reduceRepl,
+  refusedView,
+  unreadableAt,
+  withView,
+} from "../src/repl/application.ts";
 import type { ReplSessionError, ReplState } from "../src/repl/application.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { usePresenter } from "./fixtures/repl/presentation.ts";
@@ -114,5 +120,62 @@ describe("the session error page", () => {
     expect(rows[actions - 3]).toContain("Round 2 is still running");
     expect(rows[actions - 2]).toContain("Your unsent message is kept");
     expect(rows.join("\n")).not.toContain("clause-39");
+  });
+
+  it("stands at a failed earlier point, and Jump to latest leaves it when the latest fails too", function* () {
+    const opened = initialState("9bcb62f0b98dfca5c945cfdff0595b48");
+    const { model, live } = refusedView(opened, "");
+    const page = { opening: false, retry: true, unsent: false };
+    // The earlier point is what was asked for, so the failed reading stands there.
+    const attempted = reduceRepl(
+      opened,
+      { kind: "select-marker", marker: "position-1" },
+      model,
+      live,
+    ).state;
+    const earlier = unreadableAt(attempted, new Error(ABSENT));
+    expect(earlier.route.at).toBe("position-1");
+    const presenter = yield* usePresenter(NARROW);
+    yield* presenter.commit(refusedView(earlier, ABSENT, NARROW, undefined, page));
+    expect(presenter.grid.rows().join("\n")).toContain("This point in history could not be read");
+    const focusedKey = () => {
+      const node = presenter.tree.focused();
+      return node === undefined ? undefined : presenter.tree.keyOf(node);
+    };
+    expect(focusedKey()).toBe("refusal:actions:latest");
+
+    const chosen = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
+    if (!chosen.ok || chosen.value.outcome !== "action") {
+      throw new Error("Jump to latest dispatched no action");
+    }
+    const latest = unreadableAt(
+      reduceRepl(earlier, chosen.value.action, model, live).state,
+      new Error(UNFINISHED),
+    );
+    expect(latest.route.at).toBeUndefined();
+    yield* presenter.commit(refusedView(latest, UNFINISHED, NARROW, undefined, page));
+    const screen = presenter.grid.rows().join("\n");
+    expect(screen).toContain("Session history could not be read");
+    expect(screen).not.toContain("Jump to latest");
+    expect(focusedKey()).toBe("refusal:actions:retry");
+  });
+
+  it("says Detach REPL on an attached screen", function* () {
+    const presenter = yield* usePresenter(NARROW);
+    const view = refusedView(
+      initialState("9bcb62f0b98dfca5c945cfdff0595b48"),
+      UNFINISHED,
+      NARROW,
+      undefined,
+      {
+        opening: false,
+        retry: true,
+        unsent: false,
+      },
+    );
+    yield* presenter.commit(withView(view, { detachable: true }));
+    const screen = presenter.grid.rows().join("\n");
+    expect(screen).toContain("Detach REPL");
+    expect(screen).not.toContain("Exit REPL");
   });
 });

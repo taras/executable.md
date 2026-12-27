@@ -160,6 +160,7 @@ import {
   readsGeometry,
   reduceRepl,
   refusedView,
+  unreadableAt,
   replacedAgent,
   restoreTop,
   RESTORE_WIDTH,
@@ -813,7 +814,12 @@ function* restoreScreen(
     };
 
     while (true) {
-      const { value: change } = yield* changes.next();
+      const taken = yield* selection.within(changes.next());
+      if (taken === undefined) {
+        draw();
+        continue;
+      }
+      const change = taken.value;
       if (change === "handoff") {
         return change;
       }
@@ -856,6 +862,7 @@ function* restoreScreen(
           return "leave";
         }
         details = undefined;
+        selection.clear();
         draw();
         continue;
       }
@@ -884,6 +891,7 @@ function* restoreScreen(
             break;
           case "close-error-details":
             details = undefined;
+            selection.clear();
             draw();
             break;
           case "reading-key":
@@ -1199,7 +1207,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
   ): Operation<Result<T>> {
     while (true) {
       const attempt = yield* read();
-      if (attempt.ok) {
+      if (attempt.ok || options.headless !== undefined) {
         return attempt;
       }
       const chosen = yield* refuseOpen(openingFailure(attempt.error, reason(attempt.error)));
@@ -1597,6 +1605,7 @@ function* refuse(
           break;
         case "close-error-details":
           details = undefined;
+          selection.clear();
           break;
         case "reading-key":
           details = details === undefined ? undefined : detailsScrolled(details, action.key, shown);
@@ -1606,7 +1615,11 @@ function* refuse(
     };
 
     while (true) {
-      const next = yield* events.next();
+      const next = yield* selection.within(events.next());
+      if (next === undefined) {
+        shown = yield* draw();
+        continue;
+      }
       if (next.done === true || next.value.kind === "eof") {
         return "leave";
       }
@@ -1650,6 +1663,7 @@ function* refuse(
             return "leave";
           }
           details = undefined;
+          selection.clear();
         } else {
           decided = yield* answer(event.event);
         }
@@ -1710,8 +1724,28 @@ function startupSelection() {
         moved: boolean;
       }
     | undefined;
-  let receipt: string | undefined;
+  let receipt: { readonly label: string; readonly expiresAt: number } | undefined;
   return {
+    /**
+     * The next of these, or nothing once a copy receipt has been shown for as
+     * long as the workspace shows one, which then goes.
+     */
+    *within<T>(next: Operation<T>): Operation<T | undefined> {
+      const due = receipt?.expiresAt;
+      if (due === undefined) {
+        return yield* next;
+      }
+      const now = yield* ReplClock.operations.now();
+      const taken = yield* race([
+        next,
+        (function* (): Operation<undefined> {
+          yield* ReplClock.operations.wait(Math.max(0, due - now));
+          receipt = undefined;
+          return undefined;
+        })(),
+      ]);
+      return taken;
+    },
     overlay(): ReplFrameOverlay | undefined {
       const highlights = drag?.moved
         ? readableHighlights(drag.hit.rows, drag.hit.anchor, drag.current)
@@ -1720,7 +1754,7 @@ function startupSelection() {
         ? undefined
         : {
             ...(highlights === undefined ? {} : { highlights }),
-            ...(receipt === undefined ? {} : { copyReceipt: receipt }),
+            ...(receipt === undefined ? {} : { copyReceipt: receipt.label }),
           };
     },
     clear(): void {
@@ -1772,7 +1806,10 @@ function startupSelection() {
       if (text.length > 0) {
         const outcome = yield* ReplClipboard.operations.write(text);
         if (outcome.ok && outcome.value.kind === "confirmed") {
-          receipt = copyReceiptLabel(text);
+          receipt = {
+            label: copyReceiptLabel(text),
+            expiresAt: (yield* ReplClock.operations.now()) + COPY_RECEIPT_SECONDS,
+          };
         }
       }
       return undefined;
@@ -1961,6 +1998,9 @@ function* drive(
     if (loaded.ok) {
       reading = loaded.value;
       break;
+    }
+    if (options.headless !== undefined) {
+      return loaded;
     }
     if (options.coldTerminal !== undefined) {
       yield* options.coldTerminal.takeOver();
@@ -3155,11 +3195,16 @@ function* drive(
         // The Sidekick message this process holds unsent; a Round draft is not it.
         unsent: candidate.message.length > 0,
       });
-      return errorDetails === undefined
-        ? view
-        : withView(view, {
-            errorDetails: { ...errorDetails, kind: errorKind(error), message: error.message },
-          });
+      // Every frame of this page says what leaving does, including one drawn
+      // ahead of an input, because an attached screen detaches rather than exits.
+      return withView(view, {
+        ...(liveScreen === undefined ? {} : { detachable: true }),
+        ...(errorDetails === undefined
+          ? {}
+          : {
+              errorDetails: { ...errorDetails, kind: errorKind(error), message: error.message },
+            }),
+      });
     }
 
     function* inputView(candidate: ReplState, at: ReplTerminalSize, prepareTabs = false) {
@@ -5377,7 +5422,7 @@ function* drive(
         }
       }
       if (broken !== undefined) {
-        state = Object.freeze({ ...standing, refusalOwner: "round", refusal: broken.message });
+        state = unreadableAt(adopting, broken);
       } else if (built !== undefined && built.ok) {
         // Readable again: the workspace comes back as it was left, without the
         // reason the error page gave.
@@ -8142,15 +8187,16 @@ export function* prepareFrame(
   // A refusal's own explanation, through the same fitter. It and the guidance
   // never share a frame — a refusal is the whole of what its screen says — so
   // one store holds whichever of them this frame is giving.
-  // The session error page wraps its reason inside its own block, after `× `.
-  const refusalRoom = view.sessionError === undefined ? widths.surfaceBody : RESTORE_WIDTH - 2;
+  // The session error page wraps its reason inside its own block, after `× `,
+  // one cell short of it so a clipped last row still has room for `…`.
+  const refusalRoom = view.sessionError === undefined ? widths.surfaceBody : RESTORE_WIDTH - 3;
   const refused =
     workspace || view.refusal === undefined || refusalRoom < 1
       ? Ok(undefined)
       : yield* fitPlain(
           renderer,
           view.size,
-          [{ key: "refusal", text: view.refusal }],
+          view.refusal.split("\n").map((text, index) => ({ key: `refusal:${index}`, text })),
           refusalRoom,
           guidanceStore,
         );

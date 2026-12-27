@@ -5,7 +5,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { ReplClock } from "../src/repl/frame.ts";
 import { ReplHost } from "../src/repl/host.ts";
-import { sleep, scoped, spawn, suspend, ensure, withResolvers } from "effection";
+import { Ok, sleep, scoped, spawn, suspend, ensure, withResolvers } from "effection";
 import type { ReplOutcome } from "../src/repl/program.ts";
 import { runReplProgram } from "../src/repl/program.ts";
 import type { Result, Operation } from "effection";
@@ -16,6 +16,8 @@ import { readTextFile, readdir, rm, writeTextFile, ensureDir } from "@effectionx
 import type { ReplPluginInstallation } from "../api.ts";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { recoveryPath } from "../src/repl/editor/recovery.ts";
+import { ReplClipboard } from "../src/repl/clipboard.ts";
+import type { ReplClipboardWrite } from "../src/repl/clipboard.ts";
 import { serializeDurableEvent, parseDurableEvent } from "@executablemd/durable-streams";
 import { frozenJournal, OWNER_DIRECTORY } from "./fixtures/repl/source-ownership.ts";
 import { projectRepl, roundSteps } from "../src/repl/model.ts";
@@ -974,6 +976,64 @@ describe("REPL original retained readings and navigation", () => {
     const { terminal } = page.repl;
     expect([terminal.resets, terminal.readers, terminal.listeners]).toEqual([2, 0, 0]);
     expect(terminal.raw.at(-1)).toBe(false);
+  });
+
+  it("UI2: Error details keep Tab on Close, and a copy from them goes on closing and on time", function* () {
+    const copied: string[] = [];
+    yield* ReplClipboard.around(
+      {
+        *write([text]): Operation<Result<ReplClipboardWrite>> {
+          copied.push(text);
+          return Ok({ kind: "confirmed" });
+        },
+      },
+      { at: "min" },
+    );
+    const dataRoot = yield* useTemporary("xmd-refused-details-");
+    let draft = "";
+    const location = yield* scoped(function* () {
+      const first = yield* useReplPage({ dataRoot });
+      draft = `${executionPath(first.repl.root, yield* mountedExecution(first.repl))}.sidekick-draft`;
+      return yield* leaveWithLocation(first);
+    });
+    yield* writeTextFile(draft, "SYNTHETIC_INVALID_DRAFT{");
+    const page = yield* useReplPage({ dataRoot, location });
+    const reason = "The saved Sidekick draft is unreadable.";
+    const copyFrom = function* () {
+      yield* page.press("Show details");
+      const details = yield* page.until("the error details", (one) => one.shows("Error details"));
+      const from = details.locate(reason, { after: "Reopen" });
+      yield* page.drag(from, { row: from.row, column: from.column + 8 });
+      return yield* page.until("the copy receipt", (one) => one.shows("Copied 9 characters"));
+    };
+
+    yield* page.press("Show details");
+    yield* page.until("the error details", (one) => one.shows("Error details"));
+    yield* page.key("Tab");
+    yield* page.until("Close focused", (one) => one.focuses("Close"));
+    // A later frame of the same details leaves focus where Tab put it.
+    yield* page.key("ArrowDown");
+    yield* page.until("Close still focused after a redraw", (one) => one.focuses("Close"));
+    yield* page.key("Enter");
+    yield* page.until(
+      "the error page after Close",
+      (one) => !one.shows("Error details") && one.focuses("Retry"),
+    );
+
+    yield* copyFrom();
+    expect(copied).toEqual(["The saved"]);
+    yield* page.key("Escape");
+    const closed = yield* page.until("the error page again", (one) => !one.shows("Error details"));
+    expect(closed.shows("Copied ")).toBe(false);
+
+    yield* copyFrom();
+    expect(copied).toEqual(["The saved", "The saved"]);
+    const expired = yield* page.until("the receipt to expire", (one) => !one.shows("Copied "));
+    expect(expired.shows("Error details")).toBe(true);
+    expect(page.repl.outcome()).toBeUndefined();
+    yield* page.key("Escape");
+    yield* page.until("the error page to leave from", (one) => one.shows("Quit"));
+    yield* page.press("Quit");
   });
 
   it("UI2: a corrupt editor recovery file offers Retry, and Retry opens without initializing again", function* () {

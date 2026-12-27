@@ -3014,6 +3014,15 @@ export function viewFor(
 }
 
 /**
+ * What the session error page stands on when a reading fails: the position
+ * that was asked for, so an earlier point keeps its own page and Jump to latest
+ * leaves that point even when the latest cannot be read either.
+ */
+export function unreadableAt(attempted: ReplState, error: Error): ReplState {
+  return Object.freeze({ ...attempted, refusalOwner: "round", refusal: error.message });
+}
+
+/**
  * The one view a cold open that cannot be projected gets.
  *
  * With a session error, a reason is drawn as the session error page. Without
@@ -9076,7 +9085,13 @@ function errorDetailsRows(
   context: ReplPresentationContext,
 ): readonly Described[] {
   const body = context.errorDetails ?? [];
-  const visible = body.slice(details.offset, details.offset + errorDetailsPage(view.size));
+  const page = errorDetailsPage(view.size);
+  // A terminal that grew since the last scroll shows more of the end, not
+  // blank rows below it.
+  const offset = Math.min(details.offset, Math.max(0, body.length - page));
+  const visible = body.slice(offset, offset + page);
+  const holding =
+    view.focused === "refusal:details:title" || view.focused === "refusal:details:close";
   return [
     line("refusal:restore-header", "  XMD REPL", styleOf("pane-heading")),
     line("refusal:details:above", "", styleOf("metadata")),
@@ -9087,7 +9102,7 @@ function errorDetailsRows(
         key: "refusal:details:title",
         component: READING,
         input: { label: "Error details", reading: "drawer" },
-        focus: true,
+        ...(holding ? {} : { focus: true }),
       }),
     },
     row(
@@ -9105,7 +9120,7 @@ function errorDetailsRows(
     ),
     ...visible.map((one, index) =>
       line(
-        `${ERROR_DETAILS_LINE}${details.offset + index}`,
+        `${ERROR_DETAILS_LINE}${offset + index}`,
         `${" ".repeat(ERROR_DETAILS_INDENT + one.indent)}${one.text}`,
         styleOf(one.heading ? "pane-heading" : "source"),
       ),
@@ -9169,7 +9184,8 @@ function sessionErrorRows(
   // would push the actions off the screen.
   const fixed = 2 + (facts.length === 0 ? 0 : facts.length + 1) + 2;
   const room = Math.max(1, view.size.rows - restoreTop(view.size) - fixed);
-  const fitted = context.refusal ?? chunked(reason, RESTORE_WIDTH - 2);
+  // One cell narrower than the block, so an ellipsis after the last row fits.
+  const fitted = context.refusal ?? chunked(reason, RESTORE_WIDTH - 3);
   const shown = fitted.slice(0, room);
   for (const [index, text] of shown.entries()) {
     const clipped = index === room - 1 && fitted.length > room ? `${text.trimEnd()}…` : text;
@@ -9224,7 +9240,7 @@ function sessionErrorRows(
     ),
     row(
       "refusal:actions:quit",
-      error.opening ? "Quit" : "Exit REPL",
+      error.opening ? "Quit" : view.detachable === true ? "Detach REPL" : "Exit REPL",
       { select: "exit" },
       styleOf("button-title"),
       { button: true },
@@ -9355,10 +9371,7 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
     items.push(
       row("refusal:actions:retry", "Retry", { select: "retry-restore" }, styleOf("button-title"), {
         button: true,
-        claim:
-          view.focused === undefined || view.focused === "refusal:details"
-            ? "refusal:actions:retry"
-            : undefined,
+        claim: claimsFirstAction(view) ? "refusal:actions:retry" : undefined,
       }),
       row(
         "refusal:actions:show-error",
