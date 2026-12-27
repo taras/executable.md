@@ -1751,16 +1751,16 @@ for (const size of [
         page.screen().locate("5 Footer line.").row,
       );
 
-      // Activating Ask Sidekick opens the inline Ask: box (not Sidekick's Message composer).
+      // Activating Ask Sidekick opens the inline instruction box (not Sidekick's Message composer).
       yield* page.press("Ask Sidekick");
       yield* page.until(
         "inline Ask box",
-        (one) => one.shows("Ask:") && one.shows("Send") && one.shows("Cancel"),
+        (one) => one.shows("What should change?") && one.shows("Cancel"),
       );
       expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
-        page.screen().locate("Ask:").row,
+        page.screen().locate("What should change?").row,
       );
-      expect(page.screen().locate("Ask:").row).toBeLessThan(
+      expect(page.screen().locate("What should change?").row).toBeLessThan(
         page.screen().locate("5 Footer line.").row,
       );
 
@@ -1773,7 +1773,7 @@ for (const size of [
       });
 
       yield* page.type("Tighten");
-      yield* page.until("typed instruction", (one) => one.shows("Ask: Tighten"));
+      yield* page.until("typed instruction", (one) => one.shows("│ Tighten"));
       yield* page.key("Enter");
       yield* page.repl.fake.startedTurns(askTurn);
       yield* page.until(
@@ -1893,10 +1893,10 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* dragText(page, "Original text.");
     yield* page.until("Ask Sidekick ready", (one) => one.shows("Ask Sidekick"));
     yield* page.press("Ask Sidekick");
-    yield* page.until("drafting open", (one) => one.shows("Ask:"));
+    yield* page.until("drafting open", (one) => one.shows("What should change?"));
     yield* page.type("never sent");
     yield* page.key("Escape");
-    yield* page.until("drafting cancelled", (one) => !one.shows("Ask:"));
+    yield* page.until("drafting cancelled", (one) => one.shows("Ask Sidekick"));
     expect(page.repl.fake.prompts).toHaveLength(promptsBeforeEscape);
 
     // 2. Working Stop cancels active passage request, shows Stopped, and Dismiss clears it.
@@ -1906,7 +1906,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
       manual: true,
     });
     yield* page.press("Ask Sidekick");
-    yield* page.until("drafting for stop", (one) => one.shows("Ask:"));
+    yield* page.until("drafting for stop", (one) => one.shows("What should change?"));
     yield* page.type("Rewrite");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(stopTurn);
@@ -1917,7 +1917,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
         top: workingRow.row + 1,
         bottom: workingRow.row + 2,
         left: Math.max(0, workingRow.column - 2),
-        right: workingRow.column + 20,
+        right: workingRow.column + 48,
       },
     });
     yield* page.until(
@@ -1936,7 +1936,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
       held: true,
     });
     yield* page.press("Ask Sidekick");
-    yield* page.until("drafting conflict 1", (one) => one.shows("Ask:"));
+    yield* page.until("drafting conflict 1", (one) => one.shows("What should change?"));
     yield* page.type("Polish");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn1);
@@ -1986,7 +1986,7 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
       held: true,
     });
     yield* page.press("Ask Sidekick");
-    yield* page.until("drafting conflict 2", (one) => one.shows("Ask:"));
+    yield* page.until("drafting conflict 2", (one) => one.shows("What should change?"));
     yield* page.type("Tighten");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn2);
@@ -2075,18 +2075,19 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     expect(page.screen().locate("4  Ask Sidekick ").row).toBe(wrapEnd.row + 1);
     expect(page.screen().locate("5 Line 5 tail text.").row).toBe(wrapEnd.row + 2);
 
-    // Open inline Ask: instruction directly below the wrapped line and above line 4.
+    // Open inline instruction directly below the wrapped line and above line 4.
     yield* page.press("Ask Sidekick");
     yield* page.until(
       "Ask input inline above line 4",
-      (one) => one.shows("Ask:") && one.shows("Send") && one.shows("Cancel"),
+      (one) => one.shows("What should change?") && one.shows("Cancel"),
     );
-    const askRow = page.screen().locate("Ask:").row;
-    const sendRow = page.screen().locate("Send").row;
+    const askRow = page.screen().locate("What should change?").row;
+    const cancelRow = page.screen().locate("Cancel").row;
     const line4AfterAsk = page.screen().locate("4 Following line four stays below.").row;
-    expect(askRow).toBe(wrapEnd.row + 1);
-    expect(sendRow).toBe(askRow + 1);
-    expect(line4AfterAsk).toBe(sendRow + 1);
+    // The box's edges stand around its one row of text.
+    expect(askRow).toBe(wrapEnd.row + 2);
+    expect(cancelRow).toBe(askRow + 2);
+    expect(line4AfterAsk).toBe(cancelRow + 1);
 
     // Submit and hold the Sidekick turn so we can interact below the inserted rows.
     const askTurn = page.repl.fake.prompts.length + 1;
@@ -2095,7 +2096,7 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
       held: true,
     });
     yield* page.type("Shorten");
-    yield* page.until("typed inline instruction", (one) => one.shows("Ask: Shorten"));
+    yield* page.until("typed inline instruction", (one) => one.shows("│ Shorten"));
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(askTurn);
     yield* page.until(
@@ -2232,7 +2233,7 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
       held: true,
     });
     yield* page.press("Ask Sidekick");
-    yield* page.until("Ask input ready", (one) => one.shows("Ask:"));
+    yield* page.until("Ask input ready", (one) => one.shows("What should change?"));
     yield* page.type("Expand with blank lines");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn);

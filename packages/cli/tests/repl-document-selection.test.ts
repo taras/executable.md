@@ -83,7 +83,7 @@ for (const size of EDITOR_SIZES) {
       );
 
       yield* page.press(TRIGGER);
-      yield* page.until("the instruction field", (one) => one.shows("Ask:"));
+      yield* page.until("the instruction field", (one) => one.shows("What should change?"));
       const prompt = yield* asked(page);
       expect(prompt).toContain(LINES.slice(2, 7).join("\n") + "\nrow 08\n");
     });
@@ -110,7 +110,7 @@ for (const size of EDITOR_SIZES) {
       }
 
       yield* page.press(TRIGGER);
-      yield* page.until("the instruction field", (one) => one.shows("Ask:"));
+      yield* page.until("the instruction field", (one) => one.shows("What should change?"));
       const last = Number(standing[standing.length - 1]);
       expect(yield* asked(page)).toContain(`lines ${last - 2}-${last}`);
     });
@@ -141,7 +141,7 @@ for (const size of EDITOR_SIZES) {
       );
       expect(gutter(reached)).toEqual(standing);
       yield* page.key("Enter");
-      yield* page.until("the instruction field", (one) => one.shows("Ask:"));
+      yield* page.until("the instruction field", (one) => one.shows("What should change?"));
       expect(yield* asked(page)).toContain("row 03 of the checks\nrow 04 of the checks\nCheck");
     });
 

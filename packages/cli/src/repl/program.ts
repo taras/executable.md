@@ -274,6 +274,8 @@ import {
   BODY_GUTTER,
   committedOps,
   flatten,
+  INSTRUCTION_BOX_CELLS,
+  INSTRUCTION_BOX_ROWS,
   profileFor,
   roundFooterWidth,
   routeDrawerRect,
@@ -7868,6 +7870,13 @@ function guidanceBottomOf(
   return bottom;
 }
 
+/** The cells an instruction about a passage is typed in, in the box or without it. */
+function instructionRoom(document: ReplEditor | undefined, width: number): number {
+  const inset = -(document?.left ?? 0);
+  const boxed = (document?.inlineGap?.rows ?? 0) >= INSTRUCTION_BOX_ROWS;
+  return Math.max(1, width - inset - (boxed ? INSTRUCTION_BOX_CELLS : 0));
+}
+
 /**
  * Measure one view at its own size, and decide what the frame admits.
  *
@@ -8979,7 +8988,7 @@ export function* prepareFrame(
         const edited = yield* prepareField(
           read,
           read.key === DOCUMENT_ASK_INPUT && documentWidth !== undefined
-            ? documentWidth
+            ? instructionRoom(editors.get(DOCUMENT_INPUT), documentWidth)
             : read.key.startsWith("asking:")
               ? askingRoom
               : read.key.startsWith("drawer:")

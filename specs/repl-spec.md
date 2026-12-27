@@ -654,11 +654,29 @@ and the button.
  19 check that the changelog has been updated.
 ```
 
-Activating **Ask Sidekick** opens an inline `Ask:` instruction field beneath the
-passage's final visual row, above any following document text, instead of
-Sidekick's message box. The lines below it move down once. Typing an instruction and
-pressing `Enter` submits it; `Escape` or **Cancel** closes the field without
-sending. One passage request is active per open document at a time, and its
+Activating **Ask Sidekick** opens an instruction box beneath the passage's final
+visual row, above any following document text, instead of Sidekick's message box.
+The box is as wide as the text and holds one row, which scrolls sideways when the
+instruction is longer. Its edge takes the focus colour while it holds focus, and
+it reads `What should change?` while it is empty. **Cancel** and **Ask** stand
+beneath its right edge. The lines below move down once, and the document's own
+buttons stay where they are at every size.
+
+```text
+ 16 In order to make sure that the release is
+ 17 ready to go out, you should first check that
+    ┌──────────────────────────────────────────┐
+    │ Make this more concise                   │
+    └──────────────────────────────────────────┘
+                                 Cancel    Ask
+ 18
+```
+
+`Enter` in the box or **Ask** submits the instruction. `Tab` goes from the box to
+**Cancel**, and the arrows move between it and **Ask**, which is unavailable
+while the box is empty. `Escape` or **Cancel** closes the box without sending and
+keeps the selection. While less than the whole box fits at the bottom of the
+pane, its text stands without the edge. One passage request is active per open document at a time, and its
 outbound selected text is screened under the same secret disclosure rules as
 file reads before joining Sidekick's queue.
 
