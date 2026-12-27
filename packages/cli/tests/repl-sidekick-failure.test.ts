@@ -16,6 +16,10 @@ import {
 
 const OWNER = "packages/cli/tests/repl-sidekick-failure.test.ts";
 const NARROW: ReplTerminalSize = { columns: 72, rows: 20 };
+const WIDE: readonly ReplTerminalSize[] = [
+  { columns: 160, rows: 36 },
+  { columns: 120, rows: 30 },
+];
 const BAR = { onRow: "XMD REPL" };
 const FIRST = "The provider dropped the first reply.";
 const SECOND = "The provider dropped the second reply.";
@@ -29,6 +33,20 @@ function marked(reading: ScreenReading): boolean {
 /** Whether the line under the conversation's tabs marks the one at `column`. */
 function underlined(reading: ScreenReading, column: number): boolean {
   return reading.rows[3]?.[column + 1] === "━";
+}
+
+/** Where the wide tabs after Sidekick stand, and the line under the open one. */
+function tabLine(reading: ScreenReading) {
+  return {
+    todo: reading.locate("Todo", SIDEKICK_TABS).column,
+    bindings: reading.locate("Bindings", SIDEKICK_TABS).column,
+    line: reading.rows[3],
+  };
+}
+
+/** Whether the wide Sidekick tab carries `mark` in the cells after its label. */
+function tabMarked(reading: ScreenReading, mark: string): boolean {
+  return reading.found(`Sidekick ${mark}`, SIDEKICK_TABS) === 1;
 }
 
 /** Select Sidekick's conversation from its Todo tab, so the composer takes the keys. */
@@ -172,4 +190,77 @@ describe("A failed Sidekick reply in the workspace", () => {
     expect(composerFocused(revealed)).toBe(true);
     expect(composerHolds(revealed, "kept draft")).toBe(true);
   });
+
+  for (const size of WIDE) {
+    it(`keeps the wide mark in the gap after Sidekick, under a question's, at ${size.columns}x${size.rows}`, function* () {
+      const page = yield* useReplPage({ size });
+      page.repl.fake.script({ reply: `<Output>${TALL}</Output>` });
+      yield* send(page, "Where is parcel A-14?");
+      yield* page.until("the tall reply", (one) => one.shows("Line 40.") && sidekickIdle(one));
+
+      // Arriving below a conversation scrolled away from its end: the open tab
+      // is marked, and its line and every later tab stay where they were.
+      page.repl.fake.script({ held: true, reply: "", failure: LONGER });
+      yield* send(page, "Weigh parcel A-14.");
+      yield* page.repl.fake.holdingTurns(1);
+      const pane = page.screen().locate("Sidekick", SIDEKICK_TABS);
+      yield* page.wheel("up", { column: pane.column + 4, row: pane.row + 8 }, 40);
+      yield* page.until("scrolled to the first message", (one) => one.shows("[U] Where is"));
+      const open = tabLine(page.screen());
+      page.repl.fake.releaseTurn();
+      const away = yield* page.until("the mark on the open tab", (one) => tabMarked(one, "×"));
+      expect(tabLine(away)).toEqual(open);
+      const cross = away.locate("Sidekick ×", SIDEKICK_TABS);
+      expect(page.repl.terminal.screen?.styleAt(cross.column + 9, cross.row).foreground).toBe(
+        REPL_PALETTE.failure,
+      );
+      expect(away.rows[3]?.slice(cross.column - 1).match(/━+/)?.[0]).toBe("━━━━━━━━");
+
+      // A question asked next, with the failure's title still above the chat's
+      // end, takes those cells in amber behind Todo, and the failure's gives way.
+      expect(composerFocused(away)).toBe(true);
+      page.repl.fake.script({ reply: ASKING });
+      yield* typed(page, "Ask me first.");
+      yield* page.key("Enter");
+      yield* page.until("the question arriving", (one) => one.shows("Answer Sidekick"));
+      expect(page.screen().shows("× Reply failed")).toBe(false);
+      yield* page.press("Todo", SIDEKICK_TABS);
+      const asking = yield* page.until(
+        "the question's mark in place of the failure's",
+        (one) => underlined(one, open.todo) && tabMarked(one, "?"),
+      );
+      expect(tabMarked(asking, "×")).toBe(false);
+      expect([tabLine(asking).todo, tabLine(asking).bindings]).toEqual([open.todo, open.bindings]);
+      const ask = asking.locate("Sidekick ?", SIDEKICK_TABS);
+      expect(page.repl.terminal.screen?.styleAt(ask.column + 9, ask.row).foreground).toBe(
+        REPL_PALETTE.waiting,
+      );
+
+      // Activating Sidekick then goes to the question, as it always did, and
+      // never to the failure or its Retry.
+      yield* page.press("Sidekick", SIDEKICK_TABS);
+      const question = yield* page.until(
+        "the question in its pane",
+        (one) => underlined(one, ask.column) && one.shows("Answer Sidekick"),
+      );
+      // The reading somebody scrolled to, not one placed at the failure.
+      expect(question.shows("[U] Where is parcel A-14?")).toBe(true);
+      expect(question.focuses("Retry")).toBe(false);
+      expect(question.shows("× Reply failed")).toBe(false);
+      expect(tabMarked(question, "×")).toBe(false);
+    });
+  }
 });
+
+/** A reply that asks something and waits for its answer. */
+const ASKING =
+  '<Elicit as="answer"><Form.Input name="message" label="message" required />Pick one first.</Elicit>\n';
+
+/** A reason taller than the chat at every wide size. */
+const LONGER = Array.from(
+  { length: 40 },
+  (_, at) => `Reason part ${at + 1} says why the reply failed.`,
+).join(" ");
+
+/** A reply taller than the chat at every wide size. */
+const TALL = Array.from({ length: 40 }, (_, at) => `Line ${at + 1}.`).join("\n\n");
