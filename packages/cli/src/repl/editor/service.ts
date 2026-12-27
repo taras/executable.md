@@ -25,6 +25,7 @@ import type { FilesReason } from "@executablemd/runtime";
 import { caretFor, eraseAt, insertAt, reindentedCaret, selectionRange } from "../caret.ts";
 import type { ReplCaret } from "../caret.ts";
 import { ReplDocument, ReplProjectAccess } from "../document-mount.ts";
+import { ReplClock } from "../frame.ts";
 import type {
   ReplDocumentControl,
   ReplDocumentMount,
@@ -91,6 +92,8 @@ type PassageState =
       readonly instruction: string;
       readonly run: PassageRun;
       readonly status: Exclude<PassageStatus, { readonly state: "completed" }>;
+      /** When Sidekick started on it, by the host clock in seconds. */
+      readonly started?: number;
     }
   | {
       readonly kind: "conflict";
@@ -409,6 +412,62 @@ function noticeOf({ asking, notice }: OpenDocument): ReplDocumentNotice | undefi
       : notice;
 }
 
+/** What a request says of itself, and what can be done about it. */
+function runningWords({
+  status,
+  started,
+  anchor,
+}: Extract<PassageState, { readonly kind: "running" }>) {
+  switch (status.state) {
+    case "queued": {
+      const ahead = status.ahead ?? 0;
+      return {
+        state: status.state,
+        status:
+          ahead === 0 ? "Waiting" : `Waiting · ${ahead} message${ahead === 1 ? "" : "s"} ahead`,
+        short: ahead === 0 ? "Waiting" : `Waiting · ${ahead} ahead`,
+        controls: [button("ask-cancel", "Cancel")],
+      };
+    }
+    case "held": {
+      const why = status.reason ?? "the queue is paused";
+      const words = why.startsWith("Held") ? why : `Held · ${why}`;
+      return {
+        state: status.state,
+        status: words,
+        short: words,
+        controls: [button("ask-cancel", "Cancel")],
+      };
+    }
+    case "working":
+      return {
+        state: status.state,
+        status: "Asking Sidekick",
+        short: "Asking",
+        ...(started === undefined ? {} : { started }),
+        controls: [button("ask-stop", "Stop", "discard")],
+      };
+    case "cancelled":
+    case "failed": {
+      const words =
+        status.state === "cancelled"
+          ? "Stopped. Your text is unchanged."
+          : "Sidekick couldn't reply. Your text is unchanged.";
+      return {
+        state: status.state,
+        status: words,
+        short: words,
+        ...(status.state === "failed" ? { reason: status.reason } : {}),
+        controls: [
+          // There is nothing to ask about once its text is gone.
+          button("ask-again", "Ask again", "button", anchor.to > anchor.from),
+          button("ask-dismiss", "Dismiss"),
+        ],
+      };
+    }
+  }
+}
+
 function passageReadingOf(
   document: OpenDocument,
   hasProgram: boolean,
@@ -434,7 +493,9 @@ function passageReadingOf(
     });
   }
   const range = Object.freeze({ from: passage.anchor.from, to: passage.anchor.to });
-  const lines = formatPassageLines(passageRangeOf(caret.value, range));
+  const covered = passageRangeOf(caret.value, range);
+  const lines = formatPassageLines(covered);
+  const span = Object.freeze({ from: covered.startLine, to: covered.endLine });
   switch (passage.kind) {
     case "drafting":
       return Object.freeze({
@@ -456,62 +517,20 @@ function passageReadingOf(
         caret: passage.caret,
         controls: [button("ask-cancel", "Cancel"), button("ask-send", "Ask", "commit", false)],
       });
-    case "running": {
-      const { status } = passage;
-      switch (status.state) {
-        case "queued":
-          return Object.freeze({
-            kind: "running" as const,
-            range,
-            lines,
-            state: "queued" as const,
-            status: `Queued · ${lines}`,
-            controls: [button("ask-cancel", "Cancel")],
-          });
-        case "held":
-          return Object.freeze({
-            kind: "running" as const,
-            range,
-            lines,
-            state: "held" as const,
-            status: `${status.reason ?? "Held"} · ${lines}`,
-            controls: [button("ask-cancel", "Cancel")],
-          });
-        case "working":
-          return Object.freeze({
-            kind: "running" as const,
-            range,
-            lines,
-            state: "working" as const,
-            status: `Working · ${lines}`,
-            controls: [button("ask-stop", "Stop", "discard")],
-          });
-        case "cancelled":
-          return Object.freeze({
-            kind: "running" as const,
-            range,
-            lines,
-            state: "cancelled" as const,
-            status: `Stopped · ${lines}`,
-            controls: [button("ask-dismiss", "Dismiss")],
-          });
-        case "failed":
-          return Object.freeze({
-            kind: "running" as const,
-            range,
-            lines,
-            state: "failed" as const,
-            status: status.reason,
-            controls: [button("ask-dismiss", "Dismiss")],
-          });
-      }
-      break;
-    }
+    case "running":
+      return Object.freeze({
+        kind: "running" as const,
+        range,
+        lines,
+        span,
+        ...runningWords(passage),
+      });
     case "conflict":
       return Object.freeze({
         kind: "conflict" as const,
         range,
         lines,
+        span,
         replacement: passage.replacement,
         controls: [
           button("ask-keep", "Keep mine"),
@@ -1187,6 +1206,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     loaded: number,
     path: string,
     status: PassageStatus,
+    at?: number,
   ): void {
     if (status.state === "completed") {
       applyPassageCompletion(runId, opening, loaded, path, status.result);
@@ -1202,7 +1222,16 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     ) {
       return;
     }
-    hold({ ...held, passage: { ...held.passage, status } });
+    hold({
+      ...held,
+      passage: {
+        ...held.passage,
+        status,
+        ...(status.state === "working" && held.passage.started === undefined && at !== undefined
+          ? { started: at }
+          : {}),
+      },
+    });
   }
 
   function* reload(): Operation<void> {
@@ -1446,6 +1475,28 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           }
           return;
         }
+        case "ask-again": {
+          yield* haltPassageObserver();
+          if (held?.passage?.kind !== "running") {
+            return;
+          }
+          const { anchor, instruction } = held.passage;
+          // The text it is about now, which the person may have edited since.
+          hold({
+            ...held,
+            passage: {
+              kind: "drafting",
+              anchor: {
+                from: anchor.from,
+                to: anchor.to,
+                originalText: held.caret.value.slice(anchor.from, anchor.to),
+                overlapped: false,
+              },
+              caret: caretFor(instruction, { value: instruction, offset: instruction.length }),
+            },
+          });
+          return;
+        }
         case "ask-dismiss": {
           if (held.passage?.kind === "running") {
             yield* haltPassageObserver();
@@ -1544,6 +1595,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           // Re-read the mutable closure slot after suspension so TypeScript does
           // not keep the pre-suspension "drafting" narrowing across yield*.
           const afterStart = (): OpenDocument | undefined => held;
+          const startedAt = yield* ReplClock.operations.now();
           const live = afterStart();
           if (!started.ok) {
             if (
@@ -1611,6 +1663,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               instruction,
               run,
               status: initial,
+              ...(initial.state === "working" ? { started: startedAt } : {}),
             },
           });
           if (initial.state === "cancelled" || initial.state === "failed") {
@@ -1618,7 +1671,14 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           }
           passageObserver = scope.run(function* (): Operation<void> {
             const { status: currentStatus, changes: statusChanges } = yield* run.observe();
-            applyPassageStatus(runId, opening, loaded, path, currentStatus);
+            applyPassageStatus(
+              runId,
+              opening,
+              loaded,
+              path,
+              currentStatus,
+              yield* ReplClock.operations.now(),
+            );
             if (
               currentStatus.state === "completed" ||
               currentStatus.state === "cancelled" ||
@@ -1631,7 +1691,14 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               if (next.done) {
                 break;
               }
-              applyPassageStatus(runId, opening, loaded, path, next.value);
+              applyPassageStatus(
+                runId,
+                opening,
+                loaded,
+                path,
+                next.value,
+                yield* ReplClock.operations.now(),
+              );
               if (
                 next.value.state === "completed" ||
                 next.value.state === "cancelled" ||

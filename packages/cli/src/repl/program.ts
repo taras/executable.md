@@ -128,8 +128,10 @@ import {
   READING_WINDOW,
   SIDEKICK_WINDOW,
   DOCUMENT_BODY,
+  documentPassageBars,
   documentPassageControlRowCount,
   documentPassageRowCount,
+  passageControlCells,
   documentVisible,
   DOCUMENT_WINDOW,
   documentControlled,
@@ -268,6 +270,8 @@ import type { SidekickOperation, SidekickReading, SidekickSavedTurn } from "./si
 import type { ReplExecution } from "./journal.ts";
 import { lifecycleRefusal, openReplSession } from "./session.ts";
 import type { ReplReading, ReplSession, ReplSubmission } from "./session.ts";
+import { fitPassageWords } from "./passage-words.ts";
+import type { ReplPassageWords } from "./passage-words.ts";
 import { ReplClock, useReplFrames } from "./frame.ts";
 import type { ReplFrames } from "./frame.ts";
 import {
@@ -8721,6 +8725,7 @@ export function* prepareFrame(
   let document: ReplPresentationContext["document"];
   let documentWidth: number | undefined;
   let documentProposal: ReplFittedProposal | undefined;
+  let documentPassage: ReplPassageWords | undefined;
   const documentBounds = third.boundsOf(DOCUMENT_BODY);
   const measuredDocumentWidth = Math.floor(documentBounds?.width ?? 0);
   if (
@@ -8733,9 +8738,23 @@ export function* prepareFrame(
     const { caret, passage, loaded, changed } = view.live.document;
     const { layout, window, proposal } = view.documentFit;
     const offered = passage?.kind === "ready" ? passage.range : undefined;
-    const marked = offered === undefined ? passage?.range : undefined;
+    const marked = passage?.kind === "drafting" ? passage.range : undefined;
     const capacity = Math.max(1, capacityOf(documentBounds));
     let inlineRows = 0;
+    if (passage !== undefined && passage.kind !== "ready" && passage.kind !== "drafting") {
+      const fittedWords = yield* fitPassageWords(
+        renderer,
+        view.size,
+        passage,
+        Math.max(1, measuredDocumentWidth - layout.gutterWidth(caret.value)),
+        passageControlCells(passage.controls),
+        view.frameAt,
+      );
+      if (!fittedWords.ok) {
+        return fittedWords;
+      }
+      documentPassage = fittedWords.value;
+    }
     if (passage !== undefined) {
       // Reuse the layout's cached line index so Ask frames never rescan the whole document.
       const gutter = layout.gutterWidth(caret.value);
@@ -8756,8 +8775,9 @@ export function* prepareFrame(
           gutter,
         );
         const proposalRoom = Math.max(1, measuredDocumentWidth - gutter - 2);
-        const maxNoScroll = Math.max(1, capacity - 2 - baseActionRows);
-        const maxWithScroll = Math.max(1, capacity - 2 - scrollActionRows);
+        const headerRows = documentPassage?.said.length ?? 1;
+        const maxNoScroll = Math.max(1, capacity - 1 - headerRows - baseActionRows);
+        const maxWithScroll = Math.max(1, capacity - 2 - headerRows - scrollActionRows);
         const fittedProposal = yield* proposal.layout.fit(
           renderer,
           view.size,
@@ -8774,13 +8794,20 @@ export function* prepareFrame(
         proposal.pageRows = Math.max(1, documentProposal.rows.length);
         const bodyRows = documentProposal.empty ? 1 : documentProposal.rows.length;
         inlineRows =
-          1 + bodyRows + (documentProposal.scrollable ? scrollActionRows : baseActionRows);
+          headerRows +
+          bodyRows +
+          (documentProposal.scrollable ? 1 + scrollActionRows : baseActionRows);
       } else {
         if (proposal !== undefined) {
           proposal.key = undefined;
           proposal.window.first = { line: 0, row: 0 };
         }
-        inlineRows = documentPassageRowCount(passage, measuredDocumentWidth, gutter);
+        inlineRows = documentPassageRowCount(
+          passage,
+          documentPassage,
+          measuredDocumentWidth,
+          gutter,
+        );
       }
     } else if (proposal !== undefined) {
       proposal.key = undefined;
@@ -8806,7 +8833,13 @@ export function* prepareFrame(
       marked,
       inline,
       offered,
-      (changed?.marks ?? []).map((mark) => ({ ...mark, token: "successful-outcome" as const })),
+      [
+        ...documentPassageBars(passage),
+        ...(changed?.marks ?? []).map((mark) => ({
+          ...mark,
+          token: "successful-outcome" as const,
+        })),
+      ],
     );
     if (!fitted.ok) {
       return fitted;
@@ -8913,6 +8946,7 @@ export function* prepareFrame(
     ...(document === undefined ? {} : { document }),
     ...(documentWidth === undefined ? {} : { documentWidth }),
     ...(documentProposal === undefined ? {} : { documentProposal }),
+    ...(documentPassage === undefined ? {} : { documentPassage }),
     editors,
     notices: notices.value,
     noticeReason: reason,

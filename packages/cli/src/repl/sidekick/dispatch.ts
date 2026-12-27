@@ -123,6 +123,8 @@ export interface SidekickDispatchSnapshot {
   readonly origin: MessageOrigin;
   readonly state: "queued" | "active" | "settled";
   readonly held?: SidekickQueueSnapshot["held"];
+  /** The messages Sidekick finishes before it starts this one, while this one waits. */
+  readonly ahead?: number;
   readonly message: SidekickMessageReference | undefined;
   readonly reading: SidekickOwner["reading"];
   readonly live: SidekickOwner["live"];
@@ -250,12 +252,16 @@ export function* useSidekickDispatch(options: {
     return left?.kind === right?.kind && left?.reason === right?.reason;
   }
   function setHeld(next: SidekickQueueSnapshot["held"]): void {
-    const moved = !sameHeld(held, next);
+    const changed = !sameHeld(held, next);
     held = next;
-    if (moved) {
-      for (const one of pending) {
-        one.publishSnapshot();
-      }
+    if (changed) {
+      moved();
+    }
+  }
+  /** Tell every waiting message, whose place in the queue has moved. */
+  function moved(): void {
+    for (const one of pending) {
+      one.publishSnapshot();
     }
   }
   function eligible(item: { readonly stop: number | undefined } | undefined): boolean {
@@ -500,6 +506,10 @@ export function* useSidekickDispatch(options: {
     let state: SidekickDispatchSnapshot["state"] = "queued";
     let stopped = false;
     let running: Running | undefined;
+    function ahead(): number {
+      const at = pending.indexOf(entry);
+      return Math.max(0, at) + (current === undefined ? 0 : 1);
+    }
     function snapshot(): SidekickDispatchSnapshot {
       return (
         completed ??
@@ -507,6 +517,7 @@ export function* useSidekickDispatch(options: {
           origin,
           state,
           ...(state === "queued" && held !== undefined ? { held } : {}),
+          ...(state === "queued" ? { ahead: ahead() } : {}),
           message,
           reading: owner.reading,
           live: state === "active" ? owner.live : undefined,
@@ -540,6 +551,7 @@ export function* useSidekickDispatch(options: {
         if (pending.length === 0) {
           setHeld(undefined);
         }
+        moved();
         const reason = "The Sidekick exchange was cancelled before sending.";
         settle(
           Err(
@@ -639,8 +651,10 @@ export function* useSidekickDispatch(options: {
             activeFamily = undefined;
           }
           settle(result);
+          moved();
         };
         publish();
+        moved();
         return Ok({
           text,
           options: {

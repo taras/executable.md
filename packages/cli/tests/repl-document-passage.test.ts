@@ -440,7 +440,7 @@ describe("Ask Sidekick built-in passage program", () => {
       throw started.error;
     }
     const run = started.value;
-    expect(run.status).toEqual({ state: "queued" });
+    expect(run.status).toEqual({ state: "queued", ahead: 1 });
     expect(dispatch.queue.pending.map((one) => one.text)).toEqual([
       "Revise Beta.\n\ndocs/release.md (line 2)",
     ]);
@@ -477,7 +477,7 @@ describe("Ask Sidekick built-in passage program", () => {
     // Resume while first exchange is STILL active: queued observer must see held -> queued.
     const resumed = yield* dispatch.resume();
     expect(resumed.ok).toBe(true);
-    expect(run.status).toEqual({ state: "queued" });
+    expect(run.status).toEqual({ state: "queued", ahead: 1 });
     expect(held.fake.prompts).toHaveLength(1);
 
     // Release first exchange so passage advances to working -> completed.
@@ -510,7 +510,7 @@ describe("Ask Sidekick built-in passage program", () => {
     if (!queuedStart.ok) {
       throw queuedStart.error;
     }
-    expect(queuedStart.value.status).toEqual({ state: "queued" });
+    expect(queuedStart.value.status).toEqual({ state: "queued", ahead: 1 });
 
     yield* queuedStart.value.cancel();
     const queuedResult = yield* queuedStart.value.completion;
@@ -1778,12 +1778,12 @@ for (const size of [
       yield* page.repl.fake.startedTurns(askTurn);
       yield* page.until(
         "working status below passage",
-        (one) => one.shows("Working · line 3") && one.shows("Stop"),
+        (one) => one.shows("Asking Sidekick ·") && one.shows("Stop"),
       );
-      expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
-        page.screen().locate("Working · line 3").row,
+      expect(page.screen().locate("3▎Old passage.").row).toBeLessThan(
+        page.screen().locate("Asking Sidekick ·").row,
       );
-      expect(page.screen().locate("Working · line 3").row).toBeLessThan(
+      expect(page.screen().locate("Asking Sidekick ·").row).toBeLessThan(
         page.screen().locate("5 Footer line.").row,
       );
 
@@ -1799,12 +1799,12 @@ for (const size of [
       yield* page.press("+ New Round");
       yield* page.until(
         "draft hides document targets",
-        (one) => one.focuses("New round draft") && !one.shows("Working · line 3"),
+        (one) => one.focuses("New round draft") && !one.shows("Asking Sidekick ·"),
       );
       yield* page.press("Open", { onRow: "docs/release.md  Edited" });
       yield* page.until(
         "document returns with live status",
-        (one) => one.shows("1 Note # Release") && one.shows("Working · line 3"),
+        (one) => one.shows("1 Note # Release") && one.shows("Asking Sidekick ·"),
       );
 
       // Release Sidekick: literal replacement applies to shifted line 3, keeping line 1 edit intact.
@@ -1815,7 +1815,7 @@ for (const size of [
           one.shows("3▎New <File /> text.") &&
           one.shows("1 Note # Release") &&
           one.shows("docs/release.md  Edited") &&
-          !one.shows("Working · line 3"),
+          !one.shows("Asking Sidekick ·"),
       );
 
       // Buffer edit only: disk stays untouched until explicit Save.
@@ -1910,22 +1910,22 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.type("Rewrite");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(stopTurn);
-    yield* page.until("working before stop", (one) => one.shows("Working · line 3"));
-    const workingRow = page.screen().locate("Working · line 3");
+    yield* page.until("working before stop", (one) => one.shows("Asking Sidekick ·"));
+    const workingRow = page.screen().locate("Asking Sidekick ·");
     yield* page.press("Stop", {
       within: {
-        top: workingRow.row + 1,
-        bottom: workingRow.row + 2,
+        top: workingRow.row,
+        bottom: workingRow.row + 1,
         left: Math.max(0, workingRow.column - 2),
         right: workingRow.column + 48,
       },
     });
     yield* page.until(
       "stopped status shown",
-      (one) => one.shows("Stopped · line 3") && one.shows("Dismiss"),
+      (one) => one.shows("■ Stopped.") && one.shows("Dismiss"),
     );
     yield* page.press("Dismiss");
-    yield* page.until("stopped dismissed", (one) => !one.shows("Stopped · line 3"));
+    yield* page.until("stopped dismissed", (one) => !one.shows("■ Stopped."));
     expect(page.screen().shows("3 Original text.")).toBe(true);
     expect(page.screen().shows("Round 1")).toBe(true);
 
@@ -1940,10 +1940,10 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.type("Polish");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn1);
-    yield* page.until("working conflict 1", (one) => one.shows("Working · line 3"));
+    yield* page.until("working conflict 1", (one) => one.shows("Asking Sidekick ·"));
 
     // Edit inside the anchored passage while Sidekick works.
-    const lineRow = page.screen().locate("3 Original text.");
+    const lineRow = page.screen().locate("3▎Original text.");
     const inPassage = {
       row: lineRow.row,
       column: lineRow.column + "3 Original ".length,
@@ -1952,22 +1952,22 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.click(inPassage);
     yield* page.after(editIdx);
     yield* page.type("human ");
-    yield* page.until("overlapping edit visible", (one) => one.shows("3 Original human text."));
+    yield* page.until("overlapping edit visible", (one) => one.shows("3▎Original human text."));
 
     page.repl.fake.releaseTurn();
     yield* page.until(
       "conflict choices shown",
       (one) =>
-        one.shows("Sidekick's version") &&
+        one.shows("You changed these lines") &&
         one.shows("│ Sidekick pick.") &&
         one.shows("Keep mine") &&
         one.shows("Use Sidekick's") &&
-        one.shows("3 Original human text."),
+        one.shows("3▎Original human text."),
     );
-    expect(page.screen().locate("3 Original human text.").row).toBeLessThan(
-      page.screen().locate("Sidekick's version").row,
+    expect(page.screen().locate("3▎Original human text.").row).toBeLessThan(
+      page.screen().locate("You changed these lines").row,
     );
-    expect(page.screen().locate("Sidekick's version").row).toBeLessThan(
+    expect(page.screen().locate("You changed these lines").row).toBeLessThan(
       page.screen().locate("│ Sidekick pick.").row,
     );
     expect(page.screen().locate("Keep mine").row).toBeLessThan(page.screen().locate("5 Tail.").row);
@@ -1990,9 +1990,9 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.type("Tighten");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn2);
-    yield* page.until("working conflict 2", (one) => one.shows("Working · line 3"));
+    yield* page.until("working conflict 2", (one) => one.shows("Asking Sidekick ·"));
 
-    const lineRow2 = page.screen().locate("3 Original human text.");
+    const lineRow2 = page.screen().locate("3▎Original human text.");
     const inPassage2 = {
       row: lineRow2.row,
       column: lineRow2.column + "3 Original ".length,
@@ -2001,13 +2001,13 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     yield* page.click(inPassage2);
     yield* page.after(editIdx2);
     yield* page.type("my ");
-    yield* page.until("second overlap edit", (one) => one.shows("3 Original my human text."));
+    yield* page.until("second overlap edit", (one) => one.shows("3▎Original my human text."));
 
     page.repl.fake.releaseTurn();
     yield* page.until(
       "second conflict choices",
       (one) =>
-        one.shows("Sidekick's version") &&
+        one.shows("You changed these lines") &&
         one.shows("│ Final Sidekick text.") &&
         one.shows("Use Sidekick's"),
     );
@@ -2101,17 +2101,17 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     yield* page.repl.fake.startedTurns(askTurn);
     yield* page.until(
       "working status inline above line 4",
-      (one) => one.shows("Working · line 3") && one.shows("Stop"),
+      (one) => one.shows("Asking Sidekick ·") && one.shows("Stop"),
     );
 
-    const workingRow = page.screen().locate("Working · line 3").row;
+    const workingRow = page.screen().locate("Asking Sidekick ·").row;
     const stopRow = page.screen().locate("Stop").row;
     const line4AfterWorking = page.screen().locate("4 Following line four stays below.").row;
     expect(workingRow).toBe(wrapEnd.row + 1);
-    expect(stopRow).toBe(workingRow + 1);
+    expect(stopRow).toBe(workingRow);
     expect(line4AfterWorking).toBe(stopRow + 1);
 
-    // Click and type on line 4 BELOW the 2 inserted inline rows to prove hit-testing accounts for the gap.
+    // Click and type on line 4 BELOW the inserted inline row to prove hit-testing accounts for the gap.
     const staysPos = page.screen().locate("stays below.");
     const { index: clickIdx } = page.screen();
     yield* page.click(staysPos);
@@ -2139,7 +2139,7 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     yield* page.until(
       "offscreen anchor clips inline status while lower lines fill viewport",
       (one) =>
-        one.shows("18 Line 18 tail text.") && !one.shows("Working · line 3") && !one.shows("Stop"),
+        one.shows("18 Line 18 tail text.") && !one.shows("Asking Sidekick ·") && !one.shows("Stop"),
     );
 
     // Navigate back up to line 3: inline status reappears directly below wrapped line 3 and above line 4.
@@ -2150,14 +2150,14 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
       "inline status returns when anchor scrolls back into view",
       (one) =>
         one.shows("before publishing.") &&
-        one.shows("Working · line 3") &&
+        one.shows("Asking Sidekick ·") &&
         one.shows("4 Following line four still stays below."),
     );
     const returnedWrapEnd = page.screen().locate("publishing.").row;
-    const returnedWorking = page.screen().locate("Working · line 3").row;
+    const returnedWorking = page.screen().locate("Asking Sidekick ·").row;
     const returnedLine4 = page.screen().locate("4 Following line four still stays below.").row;
     expect(returnedWorking).toBe(returnedWrapEnd + 1);
-    expect(returnedLine4).toBeGreaterThan(returnedWorking + 1);
+    expect(returnedLine4).toBe(returnedWorking + 1);
 
     // Trigger an overlap conflict inside wrapped line 3 and verify conflict preview/actions stay above line 4.
     const inWrapped = page.screen().locate("publishing.");
@@ -2171,13 +2171,13 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     yield* page.until(
       "conflict preview and choices inline above line 4",
       (one) =>
-        one.shows("Sidekick's version") &&
+        one.shows("You changed these lines") &&
         one.shows("│ Short replacement.") &&
         one.shows("Keep mine") &&
         one.shows("Use Sidekick's"),
     );
     const conflictWrapEnd = page.screen().locate("publishing.").row;
-    const headerRow = page.screen().locate("Sidekick's version").row;
+    const headerRow = page.screen().locate("You changed these lines").row;
     const bodyRow = page.screen().locate("│ Short replacement.").row;
     const keepRow = page.screen().locate("Keep mine").row;
     const line4AfterConflict = page.screen().locate("4 Following line four still stays below.").row;
@@ -2237,21 +2237,21 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
     yield* page.type("Expand with blank lines");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn);
-    yield* page.until("working on line 3", (one) => one.shows("Working · line 3"));
+    yield* page.until("working on line 3", (one) => one.shows("Asking Sidekick ·"));
 
     // Trigger overlap conflict inside line 3 while Sidekick works.
-    const line3 = page.screen().locate("3 Original text.");
+    const line3 = page.screen().locate("3▎Original text.");
     const { index: editIdx } = page.screen();
     yield* page.click({ row: line3.row, column: line3.column + "3 Original ".length });
     yield* page.after(editIdx);
     yield* page.type("human ");
-    yield* page.until("human edit on line 3", (one) => one.shows("3 Original human text."));
+    yield* page.until("human edit on line 3", (one) => one.shows("3▎Original human text."));
 
     page.repl.fake.releaseTurn();
     yield* page.until(
       "tall conflict proposal rendered with traversal and action controls",
       (one) =>
-        one.shows("Sidekick's version") &&
+        one.shows("You changed these lines") &&
         one.shows("│   first indented line") &&
         one.shows("Keep mine") &&
         one.shows("Use Sidekick's") &&
@@ -2262,15 +2262,16 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
     // First viewport shows leading blank line, indented line, wrapped continuation rows,
     // and Keep mine / Use Sidekick's while later rows (prop-14) are still beyond the first viewport.
     const screen1 = page.screen();
-    const anchorRow = screen1.locate("3 Original human text.").row;
-    const headerRow = screen1.locate("Sidekick's version").row;
+    const anchorRow = screen1.locate("3▎Original human text.").row;
+    const headerRow = screen1.locate("You changed these lines").row;
     const indentedRow = screen1.locate("│   first indented line").row;
     const wrappedStartRow = screen1.locate("│   wrapped proposal line").row;
     const wrappedEndRow = screen1.locate("cleanly").row;
     expect(headerRow).toBe(anchorRow + 1);
-    // Leading blank line sits between header and "  first indented line" (`│ `).
-    expect(indentedRow).toBe(headerRow + 2);
-    expect(screen1.rows[headerRow + 1]).toContain("│");
+    // Where the rest is stands under the header, and a leading blank line (`│ `) under that.
+    expect(screen1.rows[headerRow + 1]).toContain("↓ more");
+    expect(indentedRow).toBe(headerRow + 3);
+    expect(screen1.rows[headerRow + 2]).toContain("│");
     // Wrapped line occupies more than one visual row.
     expect(wrappedEndRow).toBeGreaterThan(wrappedStartRow);
     // Content beyond the first viewport is not yet shown.
@@ -2278,11 +2279,7 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
 
     // Traverse all the way to the end beyond the first viewport with More while
     // Keep mine / Use Sidekick's stay reachable.
-    for (
-      let step = 0;
-      step < 8 && !page.screen().shows("Sidekick's version (↑ earlier)");
-      step += 1
-    ) {
+    for (let step = 0; step < 8 && !page.screen().shows("↑ earlier"); step += 1) {
       const { index: beforeMore } = page.screen();
       yield* page.press("More");
       yield* page.after(beforeMore);
@@ -2292,7 +2289,7 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
     yield* page.until(
       "final proposal rows reachable beyond first viewport",
       (one) =>
-        one.shows("Sidekick's version (↑ earlier)") &&
+        one.shows("↑ earlier") &&
         one.shows("│ prop-14 literal") &&
         one.shows("Keep mine") &&
         one.shows("Use Sidekick's"),
