@@ -9,9 +9,10 @@
  *
  * Callers compose their own identity and hash it here, rather than handing over
  * a shape this module defines: what belongs in a fingerprint is a property of
- * the thing being identified, and two callers disagree about it. `<WebForm>`
- * names a question by its schema, UI schema, and rendered body; `<Elicit>` names
- * one by its schema and rendered message. Only the canonicalization is shared.
+ * the thing being identified, and two callers disagree about it. `<Elicit>`
+ * names a question by its schema and rendered message; an expansion names its
+ * place by its parent's path and its own frame. Only the canonicalization is
+ * shared.
  */
 
 import { createHash } from "node:crypto";
