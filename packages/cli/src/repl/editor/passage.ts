@@ -100,7 +100,7 @@ export interface PassageEditSpan {
   readonly inserted: string;
 }
 
-/** Input handed to a passage program for one Ask Sidekick request. */
+/** Input handed to a passage program for one change request. */
 export interface PassageRequest {
   readonly path: string;
   readonly range: PassageRange;
@@ -114,7 +114,7 @@ export interface PassageResult {
   readonly turn: SidekickTurn;
 }
 
-/** Observable lifecycle of one Ask Sidekick passage run. */
+/** Observable lifecycle of one passage change run. */
 export type PassageStatus =
   | {
       readonly state: "queued";
@@ -131,7 +131,7 @@ export type PassageStatus =
   | { readonly state: "cancelled"; readonly reason: string }
   | { readonly state: "failed"; readonly reason: string };
 
-/** Handle for one in-flight or settled Ask Sidekick passage request. */
+/** Handle for one in-flight or settled passage change. */
 export interface PassageRun {
   readonly status: PassageStatus;
   readonly completion: Operation<Result<PassageResult>>;
@@ -142,7 +142,7 @@ export interface PassageRun {
   cancel(reason?: "human"): Operation<void>;
 }
 
-/** Boundary a passage interaction program implements for Ask Sidekick. */
+/** Boundary a passage interaction program implements for Change. */
 export interface PassageProgram {
   start(request: PassageRequest): Operation<Result<PassageRun>>;
 }
@@ -289,7 +289,7 @@ function admitsExpression(expression: string, scope: TemplateScope): boolean {
 }
 
 function refuseTemplate(reason: string): Result<void> {
-  return Err(new PassageRequestError(`Ask Sidekick template ${reason}`));
+  return Err(new PassageRequestError(`Change template ${reason}`));
 }
 
 function admitProps(segment: ComponentElement, scope: TemplateScope): Result<void> {
@@ -425,7 +425,7 @@ export function* admitTemplate(source: string): Operation<Result<void>> {
   } catch (error) {
     return Err(
       new PassageRequestError(
-        error instanceof Error ? error.message : "Could not read the Ask Sidekick template.",
+        error instanceof Error ? error.message : "Could not read the Change template.",
         { cause: error },
       ),
     );
@@ -433,7 +433,7 @@ export function* admitTemplate(source: string): Operation<Result<void>> {
 }
 
 function refuseTemplateEffect(capability: string): never {
-  throw new PassageRequestError(`Ask Sidekick template does not allow ${capability}.`);
+  throw new PassageRequestError(`Change template does not allow ${capability}.`);
 }
 
 function* installNoEffectsBoundary(): Operation<void> {
@@ -607,14 +607,14 @@ export function* runChangeWithSidekick(
       );
       const replacement = yield* collect(execution);
       if (!asked) {
-        return Err(new PassageRequestError("Ask Sidekick template returned without asking."));
+        return Err(new PassageRequestError("Change template returned without asking."));
       }
       return typeof replacement === "string"
         ? Ok(replacement)
-        : Err(new PassageRequestError("Ask Sidekick template did not return text."));
+        : Err(new PassageRequestError("Change template did not return text."));
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Ask Sidekick could not finish.";
+    const message = error instanceof Error ? error.message : "Change could not finish.";
     return Err(
       asked
         ? new PassageReplyError(message, { cause: error })
@@ -739,7 +739,7 @@ function isCancelledError(error: Error, cancelledByRun: boolean): boolean {
 }
 
 /**
- * Built-in Ask Sidekick passage program backed by the live `SidekickDispatch` queue.
+ * Built-in passage change program backed by the live `SidekickDispatch` queue.
  *
  * One request is one Sidekick exchange. The packaged template decides what each raw reply is worth,
  * and a correction it asks for is the exchange's next turn. The runs belong to the calling scope.
@@ -774,7 +774,7 @@ export function* createBuiltinPassageProgram(
       } catch (error) {
         return Err(
           new PassageRequestError(
-            error instanceof Error ? error.message : "Could not read the Ask Sidekick template.",
+            error instanceof Error ? error.message : "Could not read the Change template.",
             { cause: error },
           ),
         );

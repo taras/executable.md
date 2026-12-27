@@ -80,10 +80,10 @@ function replacing(replacement: string): string {
 function* asked(page: ReplPage, from: string, to: string, reply: string): Operation<string> {
   const shown = page.screen();
   yield* page.drag(cell(shown, from), cell(shown, to, to.length - 1));
-  yield* page.until("Ask Sidekick", (one) => one.shows("Ask Sidekick"));
+  yield* page.until("Change", (one) => one.shows("Change"));
   const turn = page.repl.fake.prompts.length + 1;
   page.repl.fake.script({ reply, held: true });
-  yield* page.press("Ask Sidekick");
+  yield* page.press("Change");
   yield* page.type("Tighten");
   yield* page.until("the instruction", (one) => one.shows("Tighten"));
   yield* page.key("Enter");
@@ -127,12 +127,12 @@ for (const size of EDITOR_SIZES) {
       const { page } = yield* openDocument(size, UNFORMATTED.join("\n"));
       const shown = page.screen();
       yield* page.drag(cell(shown, "the risks."), cell(shown, "Then", 3));
-      yield* page.until("Ask Sidekick", (one) => one.shows("Ask Sidekick"));
+      yield* page.until("Change", (one) => one.shows("Change"));
       yield* pressed(page, "Format", INDENTED);
 
       const turn = page.repl.fake.prompts.length + 1;
       page.repl.fake.script({ reply: "<Output>Nothing.</Output>", held: true });
-      yield* page.press("Ask Sidekick");
+      yield* page.press("Change");
       yield* page.type("Tighten");
       yield* page.until("the instruction", (one) => one.shows("Tighten"));
       yield* page.key("Enter");
@@ -214,7 +214,7 @@ for (const size of EDITOR_SIZES) {
       yield* page.press("Keep mine");
       yield* page.until("the choice made", (one) => !one.shows("Keep mine"));
       yield* page.click(cell(page.screen(), "# Release"));
-      const kept = yield* page.until("no selection", (one) => !one.shows("Ask Sidekick"));
+      const kept = yield* page.until("no selection", (one) => !one.shows("Change"));
       expect(text(kept, 10)).toEqual(FORMATTED);
     });
   });

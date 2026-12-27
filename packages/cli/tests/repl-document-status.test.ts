@@ -44,8 +44,8 @@ function replacing(text: string): string {
 function* asked(page: ReplPage, instruction: string): Operation<void> {
   const shown = page.screen();
   yield* page.drag(cell(shown, "one"), cell(shown, "two", 2));
-  yield* page.until("Ask Sidekick", (one) => one.shows("Ask Sidekick"));
-  yield* page.press("Ask Sidekick");
+  yield* page.until("Change", (one) => one.shows("Change"));
+  yield* page.press("Change");
   yield* page.type(instruction);
   yield* page.until("the instruction", (one) => one.shows(instruction));
   yield* page.key("Enter");
@@ -80,12 +80,14 @@ for (const size of EDITOR_SIZES) {
       page.repl.fake.script({ reply: replacing("never"), manual: true });
       yield* asked(page, "Tighten");
       yield* page.repl.fake.startedTurns(turn);
-      const first = yield* page.until("the time", (one) => /Asking.* · \ds/.test(one.rows.join()));
+      const first = yield* page.until("the time", (one) =>
+        /Changing.* · \ds/.test(one.rows.join()),
+      );
       const at = cell(first, "two").row + 1;
-      expect(row(first, at)).toMatch(/ {4}[⠋⠙⠹⠸] Asking (Sidekick )?· \ds .*Stop$/);
+      expect(row(first, at)).toMatch(/ {4}[⠋⠙⠹⠸] Changing · \ds .*Stop$/);
       expect(barred(first)).toEqual(["3▎", "4▎"]);
       const later = yield* page.until("two seconds", (one) =>
-        /Asking.* · [2-9]s/.test(one.rows.join()),
+        /Changing.* · [2-9]s/.test(one.rows.join()),
       );
       expect(gutter(later)).toEqual(gutter(first));
       expect(cell(later, " Stop").row).toBe(at);
@@ -94,7 +96,7 @@ for (const size of EDITOR_SIZES) {
       yield* pressed(page, "Stop");
       const stopped = yield* page.until("Stopped", (one) => one.shows("■ Stopped."));
       expect(stopped.shows("Your text is")).toBe(true);
-      expect(stopped.shows("Ask again")).toBe(true);
+      expect(stopped.shows("Try again")).toBe(true);
       expect(barred(stopped)).toEqual(["3▎", "4▎"]);
       expect(stopped.shows("Edited")).toBe(false);
     });
@@ -123,7 +125,7 @@ for (const size of EDITOR_SIZES) {
       yield* page.type("twenty-");
       yield* page.until("the edited passage", (one) => one.shows("twenty-two"));
       const before = page.repl.fake.prompts.length;
-      yield* pressed(page, "Ask again");
+      yield* pressed(page, "Try again");
       const reopened = yield* page.until("the instruction again", (one) =>
         one.shows("│ Tighten this"),
       );
@@ -151,7 +153,7 @@ for (const size of EDITOR_SIZES) {
       page.repl.fake.script({ reply: replacing("never"), manual: true });
       yield* asked(page, "Tighten");
       yield* page.repl.fake.startedTurns(turn);
-      yield* page.until("Stop", (one) => /Asking.*Stop/.test(row(one, cell(one, "two").row + 1)));
+      yield* page.until("Stop", (one) => /Changing.*Stop/.test(row(one, cell(one, "two").row + 1)));
       yield* pressed(page, "Stop");
       yield* page.until("Stopped", (one) => one.shows("■ Stopped."));
       // The passage is still selected, so one key deletes it.
@@ -160,7 +162,7 @@ for (const size of EDITOR_SIZES) {
         "the text gone",
         (one) => one.found("two", { within: documentPane(one) }) === 0,
       );
-      yield* pressed(page, "Ask again");
+      yield* pressed(page, "Try again");
       yield* page.type("x");
       const kept = yield* page.until("typing in the text", (one) => one.shows("3▎x"));
       expect(kept.shows("■ Stopped.")).toBe(true);
@@ -204,7 +206,7 @@ for (const size of EDITOR_SIZES) {
       const held = yield* page.until("held", (shown) => shown.shows("◌ Held · Sidekick stopped"));
       expect(held.shows(" Cancel")).toBe(true);
       yield* pressed(page, "Cancel");
-      const cancelled = yield* page.until("the button", (shown) => shown.shows("Ask Sidekick"));
+      const cancelled = yield* page.until("the button", (shown) => shown.shows("Change"));
       expect(barred(cancelled)).toEqual([]);
     });
 
@@ -247,8 +249,8 @@ describe("Passage request status in a narrow pane", () => {
           range: { from: 0, to: 1 },
           span: { from: 1, to: 1 },
           state: "working",
-          status: "Asking Sidekick",
-          short: "Asking",
+          status: "Changing a line",
+          short: "Changing",
           started: 0,
           controls: [],
         },
@@ -263,9 +265,9 @@ describe("Passage request status in a narrow pane", () => {
       expect(fitted.value?.said).toHaveLength(1);
       return fitted.value?.said[0] ?? "";
     }
-    expect(yield* said(4)).toBe("Asking Sidekick · 4s");
-    expect(yield* said(59)).toBe("Asking Sidekick · 59s");
-    expect(yield* said(65)).toBe("Asking · 1m 05s");
+    expect(yield* said(4)).toBe("Changing a line · 4s");
+    expect(yield* said(59)).toBe("Changing a line · 59s");
+    expect(yield* said(65)).toBe("Changing · 1m 05s");
   });
 
   it("shows the start of a long reason without measuring the rest of it", function* () {

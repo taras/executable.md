@@ -41,11 +41,11 @@ function* pressed(page: ReplPage, label: string): Operation<void> {
 function* replaced(page: ReplPage, from: string, to: string, text: string): Operation<void> {
   const shown = page.screen();
   yield* page.drag(cell(shown, from), cell(shown, to, to.length - 1));
-  yield* page.until("Ask Sidekick", (one) => one.shows("Ask Sidekick"));
+  yield* page.until("Change", (one) => one.shows("Change"));
   page.repl.fake.script({
     reply: JSON.stringify({ replacement: text }),
   });
-  yield* page.press("Ask Sidekick");
+  yield* page.press("Change");
   yield* page.type("Rewrite");
   yield* page.until("the instruction", (one) => one.shows("Rewrite"));
   yield* page.key("Enter");

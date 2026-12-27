@@ -20038,7 +20038,7 @@ function saidRows(
   });
 }
 
-/** The Ask Sidekick trigger, inline instruction box, status or conflict below the passage. */
+/** The Change trigger, inline instruction box, status or conflict below the passage. */
 function documentPassageItems(
   document: ReplDocumentReading,
   focused: string | undefined,

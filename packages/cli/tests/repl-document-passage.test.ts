@@ -189,7 +189,7 @@ function* openViaNormalSidekick(
   }
 }
 
-describe("Ask Sidekick built-in passage program", () => {
+describe("Change built-in passage program", () => {
   beforeEach(journalBeforeEach(OWNER));
 
   it("derives inclusive 1-based line bounds including selections ending on a newline", function* () {
@@ -1094,7 +1094,7 @@ describe("Ask Sidekick built-in passage program", () => {
   });
 });
 
-describe("Editor service Ask Sidekick integration", () => {
+describe("Editor service Change integration", () => {
   beforeEach(journalBeforeEach(OWNER));
 
   function* selectSubstring(
@@ -1385,7 +1385,7 @@ describe("Editor service Ask Sidekick integration", () => {
     }
     expect(editor.current?.caret.value).toBe(doc);
     yield* editor.use("ask-dismiss");
-    // Selection is still on "Alpha", so Ask Sidekick is offered again.
+    // Selection is still on "Alpha", so Change is offered again.
     expect(editor.current?.passage?.kind).toBe("ready");
 
     // 2. Close/switch while working cancels and never applies a reply to another document.
@@ -1428,7 +1428,7 @@ describe("Editor service Ask Sidekick integration", () => {
       expect(held.owner.questions.pending).toBeDefined();
     });
     const keepQuestion = held.owner.questions.pending!;
-    expect(keepQuestion.message).toContain("queued Ask Sidekick request");
+    expect(keepQuestion.message).toContain("queued change");
     expect(keepQuestion.submit({ answer: "Not now" }).kind).toBe("answered");
     expect((yield* keepBlocker.value.completion).ok).toBe(true);
     // Queued passage now runs next and applies to docs/release.md.
@@ -1465,7 +1465,7 @@ describe("Editor service Ask Sidekick integration", () => {
       expect(held.owner.questions.pending).toBeDefined();
     });
     const question = held.owner.questions.pending!;
-    expect(question.message).toContain("queued Ask Sidekick request");
+    expect(question.message).toContain("queued change");
     expect(question.submit({ answer: "Discard" }).kind).toBe("answered");
     const blockerDone = yield* blocker.value.completion;
     expect(blockerDone.ok).toBe(true);
@@ -1731,7 +1731,7 @@ for (const size of [
   { columns: 120, rows: 30 },
   { columns: 72, rows: 20 },
 ]) {
-  describe(`Mounted Ask Sidekick at ${size.columns}x${size.rows}`, () => {
+  describe(`Mounted Change at ${size.columns}x${size.rows}`, () => {
     beforeEach(journalBeforeEach(OWNER));
 
     it("selects a passage, asks inline, allows unrelated edits and hiding the pane, applies literal XMD with Undo and Save", function* () {
@@ -1745,18 +1745,18 @@ for (const size of [
       yield* openMountedDocument(page, "docs/release.md", "In Rounds.");
       yield* page.until("document visible", (one) => one.shows("3 Old passage."));
 
-      // Pointer selection offers Ask Sidekick over the blank line 4, between lines 3 and 5.
+      // Pointer selection offers Change over the blank line 4, between lines 3 and 5.
       yield* dragText(page, "Old passage.");
-      yield* page.until("Ask Sidekick trigger", (one) => one.shows("Ask Sidekick"));
+      yield* page.until("Change trigger", (one) => one.shows("Change"));
       expect(page.screen().locate("3 Old passage.").row).toBeLessThan(
-        page.screen().locate("Ask Sidekick").row,
+        page.screen().locate("Change").row,
       );
-      expect(page.screen().locate("Ask Sidekick").row).toBeLessThan(
+      expect(page.screen().locate("Change").row).toBeLessThan(
         page.screen().locate("5 Footer line.").row,
       );
 
-      // Activating Ask Sidekick opens the inline instruction box (not Sidekick's Message composer).
-      yield* page.press("Ask Sidekick");
+      // Activating Change opens the inline instruction box (not Sidekick's Message composer).
+      yield* page.press("Change");
       yield* page.until(
         "inline Ask box",
         (one) => one.shows("What should change?") && one.shows("Cancel"),
@@ -1782,12 +1782,12 @@ for (const size of [
       yield* page.repl.fake.startedTurns(askTurn);
       yield* page.until(
         "working status below passage",
-        (one) => one.shows("Asking Sidekick ·") && one.shows("Stop"),
+        (one) => one.shows("Changing ·") && one.shows("Stop"),
       );
       expect(page.screen().locate("3▎Old passage.").row).toBeLessThan(
-        page.screen().locate("Asking Sidekick ·").row,
+        page.screen().locate("Changing ·").row,
       );
-      expect(page.screen().locate("Asking Sidekick ·").row).toBeLessThan(
+      expect(page.screen().locate("Changing ·").row).toBeLessThan(
         page.screen().locate("5 Footer line.").row,
       );
 
@@ -1803,12 +1803,12 @@ for (const size of [
       yield* page.press("+ New Round");
       yield* page.until(
         "draft hides document targets",
-        (one) => one.focuses("New round draft") && !one.shows("Asking Sidekick ·"),
+        (one) => one.focuses("New round draft") && !one.shows("Changing ·"),
       );
       yield* page.press("Open", { onRow: "docs/release.md  Edited" });
       yield* page.until(
         "document returns with live status",
-        (one) => one.shows("1 Note # Release") && one.shows("Asking Sidekick ·"),
+        (one) => one.shows("1 Note # Release") && one.shows("Changing ·"),
       );
 
       // Release Sidekick: literal replacement applies to shifted line 3, keeping line 1 edit intact.
@@ -1819,7 +1819,7 @@ for (const size of [
           one.shows("3▎New <File /> text.") &&
           one.shows("1 Note # Release") &&
           one.shows("docs/release.md  Edited") &&
-          !one.shows("Asking Sidekick ·"),
+          !one.shows("Changing ·"),
       );
 
       // Buffer edit only: disk stays untouched until explicit Save.
@@ -1855,7 +1855,7 @@ for (const size of [
   });
 }
 
-describe("Mounted Ask Sidekick conflict, cancellation and running Round independence", () => {
+describe("Mounted Change conflict, cancellation and running Round independence", () => {
   beforeEach(journalBeforeEach(OWNER));
 
   it("handles Escape/Stop cancellation, Keep mine and Use Sidekick's conflicts, and runs independently beside a live Round", function* () {
@@ -1895,12 +1895,12 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
     // 1. Escape cancels inline drafting without sending anything to Sidekick.
     const promptsBeforeEscape = page.repl.fake.prompts.length;
     yield* dragText(page, "Original text.");
-    yield* page.until("Ask Sidekick ready", (one) => one.shows("Ask Sidekick"));
-    yield* page.press("Ask Sidekick");
+    yield* page.until("Change ready", (one) => one.shows("Change"));
+    yield* page.press("Change");
     yield* page.until("drafting open", (one) => one.shows("What should change?"));
     yield* page.type("never sent");
     yield* page.key("Escape");
-    yield* page.until("drafting cancelled", (one) => one.shows("Ask Sidekick"));
+    yield* page.until("drafting cancelled", (one) => one.shows("Change"));
     expect(page.repl.fake.prompts).toHaveLength(promptsBeforeEscape);
 
     // 2. Working Stop cancels active passage request, shows Stopped, and Dismiss clears it.
@@ -1909,13 +1909,13 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
       reply: passageReply("Never applied."),
       manual: true,
     });
-    yield* page.press("Ask Sidekick");
+    yield* page.press("Change");
     yield* page.until("drafting for stop", (one) => one.shows("What should change?"));
     yield* page.type("Rewrite");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(stopTurn);
-    yield* page.until("working before stop", (one) => one.shows("Asking Sidekick ·"));
-    const workingRow = page.screen().locate("Asking Sidekick ·");
+    yield* page.until("working before stop", (one) => one.shows("Changing ·"));
+    const workingRow = page.screen().locate("Changing ·");
     yield* page.press("Stop", {
       within: {
         top: workingRow.row,
@@ -1939,12 +1939,12 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
       reply: passageReply("Sidekick pick."),
       held: true,
     });
-    yield* page.press("Ask Sidekick");
+    yield* page.press("Change");
     yield* page.until("drafting conflict 1", (one) => one.shows("What should change?"));
     yield* page.type("Polish");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn1);
-    yield* page.until("working conflict 1", (one) => one.shows("Asking Sidekick ·"));
+    yield* page.until("working conflict 1", (one) => one.shows("Changing ·"));
 
     // Edit inside the anchored passage while Sidekick works.
     const lineRow = page.screen().locate("3▎Original text.");
@@ -1983,18 +1983,18 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
 
     // 4. Overlap conflict + Use Sidekick's applies as one undoable edit while Round 1 still runs.
     yield* dragText(page, "Original human text.");
-    yield* page.until("Ask Sidekick again", (one) => one.shows("Ask Sidekick"));
+    yield* page.until("Change again", (one) => one.shows("Change"));
     const conflictTurn2 = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
       reply: passageReply("Final Sidekick text."),
       held: true,
     });
-    yield* page.press("Ask Sidekick");
+    yield* page.press("Change");
     yield* page.until("drafting conflict 2", (one) => one.shows("What should change?"));
     yield* page.type("Tighten");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn2);
-    yield* page.until("working conflict 2", (one) => one.shows("Asking Sidekick ·"));
+    yield* page.until("working conflict 2", (one) => one.shows("Changing ·"));
 
     const lineRow2 = page.screen().locate("3▎Original human text.");
     const inPassage2 = {
@@ -2031,10 +2031,10 @@ describe("Mounted Ask Sidekick conflict, cancellation and running Round independ
   });
 });
 
-describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", () => {
+describe("Mounted Change inline placement on wrapped passage at 72x20", () => {
   beforeEach(journalBeforeEach(OWNER));
 
-  it("offers Ask Sidekick over the next line and inserts instruction, status and conflict under a wrapped passage above following text, preserves pointer/keyboard mapping below the gap, and clips when offscreen", function* () {
+  it("offers Change over the next line and inserts instruction, status and conflict under a wrapped passage above following text, preserves pointer/keyboard mapping below the gap, and clips when offscreen", function* () {
     const project = yield* useTemporary("xmd-mounted-ask-inline-");
     yield* ensureDir(join(project, "docs"));
     const file = join(project, "docs/release.md");
@@ -2073,14 +2073,14 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
       row: wrapEnd.row,
       column: wrapEnd.column + "publishing.".length - 1,
     });
-    yield* page.until("Ask Sidekick below wrapped line", (one) => one.shows("Ask Sidekick"));
+    yield* page.until("Change below wrapped line", (one) => one.shows("Change"));
 
     // The button stands over the start of line 4 and moves nothing.
-    expect(page.screen().locate("4  Ask Sidekick ").row).toBe(wrapEnd.row + 1);
+    expect(page.screen().locate("4  Change ").row).toBe(wrapEnd.row + 1);
     expect(page.screen().locate("5 Line 5 tail text.").row).toBe(wrapEnd.row + 2);
 
     // Open inline instruction directly below the wrapped line and above line 4.
-    yield* page.press("Ask Sidekick");
+    yield* page.press("Change");
     yield* page.until(
       "Ask input inline above line 4",
       (one) => one.shows("What should change?") && one.shows("Cancel"),
@@ -2105,10 +2105,10 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     yield* page.repl.fake.startedTurns(askTurn);
     yield* page.until(
       "working status inline above line 4",
-      (one) => one.shows("Asking Sidekick ·") && one.shows("Stop"),
+      (one) => one.shows("Changing ·") && one.shows("Stop"),
     );
 
-    const workingRow = page.screen().locate("Asking Sidekick ·").row;
+    const workingRow = page.screen().locate("Changing ·").row;
     const stopRow = page.screen().locate("Stop").row;
     const line4AfterWorking = page.screen().locate("4 Following line four stays below.").row;
     expect(workingRow).toBe(wrapEnd.row + 1);
@@ -2142,8 +2142,7 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
     }
     yield* page.until(
       "offscreen anchor clips inline status while lower lines fill viewport",
-      (one) =>
-        one.shows("18 Line 18 tail text.") && !one.shows("Asking Sidekick ·") && !one.shows("Stop"),
+      (one) => one.shows("18 Line 18 tail text.") && !one.shows("Changing ·") && !one.shows("Stop"),
     );
 
     // Navigate back up to line 3: inline status reappears directly below wrapped line 3 and above line 4.
@@ -2154,11 +2153,11 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
       "inline status returns when anchor scrolls back into view",
       (one) =>
         one.shows("before publishing.") &&
-        one.shows("Asking Sidekick ·") &&
+        one.shows("Changing ·") &&
         one.shows("4 Following line four still stays below."),
     );
     const returnedWrapEnd = page.screen().locate("publishing.").row;
-    const returnedWorking = page.screen().locate("Asking Sidekick ·").row;
+    const returnedWorking = page.screen().locate("Changing ·").row;
     const returnedLine4 = page.screen().locate("4 Following line four still stays below.").row;
     expect(returnedWorking).toBe(returnedWrapEnd + 1);
     expect(returnedLine4).toBe(returnedWorking + 1);
@@ -2201,7 +2200,7 @@ describe("Mounted Ask Sidekick inline placement on wrapped passage at 72x20", ()
   });
 });
 
-describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x20", () => {
+describe("Mounted Change multi-line conflict proposal and traversal at 72x20", () => {
   beforeEach(journalBeforeEach(OWNER));
 
   it("exposes verbatim leading/trailing/blank and wrapped lines, traverses beyond the first viewport, keeps Keep mine / Use Sidekick's reachable, and applies verbatim", function* () {
@@ -2229,19 +2228,19 @@ describe("Mounted Ask Sidekick multi-line conflict proposal and traversal at 72x
     yield* page.until("document ready", (one) => one.shows("3 Original text."));
 
     yield* dragText(page, "Original text.");
-    yield* page.until("Ask Sidekick ready", (one) => one.shows("Ask Sidekick"));
+    yield* page.until("Change ready", (one) => one.shows("Change"));
 
     const conflictTurn = page.repl.fake.prompts.length + 1;
     page.repl.fake.script({
       reply: passageReply(tallReplacement),
       held: true,
     });
-    yield* page.press("Ask Sidekick");
+    yield* page.press("Change");
     yield* page.until("Ask input ready", (one) => one.shows("What should change?"));
     yield* page.type("Expand with blank lines");
     yield* page.key("Enter");
     yield* page.repl.fake.startedTurns(conflictTurn);
-    yield* page.until("working on line 3", (one) => one.shows("Asking Sidekick ·"));
+    yield* page.until("working on line 3", (one) => one.shows("Changing ·"));
 
     // Trigger overlap conflict inside line 3 while Sidekick works.
     const line3 = page.screen().locate("3▎Original text.");
