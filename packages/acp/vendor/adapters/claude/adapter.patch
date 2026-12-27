@@ -227,6 +227,24 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                }
                // ...and promote an already-orphaned command: once dispatched,
                // a bare `cancelled` no longer means "dropped without running".
+@@ -2943,7 +3058,7 @@
+                 // updated Fast mode state; reconcile it with what we seeded at
+                 // session creation.
+                 await this.syncFastModeState(
+-                  message.session_id,
++                  params.sessionId,
+                   session,
+                   message.fast_mode_state,
+                   message.fast_mode_disabled_reason,
+@@ -2959,7 +3074,7 @@
+                 ) {
+                   session.terminalSlashCommands = message.terminal_slash_commands;
+                   try {
+-                    await this.sendAvailableCommandsUpdate(message.session_id);
++                    await this.sendAvailableCommandsUpdate(params.sessionId);
+                   } catch (error) {
+                     // Advisory reconcile only — the client keeps its current
+                     // (unfiltered) list; never fail the turn over it.
 @@ -2968,45 +3083,34 @@
                  }
                  break;
@@ -252,7 +270,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
 -                  // The SDK signals manual `/compact` completion with a status
 -                  // message carrying `compact_result`, not the `compact_boundary`
 -                  // message (which only fires when there's content to compact).
-+                  await completeCompaction(message.session_id, compactionId!);
++                  await completeCompaction(params.sessionId, compactionId!);
                    compactionInProgress = false;
 -                  await sendUpdate({
 -                    sessionId: message.session_id,
@@ -286,13 +304,13 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
 +                  if (compactionId === undefined || compactionHadBoundary) {
 +                    compactionId = boundaryId;
 +                  }
-+                  await completeCompaction(message.session_id, compactionId);
++                  await completeCompaction(params.sessionId, compactionId);
 +                  compactionHadBoundary = true;
 +                }
                  // Refresh the displayed usage immediately so the client doesn't
                  // keep showing the stale pre-compaction size (e.g. "944k/1m")
                  // right after the user sees "Compacting completed", which is
-@@ -3025,9 +3129,6 @@
+@@ -3025,15 +3129,12 @@
                  // compaction frees occupancy, it doesn't change the model's
                  // window.
                  //
@@ -302,6 +320,67 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                  const usedTokens = await fetchContextUsedTokens(session.query, this.logger);
                  lastAssistantUsage = null;
                  lastAssistantTotalUsage = usedTokens ?? 0;
+                 session.contextUsedTokens = usedTokens ?? 0;
+                 await sendUpdate({
+-                  sessionId: message.session_id,
++                  sessionId: params.sessionId,
+                   update: {
+                     sessionUpdate: "usage_update",
+                     used: lastAssistantTotalUsage,
+@@ -3044,7 +3145,7 @@
+               }
+               case "local_command_output": {
+                 await sendUpdate({
+-                  sessionId: message.session_id,
++                  sessionId: params.sessionId,
+                   update: {
+                     sessionUpdate: "agent_message_chunk",
+                     content: { type: "text", text: message.content },
+@@ -3193,7 +3294,7 @@
+                   ? "Recalled synthesized memory"
+                   : `Recalled ${count} ${count === 1 ? "memory" : "memories"}`;
+                 await sendUpdate({
+-                  sessionId: message.session_id,
++                  sessionId: params.sessionId,
+                   update: {
+                     sessionUpdate: "tool_call",
+                     toolCallId: message.uuid,
+@@ -3220,7 +3321,7 @@
+                 // it's authoritative, and re-querying supportedCommands()
+                 // would just return the same list with an extra round-trip.
+                 await sendUpdate({
+-                  sessionId: message.session_id,
++                  sessionId: params.sessionId,
+                   update: {
+                     sessionUpdate: "available_commands_update",
+                     availableCommands: getAvailableSlashCommands(
+@@ -3271,7 +3372,7 @@
+                   : undefined;
+                 const reason = message.decision_reason ?? message.message;
+                 await sendUpdate({
+-                  sessionId: message.session_id,
++                  sessionId: params.sessionId,
+                   update: {
+                     sessionUpdate: "tool_call_update",
+                     toolCallId: message.tool_use_id,
+@@ -3312,7 +3413,7 @@
+                     ? message.content
+                     : `**${message.level[0].toUpperCase()}${message.level.slice(1)}:** ${message.content}`;
+                 await sendUpdate({
+-                  sessionId: message.session_id,
++                  sessionId: params.sessionId,
+                   update: {
+                     sessionUpdate: "agent_message_chunk",
+                     content: { type: "text", text },
+@@ -3469,7 +3570,7 @@
+                   });
+                 } else {
+                   await sendUpdate({
+-                    sessionId: message.session_id,
++                    sessionId: params.sessionId,
+                     update: {
+                       sessionUpdate: "agent_message_chunk",
+                       content: {
 @@ -3936,8 +4037,9 @@
                    // they exit at the early break above — so no background
                    // prose can be injected into the feed.)
@@ -340,6 +419,24 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
                lastAssistantUsage = snapshotFromUsage(message.message.usage);
                lastAssistantTotalUsage = totalTokens(lastAssistantUsage);
                session.contextUsedTokens = lastAssistantTotalUsage;
+@@ -4532,7 +4646,7 @@
+               break;
+             }
+             await sendUpdate({
+-              sessionId: message.session_id,
++              sessionId: params.sessionId,
+               update: {
+                 sessionUpdate: "tool_call_update",
+                 toolCallId,
+@@ -4563,7 +4677,7 @@
+           case "rate_limit_event": {
+             if (lastAssistantTotalUsage !== null) {
+               await sendUpdate({
+-                sessionId: message.session_id,
++                sessionId: params.sessionId,
+                 update: {
+                   sessionUpdate: "usage_update",
+                   used: lastAssistantTotalUsage,
 @@ -4946,9 +5060,21 @@
      }
      session.queryClosed = true;

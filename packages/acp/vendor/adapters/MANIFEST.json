@@ -41,7 +41,7 @@
       "contract": "_meta.claudeCode.assistantMessageUuid",
       "materializationContract": "session_info_update _meta[executablemd.session-materialization/v1]",
       "byteLength": 2006701,
-      "sha256": "e8844df33867f4f75e885f7aa73f2f29ff89ff08af4690495ab56b1c09592d58",
+      "sha256": "e581028c65ca020e71d18e1cbe851d1236812659bdb664b5f6df5543a734926a",
       "files": [
         "package/LICENSE",
         "package/README.md",

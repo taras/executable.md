@@ -46,6 +46,7 @@ import { createEmbeddedAdapters } from "../src/adapter-snapshots.ts";
 const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const FAKE_CODEX = join(FIXTURES, "fake-codex-app-server.cjs");
 const FAKE_CLAUDE = join(FIXTURES, "fake-claude-cli.cjs");
+const FAKE_PLAN_CLAUDE = join(FIXTURES, "fake-plan-claude-cli.cjs");
 
 /** One ACP conversation with a spawned adapter. */
 interface Adapter {
@@ -74,6 +75,7 @@ function useAdapter(
   provider: string,
   environment: Record<string, string>,
   prepare?: (entry: string) => Operation<void>,
+  answer: (method: string, params: unknown) => unknown = () => ({}),
 ): Operation<Adapter> {
   return resource(function* (provide) {
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd ea ")));
@@ -161,9 +163,10 @@ function useAdapter(
           continue;
         }
         // The adapter asks its client for things too. Answering permissively
-        // keeps the turn moving; none of it is what these cases assert on.
+        // keeps the turn moving, unless a case states the answer it is about.
         if (typeof id === "number" && typeof message["method"] === "string") {
-          processChild.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: {} })}\n`);
+          const result = answer(message["method"], message["params"]);
+          processChild.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
         }
       }
     };
@@ -256,6 +259,10 @@ function acceptances(adapter: Adapter): string[] {
     return typeof sessionId === "string" ? [sessionId] : [];
   });
 }
+
+const PermissionQuestion = z.object({
+  options: z.array(z.object({ optionId: z.string(), name: z.string() })),
+});
 
 const CODEX_ENV = { CODEX_PATH: FAKE_CODEX };
 
@@ -698,6 +705,39 @@ describe("Tier EA — the embedded adapters' prompt-response metadata", () => {
 
     expect(acceptances(adapter).slice().sort()).toEqual([first, second].sort());
     expect(first).not.toBe(second);
+  });
+
+  it("EA19: after a clear-context approval Claude's notices still name the ACP session", function* () {
+    const choices: string[] = [];
+    const adapter = yield* useAdapter(
+      "claude",
+      { CLAUDE_CODE_EXECUTABLE: FAKE_PLAN_CLAUDE },
+      undefined,
+      (method, params) => {
+        if (method !== "session/request_permission") {
+          return {};
+        }
+        const { options } = PermissionQuestion.parse(params);
+        const cleared = options.find((option) => option.name.includes("clear context"));
+        if (cleared === undefined) {
+          return { outcome: { outcome: "cancelled" } };
+        }
+        choices.push(cleared.name);
+        return { outcome: { outcome: "selected", optionId: cleared.optionId } };
+      },
+    );
+    yield* initialize(adapter);
+    const sessionId = yield* openSession(adapter);
+
+    const response = yield* prompt(adapter, sessionId);
+
+    expect(choices).toHaveLength(1);
+    expect(response["stopReason"]).toBe("end_turn");
+    // A client knows only the session it opened, and drops an update for another.
+    expect(adapter.updates.filter((update) => update["sessionId"] !== sessionId)).toEqual([]);
+    expect(JSON.stringify(adapter.updates)).toContain("Stop hook blocked: run the linter first");
+    expect(JSON.stringify(adapter.updates).match(/"compaction_update"/g)).toHaveLength(1);
+    expect(acceptances(adapter)).toEqual([sessionId]);
   });
 
   it("EA8: Codex reports acceptance for a turn a command started", function* () {
