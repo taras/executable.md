@@ -632,6 +632,7 @@ export interface SidekickRequest {
    */
   readonly turn: number | undefined;
   readonly payloadUnreconstructable?: true;
+  readonly question?: { readonly text: string; readonly display: string };
 }
 
 /**
@@ -728,7 +729,7 @@ export function retryable(
       ),
     );
   }
-  return Ok(asked.text);
+  return Ok(request?.question?.text ?? asked.text);
 }
 
 /** What the chat shows for a composed request, or `undefined` for every other request. */
@@ -764,6 +765,7 @@ export function requestsFromHistory(
     outcomes: number;
     carriedFeedback?: true;
     payloadUnreconstructable?: true;
+    question?: SidekickRequest["question"];
   }[] = [];
   /** The request whose records are still being read, per conversation. */
   const current = new Map<string, (typeof requests)[number]>();
@@ -785,6 +787,11 @@ export function requestsFromHistory(
         message: record.kind === "message" ? record.turn : undefined,
         turn: undefined,
         outcomes: 0,
+        ...(record.kind === "message" &&
+        record.answerOnly === true &&
+        typeof record.display === "string"
+          ? { question: Object.freeze({ text: record.text, display: record.display }) }
+          : {}),
       };
       requests.push(began);
       // Only this conversation's. A request in one conversation says nothing
@@ -845,6 +852,7 @@ export function requestsFromHistory(
           at: held.at,
           message: held.message,
           turn: held.turn,
+          ...(held.question === undefined ? {} : { question: held.question }),
           ...(held.payloadUnreconstructable === true
             ? { payloadUnreconstructable: true as const }
             : {}),
@@ -1036,7 +1044,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   /** The saved turns whose reply is an answer to parse rather than chat. */
   const composed = new Set<string>(
     requests.value.flatMap((request) =>
-      request.turn === undefined || displayOf(records, request) === undefined
+      request.turn === undefined ||
+      request.question !== undefined ||
+      displayOf(records, request) === undefined
         ? []
         : [`${request.conversation}\u0000${request.turn}`],
     ),
@@ -1337,7 +1347,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           message: record.turn,
           turn: began.get(index)?.turn ?? null,
           text: record.display ?? record.text,
-          ...(record.display === undefined ? {} : { composed: true as const }),
+          ...(record.display === undefined || record.answerOnly === true
+            ? {}
+            : { composed: true as const }),
         });
         break;
       case "event": {

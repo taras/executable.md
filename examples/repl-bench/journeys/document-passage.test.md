@@ -151,9 +151,28 @@ release channel.
         <Terminal.WaitForText text="Format: " />
         <Terminal.WaitForText text="16 <Prompt>Check the tests." />
         <Terminal.Screenshot name={"format-" + size.join("x")} />
+
+        {/* Ask about the live selection and read the answer in Sidekick */}
+        <Terminal.WaitForText text="16 <Prompt>Check" as="questionLine" />
+        <Terminal.Click at={{row: questionLine.row, column: questionLine.column + 3}} />
+        <Terminal.WaitForText text="Copy #L16" />
+        <Terminal.Key key="Shift+End" />
+        <Terminal.WaitForText text="Ask" as="ask" />
+        <Terminal.Click at={ask} />
+        <Terminal.WaitForText text="What do you want to know?" />
+        <Terminal.Type text="Why is this check here?" />
+        <Terminal.WaitForText text="│ Why is this check here?" />
+        <Terminal.Screenshot name={"question-" + size.join("x")} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Stop Sidekick" />
+        <File path="reply-5">yes</File>
+        <Terminal.WaitForText text="It confirms the release is ready" />
+        <Terminal.Screenshot name={"answer-" + size.join("x")} />
       </XMD.Repl>
       <File path="asked-4" as="prompt" />
       <AssertEquals actual={prompt.includes("Instruction:\nShorten this more")} expected={true} msg="trying again sends the restored instruction" />
+      <File path="asked-5" as="questionPrompt" />
+      <AssertEquals actual={questionPrompt.includes("Question:\nWhy is this check here?")} expected={true} msg="Ask sends the question" />
     </TempDir>
   </Test>
 </Each>

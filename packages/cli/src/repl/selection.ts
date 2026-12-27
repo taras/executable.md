@@ -30,7 +30,11 @@ import {
   type ReplView,
 } from "./application.ts";
 import { boundaries } from "./caret.ts";
-import { DOCUMENT_INPUT, DOCUMENT_PASSAGE_TRIGGER } from "./document-mount.ts";
+import {
+  DOCUMENT_INPUT,
+  DOCUMENT_PASSAGE_TRIGGER,
+  DOCUMENT_QUESTION_TRIGGER,
+} from "./document-mount.ts";
 import { measureCellWidths, type ReplEditor, type ReplFittedLine } from "./fitting.ts";
 import type { ReplPointerAt } from "./input.ts";
 import { flatten, type ReplBounds, type ReplBox, type ReplLayoutManifest } from "./layout.ts";
@@ -210,8 +214,12 @@ export function hitEditor(frame: ReplCommittedFrame, at: ReplPointerAt): ReplEdi
       }
     }
     // A press on the passage's button belongs to the button, so the selection stands.
-    const trigger = frame.nodeByKey.get(DOCUMENT_PASSAGE_TRIGGER);
-    if (trigger !== undefined && frame.rendered.map.at(at.column, at.row) === trigger) {
+    const target = frame.rendered.map.at(at.column, at.row);
+    if (
+      [DOCUMENT_PASSAGE_TRIGGER, DOCUMENT_QUESTION_TRIGGER].some(
+        (key) => target !== undefined && frame.nodeByKey.get(key) === target,
+      )
+    ) {
       return undefined;
     }
     const left = documentEditor.left ?? 0;

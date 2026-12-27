@@ -270,7 +270,7 @@ import {
   useSidekickOwner,
 } from "./sidekick/owner.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "./sidekick/dispatch.ts";
-import type { SidekickDispatch } from "./sidekick/dispatch.ts";
+import type { SidekickDispatch, SidekickSendOptions } from "./sidekick/dispatch.ts";
 import type { SidekickLiveTurn, SidekickOwner, SidekickPreview } from "./sidekick/owner.ts";
 import {
   projectSidekick,
@@ -362,7 +362,7 @@ import {
   ReplProjectAccess,
 } from "./document-mount.ts";
 import type { ReplDocumentMount, ReplDocumentReading } from "./document-mount.ts";
-import { createBuiltinPassageProgram } from "./editor/passage.ts";
+import { createBuiltinPassageProgram, createPassageQuestion } from "./editor/passage.ts";
 import {
   EditorRecoveryError,
   EditorRecoveryRead,
@@ -2804,7 +2804,10 @@ function* drive(
         return yield* reconcileSubmits();
       },
     });
-    documents?.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
+    documents?.connectPassage?.(
+      yield* createBuiltinPassageProgram(dispatch),
+      createPassageQuestion(dispatch),
+    );
     function* sendWhenIdle(text: string): Operation<void> {
       const sent = yield* dispatch.sendWhenIdle(text);
       if (sent.ok) {
@@ -3903,7 +3906,7 @@ function* drive(
             }
           } else {
             const before = documents.current.caret;
-            yield* documents.use(control);
+            const outcome = yield* documents.use(control);
             const after = documents.current?.caret;
             if (control === "format" && after !== undefined && after.value !== before.value) {
               // Its lines are the ones that were there, so the view keeps the first of them.
@@ -3921,7 +3924,12 @@ function* drive(
               };
               documentWindow.manual = false;
             }
-            state = documentControlled(state, documents.current, control);
+            state = documentControlled(
+              state,
+              documents.current,
+              control,
+              outcome === "question-sent",
+            );
             yield* remount();
           }
         }
@@ -4486,7 +4494,10 @@ function* drive(
           replaced(conversation, revision, answer): void {
             sidekickReports.push({ kind: "replaced", conversation, revision, answer });
           },
-          retrying(conversation, message): Result<{ text: string; held: Instruction }> {
+          retrying(
+            conversation,
+            message,
+          ): Result<{ text: string; held: Instruction; options?: SidekickSendOptions }> {
             const known = sidekick.reading;
             if (!known.ok) {
               return known;
@@ -4506,7 +4517,16 @@ function* drive(
               from: "saved",
               conversation,
             };
-            return Ok({ text: saved.value, held });
+            const question = known.value.requests.find(
+              (request) => request.conversation === conversation && request.message === message,
+            )?.question;
+            return Ok({
+              text: saved.value,
+              held,
+              ...(question === undefined
+                ? {}
+                : { options: { display: question.display, answerOnly: true } }),
+            });
           },
         },
         (refusal: string): void => {
@@ -7104,7 +7124,10 @@ function* perform(
      * Resolve against acknowledged history before dispatch captures the text.
      * Pending work retains that exact text and its conversation association.
      */
-    retrying(conversation: string, message: number): Result<{ text: string; held: Instruction }>;
+    retrying(
+      conversation: string,
+      message: number,
+    ): Result<{ text: string; held: Instruction; options?: SidekickSendOptions }>;
   },
   /**
    * Say why something this performed refused, on the next pass of the loop.
@@ -7364,7 +7387,11 @@ function* perform(
       if (!asked.ok) {
         return { refusal: asked.error.message };
       }
-      const admitted = yield* chat.dispatch.send(asked.value.text, asked.value.held);
+      const admitted = yield* chat.dispatch.send(
+        asked.value.text,
+        asked.value.held,
+        asked.value.options,
+      );
       if (!admitted.ok) {
         return { refusal: admitted.error.message };
       }

@@ -642,26 +642,28 @@ loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
 durable outcomes so replay returns the recorded result without re-reading or
 re-applying. Ordinary entries have no `Editor` declaration.
 
-Selecting text in an open document offers **Change**. Selecting never moves
+Selecting text in an open document offers **Change** and **Ask**. Selecting never moves
 a line: every line and line number keeps its screen row while the selection
-changes, when it is finished and while the button is shown. While the pointer
-drags, only the highlight is drawn. On release the button stands over the first
-cells of the row under the passage, whether that row holds text or is blank, and
-the rest of that row stays readable. Its label is cyan, as **Submit** is. A
-keyboard selection offers it once the selection has stood still for a quarter of a
-second, or at the next key that does not extend it. When the passage ends on or after the last visible row, the button
-stands in the blank row under the text. At 72×20 there is no blank row, so it
-stands at the right end of that last row, over the passage. It never takes a row
-and never covers the document's own buttons.
+changes, when it is finished and while the buttons are shown. While the pointer
+drags, only the highlight is drawn. On release the buttons stand side by side over
+the first cells of the row under the passage, whether that row holds text or is
+blank, and the rest of that row stays readable. **Change** has a cyan label, as
+**Submit** has. A keyboard selection offers them once the selection has stood
+still for a quarter of a second, or at the next key that does not extend it. When
+the passage ends on or after the last visible row, the buttons stand in the blank
+row under the text. At 72×20 there is no blank row, so they stand at the right end
+of that last row, over the passage. They never take a row and never cover the
+document's own buttons.
 
-`Tab` goes from the text to **Change**, and pressing it with the pointer or
-`Enter` keeps the selection. Clicking elsewhere in the text clears the selection
-and the button.
+`Tab` goes from the text to **Change**, then **Ask**, then the document's own
+buttons, and `Shift+Tab` goes back the same way. Pressing either with the
+pointer or `Enter` keeps the selection. Clicking elsewhere in the text clears
+the selection and both buttons.
 
 ```text
  16 In order to make sure that the release is
  17 ready to go out, you should first check that
- 18  Change  tests have passed, and then also
+ 18  Change   Ask  have passed, and then also
  19 check that the changelog has been updated.
 ```
 
@@ -769,6 +771,25 @@ own records keep them. When every attempt is invalid, or the decoded replacement
 holds text that looks like a secret, the document is unchanged, the error shows
 with **Try again** and **Dismiss**, and no Sidekick actions run. Chat offers no **Retry** for a
 passage request, because a retry there could not return its edit to the editor.
+
+**Ask** opens the same inline box with `What do you want to know?` and an **Ask**
+submit button. It uses `Editor.AskSidekick` to render the question, path, line
+range, and exact live selection after screening the selected text. The template
+can render text and literal props, with no capability to send or edit. The host
+sends that prompt through the ordinary Sidekick queue. The queue and chat show
+the question and source location. They omit the selected text and prompt wording.
+Chat **Retry** resends the original prompt and answer-only policy, including the
+same selection snapshot. A queued question retains both forms if the session
+saves its queue on exit.
+
+On submission the box closes and focus goes to the Sidekick composer. At
+72×20 the Sidekick view opens. The document keeps the selection and offers its
+two actions when visible again. No editor status, line mark, edit, or Undo step
+is created. The answer renders in chat with the ordinary reply rules for reads.
+Generated writes are refused for the question and its automatic follow-ups. A
+later ordinary chat message can ask for a patch through the usual workflow.
+While a change is queued or running, neither inline action is offered for a new
+selection.
 
 When a reply returns and the anchored passage is unchanged, the replacement
 applies as one undoable live-buffer edit that marks the document **Edited** and
@@ -5718,7 +5739,8 @@ holds the waiting head as described above. Ordinary failure holds without
 automatic retry. Fatal failures retain their authority. Pending work must be
 removed before ordinary agent replacement.
 
-Clean Exit saves only waiting messages submitted through the local composer.
+Clean Exit saves waiting messages submitted through the local composer and
+questions submitted through the editor’s **Ask** action.
 Reopening the same execution restores them in order, held until Resume queue.
 The interface does not announce that waiting messages are saved or restored.
 The snapshot is separate from the unsent composer draft and from the admission

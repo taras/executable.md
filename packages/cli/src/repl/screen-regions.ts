@@ -23,7 +23,7 @@ import {
 import { describe as describeNode, readDescription, fields } from "./description.ts";
 import type { ReplDescription, ReplViewData } from "./description.ts";
 import type { ReplRoute } from "./route.ts";
-import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT } from "./document-mount.ts";
+import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT, DOCUMENT_QUESTION_TRIGGER } from "./document-mount.ts";
 import type { ReplFocusGroup, ReplFocusRegion, ReplPlacement } from "./focus-navigation.ts";
 
 /** The facts a placement depends on besides the key. */
@@ -71,6 +71,12 @@ const INSTRUCTION_REGION: ReplFocusRegion = Object.freeze({
 const PASSAGE_REGION: ReplFocusRegion = Object.freeze({
   key: "document-passage",
   rank: 2.6,
+  axis: "horizontal",
+});
+/** Ask about the selected passage, which Tab reaches after Change. */
+const QUESTION_REGION: ReplFocusRegion = Object.freeze({
+  key: "document-question",
+  rank: 2.65,
   axis: "horizontal",
 });
 /** The open document's own controls, or the way back to it while the pane shows another view. */
@@ -431,6 +437,9 @@ function screenPlacement(
   }
   if (key === DOCUMENT_ASK_INPUT) {
     return { region: outlet(INSTRUCTION_REGION, facts), entry: 0 };
+  }
+  if (key === DOCUMENT_QUESTION_TRIGGER) {
+    return { region: outlet(QUESTION_REGION, facts), entry: 0 };
   }
   if (key.startsWith("document:passage:control:")) {
     return { region: outlet(PASSAGE_REGION, facts), entry: 0 };
