@@ -914,7 +914,12 @@ describe("a frozen cold reopen of an unfinished tail", () => {
     ]) {
       yield* scoped(function* () {
         const page = yield* useReplPage({ host, size: WIDE, location: refused });
-        const shown = yield* page.until("the refused location", (one) => one.shows(reason));
+        const shown = yield* page.until(
+        "the refused location",
+        (one) =>
+          one.shows("Session could not be opened") &&
+          one.rows.map((row) => row.trim()).join(" ").includes(reason),
+      );
         expect(shown.shows("settled-first")).toBe(false);
         yield* quietFor("a refused reopen", 300, function* () {
           return performed.asks > 1;
