@@ -1,22 +1,23 @@
+import { join } from "node:path";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import type { Operation } from "effection";
+import { API } from "@executablemd/runtime";
 import { PASSAGE_REPLACEMENT_INFO } from "../src/repl/editor/passage.ts";
 import { sidekickChanged } from "../src/repl/editor/sidekick-change.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
   documentPane,
   documentRows,
+  DOCUMENT_PATH,
   EDITOR_SIZES,
   gutter,
-  intoSidekick,
   openDocument,
   tellSidekick,
 } from "./support/document-editor.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
-import { typed } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-document-changes.test.ts";
 const LINES = ["# Release", "", "one", "two", "three", "", "tail"];
@@ -113,20 +114,23 @@ for (const size of EDITOR_SIZES) {
     });
 
     it("says on its own row why a patch was not saved, in fewer words at the smallest size", function* () {
+      const newer = `${SOURCE}newer\n`;
+      yield* API.Files.around({
+        *writeTextFile([request], next) {
+          if (request.path === DOCUMENT_PATH && request.expectedContent === SOURCE) {
+            // Change disk after auto-save has captured the expected bytes.
+            yield* writeTextFile(join(request.cwd, request.path), newer);
+          }
+          return yield* next(request);
+        },
+      });
       const { page, file } = yield* openDocument(size, SOURCE);
-      const turn = page.repl.fake.prompts.length + 1;
-      page.repl.fake.script({ reply: patch("@@ -2,2 +2,2 @@\n \n-one\n+1"), held: true });
-      page.repl.fake.script({ reply: "<Output>Not numbered.</Output>" });
-      yield* intoSidekick(page);
-      yield* typed(page, "Number it");
-      yield* page.press("Send");
-      yield* page.repl.fake.startedTurns(turn);
-      if (size.columns < 120) {
-        yield* page.press("Rounds", { onRow: "Sessions" });
-      }
-      // A clean document follows its file, so the file changes only as the patch arrives.
-      yield* writeTextFile(file, `${SOURCE}newer\n`);
-      page.repl.fake.releaseTurn();
+      yield* tellSidekick(
+        page,
+        "Number it",
+        [patch("@@ -2,2 +2,2 @@\n \n-one\n+1")],
+        "Not numbered.",
+      );
       const shown = yield* page.until("why not", (one) => one.shows("Not saved: "));
       const at = cell(shown, "Not saved: ");
       const { right } = documentPane(shown);
@@ -138,7 +142,7 @@ for (const size of EDITOR_SIZES) {
       const { screen } = page.repl.terminal;
       expect(screen?.styleAt(at.column, at.row).foreground).toBe(REPL_PALETTE.waiting);
       expect(cell(shown, "Copy link").row).toBe(at.row + 1);
-      expect(yield* readTextFile(file)).toBe(`${SOURCE}newer\n`);
+      expect(yield* readTextFile(file)).toBe(newer);
     });
 
     it("keeps marking a patch to a clean document after it is saved", function* () {
