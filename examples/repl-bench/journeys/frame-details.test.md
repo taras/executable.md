@@ -7,7 +7,7 @@
       <XMD.Repl columns={size[0]} rows={size[1]} expectExit={true} as="closed">
         {/* One left column */}
         <Repl.Focus.Transcript />
-        <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={size[0] !== 72} as="button" />
+        <Terminal.WaitForText text={size[0] === 72 ? "XMD REPL" : "XMD REPL  ←  →"} row={0} endOfLine={size[0] !== 72} as="button" />
         <Terminal.WaitForText text="Sessions" row={2} as="tab" />
         <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 3} as="usage" />
         <AssertEquals actual={[tab.column, usage.column]} expected={[size[0] === 120 ? 1 : button.column, button.column]} />
@@ -95,7 +95,7 @@
         <File path="tool">release</File>
         <Terminal.WaitForText text="Reading cart.md." />
         <Terminal.WaitForText text="1 ●" row={leaving[2] - 1} />
-        <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={leaving[1] !== 72} />
+        <Terminal.WaitForText text={leaving[1] === 72 ? "XMD REPL" : "XMD REPL  ←  →"} row={0} endOfLine={leaving[1] !== 72} />
         <Terminal.Screenshot name={"running-header-" + leaving.slice(1).join("x")} />
         <Terminal.Type text="kept message" />
         <Terminal.Region name="sidekick-composer" focused={true}>

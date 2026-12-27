@@ -15,7 +15,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text={number + " ✓"} />
-            <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+            <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
           </Each>
           <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
           <Terminal.Click at={sessions} />

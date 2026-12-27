@@ -865,7 +865,7 @@
           <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.WaitForText text="Undo format" row={discard.row} />
           <Terminal.WaitForText text="● Round" present={false} />
-          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={size[0] !== 72} />
+          <Terminal.WaitForText text={size[0] === 72 ? "XMD REPL" : "XMD REPL  ←  →"} row={0} endOfLine={size[0] !== 72} />
           <Terminal.WaitForText text="✎" present={false} />
           <Terminal.Screenshot name={"formatted-nested-draft-" + size[0]} />
         </XMD.Repl>
