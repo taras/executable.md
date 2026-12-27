@@ -466,7 +466,7 @@ describe("region navigation: the mounted tree", () => {
 });
 
 describe("region navigation: the keys the decoder names", () => {
-  it("D1: arrows, Home, End, the Page keys and Alt+Up/Down arrive named", function* () {
+  it("D1: arrows, Home, End, the Page keys and the Alt arrows arrive named", function* () {
     const input = yield* until(createInput({}));
     const named = (bytes: string): readonly string[] =>
       scanInput(input, new TextEncoder().encode(bytes)).events.map((event) =>
@@ -480,8 +480,10 @@ describe("region navigation: the keys the decoder names", () => {
     ]);
     expect(named("\x1b[H\x1b[F\x1b[5~\x1b[6~")).toEqual(["Home", "End", "PageUp", "PageDown"]);
     expect(named("\x1b[1;3A\x1b[1;3B")).toEqual(["Alt+ArrowUp", "Alt+ArrowDown"]);
-    // Every other Alt chord is still dropped whole, its letter included.
-    expect(named("\x1b[1;3C\x1b[1;3D\x1ba")).toEqual([]);
+    expect(named("\x1b[1;3C\x1b[1;3D")).toEqual(["Alt+ArrowRight", "Alt+ArrowLeft"]);
+    // Every other Alt chord is still dropped whole, its letter included:
+    // `ESC b` and `ESC f` may be a word motion, not Back and Forward.
+    expect(named("\x1bb\x1bf\x1ba\x1b[1;5D")).toEqual([]);
     // Shift+Tab in both of its spellings stays Backtab.
     expect(named("\x1b[Z\x1b[9;2u")).toEqual(["Backtab", "Backtab"]);
   });

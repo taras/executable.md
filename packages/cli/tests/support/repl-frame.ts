@@ -33,9 +33,14 @@ export function frameOpened(rows: readonly string[]): boolean {
 /** How the rail marks an entry whose outcome is recorded. */
 const SETTLED = "[\u2713\u00d7-]";
 
-/** Whether the identity row states nothing beside its button and the view switcher. */
+/** Back and Forward, which stand beside the button at the wide and medium sizes. */
+const TRAVEL = "\\s+←\\s+→";
+
+/** Whether the identity row states nothing beside its button, Back and Forward, and the view switcher. */
 export function identityQuiet(rows: readonly string[]): boolean {
-  return new RegExp(`^${DETAILS_BUTTON}(?:\\s+${VIEWS})?$`).test(rows[0]?.trim() ?? "");
+  return new RegExp(`^${DETAILS_BUTTON}(?:${TRAVEL})?(?:\\s+${VIEWS})?$`).test(
+    rows[0]?.trim() ?? "",
+  );
 }
 
 /**

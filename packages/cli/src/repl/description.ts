@@ -134,6 +134,8 @@ export type ReplKey =
   | "ArrowRight"
   | "Alt+ArrowUp"
   | "Alt+ArrowDown"
+  | "Alt+ArrowLeft"
+  | "Alt+ArrowRight"
   | "Home"
   | "End"
   | "PageUp"
