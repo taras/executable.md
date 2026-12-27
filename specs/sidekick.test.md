@@ -1125,7 +1125,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="Send" row={controls.row} />
           <Terminal.Screenshot name={mode + "-settled"} />
           <If condition={mode !== "empty-stop"}>
-            <Terminal.WaitForText text="[Resume queue]" row={controls.row} />
+            <Terminal.WaitForText text="Resume queue" row={controls.row} />
             <Terminal.WaitForText text="[U] Withdraw the first message." as="first" />
             <Terminal.WaitForText text={mode === "resume" ? "[U] Deliver the next message." : "[U] Withdraw the last message."} as="second" />
             <AssertEquals actual={second.row} expected={first.row + 1} />
@@ -1133,7 +1133,7 @@ before allowing their replies to stream.
             <Terminal.Click at={removeFirst} />
             <Terminal.WaitForText text="[U] Withdraw the first message." present={false} />
             <Terminal.WaitForText text={mode === "resume" ? "[U] Deliver the next message." : "[U] Withdraw the last message."} as="remaining" />
-            <Terminal.WaitForText text="[Resume queue]" row={controls.row} />
+            <Terminal.WaitForText text="Resume queue" row={controls.row} />
             <Terminal.Screenshot name={mode + "-one-waiting"} />
             <Terminal.WaitForText text={mode === "failure" ? "Held · Sidekick reply failed" : "Held · Sidekick stopped"} />
             <If condition={mode !== "resume"}>
@@ -1147,12 +1147,12 @@ before allowing their replies to stream.
           <AssertEquals actual={before} expected={'["Hold the active request."]'} />
           <If condition={mode === "resume"}>
             <Terminal.WaitForText text="● Round 1  " />
-            <Terminal.WaitForText text="[Resume queue]" row={controls.row} as="resume" />
+            <Terminal.WaitForText text="Resume queue" row={controls.row} as="resume" />
             <Terminal.Click at={resume} />
           </If>
           <Let as="witness" value={mode === "resume" ? "Deliver the next message." : "Fresh question " + mode + "?"} />
           <If condition={mode !== "resume"}>
-            <Terminal.WaitForText text="[Resume queue]" present={false} />
+            <Terminal.WaitForText text="Resume queue" present={false} />
             <Terminal.WaitForText text="Held · Sidekick" present={false} />
             <Repl.Focus.Message />
             <Terminal.Type text={witness} />
@@ -1164,7 +1164,7 @@ before allowing their replies to stream.
           </If>
           <Terminal.WaitForText text="[S] Next message acknowledged." count={1} />
           <Terminal.WaitForText text="Send" row={controls.row} />
-          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text="Resume queue" present={false} />
           <File path="provider-records.json" as="after" />
           <AssertEquals actual={after} expected={'["Hold the active request.","' + witness + '"]'} />
           <If condition={mode === "resume"}>
@@ -1785,7 +1785,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="Click X or press Esc" />
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
-          <Terminal.WaitForText text="[Resume queue]" />
+          <Terminal.WaitForText text="Resume queue" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="failure-notification-retry" />
 
@@ -1801,7 +1801,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
-          <Terminal.WaitForText text="[Resume queue]" />
+          <Terminal.WaitForText text="Resume queue" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="retried-held" />
 
@@ -1813,13 +1813,13 @@ before allowing their replies to stream.
           <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
           <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>"]} />
 
-          <Terminal.WaitForText text="[Resume queue]" as="resume" />
+          <Terminal.WaitForText text="Resume queue" as="resume" />
           <Terminal.Click at={resume} />
           <Terminal.WaitForText text="[S] Subtotal acknowledged." />
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text="Resume queue" present={false} />
           <Terminal.Screenshot name="resumed" />
 
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="resumedTurns" />
@@ -1866,7 +1866,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="Click X or press Esc" />
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
-          <Terminal.WaitForText text="[Resume queue]" />
+          <Terminal.WaitForText text="Resume queue" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="failed" />
 
@@ -1885,7 +1885,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text="Resume queue" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.Screenshot name="removed" />
 
@@ -1905,7 +1905,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text="Resume queue" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
           <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
@@ -1923,7 +1923,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text="Resume queue" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.Screenshot name="retried-late" />
 
@@ -2003,7 +2003,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
-            <Terminal.WaitForText text="[Resume queue]" row={first.row + 3} as="resume" />
+            <Terminal.WaitForText text="Resume queue" row={first.row + 3} as="resume" />
             <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
             <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-reopened"} />
@@ -2027,7 +2027,7 @@ before allowing their replies to stream.
                 <Terminal.Click at={remove} />
                 <Terminal.WaitForText text={"[U] " + question} present={false} />
               </Each>
-              <Terminal.WaitForText text="[Resume queue]" present={false} />
+              <Terminal.WaitForText text="Resume queue" present={false} />
               <Terminal.WaitForText text="Draft gamma.!" as="draft" />
               <Terminal.Click at={draft} />
               <Terminal.Key key="Ctrl+C" />
@@ -2054,7 +2054,7 @@ before allowing their replies to stream.
             <AssertEquals actual={afterThirdLaunch.map(m => m.payload)} expected={["Hello World!", ...questions]} />
             <AssertEquals actual={retained} expected={["Hello World!", ...questions]} />
             <Terminal.WaitForText text="Sidekick" row={2} />
-            <Terminal.WaitForText text="[Resume queue]" present={false} />
+            <Terminal.WaitForText text="Resume queue" present={false} />
             <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
             <Terminal.Click at={details} />
             <Terminal.WaitForText text="Exit REPL" as="exit" />

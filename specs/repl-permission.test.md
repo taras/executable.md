@@ -191,7 +191,8 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Type text="half typed" />
       <ReplBench.WaitForText text="half typed" />
       <File path="ask-B">go</File>
-      <ReplBench.WaitForText text="[Permission requested]" as="interrupt" />
+      <ReplBench.WaitForText text="[Permission requested]" present={false} />
+      <ReplBench.WaitForText text="Answer" endOfLine={true} as="interrupt" />
       <ReplBench.WaitForText text="Name the release" />
       <ReplBench.WaitForText text="half typed" />
       <ReplBench.WaitForText text="Deny log once" present={false} />
@@ -208,7 +209,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="half typed" />
       <File path="permission-peer.log" as="hidden" />
       <AssertEquals actual={hidden} expected={delivered} />
-      <ReplBench.WaitForText text="[Permission requested]" as="reopen" />
+      <ReplBench.WaitForText text="Answer" endOfLine={true} as="reopen" />
       <ReplBench.Click at={reopen} />
       <ReplBench.WaitForText text="Deny log once" as="deny" />
       <ReplBench.Click at={deny} />
@@ -216,7 +217,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="half typed" />
       <ReplBench.Type text=" release" />
       <ReplBench.WaitForText text="half typed release" />
-      <ReplBench.WaitForText text="[Permission requested]" present={false} />
+      <ReplBench.WaitForText text="Answer" endOfLine={true} present={false} />
       <ReplBench.WaitForText text="Submit" as="finishQuestion" />
       <ReplBench.Click at={finishQuestion} />
       <ReplBench.WaitForText text="2 " column={3} as="heading" />
