@@ -10,12 +10,7 @@ import type { Operation } from "effection";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
-import {
-  dismissFailureNotice,
-  paneLines,
-  sendMessage,
-  sidekickIdle,
-} from "./support/screen-journeys.ts";
+import { inlineFailure, paneLines, sendMessage, sidekickIdle } from "./support/screen-journeys.ts";
 
 function ran(
   component: string,
@@ -154,11 +149,10 @@ describe("Automatic turns outside an exploring group", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />\n" });
     page.repl.fake.script({ reply: "", failure: "The provider stopped." });
     yield* sendMessage(page, "look around");
-    yield* page.until("the failure notice", (one) => one.shows("× Sidekick reply failed"));
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     const settled = yield* page.until(
-      "the unfinished automatic turn",
-      (one) => sidekickIdle(one) && one.shows("(unfinished)"),
+      "the failed automatic turn",
+      (one) => sidekickIdle(one) && one.shows("↳ × Sidekick reply failed"),
     );
     const rows = paneLines(settled)
       .map((row) => row.trim())
@@ -169,7 +163,10 @@ describe("Automatic turns outside an exploring group", () => {
       "[S] Automatic feedback",
       "↳ [X] REPL.EntryInput result sent to Sidekick",
     ]);
-    expect(rows.at(-1)).toContain("(unfinished)");
+    // A step of its own, with the whole reason under it.
+    expect(rows.at(-1)).toBe("↳ × Sidekick reply failed");
+    const lines = paneLines(settled).map((row) => row.trim());
+    expect(lines[lines.indexOf("↳ × Sidekick reply failed") + 1]).toBe("The provider stopped.");
     expect(rows.filter((row) => row === "[S] Explored")).toHaveLength(1);
     expect(settled.shows("Exploring")).toBe(false);
   });

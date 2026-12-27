@@ -112,9 +112,14 @@ release channel.
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Changing" />
         <File path="reply-3">yes</File>
-        <Terminal.WaitForText text="Sidekick reply failed" />
-        <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="Sidekick reply failed" present={false} />
+        {/* The conversation says it too: inline beside the document, or marked behind it */}
+        <If condition={size[0] === 72}>
+          <Terminal.WaitForText text="Sidekick ×" row={0} />
+          <Else>
+            <Terminal.WaitForText text="↳ × Sidekick reply failed" />
+          </Else>
+        </If>
+        <Terminal.WaitForText text="Click X or press Esc" present={false} />
         <Terminal.WaitForText text="× Sidekick couldn't reply." />
         <Terminal.WaitForText text="Dismiss" />
         <Terminal.Screenshot name={"failed-" + size.join("x")} />

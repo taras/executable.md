@@ -153,7 +153,7 @@ import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading } from "./support/repl-page.ts";
 import {
   composerHolds,
-  dismissFailureNotice,
+  inlineFailure,
   draftHolds,
   draftText,
   entrySettles,
@@ -5154,7 +5154,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host.fake.script({ reply: "<REPL.Bindings />" });
       host.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, oldText);
-      yield* dismissFailureNotice(page);
+      yield* inlineFailure(page);
       yield* page.until("the interrupted feedback", (one) => one.shows("Feedback receipt unknown"));
       execution = yield* mountedExecution(page.repl);
       page.repl.terminal.end();
@@ -5425,7 +5425,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
     yield* page.until("the loaded instruction", (one) => composerHolds(one, savedText));
     yield* intoComposer(page);
     yield* page.key("Enter");
-    yield* dismissFailureNotice(page);
+    yield* inlineFailure(page);
     const history = project(yield* readSidekickRecords(held.chat.location.sidekick));
     expect(history.turns.at(-1)?.incomplete?.failure).toContain(reason);
     for (const size of [
