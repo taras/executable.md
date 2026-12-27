@@ -4908,7 +4908,7 @@ as it shows a time, a paused Round's included.
 
 ## Back and Forward in the REPL
 
-At wide and medium sizes, **←** and **→** beside **XMD REPL** go back and
+**←** and **→** in the workspace top bar go back and
 forward through the destinations shown since opening the screen. Each action is
 inactive when there is no destination in that direction. **Alt+Left** and
 **Alt+Right** invoke the same actions when the terminal reports an Alt-modified

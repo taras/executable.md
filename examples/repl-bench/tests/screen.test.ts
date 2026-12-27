@@ -180,7 +180,7 @@ Deno.test("finds the Transcript pane beside its fold button, and none once it is
   } finally {
     backend.destroy();
   }
-  const folded = screenOf([" XMD REPL    Sessions   Transcript", "", "   Round 1  │   SIDEKICK"]);
+  const folded = screenOf(["   XMD REPL    ←  →    Transcript", "", "   Round 1  │   SIDEKICK"]);
   try {
     assert.equal(folded.screen.box("transcript"), undefined);
   } finally {

@@ -15,7 +15,8 @@
 
     {/* What the center holds stays open while the column goes */}
     <Terminal.Click at={{row:2,column:32}} />
-    <Terminal.WaitForText text="Transcript" at={{row:0,column:32}} focused={true} />
+    <Terminal.WaitForText text="Transcript" at={{row:0,column:23}} focused={true} />
+    <Terminal.WaitForText text="Sessions" row={0} present={false} />
     <Terminal.WaitForText text="[A] Count the northb" present={false} />
     <Terminal.WaitForText text="Originating Round  Round 1" />
     <Terminal.Screenshot name="event-folded-157x45" />
@@ -39,14 +40,17 @@
     <Terminal.WaitForText text="Transcript" row={0} />
     <Terminal.Screenshot name="round-folded-157x45" />
 
-    {/* The shortcut for the column goes to its buttons */}
+    {/* The shortcut for the column goes to its button, and the other tab is one step away */}
     <Repl.Focus.Message />
     <Terminal.Key key="Ctrl+G" />
     <Terminal.WaitForText text=" 4 " row={1} bold={true} />
     <Terminal.Screenshot name="hints-folded-157x45" />
     <Terminal.Key key="4" />
-    <Terminal.WaitForText text="Sessions" row={0} focused={true} />
+    <Terminal.WaitForText text="Transcript" at={{row:0,column:23}} focused={true} />
     <Terminal.Key key="Enter" />
+    <Terminal.WaitForText text="Transcript" row={2} bold={true} />
+    <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
+    <Terminal.Click at={sessions} />
     <Terminal.WaitForText text="Sessions" row={2} bold={true} />
     <Terminal.WaitForText text="Codex · route review" />
     <Terminal.Screenshot name="sessions-returned-157x45" />
@@ -97,9 +101,10 @@
       <ReplBench.WaitForText text="Transcript" row={0} />
       <ReplBench.WaitForText text="Answer" at={{row:29,column:112}} endOfLine={true} />
       <ReplBench.Screenshot name="permission-closed-folded-120x30" />
-      <ReplBench.WaitForText text="Sessions" row={0} as="sessions" />
-      <ReplBench.Click at={sessions} />
-      <ReplBench.WaitForText text="Sessions" row={2} bold={true} />
+      <ReplBench.WaitForText text="Sessions" row={0} present={false} />
+      <ReplBench.WaitForText text="Transcript" at={{row:0,column:23}} as="reopen" />
+      <ReplBench.Click at={reopen} />
+      <ReplBench.WaitForText text="Transcript" row={2} bold={true} />
       <ReplBench.WaitForText text="kept-message" />
       <ReplBench.Click at={{row:29,column:113}} />
       <ReplBench.WaitForText text="Permission requested" row={2} />

@@ -12185,10 +12185,9 @@ export const DETAILS_BUTTON = "identity:repl";
 const BACK_BUTTON = "identity:back";
 const FORWARD_BUTTON = "identity:forward";
 
-/** Whether Back and Forward stand beside XMD REPL: the staged screen, wide or medium. */
+/** Whether Back and Forward stand beside XMD REPL: the staged screen at every size it draws. */
 function travelOffered(view: ReplView): boolean {
-  const profile = profileFor(view.size);
-  return staged(view) !== undefined && (profile === "wide" || profile === "medium");
+  return staged(view) !== undefined && profileFor(view.size) !== "too-small";
 }
 
 /**
@@ -18464,7 +18463,7 @@ function workspaceHeadings(
   /** Which of the two headings this frame has a region for. */
   shown: {
     readonly transcript: boolean;
-    /** Whether the top bar names the two tabs, because their column is folded away. */
+    /** Whether the top bar holds the button that reopens the folded column on its tab. */
     readonly folded: boolean;
     readonly sessionRows?: ReplSessionSequence;
     readonly work: boolean;
@@ -18475,21 +18474,16 @@ function workspaceHeadings(
 ): readonly Described[] {
   const items: Described[] = [];
   if (shown.folded) {
-    const claim = focusClaim(view);
+    // One button, named for the tab the column was folded on, under that tab's
+    // own key so the focus folding restores lands on it.
+    const tab = conversationTabOf(view.state);
     items.push(
       row(
-        "conversation:tab:sessions",
-        "Sessions",
-        { select: "open-sessions", tab: "sessions" },
+        `conversation:tab:${tab}`,
+        tab === "sessions" ? "Sessions" : "Transcript",
+        { select: "open-sessions", tab },
         styleOf("button-title"),
-        { button: true, claim },
-      ),
-      row(
-        "conversation:tab:transcript",
-        "Transcript",
-        { select: "open-sessions", tab: "transcript" },
-        styleOf("button-title"),
-        { button: true, claim },
+        { button: true, claim: focusClaim(view) },
       ),
     );
   }
@@ -18521,7 +18515,7 @@ function workspaceHeadings(
     );
     if (profileFor(view.size) !== "narrow") {
       items.push(
-        row(FOLD_BUTTON, "‹", { select: "fold-sessions" }, styleOf("button-title"), {
+        row(FOLD_BUTTON, "‹", { select: "fold-sessions" }, styleOf("metadata"), {
           button: true,
           claim,
         }),
@@ -21359,12 +21353,8 @@ function workspacePresentation(input: {
           children: [
             ...left,
             spacer(`box:${region}:header:space`, region),
-            ...right.map((one) =>
-              box({
-                ...one,
-                props: { ...statedPartProps(placement.fold), bg: BUTTON_PROPS.bg },
-              }),
-            ),
+            // Unfilled until it has focus, so it never reads as a second Back.
+            ...right.map((one) => box({ ...one, props: statedPartProps(placement.fold) })),
           ],
         }),
       ];
@@ -22681,7 +22671,7 @@ function workspacePresentation(input: {
 
   const button = byKey(DETAILS_BUTTON);
   const travel = [BACK_BUTTON, FORWARD_BUTTON].flatMap(byKey);
-  const foldedTabs = sessionsFolded(view)
+  const reopen = sessionsFolded(view)
     ? headerKeysOf(WORKSPACE_HEADERS[0].left, candidates).flatMap(byKey)
     : [];
   const timeline = context.timeline ?? timelineOf(view);
@@ -22746,20 +22736,19 @@ function workspacePresentation(input: {
                 children: [
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
+                  ...(travel.length > 0
+                    ? [box({ id: "box:identity:gap:travel", props: statedPartProps(TAB_GAP) })]
+                    : []),
+                  // One filled block whatever either arrow can do, so nothing
+                  // moves or changes shape when one becomes inactive.
                   ...travel.map((one) =>
                     box({
                       ...part(one, undefined),
-                      props: {
-                        ...statedPartProps(TRAVEL_CELLS),
-                        ...(one.button === true ? { bg: BUTTON_PROPS.bg } : {}),
-                      },
+                      props: { ...statedPartProps(TRAVEL_CELLS), bg: BUTTON_PROPS.bg },
                     }),
                   ),
-                  ...foldedTabs.flatMap((one, at) => [
-                    box({
-                      id: `box:identity:gap:${at}`,
-                      props: statedPartProps(at === 0 ? TAB_GAP : BUTTON_GAP),
-                    }),
+                  ...reopen.flatMap((one) => [
+                    box({ id: "box:identity:gap:reopen", props: statedPartProps(TAB_GAP) }),
                     box({
                       ...part(one, undefined),
                       props: { ...statedPartProps(one.text.length + 1), bg: BUTTON_PROPS.bg },

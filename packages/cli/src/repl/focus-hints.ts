@@ -109,7 +109,10 @@ function areaPosition(
     return controls && [controls.x, controls.y - 1];
   }
   if (digit === "4") {
-    const tab = rows.find((row) => row.key === "conversation:tab:sessions");
+    // The folded column's one button carries whichever tab it reopens.
+    const tab =
+      rows.find((row) => row.key === "conversation:tab:sessions") ??
+      rows.find((row) => row.key === "conversation:tab:transcript");
     return tab && [tab.x, tab.y + 1];
   }
   if (digit === "2") {

@@ -23,7 +23,7 @@
           <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
             {/* The Transcript follows Round 479: Round 476 is cut off at the top, 477 to 479 are whole */}
             <Terminal.WaitForText text="479 ✓" />
-            <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+            <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
             <Terminal.WaitForText text="[A] unnamed Read the dock" row={4} />
             <Terminal.WaitForText text="478 · ■ interrupted" column={3} row={15} />
             <Terminal.WaitForText text="479" column={3} row={24} />
@@ -74,7 +74,7 @@
             <Terminal.WaitForText text="Submit" as="submit480" />
             <Terminal.Click at={submit480} />
             <Terminal.WaitForText text="480 ✓" />
-            <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+            <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
             {/* Revealing Round 479 left the Transcript at its newest rows, so it still follows them */}
             <Terminal.WaitForText text="[A] Open dock 6." />
             <Let as="pallets" value={["1","2","3","4","5","6","7","8","9","10","11","12"]} />
@@ -90,7 +90,7 @@
             <File path="release-bay-24">release</File>
             {/* Round 481 runs 52 sequential prompts before the oversized groups can be inspected. */}
             <Terminal.WaitForText text="481 ✓" timeout="60s" />
-            <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} timeout="60s" />
+            <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} timeout="60s" />
             <Terminal.WaitForText text="[A] Load bay 40." row={31} />
 
             {/* Transcript, taller than the pane, by pointer: its divider goes to the first row */}
