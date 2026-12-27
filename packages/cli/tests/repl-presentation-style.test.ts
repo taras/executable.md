@@ -3716,7 +3716,7 @@ describe("REPL responsiveness: a chat the keystroke did not change", () => {
       turn,
       kind: "preview",
       text,
-      hasOutput: false,
+      hasOutput: text.length > 0,
       failure: undefined,
     });
   }

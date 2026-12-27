@@ -100,7 +100,7 @@ const ACP_DOCUMENT = fileURLToPath(new URL("./codex-native-to-acp-prompt.md", im
  */
 const REQUIRED_ADAPTER_PACKAGE = "@agentclientprotocol/codex-acp";
 const REQUIRED_ADAPTER_VERSION = "1.8.0";
-const REQUIRED_ADAPTER_DIGEST = "64f0b7be79e0d9d5c74c933967e9ef4e96b50e5a2857767e19bf2267cb5384f1";
+const REQUIRED_ADAPTER_DIGEST = "5b17cf51a8672cccaefb262356bc5c855f654e61569a285a29ecebc743479f94";
 
 /** The one prompt version a Codex launch may spend a turn on. */
 const PROMPT_VERSION = "codex-materialization.v1";

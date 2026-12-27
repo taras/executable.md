@@ -190,7 +190,7 @@ describe("native proof evidence", { sanitizeOps: false, sanitizeResources: false
     expect(snapshot).toMatchObject({
       package: "@agentclientprotocol/codex-acp",
       version: "1.8.0",
-      sha256: "64f0b7be79e0d9d5c74c933967e9ef4e96b50e5a2857767e19bf2267cb5384f1",
+      sha256: "5b17cf51a8672cccaefb262356bc5c855f654e61569a285a29ecebc743479f94",
     });
     for (const doc of ["CodexNativeLaunch", "CodexZeroNativeTurnExit"]) {
       const content = yield* readTextFile(new URL("../src/" + doc + ".test.md", import.meta.url));

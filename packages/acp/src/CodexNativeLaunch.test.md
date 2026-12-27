@@ -291,7 +291,7 @@ as evidence of what this run exercised; none is compared with an earlier run.
 <AssertEquals actual={proof.adapterVersion} expected={"1.8.0"} />
 <AssertEquals
   actual={proof.adapterDigest}
-  expected={"64f0b7be79e0d9d5c74c933967e9ef4e96b50e5a2857767e19bf2267cb5384f1"}
+  expected={"5b17cf51a8672cccaefb262356bc5c855f654e61569a285a29ecebc743479f94"}
 />
 <Assert expr={proof.compatibilityTupleFrozen} />
 
