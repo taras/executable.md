@@ -612,7 +612,6 @@ export function* useRunComposition(options: RunCompositionOptions): Operation<vo
       ).checkout.origin;
     },
   );
-  // Reads workflow runs afresh each time, under the ordinary run's repository list.
   yield* useGitHubActionsRuns(
     gitHubPullRequestReadResolver(gitHubReads),
     // deno-lint-ignore require-yield

@@ -114,7 +114,6 @@ export function useReplGitHubActionsRuns(
   entryOwner: string,
   locator: (selection: RepositorySelection, element: string) => Operation<string | undefined>,
 ): Operation<void> {
-  // Uses the REPL's API base and authentication, with no repository list.
   return useGitHubActionsRuns(
     replGitHubPullRequestReadResolver(),
     locator,

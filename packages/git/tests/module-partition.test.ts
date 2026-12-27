@@ -149,7 +149,6 @@ const DENO_ADAPTER: readonly string[] = [
   "src/deno/composition/git.ts",
   "src/deno/composition/github-host.ts",
   "src/deno/composition/github-check-log.ts",
-  // Classifies the workflow-run reads with the adapter, because they own durable retention.
   "src/deno/composition/github-actions-runs.ts",
   "src/deno/composition/pull-request-host.ts",
   "src/deno/issue/github-host.ts",

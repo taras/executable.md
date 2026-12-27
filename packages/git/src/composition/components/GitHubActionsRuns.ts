@@ -22,23 +22,18 @@ import type { RepositorySelection } from "../selection.ts";
 
 export const RUNS_ELEMENT = "<GitHub.Actions.Runs>";
 export const RUN_ELEMENT = "<GitHub.Actions.Runs.Get>";
-// Bounds a filtered listing to the results the service makes accessible.
 export const FILTERED_RUNS_CEILING = 1000;
 
 /** One workflow run, holding only the members the contract names. */
 export type WorkflowRun = {
   id: number;
-  // Counts attempts from 1, or is null when none is reported.
   runAttempt: number | null;
-  // Carries the number people see beside the workflow's name.
   runNumber: number;
   workflowId: number;
   name: string | null;
   path: string;
   event: string;
-  // Reports progress, such as `queued` or `completed`, or null when none is reported.
   status: string | null;
-  // Reports the outcome, and is null until there is one.
   conclusion: string | null;
   headSha: string;
   headBranch: string | null;
@@ -49,18 +44,14 @@ export type WorkflowRun = {
 
 /** One page of runs. */
 export type WorkflowRunsPage = {
-  // Counts every matching run, which tells a caller whether to read on.
   totalCount: number;
-  // Holds this page's runs in the provider's order.
   runs: WorkflowRun[];
 };
 
-// Describes one page by default and an ordered page array for a walk.
 export type WorkflowRunsResult = WorkflowRunsPage | WorkflowRunsPage[];
 
 /** An admitted listing, with its paging made explicit. */
 export type WorkflowRunsRequest = JsonObject & {
-  // Limits the listing to one workflow, by ID or filename.
   workflow?: number | string;
   branch?: string;
   event?: string;
@@ -87,7 +78,6 @@ function noProvider(element: string): Error {
 }
 
 export const GitHubActionsRuns = createApi<GitHubActionsRunsApi>(
-  // Lets separately loaded copies of this module compose through one identity.
   "executablemd.git.github.actions.runs",
   {
     *list(): Operation<WorkflowRunsResult> {
@@ -112,7 +102,6 @@ function* target(element: string): Operation<RepositorySelection> {
 
 function* list(props: Record<string, Json>): Operation<WorkflowRunsResult> {
   const { workflow, branch, event, headSha, page = 1, perPage = 20, paginate } = props;
-  // Narrows the paging values the schema has already checked.
   if (typeof page !== "number" || typeof perPage !== "number") {
     throw new GitOperationAdmissionError(
       RUNS_ELEMENT,
@@ -141,17 +130,14 @@ function* list(props: Record<string, Json>): Operation<WorkflowRunsResult> {
 }
 
 function* get({ id }: Record<string, Json>): Operation<WorkflowRun> {
-  // Narrows the ID the schema has already checked.
   if (typeof id !== "number") {
     throw new GitOperationAdmissionError(RUN_ELEMENT, "Use a positive integer for `id`");
   }
   return yield* GitHubActionsRuns.operations.get(yield* target(RUN_ELEMENT), id);
 }
 
-// Describes a positive ID that survives JSON without losing precision.
 const ID: JsonObject = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 const TEXT: JsonObject = { type: "string", minLength: 1 };
-// Describes a full SHA-1 or SHA-256 commit ID, never an abbreviation.
 const COMMIT: JsonObject = { type: "string", pattern: "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" };
 
 function selfClosing(

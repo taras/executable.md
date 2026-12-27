@@ -83,7 +83,6 @@ export function useGitHubActionsRuns(
       configuration === undefined ||
       (configuration.allowed !== undefined && !pullRequestAllowed(configuration.allowed, url))
     ) {
-      // Refuses before a credential is read, leaving no record.
       throw new Error(
         `${element}: GitHub Actions reads are blocked for this repository. Allow them in XMD’s repository access settings.`,
       );
@@ -110,7 +109,6 @@ export function useGitHubActionsRuns(
 }
 
 function singleRun(id: number): RunRead<WorkflowRun> {
-  // Rejects an answer about another run both live and on replay.
   const parse = (value: unknown) => {
     const run = parseRun(value);
     return run?.id === id ? run : undefined;
@@ -196,7 +194,6 @@ function listing(request: WorkflowRunsRequest): RunRead<WorkflowRunsResult> {
           }),
           RUNS_ELEMENT,
         );
-        // Keeps the original result shape and ignores Link in manual mode.
         if (!request.paginate) {
           return value;
         }
@@ -257,7 +254,6 @@ function listing(request: WorkflowRunsRequest): RunRead<WorkflowRunsResult> {
   };
 }
 
-// Reports an unfollowable next link without revealing its contents.
 function invalidNextPage(): Error {
   return new Error(
     `${RUNS_ELEMENT}: XMD couldn’t follow GitHub’s next-page link. Remove \`paginate\` and use \`page\` to read one page at a time.`,
@@ -266,7 +262,6 @@ function invalidNextPage(): Error {
 
 function validResponse<T>(value: T | undefined, element: string): T {
   if (value === undefined) {
-    // Withholds the response body.
     throw new Error(`${element}: GitHub returned unexpected data for this Actions request.`);
   }
   return value;
@@ -324,7 +319,6 @@ function* readResponse(
   }
   // Treats every other status as no answer, including a 404 that hides a permission.
   if (response.status !== 200) {
-    // Gives the status and withholds the provider's body.
     throw new Error(`${element}: GitHub returned HTTP ${response.status}.`);
   }
   return { body: readJson(response.body), link: response.link };
@@ -401,7 +395,6 @@ function parseRun(value: unknown): WorkflowRun | undefined {
   ) {
     return undefined;
   }
-  // Rebuilds the record from its validated members, dropping anything else.
   return {
     id,
     runAttempt,
@@ -426,9 +419,7 @@ function* retain<T extends Json>(
   request: JsonObject,
   live: () => Operation<T>,
 ): Operation<unknown> {
-  // Identifies the authored occurrence, so two elements keep separate records.
   const expansion = yield* getExpansion();
-  // Fingerprints the question, so an edited request does not reuse an old answer.
   const configuration = gitOperationFingerprint([repository, JSON.stringify(request)]);
   return yield* scoped(function* () {
     return yield createDurableOperation<T>(
@@ -441,7 +432,6 @@ function* retain<T extends Json>(
         ...sourceDescription(expansion.position),
       },
       live,
-      // Holds the outcome until the session has closed.
       { coordinator: joinedReadCoordinator },
     );
   });

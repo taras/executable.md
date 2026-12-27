@@ -244,7 +244,6 @@ function* respond(
   const runs = `/repos/${home}/actions/runs`;
   const run = {
     id: 9,
-    // Makes it a rerun, so an attempt is distinguishable from the default.
     run_attempt: 2,
     run_number: 5,
     workflow_id: 3,
