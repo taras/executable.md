@@ -1,26 +1,25 @@
 import {
   collect,
+  content,
   createSecretScanner,
-  execute,
   inspectSourceDraft,
   parseMarkdownDefinition,
   retainedSource,
   secretPolicy,
 } from "@executablemd/core";
-import type {
-  ComponentElement,
-  Json,
-  PropsSchema,
-  SecretScanner,
-  Segment,
-  SourceElement,
-} from "@executablemd/core";
-import { retainsOptionalText } from "@executablemd/core/host";
+import type { SecretScanner, Segment } from "@executablemd/core";
+import {
+  executeInstalled,
+  Markdown,
+  retainsOptionalText,
+  sourceDigest,
+} from "@executablemd/core/host";
+import type { IdentityComponent } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { API } from "@executablemd/runtime";
-import { createScope, ensure, Err, Ok, scoped } from "effection";
+import { createScope, ensure, Err, Ok, race, scoped, useScope, withResolvers } from "effection";
 import type { Operation, Result, Subscription } from "effection";
-import { PASSAGE_PROMPT_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
+import { ASK_SIDEKICK_DOCUMENT, readPackagedDocument } from "../../packaged-document.ts";
 import type { ReplCaretRange } from "../caret.ts";
 import type {
   SidekickDispatch,
@@ -38,23 +37,42 @@ import type {
   SidekickTurn,
 } from "../sidekick/owner.ts";
 
-/** Passive fence info token carrying literal replacement text outside `<Output>`. */
-export const PASSAGE_REPLACEMENT_INFO = "xmd-passage-replacement";
+/** The packaged component an Ask Sidekick request invokes. */
+export const ASK_SIDEKICK_COMPONENT = "Editor.AskSidekick";
+const ASK_SIDEKICK_ORIGIN = "@executablemd/cli/sidekick/Editor.AskSidekick.md";
 
-const PASSAGE_PROMPT_ORIGIN = "@executablemd/cli/sidekick/PassagePrompt.md";
-const PASSAGE_PROMPT_PROP_EXPRESSION = /^props\.([A-Za-z_][A-Za-z0-9_]*)$/;
+/** What chat says once the replacement is in the editor's hands. */
+const EDIT_RETURNED = "Edit returned to the editor.";
 
-/** Read-only context controls a passage exchange may invoke before its final replacement turn. */
-const PASSAGE_CONTEXT_READS: ReadonlySet<string> = new Set([
-  "Editor",
-  "REPL.File.Read",
-  "REPL.Search",
-  "REPL.Chat",
-  "REPL.Entry.Source",
-  "REPL.Entry.Output",
-  "REPL.Entry.Prompt",
-  "REPL.Entry.Journal",
+const REPLY_UNAVAILABLE = "Sidekick's reply was withheld, so there is no replacement to apply.";
+
+/** Every component the packaged template may write. */
+const TEMPLATE_COMPONENTS: ReadonlySet<string> = new Set([
+  "Let",
+  "Loop",
+  "If",
+  "Else",
+  "Sidekick.Prompt",
+  "SafeParse",
+  "Break",
+  "Fail",
+  "Return",
 ]);
+
+/** Invokes the component by name, so its expansion is one Component middleware can surround. */
+const ASK_SIDEKICK_ROOT = `---
+props: { type: object }
+returns: { type: string }
+---
+<${ASK_SIDEKICK_COMPONENT}
+  path={props.path}
+  lines={props.lines}
+  selection={props.selection}
+  instruction={props.instruction}
+  as="replacement"
+/>
+<Return value={replacement} />
+`;
 
 /** Selected source span in the open document's live `\n`-normalized buffer. */
 export interface PassageRange {
@@ -90,8 +108,6 @@ export interface PassageRequest {
 /** Replacement returned by a passage program without mutating the document itself. */
 export interface PassageResult {
   readonly replacement: string;
-  /** Validated `<Output>` summary shown in chat without repeating `replacement`. */
-  readonly summary: string;
   readonly turn: SidekickTurn;
 }
 
@@ -154,22 +170,6 @@ export function passageRangeOf(source: string, range: ReplCaretRange): PassageRa
   return Object.freeze({ from, to, startLine, endLine });
 }
 
-function longestBacktickRun(text: string): number {
-  let longest = 0;
-  let current = 0;
-  for (let at = 0; at < text.length; at += 1) {
-    if (text.charCodeAt(at) === 0x60) {
-      current += 1;
-      if (current > longest) {
-        longest = current;
-      }
-    } else {
-      current = 0;
-    }
-  }
-  return longest;
-}
-
 export function formatPassageLines(range: PassageRange): string {
   return range.startLine === range.endLine
     ? `line ${range.startLine}`
@@ -230,240 +230,65 @@ export function shiftPassageAnchor(
   });
 }
 
-function declaredPropNames(schema: PropsSchema): ReadonlySet<string> {
-  const properties = schema.properties;
-  if (typeof properties !== "object" || properties === null || Array.isArray(properties)) {
-    return new Set();
-  }
-  return new Set(Object.keys(properties));
+/** Whether an expression could run code: a call, a tagged template, a constructor or an import. */
+function runsCode(expression: string): boolean {
+  return /[(`]|\b(?:new|import)\b/.test(expression);
 }
 
-function admitPropExpression(
-  elementName: string,
-  propName: string,
-  expression: string,
-  allowedProps: ReadonlySet<string>,
-): Result<void> {
-  const matched = PASSAGE_PROMPT_PROP_EXPRESSION.exec(expression.trim());
-  if (matched === null || !allowedProps.has(matched[1]!)) {
-    return Err(
-      new PassageRequestError(
-        `Passage prompt template expression on <${elementName}> (${propName}) must reference a declared prop directly.`,
-      ),
-    );
-  }
-  return Ok(undefined);
-}
-
-function admitRenderingElement(
-  segment: ComponentElement,
-  allowedProps: ReadonlySet<string>,
-): Result<void> {
-  const propKeys = Object.keys(segment.props);
-  const exprKeys = Object.keys(segment.expressions);
-  const authoredKeys = Object.keys(segment.authoredExpressions ?? {});
-  const allKeys = new Set([...propKeys, ...exprKeys, ...authoredKeys]);
-
-  for (const key of exprKeys) {
-    const check = admitPropExpression(segment.name, key, segment.expressions[key]!, allowedProps);
-    if (!check.ok) {
-      return check;
-    }
-  }
-  if (segment.authoredExpressions !== undefined) {
-    for (const key of authoredKeys) {
-      const check = admitPropExpression(
-        segment.name,
-        key,
-        segment.authoredExpressions[key]!,
-        allowedProps,
-      );
-      if (!check.ok) {
-        return check;
-      }
-    }
-  }
-
-  switch (segment.name) {
-    case "Output": {
-      if (segment.selfClosing || allKeys.size > 0) {
-        return Err(
-          new PassageRequestError("Passage prompt template <Output> must be a bare paired region."),
-        );
-      }
-      return admitRenderingSegments(segment.children, allowedProps);
-    }
-    case "Let": {
-      if (!segment.selfClosing || segment.children.length > 0) {
-        return Err(
-          new PassageRequestError(
-            "Passage prompt template <Let> must be self-closing with no body.",
-          ),
-        );
-      }
-      for (const key of allKeys) {
-        if (key !== "as" && key !== "value") {
-          return Err(
-            new PassageRequestError(
-              `Passage prompt template <Let> does not permit prop ${JSON.stringify(key)}.`,
-            ),
-          );
-        }
-      }
-      if (typeof segment.props.as !== "string" || "as" in segment.expressions) {
-        return Err(
-          new PassageRequestError(
-            "Passage prompt template <Let> requires a string literal `as` binding name.",
-          ),
-        );
-      }
-      if (!("value" in segment.expressions) && typeof segment.props.value !== "string") {
-        return Err(
-          new PassageRequestError(
-            "Passage prompt template <Let> requires a string literal or declared prop reference for `value`.",
-          ),
-        );
-      }
-      return Ok(undefined);
-    }
-    case "CodeBlock": {
-      if (!segment.selfClosing || segment.children.length > 0) {
-        return Err(
-          new PassageRequestError("Passage prompt template <CodeBlock> must be self-closing."),
-        );
-      }
-      for (const key of allKeys) {
-        if (key !== "value" && key !== "language") {
-          return Err(
-            new PassageRequestError(
-              `Passage prompt template <CodeBlock> does not permit prop ${JSON.stringify(key)}.`,
-            ),
-          );
-        }
-      }
-      if (!("value" in segment.expressions) && typeof segment.props.value !== "string") {
-        return Err(
-          new PassageRequestError(
-            "Passage prompt template <CodeBlock> requires a string literal or declared prop reference for `value`.",
-          ),
-        );
-      }
-      if (
-        "language" in segment.expressions ||
-        ("language" in segment.props && typeof segment.props.language !== "string")
-      ) {
-        return Err(
-          new PassageRequestError(
-            "Passage prompt template <CodeBlock> requires a string literal `language`.",
-          ),
-        );
-      }
-      return Ok(undefined);
-    }
-    case "Json": {
-      if (!segment.selfClosing || segment.children.length > 0) {
-        return Err(new PassageRequestError("Passage prompt template <Json> must be self-closing."));
-      }
-      if (allKeys.size !== 1 || !allKeys.has("value")) {
-        return Err(
-          new PassageRequestError("Passage prompt template <Json> accepts only the `value` prop."),
-        );
-      }
-      if (!("value" in segment.expressions) && typeof segment.props.value !== "string") {
-        return Err(
-          new PassageRequestError(
-            "Passage prompt template <Json> requires a string literal or declared prop reference for `value`.",
-          ),
-        );
-      }
-      return Ok(undefined);
-    }
-    default:
-      return Err(
-        new PassageRequestError(
-          `Passage prompt template attempted disallowed component <${segment.name}>.`,
-        ),
-      );
-  }
-}
-
-function admitRenderingSegments(
-  segments: readonly Segment[],
-  allowedProps: ReadonlySet<string>,
-): Result<void> {
+function admitTemplateSegments(segments: readonly Segment[]): Result<void> {
   for (const segment of segments) {
     if (segment.type === "text") {
       continue;
     }
-    if (segment.type === "codeBlock") {
+    if (segment.type !== "component" || !TEMPLATE_COMPONENTS.has(segment.name)) {
+      const written = segment.type === "component" ? `<${segment.name}>` : segment.type;
+      return Err(new PassageRequestError(`Ask Sidekick template may not use ${written}.`));
+    }
+    const expressions = [
+      ...Object.values(segment.expressions),
+      ...Object.values(segment.authoredExpressions ?? {}),
+    ];
+    if (expressions.some(runsCode)) {
       return Err(
-        new PassageRequestError("Passage prompt template must not contain executable code blocks."),
+        new PassageRequestError(
+          `Ask Sidekick template expressions on <${segment.name}> may not run code.`,
+        ),
       );
     }
-    if (segment.type === "component") {
-      const admitted = admitRenderingElement(segment, allowedProps);
-      if (!admitted.ok) {
-        return admitted;
-      }
-      continue;
+    const admitted = admitTemplateSegments(segment.children);
+    if (!admitted.ok) {
+      return admitted;
     }
-    return Err(
-      new PassageRequestError(
-        `Passage prompt template contains unsupported segment type ${JSON.stringify(segment.type)}.`,
-      ),
-    );
   }
   return Ok(undefined);
 }
 
-/**
- * Admit only text-rendering template forms before entering Core `execute()`.
- *
- * Uses Core's scanner (`inspectSourceDraft`) and definition parser (`parseMarkdownDefinition`) to
- * refuse executable blocks, non-rendering components, disallowed forms, `returns` declarations,
- * and arbitrary expression props across top-level and nested bodies.
- */
-function* admitPassagePromptTemplate(source: string): Operation<Result<void>> {
+/** Admit only prompt text, control flow, parsing and the reply capability before Core runs it. */
+function* admitTemplate(source: string): Operation<Result<void>> {
   const inspection = inspectSourceDraft(source, "document");
   if (inspection.diagnostics.length > 0) {
     return Err(new PassageRequestError(inspection.diagnostics[0].message));
   }
   if (inspection.unfinished.length > 0) {
     return Err(
-      new PassageRequestError(
-        "Passage prompt template ended with an unfinished construct or fence.",
-      ),
+      new PassageRequestError("Ask Sidekick template ended with an unfinished construct or fence."),
     );
   }
   if (inspection.fences.some((fence) => fence.executable)) {
     return Err(
-      new PassageRequestError("Passage prompt template must not contain executable code blocks."),
+      new PassageRequestError("Ask Sidekick template must not contain executable code blocks."),
     );
   }
-
-  let definition;
-  try {
-    definition = yield* parseMarkdownDefinition("PassagePrompt", PASSAGE_PROMPT_ORIGIN, source);
-  } catch (error) {
-    return Err(
-      new PassageRequestError(
-        error instanceof Error ? error.message : "Passage prompt template could not be parsed.",
-        { cause: error },
-      ),
-    );
-  }
-  if (definition.returns !== undefined) {
-    return Err(
-      new PassageRequestError(
-        "Passage prompt template must render text and must not declare `returns`.",
-      ),
-    );
-  }
-  return admitRenderingSegments(definition.bodySegments, declaredPropNames(definition.props));
+  const definition = yield* parseMarkdownDefinition(
+    ASK_SIDEKICK_COMPONENT,
+    ASK_SIDEKICK_ORIGIN,
+    source,
+  );
+  return admitTemplateSegments(definition.bodySegments);
 }
 
 function refuseTemplateEffect(capability: string): never {
-  throw new PassageRequestError(`Passage prompt template expansion does not allow ${capability}.`);
+  throw new PassageRequestError(`Ask Sidekick template does not allow ${capability}.`);
 }
 
 function* installNoEffectsBoundary(): Operation<void> {
@@ -523,9 +348,11 @@ function* installNoEffectsBoundary(): Operation<void> {
     },
   });
   yield* API.Env.around({
+    // Core asks for the working directory whenever a component projects its content, so this
+    // answers with a fixed value that names no host directory instead of refusing.
     // deno-lint-ignore require-yield
     *cwd() {
-      refuseTemplateEffect("working directory access");
+      return "/";
     },
     // deno-lint-ignore require-yield
     *env() {
@@ -546,71 +373,95 @@ function* installNoEffectsBoundary(): Operation<void> {
   });
 }
 
-/** Expand an admitted text-only passage prompt template in a transient, isolated Core scope. */
-export function* expandPassagePromptSource(
-  source: string,
-  request: PassageRequest,
-): Operation<Result<string>> {
-  const admitted = yield* admitPassagePromptTemplate(source);
-  if (!admitted.ok) {
-    return admitted;
-  }
-
-  const props: Record<string, Json> = {
-    path: request.path,
-    lines: formatPassageLines(request.range),
-    selection: request.text,
-    instruction: request.instruction,
-    replacementInfo: PASSAGE_REPLACEMENT_INFO,
-    replyFence: "`".repeat(Math.max(4, longestBacktickRun(request.text) + 1)),
+/** `<Sidekick.Prompt>`: send the rendered body and answer with one raw reply. */
+function sidekickPrompt(ask: (prompt: string) => Operation<string>): IdentityComponent {
+  return {
+    name: "Sidekick.Prompt",
+    origin: `${ASK_SIDEKICK_ORIGIN}#Sidekick.Prompt`,
+    forms: ["paired"],
+    props: { type: "object", properties: {}, additionalProperties: false },
+    returns: { type: "string" },
+    factory: (claim) =>
+      function* SidekickPrompt(_props, invocation) {
+        yield* claim(invocation);
+        return yield* ask(yield* content());
+      },
   };
-
-  return yield* scoped(function* (): Operation<Result<string>> {
-    // Detached scope prevents REPL middleware, plugins, host services and bindings from entering.
-    const [scope, destroy] = createScope();
-    yield* ensure(() => destroy());
-    try {
-      const rendered = yield* scope.run(function* (): Operation<Json> {
-        yield* installNoEffectsBoundary();
-        const execution = yield* execute({
-          ...retainedSource(PASSAGE_PROMPT_ORIGIN, source),
-          stream: new InMemoryStream(),
-          includes: [],
-          props,
-          secretDetection: false,
-          retainProcessOutput: false,
-        });
-        return yield* collect(execution);
-      });
-      if (typeof rendered !== "string") {
-        return Err(new PassageRequestError("Packaged passage prompt did not render text output."));
-      }
-      return Ok(rendered);
-    } catch (error) {
-      return Err(
-        new PassageRequestError(
-          error instanceof Error ? error.message : "Could not expand packaged passage prompt.",
-          { cause: error },
-        ),
-      );
-    }
-  });
 }
 
-/** Expand the packaged passage-prompt component in a transient, isolated Core scope. */
-export function* formatPassagePrompt(request: PassageRequest): Operation<Result<string>> {
-  let source: string;
+/**
+ * Run an Ask Sidekick template to its replacement text.
+ *
+ * `ask` is the only effect the template has. Nothing is retained: the execution keeps its records
+ * in memory and ends with this operation.
+ */
+export function* runAskSidekick(
+  source: string,
+  request: PassageRequest,
+  ask: (prompt: string) => Operation<string>,
+): Operation<Result<string>> {
   try {
-    source = yield* readPackagedDocument(PASSAGE_PROMPT_DOCUMENT);
+    const admitted = yield* admitTemplate(source);
+    if (!admitted.ok) {
+      return admitted;
+    }
+    return yield* scoped(function* (): Operation<Result<string>> {
+      yield* installNoEffectsBoundary();
+      const execution = yield* executeInstalled(
+        {
+          ...retainedSource("<ask-sidekick>", ASK_SIDEKICK_ROOT),
+          stream: new InMemoryStream(),
+          includes: [],
+          props: {
+            path: request.path,
+            lines: formatPassageLines(request.range),
+            selection: request.text,
+            instruction: request.instruction,
+          },
+          secretDetection: false,
+          retainProcessOutput: false,
+        },
+        [
+          {
+            declarations: [
+              Markdown({
+                name: ASK_SIDEKICK_COMPONENT,
+                origin: ASK_SIDEKICK_ORIGIN,
+                source,
+                digest: sourceDigest(source),
+                forms: ["self-closing"],
+                privates: [sidekickPrompt(ask)],
+              }),
+            ],
+          },
+        ],
+      );
+      const replacement = yield* collect(execution);
+      return typeof replacement === "string"
+        ? Ok(replacement)
+        : Err(new PassageRequestError("Ask Sidekick template did not return text."));
+    });
   } catch (error) {
     return Err(
-      new PassageRequestError(
-        error instanceof Error ? error.message : "Could not read packaged passage prompt.",
+      new PassageReplyError(
+        error instanceof Error ? error.message : "Ask Sidekick could not finish.",
         { cause: error },
       ),
     );
   }
-  return yield* expandPassagePromptSource(source, request);
+}
+
+/** Run a template where REPL middleware, plugins, bindings and host services cannot enter. */
+function runDetached(
+  source: string,
+  request: PassageRequest,
+  ask: (prompt: string) => Operation<string>,
+): Operation<Result<string>> {
+  return scoped(function* () {
+    const [scope, destroy] = createScope();
+    yield* ensure(() => destroy());
+    return yield* scope.run(() => runAskSidekick(source, request, ask));
+  });
 }
 
 function validateRequest(request: PassageRequest): Result<void> {
@@ -644,250 +495,65 @@ function validateRequest(request: PassageRequest): Result<void> {
   return Ok(undefined);
 }
 
+type Screening = "clear" | "secret" | "unscreened";
+
 /**
- * Screen selected passage text under the execution's secret disclosure policy when running inside
- * an execution, or with Core's offline secret scanner at the REPL dispatch boundary. Fails closed
- * without echoing the selected text.
+ * Screen passage text under the execution's secret disclosure policy when running inside an
+ * execution, or with Core's offline secret scanner at the REPL dispatch boundary.
  */
+function* screenText(text: string, scanner: () => SecretScanner): Operation<Screening> {
+  try {
+    yield* secretPolicy();
+    return (yield* retainsOptionalText(text)) ? "clear" : "secret";
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "SecretPolicyUnavailableError") {
+      return "unscreened";
+    }
+  }
+  try {
+    return (yield* scanner().scan(text)).length === 0 ? "clear" : "secret";
+  } catch {
+    return "unscreened";
+  }
+}
+
+/** Refuse a selection that is not clear to send, without echoing it. */
 function* screenSelectedText(
   path: string,
   text: string,
   scanner: () => SecretScanner,
 ): Operation<Result<void>> {
-  let hasExecutionPolicy = false;
-  try {
-    yield* secretPolicy();
-    hasExecutionPolicy = true;
-  } catch (error) {
-    if (error instanceof Error && error.name !== "SecretPolicyUnavailableError") {
-      return Err(
-        new PassageRequestError(
-          `Selected passage in ${path} could not be screened for secrets, so it was not sent to Sidekick.`,
-        ),
-      );
-    }
-    hasExecutionPolicy = false;
-  }
-  if (hasExecutionPolicy) {
-    if (!(yield* retainsOptionalText(text))) {
-      return Err(
-        new PassageRequestError(
-          `Selected passage in ${path} holds text that looks like a secret, so it was not sent to Sidekick.`,
-        ),
-      );
-    }
+  const screening = yield* screenText(text, scanner);
+  if (screening === "clear") {
     return Ok(undefined);
   }
-  try {
-    const findings = yield* scanner().scan(text);
-    if (findings.length > 0) {
-      return Err(
-        new PassageRequestError(
-          `Selected passage in ${path} holds text that looks like a secret, so it was not sent to Sidekick.`,
-        ),
-      );
-    }
-  } catch {
-    return Err(
-      new PassageRequestError(
-        `Selected passage in ${path} could not be screened for secrets, so it was not sent to Sidekick.`,
-      ),
-    );
-  }
-  return Ok(undefined);
-}
-
-function enclosedByElement(offset: number, elements: readonly SourceElement[]): boolean {
-  return elements.some((element) => {
-    const end = (element.closing ?? element.opening).end;
-    return offset >= element.opening.start && offset < end;
-  });
-}
-
-function fenceInfo(
-  source: string,
-  fence: { readonly marker: number; readonly range: { readonly start: number } },
-): { readonly afterMarker: string; readonly firstToken: string } {
-  const openLineEnd = source.indexOf("\n", fence.range.start);
-  const lineEnd = openLineEnd === -1 ? source.length : openLineEnd;
-  const afterMarker = source
-    .slice(fence.marker, lineEnd)
-    .replace(/\r$/, "")
-    .replace(/^(?:`+|~+)/, "")
-    .trim();
-  const firstToken = afterMarker.split(/\s+/, 1)[0] ?? "";
-  return { afterMarker, firstToken };
-}
-
-interface ParsedFinalPassageReply {
-  readonly summary: string;
-  readonly replacement: string;
-}
-
-function parseFinalPassageReply(source: string): Result<ParsedFinalPassageReply> {
-  const inspection = inspectSourceDraft(source, "fragment");
-  if (inspection.diagnostics.length > 0) {
-    return Err(new PassageReplyError(inspection.diagnostics[0].message));
-  }
-  if (inspection.unfinished.length > 0) {
-    return Err(
-      new PassageReplyError("Sidekick reply ended with an unfinished construct or fence."),
-    );
-  }
-  if (inspection.fences.some((fence) => fence.executable)) {
-    return Err(new PassageReplyError("Passage reply must not contain executable code blocks."));
-  }
-
-  const unexpected = inspection.elements.find((element) => element.name !== "Output");
-  if (unexpected !== undefined) {
-    return Err(
-      new PassageReplyError(
-        `Passage reply must not include unexpected component <${unexpected.name}> alongside its final replacement.`,
-      ),
-    );
-  }
-  if (inspection.elements.length !== 1) {
-    return Err(
-      new PassageReplyError("Passage reply must include exactly one <Output> summary block."),
-    );
-  }
-  const outputElement = inspection.elements[0];
-  if (
-    outputElement.closing === undefined ||
-    source.slice(outputElement.opening.start, outputElement.opening.end) !== "<Output>"
-  ) {
-    return Err(new PassageReplyError("Passage reply must include a bare closed <Output> block."));
-  }
-
-  const matches: string[] = [];
-  for (const fence of inspection.fences) {
-    const { afterMarker, firstToken } = fenceInfo(source, fence);
-    if (firstToken !== PASSAGE_REPLACEMENT_INFO) {
-      continue;
-    }
-    if (afterMarker !== PASSAGE_REPLACEMENT_INFO) {
-      return Err(
-        new PassageReplyError("Passage replacement block must not include extra info modifiers."),
-      );
-    }
-    if (fence.end !== "marker") {
-      return Err(new PassageReplyError("Passage replacement block was not explicitly closed."));
-    }
-    if (fence.marker !== fence.range.start) {
-      return Err(new PassageReplyError("Passage replacement block must start at column 0."));
-    }
-    if (enclosedByElement(fence.range.start, inspection.elements)) {
-      return Err(
-        new PassageReplyError(
-          "Passage replacement block must appear outside <Output> and other XMD elements.",
-        ),
-      );
-    }
-    const rawBlock = source.slice(fence.range.start, fence.range.end).replace(/\r?\n$/, "");
-    const rows = rawBlock.split(/\r?\n/);
-    if (rows.length < 2) {
-      return Err(new PassageReplyError("Passage replacement block is malformed."));
-    }
-    matches.push(rows.slice(1, -1).join("\n"));
-  }
-
-  if (matches.length === 0) {
-    return Err(
-      new PassageReplyError(
-        `Sidekick reply did not include a passive ${PASSAGE_REPLACEMENT_INFO} block outside <Output>.`,
-      ),
-    );
-  }
-  if (matches.length > 1) {
-    return Err(
-      new PassageReplyError(`Sidekick reply included multiple ${PASSAGE_REPLACEMENT_INFO} blocks.`),
-    );
-  }
-
-  const summary = source.slice(outputElement.opening.end, outputElement.closing.start).trim();
-  return Ok({ summary, replacement: matches[0] });
-}
-
-/**
- * Extract the single literal replacement block outside `<Output>` from a raw Sidekick reply.
- *
- * Uses Core's own scanner facts so passive fences, nested fences, and XMD elements follow the
- * exact boundary grammar that Sidekick replies use.
- */
-export function extractPassageReplacement(source: string): Result<string> {
-  const parsed = parseFinalPassageReply(source);
-  return parsed.ok ? Ok(parsed.value.replacement) : parsed;
-}
-
-/**
- * Validate a raw passage turn before any general Sidekick evaluation or chat rendering occurs.
- *
- * - A final reply with `<Output>` and one column-0 passive `xmd-passage-replacement` block is
- *   accepted directly without invoking generated-XMD evaluation at all.
- * - An intermediate turn containing only safe self-closing context reads (with no `<Output>` and
- *   no replacement fence) is admitted under read-only evaluation (`allow: ["read"]`).
- * - Any other reply — missing/malformed replacement, unexpected or mutating components, or
- *   executable code blocks — is rejected before evaluation with zero actions and zero chat output.
- */
-export function decidePassageReply(source: string): SidekickReplyDecision {
-  const inspection = inspectSourceDraft(source, "fragment");
-  if (inspection.diagnostics.length > 0) {
-    return { kind: "reject", error: new PassageReplyError(inspection.diagnostics[0].message) };
-  }
-  if (inspection.unfinished.length > 0) {
-    return {
-      kind: "reject",
-      error: new PassageReplyError("Sidekick reply ended with an unfinished construct or fence."),
-    };
-  }
-  if (inspection.fences.some((fence) => fence.executable)) {
-    return {
-      kind: "reject",
-      error: new PassageReplyError("Passage reply must not contain executable code blocks."),
-    };
-  }
-
-  const hasOutput = inspection.elements.some((element) => element.name === "Output");
-  const hasReplacementFence = inspection.fences.some(
-    (fence) => fenceInfo(source, fence).firstToken === PASSAGE_REPLACEMENT_INFO,
+  return Err(
+    new PassageRequestError(
+      screening === "secret"
+        ? `Selected passage in ${path} holds text that looks like a secret, so it was not sent to Sidekick.`
+        : `Selected passage in ${path} could not be screened for secrets, so it was not sent to Sidekick.`,
+    ),
   );
+}
 
-  if (hasOutput || hasReplacementFence) {
-    const parsed = parseFinalPassageReply(source);
-    return parsed.ok
-      ? { kind: "accept", output: parsed.value.summary, hasOutput: true }
-      : { kind: "reject", error: parsed.error };
+/**
+ * Refuse a decoded replacement that is not clear to apply.
+ *
+ * Retention screens the reply as JSON inside a JSON record, where a multi-line key's doubled escapes
+ * hide it from the scanner, so the decoded text is screened again here.
+ */
+function* screenReplacement(
+  outcome: Result<string>,
+  scanner: () => SecretScanner,
+): Operation<Result<string>> {
+  if (!outcome.ok || (yield* screenText(outcome.value, scanner)) === "clear") {
+    return outcome;
   }
-
-  if (inspection.elements.length === 0) {
-    return {
-      kind: "reject",
-      error: new PassageReplyError(
-        `Sidekick reply did not include an <Output> summary and passive ${PASSAGE_REPLACEMENT_INFO} block.`,
-      ),
-    };
-  }
-
-  for (const element of inspection.elements) {
-    if (!PASSAGE_CONTEXT_READS.has(element.name)) {
-      return {
-        kind: "reject",
-        error: new PassageReplyError(
-          `Passage reply attempted disallowed component <${element.name}>.`,
-        ),
-      };
-    }
-    if (element.name === "Editor" && element.closing !== undefined) {
-      return {
-        kind: "reject",
-        error: new PassageReplyError(
-          "Passage reply must not patch the document directly with paired <Editor>.",
-        ),
-      };
-    }
-  }
-
-  return { kind: "evaluate", allow: ["read"] };
+  return Err(
+    new PassageReplyError(
+      "Sidekick's replacement could not be cleared of secrets, so it was not applied.",
+    ),
+  );
 }
 
 function isCancelledError(error: Error, cancelledByRun: boolean): boolean {
@@ -900,56 +566,16 @@ function isCancelledError(error: Error, cancelledByRun: boolean): boolean {
   );
 }
 
-function resolveSettledResult(
-  snapshot: SidekickDispatchSnapshot,
-  settled: Result<SidekickTurn>,
-  rejectedByPolicy: Error | undefined,
-): Result<PassageResult> {
-  if (!settled.ok) {
-    if (rejectedByPolicy !== undefined && settled.error.message === rejectedByPolicy.message) {
-      return Err(rejectedByPolicy);
-    }
-    return settled;
-  }
-  const turn = settled.value;
-  if (!turn.hasOutput) {
-    return Err(new PassageReplyError("Sidekick reply did not include an <Output> summary."));
-  }
-  if (!snapshot.reading.ok) {
-    return snapshot.reading;
-  }
-  const saved = snapshot.reading.value.turns.find(
-    (one) =>
-      one.conversation === turn.conversation &&
-      one.turn === turn.turn &&
-      one.reply?.response === turn.response,
-  );
-  const rawSource = saved?.reply?.source;
-  if (rawSource === undefined) {
-    return Err(new PassageReplyError("Sidekick reply did not retain a raw response source."));
-  }
-  const extracted = extractPassageReplacement(rawSource);
-  if (!extracted.ok) {
-    return extracted;
-  }
-  return Ok(
-    Object.freeze({
-      replacement: extracted.value,
-      summary: turn.output,
-      turn,
-    }),
-  );
-}
-
 /**
  * Built-in Ask Sidekick passage program backed by the live `SidekickDispatch` queue.
  *
- * Screens selected text against Core's secret disclosure policy before enqueueing, installs a
- * message-scoped pre-evaluation reply policy on `dispatch.send`, observes `SidekickExchange`
- * lifecycle transitions (including queue holds and resumes), and returns literal replacement text
- * without evaluating it or repeating it in chat.
+ * One request is one Sidekick exchange. The packaged template decides what each raw reply is worth,
+ * and a correction it asks for is the exchange's next turn. The runs belong to the calling scope.
  */
-export function createBuiltinPassageProgram(dispatch: SidekickDispatch): PassageProgram {
+export function* createBuiltinPassageProgram(
+  dispatch: SidekickDispatch,
+): Operation<PassageProgram> {
+  const owner = yield* useScope();
   let fallbackScanner: SecretScanner | undefined;
   function scanner(): SecretScanner {
     if (fallbackScanner === undefined) {
@@ -969,42 +595,101 @@ export function createBuiltinPassageProgram(dispatch: SidekickDispatch): Passage
         return screened;
       }
 
-      const prompt = yield* formatPassagePrompt(request);
-      if (!prompt.ok) {
-        return prompt;
+      let source: string;
+      try {
+        source = yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
+      } catch (error) {
+        return Err(
+          new PassageRequestError(
+            error instanceof Error ? error.message : "Could not read the Ask Sidekick template.",
+            { cause: error },
+          ),
+        );
       }
 
-      let rejectedByPolicy: Error | undefined;
+      const admitted = withResolvers<Result<SidekickExchange>>();
+      let sent: SidekickExchange | undefined;
+      let receive: (reply: string) => void = () => {};
+      let settleReply: ((decision: SidekickReplyDecision) => void) | undefined;
+      let replacement: string | undefined;
+      let rejected: Error | undefined;
+
       const replyPolicy: SidekickReplyPolicy = {
-        suppressPreview: true,
-        decide(source: string): SidekickReplyDecision {
-          const decision = decidePassageReply(source);
-          if (decision.kind === "reject") {
-            rejectedByPolicy = decision.error;
+        *decide(reply) {
+          const decision = withResolvers<SidekickReplyDecision>();
+          settleReply = decision.resolve;
+          try {
+            receive(reply);
+            return yield* decision.operation;
+          } finally {
+            settleReply = undefined;
           }
-          return decision;
         },
       };
 
-      const admitted = yield* dispatch.send(prompt.value, undefined, {
-        replyPolicy,
-      });
-      if (!admitted.ok) {
-        return admitted;
-      }
-      const exchange: SidekickExchange = admitted.value;
-      let cancelledByRun = false;
-      let settledResult: Result<PassageResult> | undefined;
-
-      function settle(snapshot: SidekickDispatchSnapshot): Result<PassageResult> {
-        if (settledResult === undefined) {
-          const terminal = snapshot.terminal;
-          settledResult =
-            terminal === undefined
-              ? Err(new PassageReplyError("Sidekick exchange did not settle."))
-              : resolveSettledResult(snapshot, terminal, rejectedByPolicy);
+      function* ask(prompt: string): Operation<string> {
+        const reply = withResolvers<string>();
+        receive = reply.resolve;
+        if (sent === undefined) {
+          const sending = yield* dispatch.send(prompt, undefined, {
+            replyPolicy,
+            display: `${request.instruction}\n\n${request.path} (${formatPassageLines(request.range)})`,
+          });
+          admitted.resolve(sending);
+          if (!sending.ok) {
+            throw sending.error;
+          }
+          sent = sending.value;
+        } else {
+          settleReply?.({ kind: "correct", text: prompt });
         }
-        return settledResult;
+        return yield* race([reply.operation, endedWithoutReply(sent)]);
+      }
+
+      const template = owner.run(function* (): Operation<void> {
+        const outcome = yield* screenReplacement(yield* runDetached(source, request, ask), scanner);
+        if (outcome.ok) {
+          replacement = outcome.value;
+          settleReply?.({ kind: "accept", output: EDIT_RETURNED });
+          return;
+        }
+        admitted.resolve(outcome);
+        if (settleReply !== undefined) {
+          rejected = outcome.error;
+          settleReply({ kind: "reject", error: outcome.error });
+        }
+      });
+
+      const started = yield* scoped(function* (): Operation<Result<SidekickExchange>> {
+        let settled = false;
+        yield* ensure(function* () {
+          if (!settled) {
+            yield* template.halt();
+            if (sent !== undefined) {
+              yield* sent.cancel();
+            }
+          }
+        });
+        const outcome = yield* admitted.operation;
+        settled = true;
+        return outcome;
+      });
+      if (!started.ok) {
+        return started;
+      }
+      const exchange = started.value;
+      let cancelledByRun = false;
+
+      function resultOf(terminal: Result<SidekickTurn>): Result<PassageResult> {
+        if (!terminal.ok) {
+          return rejected !== undefined && terminal.error.message === rejected.message
+            ? Err(rejected)
+            : terminal;
+        }
+        if (replacement === undefined) {
+          return Err(new PassageReplyError(REPLY_UNAVAILABLE));
+        }
+        return Ok(Object.freeze({ replacement, turn: terminal.value }));
       }
 
       function statusOf(snapshot: SidekickDispatchSnapshot): PassageStatus {
@@ -1019,10 +704,10 @@ export function createBuiltinPassageProgram(dispatch: SidekickDispatch): Passage
           }
           return Object.freeze({ state: "queued" as const });
         }
-        if (snapshot.state === "active") {
+        if (snapshot.terminal === undefined) {
           return Object.freeze({ state: "working" as const });
         }
-        const resolved = settle(snapshot);
+        const resolved = resultOf(snapshot.terminal);
         if (resolved.ok) {
           return Object.freeze({ state: "completed" as const, result: resolved.value });
         }
@@ -1034,11 +719,7 @@ export function createBuiltinPassageProgram(dispatch: SidekickDispatch): Passage
 
       const completion: Operation<Result<PassageResult>> = {
         *[Symbol.iterator]() {
-          const finished = yield* exchange.completion;
-          if (settledResult === undefined) {
-            settledResult = resolveSettledResult(exchange.snapshot, finished, rejectedByPolicy);
-          }
-          return settledResult;
+          return resultOf(yield* exchange.completion);
         },
       };
 
@@ -1065,10 +746,17 @@ export function createBuiltinPassageProgram(dispatch: SidekickDispatch): Passage
             cancelledByRun = true;
           }
           yield* exchange.cancel(reason);
+          yield* template;
         },
       };
 
       return Ok(run);
     },
   };
+}
+
+/** Fail the prompt an exchange ended without answering. */
+function* endedWithoutReply(exchange: SidekickExchange): Operation<never> {
+  const terminal = yield* exchange.completion;
+  throw terminal.ok ? new PassageReplyError(REPLY_UNAVAILABLE) : terminal.error;
 }

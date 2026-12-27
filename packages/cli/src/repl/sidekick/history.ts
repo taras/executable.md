@@ -255,6 +255,13 @@ export interface MessageRecord {
   readonly turn: number;
   readonly revision: number;
   readonly text: string;
+  /**
+   * What the chat shows for this message, when that is not its `text`.
+   *
+   * Written for a request whose text is a composed prompt. `null` shows no row:
+   * the message corrects the reply to the shown message before it.
+   */
+  readonly display?: string | null;
 }
 
 /**
@@ -659,7 +666,17 @@ function reference(value: Record<string, unknown>): ReferenceRecord | undefined 
 }
 
 function message(value: Record<string, unknown>): MessageRecord | undefined {
-  if (!exactly(value, ["kind", "id", "origin", "conversation", "turn", "revision", "text"])) {
+  if (
+    !exactly(
+      value,
+      ["kind", "id", "origin", "conversation", "turn", "revision", "text"],
+      ["display"],
+    )
+  ) {
+    return undefined;
+  }
+  const display = value.display === null ? null : str(value.display);
+  if (Object.hasOwn(value, "display") && display === undefined) {
     return undefined;
   }
   const id = str(value.id);
@@ -674,7 +691,16 @@ function message(value: Record<string, unknown>): MessageRecord | undefined {
   if (held === undefined || turn === undefined || revision === undefined || text === undefined) {
     return undefined;
   }
-  return { kind: "message", id, origin, conversation: held, turn, revision, text };
+  return {
+    kind: "message",
+    id,
+    origin,
+    conversation: held,
+    turn,
+    revision,
+    text,
+    ...(display === undefined ? {} : { display }),
+  };
 }
 
 function eventRecord(value: Record<string, unknown>): EventRecord | undefined {

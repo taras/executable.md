@@ -2786,7 +2786,7 @@ function* drive(
         return yield* reconcileSubmits();
       },
     });
-    documents?.connectPassage?.(createBuiltinPassageProgram(dispatch));
+    documents?.connectPassage?.(yield* createBuiltinPassageProgram(dispatch));
     function* sendWhenIdle(text: string): Operation<void> {
       const sent = yield* dispatch.sendWhenIdle(text);
       if (sent.ok) {

@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   packagedDocumentUrl,
-  PASSAGE_PROMPT_DOCUMENT,
+  ASK_SIDEKICK_DOCUMENT,
   PLAN_COMMAND_DOCUMENT,
   PLAN_DOCUMENT,
   readPackagedDocument,
@@ -238,22 +238,22 @@ describe("packaged documents", () => {
     }
   });
 
-  it("reads the packaged passage prompt component from beside its module, whatever the cwd is", function* () {
+  it("reads the packaged Ask Sidekick component from beside its module, whatever the cwd is", function* () {
     const source = yield* useWorkingDirectory(function* (dir) {
-      const shadowed = join(dir, PASSAGE_PROMPT_DOCUMENT);
+      const shadowed = join(dir, ASK_SIDEKICK_DOCUMENT);
       yield* ensureDir(dirname(shadowed));
       yield* writeTextFile(shadowed, "# not the shipped prompt\n");
-      return yield* readPackagedDocument(PASSAGE_PROMPT_DOCUMENT);
+      return yield* readPackagedDocument(ASK_SIDEKICK_DOCUMENT);
     });
 
     const committed = yield* readTextFile(
-      fileURLToPath(packagedDocumentUrl(PASSAGE_PROMPT_DOCUMENT)),
+      fileURLToPath(packagedDocumentUrl(ASK_SIDEKICK_DOCUMENT)),
     );
     expect(source).toBe(committed);
-    expect(source).not.toContain("returns:");
-    expect(source).toContain('<CodeBlock value={props.selection} language="text" />');
-    expect(source).toContain("<Json value={props.path} />");
-    expect(source).toContain("<Output>");
+    // The prompt, the reply schema, the retry limit and the failure are all the document's.
+    expect(source).toContain("<Loop max={3}>");
+    expect(source).toContain('<SafeParse as="edit" schema={replySchema}>');
+    expect(source).toContain("<Return value={edit.value.replacement} />");
     for (const absent of ["```ts eval", "```js eval", "<File", "<Fetch", "<Agent", "<Prompt"]) {
       expect({ absent, present: source.includes(absent) }).toEqual({ absent, present: false });
     }
