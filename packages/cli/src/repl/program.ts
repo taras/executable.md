@@ -270,7 +270,11 @@ import {
   useSidekickOwner,
 } from "./sidekick/owner.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "./sidekick/dispatch.ts";
-import type { SidekickDispatch, SidekickSendOptions } from "./sidekick/dispatch.ts";
+import type {
+  SidekickDispatch,
+  SidekickExchange,
+  SidekickSendOptions,
+} from "./sidekick/dispatch.ts";
 import type { SidekickLiveTurn, SidekickOwner, SidekickPreview } from "./sidekick/owner.ts";
 import {
   projectSidekick,
@@ -2806,18 +2810,21 @@ function* drive(
     });
     documents?.connectPassage?.(
       yield* createBuiltinPassageProgram(dispatch),
-      createPassageQuestion(dispatch),
+      createPassageQuestion(dispatch, reportCompletion),
     );
+    function reportCompletion(exchange: SidekickExchange): void {
+      renderingOwner.run(function* () {
+        const result = yield* exchange.completion;
+        if (!result.ok && !skipCompletionNotice(result.error)) {
+          sidekickReports.push({ kind: "refused", refusal: result.error.message });
+        }
+        wakes.send({ kind: "session" });
+      });
+    }
     function* sendWhenIdle(text: string): Operation<void> {
       const sent = yield* dispatch.sendWhenIdle(text);
       if (sent.ok) {
-        renderingOwner.run(function* () {
-          const result = yield* sent.value.completion;
-          if (!result.ok && !skipCompletionNotice(result.error)) {
-            sidekickReports.push({ kind: "refused", refusal: result.error.message });
-          }
-          wakes.send({ kind: "session" });
-        });
+        reportCompletion(sent.value);
       }
     }
     const direct: DirectRepl = {
@@ -3928,7 +3935,9 @@ function* drive(
               state,
               documents.current,
               control,
-              outcome === "question-sent",
+              outcome === "question-sent"
+                ? { narrow: profileFor(yield* screen.size()) === "narrow" }
+                : undefined,
             );
             yield* remount();
           }

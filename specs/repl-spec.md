@@ -782,8 +782,12 @@ Chat **Retry** resends the original prompt and answer-only policy, including the
 same selection snapshot. A queued question retains both forms if the session
 saves its queue on exit.
 
-On submission the box closes and focus goes to the Sidekick composer. At
-72×20 the Sidekick view opens. The document keeps the selection and offers its
+On submission the box closes and focus goes to the current chat's composer,
+leaving an older chat if one was being read. At 72×20 the Sidekick view opens.
+At wider sizes the document stays open, and once it has focus again a resize to
+72×20 shows it rather than Sidekick. A question
+that fails before its turn starts shows the reason in Sidekick, as an ordinary
+message does. The document keeps the selection and offers its
 two actions when visible again. No editor status, line mark, edit, or Undo step
 is created. The answer renders in chat with the ordinary reply rules for reads.
 Generated writes are refused for the question and its automatic follow-ups. A
