@@ -321,6 +321,17 @@ export type { HostExecution } from "./src/execute.ts";
 export { HostExecutionError } from "./src/generated-root-owner.ts";
 
 /**
+ * Whether one expression only states data over the bindings it may name — see
+ * `src/generated-expressions.ts`.
+ *
+ * For a host that admits a document of its own by the grammar a generated
+ * fragment's expressions are held to. It parses and never evaluates, and it
+ * raises for any other form. Admitting an expression changes nothing about how
+ * expansion evaluates it, so the host decides before it runs the document.
+ */
+export { validateDataExpression } from "./src/generated-expressions.ts";
+
+/**
  * What an arriving generated root already says — see
  * `src/generated-xmd-preview.ts`.
  *
