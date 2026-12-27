@@ -81,7 +81,7 @@ import {
   composerHolds,
   sidekickIdle,
 } from "./support/screen-journeys.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { type ScreenReading, useReplPage } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { awaited, awaitedFact } from "./support/mounted-repl.ts";
 import { runReplProgram } from "../src/repl/program.ts";
@@ -3901,6 +3901,23 @@ describe("resume presentation in mounted Sidekick chat", () => {
   const credential = ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789"].join("");
   const remedy = "could not be resumed";
 
+  /**
+   * Whether the pane says one failed reply inline, its reason under the title
+   * — the actionable detail first, when there is one — through the remedy.
+   */
+  const failedOnce =
+    (mode: string) =>
+    (one: ScreenReading): boolean => {
+      if (one.occurrences("× Reply failed") !== 1 || !one.shows(remedy)) {
+        return false;
+      }
+      const title = one.locate("[S] × Reply failed");
+      const reason = one.rows[title.row + 1]?.slice(title.column + 4) ?? "";
+      return mode === "actionable"
+        ? reason.startsWith(actionable)
+        : reason.startsWith("Conversation");
+    };
+
   for (const [mode, detail] of [
     ["actionable", actionable],
     ["absent", undefined],
@@ -3948,11 +3965,12 @@ describe("resume presentation in mounted Sidekick chat", () => {
         );
         const visible = yield* page.until(
           "one failed chat attempt and its recovery message",
-          (one) =>
-            one.occurrences("(unfinished):") === 1 &&
-            one.shows(remedy) &&
-            (mode !== "actionable" || one.shows(`(unfinished): ${actionable}`)),
+          (one) => failedOnce(mode)(one) && one.shows("Retry"),
         );
+        // Its own Retry sits under the reason, after one blank row.
+        expect(visible.locate("Retry").row).toBe(visible.locate(remedy).row + 2);
+        expect(visible.locate("Retry").column).toBe(visible.locate("× Reply failed").column);
+        expect(visible.shows("(unfinished)")).toBe(false);
         expect(visible.shows(actionable)).toBe(mode === "actionable");
         expect(visible.shows(credential)).toBe(false);
         expect(visible.shows("Internal error")).toBe(false);
@@ -4015,11 +4033,9 @@ describe("resume presentation in mounted Sidekick chat", () => {
       yield* page.resize({ columns: 145, rows: 36 });
       const reopened = yield* page.until(
         "one reopened failure and its recovery message",
-        (one) =>
-          one.occurrences("(unfinished):") === 1 &&
-          one.shows(remedy) &&
-          (mode !== "actionable" || one.shows(`(unfinished): ${actionable}`)),
+        failedOnce(mode),
       );
+      expect(reopened.shows("(unfinished)")).toBe(false);
       expect(reopened.shows(actionable)).toBe(mode === "actionable");
       expect(reopened.shows(credential)).toBe(false);
       expect(reopened.shows("unrelated synthetic RPC payload")).toBe(false);
