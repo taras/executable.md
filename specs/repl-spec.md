@@ -712,8 +712,8 @@ An expression is data by Core's generated-expression grammar over the bindings
 already made there, a declared prop, a parse result's `ok` or
 `value.replacement`, `!` on one of those, or a counting binding with `+` or
 `===` and a whole number. A malformed definition, a refused form, or a template
-that returns without asking is a request error: it shows in the `Ask:` field and
-nothing is sent.
+that returns without asking is a request error. It appears beneath the
+instruction box before any message is sent.
 
 The reply is one JSON object, `{"replacement":"..."}`. A reply that is not valid
 JSON or does not match that shape asks the same conversation for a corrected

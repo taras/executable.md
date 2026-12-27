@@ -2,7 +2,6 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
-import { PASSAGE_REPLACEMENT_INFO } from "../src/repl/editor/passage.ts";
 import { fitPassageWords } from "../src/repl/passage-words.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
@@ -38,7 +37,7 @@ function barred(shown: ScreenReading): readonly string[] {
 }
 
 function replacing(text: string): string {
-  return `<Output>Rewritten.</Output>\n\n\`\`\`\`\`${PASSAGE_REPLACEMENT_INFO}\n${text}\n\`\`\`\`\`\n`;
+  return JSON.stringify({ replacement: text });
 }
 
 /** Select two lines and ask about them. */
@@ -102,9 +101,10 @@ for (const size of EDITOR_SIZES) {
 
     it("asks again with the same instruction about the text as it is now", function* () {
       const { page } = yield* openDocument(size, SOURCE);
-      page.repl.fake.script({ reply: "<Output>No replacement here.</Output>" });
+      for (const reply of ["not JSON", "{}", "{}"]) {
+        page.repl.fake.script({ reply });
+      }
       yield* asked(page, "Tighten this");
-      // Sidekick's own notice of the failure stands over the pane until it is closed.
       yield* page.until("Sidekick's notice", (one) => one.shows("Sidekick reply failed"));
       yield* page.key("Escape");
       const failed = yield* page.until(
@@ -114,7 +114,7 @@ for (const size of EDITOR_SIZES) {
       // The reason stays, whole, under what it means for the text.
       const said = failed.rows.map((_, at) => row(failed, at)).join(" ");
       expect(said.replace(/\s+/g, " ")).toContain(
-        "Sidekick reply did not include a passive xmd-passage-replacement block outside <Output>.",
+        "Sidekick did not return a valid replacement after three attempts.",
       );
       expect(failed.shows("Dismiss")).toBe(true);
 
@@ -141,7 +141,7 @@ for (const size of EDITOR_SIZES) {
       yield* page.key("Enter");
       yield* page.until("the replacement", (one) => one.shows("Sidekick changed lines 3–4"));
       expect(page.repl.fake.prompts[before]).toContain("one\ntwenty-two\n");
-      expect(page.repl.fake.prompts[before]).toContain("Instruction: Tighten this more");
+      expect(page.repl.fake.prompts[before]).toContain("Instruction:\nTighten this more");
       expect(page.screen().shows("4▎second")).toBe(true);
     });
 

@@ -13,20 +13,21 @@ import {
   makeRegistry,
   makeStore,
 } from "../../../packages/cli/tests/support/fake-acp.ts";
-import { PASSAGE_REPLACEMENT_INFO } from "../../../packages/cli/src/repl/editor/passage.ts";
 
 const name = "bench-document-passage";
 
 function replacing(text: string): string {
-  return `<Output>Rewritten.</Output>\n\n\`\`\`\`\`${PASSAGE_REPLACEMENT_INFO}\n${text}\n\`\`\`\`\`\n`;
+  return JSON.stringify({ replacement: text });
 }
 
 /** The turns that wait for the journey to write `reply-<turn>`, in the order they are asked. */
 const HELD = [
-  "<Output>Nothing else is waiting.</Output>",
-  replacing("Check that all tests pass and the changelog\nis up to date."),
-  "<Output>No replacement here.</Output>",
-  replacing("Check the tests."),
+  { gate: 1, reply: "<Output>Nothing else is waiting.</Output>" },
+  { gate: 2, reply: replacing("Check that all tests pass and the changelog\nis up to date.") },
+  { gate: 3, reply: "not JSON" },
+  { gate: 3, reply: "{}" },
+  { gate: 3, reply: "{}" },
+  { gate: 4, reply: replacing("Check the tests.") },
 ];
 
 export default Plugin({
@@ -42,14 +43,14 @@ export default Plugin({
           const peer = createFakeAcp();
           peer.script({ reply: '<Editor.Open path="docs/release.md" />' });
           peer.script({ reply: "<Output>The release checks are open.</Output>" });
-          for (const reply of HELD) {
+          for (const { reply } of HELD) {
             peer.script({ held: true, reply });
           }
           yield* spawn(function* () {
-            for (const turn of HELD.keys()) {
+            for (const [turn, { gate }] of HELD.entries()) {
               yield* peer.startedTurns(turn + 3);
-              yield* writeTextFile(join(directory, `asked-${turn + 1}`), peer.prompts[turn + 2]);
-              while (!(yield* stat(join(directory, `reply-${turn + 1}`))).exists) {
+              yield* writeTextFile(join(directory, `asked-${gate}`), peer.prompts[turn + 2]);
+              while (!(yield* stat(join(directory, `reply-${gate}`))).exists) {
                 yield* sleep(20);
               }
               peer.releaseTurn();

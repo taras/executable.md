@@ -152,7 +152,7 @@ release channel.
         <Terminal.Screenshot name={"format-" + size.join("x")} />
       </XMD.Repl>
       <File path="asked-4" as="prompt" />
-      <AssertEquals actual={prompt.includes("Instruction: Shorten this more")} expected={true} msg="asking again sends the restored instruction" />
+      <AssertEquals actual={prompt.includes("Instruction:\nShorten this more")} expected={true} msg="asking again sends the restored instruction" />
     </TempDir>
   </Test>
 </Each>

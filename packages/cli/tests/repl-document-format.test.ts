@@ -3,7 +3,6 @@ import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { readTextFile } from "@effectionx/fs";
 import type { Operation } from "effection";
-import { PASSAGE_REPLACEMENT_INFO } from "../src/repl/editor/passage.ts";
 import {
   documentPane,
   documentRows,
@@ -74,7 +73,7 @@ function* pressed(page: ReplPage, label: string, shows: string): Operation<Scree
 }
 
 function replacing(replacement: string): string {
-  return `<Output>Rewritten.</Output>\n\n\`\`\`\`\`${PASSAGE_REPLACEMENT_INFO}\n${replacement}\n\`\`\`\`\`\n`;
+  return JSON.stringify({ replacement: replacement });
 }
 
 /** Select from one text to the end of another, and ask Sidekick about it. */
