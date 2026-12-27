@@ -35,9 +35,9 @@ returns:
 
       Instruction:
       {instruction}
-          <Else>
+      <Else>
         The previous reply did not match the required JSON format. Resend the edit.
-          </Else>
+      </Else>
     </If>
 
     Reply with one JSON object, `{"replacement":"..."}`. Use an empty replacement string to delete the selection.
