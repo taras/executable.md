@@ -55,7 +55,7 @@ release channel.
           <Terminal.Click at={rounds} />
         </If>
         <Terminal.WaitForText text=" 6 # Release checks" as="heading" />
-        <Terminal.Screenshot name={"opened-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"opened-" + size.join("x")} />
 
         {/* Four lines selected with the keyboard. The button covers part of the row under them. */}
         <If condition={size[0] < 160}>
@@ -73,30 +73,30 @@ release channel.
         <Terminal.WaitForText text="Ask Sidekick" as="offer" />
         <Terminal.WaitForText text="16 In order" at={passage} />
         <AssertEquals actual={offer.row} expected={passage.row + rows.length + 1} msg="the button stands in the row under the passage" />
-        <Terminal.Screenshot name={"selected-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"selected-" + size.join("x")} />
 
         {/* The instruction box */}
         <Terminal.Click at={offer} />
         <Terminal.WaitForText text="What should change?" />
         <Terminal.Type text="Make this more concise" />
         <Terminal.WaitForText text="│ Make this more concise" />
-        <Terminal.Screenshot name={"instruction-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"instruction-" + size.join("x")} />
         <Terminal.Key key="Enter" />
 
         {/* Behind one message, then being answered */}
         <Terminal.WaitForText text="Waiting · 1" />
         <Terminal.WaitForText text="ahead" />
-        <Terminal.Screenshot name={"waiting-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"waiting-" + size.join("x")} />
         <File path="reply-1">yes</File>
         <Terminal.WaitForText text=" · 2s" />
         <Terminal.WaitForText text="Asking" />
-        <Terminal.Screenshot name={"asking-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"asking-" + size.join("x")} />
 
         {/* What Sidekick changed, until the person's next edit */}
         <File path="reply-2">yes</File>
         <Terminal.WaitForText text="Sidekick changed lines 16–17" />
         <Terminal.WaitForText text="17▎is up to date." />
-        <Terminal.Screenshot name={"changed-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"changed-" + size.join("x")} />
         <Terminal.WaitForText text="Undo" as="undo" />
         <Terminal.Click at={undo} />
         <Terminal.WaitForText text="Sidekick changed" present={false} />
@@ -116,7 +116,7 @@ release channel.
         <Terminal.WaitForText text="Sidekick reply failed" present={false} />
         <Terminal.WaitForText text="× Sidekick couldn't reply." />
         <Terminal.WaitForText text="Dismiss" />
-        <Terminal.Screenshot name={"failed-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"failed-" + size.join("x")} />
 
         {/* The same instruction about the same lines, which the person can change and sends */}
         <Terminal.WaitForText text="Ask again" as="again" />
@@ -124,7 +124,7 @@ release channel.
         <Terminal.WaitForText text="│ Shorten this" />
         <Terminal.Type text=" more" />
         <Terminal.WaitForText text="│ Shorten this more" />
-        <Terminal.Screenshot name={"again-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"again-" + size.join("x")} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Asking" />
 
@@ -136,7 +136,7 @@ release channel.
         <File path="reply-4">yes</File>
         <Terminal.WaitForText text="You changed these lines" />
         <Terminal.WaitForText text="│ Check the tests." />
-        <Terminal.Screenshot name={"conflict-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"conflict-" + size.join("x")} />
         <Terminal.WaitForText text="Use Sidekick's" as="theirs" />
         <Terminal.Click at={theirs} />
         <Terminal.WaitForText text="16▎Check the tests." as="replaced" />
@@ -149,7 +149,7 @@ release channel.
         <Terminal.Click at={format} />
         <Terminal.WaitForText text="Format: " />
         <Terminal.WaitForText text="16 <Prompt>Check the tests." />
-        <Terminal.Screenshot name={"format-" + size.join("x")} format="png" />
+        <Terminal.Screenshot name={"format-" + size.join("x")} />
       </XMD.Repl>
       <File path="asked-4" as="prompt" />
       <AssertEquals actual={prompt.includes("Instruction: Shorten this more")} expected={true} msg="asking again sends the restored instruction" />
