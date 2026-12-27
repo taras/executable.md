@@ -133,15 +133,24 @@
         <ReplBench.WaitForText text="Follow off, won’t continue" at={{row:command.row-4,column:command.column}} />
         <ReplBench.WaitForText text="Session (audit) › Prompt" row={command.row - 2} />
         <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={command.row + (size[0] === 72 ? 1 : 2)} as="actions" />
-        <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+2,column:command.column+1}} />
+        <ReplBench.WaitForText text="↳ Started by Sidekick" at={{row:actions.row+2,column:command.column}} />
+        <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+3,column:command.column+1}} />
         <ReplBench.WaitForText text="1 ?" row={numbers} as="number" />
         <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
         <ReplBench.WaitForText text="Sidekick" at={tabs} />
         <ReplBench.WaitForText text="still typing" />
         <ReplBench.WaitForText text="Permission requested" present={false} />
         <ReplBench.Screenshot name={"permission-sidekick-" + size.join("x")} />
+        {/* At 72x20 the Started row pushes the Round heading just above the chat */}
+        <If condition={size[0] === 72}>
+          <ReplBench.Scroll delta={-1} at={command} />
+        </If>
         <ReplBench.WaitForText text="[R] Round 1 · ? waiting for permission" as="heading" />
         <AssertEquals actual={command.column} expected={heading.column + 4} />
+        <If condition={size[0] === 72}>
+          <ReplBench.Scroll delta={1} at={heading} />
+          <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+3,column:command.column+1}} />
+        </If>
 
         <If condition={size[0] === 72}>
           <ReplBench.WaitForText text="Sessions" row={0} as="sessions" />
