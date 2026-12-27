@@ -16,6 +16,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensure, Ok, scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation } from "effection";
@@ -67,7 +68,7 @@ import {
   nativeAdapterFor,
 } from "../src/native-launch.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import process from "node:process";
@@ -5938,6 +5939,10 @@ describe("Tier NR — configured incomplete replay", () => {
   });
 });
 
+/** Runs a peer script on the runtime under test, which is the only one a host must have. */
+const PEER_RUNTIME =
+  cliRuntime() === "deno" ? [process.execPath, "run", "--allow-all"] : [process.execPath];
+
 describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundaries", () => {
   it("NL-ARGV1: shipped bindings omit adapterCommand and one injected string pin changes only its child", function* () {
     for (const name of ["claude", "codex"] as const) {
@@ -5962,7 +5967,7 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
         expect(adapter.binding.adapterCommand).toBe(undefined);
         const peer = join(dir, "agent.cjs");
         yield* writeTextFile(peer, AGENT_SOURCE);
-        const pin = `node "${peer}"`;
+        const pin = [...PEER_RUNTIME, peer].map((part) => `"${part}"`).join(" ");
         const owner = makeCoordinator();
         const other = name === "claude" ? "codex" : "claude";
         const store = createAcpxSessionStore(dir);
@@ -6062,8 +6067,9 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
     ).toEqual({ command: winArgv[0], args: winArgv.slice(1) });
     expect(() => resolveAgentCommandParts("x", ["x.sh"], "win32")).toThrow(/shell script/);
 
-    // Real ACPX child receives exact explicit argv boundaries.
-    const peer = join(root, "peer with spaces.cjs");
+    // Real ACPX child receives exact explicit argv boundaries. The peer path is
+    // canonical because Bun reports its script's resolved path in `process.argv`.
+    const peer = join(yield* until(realpath(root)), "peer with spaces.cjs");
     const recorded = join(root, "argv.json");
     yield* writeTextFile(
       peer,
@@ -6079,7 +6085,7 @@ describe("Tier NL-ARGV — carried adapter argv, pins and command-parts boundari
         sessionStore: createAcpxSessionStore(root),
         permissionMode: "deny-all",
         nonInteractivePermissions: "deny",
-        agentRegistry: createAgentRegistry({ overrides: { scribe: ["node", ...args] } }),
+        agentRegistry: createAgentRegistry({ overrides: { scribe: [...PEER_RUNTIME, ...args] } }),
       });
       yield* ensure(() => until(runtime.shutdown!()));
       const handle = yield* until(
