@@ -13,9 +13,11 @@ import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
+  agentName,
   composerShown,
   draftOpen,
   numberFocused,
+  openConfigure,
   pasteDraft,
   permissionOpen,
   pressClose,
@@ -242,16 +244,26 @@ for (const size of SIZES) {
         } else {
           yield* pressAnswer(page);
           yield* page.until("the question", questionOpen);
-          yield* page.until("the request offered in it", (one) => one.shows(HANDED_OVER));
-          expect(answerShown(page.screen())).toBe(false);
+          // Answer stays in the timeline for the request waiting beside it.
+          yield* page.until("Answer for the request", answerShown);
+          expect(page.screen().shows(HANDED_OVER)).toBe(false);
           yield* page.key("Escape");
           yield* draftBack(page, DRAFT);
           yield* page.until("Answer again", answerShown);
-          expect(page.screen().shows(HANDED_OVER)).toBe(false);
           yield* pressAnswer(page);
           yield* page.until("the question", (one) => one.focuses("○ go"));
           yield* page.key("Enter");
           yield* page.until("the choice taken", (one) => one.shows("◉ go"));
+          // Answer opens the request over the question, and Close gives the
+          // question back with its choice.
+          yield* pressAnswer(page);
+          yield* page.until("the request over the question", permissionOpen);
+          yield* pressClose(page);
+          yield* page.until(
+            "the question as it was",
+            (one) => questionOpen(one) && one.shows("◉ go") && answerShown(one),
+          );
+          expect(page.repl.fake.decisions).toEqual([]);
           yield* page.press("Submit to Round 1");
         }
         yield* draftBack(page, DRAFT);
@@ -393,6 +405,68 @@ for (const size of SIZES) {
       yield* page.press("Allow", { onRow: "Reject" });
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       expect(answerShown(page.screen())).toBe(false);
+    });
+
+    it("offers Answer by pointer and Tab over model settings, and gives them back", function* () {
+      const root = yield* useTemporary("xmd-round-permission-");
+      const page = yield* useReplPage({ size });
+      const { fake } = page.repl;
+      fake.script({ requestsTool: COMMAND, reply: "Pushed." });
+      yield* pasteDraft(
+        page,
+        [
+          `\`\`\`sh exec\nwhile [ ! -f ${join(root, "permission")} ]; do sleep 0.02; done\n\`\`\``,
+          "",
+          '<Session><Prompt text="publish" /></Session>',
+        ].join("\n"),
+      );
+      yield* page.press("Submit", { onRow: "Discard" });
+      yield* page.until("the Round at work", (one) => one.shows("Round 1") && !draftOpen(one));
+      if (size.columns === 72) {
+        yield* page.press("Sidekick", { within: { top: 0, left: 0, bottom: 1, right: 72 } });
+      }
+      yield* page.until("the composer", composerShown);
+      yield* openConfigure(page);
+      const typedAgent = `${agentName(page.screen())}-next`;
+      yield* page.type("-next");
+      yield* page.until("the Agent field typed into", (one) => agentName(one) === typedAgent);
+      const settingsKept = (one: ScreenReading) =>
+        one.shows("Refresh") && !permissionOpen(one) && agentName(one) === typedAgent;
+
+      // The request arrives under the settings, which keep the keyboard.
+      yield* until(writeFile(join(root, "permission"), ""));
+      yield* page.until("Answer", (one) => answerShown(one) && settingsKept(one));
+      expect(page.screen().shows(HANDED_OVER)).toBe(false);
+      expect(page.screen().shows("Permission requested")).toBe(false);
+
+      // By pointer: the request opens over the settings, and Close gives them back.
+      yield* pressAnswer(page);
+      yield* page.until("the permission request", permissionOpen);
+      yield* pressClose(page);
+      yield* page.until("the settings again", (one) => settingsKept(one) && answerShown(one));
+      expect(fake.responses).toEqual([]);
+
+      // By Tab from inside the settings: answering gives them back too.
+      for (let press = 0; press < 12 && !page.screen().focuses("Answer"); press += 1) {
+        const before = page.screen().index;
+        yield* page.key("Tab");
+        yield* page.until("focus moving", (one) => one.index > before);
+      }
+      expect(page.screen().focuses("Answer")).toBe(true);
+      yield* page.key("Enter");
+      yield* page.until("the permission request", permissionOpen);
+      yield* page.press("Allow", { onRow: "Reject" });
+      yield* page.until(
+        "the settings after the answer",
+        (one) => settingsKept(one) && !answerShown(one),
+      );
+      expect(fake.responses).toEqual([{ prompt: "publish", optionId: "allow" }]);
+      // Typing goes on in the settings' own field.
+      yield* page.type("!");
+      yield* page.until(
+        "the Agent field still focused",
+        (one) => agentName(one) === `${typedAgent}!`,
+      );
     });
 
     it("still opens the request by itself on a free screen", function* () {

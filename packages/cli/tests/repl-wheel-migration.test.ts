@@ -13,6 +13,7 @@ import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
   applyConfigure,
   chooseInlineRound,
+  drawerOpen,
   formOpen,
   intoDraft,
   nestedLocation,
@@ -203,14 +204,17 @@ describe("wheel remaining migration journeys", () => {
     yield* page.press("answered ");
     yield* page.until(
       "recorded answer",
-      (one) =>
-        one.shows("Recorded answer") && one.shows("[close]") && one.shows("Enter does nothing"),
+      (one) => one.shows("Recorded answer") && drawerOpen(one) && one.shows("Enter does nothing"),
     );
     yield* key(page, "Home");
     // The button a drawer reparents into its own branch; History offers
     // no launcher while a modal is open.
-    for (const label of ["Recorded answer", "[close]", "XMD REPL"]) {
-      yield* wheel(page, "down", page.screen().locate(label));
+    for (const [label, scope] of [
+      ["Recorded answer", undefined],
+      ["Close", { onRow: "Recorded answer" }],
+      ["XMD REPL", undefined],
+    ] as const) {
+      yield* wheel(page, "down", page.screen().locate(label, scope));
       expect(page.screen().found('"type": "object"', { after: "Recorded answer" })).toBe(1);
     }
     const cell = page.screen().locate('"type": "object"', { after: "Recorded answer" });
@@ -349,7 +353,7 @@ describe("wheel remaining migration journeys", () => {
     });
     yield* page.until(
       "previous chat read-only",
-      (one) => one.shows("[Back to current chat]") && one.found("Old row 64", SIDEKICK_PANE) > 0,
+      (one) => one.shows("Back to current chat") && one.found("Old row 64", SIDEKICK_PANE) > 0,
     );
     const tailCell = page.screen().locate("Old row 64", SIDEKICK_PANE);
     yield* ticks(page, "up", tailCell, 30);
@@ -394,13 +398,13 @@ describe("wheel remaining migration journeys", () => {
     ).toEqual(inspected);
     expect(page.screen().shows("New row 59")).toBe(false);
     expect(page.screen().shows("New live tail")).toBe(false);
-    expect(page.screen().shows("[Back to current chat]")).toBe(true);
+    expect(page.screen().shows("Back to current chat")).toBe(true);
     yield* ticks(page, "down", oldCell, 30);
     expect(page.screen().shows("Old row 64")).toBe(true);
-    yield* page.press("[Back to current chat]");
+    yield* page.press("Back to current chat");
     yield* page.until(
       "current restored",
-      (one) => !one.shows("[Back to current chat]") && one.shows("New live tail"),
+      (one) => !one.shows("Back to current chat") && one.shows("New live tail"),
     );
     expect(host.fake.prompts).toHaveLength(1);
     absentButtons(page);

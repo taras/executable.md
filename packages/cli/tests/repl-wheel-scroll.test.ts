@@ -287,7 +287,7 @@ describe("wheel real consumers", () => {
     expect(acknowledged).toBe(true);
     expect(page.screen().focuses("[A] turn-17")).toBe(true);
     expect(page.screen().shows("message-kept")).toBe(true);
-    expect(page.screen().shows("[Back to current chat]")).toBe(false);
+    expect(page.screen().shows("Back to current chat")).toBe(false);
     expect(page.repl.fake.prompts).toHaveLength(18);
   });
 
@@ -308,8 +308,7 @@ describe("wheel real consumers", () => {
     yield* page.press("retained =");
     yield* page.until(
       "binding drawer",
-      (one) =>
-        one.shows("Binding row 0") && one.shows("[close]") && one.shows("Enter does nothing"),
+      (one) => one.shows("Binding row 0") && drawerOpen(one) && one.shows("Enter does nothing"),
     );
     const cell = page.screen().locate('"Binding row 0"', { after: "Binding · retained" });
     yield* wheel(page, "down", cell);
@@ -319,12 +318,11 @@ describe("wheel real consumers", () => {
     yield* key(page, "End");
     expect(page.screen().shows('"Binding row 59"')).toBe(true);
     yield* page.key("Escape");
-    yield* page.until("binding closed", (one) => !one.shows("[close]"));
+    yield* page.until("binding closed", (one) => !drawerOpen(one));
     yield* page.press("retained =");
     yield* page.until(
       "binding held end",
-      (one) =>
-        one.shows('"Binding row 59"') && one.shows("[close]") && one.shows("Enter does nothing"),
+      (one) => one.shows('"Binding row 59"') && drawerOpen(one) && one.shows("Enter does nothing"),
     );
     yield* key(page, "Home");
     expect(page.screen().found('"Binding row 0"', { after: "Binding · retained" }) > 0).toBe(true);
@@ -368,7 +366,7 @@ describe("wheel real consumers", () => {
     yield* key(page, "End");
     expect(page.screen().found('VALUE-END"', scope)).toBe(1);
     yield* page.key("Escape");
-    yield* page.until("string closed", (one) => !one.shows("[close]"));
+    yield* page.until("string closed", (one) => !drawerOpen(one));
     yield* page.press("retained =");
     yield* page.until(
       "string end held on reopen",
@@ -380,7 +378,7 @@ describe("wheel real consumers", () => {
     yield* key(page, "Home");
     expect(page.screen().found('"VALUE-BEGIN\\n', scope)).toBe(1);
     expect(page.repl.fake.prompts).toHaveLength(0);
-    expect(page.screen().shows("[close]")).toBe(true);
+    expect(drawerOpen(page.screen())).toBe(true);
   });
 
   for (const size of [

@@ -370,7 +370,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* showingAcross(pty, '<OwnerWrapper input="second"', ACT_MS);
       yield* activateLabel(pty, "Bindings");
       yield* activateLabel(pty, "answered");
-      yield* showing(pty, "[close]", ACT_MS);
+      yield* showing(pty, "Close", ACT_MS);
       // The answer follows the question's schema, which fills the drawer.
       yield* pty.type("\x1b[F");
       yield* showing(pty, JSON.stringify(expected), ACT_MS);
@@ -385,7 +385,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* showing(pty, "Round 1 output", ACT_MS);
       for (const name of ["first", "second"]) {
         yield* activateInBindings(pty, name);
-        yield* showing(pty, "[close]", ACT_MS);
+        yield* showing(pty, "Close", ACT_MS);
         yield* showing(pty, JSON.stringify(name), ACT_MS);
         yield* pty.type("\x1b");
         yield* sleep(150);

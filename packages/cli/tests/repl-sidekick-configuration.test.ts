@@ -1418,7 +1418,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
   /**
    * CX2 — Close cannot scroll away, and closing is not stopping.
    *
-   * The settings window moves and `[close]` does not: it lives outside that
+   * The settings window moves and Close does not: it lives outside that
    * window, so a list long enough to fill the drawer at the medium profile
    * still leaves a way out. And a drawer closed while the Sidekick is working
    * closes the drawer only — the message in flight is not something a modal's
@@ -1789,7 +1789,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
 
   /**
    * Open a mounted REPL whose active Sidekick chat is explicitly pinned through
-   * its location URI (`?sidekick=<conversation>`), proving `[Back to current chat]`
+   * its location URI (`?sidekick=<conversation>`), proving **Back to current chat**
    * stands while the active composer remains usable.
    */
   function* openPinnedOwnChat(
@@ -1814,7 +1814,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     });
     const page = yield* useReplPage({ host, location: pinnedLocation });
     yield* page.until("the pinned chat selector standing", (one) =>
-      one.shows("[Back to current chat]"),
+      one.shows("Back to current chat"),
     );
     // The current chat keeps its usual controls even when it is the chat
     // somebody explicitly selected: it *is* the active association.
@@ -1838,7 +1838,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
 
     // The selector is cleared, so the reading is the new current chat — which
     // is the conversation the next message would go to anyway.
-    expect(page.screen().shows("[Back to current chat]")).toBe(false);
+    expect(page.screen().shows("Back to current chat")).toBe(false);
     yield* conversed(page, "and you?", "Second agent.");
   });
 
@@ -1860,7 +1860,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     // The reading is exactly where it was, and so is the association: this
     // conversation still takes a real message under the agent it was opened
     // with.
-    expect(page.screen().shows("[Back to current chat]")).toBe(true);
+    expect(page.screen().shows("Back to current chat")).toBe(true);
     expect(headerNames(page.screen(), MOUNTED_AGENT)).toBe(true);
     yield* conversed(page, "still there?", "Still the first.");
   });
@@ -2086,13 +2086,13 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
       );
     };
     expectRetryButton(failed);
-    yield* page.press("[X]");
+    yield* page.press("X", { onRow: "× Sidekick reply failed" });
     const dismissed = yield* page.until(
       "the dismissed failure and its retained retry",
       (one) => !one.shows("Sidekick reply failed") && one.shows("dismissed") && retryOffered(one),
     );
     expectRetryButton(dismissed);
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* intoComposer(page);
 
     // Unrelated newer text in the box, and a newer draft edit: neither is what
@@ -2151,7 +2151,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     // rather than a control that was never there.
     yield* page.until("the failed attempt and its retry", (one) => retryOffered(one));
 
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* intoComposer(page);
 
     yield* sendMessage(page, "try this");

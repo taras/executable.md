@@ -813,11 +813,11 @@ describe("REPL original retained readings and navigation", () => {
         includes: [REFERENCE_DIRECTORY],
         location: location.url,
       });
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(drawerOpen(page.screen())).toBe(true);
       expect(page.screen().shows(`Binding · ${location.binding}`)).toBe(true);
       expect(page.screen().shows('"title": "Ship the REPL"')).toBe(true);
       yield* page.key("Escape");
-      yield* page.until("the binding drawer closing", (one) => !one.shows("[close]"));
+      yield* page.until("the binding drawer closing", (one) => !drawerOpen(one));
       expect(railMark(page.screen(), 1)).toBeDefined();
       expect(
         (yield* retainedModel(page)).entries
@@ -2824,7 +2824,7 @@ describe("REPL original retained schema and generated evidence", () => {
       yield* page.press("answered ");
       yield* page.until(
         "the recorded answer drawer",
-        (one) => one.shows("Recorded answer") && one.shows("[close]"),
+        (one) => one.shows("Recorded answer") && drawerOpen(one),
       );
       const read = yield* retainedAnswerLines(page);
       yield* page.key("Home");
@@ -2858,7 +2858,7 @@ describe("REPL original retained schema and generated evidence", () => {
     yield* page.press("answered ");
     yield* page.until(
       "the retained question reachable again",
-      (one) => one.shows("Recorded answer") && one.shows("[close]"),
+      (one) => one.shows("Recorded answer") && drawerOpen(one),
     );
     yield* retainedAnswerLines(page);
     yield* closeDrawer(page);

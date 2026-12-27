@@ -113,13 +113,13 @@ describe("987 — fresh child recovery reference", () => {
       yield* visible(terminal.terminal, "Click X or press Esc", frames);
       yield* held.input.input(terminal.terminal, "\x1b");
       yield* visible(terminal.terminal, "Feedback receipt unknown", frames);
-      yield* visible(terminal.terminal, "[Start new chat]", frames);
+      yield* visible(terminal.terminal, "Start new chat", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });
       yield* visible(terminal.terminal, "Rounds", frames);
       if (openTab(terminal.terminal.screen?.rows() ?? [], "Rounds")) {
         yield* click(terminal.terminal, "Sidekick");
       }
-      yield* visible(terminal.terminal, "[Start new chat]", frames);
+      yield* visible(terminal.terminal, "Start new chat", frames);
       for (let step = 0; step < 8 && !shownOn(terminal.terminal, FOCUSED_COMPOSER); step++) {
         yield* held.input.input(terminal.terminal, "\t");
         yield* held.input.ready(terminal.terminal);
@@ -128,8 +128,8 @@ describe("987 — fresh child recovery reference", () => {
       const instruction = "Inspect the established result and propose the next step.";
       yield* held.input.input(terminal.terminal, instruction);
       yield* visible(terminal.terminal, "propose the next step.", frames);
-      yield* click(terminal.terminal, "[Start new chat]");
-      yield* visible(terminal.terminal, "[saved reference; continue]", frames);
+      yield* click(terminal.terminal, "Start new chat");
+      yield* visible(terminal.terminal, "Continue", frames);
       yield* held.input.ready(terminal.terminal);
       const text = terminal.terminal.screen?.rows().join("\n") ?? "";
       const fresh = z
@@ -149,12 +149,28 @@ describe("987 — fresh child recovery reference", () => {
           "A saved recovery decision needs your confirmation.",
           `xmd repl --attach ${fresh}`,
           `{sessionId: "${fresh}"}`,
-          "[saved reference; continue]",
-          "[cancel switch]",
+          "Save this reference before you continue.",
         ]) {
           const at = yield* locate(terminal.terminal, label, frames);
           expect(at.column).toBe(marker.column + 4);
         }
+        // Filled buttons side by side after a blank row, their fill from the text's column.
+        const note = yield* locate(
+          terminal.terminal,
+          "Save this reference before you continue.",
+          frames,
+        );
+        const proceed = yield* locate(terminal.terminal, "Continue", frames);
+        const cancel = yield* locate(terminal.terminal, "Cancel", frames);
+        expect(proceed.column).toBe(marker.column + 5);
+        expect(proceed.row).toBe(note.row + 2);
+        expect(cancel.row).toBe(proceed.row);
+        expect(terminal.terminal.screen?.rows()[note.row + 1]?.slice(marker.column).trim()).toBe(
+          "",
+        );
+        expect(terminal.terminal.screen?.styleAt(proceed.column - 1, proceed.row)?.background).toBe(
+          REPL_PALETTE.buttonSurface,
+        );
       }
       if (branch === "continue") {
         console.log(
@@ -203,7 +219,7 @@ describe("987 — fresh child recovery reference", () => {
             (one) => one.kind === "recovery-reference" && one.phase === "offered",
           ),
         ).toHaveLength(1);
-        yield* click(restored.terminal, "[cancel switch]");
+        yield* click(restored.terminal, "Cancel");
         yield* visible(restored.terminal, "switch was cancelled", frames);
         let withdrawn: Error | undefined;
         try {
@@ -223,7 +239,7 @@ describe("987 — fresh child recovery reference", () => {
         const releasing = held.input.holdUiRelease();
         yield* ensure(() => releasing.release());
         yield* held.input.ready(terminal.terminal);
-        yield* press(terminal.terminal, "[saved reference; continue]", frames);
+        yield* press(terminal.terminal, "Continue", frames);
         yield* releasing.reached;
         expect(held.host.fake.prompts).toHaveLength(2);
         let premature: Error | undefined;

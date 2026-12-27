@@ -1846,7 +1846,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
   }
   yield* newConversation(page);
   if (withOlderFailure) {
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
   }
   yield* sendMessage(page, "newer ask");
   yield* page.until("the newer answer", (one) => sidekickShows(one, "Newer answer."));
@@ -1854,7 +1854,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
 }
 
 function assertReadOnly(reading: ScreenReading): void {
-  expect(reading.shows("[Back to current chat]")).toBe(true);
+  expect(reading.shows("Back to current chat")).toBe(true);
   expect(composerShown(reading)).toBe(false);
   for (const absent of ["[configure", "Retry", "Answer Sidekick"]) {
     expect(reading.shows(absent)).toBe(false);
@@ -1864,7 +1864,7 @@ function assertReadOnly(reading: ScreenReading): void {
 }
 
 function* backToCurrent(page: ReplPage, reply = "Newer answer."): Operation<void> {
-  yield* page.press("[Back to current chat]");
+  yield* page.press("Back to current chat");
   yield* page.until("the current chat", (one) => sidekickShows(one, reply));
 }
 
@@ -2186,7 +2186,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* backToCurrent(page);
     expect(composerHolds(page.screen(), "not sent yet")).toBe(true);
     expect(trayFound(page.screen(), SEND)).toBe(1);
-    expect(page.screen().shows("[Back to current chat]")).toBe(false);
+    expect(page.screen().shows("Back to current chat")).toBe(false);
   });
 
   it("SS4: the active chat keeps its controls, and a current update leaves the reading alone", function* () {
@@ -2669,7 +2669,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
     }
     expect(sidekickShows(page.screen(), "(unfinished)")).toBe(true);
     expect(chatLines(page.screen(), "[S] Older answer.").join(" ")).toContain("max_tokens");
-    yield* page.press("[Back to current chat]");
+    yield* page.press("Back to current chat");
     yield* page.until("the failed request after dismissal", (one) =>
       sidekickShows(one, "goes wrong"),
     );
@@ -2725,20 +2725,20 @@ describe("Older chats retain their identity across failure and cold opening", ()
       host,
       location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(only)}`,
     });
-    yield* page.until("the explicit selection", (one) => one.shows("[Back to current chat]"));
+    yield* page.until("the explicit selection", (one) => one.shows("Back to current chat"));
     expect(composerShown(page.screen())).toBe(true);
     expect(trayFound(page.screen(), SEND)).toBe(1);
     yield* selectPane(page, "bindings");
     yield* selectPane(page, "sidekick");
     yield* page.until("the pinned chat returning", (one) => sidekickShows(one, "Only answer."));
-    expect(page.screen().shows("[Back to current chat]")).toBe(true);
+    expect(page.screen().shows("Back to current chat")).toBe(true);
     // A route drawer opened and closed over the pinned chat.
     yield* retainBinding(page);
     yield* openBindingDrawer(page);
     yield* closeDrawer(page);
     yield* selectPane(page, "sidekick");
     expect(sidekickShows(page.screen(), "Only answer.")).toBe(true);
-    expect(page.screen().shows("[Back to current chat]")).toBe(true);
+    expect(page.screen().shows("Back to current chat")).toBe(true);
   });
 
   it("SS2: a chat whose setup failed opens read-only, saying what became of it", function* () {
@@ -3664,7 +3664,7 @@ describe("Sidekick original acknowledged history submission identity", () => {
 
 function* chatWheel(page: ReplPage, direction: "up" | "down"): Operation<void> {
   const one = page.screen();
-  const composer = composerShown(one) ? composerAt(one) : one.locate("[Back to current chat]");
+  const composer = composerShown(one) ? composerAt(one) : one.locate("Back to current chat");
   yield* page.wheel(direction, {
     column: composer.column,
     row: composer.row - 3,
@@ -3797,7 +3797,7 @@ function* reachTurn(
     }
   }
   yield* chooseTurn(page, label);
-  yield* page.until("the selected chat opening", (one) => one.shows("[Back to current chat]"));
+  yield* page.until("the selected chat opening", (one) => one.shows("Back to current chat"));
   yield* atSize(page, WIDE);
 }
 function* twoOverflowingChats(page: ReplPage): Operation<void> {
@@ -3852,7 +3852,7 @@ describe("Sidekick original independent readings and streaming rows", () => {
       location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
     });
     yield* page.until("older tail", (one) => chatHas(one, "OLD-10"));
-    yield* page.press("[Back to current chat]");
+    yield* page.press("Back to current chat");
     yield* page.until("the current controls returning", (one) => composerShown(one));
     yield* chatScroll(page, "up", (one) => !chatHas(one, "NEW-10"));
     const held = shownChat(page.screen());
@@ -4305,7 +4305,7 @@ describe("Sidekick original populated chat profiles", () => {
       if (!chatHas(one, "OLD-6")) {
         throw new Error(`the older last turn at ${size.columns}: ${page.describe()}`);
       }
-      expect(one.shows("[Back to current chat]")).toBe(true);
+      expect(one.shows("Back to current chat")).toBe(true);
       expect(one.shows("XMD REPL")).toBe(true);
       assertReadOnly(one);
       if (size.columns >= 120) {
@@ -4328,14 +4328,14 @@ describe("Sidekick original populated chat profiles", () => {
     });
     const page = yield* useReplPage({ host, location });
     yield* page.until("the current chat explicitly selected", (one) =>
-      one.shows("[Back to current chat]"),
+      one.shows("Back to current chat"),
     );
     yield* draftText(page, "my entry");
     yield* compose(page, "my q");
     for (const size of PROFILES) {
       const one = yield* atSize(page, size);
       expect(one.shows("XMD REPL")).toBe(true);
-      expect(one.shows("[Back to current chat]")).toBe(true);
+      expect(one.shows("Back to current chat")).toBe(true);
       expect(composerHolds(one, "my q")).toBe(true);
       expect(chatHas(one, "Older answer.")).toBe(true);
       expect(trayFound(one, SEND)).toBe(1);
@@ -4524,7 +4524,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       yield* page.until("the retained chat tail", (one) => chatShows(one, UNFINISHED));
       yield* page.until(
         "the inline fallback",
-        (one) => one.shows(RECOVERY) && one.shows("[Start new chat]"),
+        (one) => one.shows(RECOVERY) && one.shows("Start new chat"),
       );
       expect(page.screen().locate(RECOVERY).row).toBeLessThan(composerAt(page.screen()).row);
       expect(chatShows(page.screen(), "LONG01")).toBe(false);
@@ -4542,10 +4542,10 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       }
       yield* draftFromComposer(page);
       yield* typed(page, "A held Draft.");
-      yield* page.press("[Start new chat]");
+      yield* page.press("Start new chat");
       yield* page.until(
         "the new composer",
-        (one) => !one.shows("[Start new chat]") && composerHolds(one, "A held message."),
+        (one) => !one.shows("Start new chat") && composerHolds(one, "A held message."),
       );
       expect(draftHolds(page.screen(), "A held Draft.")).toBe(true);
       expect(cold.fake.prompts).toHaveLength(0);

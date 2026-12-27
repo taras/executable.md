@@ -81,6 +81,7 @@ import {
   draftOpen,
   draftShows,
   draftText,
+  drawerOpen,
   entrySettles,
   intoDraft,
   newestNumber,
@@ -88,6 +89,7 @@ import {
   openBindingDrawer,
   retainBinding,
   pasteDraft,
+  pressClose,
   RAIL,
   railMark,
 } from "./support/screen-journeys.ts";
@@ -2829,11 +2831,11 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     yield* openBindingDrawer(page);
 
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("[close]")).toBe(true);
+    expect(drawerOpen(narrow)).toBe(true);
     expect(narrow.shows("XMD REPL")).toBe(true);
 
     const wide = yield* page.resize(WIDE);
-    expect(wide.shows("[close]")).toBe(true);
+    expect(drawerOpen(wide)).toBe(true);
     expect(wide.shows(`"${KEPT_READING}"`)).toBe(true);
     expect(wide.shows("XMD REPL")).toBe(true);
   });
@@ -2889,8 +2891,8 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     yield* draftText(page, "kept in the Draft");
     yield* openBindingDrawer(page);
     yield* page.type("stray");
-    yield* page.press("[close]");
-    yield* page.until("the drawer closing", (one) => !one.shows("[close]"));
+    yield* pressClose(page);
+    yield* page.until("the drawer closing", (one) => !drawerOpen(one));
     // Reopening the editor reads what the Draft holds.
     yield* intoDraft(page);
     const reopened = yield* page.until(

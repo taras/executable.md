@@ -4199,20 +4199,28 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* until(session, "a request waiting", () => session.agent.requests.length === 1);
     const retired = session.agent.requests[0]?.key ?? "";
 
-    // Under another modal, a discard confirmation, the request is offered, not opened.
+    // Under another modal, a discard confirmation, the request is offered, not
+    // opened: by the timeline's Answer, inside the modal so pointer and Tab reach it.
     const covered = Object.freeze({ ...initialState("agents"), confirmingDiscard: true });
-    const offered = yield* describedBy(
-      withWorkspace(reading(covered, session), workspaceOf(session.model)),
-    );
-    expect(offered.some((one) => one.key === "drawer:permission:requested")).toBe(true);
+    const inModal = function* () {
+      const view = withWorkspace(reading(covered, session), workspaceOf(session.model));
+      const { descriptions } = presentationFor(view, yield* contextOf(view));
+      const drawer = descriptions.find((one) => readDescription(one).key === "drawer:open");
+      return {
+        all: rowsOf(descriptions).map((one) => one.key),
+        modal: drawer === undefined ? [] : rowsOf([drawer]).map((one) => one.key),
+      };
+    };
+    const offered = yield* inModal();
+    expect(offered.modal).toContain("footer:asked");
+    expect(offered.all.filter((key) => key === "footer:asked")).toHaveLength(1);
+    expect(offered.all).not.toContain("drawer:permission:requested");
 
     // The request goes without a decision from this screen.
     expect(session.permissions.choose(retired, "once")).toBe(true);
     yield* until(session, "the request gone", () => session.agent.requests.length === 0);
-    const after = yield* describedBy(
-      withWorkspace(reading(covered, session), workspaceOf(session.model)),
-    );
-    expect(after.some((one) => one.key === "drawer:permission:requested")).toBe(false);
+    const after = yield* inModal();
+    expect(after.all).not.toContain("footer:asked");
 
     // A late activation and a late choice name the retired key and do nothing.
     const late = reduceRepl(

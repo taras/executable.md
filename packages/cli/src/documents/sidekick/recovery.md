@@ -27,7 +27,7 @@ prepare.
 - Only the person can choose a different conversation. In a parent-owned child,
   that choice first shows an actual fresh attachment command and
   `{sessionId: "<fresh-sessionId>"}`. The original conversation stays selected
-  until the person chooses `[saved reference; continue]`. Applying the receipt
+  until the person chooses **Continue** below that receipt. Applying the receipt
   frame or losing the UI connection does not acknowledge it. Continuing
   disconnects that UI; explicit attachment with the saved reference reaches the
   same live REPL and sends nothing. The old reference never follows the new

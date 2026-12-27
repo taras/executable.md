@@ -288,7 +288,7 @@ for (const size of [
       yield* page.press(STOP, TRAY_CONTROLS);
       yield* page.until(
         "held queue",
-        (one) => one.shows("[Resume queue]") && !sidekickStopShown(one),
+        (one) => one.shows("Resume queue") && !sidekickStopShown(one),
       );
       capture(page, "queue-stopped");
       yield* page.press("X", { onRow: "waiting-one" });
@@ -297,7 +297,7 @@ for (const size of [
         (one) => one.shows("waiting-two") && !one.shows("waiting-one"),
       );
       page.repl.fake.script({ reply: "<Output>remaining answer</Output>" });
-      yield* page.press("[Resume queue]");
+      yield* page.press("Resume queue");
       yield* page.until(
         "remaining work completes",
         (one) =>

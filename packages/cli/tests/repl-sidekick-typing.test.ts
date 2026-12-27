@@ -954,13 +954,13 @@ describe("1048 — generated retained output", () => {
     });
     yield* olderPage.until(
       "the saved chat read-only",
-      (one) => one.shows("[Back to current chat]") && !composerShown(one),
+      (one) => one.shows("Back to current chat") && !composerShown(one),
     );
     expect(olderPage.screen().shows("Submitted.")).toBe(true);
-    yield* olderPage.press("[Back to current chat]");
+    yield* olderPage.press("Back to current chat");
     yield* olderPage.until(
       "back to current empty chat",
-      (one) => !one.shows("[Back to current chat]") && one.shows("No messages yet."),
+      (one) => !one.shows("Back to current chat") && one.shows("No messages yet."),
     );
     expect(composerShown(olderPage.screen())).toBe(true);
     expect(yield* settledReading(olderPage.repl)).toEqual(replaced);

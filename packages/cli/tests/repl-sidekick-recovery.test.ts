@@ -3914,7 +3914,7 @@ describe("987 — actual child reference recording faults", () => {
           yield* awaited(
             "the inline fallback",
             () =>
-              terminal.terminal.screen?.rows().some((line) => line.includes("[Start new chat]")) ===
+              terminal.terminal.screen?.rows().some((line) => line.includes("Start new chat")) ===
               true,
           );
           for (
@@ -3931,7 +3931,7 @@ describe("987 — actual child reference recording faults", () => {
             "Inspect the established result and propose the next step.",
           );
           armed = true;
-          yield* click("[Start new chat]", false);
+          yield* click("Start new chat", false);
           if (cut !== "offered") {
             yield* awaitedFact("the actual offered reference", function* () {
               return (yield* readSidekickRecords(
@@ -3939,7 +3939,7 @@ describe("987 — actual child reference recording faults", () => {
               )).some((one) => one.kind === "recovery-reference" && one.phase === "offered");
             });
             yield* held.input.ready(terminal.terminal);
-            yield* click("[saved reference; continue]", false);
+            yield* click("Continue", false);
           }
           yield* ui;
           expect(reached).toBe(true);
@@ -4172,11 +4172,11 @@ describe("987 — root whole-set reconciliation", () => {
         { at: "max" },
       );
       const activate = function* (page: import("./support/repl-page.ts").ReplPage) {
-        yield* page.until("the inline fallback", (one) => one.shows("[Start new chat]"));
+        yield* page.until("the inline fallback", (one) => one.shows("Start new chat"));
         const pending = yield* readSidekickRecords(chat.location.sidekick);
         expect(host.fake.prompts).toHaveLength(0);
         expect(pending.filter((one) => one.kind === "recovery-decision")).toHaveLength(0);
-        yield* page.press("[Start new chat]");
+        yield* page.press("Start new chat");
       };
       if (interrupted) {
         yield* scoped(function* () {
@@ -4194,7 +4194,7 @@ describe("987 — root whole-set reconciliation", () => {
       const page = yield* useReplPage({ host, location: originalLocation });
       expect(yield* until(readFile(chat.location.sidekick, "utf8"))).toBe(beforeOpen);
       yield* activate(page);
-      yield* page.until("the new conversation", (one) => !one.shows("[Start new chat]"));
+      yield* page.until("the new conversation", (one) => !one.shows("Start new chat"));
       const final = yield* readSidekickRecords(chat.location.sidekick);
       expect(final.filter((one) => one.kind === "control-outcome")).toHaveLength(2);
       expect(yield* until(readFile(chat.location.entries, "utf8"))).toBe(entriesBefore);
@@ -5227,13 +5227,13 @@ describe("resume retention and mounted retained recovery corrections", () => {
     });
     yield* page.until(
       "the saved text and its action",
-      (one) => one.shows(savedText) && one.shows("[Use saved instruction]"),
+      (one) => one.shows(savedText) && one.shows("Use saved instruction"),
     );
     expect(page.screen().found("A saved recovery decision needs your confirmation.")).toBe(1);
     yield* draftText(page, "Keep the entry draft.");
     yield* intoComposer(page);
     yield* typed(page, "Keep this message.");
-    yield* page.press("[Use saved instruction]");
+    yield* page.press("Use saved instruction");
     yield* page.until("the existing Message refusal", (one) =>
       one.shows("Clear Message before using"),
     );
@@ -5242,10 +5242,10 @@ describe("resume retention and mounted retained recovery corrections", () => {
     yield* intoComposer(page);
     page.repl.terminal.feed("\x03");
     yield* page.resize({ columns: 120, rows: 30 });
-    yield* page.until("medium inline action", (one) => one.shows("[Use saved instruction]"));
+    yield* page.until("medium inline action", (one) => one.shows("Use saved instruction"));
     yield* page.resize({ columns: 72, rows: 20 });
-    yield* page.until("narrow inline action", (one) => one.shows("[Use saved instruction]"));
-    yield* page.press("[Use saved instruction]");
+    yield* page.until("narrow inline action", (one) => one.shows("Use saved instruction"));
+    yield* page.press("Use saved instruction");
     yield* page.until("the exact saved Message", (one) => composerHolds(one, savedText));
     expect(held.host.fake.prompts).toHaveLength(2);
     expect(yield* readSidekickRecords(held.chat.location.sidekick)).toEqual(before);
@@ -5300,7 +5300,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
     yield* page.until("the outer Prompt refusal", (one) =>
       one.shows("saved Prompt result cannot be continued"),
     );
-    expect(page.screen().shows("[Start new chat]")).toBe(false);
+    expect(page.screen().shows("Start new chat")).toBe(false);
     yield* sendMessage(page, savedText);
     yield* page.until("the refused Message remains", (one) => composerHolds(one, savedText));
     expect(yield* readSidekickRecords(held.chat.location.sidekick)).toEqual(before);
@@ -5315,7 +5315,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
         host: { ...held.host, profile: held.profile },
         location: held.location,
       });
-      yield* page.press("[Use saved instruction]");
+      yield* page.press("Use saved instruction");
       held.host.fake.script({ reply: "<Output>Recovery settled.</Output>" });
       yield* intoComposer(page);
       yield* page.key("Enter");
@@ -5352,7 +5352,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
     yield* page.until("the first failure notice", (one) => one.shows("Click X or press Esc"));
     yield* page.key("Escape");
     yield* page.until("the dismissed failure", (one) => one.shows("dismissed"));
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* sendMessage(page, secondText);
     yield* awaited("the second failed ensure", () => held.host.fake.ensured.length > ensured + 1);
     expect(held.host.fake.prompts).toHaveLength(prompts);
@@ -5372,7 +5372,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       "the closed second failure notice",
       (one) => !one.shows("Click X or press Esc"),
     );
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* page.press("Retry", { after: secondText });
     yield* page.until("the retry's reply", (one) => one.shows("Retried once."));
     expect(held.host.fake.prompts).toHaveLength(prompts + 1);
@@ -5393,12 +5393,12 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host: { ...held.host, profile: held.profile },
       location: held.location,
     });
-    yield* page.press("[Use saved instruction]");
+    yield* page.press("Use saved instruction");
     yield* intoComposer(page);
     yield* page.key("Enter");
     const failed = yield* page.until(
       "the saved recovery failure with local fallback",
-      (one) => one.shows("unknown recovery fault") && one.shows("[Start new chat]"),
+      (one) => one.shows("unknown recovery fault") && one.shows("Start new chat"),
     );
     expect(held.host.fake.prompts).toHaveLength(prompts);
     expect(composerHolds(failed, savedText)).toBe(true);
@@ -5421,7 +5421,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host: { ...held.host, profile: held.profile },
       location: held.location,
     });
-    yield* page.press("[Use saved instruction]");
+    yield* page.press("Use saved instruction");
     yield* page.until("the loaded instruction", (one) => composerHolds(one, savedText));
     yield* intoComposer(page);
     yield* page.key("Enter");
@@ -5434,9 +5434,9 @@ describe("resume retention and mounted retained recovery corrections", () => {
       { columns: 160, rows: 36 },
     ]) {
       const frame = yield* page.resize(size);
-      expect(frame.shows("[Start new chat]")).toBe(true);
-      const action = frame.locate("[Start new chat]");
-      const summary = frame.rows[action.row - 1]!.slice(action.column).trimEnd();
+      expect(frame.shows("Start new chat")).toBe(true);
+      const action = frame.locate("Start new chat");
+      const summary = frame.rows[action.row - 2]!.slice(action.column - 1).trimEnd();
       expect(summary.startsWith("Parcel review refused.")).toBe(true);
       expect(summary.endsWith("…")).toBe(true);
       expect(frame.shows("· dismissed")).toBe(true);
@@ -5445,10 +5445,10 @@ describe("resume retention and mounted retained recovery corrections", () => {
       expect(frame.rows[0]).toContain("XMD REPL");
     }
     yield* page.resize({ columns: 72, rows: 20 });
-    yield* page.press("[Start new chat]");
+    yield* page.press("Start new chat");
     yield* page.until(
       "the replacement chat keeps the instruction",
-      (one) => !one.shows("[Start new chat]") && composerHolds(one, savedText),
+      (one) => !one.shows("Start new chat") && composerHolds(one, savedText),
     );
     expect(project(yield* readSidekickRecords(held.chat.location.sidekick)).active).not.toBe(
       held.conversation,
@@ -5472,12 +5472,12 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host: { ...held.host, profile: held.profile },
       location: held.location,
     });
-    yield* page.press("[Use saved instruction]");
+    yield* page.press("Use saved instruction");
     yield* intoComposer(page);
     yield* page.key("Enter");
     const failed = yield* page.until(
       "the saved recovery failure with local fallback",
-      (one) => one.shows(reason) && one.shows("[Start new chat]"),
+      (one) => one.shows(reason) && one.shows("Start new chat"),
     );
     expect(held.host.fake.prompts).toHaveLength(prompts);
     const reading = project(yield* readSidekickRecords(held.chat.location.sidekick));
@@ -5494,9 +5494,9 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(lead).toContain(reason);
     expect(next).toContain(attemptText.split("\n")[1]?.slice(0, 12) ?? "");
     expect(next).not.toContain("usage limit");
-    const action = failed.rows.findIndex((row) => row.includes("[Start new chat]"));
-    const textColumn = failed.rows[action]!.indexOf("[Start new chat]");
-    const summary = failed.rows[action - 1]!.slice(textColumn).trimEnd();
+    const action = failed.rows.findIndex((row) => row.includes("Start new chat"));
+    const textColumn = failed.rows[action]!.indexOf("Start new chat");
+    const summary = failed.rows[action - 2]!.slice(textColumn - 1).trimEnd();
     expect(summary.startsWith(reason)).toBe(true);
     expect(summary.endsWith("…")).toBe(true);
     expect(attemptText.replaceAll("\n", " ").startsWith(summary.slice(0, -1))).toBe(true);
@@ -5509,7 +5509,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host: { ...held.host, profile: held.profile },
       location: held.location,
     });
-    yield* page.press("[Use saved instruction]");
+    yield* page.press("Use saved instruction");
     yield* intoComposer(page);
     held.host.fake.script({ reply: "<Output>Recovered.</Output>" });
     yield* page.key("Enter");
@@ -5571,7 +5571,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       const page = yield* useReplPage({ host: { ...held.host, profile }, location: held.location });
       yield* draftText(page, "Keep the entry draft.");
       if (mode === "missing load") {
-        expect(page.screen().shows("[Start new chat]")).toBe(false);
+        expect(page.screen().shows("Start new chat")).toBe(false);
         yield* sendMessage(page, savedText);
         yield* page.until("the exact load refusal", (one) =>
           one.shows("exact retained backend session is missing"),
@@ -5580,11 +5580,11 @@ describe("resume retention and mounted retained recovery corrections", () => {
         yield* intoComposer(page);
         yield* typed(page, savedText);
       }
-      yield* page.until("the local fallback", (one) => one.shows("[Start new chat]"));
+      yield* page.until("the local fallback", (one) => one.shows("Start new chat"));
       const before = yield* readSidekickRecords(held.chat.location.sidekick);
       const entries = yield* until(readFile(held.chat.location.entries, "utf8"));
       if (mode === "prepared") {
-        yield* page.press("[Start new chat]");
+        yield* page.press("Start new chat");
         yield* page.until("the withdrawn preparation", (one) =>
           one.shows("preparation is withdrawn"),
         );
@@ -5593,11 +5593,11 @@ describe("resume retention and mounted retained recovery corrections", () => {
         expect(project(withdrawn).active).toBe(held.conversation);
         expect(project(withdrawn).recoveries[0]?.withdrawn).toBe(true);
       }
-      yield* page.press("[Start new chat]");
+      yield* page.press("Start new chat");
       yield* page.until(
         "the new chat with both drafts",
         (one) =>
-          !one.shows("[Start new chat]") &&
+          !one.shows("Start new chat") &&
           composerHolds(one, savedText) &&
           draftHolds(one, "Keep the entry draft."),
       );
@@ -5664,7 +5664,7 @@ describe("1311 — a completed reply that secret detection withholds", () => {
       refused,
       "authorization:",
       "Feedback receipt unknown",
-      "[Start new chat]",
+      "Start new chat",
       "secret detection rejected",
       "secretlint",
     ]) {

@@ -7693,6 +7693,29 @@ export function* prepareInlineRecovery(
       ...(action === undefined ? {} : { action }),
     });
   };
+  // The workspace draws these actions as filled buttons after the text; the
+  // older layout keeps each one as a bracketed row in place.
+  const workspace = staged(view) !== undefined;
+  const buttons: ReplChatControl[] = [];
+  const act = (
+    key: string,
+    label: string,
+    legacy: string,
+    action: Readonly<Record<string, Json>>,
+  ) => {
+    if (!workspace) {
+      add(key, legacy, "action", action);
+      return;
+    }
+    buttons.push({
+      kind: "control",
+      key: `sidekick:recovery:${key}`,
+      label,
+      action: { ...action, buttonGroup: RECOVERY_BUTTONS },
+      style: styleOf("button-title"),
+      button: true,
+    });
+  };
   const saved = reading.savedRecovery;
   const held = view.state.recovering;
   if (saved !== undefined && reading.conversation !== undefined) {
@@ -7702,7 +7725,7 @@ export function* prepareInlineRecovery(
       "waiting",
     );
     if (held?.reference === undefined) {
-      add(`use:${saved.id}`, "[Use saved instruction]", "action", {
+      act(`use:${saved.id}`, "Use saved instruction", "[Use saved instruction]", {
         select: "use-saved-recovery",
         conversation: reading.conversation,
         decision: saved.id,
@@ -7714,12 +7737,16 @@ export function* prepareInlineRecovery(
       const reference = held.reference;
       add("command", `xmd repl --attach ${reference}`, "metadata");
       add("composition", `{sessionId: "${reference}"}`, "metadata");
-      add("save", "[saved reference; continue]", "action", {
+      if (workspace) {
+        rows.push({ kind: "text", key: "sidekick:recovery:save:space", text: "", style: ORDINARY });
+        add("save:note", "Save this reference before you continue.", "output");
+      }
+      act("save", "Continue", "[saved reference; continue]", {
         select: "recovery-reference",
         accept: true,
         reference,
       });
-      add("cancel", "[cancel switch]", "action", {
+      act("cancel", "Cancel", "[cancel switch]", {
         select: "recovery-reference",
         accept: false,
         reference,
@@ -7740,7 +7767,7 @@ export function* prepareInlineRecovery(
         add("refusal", summary.value.text, "failed-outcome");
       }
       if (held.canStartNewChat) {
-        add(`new:${saved?.id ?? ""}`, "[Start new chat]", "action", {
+        act(`new:${saved?.id ?? ""}`, "Start new chat", "[Start new chat]", {
           select: "start-new-chat",
           conversation: held.conversation,
           decision: saved?.id ?? "",
@@ -7748,11 +7775,37 @@ export function* prepareInlineRecovery(
       }
     }
   }
-  if (rows.length === 0) {
+  if (rows.length === 0 && buttons.length === 0) {
     return Ok([]);
   }
   const fitted = yield* fitPlain(renderer, view.size, rows.flatMap(chatLinesOf), width);
-  return fitted.ok ? Ok(chatSequence(rows, fitted.value).rows) : fitted;
+  return fitted.ok
+    ? Ok(chatSequence([...rows, ...recoveryButtons(buttons, width)], fitted.value).rows)
+    : fitted;
+}
+
+/** The group the recovery buttons share, so a row of them starts at the text's column. */
+const RECOVERY_BUTTONS = "sidekick:recovery:buttons";
+
+/**
+ * Recovery's buttons after one blank row: side by side where the row holds
+ * both, otherwise one to a row.
+ */
+function recoveryButtons(
+  buttons: readonly ReplChatControl[],
+  width: number,
+): readonly ReplChatComposed[] {
+  const [first, second, ...rest] = buttons;
+  if (first === undefined) {
+    return [];
+  }
+  const space = chatSpace("sidekick:recovery:space");
+  const drawn = (one: ReplChatControl) => controlText(one.label, "both").length;
+  const start = CONTROL_ROOM.length + MARKER_ROOM.length;
+  if (second !== undefined && start + drawn(first) + BUTTON_GAP + drawn(second) <= width) {
+    return [space, { ...first, companion: second }, ...rest];
+  }
+  return [space, ...buttons];
 }
 
 /**
@@ -8743,8 +8796,8 @@ function roundWait(entry: ReplEntry, view: ReplView): ReplRoundWait | undefined 
 /**
  * What the timeline's Answer opens in this frame, or none.
  *
- * The older request that is not already on the screen. The Round's open question
- * holds its own way out and offers a waiting permission itself.
+ * The older request that is not already on the screen. While the Round's
+ * question is open in the workspace, only a permission request waiting beside it.
  */
 function answerable(view: ReplView): ReplRoundWait | undefined {
   if (view.state.route.at !== undefined) {
@@ -8753,7 +8806,8 @@ function answerable(view: ReplView): ReplRoundWait | undefined {
   return pendingWaits(view.live).find((wait) =>
     wait.kind === "answer"
       ? staged(view) === undefined || !questionOpen(view)
-      : permissionRequested(view) !== undefined && !questionOpen(view),
+      : permissionRequested(view) !== undefined &&
+        (staged(view) !== undefined || !questionOpen(view)),
   );
 }
 
@@ -9494,15 +9548,16 @@ function sidekickNoticeRows(view: ReplView, reason: readonly string[] = []): rea
   }
   return [
     line("notice:title", "× Sidekick reply failed", styleOf("failed-outcome")),
+    // A plain X, as the queue's: the bracketed spelling belongs to the older layout.
     row(
       "notice:dismiss",
-      "[X]",
+      staged(view) === undefined ? "[X]" : "X",
       {
         select: "dismiss-sidekick-notice",
         conversation: notice.conversation,
         turn: notice.turn,
       },
-      styleOf("action"),
+      styleOf(staged(view) === undefined ? "action" : "metadata"),
       { inline: true },
     ),
     ...reason.map((text, index) => line(`notice:reason:${index}`, text, styleOf("output"))),
@@ -9985,30 +10040,35 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     }
   }
   const wait = answerable(view);
-  if (wait !== undefined && (workspace !== undefined || offering("footer:asked"))) {
-    items.push(
-      row(
-        "footer:asked",
-        // One fixed spelling, not a headline. A question's message is as long as
-        // its author made it, and the action row is as wide as the terminal: a
-        // control whose width came from the message is one the narrowest
-        // supported frame drops, and a control that has been dropped is a waiting
-        // question nobody can reach. The whole message is in the drawer this
-        // opens, which is where there is room for it.
-        workspace === undefined ? "[answer]" : ANSWER_CONTROL,
-        wait.kind === "answer"
-          ? { select: "live-elicit" }
-          : {
-              select: "permission",
-              request: wait.request.key,
-              ...(roundEditorVisible(view) ? { draft: true } : {}),
-            },
-        // What it announces is something nobody has answered yet, which is why
-        // it reads as waiting rather than as one more way out of the screen.
-        styleOf(workspace === undefined ? "waiting" : "answer-title"),
-        { claim, ...(workspace === undefined ? {} : { button: true }) },
-      ),
-    );
+  const answer =
+    wait !== undefined && (workspace !== undefined || offering("footer:asked"))
+      ? row(
+          "footer:asked",
+          // One fixed spelling, not a headline. A question's message is as long as
+          // its author made it, and the action row is as wide as the terminal: a
+          // control whose width came from the message is one the narrowest
+          // supported frame drops, and a control that has been dropped is a waiting
+          // question nobody can reach. The whole message is in the drawer this
+          // opens, which is where there is room for it.
+          workspace === undefined ? "[answer]" : ANSWER_CONTROL,
+          wait.kind === "answer"
+            ? { select: "live-elicit" }
+            : {
+                select: "permission",
+                request: wait.request.key,
+                ...(roundEditorVisible(view) ? { draft: true } : {}),
+              },
+          // What it announces is something nobody has answered yet, which is why
+          // it reads as waiting rather than as one more way out of the screen.
+          styleOf(workspace === undefined ? "waiting" : "answer-title"),
+          { claim, ...(workspace === undefined ? {} : { button: true }) },
+        )
+      : undefined;
+  // In the workspace it is reparented into an open modal the way the way out
+  // is, so pointer and Tab still reach it in its timeline cell.
+  const answerInDrawer = workspace !== undefined && modal && drawable ? answer : undefined;
+  if (answer !== undefined && answerInDrawer === undefined) {
+    items.push(answer);
   }
 
   // Bounded to the surface it lands in, like every other row above it. The
@@ -10111,6 +10171,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     view,
     context,
     drawable ? wayOut : undefined,
+    answerInDrawer,
     inline ? undefined : details,
   );
   if (drawer !== undefined) {
@@ -12244,6 +12305,7 @@ function drawerFor(
   view: ReplView,
   context: ReplPresentationContext,
   wayOut: Described | undefined,
+  answer: Described | undefined,
   details: ReturnType<typeof detailsFor> | undefined,
 ): { readonly drawer: Described; readonly rows: readonly Described[] } | undefined {
   const held = drawerContent(
@@ -12261,8 +12323,9 @@ function drawerFor(
   const width = context.widths?.drawer ?? 0;
   const configuring = presentedConfiguring(view) !== undefined;
   const answering = entryQuestionOpen(view);
-  // Whether the title shares its row with a filled Close.
-  const form = answering || permissionOpen(view);
+  // Whether the title shares its row with a filled Close: every drawer in the
+  // workspace, and the older layout's forms.
+  const form = answering || permissionOpen(view) || staged(view) !== undefined;
   const rows: Described[] = [];
   const reveals = (from: number, count: number) =>
     flatReveals(
@@ -12321,7 +12384,7 @@ function drawerFor(
       rows.push(sidekickStop());
     }
   }
-  const requested = permissionRequested(view);
+  const requested = staged(view) === undefined ? permissionRequested(view) : undefined;
   if (requested !== undefined) {
     // Opening the live request answers nothing, and the modal it covers keeps
     // its input until the request is over.
@@ -12341,6 +12404,9 @@ function drawerFor(
   //
   // Reparented, but still admitted where the action row is what draws it: a
   // control that row cannot hold whole is not described here either.
+  if (!inline && answer !== undefined) {
+    rows.push(answer);
+  }
   if (
     !inline &&
     wayOut !== undefined &&
@@ -12354,11 +12420,11 @@ function drawerFor(
   if (problems > 0) {
     rows.push(line("drawer:form:count", `× ${problems} to fix`, styleOf("failed-outcome")));
   }
-  if (
+  const closing =
     !configuring &&
     !(view.state.confirmingDiscard && view.selection.drawers.length === 0) &&
-    presentedInspection(view)?.kind !== "event"
-  ) {
+    presentedInspection(view)?.kind !== "event";
+  if (closing) {
     rows.push(
       row(
         "drawer:close",
@@ -12405,8 +12471,8 @@ function drawerFor(
     description: describeNode<ReplAction>({
       key: "drawer:open",
       component: DRAWER,
-      // A form's title shares its row with Close, so it is as wide as it is.
-      input: { label: width < 1 || form ? title : title.padEnd(width, " ") },
+      // A title that shares its row with Close is as wide as it is.
+      input: { label: width < 1 || (form && closing) ? title : title.padEnd(width, " ") },
       children: viewportChildren,
       ...(inline ? {} : { modal: true }),
     }),
@@ -13650,8 +13716,8 @@ function wrappedCommand(command: string, room: number): readonly string[] {
 /**
  * The pending request no drawer has open, or none.
  *
- * An open modal offers it as `Permission requested`, and the timeline as
- * Answer. A frozen position offers none.
+ * The timeline offers it as Answer, over an open modal too. The older layout's
+ * modal offers it as `[Permission requested]`. A frozen position offers none.
  */
 function permissionRequested(view: ReplView): ReplLivePermission | undefined {
   if (
@@ -15191,6 +15257,62 @@ function drawerBoxes(
   });
 }
 
+/** One row of filled buttons whose first fill starts `inset` cells into the row. */
+function buttonRow(
+  first: ReplCandidate,
+  region: ReplRegion,
+  width: number | undefined,
+  inset: number,
+  companions: readonly ReplCandidate[] = [],
+): ReplBox {
+  const item = rowBox(first, region, width);
+  return box({
+    id: `${item.id}:inset`,
+    region,
+    props: partsRowProps(1, BUTTON_GAP, width),
+    children: [
+      box({ id: `${item.id}:gutter`, region, props: statedPartProps(inset - BUTTON_GAP) }),
+      item,
+      ...companions.map((one) => rowBox(one, region, width)),
+    ],
+  });
+}
+
+/**
+ * Recovery's rows below the conversation: its text a row each, and its buttons
+ * side by side from the text's column where they share a group.
+ */
+function recoveryBoxes(
+  candidates: readonly ReplCandidate[],
+  region: ReplRegion,
+  width: number | undefined,
+): readonly ReplBox[] {
+  const boxes: ReplBox[] = [];
+  for (let at = 0; at < candidates.length; at++) {
+    const candidate = candidates[at];
+    if (candidate.button !== true) {
+      boxes.push(rowBox(candidate, region, width));
+      continue;
+    }
+    const companion = candidates[at + 1];
+    const paired =
+      companion?.buttonGroup !== undefined && companion.buttonGroup === candidate.buttonGroup;
+    boxes.push(
+      buttonRow(
+        candidate,
+        region,
+        width,
+        CONTROL_ROOM.length + MARKER_ROOM.length,
+        paired ? [companion] : [],
+      ),
+    );
+    if (paired) {
+      at++;
+    }
+  }
+  return boxes;
+}
+
 function rowBox(
   candidate: ReplCandidate,
   region: ReplRegion,
@@ -15785,30 +15907,16 @@ export function presentationFor(
         rows.push(item);
         continue;
       }
-      const children = [item];
       const companion = candidates[at + 1];
       // A request's buttons start at the same column as the text above them.
       const start = CONTROL_ROOM.length + MARKER_ROOM.length;
       const inset = candidate.buttonGroup === undefined ? start - 1 : start;
-      if (candidate.buttonGroup !== undefined && companion?.buttonGroup === candidate.buttonGroup) {
-        children.push(rowBox(companion, region, bodyWidth()));
+      const paired =
+        candidate.buttonGroup !== undefined && companion?.buttonGroup === candidate.buttonGroup;
+      rows.push(buttonRow(candidate, region, bodyWidth(), inset, paired ? [companion] : []));
+      if (paired) {
         at++;
       }
-      rows.push(
-        box({
-          id: `${item.id}:inset`,
-          region,
-          props: partsRowProps(1, BUTTON_GAP, bodyWidth()),
-          children: [
-            box({
-              id: `${item.id}:gutter`,
-              region,
-              props: statedPartProps(inset - BUTTON_GAP),
-            }),
-            ...children,
-          ],
-        }),
-      );
     }
     const id = "box:inspection:viewport";
     const windowed =
@@ -19460,13 +19568,20 @@ function workspaceControls(
     items.push(
       row(
         "sidekick:back",
-        "[Back to current chat]",
+        "Back to current chat",
         { select: "sidekick-back" },
-        styleOf("action"),
+        styleOf("button-title"),
+        { button: true },
       ),
     );
   }
-  items.push(...(context.recovery ?? []).map((one) => materializeChatRow(one)));
+  items.push(
+    ...(context.recovery ?? []).flatMap((one) =>
+      one.kind === "control" && one.companion !== undefined
+        ? [materializeChatRow(one), materializeChatRow(one.companion)]
+        : [materializeChatRow(one)],
+    ),
+  );
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
@@ -19507,9 +19622,8 @@ function workspaceControls(
     // the measurement that produces it needs this one — a capacity measured
     // without the controls that will sit around the viewport is the capacity
     // of a region nobody is going to draw.
-    const beside = items.filter(
-      (one) => one.key === "sidekick:back" || one.key.startsWith("sidekick:recovery:"),
-    ).length;
+    const beside =
+      items.filter((one) => one.key === "sidekick:back").length + (context.recovery?.length ?? 0);
     const overflowing = trayAllocation(view, context, beside) !== undefined;
     // Which rows this pass puts in the tray.
     //
@@ -19654,10 +19768,10 @@ function workspaceControls(
     items.push(
       row(
         "sidekick:resume",
-        "[Resume queue]",
+        "Resume queue",
         { select: "resume-sidekick-queue" },
-        styleOf("navigate"),
-        { inline: true },
+        styleOf("button-title"),
+        { button: true },
       ),
     );
   }
@@ -22024,7 +22138,7 @@ function workspacePresentation(input: {
     }
     const queueViewport = `box:${QUEUE_WINDOW}:viewport`;
     // The rows this body draws besides its chat.
-    const recovery = startingWith("sidekick:recovery:");
+    const recovery = recoveryBoxes(startingWith("sidekick:recovery:"), region, room);
     const extras = byKey("sidekick:back").length + recovery.length;
     const allocation = trayAllocation(view, context, extras);
     if ((held?.queued.length ?? 0) > 0 && (allocation !== undefined || queueRows.length > 0)) {
@@ -22202,8 +22316,10 @@ function workspacePresentation(input: {
             props: paneContentProps(),
             children: [
               ...(tabColumn ?? input.chatColumn(region)),
-              ...byKey("sidekick:back").map((one) => rowBox(one, region, room)),
-              ...recovery.map((one) => rowBox(one, region, room)),
+              ...byKey("sidekick:back").map((one) =>
+                buttonRow(one, region, room, CONTROL_ROOM.length),
+              ),
+              ...recovery,
             ],
           }),
         ],

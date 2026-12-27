@@ -66,7 +66,7 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="message-kept" at={message} />
       </Terminal.Region>
-      <Terminal.WaitForText text="[Back to current chat]" present={false} />
+      <Terminal.WaitForText text="Back to current chat" present={false} />
     </XMD.Repl>
   </Terminal>
 </Test>
@@ -120,7 +120,7 @@
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="message-kept" at={message} />
     </ReplBench.Region>
-    <ReplBench.WaitForText text="[Back to current chat]" present={false} />
+    <ReplBench.WaitForText text="Back to current chat" present={false} />
     <ReplBench.SidekickStatus as="sidekick" />
     <AssertEquals actual={sidekick.messages.length} expected={14} />
     <AssertEquals actual={sidekick.canonical[0].attempted.length} expected={14} />
