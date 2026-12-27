@@ -143,6 +143,7 @@ import type { RepositoryRoot } from "./fixtures/repl/issue-883/host.ts";
 import {
   awaited,
   mountedExecution,
+  MOUNTED_AGENT,
   operationGate,
   useMountedHost,
   awaitedFact,
@@ -5131,6 +5132,67 @@ describe("automatic feedback after a settings reconnect refusal", () => {
     const live = result.ok ? "" : result.error.message;
     expect(live.split(reason).length - 1).toBe(1);
     expect(live).toContain(`${reason}\n${refusal.message}`);
+  });
+});
+
+describe("Sidekick session ownership recovery", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("offers Start new chat when a reopened chat's ownership refuses Send", function* () {
+    const ownership = makeCoordinator();
+    const host = yield* useMountedHost({
+      ownershipAcp: {
+        coordinator: ownership.coordinator,
+        advertiseNativeLaunch: [MOUNTED_AGENT],
+        nativeAdapters: {
+          [MOUNTED_AGENT]: {
+            launcher: MOUNTED_AGENT,
+            identity: "provider-returned",
+            resume: (id) => [MOUNTED_AGENT, "resume", id],
+          },
+        },
+      },
+    });
+    const oldText = "Original chat remains readable.";
+    let execution = "";
+    yield* scoped(function* () {
+      const page = yield* useReplPage({ host });
+      host.fake.script({ reply: `<Output>${oldText}</Output>` });
+      yield* sendMessage(page, "Establish this conversation.");
+      yield* page.until("the original reply", (one) => one.shows(oldText) && sidekickIdle(one));
+      execution = yield* mountedExecution(page.repl);
+      page.repl.terminal.end();
+      yield* awaited("the original REPL joining", () => page.repl.outcome() !== undefined);
+    });
+    const sessionKey = host.fake.turns[0]?.handle.sessionKey;
+    const key = ownership.acquisitions.find((one) => one.key.sessionKey === sessionKey)?.key;
+    if (key === undefined) {
+      throw new Error("Expected the established Sidekick to acquire ownership.");
+    }
+    ownership.tombstone(key);
+    const location = encodeLocation({
+      ...initialState(execution).route,
+      view: "sidekick",
+      right: "sidekick",
+    });
+    const page = yield* useReplPage({ host, location });
+    const prompts = host.fake.prompts.length;
+    const pair = yield* host.repository.open(execution);
+    if (pair.chat.form !== "paired") {
+      throw new Error("Expected paired history.");
+    }
+    const original = project(yield* readSidekickRecords(pair.chat.location.sidekick)).active;
+    yield* sendMessage(page, "Continue after reopening.");
+    yield* page.until("the ownership refusal and its fallback", (one) =>
+      one.shows("[Start new chat]"),
+    );
+    expect(ownership.acquisitions.at(-1)?.outcome).toBe("recovery-required");
+    yield* page.press("[Start new chat]");
+    yield* page.until("the new chat", (one) => !one.shows("[Start new chat]"));
+    const history = project(yield* readSidekickRecords(pair.chat.location.sidekick));
+    expect(history.active).toBeDefined();
+    expect(history.active).not.toBe(original);
+    expect(history.conversations.some((one) => one.id === original)).toBe(true);
+    expect(host.fake.prompts).toHaveLength(prompts);
   });
 });
 

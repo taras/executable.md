@@ -4,7 +4,7 @@ import { DESIGNATED } from "./controls.ts";
 import { SCRIPTED_AGENT_PREFIX } from "./scripted.ts";
 import type { ReplPluginExtension } from "../../repl-api.ts";
 import { projectInputValue, useSecretInputs } from "@executablemd/core/host";
-import { cwd } from "@executablemd/runtime";
+import { AgentSessionRecoveryRequired, cwd } from "@executablemd/runtime";
 import { inspectRecoveryOwnership } from "./recovery-owner.ts";
 import { recoveryBlocked, uncertainRequests } from "./recovery-state.ts";
 import type { HumanStopFact } from "./recovery-state.ts";
@@ -939,6 +939,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
      */
     let inFlight: { readonly at: number } | undefined;
     let recovering = false;
+    let ownershipRefusal: { conversation: string; error: AgentSessionRecoveryRequired } | undefined;
     /** What the last refresh read, kept so a change to `inFlight` needs no reread. */
     let projected: { records: readonly SidekickRecord[]; history: ProjectedHistory } | undefined;
     const recoveryStatuses = new Map<
@@ -952,7 +953,14 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // Each refresh replaces the retained snapshot. Relinquishing a live request
       // keeps that snapshot but can change the recovery decision.
       recoveryStatuses.clear();
+      if (
+        ownershipRefusal !== undefined &&
+        (!reading.ok || reading.value.active !== ownershipRefusal.conversation)
+      ) {
+        ownershipRefusal = undefined;
+      }
       recovering =
+        ownershipRefusal !== undefined ||
         projected === undefined ||
         recoveryRequired(projected.records, projected.history, inFlight?.at);
     }
@@ -1563,6 +1571,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       }
       if (failedPrompt(projected.records, active)) {
         return Err(new SidekickOwnerError("The saved Prompt result cannot be continued safely."));
+      }
+      if (ownershipRefusal?.conversation === active) {
+        const { error } = ownershipRefusal;
+        return Err(new SidekickContinuationUnavailable(error.message, { cause: error }));
       }
       const unused = reading.value.recoveries.find(
         (one) =>
@@ -2977,6 +2989,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         requested,
         sending.kind === "feedback" ? sending.images : sending.finished?.images,
       );
+      // Eager session acquisition can refuse before any Prompt result is saved.
+      if (!replied.ok && !live.begun && replied.error instanceof AgentSessionRecoveryRequired) {
+        ownershipRefusal = { conversation, error: replied.error };
+      } else if (replied.ok && ownershipRefusal?.conversation === conversation) {
+        ownershipRefusal = undefined;
+      }
       configurationFailure = undefined;
       // A withheld reply is a completion the provider made, so the TODO batch
       // it carried was delivered — but only where Core said so with its own

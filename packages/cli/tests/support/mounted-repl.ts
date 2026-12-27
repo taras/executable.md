@@ -818,6 +818,10 @@ export function* useMountedHost(
       | "advertiseClientNativeAttachment"
     >;
     readonly agentCwd?: AcpxProviderDependencies["agentCwd"];
+    readonly ownershipAcp?: Pick<
+      AcpxProviderDependencies,
+      "coordinator" | "nativeAdapters" | "advertiseNativeLaunch"
+    >;
   } = {},
 ): Operation<MountedHost> {
   yield* useNormalizedOutput();
@@ -917,6 +921,7 @@ export function* useMountedHost(
           [OTHER_MOUNTED_AGENT]: `${OTHER_MOUNTED_AGENT}-cmd`,
         }),
         ...options.usageAcp,
+        ...options.ownershipAcp,
       },
       // Named to the profile rather than left to the environment: the Sidekick
       // assembly is built with it, and a conversation opened under an agent this
