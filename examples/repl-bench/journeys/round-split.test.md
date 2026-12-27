@@ -45,7 +45,8 @@
       <Terminal.WaitForText text="1 ✓" row={size[1]-1} />
       <Terminal.Screenshot name={"folded-"+size[0]+"x"+size[1]} />
     </Each>
-    <Terminal.Click at={{row:0,column:15}} />
+    <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
+    <Terminal.Click at={sessions} />
     <Terminal.WaitForText text="Sessions" row={2} />
     <Terminal.WaitForText text="Output" row={4} as="output" />
     <Terminal.Screenshot name="open-320x50" />
@@ -104,7 +105,8 @@
     <Terminal.Click at={output} />
     <Terminal.WaitForText text="failed: The van is late." />
     <Terminal.Screenshot name="failed-folded-157x45" />
-    <Terminal.Click at={{row:0,column:26}} />
+    <Terminal.WaitForText text="Transcript" row={0} as="transcript" />
+    <Terminal.Click at={transcript} />
     <Terminal.WaitForText text="Transcript" row={2} />
     <Terminal.WaitForText text="Output" row={2} bold={true} />
     <Terminal.Screenshot name="failed-open-157x45" />
