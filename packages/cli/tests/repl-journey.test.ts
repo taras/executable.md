@@ -746,8 +746,9 @@ function* readTo(page: ReplPage, text: string): Operation<void> {
   yield* page.resize(NARROW);
   for (let press = 0; press < 100 && !page.screen().shows(text); press += 1) {
     const before = page.screen().index;
+    // Output's last body row: below it are the rule and the status row's place.
     const draft = page.screen().locate("+ New Round");
-    yield* page.wheel("down", { column: draft.column, row: draft.row - 2 });
+    yield* page.wheel("down", { column: draft.column, row: draft.row - 3 });
     yield* page.until("the retained reading moving", (one) => one.index > before);
   }
   expect(page.screen().shows(text)).toBe(true);
@@ -826,8 +827,10 @@ describe("REPL original retained readings and navigation", () => {
       ).toContain(location.nested);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
       yield* readTo(page, "Decision: approve");
+      // Reading on in Output makes it the reading last used, which the address
+      // names; nothing else about the location moved.
       expect(yield* leaveWithLocation(page)).toBe(
-        encodeLocation({ ...route(location.url), drawers: [] }),
+        encodeLocation({ ...route(location.url), drawers: [], tab: "output" }),
       );
       expect(performed).toEqual({ reads: [], compiles: 0, asked: 0 });
       released(page.repl.terminal);
@@ -835,7 +838,7 @@ describe("REPL original retained readings and navigation", () => {
     expect(yield* readTextFile(path)).toBe(before);
   });
 
-  it("a saved step opens what it names at every size, and its Round's tab leaves it", function* () {
+  it("a saved step opens what it names at every size, and its Round's title leaves it", function* () {
     const projectCwd = yield* useTemporary("xmd-step-link-");
     yield* writeTextFile(join(projectCwd, "parts.md"), "hinge\nlatch\n");
     const host = yield* useMountedHost({ projectCwd });
@@ -866,7 +869,9 @@ describe("REPL original retained readings and navigation", () => {
       });
       yield* scoped(function* () {
         const page = yield* useReplPage({ host, size, location: saved });
-        yield* page.press("Output");
+        // The step reading keeps the whole pane; the Round's title returns to
+        // its Source and Output.
+        yield* page.press("Round 1", { onRow: "Round 1" });
         yield* page.until("the Round's Output", (one) => one.shows("Parts: hinge"));
         expect(page.screen().shows("parts.md ·")).toBe(false);
         expect(route(yield* leaveWithLocation(page)).step).toBeUndefined();
@@ -1765,7 +1770,7 @@ describe("REPL original live output and entry lifecycle", () => {
     expect(settled.entries.map((one) => one.terminal?.status)).toEqual(["ok", "err", "ok"]);
     yield* chooseInlineRound(page, 1);
     yield* page.until("the first entry restored", (one) => /(?:Entry|Round) 1\b/.test(trail(one)));
-    yield* page.press("Output", { onRow: "Source" });
+    // Its Output stands below its Source, with nothing to press.
     yield* page.until("the first Round’s Output", (one) => one.shows("One: alpha/go"));
     expect(page.screen().shows("Three: alpha-three")).toBe(false);
     yield* leaveWithLocation(page);
