@@ -1364,6 +1364,20 @@ export interface ReplSidekickReveal {
 }
 
 /**
+ * Where a Round's Output is read: the row at its top, and the last step it
+ * followed on its own.
+ */
+export interface OutputAnchor {
+  readonly row: string;
+  /**
+   * When the top row is a band's, which goes once its step ends: the nearest
+   * row of the Output's own beside it, and how far below the top it stood.
+   */
+  readonly near?: { readonly row: string; readonly delta: number };
+  readonly step?: string;
+}
+
+/**
  * How far each windowed reading is scrolled, in rows.
  *
  * Process-local, and deliberately not in the route: where somebody scrolled to
@@ -1384,9 +1398,7 @@ export interface ReplViewports {
    * The row at the top of each Round's Output, which keeps its place as rows
    * arrive above it, and the last step that Output followed on its own.
    */
-  readonly outputAnchors?: Readonly<
-    Record<string, { readonly row: string; readonly step?: string }>
-  >;
+  readonly outputAnchors?: Readonly<Record<string, OutputAnchor>>;
   /** Rows the non-staged Sessions reading is scrolled by. */
   readonly sessions: number;
   /** Rows the staged Sessions tab is scrolled by. */
@@ -4579,7 +4591,12 @@ function reduced(
               ? {
                   outputAnchors: Object.freeze({
                     ...state.viewports.outputAnchors,
-                    [key]: { ...state.viewports.outputAnchors?.[key], row: row.key },
+                    [key]: {
+                      ...outputAnchorAt(round.rows, from),
+                      ...(state.viewports.outputAnchors?.[key]?.step === undefined
+                        ? {}
+                        : { step: state.viewports.outputAnchors[key].step }),
+                    },
                   }),
                 }
               : { roundAnchor: { reading: key, row: row.key, top: round.top } }
@@ -8550,20 +8567,28 @@ export function focusSettled(
   // The row this frame shows at the top of the Output, so the next frame finds
   // it again however many rows arrived above it.
   const outputWindow = admission?.windows.get(READING_WINDOW);
-  const top = outputWindow?.round?.rows[outputWindow.from]?.key;
+  const shown =
+    outputWindow?.round?.rows[outputWindow.from] === undefined
+      ? undefined
+      : outputAnchorAt(outputWindow.round.rows, outputWindow.from);
   const held = state.viewports.outputAnchors?.[output];
   const panelEntry = outputPanelEntry(view);
-  if (top !== undefined && panelEntry !== undefined) {
+  if (shown !== undefined && panelEntry !== undefined) {
     const running = outputRunning(view, panelEntry);
     const step = running.length === 1 ? running[0] : running.length === 0 ? held?.step : undefined;
-    if (held?.row !== top || held.step !== step) {
+    if (
+      held?.row !== shown.row ||
+      held.step !== step ||
+      held.near?.row !== shown.near?.row ||
+      held.near?.delta !== shown.near?.delta
+    ) {
       state = {
         ...state,
         viewports: {
           ...state.viewports,
           outputAnchors: Object.freeze({
             ...state.viewports.outputAnchors,
-            [output]: { row: top, ...(step === undefined ? {} : { step }) },
+            [output]: { ...shown, ...(step === undefined ? {} : { step }) },
           }),
         },
       };
@@ -15029,11 +15054,18 @@ function outputOffset(
 ): number {
   const key = outputReadingKeyOf(view);
   const anchor = view.state.viewports.outputAnchors?.[key];
-  const at =
-    anchor === undefined
-      ? -1
-      : rows.findIndex((row) => steadyRowKey(row.key) === steadyRowKey(anchor.row));
-  const standing = at >= 0 ? at : offsetOf(view, READING_WINDOW);
+  const find = (row: string) =>
+    rows.findIndex((one) => steadyRowKey(one.key) === steadyRowKey(row));
+  const at = anchor === undefined ? -1 : find(anchor.row);
+  // A band read at the top has gone with its step: the Output's own row beside
+  // it stays where it was read.
+  const near = at >= 0 || anchor?.near === undefined ? -1 : find(anchor.near.row);
+  const standing =
+    at >= 0
+      ? at
+      : near >= 0 && anchor?.near !== undefined
+        ? Math.max(0, near - anchor.near.delta)
+        : offsetOf(view, READING_WINDOW);
   if (!outputFollowing(view)) {
     return standing;
   }
@@ -15051,15 +15083,42 @@ function outputOffset(
         row.line === `band:${step}` ||
         row.line === `band-gap:band:${step}:below`,
     );
-  if (running.length === 0) {
-    // The step it followed has finished, and its lines stay where they were.
-    const followed = anchor?.step;
-    return followed !== undefined && latestOf(followed) >= 0
-      ? standing
-      : Math.max(0, rows.length - capacity);
+  // The step it followed has finished — even one whose only row was its band,
+  // or one whose container is still returning — and the reading stays where
+  // that step was. Only Output that never followed a step reads its newest line.
+  const latest = running.length === 1 ? latestOf(running[0]) : -1;
+  if (latest < 0) {
+    return anchor?.step !== undefined ? standing : Math.max(0, rows.length - capacity);
   }
-  const latest = latestOf(running[0]);
-  return latest < 0 ? Math.max(0, rows.length - capacity) : Math.max(0, latest - capacity + 1);
+  return Math.max(0, latest - capacity + 1);
+}
+
+/** A band's row, or a blank row setting one apart: gone once its step ends. */
+function bandRow(key: string): boolean {
+  return key.startsWith("band:") || key.startsWith("band-gap:");
+}
+
+/**
+ * The anchor for Output read from row `from`: that row, and where the top is a
+ * band's, the nearest row of the Output's own — below it, or above it where
+ * there is none below.
+ */
+function outputAnchorAt(rows: readonly { readonly key: string }[], from: number): OutputAnchor {
+  const row = rows[from]?.key ?? "";
+  if (!bandRow(row)) {
+    return { row };
+  }
+  for (let at = from + 1; at < rows.length; at++) {
+    if (!bandRow(rows[at].key)) {
+      return { row, near: { row: rows[at].key, delta: at - from } };
+    }
+  }
+  for (let at = from - 1; at >= 0; at--) {
+    if (!bandRow(rows[at].key)) {
+      return { row, near: { row: rows[at].key, delta: at - from } };
+    }
+  }
+  return { row };
 }
 
 /** The bands of the running Round's innermost steps, while this process watches it. */

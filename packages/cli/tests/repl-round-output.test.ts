@@ -1003,3 +1003,75 @@ describe("Round Output keeps authored text around a command", () => {
     }
   });
 });
+
+describe("Round Output keeps its place as a band leaves", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("keeps the rows beneath a band read at the top where they were when its step ends", function* () {
+    const source = [
+      "Before the parcels.",
+      "",
+      "<All>",
+      "<Spawn>",
+      "```sh exec",
+      "upper-command",
+      "```",
+      "</Spawn>",
+      "<Spawn>",
+      "```sh silent exec",
+      "quiet-command",
+      "```",
+      "</Spawn>",
+      "<Spawn>",
+      "```sh exec",
+      "lower-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+    ].join("\n");
+    const numbered = (name: string) =>
+      Array.from({ length: 12 }, (_, i) => `${name}-${String(i + 1).padStart(2, "0")}`);
+    const upper = held(numbered("u"));
+    const quiet = held([]);
+    const lower = held(numbered("l"));
+    yield* commands({ "upper-command": upper, "quiet-command": quiet, "lower-command": lower });
+    const page = yield* useReplPage({ size: { columns: 72, rows: 24 } });
+    yield* submit(page, source);
+    yield* upper.started.operation;
+    yield* quiet.started.operation;
+    yield* lower.started.operation;
+    const running = yield* page.until("three steps running", (one) => one.shows("3 steps"));
+    const heading = outputHeading(running);
+    /** Wait for the frame drawn after something this test did. */
+    function* after(action: () => Operation<void>): Operation<ScreenReading> {
+      const before = page.screen().index;
+      yield* action();
+      return yield* page.until("the next frame", (one) => one.index > before);
+    }
+    yield* after(() => page.click({ row: heading + 2, column: 6 }));
+    let frame = yield* after(() => page.key("Home"));
+    // Down, one row at a time, until the quiet step's band — the second band
+    // the reader passes — is the first row read.
+    let passed = 0;
+    for (let step = 0; step < 60 && passed < 2; step++) {
+      frame = yield* after(() => page.key("ArrowDown"));
+      if (RUNNING_BAND.test(outputRows(frame)[0] ?? "")) {
+        passed += 1;
+      }
+    }
+    expect(passed).toBe(2);
+    const rows = outputRows(frame);
+    const beneath = rows.findIndex((row, at) => at > 0 && row !== "" && !RUNNING_BAND.test(row));
+    expect(beneath).toBeGreaterThan(0);
+    const line = rows[beneath];
+
+    quiet.release.resolve();
+    const ended = yield* page.until("two steps running", (one) => one.shows("2 steps"));
+    // The band has gone; the rows that were beneath it are read where they were.
+    expect(outputRows(ended).indexOf(line)).toBe(beneath);
+
+    upper.release.resolve();
+    lower.release.resolve();
+    yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+  });
+});
