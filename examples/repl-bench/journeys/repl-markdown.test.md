@@ -19,6 +19,9 @@
       <ReplBench.WaitForText text="3. [x] entry task step" column={output.column} />
       <ReplBench.WaitForText text={entry.text.match(/^[ \t]*entry fence indent/m)[0]} column={output.column} />
 
+      <ReplBench.Scroll delta={-6} at={{row:output.row + 1,column:output.column}} />
+      <ReplBench.WaitForText text="Entry fixture heading" bold={true} column={output.column} />
+
       <ReplBench.WaitForText text="[S] Markdown fixture receipt read." as="receipt" />
       <ReplBench.Scroll delta={-30} at={receipt} />
       <ReplBench.WaitForText text="Sidekick fixture heading" bold={true} />

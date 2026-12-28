@@ -4540,17 +4540,16 @@ function reduced(
       if (window === undefined) {
         return settled({ ...state, refusal: undefined });
       }
-      // Beside each other, the side that moves is the side last used.
-      const used = admission.windows.has(SOURCE_WINDOW)
-        ? onSide(state, action.side ?? "output")
-        : state;
-      const key = entryReadingKeyOf(used, model);
+      const key = entryReadingKeyOf(
+        admission.windows.has(SOURCE_WINDOW) ? onSide(state, action.side ?? "output") : state,
+        model,
+      );
       const from = scrolled(window, action.delta);
       const round = window.round;
       const row = round?.rows[from];
       const output = admission.windows.has(SOURCE_WINDOW) && action.side !== "source";
       return settled({
-        ...used,
+        ...state,
         viewports: Object.freeze({
           ...state.viewports,
           ...(output
