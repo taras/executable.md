@@ -44,6 +44,8 @@ release channel.
         <Terminal.Type text="Open the release checks." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="The release checks are open." />
+        {/* The opening reply can appear as a preview while Stop Sidekick is still visible. */}
+        <Terminal.WaitForText text="Stop Sidekick" present={false} />
 
         {/* A message Sidekick is still answering, so the passage has one ahead of it */}
         <Terminal.Focus target="sidekick-composer" />
