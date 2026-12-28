@@ -3355,6 +3355,7 @@ function spawnChild(
       function* (request) {
         // A host following this child reads where each of its commands
         // stands in what it renders.
+        // Not where the text it renders may still be left out of an <Output>.
         const followed =
           contributionBox(request) !== undefined &&
           (childFrame === undefined || !childFrame.declared || childFrame.active);
@@ -5638,6 +5639,10 @@ export function* expandBody(
     }
     return yield* scoped(function* () {
       yield* ErrorMode.set("throw");
+      // What this body renders is selected only once it returns, so until then
+      // the region holds text its <Output> may leave out: no block in it tells a
+      // host what the region held.
+      yield* FollowedRendering.set(undefined);
       return yield* expandSegmentsWithin(
         substituted,
         meta,
