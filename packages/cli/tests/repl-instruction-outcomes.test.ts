@@ -167,7 +167,8 @@ describe(SUITE, () => {
       expect(sourceBrackets(session.model)).toEqual([
         ["<Json value={1} />", "successful-outcome"],
         ['<Fail message="B failed." />', "failed-outcome"],
-        ["<Json value={3} />", "xmd-delimiter"],
+        // Never reached, because the failure before it ended the Round: dim.
+        ["<Json value={3} />", "inactive"],
       ]);
       // A cold projection of the same file reads the same outcomes.
       expect(projected(events).entries[0]?.terminal?.instructions).toEqual(terminal?.instructions);
