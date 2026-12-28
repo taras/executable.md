@@ -3487,7 +3487,7 @@ function reduced(
           conversationReturn: undefined,
           restore: Object.freeze<NonNullable<ReplState["restore"]>>({
             kind: "reveal",
-            key: DOCUMENT_INPUT,
+            key: documentArrival(live.document),
           }),
         }),
       };
@@ -8247,7 +8247,7 @@ export function traveled(
     conversationReturn: undefined,
     historyPage: undefined,
     ...(destination.pane === "document"
-      ? { restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_INPUT }) }
+      ? { restore: Object.freeze({ kind: "reveal" as const, key: documentArrival(live.document) }) }
       : {}),
   });
 }
@@ -20512,6 +20512,11 @@ function documentPassageItems(
     }
   }
   return rows.slice(0, visibleRows).flat();
+}
+
+/** Where focus lands on arriving at the document: its text, or Cancel while it asks. */
+function documentArrival(document: ReplDocumentReading | undefined): string {
+  return document?.prompting === true ? `${DOCUMENT_CONTROL}keep` : DOCUMENT_INPUT;
 }
 
 /** Cells the document's question stands in from its row's edge, under the pane's title. */

@@ -160,16 +160,17 @@ Tell the channel.
         <Terminal.WaitForText text="Close" as="secondClose" />
         <Terminal.WaitForText text="Save" row={secondClose.row} as="secondSave" />
         <Terminal.Click at={secondSave} />
-        <Terminal.WaitForText text="× Changed on disk since you opened it" />
+        <Terminal.WaitForText text="× Changed on disk" />
         <Terminal.WaitForText text="Overwrite" />
         <Terminal.Screenshot name={"changed-" + size.join("x")} />
-        <Terminal.WaitForText text="Keep editing" as="keep" />
+        <Terminal.WaitForText text="Cancel" focused={true} as="keep" />
         <Terminal.Click at={keep} />
         <Terminal.WaitForText text="Close" as="close" />
         <Terminal.Click at={close} />
-        <Terminal.WaitForText text="Save your changes to" />
+        <Terminal.WaitForText text="Save changes?" />
         <Terminal.Screenshot name={"closing-" + size.join("x")} />
-        <Terminal.WaitForText text="Close without saving" as="drop" />
+        <Terminal.WaitForText text="Cancel" focused={true} as="cancel" />
+        <Terminal.WaitForText text="Discard" row={cancel.row} column={cancel.column + 16} as="drop" />
         <Terminal.Click at={drop} />
         <Terminal.WaitForText text="Then: " present={false} />
         <Terminal.WaitForText text="Van loaded." />
