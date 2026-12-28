@@ -232,59 +232,14 @@ export function roundDocument(
       return;
     }
     const parent = entered[depth - 1]?.call;
-    const replacements = new Map<number, { end: number; text: string }>();
-    const siblings = children.get(parent?.key) ?? [];
-    const contributions = [...siblings];
-    for (const call of contributions) {
-      // A returned projected child may have run below an intervening
-      // definition. Only calls written in this paired interval replace text.
-      const element = site(region, call);
-      if (!element && entered[depth - 1]?.content === region) {
-        for (const child of children.get(call.key) ?? []) {
-          contributions.push(child);
-        }
-      }
-      if (call.phase !== "settled") {
-        continue;
-      }
-      if (element !== undefined) {
-        replacements.set(element.opening.start, {
-          end: (element.closing ?? element.opening).end,
-          text: (call.rendered ?? "").replaceAll(
-            "\n",
-            "\n" + indentation(region.source, element.opening.start),
-          ),
-        });
-      }
-    }
-    const ordered = [...replacements].sort(([a], [b]) => a - b);
     const owner = parent?.key ?? entry.key;
 
     function prose(start: number, end: number, afterCall: boolean, beforeCall: boolean) {
-      const parts: string[] = [];
-      const keys: string[] = [];
-      function append(value: string, key: string, offset: number) {
-        if (!value) {
-          return;
-        }
-        if (!parts.length || parts[parts.length - 1].endsWith("\n")) {
-          keys[Math.max(0, keys.length - 1)] = key + ":" + offset;
-        }
-        for (let at = value.indexOf("\n"); at >= 0; at = value.indexOf("\n", at + 1)) {
-          keys.push(key + ":" + (offset + at + 1));
-        }
-        parts.push(value);
+      let text = region.source.slice(start, end);
+      const keys = text ? [owner + ":" + start] : [];
+      for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+        keys.push(owner + ":" + (start + at + 1));
       }
-      let cursor = start;
-      for (const [at, replacement] of ordered) {
-        if (at >= cursor && replacement.end <= end) {
-          append(region.source.slice(cursor, at), owner, cursor);
-          append(replacement.text, owner + ":return:" + at, 0);
-          cursor = replacement.end;
-        }
-      }
-      append(region.source.slice(cursor, end), owner, cursor);
-      let text = parts.join("");
       // The invocation occupies its own row. The adjacent newline separates
       // that row from its neighbor, so only further newlines are blank rows.
       if (afterCall && /^\r?\n/.test(text)) {

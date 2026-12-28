@@ -372,21 +372,21 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
 /**
  * What this entry produced.
  *
- * Four readings, and exactly one of them is true at a time. Live text is
- * labelled as live because it is still arriving and the reader must not take a
- * partial document for a finished one; a retained final result replaces it once
- * and stops being labelled. A root that settled having rendered nothing is not
- * an absence of information — it is the outcome, which is said instead.
+ * Text still arriving and the retained final result read under the same
+ * heading, so nothing changes but the text when the Round settles. A root that
+ * settled having rendered nothing is not an absence of information — it is the
+ * outcome, which is said instead. A prefix that froze before any output is the
+ * one reading that says nothing was recorded.
  */
 function outputSection(request: ReplReadingRequest): ReplReadingSection {
   const { entry, live, inspected, formatted } = request;
   const terminal = entry.terminal;
   if (terminal === undefined) {
     // Still going. Its own emitted text, if any has arrived.
-    if (live.length > 0) {
+    if (live.length > 0 || request.liveInstructions === true) {
       return Object.freeze({
-        caption: "Output · live",
-        captionStyle: styleOf("waiting", { inspected }),
+        caption: "Output",
+        captionStyle: styleOf("pane-heading", { inspected }),
         lines: output(
           live,
           request.livePassages,
