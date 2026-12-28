@@ -20640,9 +20640,10 @@ function workspaceDraft(
     }
   } else if (document !== undefined) {
     const room = roundFooterWidth(context.widths?.surface);
+    // The row places a spacer between the path and Open, so it declares two gaps.
     const name = documentName(
       document,
-      room === undefined ? undefined : room - " Open ".length - WORKSPACE_DRAFT_GAP,
+      room === undefined ? undefined : room - " Open ".length - 2 * WORKSPACE_DRAFT_GAP,
     );
     items.push(
       line("document:name", runText(name), styleOf("pane-heading"), name),
