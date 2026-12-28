@@ -7,10 +7,27 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { scoped } from "effection";
 import type { Operation } from "effection";
 
+import {
+  NO_AGENT,
+  stateFor,
+  viewFor,
+  withView,
+  withWorkspace,
+  workspaceOf,
+} from "../src/repl/application.ts";
+import type { ReplLive, ReplView } from "../src/repl/application.ts";
+import { createDocumentLayout } from "../src/repl/document-layout.ts";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
+import type { ReplModel } from "../src/repl/model.ts";
+import { navigationOf } from "../src/repl/navigation.ts";
+import { prepareFrame } from "../src/repl/program.ts";
+import { useReplRenderer } from "../src/repl/renderer.ts";
+import type { ReplRenderer } from "../src/repl/renderer.ts";
 import { documentLocation } from "../src/repl/route.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { journalModel } from "./fixtures/repl/journals.ts";
 import { mountedExecution } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
@@ -281,5 +298,161 @@ describe("Issue #1953: the collapsed document bar in whole terminal cells", () =
     expect(opened.shows("mine ")).toBe(true);
 
     page.repl.terminal.end();
+  });
+});
+
+/** A renderer that counts the label fits it is asked for: cell probes naming a document path. */
+function* useFitCounter(size: ReplTerminalSize) {
+  const renderer = yield* useReplRenderer(size);
+  let fits = 0;
+  const counted: ReplRenderer = {
+    colour: renderer.colour,
+    *measure(ops, measured) {
+      const said = JSON.stringify(ops);
+      if (said.includes('"fit:root"') && said.includes("docs/")) {
+        fits += 1;
+      }
+      return yield* renderer.measure(ops, measured);
+    },
+    draw: (input) => renderer.draw(input),
+    resize: (next) => renderer.resize(next),
+    last: () => renderer.last(),
+    engines: () => renderer.engines(),
+    invalidate: () => renderer.invalidate(),
+  };
+  return {
+    renderer: counted,
+    /** The label fits since the last time this was asked. */
+    taken(): number {
+      const seen = fits;
+      fits = 0;
+      return seen;
+    },
+  };
+}
+
+/** A settled Round shown in its pane, with the open document collapsed to its bar. */
+function collapsedView(
+  model: ReplModel,
+  input: {
+    readonly size: ReplTerminalSize;
+    readonly path: string;
+    readonly edited: boolean;
+    readonly draft: string;
+    readonly documentFit: ReplView["documentFit"];
+  },
+): ReplView {
+  const decoded = stateFor("xmd://repl/document-bar-1953/entries/entry-1?right=sidekick");
+  if (!decoded.ok) {
+    throw decoded.error;
+  }
+  const live: ReplLive = {
+    output: "",
+    question: undefined,
+    expansion: "playing",
+    pausable: false,
+    running: false,
+    agent: NO_AGENT,
+    lifecycle: NO_LIFECYCLE,
+    document: {
+      path: input.path,
+      edited: input.edited,
+      caret: { value: TEXT, offset: 0 },
+      line: 1,
+      loaded: 1,
+      opening: 1,
+      controls: [],
+    },
+  };
+  const state = { ...decoded.value, documentLeft: 1, draft: input.draft };
+  const resolved = viewFor(
+    state,
+    model,
+    live,
+    input.size,
+    undefined,
+    navigationOf(model.checkpoints, "settled"),
+  );
+  if (!resolved.ok) {
+    throw resolved.error;
+  }
+  const view = withWorkspace(resolved.value, workspaceOf(model, undefined, undefined, true));
+  return input.documentFit === undefined
+    ? view
+    : withView(view, { documentFit: input.documentFit });
+}
+
+describe("Issue #1953: the collapsed document label's measured fit", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("reuses one fit across unrelated frames, and fits again when what it was fitted to changes", function* () {
+    const model = yield* journalModel(["# Saved entry\n\nRetained output.\n"]);
+    const counter = yield* useFitCounter(REPRO_SIZE);
+    // What one process keeps for its open document across frames.
+    const documentFit: ReplView["documentFit"] = {
+      layout: createDocumentLayout(),
+      window: { first: { line: 0, row: 0 } },
+    };
+    const saved = {
+      size: REPRO_SIZE,
+      path: LONG_PATH,
+      edited: false,
+      draft: "",
+      documentFit,
+    };
+    function* labelOf(
+      renderer: ReplRenderer,
+      input: Parameters<typeof collapsedView>[1],
+    ): Operation<string | undefined> {
+      const prepared = yield* prepareFrame(renderer, collapsedView(model, input));
+      if (!prepared.ok) {
+        throw prepared.error;
+      }
+      return prepared.value.context.documentLabel;
+    }
+
+    const cold = yield* labelOf(counter.renderer, saved);
+    expect(cold).toMatch(/^docs\/release-engineering\/.*…$/);
+    expect(counter.taken()).toBeGreaterThan(0);
+
+    // Frames that change nothing the label was fitted to measure it again for nothing.
+    for (const draft of ["unrelated", "unrelated draft", ""]) {
+      expect(yield* labelOf(counter.renderer, { ...saved, draft })).toBe(cold);
+      expect(counter.taken()).toBe(0);
+    }
+
+    // Its edited state, its path and the room it has each fit it again.
+    const edited = yield* labelOf(counter.renderer, { ...saved, edited: true });
+    expect(edited?.endsWith("…  Edited")).toBe(true);
+    expect(counter.taken()).toBeGreaterThan(0);
+    expect(yield* labelOf(counter.renderer, { ...saved, edited: true, draft: "x" })).toBe(edited);
+    expect(counter.taken()).toBe(0);
+
+    expect(yield* labelOf(counter.renderer, saved)).toBe(cold);
+    expect(counter.taken()).toBeGreaterThan(0);
+
+    const wide = yield* labelOf(counter.renderer, { ...saved, path: WIDE_PATH });
+    expect(wide?.startsWith(headOf(WIDE_PATH))).toBe(true);
+    expect(wide?.endsWith("…")).toBe(true);
+    expect(counter.taken()).toBeGreaterThan(0);
+
+    const wider = { columns: 187, rows: 64 };
+    counter.renderer.resize(wider);
+    const resized = yield* labelOf(counter.renderer, { ...saved, size: wider });
+    expect(resized).not.toBe(cold);
+    expect(counter.taken()).toBeGreaterThan(0);
+    counter.renderer.resize(REPRO_SIZE);
+    expect(yield* labelOf(counter.renderer, saved)).toBe(cold);
+    expect(counter.taken()).toBeGreaterThan(0);
+
+    // Another renderer measures for itself, and a caller holding one frame keeps nothing.
+    const other = yield* useFitCounter(REPRO_SIZE);
+    expect(yield* labelOf(other.renderer, saved)).toBe(cold);
+    expect(other.taken()).toBeGreaterThan(0);
+    const unheld = { ...saved, documentFit: undefined };
+    expect(yield* labelOf(counter.renderer, unheld)).toBe(cold);
+    expect(counter.taken()).toBeGreaterThan(0);
+    expect(yield* labelOf(counter.renderer, unheld)).toBe(cold);
+    expect(counter.taken()).toBeGreaterThan(0);
   });
 });

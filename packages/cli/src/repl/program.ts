@@ -8474,22 +8474,43 @@ export function* prepareFrame(
   const noticeRows = documentNotice.value?.map((one) => one.text);
   // The collapsed document row's path, cut through the engine at a character:
   // a wide character takes two cells and counts as one code unit, and the
-  // row's Open keeps all of its own cells beside whatever the path is.
+  // row's Open keeps all of its own cells beside whatever the path is. The
+  // cut is a binary search of renders, so the process keeps the last one for
+  // every frame that changes nothing it was fitted to.
   const collapsed = workspace && !documentVisible(view) ? view.live.document : undefined;
   const labelRoom = documentLabelRoom(widths.surface);
   let documentLabel: string | undefined;
   if (collapsed !== undefined && labelRoom !== undefined) {
-    const fitted = yield* fitCells(
-      renderer,
-      view.size,
-      collapsed.path,
-      documentState(collapsed),
-      labelRoom,
-    );
-    if (!fitted.ok) {
-      return fitted;
+    const state = documentState(collapsed);
+    const held = view.documentFit?.label;
+    if (
+      held !== undefined &&
+      held.renderer === renderer &&
+      held.columns === view.size.columns &&
+      held.rows === view.size.rows &&
+      held.path === collapsed.path &&
+      held.state === state &&
+      held.room === labelRoom
+    ) {
+      documentLabel = held.text;
+    } else {
+      const fitted = yield* fitCells(renderer, view.size, collapsed.path, state, labelRoom);
+      if (!fitted.ok) {
+        return fitted;
+      }
+      documentLabel = fitted.value.text;
+      if (view.documentFit !== undefined) {
+        view.documentFit.label = Object.freeze({
+          renderer,
+          columns: view.size.columns,
+          rows: view.size.rows,
+          path: collapsed.path,
+          state,
+          room: labelRoom,
+          text: documentLabel,
+        });
+      }
     }
-    documentLabel = fitted.value.text;
   }
   const drawerRoom = widths.drawer ?? 0;
   const help =
