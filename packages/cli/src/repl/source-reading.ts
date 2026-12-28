@@ -411,7 +411,15 @@ function entryParts(request: ReplReadingRequest): readonly ReplOutputPart[] {
     steps: lifecycle.entry === entry.key ? lifecycle : request.closedSteps,
     chunks: request.commandOutput ?? [],
     settled: terminal !== undefined,
+    elements: rootElements(request),
   });
+}
+
+/** The elements written in an entry's source, as its Source reading inspects them. */
+function rootElements({ entry, sourceInspections }: ReplReadingRequest) {
+  const read =
+    sourceInspections?.inspect(entry.source, "document") ?? inspectSource(entry.source, "document");
+  return read.ok ? read.value : undefined;
 }
 
 /**

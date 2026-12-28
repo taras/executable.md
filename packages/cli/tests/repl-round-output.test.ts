@@ -335,4 +335,82 @@ describe("Round Output in document order", () => {
       expect(rows.some((row) => row.includes(hidden))).toBe(false);
     }
   });
+
+  it("shows a finished Dir child in place, and nothing a Let captures while the Round runs", function* () {
+    const source = [
+      "Before the capture.",
+      "",
+      '<Let as="outer">',
+      "<All>",
+      "<Spawn>",
+      "Outer captured note.",
+      "</Spawn>",
+      "<Spawn>",
+      "```sh exec",
+      "outer-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+      "</Let>",
+      "",
+      "<All>",
+      "<Spawn>",
+      '<Dir path="parcels">',
+      "Dir parcel listed.",
+      "</Dir>",
+      '<Let as="inner">',
+      '<Dir path="hidden">',
+      "Inner captured note.",
+      "</Dir>",
+      "</Let>",
+      "```sh exec",
+      "upper-command",
+      "```",
+      "</Spawn>",
+      "<Spawn>",
+      "```sh exec",
+      "lower-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+    ].join("\n");
+    const outer = held(["outer-line"], { stderr: ["outer-progress"] });
+    const upper = held(["upper-line"]);
+    const lower = held(["lower-line"]);
+    yield* commands({ "outer-command": outer, "upper-command": upper, "lower-command": lower });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+
+    // The captured All has finished its first child while its command holds.
+    // A capture keeps the command's stdout and still forwards its stderr.
+    yield* outer.started.operation;
+    const capturing = yield* page.until("the captured command's stderr", (one) =>
+      outputRows(one).some((row) => row === "outer-progress"),
+    );
+    expect(outputRows(capturing).some((row) => row === "outer-line")).toBe(false);
+    expect(outputRows(capturing).some((row) => row.includes("Outer captured note."))).toBe(false);
+    outer.release.resolve();
+
+    // The Dir's child finished in place; the Dir a Let captures stays out.
+    yield* upper.started.operation;
+    yield* lower.started.operation;
+    const running = yield* page.until("the Dir child's text", (one) =>
+      outputRows(one).some((row) => row.includes("Dir parcel listed.")),
+    );
+    const rows = outputRows(running);
+    expect(
+      ascending(order(rows, ["Before the capture.", "Dir parcel listed.", "lower-line"])),
+    ).toBe(true);
+    expect(rows.some((row) => row.includes("Inner captured note."))).toBe(false);
+    expect(rows.some((row) => row.includes("Outer captured note."))).toBe(false);
+
+    upper.release.resolve();
+    lower.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const final = outputRows(settled);
+    expect(
+      ascending(order(final, ["Before the capture.", "Dir parcel listed.", "upper-line"])),
+    ).toBe(true);
+    expect(final.some((row) => row.includes("captured note."))).toBe(false);
+  });
 });
