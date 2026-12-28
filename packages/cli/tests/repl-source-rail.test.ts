@@ -137,7 +137,11 @@ describe("Source execution indicators", () => {
       first: inactiveAction,
     });
     expect(sourceRow(page, "<Catch")).toMatchObject({ mark: "│", rail: success, first: success });
-    expect(sourceRow(page, "```sh exec")).toMatchObject({ mark: "│", rail: success, first: success });
+    expect(sourceRow(page, "```sh exec")).toMatchObject({
+      mark: "│",
+      rail: success,
+      first: success,
+    });
     expect(sourceRow(page, "recover", 1)).toMatchObject({ rail: success, first: success });
     expect(sourceRow(page, "<Finally>")).toMatchObject({ rail: success, first: success });
     expect(sourceRow(page, "Review finished.")).toMatchObject({ rail: success, first: source });
@@ -170,7 +174,11 @@ describe("Source execution indicators", () => {
     yield* page.until("Round 1 settled", (one) => railMark(one, 1) === RAIL.ok);
     const { success, failure, railPending, inactiveAction } = REPL_PALETTE;
     expect(sourceRow(page, "<Try>")).toMatchObject({ rail: success, first: success });
-    expect(sourceRow(page, "```sh exec")).toMatchObject({ mark: "×", rail: failure, first: failure });
+    expect(sourceRow(page, "```sh exec")).toMatchObject({
+      mark: "×",
+      rail: failure,
+      first: failure,
+    });
     expect(sourceRow(page, "check")).toMatchObject({ mark: "│", rail: failure });
     expect(sourceRow(page, "check", 1)).toMatchObject({ rail: failure, first: failure });
     expect(sourceRow(page, "<Json value={2}")).toMatchObject({
