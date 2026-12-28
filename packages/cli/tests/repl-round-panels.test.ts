@@ -8,7 +8,13 @@ import { API } from "@executablemd/runtime";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
-import { pasteDraft, RAIL, railMark } from "./support/screen-journeys.ts";
+import {
+  pasteDraft,
+  RAIL,
+  railMark,
+  sendMessage,
+  sidekickIdle,
+} from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-round-panels.test.ts";
 
@@ -314,5 +320,45 @@ describe("Round Source and Output panels", () => {
     const settled = yield* page.until("Round 1 settled", (one) => railMark(one, 1) === RAIL.ok);
     expect(stackedHeading(settled)).toBe(heading);
     expect(output(settled)).toEqual(read);
+  });
+
+  it("keeps a wide receipt's Output at its first line while a Round runs", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const answer = Array.from(
+      { length: 250 },
+      (_, at) => `Answer row ${String(at).padStart(3, "0")}`,
+    );
+    yield* pasteDraft(page, answer.join("\n"));
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("Round 1 settled", (one) => railMark(one, 1) === RAIL.ok);
+    // Round 2 runs, holding in its command.
+    const gate = withResolvers<void>();
+    yield* API.Process.around({
+      *exec() {
+        yield* gate.operation;
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    yield* pasteDraft(page, "```sh exec\ndeno task test held\n```");
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("Round 2 running", (one) => railMark(one, 2) !== undefined);
+    page.repl.fake.script({ reply: "<REPL.Entry.Output entry={1} />\n" });
+    page.repl.fake.script({ reply: "<Output>Read it.</Output>\n" });
+    yield* sendMessage(page, "read round one");
+    yield* page.until("the reply", (one) => sidekickIdle(one) && one.shows("Read it."));
+    yield* page.press("↳ Read Round 1's output");
+    const receipt = yield* page.until(
+      "the receipt's Source beside its Output",
+      (one) =>
+        one.shows("Receipt · turn") &&
+        /Source\s+│\s+Output/.test(one.rows.find((row) => row.includes("Source")) ?? "") &&
+        (one.shows('"entry": 1') || one.shows('"next": null')),
+    );
+    // Round 2 is running, but the receipt's Output is not its Output: it opens at
+    // its first line rather than following an end.
+    expect(railMark(receipt, 2)).not.toBe(RAIL.ok);
+    expect(receipt.shows('"entry": 1')).toBe(true);
+    expect(receipt.shows('"next": null')).toBe(false);
+    gate.resolve();
   });
 });

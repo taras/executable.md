@@ -14894,11 +14894,17 @@ function outputReadingKeyOf(view: ReplView): string {
  * Whether the Round's Output keeps its newest line in view.
  *
  * A running Round's Output follows until the reader scrolls away from its
- * end. One opened after it settled starts at its first line.
+ * end. One opened after it settled starts at its first line. A receipt's
+ * Output is not the Round's, so it never follows, even while a Round runs.
  */
 function outputFollowing(view: ReplView): boolean {
   const entry = workspaceEntry(view);
-  if (entry === undefined || view.state.route.at !== undefined || !sidesShown(view)) {
+  if (
+    entry === undefined ||
+    view.state.route.at !== undefined ||
+    !sidesShown(view) ||
+    !roundPanelsShown(view)
+  ) {
     return false;
   }
   return (
