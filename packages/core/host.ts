@@ -185,6 +185,7 @@ export { clearsLiveOutput, retainsOptionalText } from "./src/secrets/policy.ts";
 export {
   codeBlockLead,
   componentRendersElsewhere,
+  componentAwaitsSelection,
   takeComponentContribution,
   wantComponentContribution,
 } from "./src/component-expansion.ts";

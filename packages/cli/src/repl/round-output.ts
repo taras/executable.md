@@ -86,6 +86,12 @@ interface Step {
   readonly position: Readonly<SourcePosition> | undefined;
   /** Whether what this step renders goes somewhere other than where it is written. */
   readonly elsewhere: boolean;
+  /**
+   * Whether it is still undecided, while it runs, if what this step renders
+   * stands where it is written. Only what the execution told its commands it
+   * will keep is shown for it until then.
+   */
+  readonly selecting: boolean;
   /** For a block run: the region it was written in, and how far into it it began. */
   readonly anchor?: Anchor;
   /** For a block run: the text its region held when it began, where it may be shown. */
@@ -177,7 +183,7 @@ export function outputParts(request: {
     const at = Math.max(cursor, Math.min(step.at, text.length));
     slice(cursor, at);
     cursor = at;
-    const pieces = compose(step, children, commands, regions, true, false);
+    let pieces = compose(step, children, commands, regions, true, false);
     // A root that selects an `<Output>` emits nothing before it returns, so
     // every step after this one begins where this one did: this step reaches
     // at least as far into the root's text as its own commands stand.
@@ -187,13 +193,21 @@ export function outputParts(request: {
         piece.kind !== "text" && piece.anchor?.scope === ROOT ? [piece.anchor.at] : [],
       ),
     );
-    const end = Math.max(cursor, Math.min(reach, whole.length));
+    let end = Math.max(cursor, Math.min(reach, whole.length));
     if (end === cursor && !request.settled) {
       // Nothing the root emitted stands for this step yet: it is still running,
       // or its root selects an `<Output>` and emits only when it returns. What
-      // the step has rendered where it stands is read in its place.
-      parts.push(...compose(step, children, commands, regions, false, false).map(part));
-      return;
+      // the step has rendered where it stands is read in its place — unless a
+      // later command at the root was told the root's text reaches past it,
+      // where it is read once, at the next place it stands.
+      const preview = compose(step, children, commands, regions, false, false);
+      const through = foundThrough(preview, whole, cursor);
+      if (through === undefined) {
+        parts.push(...preview.map(part));
+        return;
+      }
+      pieces = preview;
+      end = through;
     }
     const partial = !request.settled && end > text.length;
     for (const piece of placed(pieces, whole, ROOT, {
@@ -235,7 +249,7 @@ function compose(
   top: boolean,
   kept: boolean,
 ): readonly Piece[] {
-  const hidden = kept || step.elsewhere;
+  const hidden = kept || step.elsewhere || step.selecting;
   const anchor = step.anchor;
   const own = (commands.get(step.key) ?? []).map((piece) =>
     anchor === undefined || piece.kind === "text" ? piece : { ...piece, anchor },
@@ -257,7 +271,13 @@ function compose(
         ];
   const region = regions.get(step.key);
   if (hidden) {
-    return [...own, ...inner, ...band].filter((piece) => piece.kind !== "text");
+    const shown = [...own, ...inner, ...band].filter((piece) => piece.kind !== "text");
+    // An undecided region that renders in place shows what its commands were
+    // told it will keep, and nothing else of it.
+    const lead = region?.longest;
+    return !kept && !step.elsewhere && !step.settled && inPlace(step) && lead !== undefined
+      ? fitted(shown, lead, step.key, true)
+      : shown;
   }
   if (step.settled && step.rendered !== undefined) {
     // A call's content is its region only where what it rendered begins with
@@ -350,6 +370,27 @@ function rootLead(steps: readonly Step[], text: string): string {
     }
   }
   return lead;
+}
+
+/**
+ * Where the last of `pieces`' text ends, each found in order in `text` from
+ * `from` on; none when any is not there, or there is none to find.
+ */
+function foundThrough(pieces: readonly Piece[], text: string, from: number): number | undefined {
+  let cursor = from;
+  let found = false;
+  for (const piece of pieces) {
+    if (piece.kind !== "text") {
+      continue;
+    }
+    const at = text.indexOf(piece.text, cursor);
+    if (at < 0) {
+      return undefined;
+    }
+    cursor = at + piece.text.length;
+    found = true;
+  }
+  return found ? cursor : undefined;
 }
 
 function inPlace(step: Step): boolean {
@@ -517,6 +558,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): rea
     rendered: one.rendered,
     position: one.position,
     elsewhere: one.elsewhere === true,
+    selecting: one.selecting === true,
     ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
   }));
   const runs = (reading.blocks ?? []).flatMap((one) =>
@@ -546,6 +588,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): rea
             rendered: undefined,
             position: one.position,
             elsewhere: false,
+            selecting: false,
             ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
           },
         ],

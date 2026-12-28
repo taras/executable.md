@@ -415,6 +415,29 @@ export interface Selecting {
   readonly parts: readonly { readonly from: number; readonly whole: boolean }[];
 }
 
+/**
+ * Of what a selecting region holds from `start` on, what its body's earlier
+ * `<Output>` regions already selected: the text a block written outside them
+ * follows, without any it may leave out. A part kept whole only once a
+ * selected region is reached in it is not known to be kept yet.
+ */
+function selectedSoFar(
+  followed: FollowedRendering,
+  selecting: Selecting,
+  held: Segment[],
+  start: number,
+): Segment[] {
+  const first = selecting.parts[0]?.from ?? start + held.length;
+  const cut = Math.min(held.length, Math.max(0, first - start));
+  const before = held.slice(0, cut);
+  return [
+    ...(followed.keep?.(before, start) ?? before),
+    ...held
+      .slice(cut)
+      .filter((one) => selecting.frame.marks.get(one)?.includes(selecting.frame.source) === true),
+  ];
+}
+
 /** Followed as `site` is, with a part written into it from `from` on. */
 function selectingPart(
   site: FollowedRendering,
@@ -442,12 +465,13 @@ function* leadOf(result: Segment[]): Operation<CodeBlockLead | undefined> {
   if (followed === undefined || followed.buffer !== result) {
     return undefined;
   }
-  if (followed.selecting !== undefined) {
-    return undefined;
-  }
   const from = followed.from();
   const held = result.slice(from);
-  const text = renderSegments(followed.keep?.(held, from) ?? held);
+  const text = renderSegments(
+    followed.selecting === undefined
+      ? (followed.keep?.(held, from) ?? held)
+      : selectedSoFar(followed, followed.selecting, held, from),
+  );
   return {
     length: text.length,
     ...((yield* retainsOptionalText(text)) ? { text } : {}),
@@ -1000,13 +1024,23 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
             // The caller's content, rendering as output with nothing left to
             // select out of it, is followed as the region of the invocation
             // that renders it, by the host following that invocation.
-            yield* FollowedRendering.set(
-              state.following !== undefined &&
-                !asText &&
-                request.kind !== "markdown" &&
-                selection?.declared !== true
+            const site: FollowedRendering | undefined =
+              state.following !== undefined && !asText && request.kind !== "markdown"
                 ? { buffer: rendered, from: () => 0, region: state.following }
-                : undefined,
+                : undefined;
+            // Content that selects its own <Output>, or that the call renders
+            // outside the <Output> regions of a body that selects, holds text
+            // the selection may leave out: only what it keeps is told.
+            const selects =
+              selection?.declared === true && !selection.active
+                ? selection
+                : state.outputFrame?.declared === true && !state.outputFrame.active
+                  ? state.outputFrame
+                  : undefined;
+            yield* FollowedRendering.set(
+              site === undefined || selects === undefined
+                ? site
+                : selectingPart(site, selects, 0, false),
             );
             // Dynamic markdown is the component's own text for the same reason,
             // so a <Return> scanned out of it satisfies no caller declaration.
@@ -2632,15 +2666,13 @@ function structural<T>(
   frame: OutputFrame | undefined,
   /** Whether the element binds what it renders instead of rendering it. */
   bound = false,
-  /** Whether what the element renders is only what its region selects. */
-  selected = false,
 ): Operation<T> {
   return observeExpansion(
     snapshot(path, segment.name, segment.position),
     function* (observed, request) {
       // Before ACTIVE is published, so a host reading the request's phases
       // already knows where what the element renders goes.
-      yield* placeContribution(request, frame, bound, selected);
+      yield* placeContribution(request, frame, bound, true);
       observed.active();
       // Cancellation unless something says otherwise: the `finally` runs on an
       // unwind the work never returned from as well as on the two it did.
@@ -3518,8 +3550,6 @@ function spawnChild(
         yield* contribute(request, runs.map((run) => run.text).join(""));
       },
       childFrame,
-      false,
-      true,
     );
     yield* refuseCheckedFailure(ledger);
     return { runs };
@@ -3528,9 +3558,11 @@ function spawnChild(
 
 /**
  * Tell a host following this request when what the element renders does not
- * stand where the element is written: it binds it, its region is captured, or
- * its body selects an `<Output>` the element is outside of — unless what the
- * element renders is already only what that `<Output>` selects.
+ * stand where the element is written: it binds it, or its region is captured
+ * or private. Outside the `<Output>` regions of a body that selects, a call's
+ * rendering is kept whole if a selected region is reached in it and dropped
+ * otherwise, so that stays undecided until the call returns. A structural
+ * element renders nothing of its own: each step in it answers for itself.
  *
  * Presentation only, and only for the trusted host that opened the request's
  * box. What renders, and where, is decided exactly as it is without it.
@@ -3539,7 +3571,7 @@ function* placeContribution(
   request: ComponentExpansionRequest,
   frame: OutputFrame | undefined,
   bound: boolean,
-  selected = false,
+  structuralElement: boolean,
 ): Operation<void> {
   const box = contributionBox(request);
   if (box === undefined) {
@@ -3548,9 +3580,10 @@ function* placeContribution(
   // A `<Let>` capture is a routing region whether or not an output frame is
   // open, and everything expanded inside it renders into its binding.
   const captured = (yield* declaredRouting())?.stdout === "capture";
-  const outside = frame?.declared === true && !frame.active && !selected;
-  if (bound || captured || frame?.private === true || outside) {
+  if (bound || captured || frame?.private === true) {
     box.elsewhere = true;
+  } else if (frame?.declared === true && !frame.active && !structuralElement) {
+    box.selecting = true;
   }
 }
 
@@ -3626,9 +3659,7 @@ function* expandAll(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<void> {
-  // What it renders is what its <Spawn>s selected, so it stands where it is
-  // written even in a body that selects an <Output>.
-  return yield* structural(segment, path, () => work(), outputFrame, false, true);
+  return yield* structural(segment, path, () => work(), outputFrame);
 
   function* work(): Operation<void> {
     // Decided from source alone and shared with validation, completely, before a
@@ -3906,10 +3937,26 @@ function* expandComponent(
     segments: Segment[],
     start = 0,
   ): Operation<void> {
-    if (contributionBox(request) === undefined || segments.length === start) {
+    const box = contributionBox(request);
+    if (box === undefined) {
       return;
     }
     const selected = start === 0 ? segments : segments.slice(start);
+    if (box.selecting === true) {
+      // Decided now that it has returned: kept whole where a region it reached
+      // was selected, and left out otherwise.
+      box.selecting = undefined;
+      if (
+        outputFrame === undefined ||
+        !selectionSources(outputFrame, selected).includes(outputFrame.source)
+      ) {
+        box.elsewhere = true;
+        return;
+      }
+    }
+    if (selected.length === 0) {
+      return;
+    }
     if (selected.some((segment) => segment.type === "error")) {
       return;
     }
@@ -3921,7 +3968,7 @@ function* expandComponent(
     request: ComponentExpansionRequest,
   ): Operation<Segment[]> {
     // `as` is a literal prop (§6.5), so whether this call binds is known here.
-    yield* placeContribution(request, outputFrame, capturedBinding(props.as) !== undefined);
+    yield* placeContribution(request, outputFrame, capturedBinding(props.as) !== undefined, false);
     // Cycle detection — Prosser's algorithm
     if (hideSet.has(name)) {
       return [

@@ -1977,3 +1977,244 @@ describe("Round Output places commands a component selects or projects", () => {
     ).toBe(true);
   });
 });
+
+describe("Round Output keeps the order a selecting root renders", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("reads each settled step once ahead of a held command, even when they read alike", function* () {
+    const shown = held(["held-line"]);
+    yield* commands({ "held-command": shown });
+    const components = yield* useTempDirectory("repl-round-settled-once-");
+    yield* writeTextFile(join(components, "Note.md"), "Note text.\n");
+    const page = yield* useReplPage({ size: TALL, includes: [components] });
+    yield* submit(
+      page,
+      [
+        "Left out intro.",
+        "",
+        "<Output>",
+        "<Note />",
+        "",
+        "<Note />",
+        "",
+        "Intro.",
+        "",
+        "```sh exec",
+        "held-command",
+        "```",
+        "</Output>",
+      ].join("\n"),
+    );
+    yield* shown.started.operation;
+    const live = outputRows(
+      yield* page.until("the held command's line", (one) => outputRows(one).includes("held-line")),
+    );
+    expect(everyRow(live, "Note text.").length).toBe(2);
+    expect(everyRow(live, "Intro.").length).toBe(1);
+    expect(ascending(order(live, ["Note text.", "Intro.", "held-line"]))).toBe(true);
+    expect(live.some((row) => row.includes("Left out"))).toBe(false);
+    shown.release.resolve();
+    const rows = outputRows(
+      yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok),
+    );
+    expect(everyRow(rows, "Note text.").length).toBe(2);
+    expect(everyRow(rows, "Intro.").length).toBe(1);
+    expect(ascending(order(rows, ["Note text.", "Intro.", "held-line"]))).toBe(true);
+    expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+  });
+
+  it("reads a Dir's selected text around its command, and nothing it leaves out", function* () {
+    const shown = held(["dir-line"]);
+    yield* commands({ "dir-command": shown });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(
+      page,
+      [
+        "Left out before.",
+        "",
+        '<Dir path="selected-dir">',
+        "Left out in the Dir.",
+        "",
+        "<Output>",
+        "Dir selected.",
+        "",
+        "```sh exec",
+        "dir-command",
+        "```",
+        "",
+        "Dir trailing.",
+        "</Output>",
+        "",
+        "Left out after.",
+        "</Dir>",
+      ].join("\n"),
+    );
+    yield* shown.started.operation;
+    const live = outputRows(
+      yield* page.until("the Dir command's line", (one) => outputRows(one).includes("dir-line")),
+    );
+    expect(ascending(order(live, ["Dir selected.", "dir-line"]))).toBe(true);
+    expect(live.some((row) => row.includes("Left out") || row.includes("Dir trailing."))).toBe(
+      false,
+    );
+    shown.release.resolve();
+    const rows = outputRows(
+      yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok),
+    );
+    const expected = ["Dir selected.", "dir-line", "Dir trailing."];
+    expect(ascending(order(rows, expected))).toBe(true);
+    for (const line of expected) {
+      expect(everyRow(rows, line).length).toBe(1);
+    }
+    expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+  });
+
+  for (const [name, open, close] of [
+    ["If", "<If condition={true}>", "</If>"],
+    ["Each", '<Each in={["one"]} let="item">', "</Each>"],
+  ] as const) {
+    it(`reads what an ${name} selects ahead of a later command, and nothing it leaves out`, function* () {
+      const after = held(["after-line"]);
+      yield* commands({ "after-command": after });
+      const components = yield* useTempDirectory("repl-round-structural-");
+      yield* writeTextFile(join(components, "Note.md"), "Note text.\n");
+      const page = yield* useReplPage({ size: TALL, includes: [components] });
+      yield* submit(
+        page,
+        [
+          open,
+          "Left out inside.",
+          "",
+          "<Output>",
+          "<Note />",
+          "</Output>",
+          close,
+          "",
+          "```sh exec",
+          "after-command",
+          "```",
+          "",
+          "Left out after.",
+        ].join("\n"),
+      );
+      yield* after.started.operation;
+      const live = outputRows(
+        yield* page.until("the later command's line", (one) =>
+          outputRows(one).includes("after-line"),
+        ),
+      );
+      expect(everyRow(live, "Note text.").length).toBe(1);
+      expect(ascending(order(live, ["Note text.", "after-line"]))).toBe(true);
+      expect(live.some((row) => row.includes("Left out"))).toBe(false);
+      after.release.resolve();
+      const rows = outputRows(
+        yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok),
+      );
+      expect(everyRow(rows, "Note text.").length).toBe(1);
+      expect(ascending(order(rows, ["Note text.", "after-line"]))).toBe(true);
+      expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+    });
+  }
+
+  it("reads what an If selects while a Spawn after it still runs", function* () {
+    const spawned = held(["spawned-line"]);
+    yield* commands({ "spawned-command": spawned });
+    const components = yield* useTempDirectory("repl-round-if-spawn-");
+    yield* writeTextFile(join(components, "Note.md"), "Note text.\n");
+    const page = yield* useReplPage({ size: TALL, includes: [components] });
+    yield* submit(
+      page,
+      [
+        "<If condition={true}>",
+        "Left out inside.",
+        "",
+        "<Output>",
+        "<Note />",
+        "</Output>",
+        "</If>",
+        "",
+        "<All>",
+        "<Spawn>",
+        "Left out in the Spawn.",
+        "",
+        "```sh exec",
+        "spawned-command",
+        "```",
+        "</Spawn>",
+        "<Spawn>",
+        "Left out in the other Spawn.",
+        "</Spawn>",
+        "</All>",
+      ].join("\n"),
+    );
+    yield* spawned.started.operation;
+    const live = outputRows(
+      yield* page.until("the spawned command's line", (one) =>
+        outputRows(one).includes("spawned-line"),
+      ),
+    );
+    expect(everyRow(live, "Note text.").length).toBe(1);
+    expect(ascending(order(live, ["Note text.", "spawned-line"]))).toBe(true);
+    expect(live.some((row) => row.includes("Left out"))).toBe(false);
+    spawned.release.resolve();
+    const rows = outputRows(
+      yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok),
+    );
+    expect(everyRow(rows, "Note text.").length).toBe(1);
+    expect(rows).toContain("spawned-line");
+    expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+  });
+
+  it("keeps commands outside the selected regions where they stand among its text", function* () {
+    const before = held(["before-line"]);
+    const after = held(["after-line"]);
+    yield* commands({ "before-command": before, "after-command": after });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(
+      page,
+      [
+        "Left out intro.",
+        "",
+        "```sh exec",
+        "before-command",
+        "```",
+        "",
+        "<Output>",
+        "Selected text.",
+        "</Output>",
+        "",
+        "Left out middle.",
+        "",
+        "```sh exec",
+        "after-command",
+        "```",
+        "",
+        "<Output>",
+        "Trailing selected.",
+        "</Output>",
+        "",
+        "Left out outro.",
+      ].join("\n"),
+    );
+    yield* before.started.operation;
+    before.release.resolve();
+    yield* after.started.operation;
+    const live = outputRows(
+      yield* page.until("the later command's line", (one) =>
+        outputRows(one).includes("after-line"),
+      ),
+    );
+    expect(ascending(order(live, ["before-line", "Selected text.", "after-line"]))).toBe(true);
+    expect(live.some((row) => row.includes("Left out") || row.includes("Trailing"))).toBe(false);
+    after.release.resolve();
+    const rows = outputRows(
+      yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok),
+    );
+    const expected = ["before-line", "Selected text.", "after-line", "Trailing selected."];
+    expect(ascending(order(rows, expected))).toBe(true);
+    for (const line of expected) {
+      expect(everyRow(rows, line).length).toBe(1);
+    }
+    expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+  });
+});
