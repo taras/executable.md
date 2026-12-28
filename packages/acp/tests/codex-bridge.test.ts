@@ -791,23 +791,55 @@ describe(
         command: "C:\\Program Files\\codex\\codex.exe",
         args: ["app-server"],
       });
-      // A `.cmd` shim is one Windows cannot execute and the rest can: the shim
-      // goes to the command processor as one argument of a vector, never as
-      // text spliced into a command line.
-      expect(appServerVector("C:\\Users\\a b\\npm\\codex.cmd", windows)).toEqual({
+
+      // A `.cmd` shim is one Windows cannot execute and the rest can. It goes to
+      // the processor as the whole command line in one pair of quotes, with
+      // every character that processor reads as syntax escaped inside it —
+      // byte for byte what the vendored runtime builds for the same shim
+      // (`buildAgentSpawnCommand`), which is how a carried adapter's `.cmd` is
+      // already started on Windows.
+      //
+      // The path npm installs under carries both a space and parentheses. With
+      // `/s` and this escaping it stays one path; without them the processor
+      // strips the quotes around it and runs `C:\Program`.
+      expect(appServerVector("C:\\Program Files (x86)\\nodejs\\codex.cmd", windows)).toEqual({
         command: "C:\\Windows\\System32\\cmd.exe",
-        args: ["/d", "/c", "C:\\Users\\a b\\npm\\codex.cmd", "app-server"],
+        args: ["/d", "/s", "/c", '"C:\\Program^ Files^ ^(x86^)\\nodejs\\codex.cmd ^"app-server^""'],
+        verbatim: true,
       });
-      expect(appServerVector("C:\\npm\\codex.CMD", { platform: "win32" })).toEqual({
-        command: "cmd.exe",
-        args: ["/d", "/c", "C:\\npm\\codex.CMD", "app-server"],
+      // Parentheses without a space are syntax too, and are escaped the same:
+      // nothing quotes this path, so nothing would protect it.
+      expect(appServerVector("C:\\tools(x86)\\codex.cmd", windows)).toEqual({
+        command: "C:\\Windows\\System32\\cmd.exe",
+        args: ["/d", "/s", "/c", '"C:\\tools^(x86^)\\codex.cmd ^"app-server^""'],
+        verbatim: true,
       });
-      // A shim whose own path carries command syntax is refused rather than
-      // quoted: the processor would read it as syntax wherever it was placed.
-      expect(() => appServerVector("C:\\x&whoami\\codex.cmd", windows)).toThrow(
-        "cannot be run through the Windows command processor",
+      // A host that states no processor, and one that states an empty one, both
+      // reach the processor every Windows host has. `.CMD` is the same shim.
+      for (const host of [{ platform: "win32" }, { platform: "win32", comSpec: "" }]) {
+        expect(appServerVector("C:\\npm\\codex.CMD", host)).toEqual({
+          command: "cmd.exe",
+          args: ["/d", "/s", "/c", '"C:\\npm\\codex.CMD ^"app-server^""'],
+          verbatim: true,
+        });
+      }
+      // What escaping cannot carry is refused instead of spliced: a quote ends
+      // the line's own quoting, a per cent sign is expanded before any escape is
+      // read, and a line break ends the command.
+      for (const refused of [
+        'C:\\x"y\\codex.cmd',
+        "C:\\%TEMP%\\codex.cmd",
+        "C:\\x\r\n\\codex.cmd",
+      ]) {
+        expect(() => appServerVector(refused, windows)).toThrow(
+          "cannot be run through the Windows command processor",
+        );
+      }
+      // Everything else a path may carry is escaped and runs.
+      expect(appServerVector("C:\\x&whoami\\codex.cmd", windows).args[3]).toBe(
+        '"C:\\x^&whoami\\codex.cmd ^"app-server^""',
       );
-      // And a POSIX path that merely looks like one is left alone.
+      // And a POSIX path that merely looks like a shim is left alone.
       expect(appServerVector("/home/a&b/codex.cmd", posix)).toEqual({
         command: "/home/a&b/codex.cmd",
         args: ["app-server"],

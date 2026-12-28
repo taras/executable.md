@@ -2025,14 +2025,24 @@ it, because a backend reads a configured MCP server from the user's own
 configuration and not from anything XMD asked for.
 
 A worker starts its backend with the same structured vector a carried adapter is
-launched by: the selected host executable and one argument. Windows cannot
-execute the `.cmd` or `.bat` shim an npm installation resolves to, and the
-traced release runs its whole command line through a shell there for that
-reason; a worker passes such a shim to the command processor named by `ComSpec`
-as one argument of a vector instead, so a launcher path stays a path and never
-becomes command text. A shim path carrying command syntax is refused rather than
-quoted, because the processor would read it as syntax wherever it was placed.
-POSIX hosts, and Windows for a real executable, run the launcher directly.
+launched by: the selected host executable and one argument. POSIX hosts, and
+Windows for a real executable, run that launcher directly.
+
+Windows cannot execute the `.cmd` or `.bat` shim an npm installation resolves
+to, which the command processor runs instead. A worker hands such a shim to that
+processor exactly as the vendored runtime hands it a carried adapter's own shim:
+`/d /s /c` and then the whole command line as a single argument, wrapped in one
+pair of quotes, with every character the processor reads as syntax escaped
+inside it, spawned verbatim so nothing escapes it twice. `/s` is what makes that
+outer pair the pair the processor strips; without it the processor strips the
+quotes around the path instead, and a path like `C:\Program Files (x86)\nodejs\codex.cmd`
+— a space and parentheses, all three syntax — stops being one path. The
+processor is the one `ComSpec` names, and a host that names none or names an
+empty one reaches the default every Windows host has. A path carrying a quote,
+which would end the line's own quoting and which Windows forbids in a path, a
+per cent sign, which the processor expands before any escape is read, or a line
+break, which ends the command, is refused instead: escaping cannot carry those,
+and the traced release's own escaping does not either.
 §Permissions, §The permission audit a turn retains, §Live tool activity,
 §Confirmed context compactions and §Prompt usage state what a turn such a host
 ran reports, and what each of them still leaves to the archive (#1834).

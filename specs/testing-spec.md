@@ -1323,7 +1323,12 @@ The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
 `scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
-terminals and signals and runs only on macOS and Linux; on the Windows x64 row,
+terminals and signals and runs only on macOS and Linux. One row of
+`bun-standalone.test.ts` runs only on the Windows x64 row, because only that
+host can get it wrong: it resolves Codex to a `.cmd` shim under a path holding a
+space and parentheses, names no `ComSpec`, and reaches a completed turn through
+the command processor
+([acp-client-spec.md](acp-client-spec.md#adapter-snapshots)). On the Windows x64 row,
 `bun-session-ownership.test.ts` additionally runs its real embedded Claude and
 Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm as
 explicit host prerequisites, covering spaced paths, legacy string-only resume,

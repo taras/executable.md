@@ -597,6 +597,80 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(replaced.stderr).toContain("did not name a worker this build carries");
   });
 
+  /**
+   * The one launch only Windows can get wrong, on the only host that runs it.
+   *
+   * A Windows host resolves its Codex to the `.cmd` shim an npm installation
+   * writes, which the operating system cannot execute and the command processor
+   * can. The path that shim sits under carries a space and parentheses — what
+   * `C:\Program Files (x86)` is made of — and both are syntax to that
+   * processor, so this row fails wherever the command line is handed over as
+   * anything but one pre-escaped, verbatim argument. It also names no `ComSpec`,
+   * because this suite's Windows environment does not, so the default processor
+   * is the one the launch has to find.
+   */
+  const itOnWindows = WINDOWS ? it : it.skip;
+
+  itOnWindows(
+    "starts a Codex the host resolved to a `.cmd` shim beside a space and parentheses",
+    function* () {
+      const xmd = yield* useElsewhere(binary);
+      const doubles = yield* useTempDirectory("xmd-bun-codex-shim-");
+      const codex = join(doubles, "codex.exe");
+      const built = yield* exec(shellQuote(process.execPath), {
+        arguments: [
+          "--no-install",
+          "build",
+          "--compile",
+          join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
+          "--outfile",
+          codex,
+        ],
+        cwd: ROOT,
+        env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+      }).join();
+      expect([built.code, built.stderr]).toEqual([0, ""]);
+
+      const shimmed = join(doubles, "npm global (x86)");
+      yield* ensureDir(shimmed);
+      const shim = join(shimmed, "codex.cmd");
+      // What an npm shim is: a batch file that runs the program with the
+      // arguments it was given.
+      yield* writeTextFile(shim, `@echo off\r\n"${codex}" %*\r\n`);
+
+      const state = join(xmd.directory, "codex-state");
+      yield* ensureDir(join(state, "holders"));
+      yield* ensureDir(join(state, "replies"));
+      yield* writeTextFile(join(state, "replies", "1.txt"), "answered through the shim");
+      yield* writeTextFile(
+        join(xmd.directory, "shim.md"),
+        '<Session name="shimmed-codex">\n  <Prompt text="a question" />\n</Session>\n',
+      );
+      const answered = yield* xmd.run(
+        ["run", "shim.md", "--default-agent", "codex", "--deny-all", "--raw"],
+        {
+          CODEX_PATH: shim,
+          FAKE_CODEX_WRITERS: state,
+          FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
+        },
+      );
+      expect([answered.code, answered.stderr]).toEqual([0, ""]);
+      expect(answered.stdout).toContain("answered through the shim");
+
+      // The backend that answered is the one the shim started, for the one turn
+      // this row asked for.
+      const recorded = (text: string): Record<string, unknown>[] =>
+        text
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .map((line) => JSON.parse(line));
+      const launches = recorded(yield* readTextFile(join(state, "launch.jsonl")));
+      expect(launches.some((entry) => entry["appServer"] === true)).toBe(true);
+      const events = recorded(yield* readTextFile(join(state, "events.jsonl")));
+      expect(events.filter((entry) => entry["event"] === "turn/accepted").length).toBe(1);
+    },
+  );
+
   const itInTerminal = WINDOWS ? it.skip : it;
 
   itInTerminal("reopens a retained REPL session in another process", function* () {

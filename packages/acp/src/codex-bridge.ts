@@ -651,38 +651,58 @@ const UNGRANTED: Json = Object.freeze({
 const WINDOWS_SHIM = /\.(?:cmd|bat)$/i;
 
 /**
- * Characters a command processor reads as syntax, which a launcher path carries
- * as text. A path holding one of them is refused rather than quoted into a
- * command line.
+ * What a Windows command processor reads as syntax, which a launcher path
+ * carries as text. Each is escaped with `^` rather than removed — the set and
+ * the escape are the vendored runtime's own, which launches a carried adapter's
+ * `.cmd` the same way (`../vendor/acpx/generated/agent-registry-*.js`,
+ * `buildAgentSpawnCommand`).
  */
-const COMMAND_SYNTAX = /["&|<>^%!\r\n]/;
+const CMD_SYNTAX = /([()\][%!^"`<>&|;, *?])/g;
+
+/**
+ * What no escaping carries through a command line: a quote, which would end the
+ * one the path sits in and which Windows forbids in a path anyway, a per cent
+ * sign, which the processor expands before any escape is read, and a line
+ * break, which ends the command. A path holding one is refused.
+ */
+const UNRUNNABLE = /["%\r\n]/;
 
 /**
  * The program and arguments this host starts `codex app-server` with.
  *
  * Everywhere but Windows, and on Windows for a real executable, that is the
  * launcher itself with one argument — the same structured vector ACPX passes a
- * carried adapter, so spaces and separators survive without command-line
- * splitting. Windows cannot execute the `.cmd` shim an npm-installed Codex
- * resolves to; the carried adapter runs its whole command line through a shell
- * there for that reason, and this passes the shim to the command processor as
- * one argument of a vector instead, so a path stays a path and never becomes
- * shell code. A path carrying command syntax is refused outright, because the
- * processor would read it as syntax wherever it was placed.
+ * carried adapter, so spaces and platform separators survive without
+ * command-line splitting.
+ *
+ * Windows cannot execute the `.cmd` or `.bat` shim an npm installation resolves
+ * to, so such a shim goes to the command processor in the form that processor
+ * documents: `/d /s /c` followed by one argument holding the whole command
+ * line in a single pair of quotes, with every character the processor reads as
+ * syntax escaped inside it. `/s` is what makes that outer pair the one it
+ * strips; without it the processor strips the quotes around a path instead, and
+ * a path like `C:\Program Files (x86)\nodejs\codex.cmd` stops being one path.
+ * The line is therefore pre-escaped and spawned verbatim, which is how the
+ * vendored runtime starts the same shim for a carried adapter.
  */
 export function appServerVector(
   executable: string,
   host: { readonly platform: string; readonly comSpec?: string },
-): { command: string; args: readonly string[] } {
+): { command: string; args: readonly string[]; verbatim?: true } {
   if (host.platform !== "win32" || !WINDOWS_SHIM.test(executable)) {
     return { command: executable, args: ["app-server"] };
   }
-  if (COMMAND_SYNTAX.test(executable)) {
+  if (UNRUNNABLE.test(executable)) {
     throw new Error("the Codex launcher path cannot be run through the Windows command processor");
   }
   return {
-    command: host.comSpec ?? "cmd.exe",
-    args: ["/d", "/c", executable, "app-server"],
+    // A host that states no processor, and one that states an empty one, both
+    // mean the processor every Windows host has.
+    command: host.comSpec === undefined || host.comSpec === "" ? "cmd.exe" : host.comSpec,
+    // `^"app-server^"` is that one argument escaped the way the vendored runtime
+    // escapes an argument: quoted, then with the quotes themselves escaped.
+    args: ["/d", "/s", "/c", `"${executable.replace(CMD_SYNTAX, "^$1")} ^"app-server^""`],
+    verbatim: true,
   };
 }
 
@@ -729,7 +749,12 @@ function useAppServer(executable: string): Operation<ChildProcess> {
       platform: process.platform,
       ...(process.env["ComSpec"] === undefined ? {} : { comSpec: process.env["ComSpec"] }),
     });
-    child = spawnChild(vector.command, [...vector.args], { stdio: ["pipe", "pipe", "inherit"] });
+    child = spawnChild(vector.command, [...vector.args], {
+      stdio: ["pipe", "pipe", "inherit"],
+      // The command line was escaped for the processor, so nothing escapes it
+      // again on the way there.
+      ...(vector.verbatim === true ? { windowsVerbatimArguments: true } : {}),
+    });
     child.on("close", onClose);
     child.on("exit", onClose);
     yield* provide(child);
