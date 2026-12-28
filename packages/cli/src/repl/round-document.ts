@@ -1,4 +1,5 @@
-import { inspectSource, type SourceElement } from "@executablemd/core";
+import { inspectSource, inspectSourceDraft } from "@executablemd/core";
+import type { SourceElement, SourceFence } from "@executablemd/core";
 import type { ReplEntry, ReplScope } from "./model.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "./lifecycle.ts";
 import { executionRail, observedStates } from "./execution-rail.ts";
@@ -15,6 +16,7 @@ interface RoundCrumb {
 interface Region {
   readonly source: string;
   readonly elements: ReadonlyMap<number, SourceElement>;
+  readonly fences: readonly SourceFence[];
   readonly start: number;
   readonly end: number;
   readonly scope: ReplScope;
@@ -33,6 +35,7 @@ function document(sources: ReturnType<typeof roundSources>, scope: ReplScope): R
   const region = {
     source: scope.source,
     elements: new Map(read.ok ? read.value.map((element) => [element.opening.start, element]) : []),
+    fences: read.ok ? inspectSourceDraft(scope.source, "document").fences : [],
     start: 0,
     end:
       scope.source.length -
@@ -239,6 +242,7 @@ export function roundDocument(
     const made = executionRail(
       region.source,
       [...region.elements.values()],
+      region.fences,
       observedStates(reading, entry.key, region.scope.path),
     );
     rails.set(region.elements, made);

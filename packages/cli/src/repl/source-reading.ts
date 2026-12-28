@@ -39,7 +39,7 @@
  * wrong bytes of somebody else's file.
  */
 
-import { formatSource, inspectSource } from "@executablemd/core";
+import { formatSource, inspectSource, inspectSourceDraft } from "@executablemd/core";
 import type { SourceElement } from "@executablemd/core";
 import type { RoundPassage } from "./round-document.ts";
 import type { ReplEntry, ReplGenerated, ReplScope } from "./model.ts";
@@ -325,14 +325,19 @@ function documentSource(
 }
 
 /**
- * How far an entry's steps ran: what its settled result retained, or what this
- * process observes of it while it runs.
+ * How far an entry's steps ran: what this process observes of it while it
+ * runs, or else what its records retained — every command it finished, and,
+ * once it settled, its instruction record.
  */
 function entrySteps({ entry, lifecycle }: ReplReadingRequest): ReplStepStates {
   const terminal = entry.terminal;
-  return terminal === undefined
+  return terminal === undefined && lifecycle.entry === entry.key
     ? observedStates(lifecycle, entry.key, entry.scope.path)
-    : retainedStates(terminal.instructions, terminal.status);
+    : retainedStates(terminal?.instructions, terminal?.status, {
+        records: entry.records,
+        path: entry.scope.path,
+        source: entry.source,
+      });
 }
 
 /**
@@ -504,7 +509,7 @@ export function documentLines(
       const coloured =
         at === undefined || rail === undefined
           ? one.runs
-          : railRuns(one.runs, (column) => rail.delimiter(at + column));
+          : railRuns(one.runs, (column, token) => rail.delimiter(at + column, token));
       const runs = row?.skipped === true ? dimmed(coloured) : coloured;
       return {
         ...one,
@@ -518,7 +523,9 @@ export function documentLines(
             }),
             runs: tokenRuns([{ text: part.indent, token: "punctuation" }, ...runs]),
           }),
-        instruction: i === 0 && part.instruction,
+        // A row read from source is marked by its innermost running step,
+        // which can be a command inside the call the breadcrumb follows.
+        instruction: row === undefined ? i === 0 && part.instruction : row.mark === "running",
         badge: i === 0 && badge.some((run) => run.token !== "punctuation") ? badge : undefined,
         rail: part.reply ? ("lifecycle-active" as const) : observed.rail,
         ...(row && railOf(row)),
@@ -713,8 +720,8 @@ function settledSource(
     const coloured =
       rail === undefined || text !== line
         ? runs[index]
-        : railRuns(runs[index], (column) =>
-            column < shift ? undefined : rail.delimiter(at + column - shift),
+        : railRuns(runs[index], (column, token) =>
+            column < shift ? undefined : rail.delimiter(at + column - shift, token),
           );
     return {
       key: `src:${index}`,
@@ -731,7 +738,9 @@ function settledSource(
 
 function sourceRail(source: string, steps: ReplStepStates): ReplExecutionRail | undefined {
   const read = inspectSource(source, "document");
-  return read.ok ? executionRail(source, read.value, steps) : undefined;
+  return read.ok
+    ? executionRail(source, read.value, inspectSourceDraft(source, "document").fences, steps)
+    : undefined;
 }
 
 /** A line's rail, and its mark where it starts the innermost running or failed step. */
@@ -746,18 +755,19 @@ function railOf(row: ReplRailRow | undefined) {
 /** Runs with each delimiter character in its step's colour, where it has one. */
 function railRuns(
   runs: readonly ReplTokenRun[],
-  roleAt: (column: number) => ReplPresentationRole | undefined,
+  roleAt: (column: number, token: ReplPresentationRole) => ReplPresentationRole | undefined,
 ): readonly ReplTokenRun[] {
   let column = 0;
   return tokenRuns(
     runs.flatMap((run) => {
       const from = column;
       column += run.text.length;
-      return run.token !== "xmd-delimiter"
+      const roles = [...run.text].map((_, at) => roleAt(from + at, run.token));
+      return roles.every((role) => role === undefined)
         ? [run]
         : [...run.text].map((character, at) => ({
             text: character,
-            token: roleAt(from + at) ?? run.token,
+            token: roles[at] ?? run.token,
           }));
     }),
   );

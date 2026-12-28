@@ -41,8 +41,11 @@ interface Row {
   readonly second: number | undefined;
 }
 
-/** The Source row whose text starts with `text`, as its rail and first cells draw it. */
-function sourceRow(page: ReplPage, text: string): Row {
+/**
+ * The Source row whose text starts with `text`, or the row `below` it, as its
+ * rail and first written cells draw it.
+ */
+function sourceRow(page: ReplPage, text: string, below = 0): Row {
   const screen = page.repl.terminal.screen;
   if (screen === undefined) {
     throw new Error("no screen is installed");
@@ -50,11 +53,12 @@ function sourceRow(page: ReplPage, text: string): Row {
   const rows = page.screen().rows;
   const anchor = rows.findIndex((row) => row.includes("<!-- Review. -->"));
   const railAt = rows[anchor].indexOf("<!-- Review. -->") - 3;
-  const at = rows.findIndex((row, index) => index >= anchor && row.includes(text));
-  if (anchor < 0 || at < 0) {
+  const found = rows.findIndex((row, index) => index >= anchor && row.includes(text));
+  if (anchor < 0 || found < 0) {
     throw new Error(`${text} is not in Source: ${JSON.stringify(rows)}`);
   }
-  const column = rows[at].indexOf(text);
+  const at = found + below;
+  const column = railAt + 1 + rows[at].slice(railAt + 1).search(/\S/);
   return {
     mark: screen.at(railAt, at),
     rail: screen.styleAt(railAt, at).foreground,
@@ -98,12 +102,25 @@ describe("Source execution indicators", () => {
       first: inactiveAction,
       second: inactiveAction,
     });
+    // The running command is the innermost running step: its fences take the
+    // marker and the colour, and Catch around it runs without one.
     expect(sourceRow(page, "<Catch")).toMatchObject({
+      mark: "│",
+      rail: lifecycleActive,
+      first: lifecycleActive,
+    });
+    expect(sourceRow(page, "```sh exec")).toMatchObject({
       mark: "▶",
       rail: lifecycleActive,
       first: lifecycleActive,
     });
     expect(sourceRow(page, "recover")).toMatchObject({ mark: "│", rail: lifecycleActive });
+    expect(sourceRow(page, "recover").first).not.toBe(lifecycleActive);
+    expect(sourceRow(page, "recover", 1)).toMatchObject({
+      mark: "│",
+      rail: lifecycleActive,
+      first: lifecycleActive,
+    });
     expect(sourceRow(page, "<Finally>")).toMatchObject({ mark: "│", rail: railPending });
     expect(sourceRow(page, "<Finally>").first).not.toBe(inactiveAction);
     expect(sourceRow(page, "<Json value={3}")).toMatchObject({ rail: railPending });
@@ -120,8 +137,46 @@ describe("Source execution indicators", () => {
       first: inactiveAction,
     });
     expect(sourceRow(page, "<Catch")).toMatchObject({ mark: "│", rail: success, first: success });
+    expect(sourceRow(page, "```sh exec")).toMatchObject({ mark: "│", rail: success, first: success });
+    expect(sourceRow(page, "recover", 1)).toMatchObject({ rail: success, first: success });
     expect(sourceRow(page, "<Finally>")).toMatchObject({ rail: success, first: success });
     expect(sourceRow(page, "Review finished.")).toMatchObject({ rail: success, first: source });
     expect(sourceRow(page, "<Json value={3}")).toMatchObject({ rail: success, first: success });
+  });
+
+  it("marks a command that failed inside Try once the Round settles", function* () {
+    yield* API.Process.around({
+      *exec() {
+        return { exitCode: 3, stdout: undefined, stderr: undefined };
+      },
+    });
+    const page = yield* useReplPage({ size: { columns: 160, rows: 40 } });
+    yield* pasteDraft(
+      page,
+      [
+        "<!-- Review. -->",
+        "<Try>",
+        "  ```sh exec",
+        "  check",
+        "  ```",
+        "  <Json value={2} />",
+        "  <Catch>",
+        "    Recovered.",
+        "  </Catch>",
+        "</Try>",
+      ].join("\n"),
+    );
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("Round 1 settled", (one) => railMark(one, 1) === RAIL.ok);
+    const { success, failure, railPending, inactiveAction } = REPL_PALETTE;
+    expect(sourceRow(page, "<Try>")).toMatchObject({ rail: success, first: success });
+    expect(sourceRow(page, "```sh exec")).toMatchObject({ mark: "×", rail: failure, first: failure });
+    expect(sourceRow(page, "check")).toMatchObject({ mark: "│", rail: failure });
+    expect(sourceRow(page, "check", 1)).toMatchObject({ rail: failure, first: failure });
+    expect(sourceRow(page, "<Json value={2}")).toMatchObject({
+      rail: railPending,
+      first: inactiveAction,
+    });
+    expect(sourceRow(page, "<Catch>")).toMatchObject({ mark: "│", rail: success, first: success });
   });
 });

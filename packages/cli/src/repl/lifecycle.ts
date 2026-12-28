@@ -99,6 +99,19 @@ export interface ReplLifecycleReading {
   readonly entry: string | undefined;
   /** Every call, in the order it was first observed. */
   readonly occurrences: readonly ReplOccurrence[];
+  /** Every run of an authored code block, in the order it started. */
+  readonly blocks?: readonly ReplBlockRun[];
+}
+
+/**
+ * One run of one code block written at a known place.
+ *
+ * A block is not an element, so it has no call of its own: it is told apart
+ * by where it was written, which is all a reader needs to find its fences.
+ */
+export interface ReplBlockRun {
+  readonly position: Readonly<SourcePosition>;
+  readonly phase: "active" | "settled" | "failed" | "cancelled";
 }
 
 /** Nothing observed. What a reading is between entries, and after one closes. */
@@ -179,6 +192,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
       let generation: string | undefined;
       let sequence = 0;
       const observed = new Map<string, Observed>();
+      const blocks: { position: Readonly<SourcePosition>; phase: ReplBlockRun["phase"] }[] = [];
       // One per call this generation observed, each ending once its call's
       // terminal phase has been read.
       const observers: Task<void>[] = [];
@@ -259,7 +273,46 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
               }),
             ),
           ),
+          blocks: Object.freeze(blocks.map((one) => Object.freeze({ ...one }))),
         });
+
+      /**
+       * Run one code block, observing where it was written and how it ended.
+       *
+       * A bound block's exit status is data its document reads, so only an
+       * ordinary block that exits nonzero has failed.
+       */
+      function* watched<T>(
+        position: Readonly<SourcePosition> | undefined,
+        returned: (result: T) => boolean,
+        run: () => Operation<T>,
+      ): Operation<T> {
+        const entry = generation;
+        if (entry === undefined || position === undefined) {
+          return yield* run();
+        }
+        const one: (typeof blocks)[number] = { position, phase: "active" };
+        blocks.push(one);
+        announce();
+        let ended = false;
+        try {
+          const result = yield* run();
+          one.phase = returned(result) ? "settled" : "failed";
+          ended = true;
+          return result;
+        } catch (error) {
+          one.phase = "failed";
+          ended = true;
+          throw error;
+        } finally {
+          if (!ended) {
+            one.phase = "cancelled";
+          }
+          if (generation === entry) {
+            announce();
+          }
+        }
+      }
 
       function* settle(key: string, phase: ComponentExpansionPhase): Operation<void> {
         const one = observed.get(key);
@@ -325,6 +378,20 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
               },
             });
             yield* Component.around({
+              applyModifiers([modifiers, block], next) {
+                return watched(
+                  block.position,
+                  (result) => result.exitCode === 0,
+                  () => next(modifiers, block),
+                );
+              },
+              applyBoundModifiers([modifiers, block], next) {
+                return watched(
+                  block.position,
+                  () => true,
+                  () => next(modifiers, block),
+                );
+              },
               *expand([request]: [ComponentExpansionRequest], next) {
                 const entry = generation;
                 if (entry === undefined) {
@@ -394,6 +461,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           generation = entry;
           sequence = 0;
           observed.clear();
+          blocks.length = 0;
           observers.length = 0;
           active.clear();
           round = kind === "round" ? yield* start("Round", undefined) : undefined;
@@ -405,6 +473,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           }
           generation = undefined;
           observed.clear();
+          blocks.length = 0;
           observers.length = 0;
           active.clear();
           round = undefined;
