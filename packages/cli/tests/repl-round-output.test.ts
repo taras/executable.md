@@ -709,3 +709,133 @@ describe("Round Output running bands", () => {
     });
   }
 });
+
+describe("Round Output keeps text that renders elsewhere private", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("shows nothing a bound Each renders while it runs", function* () {
+    const source = [
+      "Before the list.",
+      "",
+      '<Each in={[1, 2]} let="n" as="captured">',
+      '<Dir path="items">',
+      "Hidden item.",
+      "</Dir>",
+      "",
+      "```sh exec",
+      "each-command",
+      "```",
+      "</Each>",
+      "",
+      "After the list.",
+    ].join("\n");
+    const each = held([]);
+    yield* commands({ "each-command": each });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    yield* each.started.operation;
+    // The first item's Dir has finished while its command holds the Each.
+    const running = yield* page.until(
+      "the band of the held command",
+      (one) => bands(outputRows(one)).length === 1,
+    );
+    expect(outputRows(running).some((row) => row.includes("Hidden item."))).toBe(false);
+    each.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    expect(ascending(order(outputRows(settled), ["Before the list.", "After the list."]))).toBe(
+      true,
+    );
+    expect(outputRows(settled).some((row) => row.includes("Hidden item."))).toBe(false);
+  });
+
+  it("shows nothing a bound Dir renders while it runs", function* () {
+    const source = [
+      "Before the folder.",
+      "",
+      '<Dir path="bound" as="listing">',
+      "<All>",
+      "<Spawn>",
+      "Hidden folder note.",
+      "</Spawn>",
+      "<Spawn>",
+      "",
+      "```sh exec",
+      "dir-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+      "</Dir>",
+      "",
+      "After the folder.",
+    ].join("\n");
+    const dir = held([]);
+    yield* commands({ "dir-command": dir });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    yield* dir.started.operation;
+    const running = yield* page.until(
+      "the band of the held command",
+      (one) => bands(outputRows(one)).length === 1,
+    );
+    expect(outputRows(running).some((row) => row.includes("Hidden folder note."))).toBe(false);
+    dir.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    expect(outputRows(settled).some((row) => row.includes("Hidden folder note."))).toBe(false);
+    expect(outputRows(settled).some((row) => row.includes("After the folder."))).toBe(true);
+  });
+
+  it("previews only what a root's Output selects", function* () {
+    const source = [
+      "Outside note.",
+      "",
+      "<All>",
+      "<Spawn>",
+      "Outside parcel.",
+      "</Spawn>",
+      "<Spawn>",
+      "",
+      "```sh exec",
+      "outside-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+      "",
+      "<Output>",
+      "<All>",
+      "<Spawn>",
+      "Selected parcel.",
+      "</Spawn>",
+      "<Spawn>",
+      "",
+      "```sh exec",
+      "selected-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+      "</Output>",
+    ].join("\n");
+    const outside = held([]);
+    const selected = held([]);
+    yield* commands({ "outside-command": outside, "selected-command": selected });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    yield* outside.started.operation;
+    const unselected = yield* page.until(
+      "the outside command's band",
+      (one) => bands(outputRows(one)).length === 1,
+    );
+    expect(outputRows(unselected).some((row) => row.includes("Outside parcel."))).toBe(false);
+    outside.release.resolve();
+    yield* selected.started.operation;
+    // What the Output selects is previewed before the root emits it.
+    const previewed = yield* page.until("the selected parcel", (one) =>
+      outputRows(one).some((row) => row.includes("Selected parcel.")),
+    );
+    expect(outputRows(previewed).some((row) => row.includes("Outside"))).toBe(false);
+    expect(bands(outputRows(previewed)).length).toBe(1);
+    selected.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    expect(outputRows(settled).some((row) => row.includes("Selected parcel."))).toBe(true);
+    expect(outputRows(settled).some((row) => row.includes("Outside"))).toBe(false);
+  });
+});

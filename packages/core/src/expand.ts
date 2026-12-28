@@ -2299,7 +2299,13 @@ function* expandEach(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<Segment[]> {
-  return yield* structural(segment, path, () => work());
+  return yield* structural(
+    segment,
+    path,
+    () => work(),
+    outputFrame,
+    eachCaptureBinding(segment) !== undefined,
+  );
 
   function* work(): Operation<Segment[]> {
     // Decided from source alone, so the catalog is shared with validation. A
@@ -2462,10 +2468,17 @@ function structural<T>(
   segment: { readonly name: string; readonly position?: SourcePosition },
   path: string,
   work: (request: ComponentExpansionRequest) => Operation<T>,
+  /** The output region the element is written in. */
+  frame: OutputFrame | undefined,
+  /** Whether the element binds what it renders instead of rendering it. */
+  bound = false,
 ): Operation<T> {
   return observeExpansion(
     snapshot(path, segment.name, segment.position),
     function* (observed, request) {
+      // Before ACTIVE is published, so a host reading the request's phases
+      // already knows where what the element renders goes.
+      yield* placeContribution(request, frame, bound);
       observed.active();
       // Cancellation unless something says otherwise: the `finally` runs on an
       // unwind the work never returned from as well as on the two it did.
@@ -2501,7 +2514,7 @@ function* expandIf(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<void> {
-  return yield* structural(segment, path, () => work());
+  return yield* structural(segment, path, () => work(), outputFrame);
 
   function* work(): Operation<void> {
     // Decided from source alone and shared with validation: which props were
@@ -2586,7 +2599,7 @@ function* expandIf(
       yield* branch();
       return;
     }
-    yield* structural(structure.elseElement, branchPath, branch);
+    yield* structural(structure.elseElement, branchPath, branch, outputFrame);
   }
 }
 
@@ -2640,201 +2653,216 @@ function* expandTry(
   filesystem: FilesystemExpansion | undefined,
   outputFrame: OutputFrame | undefined,
 ): Operation<void> {
-  yield* structural(segment, path, function* () {
-    const structure = tryStructure(segment);
-    if (structure.violations.length > 0) {
-      for (const violation of structure.violations) {
-        owner.push(yield* raise(structuralErrorSegment(violation, violation.element ?? segment)));
-      }
-      return;
-    }
-    const surrounding = yield* env;
-    const mode = (yield* ErrorMode.get()) ?? "print";
-    const loop = yield* ActiveLoop.get();
-    const release = inherited?.release ?? {};
-    const attempt: CheckedFailures = {
-      ...inherited,
-      authorized: false,
-      failure: undefined,
-      release,
-    };
-    let pending: Error | undefined;
-    let finished = false;
-    let finalizerEntered = false;
-    let finalizerCompleted = false;
-    const unchecked: ErrorSegment[] = [];
-
-    function* phase(
-      children: Segment[],
-      element: ComponentElement | undefined,
-      ledger: CheckedFailures,
-      local: EvalEnv | undefined,
-      errorMode: ErrorMode,
-    ): Operation<void> {
-      const phasePath =
-        element === undefined
-          ? path
-          : extendPath(path, elementFrame(element.name, elementSite(element.position, 0)));
-      const expand = function* (): Operation<void> {
-        yield* withInvocation(
-          function* (invocation) {
-            yield* provideEvalScope(invocation.evalScope);
-            yield* provideRetain(invocation.evalScope);
-            if (local !== undefined) {
-              yield* provideEnv(local);
-            }
-            yield* ErrorMode.set(errorMode);
-            ledger.phase = invocation;
-            ledger.phaseProjection = yield* ActiveProjection.get();
-            yield* expandSegmentsWithin(
-              children,
-              parentMeta,
-              parentProps,
-              hideSet,
-              counter,
-              owner,
-              phasePath,
-              0,
-              ledger,
-              environment,
-              imports,
-              returnBody,
-              filesystem,
-              outputFrame,
-            );
-            if (ledger.release?.failure !== undefined) {
-              throw ledger.release.failure;
-            }
-            yield* refuseCheckedFailure(ledger);
-          },
-          undefined,
-          undefined,
-          (error) => recordTerminalFailure(ledger, error),
-        );
-      };
-      if (element === undefined) {
-        yield* expand();
-      } else {
-        yield* structural(element, phasePath, expand);
-      }
-    }
-
-    function* finalize(): Operation<void> {
-      if (structure.finalizer === undefined) {
+  yield* structural(
+    segment,
+    path,
+    function* () {
+      const structure = tryStructure(segment);
+      if (structure.violations.length > 0) {
+        for (const violation of structure.violations) {
+          owner.push(yield* raise(structuralErrorSegment(violation, violation.element ?? segment)));
+        }
         return;
       }
-      const ledger: CheckedFailures = {
-        ...containedLedger(inherited),
+      const surrounding = yield* env;
+      const mode = (yield* ErrorMode.get()) ?? "print";
+      const loop = yield* ActiveLoop.get();
+      const release = inherited?.release ?? {};
+      const attempt: CheckedFailures = {
+        ...inherited,
+        authorized: false,
+        failure: undefined,
         release,
-        ignoredBreak: loop?.broken ? loop : inherited?.ignoredBreak,
       };
-      try {
-        yield* phase(structure.finalizer.children, structure.finalizer, ledger, surrounding, mode);
-      } catch (error) {
-        const later = asFailure(error);
-        pending =
-          pending === undefined
-            ? later
-            : new AggregateError([pending, later], pending.message, { cause: pending });
-      }
-      if (ledger.failure !== undefined) {
-        unchecked.push(ledger.failure);
-      }
-      finalizerCompleted = true;
-    }
+      let pending: Error | undefined;
+      let finished = false;
+      let finalizerEntered = false;
+      let finalizerCompleted = false;
+      const unchecked: ErrorSegment[] = [];
 
-    function settledFailure(): Error | undefined {
-      const teardown = release.failure;
-      return pending === undefined
-        ? teardown
-        : teardown === undefined || teardown === pending
-          ? pending
-          : new AggregateError([pending, teardown], pending.message, { cause: pending });
-    }
-
-    yield* scoped(function* () {
-      yield* ensure(function* () {
-        const terminal = terminalTryFailure(settledFailure());
-        if (terminal !== undefined) {
-          throw terminal;
+      function* phase(
+        children: Segment[],
+        element: ComponentElement | undefined,
+        ledger: CheckedFailures,
+        local: EvalEnv | undefined,
+        errorMode: ErrorMode,
+      ): Operation<void> {
+        const phasePath =
+          element === undefined
+            ? path
+            : extendPath(path, elementFrame(element.name, elementSite(element.position, 0)));
+        const expand = function* (): Operation<void> {
+          yield* withInvocation(
+            function* (invocation) {
+              yield* provideEvalScope(invocation.evalScope);
+              yield* provideRetain(invocation.evalScope);
+              if (local !== undefined) {
+                yield* provideEnv(local);
+              }
+              yield* ErrorMode.set(errorMode);
+              ledger.phase = invocation;
+              ledger.phaseProjection = yield* ActiveProjection.get();
+              yield* expandSegmentsWithin(
+                children,
+                parentMeta,
+                parentProps,
+                hideSet,
+                counter,
+                owner,
+                phasePath,
+                0,
+                ledger,
+                environment,
+                imports,
+                returnBody,
+                filesystem,
+                outputFrame,
+              );
+              if (ledger.release?.failure !== undefined) {
+                throw ledger.release.failure;
+              }
+              yield* refuseCheckedFailure(ledger);
+            },
+            undefined,
+            undefined,
+            (error) => recordTerminalFailure(ledger, error),
+          );
+        };
+        if (element === undefined) {
+          yield* expand();
+        } else {
+          yield* structural(element, phasePath, expand, outputFrame);
         }
-        if (!finished && inherited?.cancellation?.() !== "terminal") {
+      }
+
+      function* finalize(): Operation<void> {
+        if (structure.finalizer === undefined) {
           return;
         }
-        if (!finalizerEntered && structure.finalizer !== undefined) {
-          finalizerEntered = true;
-          yield* finalize();
-        }
-        if (finalizerEntered && !finalizerCompleted && inherited?.cancellation?.() !== "terminal") {
-          return;
-        }
-        const fatal = terminalTryFailure(settledFailure());
-        if (fatal !== undefined) {
-          throw fatal;
-        }
-        if (inherited !== undefined && !inherited.authorized) {
-          inherited.failure ??= unchecked[0];
-        }
-        if (pending !== undefined) {
-          throw pending;
-        }
-      });
-      try {
-        yield* phase(
-          structure.body,
-          undefined,
-          attempt,
-          surrounding,
-          mode === "print" ? "output" : mode,
-        );
-      } catch (error) {
-        pending = asFailure(error);
-      }
-      if (release.failure !== undefined || terminalTryFailure(pending) !== undefined) {
-        finished = true;
-        return;
-      }
-      if (pending !== undefined && structure.catcher !== undefined) {
-        const local = spawnEnvironment(surrounding);
-        if (structure.binding !== undefined) {
-          local.values[structure.binding] = pending;
-        }
-        pending = undefined;
-        const ledger: CheckedFailures = { ...containedLedger(inherited), release };
+        const ledger: CheckedFailures = {
+          ...containedLedger(inherited),
+          release,
+          ignoredBreak: loop?.broken ? loop : inherited?.ignoredBreak,
+        };
         try {
-          yield* phase(structure.catcher.children, structure.catcher, ledger, local, mode);
+          yield* phase(
+            structure.finalizer.children,
+            structure.finalizer,
+            ledger,
+            surrounding,
+            mode,
+          );
         } catch (error) {
-          pending = asFailure(error);
+          const later = asFailure(error);
+          pending =
+            pending === undefined
+              ? later
+              : new AggregateError([pending, later], pending.message, { cause: pending });
         }
         if (ledger.failure !== undefined) {
           unchecked.push(ledger.failure);
         }
-      } else if (attempt.failure !== undefined) {
-        unchecked.push(attempt.failure);
+        finalizerCompleted = true;
       }
-      finished = true;
-      if (terminalTryFailure(settledFailure()) !== undefined) {
-        return;
+
+      function settledFailure(): Error | undefined {
+        const teardown = release.failure;
+        return pending === undefined
+          ? teardown
+          : teardown === undefined || teardown === pending
+            ? pending
+            : new AggregateError([pending, teardown], pending.message, { cause: pending });
       }
-      if (structure.finalizer !== undefined) {
-        yield* scoped(function* () {
-          const begin = withResolvers<void>();
-          const task = yield* spawnTask(function* () {
-            yield* begin.operation;
+
+      yield* scoped(function* () {
+        yield* ensure(function* () {
+          const terminal = terminalTryFailure(settledFailure());
+          if (terminal !== undefined) {
+            throw terminal;
+          }
+          if (!finished && inherited?.cancellation?.() !== "terminal") {
+            return;
+          }
+          if (!finalizerEntered && structure.finalizer !== undefined) {
+            finalizerEntered = true;
             yield* finalize();
-          });
-          yield* ensure(function* () {
-            if (inherited?.cancellation?.() === "terminal") {
-              yield* task;
-            }
-          });
-          finalizerEntered = true;
-          begin.resolve();
-          yield* task;
+          }
+          if (
+            finalizerEntered &&
+            !finalizerCompleted &&
+            inherited?.cancellation?.() !== "terminal"
+          ) {
+            return;
+          }
+          const fatal = terminalTryFailure(settledFailure());
+          if (fatal !== undefined) {
+            throw fatal;
+          }
+          if (inherited !== undefined && !inherited.authorized) {
+            inherited.failure ??= unchecked[0];
+          }
+          if (pending !== undefined) {
+            throw pending;
+          }
         });
-      }
-    });
-  });
+        try {
+          yield* phase(
+            structure.body,
+            undefined,
+            attempt,
+            surrounding,
+            mode === "print" ? "output" : mode,
+          );
+        } catch (error) {
+          pending = asFailure(error);
+        }
+        if (release.failure !== undefined || terminalTryFailure(pending) !== undefined) {
+          finished = true;
+          return;
+        }
+        if (pending !== undefined && structure.catcher !== undefined) {
+          const local = spawnEnvironment(surrounding);
+          if (structure.binding !== undefined) {
+            local.values[structure.binding] = pending;
+          }
+          pending = undefined;
+          const ledger: CheckedFailures = { ...containedLedger(inherited), release };
+          try {
+            yield* phase(structure.catcher.children, structure.catcher, ledger, local, mode);
+          } catch (error) {
+            pending = asFailure(error);
+          }
+          if (ledger.failure !== undefined) {
+            unchecked.push(ledger.failure);
+          }
+        } else if (attempt.failure !== undefined) {
+          unchecked.push(attempt.failure);
+        }
+        finished = true;
+        if (terminalTryFailure(settledFailure()) !== undefined) {
+          return;
+        }
+        if (structure.finalizer !== undefined) {
+          yield* scoped(function* () {
+            const begin = withResolvers<void>();
+            const task = yield* spawnTask(function* () {
+              yield* begin.operation;
+              yield* finalize();
+            });
+            yield* ensure(function* () {
+              if (inherited?.cancellation?.() === "terminal") {
+                yield* task;
+              }
+            });
+            finalizerEntered = true;
+            begin.resolve();
+            yield* task;
+          });
+        }
+      });
+    },
+    outputFrame,
+  );
 }
 
 function switchError(segment: ComponentElement, message: string): ErrorSegment {
@@ -2908,7 +2936,7 @@ function* expandSwitch(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<void> {
-  return yield* structural(segment, path, () => work());
+  return yield* structural(segment, path, () => work(), outputFrame);
 
   function* work(): Operation<void> {
     // Decided from source alone and shared with validation: which props were
@@ -2967,23 +2995,27 @@ function* expandSwitch(
     );
     // The chosen `<Case>` is an element of its own; the ones that were not
     // chosen expand nothing and are told nothing.
-    yield* structural(chosen.element, casePath, () =>
-      expandSegmentsWithin(
-        chosen.element.children,
-        parentMeta,
-        parentProps,
-        hideSet,
-        counter,
-        owner,
-        casePath,
-        0,
-        checkedFailures,
-        environment,
-        imports,
-        returnBody,
-        filesystem,
-        outputFrame,
-      ),
+    yield* structural(
+      chosen.element,
+      casePath,
+      () =>
+        expandSegmentsWithin(
+          chosen.element.children,
+          parentMeta,
+          parentProps,
+          hideSet,
+          counter,
+          owner,
+          casePath,
+          0,
+          checkedFailures,
+          environment,
+          imports,
+          returnBody,
+          filesystem,
+          outputFrame,
+        ),
+      outputFrame,
     );
   }
 }
@@ -3064,7 +3096,7 @@ function* expandLoop(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<void> {
-  return yield* structural(segment, path, () => work());
+  return yield* structural(segment, path, () => work(), outputFrame);
 
   function* work(): Operation<void> {
     const unknownProp = loopPropsViolation(segment);
@@ -3283,29 +3315,59 @@ function spawnChild(
     // Each child the `<All>` actually runs is its own element, observed on its
     // own: real siblings reach their phases independently of each other. What
     // it rendered is offered to a host following it before its `<All>` joins.
-    yield* structural(spawn.element, childPath, function* (request) {
-      yield* expandSegmentsWithin(
-        spawn.element.children,
-        parentMeta,
-        parentProps,
-        new Set(hideSet),
-        createBlockCounter(),
-        segments,
-        childPath,
-        0,
-        ledger,
-        environment,
-        imports,
-        undefined,
-        filesystem,
-        childFrame,
-      );
-      runs.push(...spawnRuns(segments, childFrame, environment));
-      yield* contribute(request, runs.map((run) => run.text).join(""));
-    });
+    yield* structural(
+      spawn.element,
+      childPath,
+      function* (request) {
+        yield* expandSegmentsWithin(
+          spawn.element.children,
+          parentMeta,
+          parentProps,
+          new Set(hideSet),
+          createBlockCounter(),
+          segments,
+          childPath,
+          0,
+          ledger,
+          environment,
+          imports,
+          undefined,
+          filesystem,
+          childFrame,
+        );
+        runs.push(...spawnRuns(segments, childFrame, environment));
+        yield* contribute(request, runs.map((run) => run.text).join(""));
+      },
+      childFrame,
+    );
     yield* refuseCheckedFailure(ledger);
     return { runs };
   });
+}
+
+/**
+ * Tell a host following this request when what the element renders does not
+ * stand where the element is written: it binds it, its region is captured, or
+ * its body selects an `<Output>` the element is outside of.
+ *
+ * Presentation only, and only for the trusted host that opened the request's
+ * box. What renders, and where, is decided exactly as it is without it.
+ */
+function* placeContribution(
+  request: ComponentExpansionRequest,
+  frame: OutputFrame | undefined,
+  bound: boolean,
+): Operation<void> {
+  const box = contributionBox(request);
+  if (box === undefined) {
+    return;
+  }
+  // A `<Let>` capture is a routing region whether or not an output frame is
+  // open, and everything expanded inside it renders into its binding.
+  const captured = (yield* declaredRouting())?.stdout === "capture";
+  if (bound || captured || frame?.private === true || (frame?.declared === true && !frame.active)) {
+    box.elsewhere = true;
+  }
 }
 
 /** Offer what an element rendered at its site to the host following its request. */
@@ -3380,7 +3442,7 @@ function* expandAll(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<void> {
-  return yield* structural(segment, path, () => work());
+  return yield* structural(segment, path, () => work(), outputFrame);
 
   function* work(): Operation<void> {
     // Decided from source alone and shared with validation, completely, before a
@@ -3672,6 +3734,8 @@ function* expandComponent(
     observed: ObservedExpansion,
     request: ComponentExpansionRequest,
   ): Operation<Segment[]> {
+    // `as` is a literal prop (§6.5), so whether this call binds is known here.
+    yield* placeContribution(request, outputFrame, capturedBinding(props.as) !== undefined);
     // Cycle detection — Prosser's algorithm
     if (hideSet.has(name)) {
       return [
