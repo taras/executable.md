@@ -4036,12 +4036,23 @@ when copying across it. A leading heading occupies the first document row.
 A blank row separates later headings from adjacent blocks. Code keeps its
 internal blank lines.
 
+#### Breadcrumb Source inspections
+
+An `Invocation` or `Markdown definition` opened from the breadcrumb uses
+the existing Source syntax colors in each color mode. Its text uses the full
+available reading width. Subtract the opening line's indentation from each
+later line, stopping at the left edge. Copying recovers the authored text
+and indentation. The inspection's rail stays grey during and after execution.
+Angle brackets keep their ordinary Source colors. The `● running` control
+returns to the active reading.
+
 #### Source execution indicators
 
 Color the rail and a step's angle brackets by its own outcome. A step that
 succeeded is green. A running step is cyan across its rows, with `▶` on its
 first row. A failed step is red. Mark `×` on the innermost failed step.
-For fenced code, color its opening and closing fences in place of brackets.
+For fenced code, color the delimiters of the opening and closing fences.
+Tag names, attributes, values, and fence info strings keep their Source colors.
 An unstarted step has a grey rail and ordinary Source colors. A step skipped
 after failure keeps the grey rail and dim Source text. Each row follows its
 innermost step. Text and comments between steps turn green once reached.
