@@ -11,11 +11,14 @@
  * Only a parent that appends its children's text in place shows that text
  * before it returns. A component's own call can bind or reshape what its body
  * rendered, so a running component shows none of its children's text — only
- * what their commands wrote.
+ * what their commands wrote. Some elements that keep their content are not
+ * observed at all, `<Let>` among them, so the root's source says where they
+ * stand: nothing written inside one shows its text before the root emits it.
  */
 
 import type { ReplCommandChunk } from "./command-output.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
+import type { SourceElement, SourcePosition } from "@executablemd/core";
 import type { TerminalPassage } from "@executablemd/core/host";
 
 /** One stretch of a Round's Output. */
@@ -38,6 +41,9 @@ export type ReplOutputPart =
 /** Elements whose children's text reaches their own output unchanged and in order. */
 const IN_PLACE = new Set(["All", "Spawn", "Dir", "Loop", "Each", "If", "Else", "Switch", "Case"]);
 
+/** Unobserved elements whose content is rendered where they stand. */
+const UNOBSERVED_IN_PLACE = new Set(["PrintErrors"]);
+
 interface Step {
   readonly key: string;
   readonly parent: string | undefined;
@@ -47,6 +53,7 @@ interface Step {
   readonly settled: boolean;
   readonly failed: boolean;
   readonly rendered: string | undefined;
+  readonly position: Readonly<SourcePosition> | undefined;
 }
 
 type Piece =
@@ -72,9 +79,12 @@ export function outputParts(request: {
   readonly chunks: readonly ReplCommandChunk[];
   /** Whether the Round has settled, so nothing more will be emitted. */
   readonly settled: boolean;
+  /** The elements written in the root's source, or none where it could not be read. */
+  readonly elements: readonly SourceElement[] | undefined;
 }): readonly ReplOutputPart[] {
   const { text, base } = request;
   const steps = stepsOf(request.steps);
+  const withholds = keeping(request.elements, steps);
   const known = new Set(steps.map((one) => one.key));
   const commands = commandParts(request.chunks, known);
   const children = new Map<string | undefined, Step[]>();
@@ -104,7 +114,7 @@ export function outputParts(request: {
     // Text the root has not emitted yet is shown only for the step it is still
     // waiting on, and only where that step appends its parts in place.
     const pending = end === cursor && !request.settled && index === top.length - 1 && inPlace(step);
-    for (const piece of compose(step, children, commands, true)) {
+    for (const piece of compose(step, children, commands, withholds, true, false)) {
       if (piece.kind === "command") {
         parts.push(piece);
         continue;
@@ -136,13 +146,19 @@ function compose(
   step: Step,
   children: ReadonlyMap<string | undefined, readonly Step[]>,
   commands: ReadonlyMap<string | undefined, readonly Piece[]>,
+  withholds: (step: Step) => boolean,
   top: boolean,
+  kept: boolean,
 ): readonly Piece[] {
+  const hidden = kept || withholds(step);
   const own = commands.get(step.key) ?? [];
   const inner = (children.get(step.key) ?? []).flatMap((child) =>
-    compose(child, children, commands, false),
+    compose(child, children, commands, withholds, false, hidden),
   );
   const pieces = [...own, ...inner];
+  if (hidden) {
+    return pieces.filter((piece) => piece.kind === "command");
+  }
   if (step.settled && step.rendered !== undefined) {
     // At the top, the root's own text is what the pieces are found in.
     return top ? pieces : fitted(pieces, step.rendered, step.key);
@@ -155,6 +171,38 @@ function compose(
 
 function inPlace(step: Step): boolean {
   return step.name !== undefined && IN_PLACE.has(step.name);
+}
+
+/**
+ * Whether a step is written inside an element of the root's source that keeps
+ * its content, such as a `<Let>` capture.
+ *
+ * The root's steps are the ones observed with no parent, so their file is the
+ * root's; a step written in any other file is a component's, and only its own
+ * observed calls stand between it and the root.
+ */
+function keeping(
+  elements: readonly SourceElement[] | undefined,
+  steps: readonly Step[],
+): (step: Step) => boolean {
+  if (elements === undefined) {
+    // Where a capture stands is unknown, so any step could be inside one.
+    return () => true;
+  }
+  const root = steps.find((one) => one.parent === undefined)?.position?.path;
+  const ranges = elements.flatMap((one) =>
+    one.closing === undefined || IN_PLACE.has(one.name) || UNOBSERVED_IN_PLACE.has(one.name)
+      ? []
+      : [{ from: one.opening.end, to: one.closing.start }],
+  );
+  return (step) => {
+    const position = step.position;
+    return (
+      position !== undefined &&
+      position.path === root &&
+      ranges.some(({ from, to }) => from <= position.offset && position.offset < to)
+    );
+  };
 }
 
 /**
@@ -235,6 +283,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined): readonly Step[] {
     settled: one.phase === "settled",
     failed: one.phase === "failed",
     rendered: one.rendered,
+    position: one.position,
   }));
   const runs = (reading.blocks ?? []).flatMap((one) =>
     one.key === undefined
@@ -249,6 +298,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined): readonly Step[] {
             settled: one.phase === "settled",
             failed: one.phase === "failed",
             rendered: undefined,
+            position: one.position,
           },
         ],
   );
