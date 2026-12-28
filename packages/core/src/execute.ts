@@ -99,7 +99,6 @@ import {
   validateBodyStructure,
   createBlockCounter,
   FollowedRendering,
-  SelectedRoot,
 } from "./expand.ts";
 import { createReturnBody, missingReturnMessage } from "./return-flow.ts";
 import type { BlockCounter, ComponentImportTerminal } from "./expand.ts";
@@ -2437,24 +2436,26 @@ function* documentWorkflow(
     if (bodyHasOutput(root.bodySegments)) {
       // A host capturing this terminal reads, of what the root's <Output>
       // selects, where each command written there stands.
-      yield* SelectedRoot.with(captures === undefined ? undefined : selected, () =>
-        expandBody(
-          root.bodySegments,
-          [],
-          root.meta,
-          validatedProps,
-          new Set(),
-          counter,
-          undefined,
-          undefined,
-          selected,
-          rootPath,
-          checkedFailures,
-          environment,
-          importTerminal,
-          undefined,
-          filesystem,
-        ),
+      yield* FollowedRendering.with(
+        captures === undefined ? undefined : { buffer: selected, from: () => 0 },
+        () =>
+          expandBody(
+            root.bodySegments,
+            [],
+            root.meta,
+            validatedProps,
+            new Set(),
+            counter,
+            undefined,
+            undefined,
+            selected,
+            rootPath,
+            checkedFailures,
+            environment,
+            importTerminal,
+            undefined,
+            filesystem,
+          ),
       );
       // An empty buffered root emits no output event.
       const runs = emissions(exactRecord, selected);

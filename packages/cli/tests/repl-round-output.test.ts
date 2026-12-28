@@ -1599,3 +1599,327 @@ describe("Round Output keeps a component's and an Each item's text around their 
     expect(rows.some((row) => row.includes("Outside"))).toBe(false);
   });
 });
+
+describe("Round Output places commands a component selects or projects", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  /** `body` wrapped in a parallel Spawn beside a held command, or at the root after `lead`. */
+  function written(inside: boolean, body: readonly string[]): string {
+    return [
+      "Before the call.",
+      "",
+      ...(inside
+        ? [
+            "<All>",
+            "<Spawn>",
+            ...body,
+            "</Spawn>",
+            "<Spawn>",
+            "```sh exec",
+            "other-command",
+            "```",
+            "</Spawn>",
+            "</All>",
+          ]
+        : [...body, "", "```sh exec", "other-command", "```"]),
+    ].join("\n");
+  }
+
+  for (const inside of [false, true]) {
+    const where = inside ? "inside a Spawn" : "at the root";
+
+    it(`reads a component's own selected text around its command, ${where}`, function* () {
+      const shown = held(["shown-line"]);
+      const other = held(["other-line"]);
+      yield* commands({ "shown-command": shown, "other-command": other });
+      const components = yield* useTempDirectory("repl-round-own-output-");
+      yield* writeTextFile(
+        join(components, "Selected.md"),
+        [
+          "Left out note.",
+          "",
+          "<Output>",
+          "Selected intro.",
+          "",
+          "```sh exec",
+          "shown-command",
+          "```",
+          "",
+          "Selected outro.",
+          "</Output>",
+          "",
+          "Left out end.",
+          "",
+        ].join("\n"),
+      );
+      const page = yield* useReplPage({ size: TALL, includes: [components] });
+      yield* submit(page, written(inside, ["<Selected />"]));
+      yield* shown.started.operation;
+      if (inside) {
+        yield* other.started.operation;
+      }
+      const running = yield* page.until("the selected command's line", (one) =>
+        outputRows(one).includes("shown-line"),
+      );
+      const live = outputRows(running);
+      expect(ascending(order(live, ["Before the call.", "Selected intro.", "shown-line"]))).toBe(
+        true,
+      );
+      expect(live.some((row) => row.includes("Left out"))).toBe(false);
+      shown.release.resolve();
+      yield* page.until("the selected outro", (one) =>
+        outputRows(one).some((row) => row.includes("Selected outro.")),
+      );
+      other.release.resolve();
+      const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+      const rows = outputRows(settled);
+      const expected = ["Before the call.", "Selected intro.", "shown-line", "Selected outro."];
+      expect(ascending(order(rows, expected))).toBe(true);
+      for (const line of expected) {
+        expect(everyRow(rows, line).length).toBe(1);
+      }
+      expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+    });
+
+    it(`reads projected content's text around its command, ${where}`, function* () {
+      const inner = held(["inner-line"]);
+      const other = held(["other-line"]);
+      yield* commands({ "inner-command": inner, "other-command": other });
+      const components = yield* useTempDirectory("repl-round-content-");
+      yield* writeTextFile(
+        join(components, "Wrapper.md"),
+        ["Wrapper intro.", "", "<Content />", "", "Wrapper outro.", ""].join("\n"),
+      );
+      const page = yield* useReplPage({ size: TALL, includes: [components] });
+      yield* submit(
+        page,
+        written(inside, [
+          "<Wrapper>",
+          "Inner intro.",
+          "",
+          "```sh exec",
+          "inner-command",
+          "```",
+          "",
+          "Inner outro.",
+          "</Wrapper>",
+        ]),
+      );
+      yield* inner.started.operation;
+      if (inside) {
+        yield* other.started.operation;
+      }
+      const running = yield* page.until("the projected command's line", (one) =>
+        outputRows(one).includes("inner-line"),
+      );
+      const live = outputRows(running);
+      expect(
+        ascending(
+          order(live, ["Before the call.", "Wrapper intro.", "Inner intro.", "inner-line"]),
+        ),
+      ).toBe(true);
+      expect(live.some((row) => row.includes("Inner outro."))).toBe(false);
+      inner.release.resolve();
+      yield* page.until("the wrapper's outro", (one) =>
+        outputRows(one).some((row) => row.includes("Wrapper outro.")),
+      );
+      other.release.resolve();
+      const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+      const rows = outputRows(settled);
+      const expected = [
+        "Before the call.",
+        "Wrapper intro.",
+        "Inner intro.",
+        "inner-line",
+        "Inner outro.",
+        "Wrapper outro.",
+      ];
+      expect(ascending(order(rows, expected))).toBe(true);
+      for (const line of expected) {
+        expect(everyRow(rows, line).length).toBe(1);
+      }
+    });
+
+    it(`reads content projected into a component's selected text around its command, ${where}`, function* () {
+      const inner = held(["inner-line"]);
+      const other = held(["other-line"]);
+      yield* commands({ "inner-command": inner, "other-command": other });
+      const components = yield* useTempDirectory("repl-round-selected-content-");
+      yield* writeTextFile(
+        join(components, "Wrapper.md"),
+        [
+          "Left out note.",
+          "",
+          "<Output>",
+          "Selected intro.",
+          "",
+          "<Content />",
+          "",
+          "Selected outro.",
+          "</Output>",
+          "",
+          "Left out end.",
+          "",
+        ].join("\n"),
+      );
+      const page = yield* useReplPage({ size: TALL, includes: [components] });
+      yield* submit(
+        page,
+        written(inside, [
+          "<Wrapper>",
+          "Inner intro.",
+          "",
+          "```sh exec",
+          "inner-command",
+          "```",
+          "</Wrapper>",
+        ]),
+      );
+      yield* inner.started.operation;
+      if (inside) {
+        yield* other.started.operation;
+      }
+      const running = yield* page.until("the projected command's line", (one) =>
+        outputRows(one).includes("inner-line"),
+      );
+      const live = outputRows(running);
+      expect(
+        ascending(
+          order(live, ["Before the call.", "Selected intro.", "Inner intro.", "inner-line"]),
+        ),
+      ).toBe(true);
+      expect(live.some((row) => row.includes("Left out"))).toBe(false);
+      inner.release.resolve();
+      yield* page.until("the selected outro", (one) =>
+        outputRows(one).some((row) => row.includes("Selected outro.")),
+      );
+      other.release.resolve();
+      const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+      const rows = outputRows(settled);
+      const expected = [
+        "Before the call.",
+        "Selected intro.",
+        "Inner intro.",
+        "inner-line",
+        "Selected outro.",
+      ];
+      expect(ascending(order(rows, expected))).toBe(true);
+      for (const line of expected) {
+        expect(everyRow(rows, line).length).toBe(1);
+      }
+      expect(rows.some((row) => row.includes("Left out"))).toBe(false);
+    });
+
+    it(`previews nothing of content a component leaves out of its Output, ${where}`, function* () {
+      const dropped = held(["dropped-line"]);
+      const other = held(["other-line"]);
+      yield* commands({ "dropped-command": dropped, "other-command": other });
+      const components = yield* useTempDirectory("repl-round-dropped-content-");
+      yield* writeTextFile(
+        join(components, "Wrapper.md"),
+        ["<Output>", "Kept text.", "</Output>", "", "<Content />", ""].join("\n"),
+      );
+      const page = yield* useReplPage({ size: TALL, includes: [components] });
+      yield* submit(
+        page,
+        written(inside, [
+          "<Wrapper>",
+          "Dropped intro.",
+          "",
+          "```sh exec",
+          "dropped-command",
+          "```",
+          "</Wrapper>",
+        ]),
+      );
+      yield* dropped.started.operation;
+      if (inside) {
+        yield* other.started.operation;
+      }
+      const running = yield* page.until("the dropped command's line", (one) =>
+        outputRows(one).includes("dropped-line"),
+      );
+      const live = outputRows(running);
+      expect(live.some((row) => row.includes("Dropped intro."))).toBe(false);
+      dropped.release.resolve();
+      other.release.resolve();
+      const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+      const rows = outputRows(settled);
+      expect(rows.some((row) => row.includes("Dropped intro."))).toBe(false);
+      expect(rows.some((row) => row.includes("Kept text."))).toBe(true);
+    });
+  }
+
+  it("reads content projected twice, each time around its own command", function* () {
+    const encoder = new TextEncoder();
+    const second = withResolvers<void>();
+    const holding = withResolvers<void>();
+    let run = 0;
+    yield* API.Process.around({
+      *exec([options], next) {
+        if ((options.command.at(-1)?.trim() ?? "") !== "twice-command") {
+          return yield* next(options);
+        }
+        run += 1;
+        yield* Stdio.operations.stdout(encoder.encode(`twice-run-${run}\n`));
+        if (run === 2) {
+          holding.resolve();
+          yield* second.operation;
+        }
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const components = yield* useTempDirectory("repl-round-twice-");
+    yield* writeTextFile(
+      join(components, "Twice.md"),
+      ['<Each in={[1, 2]} let="n">', "Pass {n}.", "", "<Content />", "", "</Each>", ""].join("\n"),
+    );
+    const page = yield* useReplPage({ size: TALL, includes: [components] });
+    yield* submit(
+      page,
+      [
+        "Before the passes.",
+        "",
+        "<Twice>",
+        "Projected.",
+        "",
+        "```sh exec",
+        "twice-command",
+        "```",
+        "</Twice>",
+      ].join("\n"),
+    );
+    yield* holding.operation;
+    const live = outputRows(
+      yield* page.until("the second run's line", (one) => outputRows(one).includes("twice-run-2")),
+    );
+    const projected = everyRow(live, "Projected.");
+    expect(projected.length).toBe(2);
+    expect(
+      ascending([
+        live.indexOf("Before the passes."),
+        live.indexOf("Pass 1."),
+        projected[0],
+        live.indexOf("twice-run-1"),
+        live.indexOf("Pass 2."),
+        projected[1],
+        live.indexOf("twice-run-2"),
+      ]),
+    ).toBe(true);
+    second.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    const done = everyRow(rows, "Projected.");
+    expect(done.length).toBe(2);
+    expect(
+      ascending([
+        rows.indexOf("Pass 1."),
+        done[0],
+        rows.indexOf("twice-run-1"),
+        rows.indexOf("Pass 2."),
+        done[1],
+        rows.indexOf("twice-run-2"),
+      ]),
+    ).toBe(true);
+  });
+});
