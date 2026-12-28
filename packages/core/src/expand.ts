@@ -390,7 +390,19 @@ export interface FollowedRendering {
   readonly from: () => number;
   /** The request that opened the region, or none for the root's. */
   readonly region?: ComponentExpansionRequest;
+  /** Of what the region holds, what it will render: all of it, unless given. */
+  readonly keep?: (segments: Segment[]) => Segment[];
 }
+
+/**
+ * The buffer a root that selects an `<Output>` renders into, where a host
+ * captures its terminal. Only the root's own `<Output>` regions are read from
+ * it, and only what they select.
+ */
+export const SelectedRoot = createContext<Segment[] | undefined>(
+  "@executablemd/core:selected-root",
+  undefined,
+);
 
 export const FollowedRendering = createContext<FollowedRendering | undefined>(
   "@executablemd/core:followed-rendering",
@@ -403,7 +415,8 @@ function* leadOf(result: Segment[]): Operation<CodeBlockLead | undefined> {
   if (followed === undefined || followed.buffer !== result) {
     return undefined;
   }
-  const text = renderSegments(result.slice(followed.from()));
+  const held = result.slice(followed.from());
+  const text = renderSegments(followed.keep?.(held) ?? held);
   return {
     length: text.length,
     ...((yield* retainsOptionalText(text)) ? { text } : {}),
@@ -1425,11 +1438,27 @@ function* expandListSegments(
           }
           const selected: OutputFrame = { ...outputFrame, active: true };
           (yield* terminalCaptures(environment?.sourceSegments))?.body(segment.children);
+          const regionStart = result.length;
           const empty: Segment = { type: "text", content: "" };
           result.push(empty);
           markSelection(selected, [empty], [selected.source]);
+          // In the root's own <Output>, what the root will emit before a block
+          // here is what earlier regions selected and this region so far.
+          const root = (yield* SelectedRoot.get()) === result && outputFrame.source === "";
           yield* scoped(function* () {
             yield* ErrorMode.set("output");
+            if (root) {
+              yield* FollowedRendering.set({
+                buffer: result,
+                from: () => 0,
+                keep: (segments) =>
+                  segments.filter(
+                    (one, at) =>
+                      at >= regionStart ||
+                      outputFrame.marks.get(one)?.includes(outputFrame.source) === true,
+                  ),
+              });
+            }
             yield* expandSegmentsWithin(
               segment.children,
               parentMeta,
