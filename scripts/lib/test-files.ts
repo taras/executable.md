@@ -17,6 +17,12 @@ export const MARKDOWN_SUITES = "examples/adversarial-implementation/tests/";
 /** The directory target of the REPL Bench journeys, which no runtime corpus includes. */
 export const BENCH_JOURNEYS = "examples/repl-bench/journeys/";
 
+/** Workflow test paths omitted from automatic runtime selection during the freeze. */
+export const MANUAL_ONLY_TEST_PREFIX = "packages/workflow/tests/";
+
+/** The portable Workflow test retained in automatic runtime selection. */
+export const MANUAL_ONLY_TEST_ARTIFACT = `${MANUAL_ONLY_TEST_PREFIX}xmd-artifact.test.ts`;
+
 interface RootManifest {
   workspace: string[];
 }
@@ -54,10 +60,7 @@ export function isMarkdownSuite(file: string): boolean {
 
 /** Workflow tests that require an explicit selection instead of a runtime corpus. */
 export function isManualOnlyTestFile(file: string): boolean {
-  return (
-    file.startsWith("packages/workflow/tests/") &&
-    file !== "packages/workflow/tests/xmd-artifact.test.ts"
-  );
+  return file.startsWith(MANUAL_ONLY_TEST_PREFIX) && file !== MANUAL_ONLY_TEST_ARTIFACT;
 }
 
 /**
