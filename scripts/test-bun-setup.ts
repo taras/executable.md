@@ -1761,17 +1761,17 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           let readerActive = true;
           let readerIterations = 0;
           const readerErrors: string[] = [];
+          const readerSizes = new Set<number>();
 
           const readerLoop = (async () => {
             while (readerActive) {
               try {
-                // The old and new executables are the same size, so any other size is a torn one.
-                // Reading the bytes would hold the file open, which can block its rename on Windows.
+                // Stat keeps the target closed so Windows can replace it.
                 const binStat = await lstatOrNone(concBinAPath);
-                if (!binStat?.isFile() || binStat.size !== oldBinSize) {
-                  readerErrors.push(
-                    `torn or missing concurrent binary at ${concBinAPath}: ${String(binStat?.size)} of ${oldBinSize} bytes`,
-                  );
+                if (binStat?.isFile()) {
+                  readerSizes.add(binStat.size);
+                } else {
+                  readerErrors.push(`concurrent binary disappeared: ${concBinAPath}`);
                 }
                 // Resolve member dependencies directly during overlap.
                 const webRemarkPath = join(
@@ -1821,21 +1821,30 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               `[f7:overlap] concurrent builds did not overlap (A=${buildA.startMs}..${buildA.endMs}, B=${buildB.startMs}..${buildB.endMs})`,
             );
           }
-          if (readerIterations === 0 || readerErrors.length > 0) {
-            throw new Error(
-              `[f7:reader] iterations=${readerIterations} errors=${readerErrors.slice(0, 5).join("; ")}`,
-            );
-          }
           const newBinAStat = await lstatOrNone(concBinAPath);
           const newBinBStat = await lstatOrNone(concBinBPath);
           if (
             !newBinAStat?.isFile() ||
-            newBinAStat.size !== oldBinSize ||
+            newBinAStat.size <= 0 ||
             !newBinBStat?.isFile() ||
             newBinBStat.size <= 0
           ) {
             throw new Error(
               `[f7:outputs] unexpected concurrent binary sizes: old=${oldBinSize} A=${String(newBinAStat?.size)} B=${String(newBinBStat?.size)}`,
+            );
+          }
+          // The replacement can have a different size. A sample must match
+          // one of the complete executables.
+          for (const size of readerSizes) {
+            if (size !== oldBinSize && size !== newBinAStat.size) {
+              readerErrors.push(
+                `torn concurrent binary at ${concBinAPath}: ${size} bytes, expected ${oldBinSize} or ${newBinAStat.size}`,
+              );
+            }
+          }
+          if (readerIterations === 0 || readerErrors.length > 0) {
+            throw new Error(
+              `[f7:reader] iterations=${readerIterations} errors=${readerErrors.slice(0, 5).join("; ")}`,
             );
           }
           // Verify both concurrent binaries work and sentinels survived with zero leaked staging files.
@@ -2087,7 +2096,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           }
 
           console.log(
-            `[phase 5/6] passed F7 overlapping offline builds (overlap=${overlapMs}ms, readerChecks=${readerIterations}, 0 state diffs) and F3 3-policy transfer proof`,
+            `[phase 5/6] passed F7 overlapping offline builds (overlap=${overlapMs}ms, readerChecks=${readerIterations}, oldBytes=${oldBinSize}, replacementBytes=${newBinAStat.size}, 0 state diffs) and F3 3-policy transfer proof`,
           );
         } finally {
           await concRegistry.close();
