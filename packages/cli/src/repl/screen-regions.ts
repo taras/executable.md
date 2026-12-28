@@ -460,6 +460,12 @@ function screenPlacement(
   if (key === "draft:format" || key === "draft:close") {
     return { region: DRAFT_DISCARD_REGION, ...(key === "draft:close" ? { entry: 0 } : {}) };
   }
+  if (key === "draft:discard:cancel" || key === "draft:discard:confirm") {
+    return {
+      region: DRAFT_DISCARD_REGION,
+      ...(key === "draft:discard:cancel" ? { entry: 0 } : {}),
+    };
+  }
   if (key === "draft:send" || key === "draft:pause" || key === "draft:stop") {
     return { region: ROUND_ACTIONS_REGION, ...(key === "draft:send" ? { entry: 0 } : {}) };
   }

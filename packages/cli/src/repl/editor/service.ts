@@ -168,6 +168,8 @@ const REFUSED: ReadonlyMap<FilesReason, string> = new Map<FilesReason, string>([
   ["permission-denied", "is not a file Sidekick may read"],
 ]);
 
+const CHANGED_ON_DISK = "Changed on disk";
+const DELETED_ON_DISK = "Deleted on disk";
 const NOT_NOW = "Not now";
 const DISCARD = "Discard";
 const SAVE_AND_OPEN = "Save and open";
@@ -374,26 +376,26 @@ function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
   switch (document.asking) {
     case "close":
       return [
-        button("keep", "Keep editing"),
-        button("save-close", "Save and close", "commit"),
-        button("drop", "Close without saving", "discard"),
+        button("keep", "Cancel"),
+        button("save-close", "Save", "commit"),
+        button("drop", "Discard", "discard"),
       ];
     case "switch":
       return isEdited(document)
         ? [
-            button("keep", "Keep editing"),
-            button("save-open", "Save and open", "commit"),
-            button("drop-open", "Discard and open", "discard"),
+            button("keep", "Cancel"),
+            button("save-open", "Save", "commit"),
+            button("drop-open", "Discard", "discard"),
           ]
-        : [button("keep", "Keep editing"), button("drop-open", "Open anyway", "discard")];
+        : [button("keep", "Cancel"), button("drop-open", "Open anyway", "discard")];
     case "changed":
       return [
-        button("keep", "Keep editing"),
-        button("reload", "Reload"),
-        button("overwrite", "Overwrite"),
+        button("keep", "Cancel"),
+        button("reload", "Reload", "discard"),
+        button("overwrite", "Overwrite", "discard"),
       ];
     case "deleted":
-      return [button("keep", "Keep editing"), button("overwrite", "Save anyway")];
+      return [button("keep", "Cancel"), button("overwrite", "Save", "commit")];
     case undefined: {
       const { past, future } = document.history;
       return [
@@ -409,9 +411,9 @@ function controlsOf(document: OpenDocument): readonly ReplDocumentControl[] {
 
 function noticeOf({ asking, notice }: OpenDocument): ReplDocumentNotice | undefined {
   return asking === "changed"
-    ? refused("Changed on disk since you opened it")
+    ? refused(CHANGED_ON_DISK)
     : asking === "deleted"
-      ? refused("Deleted on disk since you opened it")
+      ? refused(DELETED_ON_DISK)
       : notice;
 }
 
@@ -551,21 +553,11 @@ function passageReadingOf(
 }
 
 function questionOf(document: OpenDocument): string | undefined {
-  if (document.asking === "close") {
-    return `Save your changes to ${document.path}?`;
+  if (document.asking === "close" || (document.asking === "switch" && isEdited(document))) {
+    return "Save changes?";
   }
   if (document.asking === "switch" && document.pendingSwitch !== undefined) {
-    const edited = isEdited(document);
-    const queued =
-      document.passage?.kind === "running" &&
-      (document.passage.status.state === "queued" || document.passage.status.state === "held");
-    if (edited && queued) {
-      return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits and a queued change, and opening drops it.`;
-    }
-    if (queued) {
-      return `Open ${document.pendingSwitch.path} instead? ${document.path} has a queued change, and opening drops it.`;
-    }
-    return `Open ${document.pendingSwitch.path} instead? ${document.path} has unsaved edits.`;
+    return `Open ${document.pendingSwitch.path} instead? ${document.path} has a queued change, and opening drops it.`;
   }
   return undefined;
 }
@@ -2255,11 +2247,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               caret: restoredCaret,
               line: restoredLine,
               history: NO_HISTORY,
-              notice: refused(
-                missing
-                  ? "Deleted on disk since you opened it"
-                  : "Changed on disk since you opened it",
-              ),
+              notice: refused(missing ? DELETED_ON_DISK : CHANGED_ON_DISK),
             },
             false,
           );

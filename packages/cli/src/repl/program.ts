@@ -135,10 +135,11 @@ import {
   documentPassageControlRowCount,
   documentPassageRowCount,
   passageControlCells,
+  documentAsked,
+  DOCUMENT_QUESTION_INSET,
   documentVisible,
   DOCUMENT_WINDOW,
   documentControlled,
-  documentTextVisible,
   DRAFT_WINDOW,
   wheelDestination,
   createChatPreparationStore,
@@ -301,6 +302,7 @@ import {
   profileFor,
   roundActivityRows,
   roundFooterWidth,
+  WORKSPACE_DRAFT_GAP,
   routeDrawerRect,
   skeletonOps,
   workspaceMessageRows,
@@ -3814,7 +3816,16 @@ function* drive(
           const caret = documents.current?.caret;
           yield* requestClipboardCopy(caret === undefined ? "" : selectedText(caret));
         } else if (action.kind === "type") {
+          const asked = documents.current?.prompting === true;
           documents.edit({ kind: "type", text: action.text });
+          if (asked && documents.current?.prompting !== true) {
+            // Typed from the answers to a disk conflict, the text takes the keys back.
+            state = Object.freeze({
+              ...state,
+              restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_INPUT }),
+            });
+            yield* remount();
+          }
         } else if (action.kind === "erase") {
           documents.edit({ kind: "erase" });
         } else if (documents.current !== undefined) {
@@ -4668,6 +4679,36 @@ function* drive(
           moved: boolean;
         };
     let activeDrag: ActiveDrag | undefined;
+    /**
+     * Where a press just asked a question in place, and until when a second press
+     * there is the rest of the same double-click rather than an answer.
+     */
+    let askedAt: { readonly at: ReplPointerAt; readonly until: number } | undefined;
+    /** Whether the draft or the document is asking a question in its action row. */
+    const asking = (): boolean =>
+      state.confirmingDiscard === true || documents?.current?.prompting === true;
+    /**
+     * What a press on the text does while its question stands: it answers Cancel,
+     * with the caret where the press landed.
+     */
+    function* cancelAsked(hit: ReplEditorHit): Operation<void> {
+      if (hit.purpose === "draft" && state.confirmingDiscard === true) {
+        state = Object.freeze({
+          ...state,
+          confirmingDiscard: false,
+          draftCaret: caretFor(state.draft, {
+            value: state.draft,
+            offset: hit.cell.start,
+            ...(hit.cell.backward ? { backward: true } : {}),
+          }),
+          restore: Object.freeze({ kind: "reveal" as const, key: "footer:input" }),
+        });
+      }
+      if (hit.purpose === "document" && documents?.current?.prompting === true) {
+        yield* documents.use("keep");
+        state = documentControlled(state, documents.current, "keep");
+      }
+    }
     /** When a selection being made with the keyboard counts as chosen. */
     let selectionSettlesAt: number | undefined;
     let followHover: ReplPointerAt | undefined;
@@ -5127,6 +5168,16 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "pointer") {
+          const pressed = yield* ReplClock.operations.now();
+          const repeated =
+            askedAt !== undefined &&
+            pressed < askedAt.until &&
+            askedAt.at.column === wake.event.at.column &&
+            askedAt.at.row === wake.event.at.row;
+          askedAt = undefined;
+          if (repeated) {
+            continue;
+          }
           const hadFocusPrefix = focusPrefix;
           const hadHighlight = activeDrag?.kind === "readable" && activeDrag.moved;
           focusPrefix = false;
@@ -5156,6 +5207,7 @@ function* drive(
               : hitEditor(committedFrame, wake.event.at);
           if (editorHit !== undefined) {
             skipFrame = false;
+            yield* cancelAsked(editorHit);
             activeDrag = {
               kind: "editor",
               hit: editorHit,
@@ -5191,8 +5243,12 @@ function* drive(
           skipFrame = false;
           activeDrag = undefined;
           if (aimed !== undefined) {
+            const before = asking();
             if (yield* act(aimed)) {
               departing = true;
+            }
+            if (!before && asking()) {
+              askedAt = { at: wake.event.at, until: pressed + DOUBLE_CLICK_SECONDS };
             }
           }
         } else if (wake.event.kind === "pointer-move") {
@@ -5305,6 +5361,8 @@ function* drive(
         } else if (wake.event.kind === "input") {
           skipFrame = false;
           activeDrag = undefined;
+          // A key between two presses makes them two clicks.
+          askedAt = undefined;
           const delivered = wake.event.event;
           if (delivered === undefined) {
             continue;
@@ -7722,6 +7780,9 @@ type ReplCompose = (size: ReplTerminalSize) => Operation<ReplView>;
  */
 const PREPARATIONS = 8;
 
+/** How soon a second press on the same cell is the second half of a double-click. */
+const DOUBLE_CLICK_SECONDS = 0.5;
+
 /** How long a keyboard selection stands still before its passage is offered to Sidekick. */
 const SELECTION_SETTLE_SECONDS = 0.25;
 
@@ -8237,15 +8298,37 @@ export function* prepareFrame(
     }
     actionRefusal = fitted.value.text;
   }
-  const question = documentVisible(view) ? view.live.document?.question : undefined;
-  const documentQuestion =
-    question === undefined
+  const documentAsks = documentVisible(view)
+    ? documentAsked(view.live.document, profileFor(view.size) === "narrow")
+    : undefined;
+  // The question starts the row its answers end where it fits there whole, and
+  // takes the rows above them where it does not.
+  const askedRoom = (roundFooterWidth(widths.surface) ?? 0) - DOCUMENT_QUESTION_INSET;
+  const answerCells = (view.live.document?.controls ?? []).reduce(
+    (cells, { label }) => cells + WORKSPACE_DRAFT_GAP + label.length + 2,
+    0,
+  );
+  const besideQuestion =
+    documentAsks === undefined
       ? Ok(undefined)
       : yield* fitPlain(
           renderer,
           view.size,
-          [{ key: "document:question", text: question }],
-          (roundFooterWidth(widths.surface) ?? 0) - BODY_GUTTER,
+          [{ key: "document:question", text: documentAsks }],
+          askedRoom - answerCells,
+        );
+  if (!besideQuestion.ok) {
+    return besideQuestion;
+  }
+  const questionBeside = besideQuestion.value?.length === 1;
+  const documentQuestion =
+    documentAsks === undefined || questionBeside
+      ? besideQuestion
+      : yield* fitPlain(
+          renderer,
+          view.size,
+          [{ key: "document:question", text: documentAsks }],
+          askedRoom,
         );
   if (!documentQuestion.ok) {
     return documentQuestion;
@@ -8269,7 +8352,6 @@ export function* prepareFrame(
   const help =
     !workspace ||
     !modalOpen(view) ||
-    (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
     // A live permission and the entry's own question show what is asked and
     // the controls that answer it, without a block of key instructions.
     view.selection.drawers.at(-1)?.kind === "live-permission" ||
@@ -8423,7 +8505,9 @@ export function* prepareFrame(
     ...(sourceRows === undefined ? {} : { sourceRows }),
     timeline,
     actionRefusal,
-    ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
+    ...(questionRows === undefined
+      ? {}
+      : { documentQuestion: questionRows, documentQuestionBeside: questionBeside }),
     ...(noticeRows === undefined ? {} : { documentNotice: noticeRows }),
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
@@ -8950,7 +9034,7 @@ export function* prepareFrame(
   if (
     view.live.document !== undefined &&
     view.documentFit !== undefined &&
-    documentTextVisible(view) &&
+    documentVisible(view) &&
     measuredDocumentWidth > 0
   ) {
     documentWidth = measuredDocumentWidth;
@@ -9128,7 +9212,9 @@ export function* prepareFrame(
     message: shown,
     guidance: guidanceRows,
     actionRefusal,
-    ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
+    ...(questionRows === undefined
+      ? {}
+      : { documentQuestion: questionRows, documentQuestionBeside: questionBeside }),
     ...(noticeRows === undefined ? {} : { documentNotice: noticeRows }),
     drawerHelp,
     refusal: refusalRows,
@@ -9240,7 +9326,7 @@ export function* prepareFrame(
     return Ok(undefined);
   };
   const documentAskVisible =
-    documentTextVisible(view) &&
+    documentVisible(view) &&
     view.live.document?.passage?.kind === "drafting" &&
     (editors.get(DOCUMENT_INPUT)?.inlineGap?.rows ?? 0) > 0;
   // A question's fields can appear only after admission.
@@ -9251,7 +9337,7 @@ export function* prepareFrame(
     !modalOpen(view) &&
     editors.has("sidekick:message") &&
     (!view.state.draftOpen || editors.has("footer:input")) &&
-    (!documentTextVisible(view) ||
+    (!documentVisible(view) ||
       (editors.has(DOCUMENT_INPUT) && (!documentAskVisible || editors.has(DOCUMENT_ASK_INPUT))));
   if (!editorsPrepared) {
     const edited = yield* collect(presentationFor(view, context).descriptions);

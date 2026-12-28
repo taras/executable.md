@@ -64,6 +64,8 @@ export type ReplAction =
   | { readonly kind: "undo-format" }
   | { readonly kind: "close-round-draft" }
   | { readonly kind: "confirm-discard" }
+  /** Answer the draft's discard question by keeping the draft as it is. */
+  | { readonly kind: "cancel-discard" }
   | { readonly kind: "retry-restore" }
   | { readonly kind: "show-restore-error" }
   | { readonly kind: "close-error-details" }
