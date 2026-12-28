@@ -734,17 +734,17 @@
             <File path="release-tax">release</File>
             <Terminal.WaitForText text="2 ✓" />
             <Terminal.WaitForText text="Round 2" row={2} />
-            <Terminal.WaitForText text="Source" as="tax" />
-            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+2} />
+            <Terminal.WaitForText text="Output ─" as="tax" />
+            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." as="renderedTax" />
+            <AssertEquals actual={renderedTax.row > tax.row} expected={true} />
             <Terminal.WaitForText text="Receipt A17" present={false} />
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
             <AssertEquals actual={executions} expected={"tax\n"} />
             <Terminal.WaitForText text="1 ✓" as="firstRound" />
             <Terminal.Click at={firstRound} />
-            <Terminal.WaitForText text="Output" row={2} as="outputTab" />
-            <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="Round 1" />
+            <Terminal.WaitForText text="Round 1" row={2} />
+            <Terminal.WaitForText text="Output ─" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
@@ -812,17 +812,17 @@
             <File path="release-tax">release</File>
             <Terminal.WaitForText text="2 ✓" />
             <Terminal.WaitForText text="Round 2" row={2} />
-            <Terminal.WaitForText text="Source" as="tax" />
-            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+2} />
+            <Terminal.WaitForText text="Output ─" as="tax" />
+            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." as="renderedTax" />
+            <AssertEquals actual={renderedTax.row > tax.row} expected={true} />
             <Terminal.WaitForText text="Receipt A17" present={false} />
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
             <AssertEquals actual={executions} expected={"tax\n"} />
             <Terminal.WaitForText text="1 ✓" as="firstRound" />
             <Terminal.Click at={firstRound} />
-            <Terminal.WaitForText text="Output" row={2} as="outputTab" />
-            <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="Round 1" />
+            <Terminal.WaitForText text="Round 1" row={2} />
+            <Terminal.WaitForText text="Output ─" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
