@@ -69,6 +69,13 @@ function sourceRow(page: ReplPage, text: string, below = 0): Row {
 
 describe("Source execution indicators", () => {
   beforeEach(journalBeforeEach(OWNER));
+  beforeEach(function* () {
+    yield* API.Env.around({
+      *env([name], next) {
+        return name === "NO_COLOR" ? "" : yield* next(name);
+      },
+    });
+  });
 
   it("marks a failure inside Try while Catch runs, and keeps the rail once the Round settles", function* () {
     const gate = withResolvers<void>();

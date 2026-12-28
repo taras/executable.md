@@ -78,7 +78,10 @@ function* running(size: ReplTerminalSize): Operation<Held> {
     *release() {
       more.resolve();
       gate.resolve();
-      yield* page.until("Round 1 settled", (one) => railMark(one, 1) === RAIL.ok);
+      yield* page.until(
+        "the settled Round without an activity row",
+        (one) => railMark(one, 1) === RAIL.ok && !one.shows("● Round 1"),
+      );
     },
   };
 }
