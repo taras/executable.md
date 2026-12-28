@@ -6367,38 +6367,38 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
         one.rows.findIndex((row) => /^[│ ]*Output ─{4,}/.test(row));
       const inOutput = (one: ScreenReading, text: string) =>
         one.rows.slice(headingOf(one) + 1).some((row) => row.includes(text));
-      const output = (one: ScreenReading) => ({ column: 4, row: headingOf(one) + 1 });
-      // Five rows of Output: its heading, then the label with its long line.
-      yield* reveal(
-        page,
-        "the narrow entry heading",
-        (one) => inOutput(one, "Entrymark heading"),
-        output,
-        "up",
-      );
-      yield* reveal(
-        page,
-        "the narrow entry label",
-        (one) => inOutput(one, "entrylabel") && inOutput(one, "entry-long/"),
-        output,
-        "down",
-      );
+      const readOutput = function* (
+        what: string,
+        holds: (one: ScreenReading) => boolean,
+      ): Operation<void> {
+        for (let step = 0; step < 40 && !holds(page.screen()); step += 1) {
+          const index = page.screen().index;
+          yield* page.key("ArrowDown");
+          yield* page.until(what, (one) => one.index > index || holds(one));
+        }
+        yield* page.until(what, holds);
+      };
+      // Read a row at a time so a wheel step cannot skip the frame where all
+      // fragments of the wrapped destination fit in the five Output rows.
+      let index = page.screen().index;
+      yield* page.click({ column: 6, row: headingOf(page.screen()) - 4 });
+      yield* page.until("the Source reading accepts the pointer", (one) => one.index > index);
+      index = page.screen().index;
+      yield* page.key("Tab");
+      yield* page.until("the Output reading accepts focus", (one) => one.index > index);
+      yield* page.key("Home");
+      yield* page.until("the narrow entry heading", (one) => inOutput(one, "Entrymark heading"));
+      yield* readOutput("the narrow entry label", (one) => inOutput(one, "entrylabel"));
       const entryLabel = formatted(page, page.screen(), "entrylabel");
       expect(inkAt(page, entryLabel).attrs).toContain(4);
-      yield* reveal(
-        page,
-        "the end of the narrow Output destination",
-        (one) => inOutput(one, "-end)"),
-        output,
-        "down",
+      yield* readOutput(
+        "the wrapped narrow Output destination",
+        (one) => inOutput(one, "entry-long/") && inOutput(one, "-end)"),
       );
       readsWrappedDestination(page, "entry");
-      yield* reveal(
-        page,
+      yield* readOutput(
         "the narrow entry fence",
-        (one) => inOutput(one, "# entryfence *literal*"),
-        output,
-        "down",
+        (one) => inOutput(one, "# entryfence *literal*") && inOutput(one, "entryfence indent"),
       );
       const narrowFence = cellsOf(
         page,

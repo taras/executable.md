@@ -132,16 +132,16 @@ describe("wheel real consumers", () => {
       (one) => one.shows("Work row 0") && !one.shows("New round draft"),
     );
     const sourceRow = page.screen().rows.findIndex((row) => row.includes("Work row 0"));
-  const at = { row: sourceRow, column: page.screen().rows[sourceRow].indexOf("Work row 0") };
-  const outputAtEnd = panelShows(page, "output", "Work row 69");
-  const outputAtStart = panelShows(page, "output", "Work row 0");
-  yield* wheel(page, "down", at);
-  expect(panelShows(page, "source", "Work row 0")).toBe(false);
-  expect(panelShows(page, "source", "Work row 3")).toBe(true);
-  expect(panelShows(page, "output", "Work row 69")).toBe(outputAtEnd);
-  expect(panelShows(page, "output", "Work row 0")).toBe(outputAtStart);
-  yield* wheel(page, "up", at);
-  expect(panelShows(page, "source", "Work row 0")).toBe(true);
+    const at = { row: sourceRow, column: page.screen().rows[sourceRow].indexOf("Work row 0") };
+    const outputAtEnd = panelShows(page, "output", "Work row 69");
+    const outputAtStart = panelShows(page, "output", "Work row 0");
+    yield* wheel(page, "down", at);
+    expect(panelShows(page, "source", "Work row 0")).toBe(false);
+    expect(panelShows(page, "source", "Work row 3")).toBe(true);
+    expect(panelShows(page, "output", "Work row 69")).toBe(outputAtEnd);
+    expect(panelShows(page, "output", "Work row 0")).toBe(outputAtStart);
+    yield* wheel(page, "up", at);
+    expect(panelShows(page, "source", "Work row 0")).toBe(true);
     expect(page.screen().focuses("Round 1")).toBe(true);
     // Tab enters Source, then Output; each reading's keys scroll only it.
     yield* key(page, "Tab");
