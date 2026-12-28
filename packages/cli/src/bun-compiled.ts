@@ -30,8 +30,11 @@ await runBunHost({
     build: `${XMD_VERSION}+${BRIDGE_PROGRAM}`,
     workers: { codex: () => runCodexBridge(XMD_VERSION) },
   },
-  // A standalone executable, which is what its upgrade provenance calls it too.
-  usage: { host: "compiled", xmd: { version: XMD_VERSION } },
+  // A standalone executable, which is the form its upgrade provenance names too.
+  // It measures only the turns it answers for itself: a Claude or a custom
+  // carried adapter runs here exactly as it did before this copy carried a
+  // worker, and retains usage on the hosts that already collected it.
+  usage: { host: "compiled", xmd: { version: XMD_VERSION }, measures: "bridges" },
   upgrade: {
     provenance: process.platform === "win32" ? "compiled-windows" : "compiled",
     currentVersion: XMD_VERSION,

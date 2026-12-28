@@ -3577,8 +3577,15 @@ function* useAcpxProviderState(
                       }),
                 });
                 activeTurns.add(turn);
+                // A host that measures only its own bridged turns is read
+                // through the same seam that names the adapter a turn's usage
+                // belongs to, so what is collected and what it is attributed to
+                // cannot disagree.
+                const measured =
+                  promptUsageHost?.measures !== "bridges" ||
+                  launchesBridge(entry.runtime.registry, agentName);
                 const usage: TurnUsage | undefined =
-                  reportUsage === undefined || promptUsageHost === undefined
+                  reportUsage === undefined || promptUsageHost === undefined || !measured
                     ? undefined
                     : turnUsage(attemptUsage.report, {
                         agent: agentName,

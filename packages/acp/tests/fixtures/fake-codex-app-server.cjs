@@ -317,8 +317,16 @@ function compactions(threadId, turnId) {
  * The token readings a real App Server reports as a turn's internal requests
  * finish, when a case scripts them: each carries the last request's reading and
  * the thread's running total.
+ *
+ * `FAKE_CODEX_TOKEN_USAGE_TURNS=first` reports them for a thread's first turn
+ * only, which is the ordinary case of a turn the backend reports no reading for
+ * — a client then has to say what *that* turn spent, not what the one before it
+ * did.
  */
 function readings(threadId, turnId) {
+  if (process.env.FAKE_CODEX_TOKEN_USAGE_TURNS === "first" && !turnId.endsWith(":1")) {
+    return;
+  }
   for (const tokenUsage of JSON.parse(process.env.FAKE_CODEX_TOKEN_USAGE ?? "[]")) {
     send({
       jsonrpc: "2.0",
@@ -327,6 +335,56 @@ function readings(threadId, turnId) {
     });
   }
 }
+
+/**
+ * The elicitations an MCP server and a tool ask the client, when
+ * `FAKE_CODEX_ELICITATION` asks for them (#1834).
+ *
+ * A real App Server asks these of whichever client is attached, and acts on the
+ * answer. What came back — a result or a JSON-RPC error code in place of one —
+ * is appended to `events.jsonl` as `question-answer`, which is what makes the
+ * difference between a cancelled question and a failed one assertable.
+ */
+const ELICITATION = process.env.FAKE_CODEX_ELICITATION;
+const questions = Object.create(null);
+let questioned = 0;
+
+function ask(threadId, turnId, answered) {
+  if (!ELICITATION) {
+    answered();
+    return;
+  }
+  let outstanding = 2;
+  const settle = () => {
+    outstanding -= 1;
+    if (outstanding === 0) {
+      answered();
+    }
+  };
+  for (const [method, params] of [
+    [
+      "mcpServer/elicitation/request",
+      {
+        serverName: "witness-server",
+        elicitationId: "elicitation-1",
+        mode: "form",
+        message: "ELICITATION_WITNESS",
+        requestedSchema: { type: "object", properties: { answer: { type: "string" } } },
+      },
+    ],
+    [
+      "item/tool/requestUserInput",
+      { itemId: "tool-question", tool: "witness-tool", questions: [{ id: "q1", prompt: "?" }] },
+    ],
+  ]) {
+    const id = `question-${(questioned += 1)}`;
+    questions[id] = { method, settle };
+    send({ jsonrpc: "2.0", id, method, params: { threadId, turnId, ...params } });
+  }
+}
+
+/** The turns held open for an interrupt, by the identity each was announced under. */
+const held = Object.create(null);
 
 let threads = 0;
 
@@ -372,7 +430,32 @@ function handle(message) {
     answered(decision);
     return;
   }
+  const question = message.method === undefined ? questions[String(message.id)] : undefined;
+  if (question !== undefined) {
+    delete questions[String(message.id)];
+    const answer = {
+      event: "question-answer",
+      method: question.method,
+      result: message.result ?? null,
+      error: message.error?.code ?? null,
+    };
+    event(answer);
+    log({ direction: "question", ...answer });
+    question.settle();
+    return;
+  }
   if (message.id === undefined) {
+    return;
+  }
+  if (message.method === "turn/interrupt") {
+    // What a backend does with an interrupt: it answers, and the turn it was
+    // running ends as interrupted rather than completed.
+    reply(message.id, {});
+    const end = held[message.params?.turnId];
+    if (end !== undefined) {
+      delete held[message.params?.turnId];
+      end();
+    }
     return;
   }
   if (WRITERS && writerTable(message)) {
@@ -567,6 +650,26 @@ function handle(message) {
             },
           });
         }, 60);
+      if (process.env.FAKE_CODEX_INTERRUPT) {
+        // A turn that is still working: it has already reported what it spent,
+        // and it ends only when the client interrupts it.
+        send({
+          jsonrpc: "2.0",
+          method: "item/agentMessage/delta",
+          params: { threadId, turnId, itemId: `message-${turnId}`, delta: "HELD_WITNESS" },
+        });
+        readings(threadId, turnId);
+        held[turnId] = () =>
+          send({
+            jsonrpc: "2.0",
+            method: "turn/completed",
+            params: {
+              threadId,
+              turn: { id: turnId, items: [], status: "interrupted", error: null },
+            },
+          });
+        return;
+      }
       if (APPROVAL) {
         approve(threadId, turnId, (decision) => {
           approvedCommand(threadId, turnId, decision);
@@ -574,7 +677,9 @@ function handle(message) {
         });
         return;
       }
-      complete();
+      // A turn that asked its questions ends once they are answered, so the
+      // answers are on the record before the prompt they belong to returns.
+      ask(threadId, turnId, complete);
       return;
     }
     case "review/start": {

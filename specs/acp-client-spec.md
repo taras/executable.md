@@ -1499,12 +1499,21 @@ an unmeasured build stays absent rather than borrowed from elsewhere. `host`
 names the kind of copy rather than the toolchain that built it: a standalone
 executable reports `compiled` whichever entrypoint it was compiled from, exactly
 as its upgrade provenance does, and a copy that states no host of its own —
-a source checkout running under Bun — retains no usage at all. A turn a
+a source checkout running under Bun — retains no usage at all. A copy may state
+that it measures only the turns it answers for a provider itself; a turn a
+carried adapter serves on such a copy then retains no usage, exactly as it does
+on a copy that states no host at all. Which turns are measured is a statement
+about collection and never about a record: a measured turn reports the same
+`host` either way. A turn a
 build answered for a provider itself — Adapter snapshots — names `xmd-bridge` as
 its `adapter` version with no digest, because no adapter release produced it and
 `xmd` beside it already says which build did. Its worker reads the backend's own
 readings and reports them the way the carried release does, so such a turn
-carries the same views with the same meanings, stated in the table below.
+carries the same views with the same meanings, stated in the table below. The
+reading belongs to the turn it was reported for and to no later one: a turn the
+backend reported none for reports a source that said null, never what the turn
+before it spent. That reading is reported on every response the worker answers
+with, including a cancelled one.
 
 Each reading is one source's own view, under the source's own counter names:
 
@@ -2005,9 +2014,25 @@ cancellation and agent message updates, the approvals its backend asks about,
 the command, edit and tool activity it reports, the compactions it confirms and
 the token readings it reports; it advertises neither embedded prompt context,
 images nor MCP transports. Replayed history on load, sign-in, slash commands,
-plan review, steering, MCP servers and their elicitations, and the provider's
+plan review, steering, MCP servers, and the provider's
 failure dialect are **absent on a host that answers for the provider itself** —
-not served elsewhere, because that host runs no archive to serve them.
+not served elsewhere, because that host runs no archive to serve them. A
+question only a client that declared it answers can answer — an MCP server's
+elicitation, a tool's own prompt — is answered with the same fail-safe the
+traced release answers it with when no such client is attached: the question is
+cancelled and carries no answer, rather than failing the tool call that asked
+it, because a backend reads a configured MCP server from the user's own
+configuration and not from anything XMD asked for.
+
+A worker starts its backend with the same structured vector a carried adapter is
+launched by: the selected host executable and one argument. Windows cannot
+execute the `.cmd` or `.bat` shim an npm installation resolves to, and the
+traced release runs its whole command line through a shell there for that
+reason; a worker passes such a shim to the command processor named by `ComSpec`
+as one argument of a vector instead, so a launcher path stays a path and never
+becomes command text. A shim path carrying command syntax is refused rather than
+quoted, because the processor would read it as syntax wherever it was placed.
+POSIX hosts, and Windows for a real executable, run the launcher directly.
 §Permissions, §The permission audit a turn retains, §Live tool activity,
 §Confirmed context compactions and §Prompt usage state what a turn such a host
 ran reports, and what each of them still leaves to the archive (#1834).

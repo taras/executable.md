@@ -19,7 +19,7 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
-import { each, ensure, stream, until } from "effection";
+import { each, ensure, spawn, stream, until } from "effection";
 import type { Operation } from "effection";
 import process from "node:process";
 import { join } from "node:path";
@@ -35,8 +35,10 @@ import type {
   AcpAgentRegistry,
   AcpRuntimeEvent,
   AcpRuntimeTurn,
+  AcpRuntimeTurnResult,
   CarriedAgentLaunch,
 } from "../src/acpx-runtime.ts";
+import { appServerVector } from "../src/codex-bridge.ts";
 import {
   adapterBridgeProgram,
   createEmbeddedAdapters,
@@ -524,5 +526,292 @@ describe(
         ]);
       });
     }
+  },
+);
+
+/**
+ * A registry whose live Codex vector is the production worker in a process of
+ * its own, driving the App Server double under the environment a case scripts.
+ *
+ * The released coordinate and the carried entry stay exactly what they are, so
+ * every row below differs from the carried one in the worker and in nothing
+ * else.
+ */
+function bridgedRegistry(dir: string, environment: readonly string[]): AcpAgentRegistry {
+  const entry = join(dir, "adapters", CODEX.sha256, "index.js");
+  return {
+    resolve: () =>
+      tagCarriedAgentArgv({
+        legacyCommand: `node "${entry}"`,
+        argv: ["node", entry],
+        live: [
+          "/usr/bin/env",
+          `CODEX_PATH=${FAKE_CODEX}`,
+          ...environment,
+          process.execPath,
+          "run",
+          "--allow-all",
+          WORKER_ENTRY,
+          BUILD,
+        ],
+        bridge: BUILD,
+      }),
+    list: () => ["codex"],
+  };
+}
+
+/** What the App Server double recorded, as the lines it recorded them on. */
+function* recorded(host: string): Operation<Record<string, unknown>[]> {
+  return (yield* readTextFile(host))
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line));
+}
+
+describe(
+  "Tier CB — what one turn of the worker's own reports about itself",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    it("CB7: a turn the backend reports no reading for reports none of its own", function* () {
+      const dir = yield* useTempDirectory("xmd-bridge-readings-");
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [
+        `FAKE_CODEX_TOKEN_USAGE=${READINGS}`,
+        // The ordinary case: the backend reports what the first turn spent and
+        // reports nothing for the second.
+        "FAKE_CODEX_TOKEN_USAGE_TURNS=first",
+      ]);
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "codex"),
+        agentRegistry: registry,
+        permissionMode: "approve-all",
+        nonInteractivePermissions: "deny",
+      });
+      yield* ensure(() => until(runtime.shutdown()));
+      const handle = yield* until(
+        runtime.ensureSession({
+          sessionKey: "bridged-readings",
+          agent: "codex",
+          mode: "persistent",
+        }),
+      );
+      const readings: (AcpRuntimeTurnResult | undefined)[] = [];
+      for (const requestId of ["first", "second"]) {
+        const turn = runtime.startTurn({
+          handle,
+          text: "say something",
+          requestId,
+          mode: "prompt",
+        });
+        for (const _event of yield* each(stream(turn.events))) {
+          yield* each.next();
+        }
+        readings.push(yield* until(turn.result));
+      }
+      expect(readings.map((result) => result?.status)).toEqual(["completed", "completed"]);
+
+      // The first turn's reading is the first turn's.
+      expect(readings[0]?.usage?.response).toEqual({
+        totalTokens: 155,
+        inputTokens: 60,
+        cachedReadTokens: 90,
+        outputTokens: 5,
+        thoughtTokens: 2,
+      });
+      // The second reports what the backend said about it — nothing — rather
+      // than what the first spent: a view of the same work is not additional
+      // spend, and a source that reported null is not a turn that cost zero.
+      expect(readings[1]?.usage?.response).toBe(null);
+      expect(readings[1]?.usage?.quota?.tokenCount).toBe(null);
+      expect(readings[1]?.usage?.quota?.modelUsage).toEqual([]);
+    });
+
+    it("CB8: a cancelled turn keeps the readings it had reached", function* () {
+      const dir = yield* useTempDirectory("xmd-bridge-cancel-");
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [
+        `FAKE_CODEX_TOKEN_USAGE=${READINGS}`,
+        // A turn that reports what it spent and then keeps working until the
+        // client interrupts it.
+        "FAKE_CODEX_INTERRUPT=1",
+      ]);
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "codex"),
+        agentRegistry: registry,
+        permissionMode: "approve-all",
+        nonInteractivePermissions: "deny",
+      });
+      yield* ensure(() => until(runtime.shutdown()));
+      const handle = yield* until(
+        runtime.ensureSession({ sessionKey: "bridged-cancel", agent: "codex", mode: "persistent" }),
+      );
+      const turn = runtime.startTurn({
+        handle,
+        text: "work until stopped",
+        requestId: "cancelled",
+        mode: "prompt",
+      });
+      let stopped = false;
+      for (const event of yield* each(stream(turn.events))) {
+        if (!stopped && event.type === "text_delta" && event.text.includes("HELD_WITNESS")) {
+          stopped = true;
+          // Cancelled from outside the stream it is still delivering, which is
+          // where a person's cancellation arrives from.
+          yield* spawn(() => until(turn.cancel({ reason: "CB8" })));
+        }
+        yield* each.next();
+      }
+      const result = yield* until(turn.result);
+      expect([stopped, result.status]).toEqual([true, "cancelled"]);
+
+      // What the turn spent before it was stopped is what its record retains.
+      expect(result.usage?.response).toEqual({
+        totalTokens: 155,
+        inputTokens: 60,
+        cachedReadTokens: 90,
+        outputTokens: 5,
+        thoughtTokens: 2,
+      });
+      expect(result.usage?.quota?.tokenCount).toEqual({
+        totalTokens: 155,
+        inputTokens: 60,
+        cachedInputTokens: 90,
+        outputTokens: 5,
+        reasoningOutputTokens: 2,
+      });
+    });
+
+    it("CB9: a decision set with no allow in it is answered without asking anyone", function* () {
+      const dir = yield* useTempDirectory("xmd-bridge-incomplete-");
+      const host = join(dir, "codex.jsonl");
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [
+        `FAKE_CODEX_LOG=${host}`,
+        "FAKE_CODEX_APPROVAL=incomplete",
+      ]);
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "codex"),
+        agentRegistry: registry,
+        // A host that allows everything it is asked about. It is not asked.
+        permissionMode: "approve-all",
+        nonInteractivePermissions: "deny",
+      });
+      yield* ensure(() => until(runtime.shutdown()));
+      const handle = yield* until(
+        runtime.ensureSession({
+          sessionKey: "bridged-incomplete",
+          agent: "codex",
+          mode: "persistent",
+        }),
+      );
+      const turn = runtime.startTurn({
+        handle,
+        text: "run the thing",
+        requestId: "incomplete",
+        mode: "prompt",
+      });
+      const events: AcpRuntimeEvent[] = [];
+      for (const event of yield* each(stream(turn.events))) {
+        events.push(event);
+        yield* each.next();
+      }
+      expect((yield* until(turn.result)).status).toBe("completed");
+
+      // The fail-safe, and no request for a decision beside it.
+      const lines = yield* recorded(host);
+      expect(
+        lines.flatMap((line) => (line["direction"] === "decision" ? [line["decision"]] : [])),
+      ).toEqual(["cancel"]);
+      const activity = events.flatMap((event) =>
+        event.type === "tool_call" && event.toolCallId === "approved-shell" ? [event] : [],
+      );
+      expect(activity.map((event) => [event.tag, event.status])).toEqual([
+        ["tool_call", "in_progress"],
+        ["tool_call_update", "failed"],
+      ]);
+    });
+
+    it("CB10: a question only a declaring client answers gets the carried fail-safe", function* () {
+      const dir = yield* useTempDirectory("xmd-bridge-elicitation-");
+      const host = join(dir, "codex.jsonl");
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [`FAKE_CODEX_LOG=${host}`, "FAKE_CODEX_ELICITATION=1"]);
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "codex"),
+        agentRegistry: registry,
+        permissionMode: "approve-all",
+        nonInteractivePermissions: "deny",
+      });
+      yield* ensure(() => until(runtime.shutdown()));
+      const handle = yield* until(
+        runtime.ensureSession({
+          sessionKey: "bridged-elicitation",
+          agent: "codex",
+          mode: "persistent",
+        }),
+      );
+      const turn = runtime.startTurn({
+        handle,
+        text: "ask something",
+        requestId: "elicitation",
+        mode: "prompt",
+      });
+      for (const _event of yield* each(stream(turn.events))) {
+        yield* each.next();
+      }
+      expect((yield* until(turn.result)).status).toBe("completed");
+
+      // Cancelled and empty, not failed: a backend whose question errs fails
+      // the tool call it asked for, and nobody asked for that.
+      const lines = yield* recorded(host);
+      expect(
+        lines.flatMap((line) =>
+          line["direction"] === "question" ? [[line["method"], line["result"], line["error"]]] : [],
+        ),
+      ).toEqual([
+        ["mcpServer/elicitation/request", { action: "cancel", content: null, _meta: null }, null],
+        ["item/tool/requestUserInput", { answers: {} }, null],
+      ]);
+    });
+
+    it("CB11: the backend is started the way each platform can start it", function* () {
+      const posix = { platform: "darwin" };
+      const windows = { platform: "win32", comSpec: "C:\\Windows\\System32\\cmd.exe" };
+      // A path is a path: POSIX hosts, and Windows for a real executable, run
+      // the launcher itself with one argument.
+      expect(appServerVector("/opt/homebrew/bin/codex", posix)).toEqual({
+        command: "/opt/homebrew/bin/codex",
+        args: ["app-server"],
+      });
+      expect(appServerVector("C:\\Program Files\\codex\\codex.exe", windows)).toEqual({
+        command: "C:\\Program Files\\codex\\codex.exe",
+        args: ["app-server"],
+      });
+      // A `.cmd` shim is one Windows cannot execute and the rest can: the shim
+      // goes to the command processor as one argument of a vector, never as
+      // text spliced into a command line.
+      expect(appServerVector("C:\\Users\\a b\\npm\\codex.cmd", windows)).toEqual({
+        command: "C:\\Windows\\System32\\cmd.exe",
+        args: ["/d", "/c", "C:\\Users\\a b\\npm\\codex.cmd", "app-server"],
+      });
+      expect(appServerVector("C:\\npm\\codex.CMD", { platform: "win32" })).toEqual({
+        command: "cmd.exe",
+        args: ["/d", "/c", "C:\\npm\\codex.CMD", "app-server"],
+      });
+      // A shim whose own path carries command syntax is refused rather than
+      // quoted: the processor would read it as syntax wherever it was placed.
+      expect(() => appServerVector("C:\\x&whoami\\codex.cmd", windows)).toThrow(
+        "cannot be run through the Windows command processor",
+      );
+      // And a POSIX path that merely looks like one is left alone.
+      expect(appServerVector("/home/a&b/codex.cmd", posix)).toEqual({
+        command: "/home/a&b/codex.cmd",
+        args: ["app-server"],
+      });
+    });
   },
 );

@@ -37,6 +37,17 @@ import type {
 export interface PromptUsageHost {
   readonly host: UsageProvenance["host"];
   readonly xmd: UsageProvenance["xmd"];
+  /**
+   * Which of this host's turns it measures at all.
+   *
+   * Absent is every turn, which is what a host that measures its own execution
+   * states. `"bridges"` is only the turns this build answers for itself through
+   * a worker of its own: a turn a carried adapter serves then retains no usage,
+   * exactly as it does on a host that states no usage host at all. It is a
+   * statement about collection and never about a record — a turn that is
+   * measured reports the same `host` either way.
+   */
+  readonly measures?: "bridges";
 }
 
 /** The ACP runtime this package executes; see `../vendor/acpx/PROVENANCE.md`. */

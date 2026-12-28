@@ -22,10 +22,13 @@
  * live and on the response.
  *
  * What it does not answer, each a boundary a carried adapter owns: history
- * replay on load, signing in, MCP servers and their elicitations, slash
- * commands, plan review and the failure dialect. It states no execpolicy or
- * network policy amendment among a command's decisions, and no diff, location
- * or terminal output beside the activity it reports.
+ * replay on load, signing in, MCP servers, slash commands, plan review and the
+ * failure dialect. It states no execpolicy or network policy amendment among a
+ * command's decisions, and no diff, location or terminal output beside the
+ * activity it reports. A question only a declaring client answers — an MCP
+ * server's elicitation, a tool's own prompt — is answered with the carried
+ * adapter's own fail-safe rather than with an error, so a backend configured
+ * with such servers cancels that question instead of failing on it.
  */
 
 import { ensure, race, resource, sleep, spawn, suspend, useScope, withResolvers } from "effection";
@@ -303,6 +306,16 @@ function parseModel(value: unknown): CatalogModel | undefined {
 interface ActiveTurn {
   turnId: string | undefined;
   cancelled: boolean;
+  /**
+   * The last internal request's reading, as the carried adapter keeps it.
+   *
+   * One turn's, and no other's: the app-server reports it per internal request
+   * and a response reports whichever was last, so a turn nothing was reported
+   * for reports nothing rather than what the turn before it spent. The carried
+   * adapter clears the same reading as each prompt begins. Nothing accumulates
+   * it, which is exactly the limitation the usage semantics state.
+   */
+  usage: Json | undefined;
   /** The compactions this turn has already confirmed, by the identity each carried. */
   readonly compactions: Set<string>;
   /** The first compaction identity this turn saw, which names an unidentified one. */
@@ -317,14 +330,6 @@ interface Session {
   effort: string | undefined;
   fastModeEnabled: boolean;
   turn: ActiveTurn | undefined;
-  /**
-   * The last internal request's reading, as the carried adapter keeps it.
-   *
-   * A thread's reading, not a turn's: the app-server reports it per internal
-   * request, and a response reports whichever was last. Nothing accumulates it,
-   * which is exactly the limitation the usage semantics state.
-   */
-  usage: Json | undefined;
 }
 
 /** What the carried adapter states about a workspace when it opens a thread. */
@@ -515,6 +520,28 @@ function promptUsage(count: Json): Json {
   };
 }
 
+/**
+ * What one turn reports about its own usage, on every response that carries it.
+ *
+ * The carried adapter answers a completed, a cancelled and a failure-dialect
+ * response with the same two views of the same reading, so a turn that ended
+ * early keeps what was reported before it ended rather than reporting nothing.
+ */
+function reportedUsage(
+  reading: Json | undefined,
+  model: string,
+): { usage: Json | null; quota: Json } {
+  return {
+    usage: reading === undefined ? null : promptUsage(reading),
+    quota: {
+      // Null, not absent: a turn nothing was reported for says so, which is a
+      // source reporting null rather than a counter nobody mentioned.
+      token_count: reading ?? null,
+      model_usage: reading === undefined ? [] : [{ model, token_count: reading }],
+    },
+  };
+}
+
 /** One decision the host offered, under the option a client selects it by. */
 interface Decision {
   readonly option: Json;
@@ -620,6 +647,45 @@ const UNGRANTED: Json = Object.freeze({
   strictAutoReview: false,
 });
 
+/** A launcher Windows runs through its command processor rather than directly. */
+const WINDOWS_SHIM = /\.(?:cmd|bat)$/i;
+
+/**
+ * Characters a command processor reads as syntax, which a launcher path carries
+ * as text. A path holding one of them is refused rather than quoted into a
+ * command line.
+ */
+const COMMAND_SYNTAX = /["&|<>^%!\r\n]/;
+
+/**
+ * The program and arguments this host starts `codex app-server` with.
+ *
+ * Everywhere but Windows, and on Windows for a real executable, that is the
+ * launcher itself with one argument — the same structured vector ACPX passes a
+ * carried adapter, so spaces and separators survive without command-line
+ * splitting. Windows cannot execute the `.cmd` shim an npm-installed Codex
+ * resolves to; the carried adapter runs its whole command line through a shell
+ * there for that reason, and this passes the shim to the command processor as
+ * one argument of a vector instead, so a path stays a path and never becomes
+ * shell code. A path carrying command syntax is refused outright, because the
+ * processor would read it as syntax wherever it was placed.
+ */
+export function appServerVector(
+  executable: string,
+  host: { readonly platform: string; readonly comSpec?: string },
+): { command: string; args: readonly string[] } {
+  if (host.platform !== "win32" || !WINDOWS_SHIM.test(executable)) {
+    return { command: executable, args: ["app-server"] };
+  }
+  if (COMMAND_SYNTAX.test(executable)) {
+    throw new Error("the Codex launcher path cannot be run through the Windows command processor");
+  }
+  return {
+    command: host.comSpec ?? "cmd.exe",
+    args: ["/d", "/c", executable, "app-server"],
+  };
+}
+
 /**
  * Start the host CLI's app-server, as the only child this worker ever has.
  *
@@ -659,7 +725,11 @@ function useAppServer(executable: string): Operation<ChildProcess> {
         child.off("exit", onClose);
       }
     });
-    child = spawnChild(executable, ["app-server"], { stdio: ["pipe", "pipe", "inherit"] });
+    const vector = appServerVector(executable, {
+      platform: process.platform,
+      ...(process.env["ComSpec"] === undefined ? {} : { comSpec: process.env["ComSpec"] }),
+    });
+    child = spawnChild(vector.command, [...vector.args], { stdio: ["pipe", "pipe", "inherit"] });
     child.on("close", onClose);
     child.on("exit", onClose);
     yield* provide(child);
@@ -825,7 +895,6 @@ export function* runCodexBridge(build: string): Operation<void> {
       effort,
       fastModeEnabled: stringAt(answer, "serviceTier") === "fast",
       turn: undefined,
-      usage: undefined,
     };
     sessions.set(threadId, session);
     return { configOptions: configOptions(session), _meta: { agentSessionId: threadId } };
@@ -1152,6 +1221,7 @@ export function* runCodexBridge(build: string): Operation<void> {
     const turn: ActiveTurn = {
       turnId: undefined,
       cancelled: false,
+      usage: undefined,
       compactions: new Set<string>(),
       firstCompaction: undefined,
       legacyCompaction: false,
@@ -1194,22 +1264,17 @@ export function* runCodexBridge(build: string): Operation<void> {
         const error = objectAt(final, "error") ?? {};
         throw new Refusal(-32603, stringAt(error, "message") ?? "the Codex turn failed", error);
       }
+      const reported = reportedUsage(turn.usage, session.model);
       if (status === "interrupted") {
-        // A cancelled turn completed nothing, so it names no completed turn.
-        return { stopReason: "cancelled" };
+        // A cancelled turn completed nothing, so it names no completed turn —
+        // and keeps the readings it had reached, which is what a record of it
+        // retains.
+        return { stopReason: "cancelled", usage: reported.usage, _meta: { quota: reported.quota } };
       }
-      const reading = session.usage;
       return {
         stopReason: "end_turn",
-        usage: reading === undefined ? null : promptUsage(reading),
-        _meta: {
-          quota: {
-            ...(reading === undefined ? {} : { token_count: reading }),
-            model_usage:
-              reading === undefined ? [] : [{ model: session.model, token_count: reading }],
-          },
-          codex: { turnId: stringAt(final, "id") },
-        },
+        usage: reported.usage,
+        _meta: { quota: reported.quota, codex: { turnId: stringAt(final, "id") } },
       };
     } finally {
       session.turn = undefined;
@@ -1286,8 +1351,9 @@ export function* runCodexBridge(build: string): Operation<void> {
     if (method === "thread/tokenUsage/updated") {
       const reported = objectAt(params, "tokenUsage") ?? {};
       const last = tokenCount(objectAt(reported, "last"));
-      if (last !== undefined) {
-        session.usage = last;
+      const counted = session.turn;
+      if (last !== undefined && counted !== undefined) {
+        counted.usage = last;
       }
       const used = numberAt(last, "totalTokens");
       const size = numberAt(reported, "modelContextWindow");
@@ -1327,7 +1393,18 @@ export function* runCodexBridge(build: string): Operation<void> {
           if (method === "item/permissions/requestApproval") {
             return yield* permissionsApproval(params);
           }
-          // MCP elicitation and a tool's own questions stay a carried boundary.
+          // An MCP server's own question and a tool's own question are asked of
+          // a client that declared it answers them, which this worker does not.
+          // The carried adapter answers both with the same fail-safe it answers
+          // a stale turn with, rather than with an error: a backend whose
+          // request errs fails the tool call it was asked for, and a user whose
+          // own configuration adds MCP servers did not ask for that.
+          if (method === "mcpServer/elicitation/request") {
+            return { action: "cancel", content: null, _meta: null };
+          }
+          if (method === "item/tool/requestUserInput") {
+            return { answers: {} };
+          }
           throw new Refusal(-32601, `this worker answers no ${method} request`);
         },
         notification: fromAppServer,
