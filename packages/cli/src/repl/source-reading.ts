@@ -400,7 +400,9 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
           "output:live",
           styleOf("output", { inspected }),
           formatted,
-          false,
+          // The Output reading is laid out as its settled document will be,
+          // so no row moves when the Round settles.
+          request.tab === "output",
         ),
       });
     }

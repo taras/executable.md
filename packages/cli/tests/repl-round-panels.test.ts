@@ -104,6 +104,23 @@ function titleRule(one: ScreenReading): number {
   return one.rows.findIndex((row, at) => at > title && /─{20,}/.test(row));
 }
 
+/**
+ * A Round that renders a heading, a line too long for Output's width and a
+ * second heading before the command that holds.
+ */
+const REPORT = [
+  "# Report",
+  "First finding: the watcher reports a cancelled run as passing when its last poll times out.",
+  "",
+  "",
+  "## Next",
+  "Second finding.",
+  "",
+  "```sh exec",
+  "deno task test main-health-watch",
+  "```",
+].join("\n");
+
 describe("Round Source and Output panels", () => {
   beforeEach(journalBeforeEach(OWNER));
 
@@ -260,5 +277,42 @@ describe("Round Source and Output panels", () => {
     expect(settled.rows[heading].indexOf("Source")).toBe(sourceAt);
     expect(settled.rows[heading].indexOf("Output")).toBe(outputAt);
     expect(outputColumn(settled)).toContain("line-final");
+  });
+
+  it("reads Output's headings and wrapped lines in the same rows before and after settlement", function* () {
+    const gate = withResolvers<void>();
+    yield* API.Process.around({
+      *exec() {
+        yield* Stdio.operations.stdout(new TextEncoder().encode("held\n"));
+        yield* gate.operation;
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const page = yield* useReplPage({ size: MEDIUM });
+    yield* pasteDraft(page, REPORT);
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("the command writing", (one) => one.shows("held"));
+    const live = page.screen();
+    const heading = stackedHeading(live);
+    const title = live.rows[rowOf(live, "Round 1")].indexOf("Round 1");
+    const edge = live.rows[heading].indexOf("│", title);
+    const output = (one: ScreenReading) =>
+      between(one, heading, heading + 9).map((row) => row.slice(title, edge));
+    yield* settle(page, () => page.click({ row: heading + 3, column: title + 2 }));
+    yield* page.key("Home");
+    const top = yield* page.until("Output at its first line", (one) =>
+      output(one)[0].includes("Report"),
+    );
+    const read = output(top);
+    // The wrapped line keeps its words, and one blank row separates it from
+    // the next heading.
+    const next = read.findIndex((row) => row.includes("Next"));
+    expect(read[next - 1].trim()).toBe("");
+    expect(read[next - 2].trim()).not.toBe("");
+
+    gate.resolve();
+    const settled = yield* page.until("Round 1 settled", (one) => railMark(one, 1) === RAIL.ok);
+    expect(stackedHeading(settled)).toBe(heading);
+    expect(output(settled)).toEqual(read);
   });
 });
