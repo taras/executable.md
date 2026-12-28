@@ -1057,16 +1057,16 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
       const inside = presenter.grid.textIn(layer).join("\n");
       expect(covered.some((row) => row.length > 4)).toBe(true);
       expect(inside).toContain("plan");
-      for (const row of covered) {
+      const drawn = presenter.grid.textIn(layer).map((one) => one.trim());
+      for (const [at, row] of covered.entries()) {
         if (
           row.length >= 4 &&
           !["[↑ earlier]", "[↓ later]", "[close]"].some((label) => label.includes(row))
         ) {
-          expect([
-            size.columns,
-            row,
-            presenter.grid.textIn(layer).some((one) => one.trim() === row),
-          ]).toEqual([size.columns, row, false]);
+          // A bare rule says nothing, and the drawer draws its own: one shows
+          // through only where it stays on the row it covered.
+          const through = /^─+$/.test(row) ? drawn[at] === row : drawn.some((one) => one === row);
+          expect([size.columns, row, through]).toEqual([size.columns, row, false]);
         }
       }
       expect(history.y).toBeGreaterThanOrEqual(layer.y + layer.height);
