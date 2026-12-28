@@ -413,7 +413,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="match." />
-    <AssertFalse expr={screen.includes("Discard this draft?")} />
+    <AssertFalse expr={screen.includes("Discard draft?")} />
     <AssertFalse expr={screen.includes("New round draft")} />
   </Then>
 </Scenario>
@@ -450,19 +450,21 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="Keep editing" focused={true} />
+            <Terminal.WaitForText text="Cancel" focused={true} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
       </XMD.Build>
     </Let>
   </When>
-  <Then description="Keep editing has initial focus and explicit Discard is available.">
+  <Then description="The question starts the action row, Cancel and Discard end it, and the draft stays in view.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <Let as="rows" value={screen.split("\n").map(row => row.trim())} />
-    <Let as="question" value={rows.indexOf("Discard this draft?")} />
-    <AssertEquals actual={rows.slice(question, question + 3)} expected={["Discard this draft?", "▎ Keep editing", "Discard"]} />
+    <Let as="row" value={screen.split("\n").find(one => one.includes("Discard draft?"))} />
+    <AssertEquals actual={/Discard draft\? +Cancel +Discard\b/.test(row)} expected={true} />
+    <AssertStringIncludes actual={screen} expected="│ First line." />
+    <AssertStringIncludes actual={screen} expected="│ Second line." />
+    <AssertFalse expr={screen.includes("Submit")} />
   </Then>
 </Scenario>
 
@@ -498,7 +500,7 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="Keep editing" focused={true} />
+            <Terminal.WaitForText text="Cancel" focused={true} />
             <Terminal.Screenshot name="keep-Enter" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="New round draft" focused={true} />
@@ -518,7 +520,7 @@
     <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertFalse expr={screen.includes("Discard this draft?")} />
+    <AssertFalse expr={screen.includes("Discard draft?")} />
   </Then>
 </Scenario>
 
@@ -554,7 +556,7 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="Keep editing" focused={true} />
+            <Terminal.WaitForText text="Cancel" focused={true} />
             <Terminal.Screenshot name="keep-Escape" />
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="New round draft" focused={true} />
@@ -574,7 +576,7 @@
     <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertFalse expr={screen.includes("Discard this draft?")} />
+    <AssertFalse expr={screen.includes("Discard draft?")} />
   </Then>
 </Scenario>
 
@@ -610,9 +612,8 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="Keep editing" focused={true} />
-            <Terminal.WaitForText text="Keep editing" focused={true} as="keep" />
-            <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
+            <Terminal.WaitForText text="Cancel" focused={true} as="cancel" />
+            <Terminal.WaitForText text="Discard" row={cancel.row} column={cancel.column + 9} as="confirm" />
             <Terminal.Click at={confirm} />
             <Terminal.WaitForText text="Round 1" row={2} />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
@@ -666,9 +667,8 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="Keep editing" focused={true} />
-            <Terminal.WaitForText text="Keep editing" focused={true} as="keep" />
-            <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
+            <Terminal.WaitForText text="Cancel" focused={true} as="cancel" />
+            <Terminal.WaitForText text="Discard" row={cancel.row} column={cancel.column + 9} as="confirm" />
             <Terminal.Click at={confirm} />
             <Terminal.WaitForText text="Round 1" row={2} />
             <Terminal.WaitForText text="+ New Round" as="again" />
@@ -687,6 +687,83 @@
     <AssertStringIncludes actual={screen} expected="unsent message witness" />
     <AssertFalse expr={screen.includes("First line.")} />
     <AssertFalse expr={screen.includes("Second line.")} />
+  </Then>
+</Scenario>
+
+<Scenario title="At 72×20 the question shares the action row and a double-click asks once">
+  <Given description="Round 1 has a two-line draft with a mid-line caret.">
+    <Let as="size" value={{columns:160,rows:36}} />
+  </Given>
+  <When description="At 72×20, answer by keyboard, double-click Discard, then press in the text.">
+    <Let as="captures">
+      <XMD.Build checkout={checkout}>
+        <TempDir>
+          <XMD.Repl columns={size.columns} rows={size.rows}>
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.Type text={receipt} />
+            <Terminal.WaitForText text="Submit" as="submit" />
+            <Terminal.Click at={submit} />
+            <Terminal.WaitForText text="1 ✓" />
+            <Terminal.WaitForText text="+ New Round" as="newRound" />
+            <Terminal.Click at={newRound} />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.Type text="First line." />
+            <Terminal.Key key="Enter" />
+            <Terminal.Type text="Second line." />
+            <Terminal.WaitForText text="│ Second line." />
+            <Terminal.Key key="ArrowLeft" />
+            <Terminal.Type text="?" />
+            <Terminal.WaitForText text="│ Second line?." />
+            <Terminal.Key key="Backspace" />
+            <Terminal.WaitForText text="│ Second line." />
+            <Terminal.Resize columns={72} rows={20} />
+            <Terminal.WaitForText text="Discard" row={17} as="discard" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="Discard" focused={true} />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="Cancel" focused={true} as="cancel" />
+            <Terminal.WaitForText text="Discard draft?" row={cancel.row} />
+            <Terminal.WaitForText text="Discard" row={cancel.row} column={cancel.column + 9} />
+            <Terminal.WaitForText text="│ First line." />
+            <Terminal.WaitForText text="│ Second line." />
+            <Terminal.Screenshot name="asked-72" />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.Type text="!" />
+            <Terminal.WaitForText text="│ Second line!." />
+            <Terminal.Key key="Backspace" />
+            <Terminal.WaitForText text="│ Second line." />
+            <Terminal.Click at={discard} />
+            <Terminal.WaitForText text="Cancel" focused={true} />
+            <Terminal.Click at={discard} />
+            <Terminal.Key key="ArrowRight" />
+            <Terminal.WaitForText text="Discard" row={cancel.row} column={cancel.column + 9} focused={true} />
+            <Terminal.Key key="Escape" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.WaitForText text="Discard draft?" present={false} />
+            <Terminal.Click at={discard} />
+            <Terminal.WaitForText text="Cancel" focused={true} />
+            <Terminal.WaitForText text="Second line." as="second" />
+            <Terminal.Click at={second} />
+            <Terminal.WaitForText text="New round draft" focused={true} />
+            <Terminal.WaitForText text="Discard draft?" present={false} />
+            <Terminal.Type text="Y" />
+            <Terminal.WaitForText text="│ YSecond line." />
+            <Terminal.Screenshot name="observed" />
+          </XMD.Repl>
+        </TempDir>
+      </XMD.Build>
+    </Let>
+  </When>
+  <Then description="Cancel first, the second press of the double-click ignored, and the press in the text placed the caret.">
+    <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
+    <File path={directory + "/screen.txt"} as="screen" />
+    <AssertStringIncludes actual={screen} expected="│ First line." />
+    <AssertStringIncludes actual={screen} expected="│ YSecond line." />
+    <AssertFalse expr={screen.includes("Discard draft?")} />
   </Then>
 </Scenario>
 
