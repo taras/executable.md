@@ -39,13 +39,18 @@ printf 'old\n\033[2J\033[Hfresh output\n'
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="1 ✓" />
-      <Terminal.WaitForText text="界      VALUE" as="table" />
-      <Terminal.WaitForText text="job done" row={table.row+1} />
-      <Terminal.WaitForText text="passed" row={table.row+2} />
-      <Terminal.WaitForText text="Before" row={table.row-2} />
-      <Terminal.WaitForText text="A literal example: \x1b[31m." row={table.row+4} />
-      <Terminal.WaitForText text="After" row={table.row+6} />
-      <Terminal.WaitForText text="job 90%" present={false} />
+      {/* Source keeps the command as written; Output shows what a terminal would. */}
+      <Terminal.WaitForText text="Output ──" as="output" />
+      <Terminal.WaitForText text="界      VALUE" column={output.column} as="table" />
+      <Terminal.WaitForText text="job done" at={{row:table.row+1,column:output.column}} />
+      <Terminal.WaitForText text="passed" at={{row:table.row+2,column:output.column}} />
+      <Terminal.WaitForText text="Before" at={{row:table.row-2,column:output.column}} />
+      <Terminal.WaitForText text="A literal example: \x1b[31m." at={{row:table.row+4,column:output.column}} />
+      <Terminal.WaitForText text="After" at={{row:table.row+6,column:output.column}} />
+      <AssertEquals actual={table.row > output.row} expected={true} />
+      <Each in={Array.from({length:9}, (_, i) => table.row - 2 + i)} let="outputRow">
+        <Terminal.WaitForText text="job 90%" row={outputRow} present={false} />
+      </Each>
       <Terminal.WaitForText text="\x09" present={false} />
       <Terminal.WaitForText text="\x0d" present={false} />
       <Terminal.Screenshot name="terminal-output-live" />
@@ -59,11 +64,14 @@ printf 'old\n\033[2J\033[Hfresh output\n'
 
     <ReplBench resume={closed.resume}>
       <Terminal.WaitForText text="1 ✓" />
-      <Terminal.WaitForText text="界      VALUE" as="table" />
-      <Terminal.WaitForText text="job done" row={table.row+1} />
-      <Terminal.WaitForText text="passed" row={table.row+2} />
-      <Terminal.WaitForText text="A literal example: \x1b[31m." row={table.row+4} />
-      <Terminal.WaitForText text="job 90%" present={false} />
+      <Terminal.WaitForText text="Output ──" as="output" />
+      <Terminal.WaitForText text="界      VALUE" column={output.column} as="table" />
+      <Terminal.WaitForText text="job done" at={{row:table.row+1,column:output.column}} />
+      <Terminal.WaitForText text="passed" at={{row:table.row+2,column:output.column}} />
+      <Terminal.WaitForText text="A literal example: \x1b[31m." at={{row:table.row+4,column:output.column}} />
+      <Each in={Array.from({length:9}, (_, i) => table.row - 2 + i)} let="outputRow">
+        <Terminal.WaitForText text="job 90%" row={outputRow} present={false} />
+      </Each>
       <Terminal.WaitForText text="\x09" present={false} />
       <Terminal.WaitForText text="\x0d" present={false} />
       <Terminal.Screenshot name="terminal-output-reopened" />
@@ -79,10 +87,12 @@ printf 'old\n\033[2J\033[Hfresh output\n'
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
     <Terminal.WaitForText text="1 ✓" />
-    <Terminal.WaitForText text="Heading stays" as="heading" />
-    <Terminal.WaitForText text="fresh output" as="fresh" />
-    <Terminal.WaitForText text="Footer stays" as="footer" />
-    <AssertEquals actual={heading.row < fresh.row && fresh.row < footer.row} expected={true} />
+    {/* Source writes the same words; Output's own column holds them around the command's text. */}
+    <Terminal.WaitForText text="Output ──" as="output" />
+    <Terminal.WaitForText text="Heading stays" column={output.column} as="heading" />
+    <Terminal.WaitForText text="fresh output" column={output.column} as="fresh" />
+    <Terminal.WaitForText text="Footer stays" column={output.column} as="footer" />
+    <AssertEquals actual={output.row < heading.row && heading.row < fresh.row && fresh.row < footer.row} expected={true} />
     <Terminal.Screenshot name="terminal-output-cleared" />
   </ReplBench>
 </Test>

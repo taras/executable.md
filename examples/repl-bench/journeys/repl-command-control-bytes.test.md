@@ -11,7 +11,8 @@
     <ReplBench.WaitForText text=" Stop " present={false} />
     <ReplBench.WaitForText text="Round 1" row={2} as="title" />
     <Let as="probe" value={"PROBE\\x1b[2JTAIL\\x0dEND"} />
-    <ReplBench.WaitForText text={probe} row={title.row+2} as="entryText" />
+    <ReplBench.WaitForText text="Output ──" column={title.column} as="output" />
+    <ReplBench.WaitForText text={probe} row={output.row+1} as="entryText" />
     <AssertEquals actual={entryText.column === title.column} expected={true} />
     <Repl.Panes.Round text={probe} as="round" />
     <AssertEquals actual={round.body.split(probe).length} expected={2} />
