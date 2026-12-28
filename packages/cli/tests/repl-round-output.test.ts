@@ -671,4 +671,41 @@ describe("Round Output running bands", () => {
     const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
     expect(bands(outputRows(settled))).toEqual([]);
   });
+
+  // At 160x26 the running Round's Output has eight rows: a terminal taller than
+  // 24 rows, and still too short a panel to spend rows on blanks.
+  for (const [size, spaced] of [
+    [{ columns: 160, rows: 26 }, false],
+    [{ columns: 160, rows: 36 }, true],
+  ] as const) {
+    it(`sets a band apart by Output's measured height at ${size.columns}x${size.rows}`, function* () {
+      const solo = held(["solo-line"]);
+      yield* commands({ "solo-command": solo });
+      const source = [
+        "Before the step.",
+        "",
+        "```sh exec",
+        "solo-command",
+        "```",
+        "",
+        "After the step.",
+      ].join("\n");
+      const page = yield* useReplPage({ size });
+      yield* submit(page, source);
+      yield* solo.started.operation;
+      const shown = yield* page.until("the band", (one) => {
+        const rows = outputRows(one);
+        return bands(rows).length === 1 && rows.includes("solo-line");
+      });
+      const rows = outputRows(shown);
+      const [band] = bands(rows);
+      // The blank row the command's newline opened stands between its line and
+      // the band only where the panel has room for it.
+      expect(rows[band - 1]).toBe(spaced ? "" : "solo-line");
+      // The authored blank line after the opening text stays either way.
+      expect(rows[rows.indexOf("Before the step.") + 1]).toBe("");
+      solo.release.resolve();
+      yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    });
+  }
 });

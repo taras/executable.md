@@ -10750,6 +10750,8 @@ export function selectedWorkLines(
   view: ReplView,
   formatted?: ReplMarkdownStore,
   sourceInspections?: ReplSourceInspectionStore,
+  /** How many rows the frame measured for the reading's window, where it measured one. */
+  outputRows?: number,
 ) {
   const document = view.roundDocument;
   if (document !== undefined) {
@@ -10764,7 +10766,7 @@ export function selectedWorkLines(
       return documentLines(document.passages, formatted, prompt && (prompt.preview ?? ""));
     }
   }
-  return readingLines(readingOf(view, formatted, sourceInspections));
+  return readingLines(readingOf(view, formatted, sourceInspections, undefined, outputRows));
 }
 
 function selectedStepOf(view: ReplView, entry: ReplEntry) {
@@ -10845,6 +10847,8 @@ export function readingOf(
   formatted?: ReplMarkdownStore,
   sourceInspections?: ReplSourceInspectionStore,
   liveTab?: "output",
+  /** How many rows the frame measured for Output, which decides whether bands are set apart. */
+  outputRows?: number,
 ): ReplReading {
   const packet = selectedReceipt(view);
   if (packet !== undefined) {
@@ -10888,12 +10892,16 @@ export function readingOf(
     formatted,
     sourceInspections,
     tab: liveTab ?? readingTabOf(view, entry),
-    bands: { gaps: view.size.rows > SHORT_OUTPUT_ROWS },
+    bands: { gaps: outputRows !== undefined && outputRows >= SPACED_OUTPUT_ROWS },
   });
 }
 
-/** The tallest terminal whose Output panel is too short to spend rows setting bands apart. */
-const SHORT_OUTPUT_ROWS = 24;
+/**
+ * The fewest rows an Output panel has for its bands to be set apart from the
+ * text beside them: a band and its two blank rows take at most a third of
+ * it. In a shorter panel the blank rows go first.
+ */
+const SPACED_OUTPUT_ROWS = 9;
 
 /**
  * The band's five rows, or five empty ones where none was prepared.
