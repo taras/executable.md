@@ -726,9 +726,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/retained-repository-git.test.ts",
+    path: "packages/cli/tests/retained-repository-git-lock.test.ts",
     reason:
-      "the subject is a REPL entry's native local Git: it switches branches, stages pathspecs and commits the index with real `git` children in a real checkout and interrupts a command whose descendant is holding the inherited pipes. The record format and its admission are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-records.test.ts; that a runtime without the provider refuses <Git.Add>, <Git.Switch> and <Git.Commit> before any native operation is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
+      "both continuation cases create a managed repository under the kernel-released advisory lock provided by Deno before reaching their question gates",
     issue: DERIVED_SCOPE,
   },
   {
