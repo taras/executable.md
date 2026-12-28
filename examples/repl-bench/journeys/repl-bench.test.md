@@ -180,8 +180,10 @@
     <ReplBench.WaitForText text="Round 1" row={2} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="│ Draft Send witness" present={false} />
-    <ReplBench.WaitForText text="Output" row={2} as="sentOutput" />
-    <ReplBench.WaitForText text="Draft Send witness" row={sentOutput.row+2} />
+    {/* Source under the title keeps the text as written; Output under its heading renders it */}
+    <ReplBench.WaitForText text="│  Draft Send witness" row={4} />
+    <ReplBench.WaitForText text="Output ──" as="sentOutput" />
+    <ReplBench.WaitForText text="Draft Send witness" row={sentOutput.row+1} />
     <ReplBench.WaitForText text="Send" at={sidekickSend} />
     <ReplBench.WaitForText text="No messages yet." />
     <ReplBench.Region name="transcript">
@@ -235,7 +237,8 @@
     <ReplBench.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Round 1" row={2} />
     <ReplBench.WaitForText text="New round draft" present={false} />
-    <ReplBench.WaitForText text="Output" row={2} as="sentOutput" />
-    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+2} />
+    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={4} />
+    <ReplBench.WaitForText text="Output ──" as="sentOutput" />
+    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+1} />
   </ReplBench>
 </Test>
