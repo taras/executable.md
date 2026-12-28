@@ -189,17 +189,35 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
       );
       // The timeline, and the divider above it.
       const end = size.rows - 1 - (RULE.test(rows[size.rows - 2] ?? "") ? 1 : 0);
-      const channels = lines.findIndex((line) =>
-        /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
-      );
-      const below =
-        channels >= 0 ? channels : bar >= 0 ? bar : actions >= 0 ? actions : end - title;
-      const bodyEnd = RULE.test(lines[below - 1] ?? "") ? below - 1 : below;
+      const below = bar >= 0 ? bar : actions >= 0 ? actions : end - title;
+      const closingRule = lines.findLastIndex((line, row) => row < below && RULE.test(line));
+      const bodyEnd = closingRule >= below - 2 ? closingRule : below;
       let headingHeight = 1;
       while (/^\s*(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")) {
         headingHeight++;
       }
       const bodyStart = headingHeight + (RULE.test(lines[headingHeight] ?? "") ? 1 : 0);
+      const stacked = lines.findIndex(
+        (line, row) => row >= bodyStart && row < bodyEnd && /^\s*Output ─{3,}$/.test(line),
+      );
+      const splitHeading = lines[bodyStart] ?? "";
+      const split = /^\s*Source\s+│\s+Output\s*$/.test(splitHeading)
+        ? splitHeading.indexOf("│")
+        : -1;
+      const readingStart = split < 0 ? bodyStart : bodyStart + 1;
+      const body = lines.slice(readingStart, bodyEnd);
+      const source =
+        stacked >= 0
+          ? lines.slice(bodyStart, stacked)
+          : split < 0
+            ? body
+            : body.map((line) => line.slice(0, split).trimEnd());
+      const output =
+        stacked >= 0
+          ? lines.slice(stacked + 1, bodyEnd)
+          : split < 0
+            ? undefined
+            : body.map((line) => line.slice(split + 1).trimEnd());
       const headerBox = {
         left: transcriptDivider + 1,
         right,
@@ -223,7 +241,11 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
           .trim()
           .replace(/\s+Source\s+Output$/, "")
           .replace(/\s+›\s+/g, " › "),
-        body: lines.slice(bodyStart, bodyEnd).join("\n").trimEnd(),
+        body: body.join("\n").trimEnd(),
+        ...(output !== undefined && {
+          source: source.join("\n").trimEnd(),
+          output: output.join("\n").trimEnd(),
+        }),
         // Without the running time, which no two frames need to agree on.
         bar: bar < 0 ? "" : lines[bar].replace(/\s+\d+[hms][\d hms]*$/, "").trim(),
         actions: actions < 0 ? "" : lines[actions].trim(),
@@ -237,7 +259,7 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
           actionsEnd: { row: title + actions, column: transcriptDivider + lines[actions].length },
         }),
         // The colour of each body row's first angle bracket, which shows its call's state.
-        brackets: lines.slice(bodyStart, bodyEnd).flatMap((line, index) => {
+        brackets: source.flatMap((line, index) => {
           const column = line.indexOf("<");
           return column < 0
             ? []
@@ -245,7 +267,7 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
                 {
                   line: line.trim(),
                   foreground: foreground({
-                    row: title + bodyStart + index,
+                    row: title + readingStart + index,
                     column: transcriptDivider + 1 + column,
                   }),
                 },

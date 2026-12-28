@@ -244,6 +244,37 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
   }
 });
 
+Deno.test("reads stacked Round Source and Output from the same frame", () => {
+  const rule = "─".repeat(72);
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    "    Sessions      Rounds      Sidekick",
+    "                  ━━━━━━",
+    "  Round 1",
+    rule,
+    "  │  <Output>Parcel counted.</Output>",
+    "  Output " + rule.slice(9),
+    "  Parcel counted.",
+    "  <literal output>",
+    rule,
+    "",
+    "  + New Round",
+    rule,
+    " 1 ✓",
+  ]);
+  try {
+    const pane = screen.readRoundPane();
+    assert.equal(pane?.source, "  │  <Output>Parcel counted.</Output>");
+    assert.equal(pane.output, "  Parcel counted.\n  <literal output>");
+    assert.deepEqual(
+      pane.brackets.map((row) => row.line),
+      ["│  <Output>Parcel counted.</Output>"],
+    );
+  } finally {
+    backend.destroy();
+  }
+});
+
 Deno.test("classifies startup timeout between silence, blank current screen, and a missing button", () => {
   const cases: readonly {
     readonly bytes?: string;
