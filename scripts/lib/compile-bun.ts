@@ -95,6 +95,18 @@ const CARRIED_ADAPTERS = join(ROOT, "packages", "cli", "src", "bun-carried-adapt
 /** What the bundler calls the carried modules: names of this build's, not files. */
 const CARRIED = "carried";
 
+/** Where this build answers for the bundler. */
+interface Bundler {
+  onLoad(
+    match: { filter: RegExp; namespace?: string },
+    load: (module: Module) => Promise<Loaded | undefined>,
+  ): void;
+  onResolve(
+    match: { filter: RegExp; namespace?: string },
+    resolve: (module: Import) => { path: string; namespace: string } | undefined,
+  ): void;
+}
+
 function carriedAdaptersModule({ programs }: CarriedSource): string {
   const imports = Object.entries(programs).map(
     ([name, path]) => `  "${name}": () => import("${CARRIED}:${path}"),\n`,
@@ -116,6 +128,46 @@ interface Import extends Module {
 interface Loaded {
   readonly contents: string | Uint8Array;
   readonly loader: string;
+}
+
+/** Every module one JavaScript module names, in whichever way it names it. */
+function importsOf(source: Uint8Array): string[] {
+  const { Transpiler } = Reflect.get(globalThis, "Bun");
+  const program = new TextDecoder().decode(source).replace(/^#!.*/, "");
+  const found: Module[] = new Transpiler({ loader: "js" }).scanImports(program);
+  return found.map(({ path }) => path);
+}
+
+/**
+ * The bundler's plugin for the carried modules.
+ *
+ * Bun answers some bare names itself, `ws` and `node-fetch` among them, and never asks a
+ * plugin about them. Each module's imports are therefore resolved here as it is read.
+ */
+export function carriedModules(carried: CarriedSource) {
+  return {
+    name: "carried adapters",
+    setup(build: Bundler) {
+      build.onResolve({ filter: new RegExp(`^${CARRIED}:`) }, ({ path }) => ({
+        path: path.slice(CARRIED.length + 1),
+        namespace: CARRIED,
+      }));
+      build.onResolve({ filter: /./, namespace: CARRIED }, ({ path, importer }) => {
+        const module = carried.resolve(path, importer);
+        return module === undefined ? undefined : { path: module, namespace: CARRIED };
+      });
+      build.onLoad({ filter: /./, namespace: CARRIED }, async ({ path }) => {
+        const contents = carried.source(path);
+        if (path.endsWith(".json")) {
+          return { contents, loader: "json" };
+        }
+        for (const specifier of importsOf(contents)) {
+          carried.resolve(specifier, path);
+        }
+        return { contents, loader: "js" };
+      });
+    },
+  };
 }
 
 /** Every embedded file: a directory entry contributes everything beneath it. */
@@ -249,31 +301,11 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
         autoloadPackageJson: true,
       },
       plugins: [
+        carriedModules(carried),
         {
           name: "repository module locations",
-          setup(build: {
-            onLoad(
-              match: { filter: RegExp; namespace?: string },
-              load: (module: Module) => Promise<Loaded | undefined>,
-            ): void;
-            onResolve(
-              match: { filter: RegExp; namespace?: string },
-              resolve: (module: Import) => { path: string; namespace: string } | undefined,
-            ): void;
-          }) {
+          setup(build: Bundler) {
             carriesAdapters = false;
-            build.onResolve({ filter: new RegExp(`^${CARRIED}:`) }, ({ path }) => ({
-              path: path.slice(CARRIED.length + 1),
-              namespace: CARRIED,
-            }));
-            build.onResolve({ filter: /./, namespace: CARRIED }, ({ path, importer }) => {
-              const module = carried.resolve(path, importer);
-              return module === undefined ? undefined : { path: module, namespace: CARRIED };
-            });
-            build.onLoad({ filter: /./, namespace: CARRIED }, async ({ path }) => ({
-              contents: carried.source(path),
-              loader: path.endsWith(".json") ? "json" : "js",
-            }));
             if (process.platform === "win32") {
               build.onLoad({ filter: /[\\/]ctrlc-windows[\\/]lib[\\/]index\.js$/ }, async () => ({
                 contents: WINDOWS_CONSOLE_ADDON,

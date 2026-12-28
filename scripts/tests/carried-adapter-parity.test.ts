@@ -31,7 +31,8 @@ import {
 } from "@executablemd/acp/embedded-adapters";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import { deriveSessionKey } from "../../packages/acp/src/session-key.ts";
-import { compileBun } from "../lib/compile-bun.ts";
+import { readCarriedSource } from "../lib/carried-adapters.ts";
+import { carriedModules, compileBun } from "../lib/compile-bun.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FIXTURES = join(ROOT, "packages/acp/tests/fixtures");
@@ -406,6 +407,40 @@ describe("the carried adapters on a host with no JavaScript runtime", () => {
       }
     });
   }
+
+  it("the build refuses an import that Bun would answer with a module of its own", function* () {
+    const carried = yield* readCarriedSource();
+    const entry = join(yield* useTempDirectory("xmd-carried-"), "entry.js");
+    const adapter = carried.programs.codex;
+    yield* writeTextFile(entry, `import ${JSON.stringify(`carried:${adapter}`)};\n`);
+
+    function* bundled(source: string): Operation<string> {
+      const planted = {
+        ...carried,
+        source: (path: string) =>
+          path === adapter ? new TextEncoder().encode(source) : carried.source(path),
+      };
+      const { build } = Reflect.get(globalThis, "Bun");
+      const { success, logs } = yield* until<{ success: boolean; logs: unknown[] }>(
+        build({
+          entrypoints: [entry],
+          target: "bun",
+          plugins: [carriedModules(planted)],
+          throw: false,
+        }),
+      );
+      return success ? "built" : logs.map(String).join("\n");
+    }
+
+    expect(yield* bundled('#!/usr/bin/env node\nimport "node:fs";\n')).toBe("built");
+    for (const name of ["ws", "undici", "bun", "bun:ffi", "node-fetch", "node:ws"]) {
+      for (const source of [`import "${name}";`, `import("${name}");`, `require("${name}");`]) {
+        expect(yield* bundled(source)).toContain(
+          `${adapter} imports ${name}, which this build does not carry`,
+        );
+      }
+    }
+  });
 
   it("the internal launch accepts a carried adapter's digest and nothing else", function* () {
     const host = yield* useHost("claude");

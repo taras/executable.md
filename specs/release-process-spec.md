@@ -885,7 +885,8 @@ The source takes the place of `packages/cli/src/bun-carried-adapters.ts`, the mo
 that names the adapters and is empty for anything else that loads it. Each carried
 module is known by its path inside the archives, on every machine. An import is another
 carried file, an export of a carried package's own manifest, or one of Node's modules.
-Anything else fails the build, a module that only Bun has included.
+Anything else fails the build, including a module that only Bun has and a package name,
+`ws` for one, that Bun would answer with its own.
 
 Two files of Claude's adapter are compiled with a change. The same script records each
 one's file, reason, original text, replacement and resulting SHA-256. A change that
