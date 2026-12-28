@@ -458,14 +458,18 @@ function partLines(
     lines.push(...more);
   };
   let withheld = false;
+  /** The row the last command's final newline opened, while it is the last row. */
+  let opened: string | undefined;
   for (const part of parts) {
     if (part.kind === "band") {
       withheld = false;
       // A short panel spends no row on the blank a command's last newline
-      // leaves: the band below it already ends that command's lines.
-      while (!gaps && lines.at(-1)?.text === "" && lines.at(-1)?.key.startsWith("command:")) {
+      // leaves: the band below it already ends that command's lines. Blank
+      // lines the command wrote itself are its own, and stay.
+      if (!gaps && opened !== undefined && lines.at(-1)?.key === opened) {
         lines.pop();
       }
+      opened = undefined;
       const last = lines.at(-1);
       if (gaps && last !== undefined && last.band === undefined && last.text !== "") {
         lines.push(gap(`band-gap:${part.key}:above`));
@@ -488,16 +492,19 @@ function partLines(
     }
     if (part.kind === "command") {
       withheld = false;
+      const written = commandPartLines(request, part.chunk, part.key);
       push(
         caption(part.key, {
           caption: `Command ${part.chunk.channel}`,
           captionStyle: styleOf("pane-heading", { inspected }),
           lines: [],
         }),
-        ...commandPartLines(request, part.chunk, part.key),
+        ...written,
       );
+      opened = part.chunk.text.endsWith("\n") ? written.at(-1)?.key : undefined;
       continue;
     }
+    opened = undefined;
     const style = styleOf("output", { inspected });
     const read = output(
       part.text,

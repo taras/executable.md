@@ -679,6 +679,58 @@ describe("Round Output running bands", () => {
     expect(bands(outputRows(settled))).toEqual([]);
   });
 
+  it("keeps a command's own blank rows above a band in a short panel at 72x20", function* () {
+    const writes: string[] = [];
+    yield* ReplClipboard.around(
+      {
+        *write([text]): Operation<Result<ReplClipboardWrite>> {
+          writes.push(text);
+          return Ok({ kind: "confirmed" });
+        },
+      },
+      { at: "min" },
+    );
+    // Written as "first\n\n\nlast\n\n": two blank lines between, one after.
+    const spaced = held(["first", "", "", "last", ""]);
+    yield* commands({ "spaced-command": spaced });
+    const source = ["```sh exec", "spaced-command", "```"].join("\n");
+    const page = yield* useReplPage({ size: { columns: 72, rows: 20 } });
+    yield* submit(page, source);
+    yield* spaced.started.operation;
+    const narrow = yield* page.until("the band below the command", (one) => {
+      const rows = outputRows(one);
+      return bands(rows).length === 1 && rows.includes("last");
+    });
+    const rows = outputRows(narrow);
+    const [band] = bands(rows);
+    // Only the row the final newline opens is given up for the band.
+    expect(rows.slice(band - 4, band)).toEqual(["", "", "last", ""]);
+
+    // From the top, a copy over the command's lines keeps its blank lines.
+    const heading = outputHeading(narrow);
+    const column = narrow.rows[heading].indexOf("Output");
+    let before = page.screen().index;
+    yield* page.click({ row: heading + 2, column });
+    yield* page.until("the click", (one) => one.index > before);
+    before = page.screen().index;
+    yield* page.key("Home");
+    const top = yield* page.until(
+      "Output's first line",
+      (one) => one.index > before && outputRows(one).includes("first"),
+    );
+    const first = heading + 1 + outputRows(top).indexOf("first");
+    yield* page.drag(
+      { row: first, column },
+      { row: first + 3, column: column + "last".length - 1 },
+    );
+    yield* page.until("the copy receipt", (one) => one.shows("Copied "));
+    expect(writes.length).toBe(1);
+    expect(writes[0]).toContain("first\n\n\nlast");
+
+    spaced.release.resolve();
+    yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+  });
+
   // At 160x26 the running Round's Output has eight rows: a terminal taller than
   // 24 rows, and still too short a panel to spend rows on blanks.
   for (const [size, spaced] of [
