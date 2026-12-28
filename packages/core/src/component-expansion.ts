@@ -121,6 +121,13 @@ interface Contribution {
   rendered?: string;
   /** What the element renders goes somewhere other than where it is written. */
   elsewhere?: true;
+  /**
+   * Written outside the `<Output>` regions of a body that selects, so what the
+   * element renders stands where it is written only if a region it reaches is
+   * selected. Undecided until it returns, and nothing it renders is told until
+   * then.
+   */
+  selecting?: true;
 }
 
 // Only the trusted host can request or take a contribution. The box belongs to
@@ -178,6 +185,15 @@ export function* codeBlockLead(): Operation<CodeBlockLead | undefined> {
  */
 export function componentRendersElsewhere(request: ComponentExpansionRequest): boolean {
   return requestContribution(request, "read")?.elsewhere === true;
+}
+
+/**
+ * Whether what the element renders is still undecided: written outside the
+ * `<Output>` regions of a body that selects, and not yet returned. Only what
+ * the execution told of the text it will keep may be shown for it until then.
+ */
+export function componentAwaitsSelection(request: ComponentExpansionRequest): boolean {
+  return requestContribution(request, "read")?.selecting === true;
 }
 
 export function contributionBox(request: ComponentExpansionRequest): Contribution | undefined {

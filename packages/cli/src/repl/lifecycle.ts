@@ -42,6 +42,7 @@ import type { CodeBlockLead, ExecutionInstallation } from "@executablemd/core/ho
 import {
   codeBlockLead,
   componentRendersElsewhere,
+  componentAwaitsSelection,
   takeComponentContribution,
   wantComponentContribution,
 } from "@executablemd/core/host";
@@ -85,6 +86,13 @@ export interface ReplOccurrence {
    * as the execution itself decided it. Present only when it does.
    */
   readonly elsewhere?: true;
+  /**
+   * Whether, while it runs, it is still undecided whether what this call
+   * renders stands where it is written: it is outside the `<Output>` regions
+   * of a body that selects. Only the text the execution told it will keep is
+   * shown for it until then. Present only while that holds.
+   */
+  readonly selecting?: true;
 }
 
 /** What an element is waiting on, counted rather than guessed. */
@@ -236,6 +244,20 @@ interface Observed {
   activity?: ActivityNode;
 }
 
+/** Where what one observed call renders goes, as the execution has decided it so far. */
+function placement(one: Observed): { elsewhere?: true; selecting?: true } {
+  if (one.elsewhere || (one.request !== undefined && componentRendersElsewhere(one.request))) {
+    return { elsewhere: true };
+  }
+  if (one.request === undefined || !componentAwaitsSelection(one.request)) {
+    return {};
+  }
+  // A call that stopped before deciding never renders where it is written.
+  return one.phase === "failed" || one.phase === "cancelled"
+    ? { elsewhere: true }
+    : { selecting: true };
+}
+
 interface ObservedBlock {
   key: string;
   parent: string | undefined;
@@ -340,10 +362,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 rendered: one.rendered,
                 at: one.at,
                 started: one.started,
-                ...(one.elsewhere ||
-                (one.request !== undefined && componentRendersElsewhere(one.request))
-                  ? { elsewhere: true as const }
-                  : {}),
+                ...placement(one),
               }),
             ),
           ),
@@ -548,7 +567,9 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 // nothing beside it.
                 yield* CurrentOccurrence.with(key, () => next(request));
                 if (following) {
-                  one.elsewhere = componentRendersElsewhere(request);
+                  // Still undecided once the call has returned is left out.
+                  one.elsewhere =
+                    componentRendersElsewhere(request) || componentAwaitsSelection(request);
                   one.request = undefined;
                   const rendered = takeComponentContribution(request);
                   if (rendered !== undefined && generation === entry) {
