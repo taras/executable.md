@@ -174,10 +174,20 @@ export function outputParts(request: {
   const top = children.get(undefined) ?? [];
   let cursor = 0;
   top.forEach((step, index) => {
-    const at = Math.min(Math.max(step.at, cursor), text.length);
+    const at = Math.max(cursor, Math.min(step.at, text.length));
     slice(cursor, at);
     cursor = at;
-    const end = Math.max(cursor, Math.min(top[index + 1]?.at ?? whole.length, whole.length));
+    const pieces = compose(step, children, commands, regions, true, false);
+    // A root that selects an `<Output>` emits nothing before it returns, so
+    // every step after this one begins where this one did: this step reaches
+    // at least as far into the root's text as its own commands stand.
+    const reach = Math.max(
+      top[index + 1]?.at ?? whole.length,
+      ...pieces.flatMap((piece) =>
+        piece.kind !== "text" && piece.anchor?.scope === ROOT ? [piece.anchor.at] : [],
+      ),
+    );
+    const end = Math.max(cursor, Math.min(reach, whole.length));
     if (end === cursor && !request.settled) {
       // Nothing the root emitted stands for this step yet: it is still running,
       // or its root selects an `<Output>` and emits only when it returns. What
@@ -186,15 +196,10 @@ export function outputParts(request: {
       return;
     }
     const partial = !request.settled && end > text.length;
-    for (const piece of placed(
-      compose(step, children, commands, regions, true, false),
-      whole,
-      ROOT,
-      {
-        from: cursor,
-        to: end,
-      },
-    )) {
+    for (const piece of placed(pieces, whole, ROOT, {
+      from: cursor,
+      to: end,
+    })) {
       if (piece.kind === "own") {
         slice(piece.from, piece.to);
       } else if (piece.kind === "found") {
