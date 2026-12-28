@@ -2,16 +2,23 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { Stdio } from "@effectionx/process";
-import { Ok, withResolvers } from "effection";
+import { Ok, sleep, withResolvers } from "effection";
 import type { Operation, Result, WithResolvers } from "effection";
 import { API } from "@executablemd/runtime";
 import { ReplClipboard } from "../src/repl/clipboard.ts";
+import { ReplClock } from "../src/repl/frame.ts";
 import type { ReplClipboardWrite } from "../src/repl/clipboard.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
-import { pasteDraft, RAIL, railMark } from "./support/screen-journeys.ts";
+import {
+  pasteDraft,
+  permissionOpen,
+  pressClose,
+  RAIL,
+  railMark,
+} from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-round-output.test.ts";
 
@@ -1073,5 +1080,91 @@ describe("Round Output keeps its place as a band leaves", () => {
     upper.release.resolve();
     lower.release.resolve();
     yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+  });
+});
+
+/** A clock that stands still until the test moves it, and records each wait asked of it. */
+function* recordingClock(): Operation<{ now: number; waits: number[] }> {
+  const clock = { now: 1000, waits: [] as number[] };
+  yield* ReplClock.around(
+    {
+      // deno-lint-ignore require-yield
+      *now(): Operation<number> {
+        return clock.now;
+      },
+      *wait([seconds]): Operation<void> {
+        clock.waits.push(seconds);
+        yield* sleep(Math.min(20, seconds * 1000));
+      },
+    },
+    { at: "min" },
+  );
+  return clock;
+}
+
+/** Whether a wait of `seconds` was asked for, to the nearest millisecond. */
+function waited(clock: { waits: readonly number[] }, seconds: number): boolean {
+  return clock.waits.some((one) => Math.abs(one - seconds) < 0.001);
+}
+
+describe("Round Output keeps a waiting band's time", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("wakes for a visible waiting band's next second, and not once it is out of view", function* () {
+    const clock = yield* recordingClock();
+    const gate = held(Array.from({ length: 80 }, (_, i) => `gate-${i + 1}`));
+    yield* commands({ "gate-command": gate });
+    const page = yield* useReplPage({ size: TALL });
+    page.repl.fake.script({ requestsTool: "git push", reply: "Pushed." });
+    yield* submit(
+      page,
+      [
+        "Before the push.",
+        "",
+        "```sh exec",
+        "gate-command",
+        "```",
+        "",
+        '<Session><Prompt text="publish" /></Session>',
+      ].join("\n"),
+    );
+    yield* gate.started.operation;
+    // The step that will wait starts half a second after the Round's own second.
+    clock.now = 1000.5;
+    gate.release.resolve();
+    // The request opens over the Round by itself; Close gives the Round back.
+    yield* page.until("the permission request", permissionOpen);
+    yield* pressClose(page);
+    const waiting = yield* page.until("the waiting band", (one) =>
+      outputRows(one).some((row) => row.includes("waiting for permission")),
+    );
+    expect(waiting.shows("waiting for permission")).toBe(true);
+    clock.waits.length = 0;
+    clock.now = 1001.2;
+    yield* page.until("a frame at the new time", (one) => one.index > waiting.index);
+    yield* page.until("the next wake", () => clock.waits.length > 3);
+    // The band shows its seconds, which next change at 1001.5.
+    expect(waited(clock, 0.3)).toBe(true);
+
+    // Read from Output's first line, the band is below the window: only the
+    // Round's own clock wakes the frame.
+    const heading = outputHeading(page.screen());
+    const column = page.screen().rows[heading].indexOf("Output");
+    let before = page.screen().index;
+    yield* page.click({ row: heading + 2, column });
+    yield* page.until("the click", (one) => one.index > before);
+    before = page.screen().index;
+    yield* page.key("Home");
+    const top = yield* page.until(
+      "Output's first line",
+      (one) => one.index > before && outputRows(one)[0] === "Before the push.",
+    );
+    expect(top.shows("waiting for permission")).toBe(false);
+    clock.waits.length = 0;
+    clock.now = 1002.2;
+    yield* page.until("a frame at the later time", (one) => one.index > top.index);
+    yield* page.until("the next wakes", () => clock.waits.length > 3);
+    expect(waited(clock, 0.3)).toBe(false);
+    expect(waited(clock, 0.8)).toBe(true);
   });
 });

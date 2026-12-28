@@ -17642,6 +17642,23 @@ function elapsedSeconds(start: number, at: number): number {
   return Math.max(0, Math.floor(at - start));
 }
 
+/**
+ * Which bands the measured Output window draws, where the frame measured the
+ * live Round's Output; none where it measured no live Output at all.
+ */
+function bandsShown(admission: ReplAdmission): ((step: string) => boolean) | undefined {
+  const window = admission.windows.get(READING_WINDOW);
+  if (window === undefined) {
+    return () => false;
+  }
+  const rows = window.round?.rows;
+  if (rows === undefined) {
+    return undefined;
+  }
+  const shown = new Set(rows.slice(window.from, window.from + window.count).map((row) => row.key));
+  return (step) => shown.has(`band:${step}`);
+}
+
 /** When the seconds this frame shows for work in progress next change, if it shows any. */
 export function nextActivitySecond(view: ReplView, admission: ReplAdmission): number | undefined {
   const at = view.frameAt;
@@ -17664,8 +17681,10 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
       round.started + (elapsedSeconds(round.started, at) < PART_SECONDS ? PART_SECONDS - 1 : 0),
     );
   }
+  // A band's time, running or waiting, changes only where its row is drawn.
+  const shownBands = bandsShown(admission);
   for (const band of liveBands(view)) {
-    if (band.started !== undefined && band.waiting === undefined) {
+    if (band.started !== undefined && shownBands?.(band.step) !== false) {
       started.push(band.started);
     }
   }
