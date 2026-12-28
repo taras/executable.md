@@ -1526,4 +1526,35 @@ describe("Round Output keeps a component's and an Each item's text around their 
     expect(rows.some((row) => row.includes("Selected intro."))).toBe(true);
     expect(rows).toContain("shown-line");
   });
+
+  it("reads two calls written on one root line once each, in order", function* () {
+    const beta = held(["beta-line"]);
+    yield* commands({ "beta-command": beta });
+    const components = yield* useTempDirectory("repl-round-boundary-");
+    yield* writeTextFile(join(components, "Alpha.md"), "Alpha text.\n");
+    yield* writeTextFile(
+      join(components, "Beta.md"),
+      ["Beta intro.", "", "```sh exec", "beta-command", "```", "", "Beta outro.", ""].join("\n"),
+    );
+    const page = yield* useReplPage({ size: TALL, includes: [components] });
+    yield* submit(page, ["Before the pair.", "", "<Alpha /><Beta />"].join("\n"));
+    yield* beta.started.operation;
+    const running = yield* page.until("the second call's line", (one) =>
+      outputRows(one).includes("beta-line"),
+    );
+    const live = outputRows(running);
+    expect(
+      ascending(order(live, ["Before the pair.", "Alpha text.", "Beta intro.", "beta-line"])),
+    ).toBe(true);
+    expect(everyRow(live, "Alpha text.").length).toBe(1);
+    expect(everyRow(live, "Beta intro.").length).toBe(1);
+    beta.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    const expected = ["Before the pair.", "Alpha text.", "Beta intro.", "beta-line", "Beta outro."];
+    expect(ascending(order(rows, expected))).toBe(true);
+    for (const line of expected) {
+      expect(everyRow(rows, line).length).toBe(1);
+    }
+  });
 });
