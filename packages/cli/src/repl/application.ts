@@ -1374,8 +1374,15 @@ export interface OutputAnchor {
    * row of the Output's own beside it, and how far below the top it stood.
    */
   readonly near?: { readonly row: string; readonly delta: number };
+  /**
+   * The step Output followed, or `HELD_BY_PARALLEL` once several ran at once:
+   * either way its place is kept when the step ends and when the Round settles.
+   */
   readonly step?: string;
 }
+
+/** Output held its place while several steps ran, rather than following one. */
+const HELD_BY_PARALLEL = "*";
 
 /**
  * How far each windowed reading is scrolled, in rows.
@@ -8575,7 +8582,12 @@ export function focusSettled(
   const panelEntry = outputPanelEntry(view);
   if (shown !== undefined && panelEntry !== undefined) {
     const running = outputRunning(view, panelEntry);
-    const step = running.length === 1 ? running[0] : running.length === 0 ? held?.step : undefined;
+    const step =
+      running.length === 1
+        ? running[0]
+        : running.length === 0
+          ? held?.step
+          : (held?.step ?? HELD_BY_PARALLEL);
     // An Output read from its first row, holding no place and following no
     // step, is where it opens anyway: nothing is kept for it.
     const opening = held === undefined && step === undefined && outputWindow?.from === 0;
@@ -15074,9 +15086,13 @@ function outputOffset(
     return standing;
   }
   const running = outputRunning(view, entry);
-  // Settling moves nothing: the reading stays at the row it was showing.
-  if (entry.terminal !== undefined || running.length > 1) {
+  if (running.length > 1) {
     return standing;
+  }
+  // Settling keeps the place of a step it followed, or of parallel work it
+  // held for. Output that followed no step still reads its end.
+  if (entry.terminal !== undefined) {
+    return anchor?.step !== undefined ? standing : Math.max(0, rows.length - capacity);
   }
   // A step's band stands below its last line, so following it keeps the band
   // and the blank row under it in view as well.
