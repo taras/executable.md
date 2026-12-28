@@ -673,7 +673,8 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
 ];
 
 /**
- * Tests whose subject is the ordinary repository provider.
+ * Tests whose subject exercises the ordinary repository provider's Deno-only
+ * behavior.
  *
  * It holds a managed checkout with a kernel-released exclusive advisory lock,
  * which this repository reaches through the Deno runtime and which Node and Bun
@@ -683,9 +684,9 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
  */
 const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
-    path: "packages/git/tests/run-composition-ambient.test.ts",
+    path: "packages/git/tests/run-composition-ambient-lock.test.ts",
     reason:
-      "the subject is the ordinary run's repository provider, installed directly by the suite; it discovers an ambient repository and writes to a real checkout through the Deno runtime",
+      "these five cases acquire the production exclusive advisory lock through the Deno runtime; Node and Bun expose no equivalent",
     issue: DERIVED_SCOPE,
   },
   {
