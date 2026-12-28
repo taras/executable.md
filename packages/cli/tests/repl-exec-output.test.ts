@@ -13,6 +13,10 @@ import { useTempFileCompiler, Elicitation } from "@executablemd/core";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import type { ReplCommandChunk } from "../src/repl/command-output.ts";
+import { commandStreams } from "../src/repl/command-output.ts";
+import { outputParts } from "../src/repl/round-output.ts";
+import { createSourceInspectionStore } from "../src/repl/source-reading.ts";
+import { styleOf } from "../src/repl/presentation-style.ts";
 import { openReplSession } from "../src/repl/session.ts";
 import { decodeLocation } from "../src/repl/route.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
@@ -1241,5 +1245,109 @@ describe("protected command tails join their producing host", () => {
         expect(first).not.toBe(last);
       });
     }
+  });
+});
+
+describe("command streams keep their prepared lines", () => {
+  it("reuses a command's lines after another command writes and on an idle read", function* () {
+    yield* useTempFileCompiler();
+    const encoder = new TextEncoder();
+    const upperFirst = withResolvers<void>();
+    const lowerFirst = withResolvers<void>();
+    const upperSecond = withResolvers<void>();
+    const lowerAgain = withResolvers<void>();
+    const lowerSecond = withResolvers<void>();
+    const finish = withResolvers<void>();
+    const opened = yield* openReplSession({
+      execution: { id: "command-streams", stream: new InMemoryStream() },
+      installations: [
+        {
+          *install() {
+            yield* API.Process.around({
+              *exec([options]) {
+                const program = options.command[2].trim();
+                const write = (text: string) => Stdio.operations.stdout(encoder.encode(text));
+                if (program === "upper") {
+                  yield* write("u-1\n");
+                  upperFirst.resolve();
+                  yield* lowerFirst.operation;
+                  yield* write("u-2\n");
+                  upperSecond.resolve();
+                } else {
+                  yield* upperFirst.operation;
+                  yield* write("l-1\n");
+                  lowerFirst.resolve();
+                  yield* lowerAgain.operation;
+                  yield* write("l-2\n");
+                  lowerSecond.resolve();
+                }
+                yield* finish.operation;
+                return { exitCode: 0, stdout: undefined, stderr: undefined };
+              },
+            });
+          },
+        },
+      ],
+    });
+    if (!opened.ok) {
+      throw opened.error;
+    }
+    const session = opened.value;
+    const admitted = yield* session.submit(
+      [
+        "<All>",
+        "<Spawn>",
+        "```sh exec",
+        "upper",
+        "```",
+        "</Spawn>",
+        "<Spawn>",
+        "```sh exec",
+        "lower",
+        "```",
+        "</Spawn>",
+        "</All>",
+      ].join("\n"),
+    );
+    expect(admitted.ok).toBe(true);
+    const store = createSourceInspectionStore();
+    // What Output reads of the upper command: its parts, and the lines each
+    // was prepared as.
+    const upper = () => {
+      const output = session.commandOutput.find((one) => one.entry === "entry-1");
+      const parts = outputParts({
+        text: "",
+        base: "output:live",
+        steps: session.lifecycle,
+        chunks: commandStreams(output),
+        settled: false,
+      }).flatMap((part) =>
+        part.kind === "command" && part.chunk.text.startsWith("u-") ? [part] : [],
+      );
+      const style = styleOf("output");
+      const lines = parts.map((part) =>
+        store.commandLines(part.chunk, part.chunk.text, part.key, style),
+      );
+      store.settle();
+      return { text: parts.map((part) => part.chunk.text).join(""), lines };
+    };
+    yield* upperSecond.operation;
+    const before = upper();
+    expect(before.text).toBe("u-1\nu-2\n");
+    // An idle frame reads the same streams again.
+    const idle = upper();
+    expect(idle.lines.length).toBe(before.lines.length);
+    idle.lines.forEach((lines, index) => expect(lines).toBe(before.lines[index]));
+    // Another command writes; the upper command's text has not changed.
+    lowerAgain.resolve();
+    yield* lowerSecond.operation;
+    const after = upper();
+    expect(after.text).toBe("u-1\nu-2\n");
+    after.lines.forEach((lines, index) => expect(lines).toBe(before.lines[index]));
+    // The plain record still holds every chunk in the order it was received.
+    const output = session.commandOutput.find((one) => one.entry === "entry-1");
+    expect(output?.chunks.map((chunk) => chunk.text)).toEqual(["u-1\n", "l-1\n", "u-2\n", "l-2\n"]);
+    finish.resolve();
+    expect((yield* session.join()).ok).toBe(true);
   });
 });

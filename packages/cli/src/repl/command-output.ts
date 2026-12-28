@@ -16,6 +16,17 @@ export interface ReplCommandOutput {
    * among its rendered text once its live observations are gone.
    */
   readonly lifecycle?: ReplLifecycleReading;
+  /**
+   * The same text command by command, in the order each command first wrote,
+   * its channels merged where they follow one another within that command. A
+   * command's chunks keep their identity until that command writes again.
+   */
+  readonly streams?: readonly ReplCommandChunk[];
+}
+
+/** The command text an entry's Output reads: each command's own stream. */
+export function commandStreams(output: ReplCommandOutput | undefined): readonly ReplCommandChunk[] {
+  return output?.streams ?? output?.chunks ?? [];
 }
 
 export function inertCommandText(text: string): string {
