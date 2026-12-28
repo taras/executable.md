@@ -17,11 +17,11 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { runtimeModuleBase } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { each, ensure, spawn, stream, until } from "effection";
 import type { Operation } from "effection";
-import process from "node:process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -358,6 +358,13 @@ describe(
 const FAKE_CODEX = fileURLToPath(new URL("./fixtures/fake-codex-app-server.cjs", import.meta.url));
 const WORKER_ENTRY = fileURLToPath(new URL("./fixtures/codex-bridge-worker.ts", import.meta.url));
 
+/**
+ * The worker entry as this runtime launches one of its own modules: Deno, Bun
+ * and Node each read that TypeScript differently, and only the launcher the CLI
+ * suites already use knows which.
+ */
+const WORKER_LAUNCH: readonly string[] = runtimeModuleBase(WORKER_ENTRY);
+
 /** Two internal requests in one turn: the last reading, and the thread's total. */
 const READINGS = JSON.stringify([
   {
@@ -423,10 +430,7 @@ describe(
                 "FAKE_CODEX_APPROVAL=command",
                 "FAKE_CODEX_COMPACTION=1",
                 `FAKE_CODEX_TOKEN_USAGE=${READINGS}`,
-                process.execPath,
-                "run",
-                "--allow-all",
-                WORKER_ENTRY,
+                ...WORKER_LAUNCH,
                 BUILD,
               ],
               bridge: BUILD,
@@ -544,16 +548,7 @@ function bridgedRegistry(dir: string, environment: readonly string[]): AcpAgentR
       tagCarriedAgentArgv({
         legacyCommand: `node "${entry}"`,
         argv: ["node", entry],
-        live: [
-          "/usr/bin/env",
-          `CODEX_PATH=${FAKE_CODEX}`,
-          ...environment,
-          process.execPath,
-          "run",
-          "--allow-all",
-          WORKER_ENTRY,
-          BUILD,
-        ],
+        live: ["/usr/bin/env", `CODEX_PATH=${FAKE_CODEX}`, ...environment, ...WORKER_LAUNCH, BUILD],
         bridge: BUILD,
       }),
     list: () => ["codex"],
