@@ -32,7 +32,7 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cp, readdir, realpath, stat } from "node:fs/promises";
+import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,7 @@ import { FormOpener } from "../../packages/web/src/opener.ts";
 import { SECURITY_HEADERS } from "../../packages/web/src/page.ts";
 import { FormResponder, submitForm } from "../../packages/web/src/responder.ts";
 import { portRefuses } from "../../packages/web/tests/server-support.ts";
-import { compileBun } from "../lib/compile-bun.ts";
+import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
@@ -95,10 +95,12 @@ const HOST_MODULES = [
 
 const WINDOWS = process.platform === "win32";
 
-/** The Codex adapter dialect this build's own worker speaks for. */
-const CODEX_DIALECT: string = embeddedAdapterIdentities().find(
+/** The Codex adapter snapshot this build's own worker speaks for. */
+const CODEX_SNAPSHOT_ENTRY = embeddedAdapterIdentities().find(
   ({ provider }) => provider === "codex",
-)!.version;
+)!;
+const CODEX_DIALECT: string = CODEX_SNAPSHOT_ENTRY.version;
+const CODEX_SNAPSHOT: string = CODEX_SNAPSHOT_ENTRY.sha256;
 
 /** A command that would outlast every row, for a document to give up on. */
 const ENDLESS = WINDOWS ? ["ping", "-n", "600", "127.0.0.1"] : ["/bin/sleep", "600"];
@@ -458,6 +460,25 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(record.agent_command).toMatch(/^node ".*index\.js"$/u);
     // Nothing was put on disk for it: the archive is what `node` would have run.
     expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
+
+    // The program this build states is the worker it was compiled from, and not
+    // the source placeholder: the compile replaced it, and the launch above is
+    // the one that executable alone writes.
+    const program = yield* bridgeProgram();
+    expect((yield* until(readFile(binary, "utf8"))).includes(program)).toBe(true);
+    // A launch naming this release and the snapshot without that program is
+    // what another build of this release would write, and is refused.
+    const release = Reflect.get(
+      Object(JSON.parse(yield* readTextFile(join(ROOT, "packages/cli/deno.json")))),
+      "version",
+    );
+    const replaced = yield* xmd.run([
+      "__xmd-acp-bridge",
+      "codex",
+      `xmd-bridge@${release}+${CODEX_SNAPSHOT}`,
+    ]);
+    expect(replaced.code).toBe(1);
+    expect(replaced.stderr).toContain("did not name a worker this build carries");
   });
 
   const itInTerminal = WINDOWS ? it.skip : it;

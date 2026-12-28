@@ -35,7 +35,10 @@ import { useBunService } from "./bun-service.ts";
  * standalone executable does.
  */
 export interface AcpBridgeWorkers {
-  /** The XMD release these workers belong to. */
+  /**
+   * The build these workers belong to: the release, and what tells this program
+   * from another build of that release carrying another worker.
+   */
   readonly build: string;
   /** Each provider this copy answers for itself, and the worker that answers. */
   readonly workers: Readonly<Partial<Record<string, () => Operation<void>>>>;

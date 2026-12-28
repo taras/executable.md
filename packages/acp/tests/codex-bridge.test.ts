@@ -23,7 +23,12 @@ import { each, ensure, stream, until } from "effection";
 import type { Operation } from "effection";
 import { join } from "node:path";
 
-import { carriedSessionStore, createAcpRuntime, tagCarriedAgentArgv } from "../src/acpx-runtime.ts";
+import {
+  carriedSessionStore,
+  createAcpRuntime,
+  launchesBridge,
+  tagCarriedAgentArgv,
+} from "../src/acpx-runtime.ts";
 import type { AcpAgentRegistry, AcpRuntimeTurn, CarriedAgentLaunch } from "../src/acpx-runtime.ts";
 import {
   adapterBridgeProgram,
@@ -38,9 +43,17 @@ import { createAcpxSessionStore } from "../src/session-store.ts";
 /** The carried Codex snapshot every launch below is named against. */
 const CODEX = embeddedAdapterIdentities().find(({ provider }) => provider === "codex")!;
 
-/** Two XMD builds that differ in the release they state. */
-const BUILD = "0.16.0";
-const OTHER = "0.17.0";
+/**
+ * Three XMD builds: two that share a release and carry different workers, and
+ * one of another release.
+ *
+ * A release alone cannot name a program. Two copies of 0.16.0 whose workers
+ * differ answer different launches, and neither answers the other's — which is
+ * what a replaced executable does to a process that is already running.
+ */
+const BUILD = `0.16.0+${"a".repeat(64)}`;
+const REBUILT = `0.16.0+${"b".repeat(64)}`;
+const OTHER = `0.17.0+${"a".repeat(64)}`;
 
 function bridges(build: string, relaunch: readonly string[] = ["/opt/xmd"]): AdapterBridges {
   return { relaunch, builds: { codex: build } };
@@ -70,6 +83,17 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     expect(registry.resolve("claude")).toEqual(["node", adapters.executablePath("claude")]);
     expect(isAdapterBridgeMode([...codex].slice(1))).toBe(true);
     expect(isAdapterBridgeMode(["node", adapters.executablePath("claude")])).toBe(false);
+    // What a turn's usage names is read from the launch, so a registry that
+    // merely spells the carried coordinate is not a bridge that ran.
+    expect([launchesBridge(registry, "codex"), launchesBridge(registry, "claude")]).toEqual([
+      true,
+      false,
+    ]);
+    const naming: AcpAgentRegistry = {
+      resolve: () => adapters.command("codex"),
+      list: () => ["codex"],
+    };
+    expect(launchesBridge(naming, "codex")).toBe(false);
   });
 
   it("CB3: answers only to the exact program it carries, and to nothing else", function* () {
@@ -78,8 +102,8 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
       const adapters = createEmbeddedAdapters(root, { bridges: bridges(build) });
       return [...overlaidAdapterRegistry(adapters).resolve("codex")].slice(1);
     };
-    for (const started of [BUILD, OTHER]) {
-      for (const found of [BUILD, OTHER]) {
+    for (const started of [BUILD, REBUILT, OTHER]) {
+      for (const found of [BUILD, REBUILT, OTHER]) {
         const answer = (): string => adapterBridgeProgram(launch(started), bridges(found));
         if (started === found) {
           expect(answer()).toBe("codex");
@@ -92,6 +116,9 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     for (const named of [
       ["__xmd-acp-bridge", "codex", "xmd-bridge"],
       ["__xmd-acp-bridge", "codex", `xmd-bridge@${BUILD}`],
+      // The release and the snapshot without the program: what a build that
+      // named only its release would both write and answer.
+      ["__xmd-acp-bridge", "codex", `xmd-bridge@0.16.0+${CODEX.sha256}`],
       ["__xmd-acp-bridge", "codex", `xmd-bridge@${BUILD}+${CODEX.sha256} `],
       ["__xmd-acp-bridge", "codex", `xmd-bridge@${BUILD}+${"0".repeat(64)}`],
       ["__xmd-acp-bridge", "claude", `xmd-bridge@${BUILD}+${CODEX.sha256}`],

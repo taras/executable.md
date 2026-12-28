@@ -395,10 +395,15 @@ export function isAdapterBridgeMode(argv: readonly string[]): boolean {
  * What an internal launch calls the worker it expects.
  *
  * The XMD build and the carried snapshot the worker speaks for, because both
- * decide what it answers: a release says which program this is, and the snapshot
+ * decide what it answers: the build says which program this is, and the snapshot
  * says which adapter dialect its configuration answers speak. A refreshed
  * snapshot therefore changes the program a build answers to, so a stale worker
  * cannot keep an identity a build already carries.
+ *
+ * A build is more than its release: a host that states only one says only that,
+ * and two builds of one release carrying different workers would then answer
+ * each other's launches. The standalone build states its release and the digest
+ * of the worker it carries, so a replaced executable is refused.
  *
  * It exists only in the arguments between a process and the one it starts.
  * Sessions are found and saved by the released coordinate, which is the same
