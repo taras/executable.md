@@ -1959,6 +1959,8 @@ export interface ReplView {
       key?: string;
       pageRows: number;
     };
+    /** The collapsed row's label as the last frame fitted it, one entry replaced by the next fit. */
+    label?: ReplDocumentLabelFit;
   };
   readonly roundDocument?: ReturnType<typeof roundDocument>;
   readonly sidekickTabs?: readonly { readonly id: string; readonly label: string }[];
@@ -20235,6 +20237,23 @@ function draftActions(view: ReplView): readonly Described[] {
           inline: true,
         }),
   ];
+}
+
+/**
+ * One collapsed document label, and everything its measured cut depends on.
+ *
+ * The cells are the engine's answer, so the renderer that gave it and the
+ * terminal size it measured at are part of what it was fitted to.
+ */
+export interface ReplDocumentLabelFit {
+  readonly renderer: ReplRenderer;
+  readonly columns: number;
+  readonly rows: number;
+  readonly path: string;
+  readonly state: string;
+  readonly room: number;
+  /** The fitted path and state, as the row draws them. */
+  readonly text: string;
 }
 
 /** What follows the open document's path while it holds unsaved edits. */
