@@ -184,7 +184,9 @@ export type ReplPresentationRole =
   | "origin-repl"
   | "feedback-receipt"
   /** A message waiting behind the active exchange. */
-  | "queued";
+  | "queued"
+  /** A step still running, marked where its Output stands, on the top bar's surface. */
+  | "running-band";
 
 /**
  * What kind of control a row is, which decides how it shows focus.
@@ -595,6 +597,9 @@ export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undef
   if (style.role === "history") {
     return REPL_PALETTE.historySurface;
   }
+  if (style.role === "running-band") {
+    return REPL_PALETTE.chromeSurface;
+  }
   return undefined;
 }
 
@@ -826,6 +831,8 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.originRepl;
     case "queued":
       return REPL_PALETTE.queued;
+    case "running-band":
+      return REPL_PALETTE.muted;
     case "control-room":
     case "source":
     case "status":

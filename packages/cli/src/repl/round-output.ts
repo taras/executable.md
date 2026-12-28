@@ -36,10 +36,29 @@ export type ReplOutputPart =
       readonly kind: "command";
       readonly key: string;
       readonly chunk: ReplCommandChunk;
+    }
+  | {
+      readonly kind: "band";
+      readonly key: string;
+      readonly band: ReplOutputBand;
     };
+
+/** A step still running, where its Output stands. */
+export interface ReplOutputBand {
+  readonly step: string;
+  /** The element's name, or `Shell` for a code block, whose command is not checked for disclosure. */
+  readonly name: string;
+  /** When this process saw the step begin. */
+  readonly started?: number;
+  /** What the step waits on the person for, if anything. */
+  readonly waiting?: "permission" | "answer";
+}
 
 /** Elements whose children's text reaches their own output unchanged and in order. */
 const IN_PLACE = new Set(["All", "Spawn", "Dir", "Loop", "Each", "If", "Else", "Switch", "Case"]);
+
+/** Elements that only hold other steps, and so have no band of their own. */
+const CONTAINERS = IN_PLACE;
 
 /** Unobserved elements whose content is rendered where they stand. */
 const UNOBSERVED_IN_PLACE = new Set(["PrintErrors"]);
@@ -54,6 +73,8 @@ interface Step {
   readonly failed: boolean;
   readonly rendered: string | undefined;
   readonly position: Readonly<SourcePosition> | undefined;
+  /** Present while this step is an innermost running one and bands are shown. */
+  readonly band?: ReplOutputBand;
 }
 
 type Piece =
@@ -81,9 +102,11 @@ export function outputParts(request: {
   readonly settled: boolean;
   /** The elements written in the root's source, or none where it could not be read. */
   readonly elements: readonly SourceElement[] | undefined;
+  /** Whether each innermost running step has a band where it stands. */
+  readonly bands?: boolean;
 }): readonly ReplOutputPart[] {
   const { text, base } = request;
-  const steps = stepsOf(request.steps);
+  const steps = stepsOf(request.steps, request.bands === true);
   const withholds = keeping(request.elements, steps);
   const known = new Set(steps.map((one) => one.key));
   const commands = commandParts(request.chunks, known);
@@ -115,7 +138,7 @@ export function outputParts(request: {
     // waiting on, and only where that step appends its parts in place.
     const pending = end === cursor && !request.settled && index === top.length - 1 && inPlace(step);
     for (const piece of compose(step, children, commands, withholds, true, false)) {
-      if (piece.kind === "command") {
+      if (piece.kind !== "text") {
         parts.push(piece);
         continue;
       }
@@ -155,9 +178,12 @@ function compose(
   const inner = (children.get(step.key) ?? []).flatMap((child) =>
     compose(child, children, commands, withholds, false, hidden),
   );
-  const pieces = [...own, ...inner];
+  // A running step's band stands below everything it has written so far.
+  const band: readonly Piece[] =
+    step.band === undefined ? [] : [{ kind: "band", key: `band:${step.key}`, band: step.band }];
+  const pieces = [...own, ...inner, ...band];
   if (hidden) {
-    return pieces.filter((piece) => piece.kind === "command");
+    return pieces.filter((piece) => piece.kind !== "text");
   }
   if (step.settled && step.rendered !== undefined) {
     // At the top, the root's own text is what the pieces are found in.
@@ -166,7 +192,7 @@ function compose(
   if (inPlace(step)) {
     return pieces;
   }
-  return pieces.filter((piece) => piece.kind === "command");
+  return pieces.filter((piece) => piece.kind !== "text");
 }
 
 function inPlace(step: Step): boolean {
@@ -225,7 +251,7 @@ function fitted(pieces: readonly Piece[], text: string, key: string): readonly P
     }
   };
   for (const piece of pieces) {
-    if (piece.kind === "command") {
+    if (piece.kind !== "text") {
       placed.push(piece);
       continue;
     }
@@ -270,10 +296,11 @@ function commandParts(
   );
 }
 
-function stepsOf(reading: ReplLifecycleReading | undefined): readonly Step[] {
+function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): readonly Step[] {
   if (reading === undefined) {
     return [];
   }
+  const running = bands ? runningBands(reading) : new Map<string, ReplOutputBand>();
   const calls = reading.occurrences.map((one) => ({
     key: one.key,
     parent: one.parent,
@@ -284,6 +311,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined): readonly Step[] {
     failed: one.phase === "failed",
     rendered: one.rendered,
     position: one.position,
+    ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
   }));
   const runs = (reading.blocks ?? []).flatMap((one) =>
     one.key === undefined
@@ -299,10 +327,24 @@ function stepsOf(reading: ReplLifecycleReading | undefined): readonly Step[] {
             failed: one.phase === "failed",
             rendered: undefined,
             position: one.position,
+            ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
           },
         ],
   );
   return [...calls, ...runs].sort((a, b) => a.order - b.order);
+}
+
+/** What a step waits on the person for, the older reason first. */
+function waitingOf(reasons: readonly string[]): { readonly waiting?: "permission" | "answer" } {
+  for (const reason of reasons) {
+    if (reason === "question") {
+      return { waiting: "answer" };
+    }
+    if (reason === "permission") {
+      return { waiting: "permission" };
+    }
+  }
+  return {};
 }
 
 /** Where a key stands among this entry's calls and runs: the count it was issued with. */
@@ -339,6 +381,35 @@ export function runningSteps(reading: ReplLifecycleReading): readonly string[] {
   ];
   const parents = new Set(running.map((one) => one.parent));
   return running.filter((one) => !parents.has(one.key)).map((one) => one.key);
+}
+
+/**
+ * The bands of a Round's innermost running steps, by step, in the order they
+ * started. A container holds steps rather than being one, so it has none.
+ */
+export function runningBands(reading: ReplLifecycleReading): ReadonlyMap<string, ReplOutputBand> {
+  const running = new Set(runningSteps(reading));
+  const bands = new Map<string, ReplOutputBand>();
+  for (const one of reading.occurrences) {
+    if (running.has(one.key) && !CONTAINERS.has(one.name)) {
+      bands.set(one.key, {
+        step: one.key,
+        name: one.name,
+        ...(one.started === undefined ? {} : { started: one.started }),
+        ...waitingOf(one.waiting),
+      });
+    }
+  }
+  for (const one of reading.blocks ?? []) {
+    if (one.key !== undefined && running.has(one.key)) {
+      bands.set(one.key, {
+        step: one.key,
+        name: "Shell",
+        ...(one.started === undefined ? {} : { started: one.started }),
+      });
+    }
+  }
+  return new Map([...bands].sort(([a], [b]) => orderOf(a) - orderOf(b)));
 }
 
 /** The row-key prefix of the lines a step's commands wrote. */

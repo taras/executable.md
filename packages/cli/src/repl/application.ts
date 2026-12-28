@@ -205,7 +205,8 @@ import {
   readingLines,
   stepReading,
 } from "./source-reading.ts";
-import { commandLinesOf, runningSteps } from "./round-output.ts";
+import { commandLinesOf, runningBands, runningSteps } from "./round-output.ts";
+import type { ReplOutputBand } from "./round-output.ts";
 import { roundDocument, roundSources, scopeOccurrence } from "./round-document.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
 import { replyFailureText } from "./sidekick/model.ts";
@@ -10040,7 +10041,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       if (context.sourceReading !== undefined) {
         items.push(
           ...anchored(
-            readingRows(context.sourceReading, context, SOURCE_WINDOW),
+            readingRows(context.sourceReading, context, SOURCE_WINDOW, view),
             SOURCE_ANCHOR,
             "source",
             view.focused,
@@ -10067,7 +10068,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (prepared !== undefined) {
       items.push(
         ...anchored(
-          readingRows(prepared, context, READING_WINDOW),
+          readingRows(prepared, context, READING_WINDOW, view),
           READING_ANCHOR,
           "selected",
           view.focused,
@@ -10670,16 +10671,65 @@ function readingRows(
   prepared: ReplPreparedReading,
   context: ReplPresentationContext,
   name: typeof READING_WINDOW | typeof SOURCE_WINDOW,
+  view: ReplView,
 ): readonly Described[] {
   const window = context.admission.windows.get(name);
   if (context.measuring || window === undefined) {
     return [];
   }
   return prepared.rows.slice(window.from, window.from + window.count).map((one) => {
-    const runs = readingRuns(prepared, one);
+    const whole = readingRuns(prepared, one);
+    const runs = one.band === undefined ? whole : bandRuns(view, one.band, runText(whole).length);
     return line(`${name}:${one.key}`, runText(runs), one.style, runs);
   });
 }
+
+/**
+ * A running step's band across `width` cells: its spinner, name and state,
+ * and how long it has run at the right.
+ *
+ * The name is shortened before the state is given up, and the time last.
+ */
+function bandRuns(view: ReplView, band: ReplOutputBand, width: number): readonly ReplTokenRun[] {
+  const at = view.frameAt;
+  const seconds =
+    band.started === undefined || at === undefined ? undefined : elapsedSeconds(band.started, at);
+  const waiting = band.waiting !== undefined;
+  const glyph = waiting ? WAIT_GLYPH : SIDEKICK_SPINNER[(seconds ?? 0) % SIDEKICK_SPINNER.length];
+  const state = waiting
+    ? band.waiting === "answer"
+      ? "waiting for your answer"
+      : "waiting for permission"
+    : "running";
+  const lead = ` ${glyph} `;
+  const time = seconds === undefined ? "" : `${elapsedTime(seconds, "running")} `;
+  // The name keeps a few cells of itself before the state goes.
+  const named = (words: string, end: string) =>
+    width - lead.length - (words === "" ? 0 : 2 + words.length) - end.length;
+  const words = named(state, time) >= BAND_NAME_CELLS ? state : "";
+  const end = named(words, time) >= 1 ? time : "";
+  const name = elided(band.name, Math.max(0, named(words, end) - (end === "" ? 0 : 1)));
+  const used = lead.length + name.length + (words === "" ? 0 : 2 + words.length) + end.length;
+  const runs: ReplTokenRun[] = [
+    { text: lead, token: waiting ? "waiting" : "lifecycle-active" },
+    { text: name, token: waiting ? "waiting" : "lifecycle-active" },
+  ];
+  if (words !== "") {
+    runs.push(
+      { text: "  ", token: "running-band" },
+      { text: words, token: waiting ? "waiting" : "metadata" },
+    );
+  }
+  runs.push(
+    { text: " ".repeat(Math.max(0, width - used)), token: "running-band" },
+    { text: end, token: "metadata" },
+  );
+  // A pane too narrow for even the glyph shows what fits of it.
+  return slicedRuns(tokenRuns(runs), 0, width);
+}
+
+/** The fewest cells of a step's name worth keeping its state beside. */
+const BAND_NAME_CELLS = 4;
 
 function selectedPrompt(view: ReplView) {
   const leaf = view.roundDocument?.leaf;
@@ -10838,8 +10888,12 @@ export function readingOf(
     formatted,
     sourceInspections,
     tab: liveTab ?? readingTabOf(view, entry),
+    bands: { gaps: view.size.rows > SHORT_OUTPUT_ROWS },
   });
 }
+
+/** The tallest terminal whose Output panel is too short to spend rows setting bands apart. */
+const SHORT_OUTPUT_ROWS = 24;
 
 /**
  * The band's five rows, or five empty ones where none was prepared.
@@ -14980,8 +15034,15 @@ function outputOffset(
   if (entry.terminal !== undefined || running.length > 1) {
     return standing;
   }
+  // A step's band stands below its last line, so following it keeps the band
+  // and the blank row under it in view as well.
   const latestOf = (step: string) =>
-    rows.findLastIndex((row) => row.line.startsWith(commandLinesOf(step)));
+    rows.findLastIndex(
+      (row) =>
+        row.line.startsWith(commandLinesOf(step)) ||
+        row.line === `band:${step}` ||
+        row.line === `band-gap:band:${step}:below`,
+    );
   if (running.length === 0) {
     // The step it followed has finished, and its lines stay where they were.
     const followed = anchor?.step;
@@ -14991,6 +15052,18 @@ function outputOffset(
   }
   const latest = latestOf(running[0]);
   return latest < 0 ? Math.max(0, rows.length - capacity) : Math.max(0, latest - capacity + 1);
+}
+
+/** The bands of the running Round's innermost steps, while this process watches it. */
+function liveBands(view: ReplView): readonly ReplOutputBand[] {
+  const lifecycle = view.live.lifecycle;
+  const newest = view.model.entries.at(-1);
+  return view.live.running &&
+    newest !== undefined &&
+    newest.terminal === undefined &&
+    lifecycle.entry === newest.key
+    ? [...runningBands(lifecycle).values()]
+    : [];
 }
 
 /** The innermost steps of a Round's Output still running in this process. */
@@ -17524,6 +17597,11 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
       round.started + (elapsedSeconds(round.started, at) < PART_SECONDS ? PART_SECONDS - 1 : 0),
     );
   }
+  for (const band of liveBands(view)) {
+    if (band.started !== undefined && band.waiting === undefined) {
+      started.push(band.started);
+    }
+  }
   const passage = documentVisible(view) ? view.live.document?.passage : undefined;
   if (passage?.kind === "running" && passage.started !== undefined) {
     started.push(passage.started);
@@ -19452,6 +19530,17 @@ function roundStatus(view: ReplView): ReplRoundStatus | undefined {
     readiness.kind === "settling" || work.label === undefined
       ? undefined
       : inertCommandText(work.label).replaceAll("\n", " ").trim();
+  // Several steps at once have no one name; how many there are is what holds.
+  const steps = readiness.kind === "settling" ? 0 : liveBands(view).length;
+  if (steps > 1) {
+    return {
+      title: `● Round ${open.order}`,
+      role: "lifecycle-active",
+      detail: `${steps} steps`,
+      detailRole: "lifecycle-active",
+      roundStarted,
+    };
+  }
   return {
     title: `● Round ${open.order}`,
     role: "lifecycle-active",

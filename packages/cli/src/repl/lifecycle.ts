@@ -72,6 +72,8 @@ export interface ReplOccurrence {
   readonly rendered?: string;
   /** How much of the root's Output had been emitted when this call began. */
   readonly at?: number;
+  /** When this process saw the call begin, on the REPL's clock. */
+  readonly started?: number;
 }
 
 /** What an element is waiting on, counted rather than guessed. */
@@ -118,6 +120,8 @@ export interface ReplBlockRun {
   readonly parent?: string;
   /** How much of the root's Output had been emitted when this run began. */
   readonly at?: number;
+  /** When this process saw the run begin, on the REPL's clock. */
+  readonly started?: number;
   readonly position: Readonly<SourcePosition>;
   readonly phase: "active" | "settled" | "failed" | "cancelled";
 }
@@ -203,6 +207,7 @@ interface Observed {
   waiting: ReplWaitReason[];
   rendered: string | undefined;
   at: number;
+  started: number;
   activity?: ActivityNode;
 }
 
@@ -210,6 +215,7 @@ interface ObservedBlock {
   key: string;
   parent: string | undefined;
   at: number;
+  started: number;
   position: Readonly<SourcePosition>;
   phase: ReplBlockRun["phase"];
 }
@@ -304,6 +310,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 waiting: Object.freeze([...one.waiting]),
                 rendered: one.rendered,
                 at: one.at,
+                started: one.started,
               }),
             ),
           ),
@@ -330,6 +337,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           key: `${entry}#${sequence}`,
           parent: yield* CurrentOccurrence.get(),
           at: emitted,
+          started: yield* ReplClock.operations.now(),
           position,
           phase: "active",
         };
@@ -455,6 +463,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                   waiting: [],
                   rendered: undefined,
                   at: emitted,
+                  started: yield* ReplClock.operations.now(),
                 };
                 observed.set(key, one);
                 announce();

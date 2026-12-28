@@ -6733,8 +6733,8 @@ describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
 
     // The composer the conversation is answered in is still there afterwards,
     // and what the Draft holds did not follow the chat's own movement. One second
-    // passes, so the running Round's time is the only thing beside the chat that
-    // differs.
+    // passes, so the running Round's time and its running step's band are the
+    // only things beside the chat that differ.
     expect(composerShown(page.screen())).toBe(true);
     time = 11;
     nextSecond.resolve();
@@ -6742,7 +6742,11 @@ describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
       one.rows.some((row) => /● Round 4 .* 1s /.test(row)),
     );
     expect(later.rows.map((row) => row.slice(0, sourceColumn))).toEqual(
-      sourceBefore.map((row) => row.replace(/(● Round 4 .*) 0s /, "$1 1s ")),
+      sourceBefore.map((row) =>
+        row
+          .replace(/(● Round 4 .*) 0s /, "$1 1s ")
+          .replace(/⠋( Prompt {2}running +)0s /, (_, between) => `⠙${between}1s `),
+      ),
     );
   });
 });

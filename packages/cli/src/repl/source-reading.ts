@@ -58,6 +58,7 @@ import { passageRows } from "./passage-rows.ts";
 import type { ReplCommandChunk } from "./command-output.ts";
 import type { TerminalPassage } from "@executablemd/core/host";
 import { outputParts } from "./round-output.ts";
+import type { ReplOutputBand } from "./round-output.ts";
 import type { ReplOutputPart } from "./round-output.ts";
 
 /** What this terminal draws for each phase, glyph and word together. */
@@ -106,6 +107,12 @@ export interface ReplReadingLine extends ReplMarkdownLine {
   readonly rail: ReplPresentationRole;
   /** How deeply nested the region is, counted from the entry's own source. */
   readonly depth: number;
+  /**
+   * The running step this line stands for, drawn across the reading's whole
+   * width with the frame's own clock. Its text is empty: nothing in it is the
+   * Round's, so nothing in it is copied.
+   */
+  readonly band?: ReplOutputBand;
   /**
    * What the element owning this line is doing, or none.
    *
@@ -283,6 +290,11 @@ export interface ReplReadingRequest {
   /** Where the owner of this reading holds its formatted Output, if anywhere. */
   readonly formatted?: ReplMarkdownStore;
   readonly sourceInspections?: ReplSourceInspectionStore;
+  /**
+   * Whether the live head marks each running step where its Output stands, and
+   * whether there is room to set those marks apart from the text beside them.
+   */
+  readonly bands?: { readonly gaps: boolean };
 }
 
 /** A saved receipt uses the settled document tabs and fitting of an entry. */
@@ -353,9 +365,9 @@ function entrySteps({ entry, lifecycle }: ReplReadingRequest): ReplStepStates {
  */
 export function entryReading(request: ReplReadingRequest): ReplReading {
   const parts = request.tab === "source" ? [] : entryParts(request);
-  // Text places its commands among it. With none, the commands follow whatever
-  // the entry says about its outcome.
-  const placed = parts.some((part) => part.kind === "text");
+  // Text places its commands among it, and so does a running step. With
+  // neither, the commands follow whatever the entry says about its outcome.
+  const placed = parts.some((part) => part.kind !== "command");
   return Object.freeze({
     ...(request.tab === undefined ? {} : { tab: request.tab }),
     output:
@@ -412,6 +424,13 @@ function entryParts(request: ReplReadingRequest): readonly ReplOutputPart[] {
     chunks: request.commandOutput ?? [],
     settled: terminal !== undefined,
     elements: rootElements(request),
+    // Only the live head says what is running now. A retained position and a
+    // settled Round say what happened.
+    bands:
+      request.bands !== undefined &&
+      !request.inspected &&
+      terminal === undefined &&
+      lifecycle.entry === entry.key,
   });
 }
 
@@ -433,11 +452,51 @@ function partLines(
 ): readonly ReplReadingLine[] {
   const { inspected, formatted } = request;
   const lines: ReplReadingLine[] = [];
+  const gaps = request.bands?.gaps === true;
+  // A band is set apart from the text beside it by one blank row each way,
+  // where the panel has room for that; two bands together need none between.
+  let below: string | undefined;
+  const push = (...more: readonly ReplReadingLine[]) => {
+    if (below !== undefined && more.length > 0) {
+      if (more[0].text !== "") {
+        lines.push(gap(`band-gap:${below}:below`));
+      }
+      below = undefined;
+    }
+    lines.push(...more);
+  };
   let withheld = false;
   for (const part of parts) {
+    if (part.kind === "band") {
+      withheld = false;
+      // A short panel spends no row on the blank a command's last newline
+      // leaves: the band below it already ends that command's lines.
+      while (!gaps && lines.at(-1)?.text === "" && lines.at(-1)?.key.startsWith("command:")) {
+        lines.pop();
+      }
+      const last = lines.at(-1);
+      if (gaps && last !== undefined && last.band === undefined && last.text !== "") {
+        lines.push(gap(`band-gap:${part.key}:above`));
+      }
+      below = undefined;
+      lines.push(
+        Object.freeze({
+          key: part.key,
+          text: "",
+          runs: [],
+          rail: "rail-active",
+          depth: 0,
+          badge: undefined,
+          style: styleOf("running-band"),
+          band: part.band,
+        }),
+      );
+      below = gaps ? part.key : undefined;
+      continue;
+    }
     if (part.kind === "command") {
       withheld = false;
-      lines.push(
+      push(
         caption(part.key, {
           caption: `Command ${part.chunk.channel}`,
           captionStyle: styleOf("pane-heading", { inspected }),
@@ -458,11 +517,11 @@ function partLines(
     );
     if (part.withheld !== true) {
       withheld = false;
-      lines.push(...read);
+      push(...read);
       continue;
     }
     if (!withheld) {
-      lines.push(
+      push(
         caption(`withheld:${part.key}`, {
           caption: "Not in the final output",
           captionStyle: styleOf("metadata", { inspected }),
@@ -472,7 +531,7 @@ function partLines(
     }
     withheld = true;
     // Keyed apart, so a copy of the Output leaves them out.
-    lines.push(
+    push(
       ...read.map((one) => ({
         ...one,
         key: `withheld:${one.key}`,
@@ -481,6 +540,19 @@ function partLines(
     );
   }
   return lines;
+}
+
+/** A blank row that sets a band apart, which a short panel does without. */
+function gap(key: string): ReplReadingLine {
+  return Object.freeze({
+    key,
+    text: "",
+    runs: [],
+    rail: "rail-pending",
+    depth: 0,
+    badge: undefined,
+    style: styleOf("output"),
+  });
 }
 
 function commandPartLines(

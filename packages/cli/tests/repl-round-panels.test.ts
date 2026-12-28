@@ -156,10 +156,11 @@ describe("Round Source and Output panels", () => {
     expect(source).toContain("<!-- Run the watcher tests. -->");
     expect(source).toContain("<Json");
     expect(source).not.toMatch(/^\s*│?\s*42\s*$/m);
-    // Output follows its end: the twelfth line is its last written row, above
-    // the empty line its newline opened.
+    // Output follows its end: the twelfth line is its last written row, and
+    // the running command's band stands below it, in place of the empty line
+    // its newline opened, which this short panel has no row for.
     expect(rowOf(live, "line-12")).toBe(heading + 4);
-    expect(live.rows[heading + 5].trim()).toBe("");
+    expect(live.rows[heading + 5].trim()).toMatch(/^[⠋⠙⠹⠸] Shell {2}running +\d+s$/);
     expect(live.shows("line-07")).toBe(false);
 
     yield* held.release();
@@ -314,7 +315,9 @@ describe("Round Source and Output panels", () => {
     const output = (one: ScreenReading) =>
       between(one, heading, heading + 9).map((row) => row.slice(title, edge));
     yield* settle(page, () => page.click({ row: heading + 3, column: title + 2 }));
-    yield* page.key("Home");
+    // The running command's band below its line makes Output one row taller
+    // than its panel, and Output follows that band.
+    yield* page.wheel("up", { row: heading + 3, column: title + 2 }, 3);
     const top = yield* page.until("Output at its first line", (one) =>
       output(one)[0].includes("Report"),
     );

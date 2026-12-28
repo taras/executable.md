@@ -322,8 +322,14 @@ function rawReadingRows(
     if (prepared === undefined || child === undefined || child.key === undefined) {
       continue;
     }
-    // A label is not what it labels, and withheld text is not in the Output.
-    if (prepared.line.startsWith("caption:") || prepared.line.startsWith("withheld:")) {
+    // A label is not what it labels, withheld text is not in the Output, and
+    // a running step's band and the blank rows around it are not the Round's.
+    if (
+      prepared.line.startsWith("caption:") ||
+      prepared.line.startsWith("withheld:") ||
+      prepared.line.startsWith("band:") ||
+      prepared.line.startsWith("band-gap:")
+    ) {
       continue;
     }
     const bounds = boxBounds(frame, child);
