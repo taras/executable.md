@@ -3662,8 +3662,10 @@ A document whose prose contains the word `failed` retains its recorded outcome.
 
 Ordinary `exec` stdout and stderr stream under `Command stdout` and
 `Command stderr` at the originating command's position. Separate commands
-keep separate streams even when their bytes arrive at the same time. The
-channel labels follow received order within each command. Long lines wrap in
+keep separate streams even when their bytes arrive at the same time. When
+`<Output>` selects the rendered text, command streams outside the selected
+regions keep their positions relative to the selected text. The channel
+labels follow received order within each command. Long lines wrap in
 the same scrollable reading. Blank lines and partial lines remain readable.
 Forwarding adds nothing to the root result. A command bound with `as` displays
 what the document explicitly renders. A `<Let as>` capture hides stdout
