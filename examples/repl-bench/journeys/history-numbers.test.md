@@ -19,7 +19,9 @@
       <Terminal.WaitForText text="2 ✓" row={numbers} as="second" />
       <Terminal.Click at={second} />
       <Terminal.WaitForText text="Round 2" row={2} as="title" />
-      <Terminal.WaitForText text="Crate birch" as="reading" />
+      {/* Source shows the same words as written; the reading held is Output's, under its heading */}
+      <Terminal.WaitForText text="Output ──" as="output" />
+      <Terminal.WaitForText text="Crate birch" column={output.column} as="reading" />
       <Terminal.WaitForText text="2 ✓" focused={true} at={second} />
       <Terminal.WaitForText text="+ New Round" as="open" />
       <Terminal.Click at={second} />
