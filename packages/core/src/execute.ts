@@ -98,6 +98,7 @@ import {
   bodyHasOutput,
   validateBodyStructure,
   createBlockCounter,
+  FollowedRendering,
 } from "./expand.ts";
 import { createReturnBody, missingReturnMessage } from "./return-flow.ts";
 import type { BlockCounter, ComponentImportTerminal } from "./expand.ts";
@@ -2477,21 +2478,27 @@ function* documentWorkflow(
     // The loop owns the segments, so a component whose own region fails partway
     // has still handed over what it rendered — the root emits that before the
     // failure is reported, exactly as a buffered root does.
+    // A host capturing this terminal reads where each command written at the
+    // root stands in the text the root has not emitted yet.
+    const following =
+      captures === undefined ? undefined : { buffer: produced, from: () => emittedThrough };
     for (const segment of root.bodySegments) {
-      yield* expandSegmentsWithin(
-        [segment],
-        root.meta,
-        validatedProps,
-        new Set(),
-        counter,
-        produced,
-        rootPath,
-        0,
-        checkedFailures,
-        environment,
-        importTerminal,
-        undefined,
-        filesystem,
+      yield* FollowedRendering.with(following, () =>
+        expandSegmentsWithin(
+          [segment],
+          root.meta,
+          validatedProps,
+          new Set(),
+          counter,
+          produced,
+          rootPath,
+          0,
+          checkedFailures,
+          environment,
+          importTerminal,
+          undefined,
+          filesystem,
+        ),
       );
 
       while (emittedThrough < produced.length) {

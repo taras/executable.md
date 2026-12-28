@@ -38,8 +38,9 @@ import { Component } from "@executablemd/core/api";
 import type { ComponentExpansionPhase, ComponentExpansionRequest } from "@executablemd/core/api";
 import { createContext } from "effection";
 import type { Context } from "effection";
-import type { ExecutionInstallation } from "@executablemd/core/host";
+import type { CodeBlockLead, ExecutionInstallation } from "@executablemd/core/host";
 import {
+  codeBlockLead,
   componentRendersElsewhere,
   takeComponentContribution,
   wantComponentContribution,
@@ -134,6 +135,12 @@ export interface ReplBlockRun {
   readonly started?: number;
   readonly position: Readonly<SourcePosition>;
   readonly phase: "active" | "settled" | "failed" | "cancelled";
+  /**
+   * How much text the region it was written in held when it began — a
+   * `<Spawn>`'s, or the root's not yet emitted — and that text where it may be
+   * shown. Present only where this process follows that region.
+   */
+  readonly lead?: CodeBlockLead;
 }
 
 /** Nothing observed. What a reading is between entries, and after one closes. */
@@ -231,6 +238,7 @@ interface ObservedBlock {
   started: number;
   position: Readonly<SourcePosition>;
   phase: ReplBlockRun["phase"];
+  lead?: CodeBlockLead;
 }
 
 export function useReplLifecycle(): Operation<ReplLifecycle> {
@@ -344,6 +352,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
         position: Readonly<SourcePosition> | undefined,
         returned: (result: T) => boolean,
         run: () => Operation<T>,
+        lead?: CodeBlockLead,
       ): Operation<T> {
         const entry = generation;
         if (entry === undefined || position === undefined) {
@@ -357,6 +366,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           started: yield* ReplClock.operations.now(),
           position,
           phase: "active",
+          ...(lead === undefined ? {} : { lead }),
         };
         blocks.push(one);
         announce();
@@ -444,11 +454,12 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
               },
             });
             yield* Component.around({
-              applyModifiers([modifiers, block], next) {
-                return watched(
+              *applyModifiers([modifiers, block], next) {
+                return yield* watched(
                   block.position,
                   (result) => result.exitCode === 0,
                   () => next(modifiers, block),
+                  yield* codeBlockLead(),
                 );
               },
               applyBoundModifiers([modifiers, block], next) {
