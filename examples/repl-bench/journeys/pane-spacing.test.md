@@ -53,22 +53,18 @@
       <Terminal.WaitForText text="Submit to Round 1" as="send" />
       <Terminal.Click at={send} />
 
-      {/* A finished Round: Source and Output end the title's row, and each answers a click */}
+      {/* A finished Round: Source under the title's divider, Output under its own heading on the divider below */}
       <Terminal.WaitForText text="Round 1" at={emptyTitle} />
       <Terminal.WaitForText text="› Round 1" row={heading} present={false} />
-      <Terminal.WaitForText text="Source" row={heading} as="source" />
-      <Terminal.WaitForText text="Output" row={heading} as="output" />
-      <AssertEquals actual={output.column - source.column} expected={10} />
-      <Terminal.WaitForText text="Decision: go" row={heading + 2} />
-      <Terminal.WaitForText text="─━━━━━━─" at={{row:heading + 1,column:output.column - 1}} />
+      <Terminal.WaitForText text="Source" row={heading} present={false} />
+      <Terminal.WaitForText text="Output" row={heading} present={false} />
+      <Terminal.WaitForText text="────────" at={{row:heading + 1,column:emptyTitle.column}} />
+      <Terminal.WaitForText text="<Elicit" row={heading + 2} />
+      <Terminal.WaitForText text="Output ──" column={emptyTitle.column} as="output" />
+      <Terminal.WaitForText text="Decision: go" at={{row:output.row + 1,column:output.column}} />
       <Terminal.WaitForText text="1 ✓" at={{row:last,column:1}} />
       <Terminal.Screenshot name={"output-" + size.join("x")} />
-      <Terminal.Click at={source} />
-      <Terminal.WaitForText text="─━━━━━━─" at={{row:heading + 1,column:source.column - 1}} />
-      <Terminal.WaitForText text="Source" at={source} focused={true} />
       <Terminal.WaitForText text="van?</Elicit>" />
-      <Terminal.Key key="ArrowRight" />
-      <Terminal.WaitForText text="Output" at={output} focused={true} />
       <Terminal.Screenshot name={"source-" + size.join("x")} />
 
       {/* Bindings, which a narrow screen has no tab for, names the Round */}

@@ -396,9 +396,15 @@ describe("REPL command routing, containment and history E2–E5", () => {
       (one) => one.shows("🦊-end") && one.shows("interleaved-stderr") && one.shows("\\x1b[2J"),
     );
     expect(shown.shows("�")).toBe(false);
-    expect(shown.shows("\\x0d\\x09")).toBe(true);
-    expect(shown.shows("\\x07")).toBe(true);
-    expect(shown.shows("\\x9b")).toBe(true);
+    // The escaped controls are one unbroken run, which Output wraps by cell, so
+    // they are read as the column's rows joined.
+    const title = shown.rows.find((row) => row.includes("Round 1")) ?? "";
+    const left = title.indexOf("Round 1");
+    const right = title.indexOf("│", left);
+    const column = shown.rows.map((row) => row.slice(left, right).trim()).join("");
+    expect(column).toContain("\\x0d\\x09");
+    expect(column).toContain("\\x07");
+    expect(column).toContain("\\x9b");
     expect(shown.shows("draft stays")).toBe(false);
     expect(shown.rows.map((row) => row.slice(paneColumn))).toEqual(neighbor);
     yield* page.type(" focused");
@@ -455,7 +461,9 @@ describe("REPL command routing, containment and history E2–E5", () => {
     const bold = "\x1b[1m\x1b[31merror\x1b[0m: cart.test.ts:12:3 \x1b[2J";
     const example = 'const RED = "\\x1b[31m";';
     const print = (text: string) => `printf '%b\\n' '${text.replaceAll("\x1b", "\\0033")}'`;
-    const page = yield* useReplPage({ size: { columns: 160, rows: 44 } });
+    // Output holds about half the Round pane's rows below the Round's Source,
+    // so the terminal is tall enough for the whole failed log to stay in view.
+    const page = yield* useReplPage({ size: { columns: 160, rows: 80 } });
     yield* submit(
       page,
       [
@@ -485,8 +493,11 @@ describe("REPL command routing, containment and history E2–E5", () => {
       "the failed run's output",
       (one) => one.shows("Command stderr") && one.shows("cart.test.ts:12:3"),
     );
+    // Source shows the commands as written, so only Output's rows are read.
+    const heading = shown.rows.findIndex((row) => /│ {2}Output ─/.test(row));
+    expect(heading).toBeGreaterThan(0);
     const rowsOf = (text: string) =>
-      shown.rows.flatMap((row, at) => (row.includes(text) ? [at] : []));
+      shown.rows.flatMap((row, at) => (at > heading && row.includes(text) ? [at] : []));
     // The rendered log, its escaped spelling, and the command's own stdout.
     const summaries = rowsOf("FAILED | 52 passed (244 steps) | 1");
     const times = rowsOf("(3m12s)");

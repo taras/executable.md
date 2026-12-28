@@ -127,6 +127,8 @@ import {
   NO_SESSION_ROWS,
   SESSIONS_WINDOW,
   READING_WINDOW,
+  ROUND_BAR,
+  ROUND_STACK,
   SIDEKICK_WINDOW,
   DOCUMENT_BODY,
   documentPassageBars,
@@ -297,6 +299,7 @@ import {
   INSTRUCTION_BOX_CELLS,
   INSTRUCTION_BOX_ROWS,
   profileFor,
+  roundActivityRows,
   roundFooterWidth,
   routeDrawerRect,
   skeletonOps,
@@ -4924,7 +4927,11 @@ function* drive(
         }
       }
       const opening = state.route.tab;
-      if (opening !== undefined && sidesShown(yield* inputView(state, yield* screen.size()))) {
+      if (
+        opening !== undefined &&
+        state.route.drawers.length === 0 &&
+        sidesShown(yield* inputView(state, yield* screen.size()))
+      ) {
         state = { ...state, restore: { kind: "reveal", key: `round-tab:${opening}` } };
       } else if (focusMessage) {
         yield* focusShortcut("1", true);
@@ -8410,8 +8417,10 @@ export function* prepareFrame(
     }
   }
   let messageText: number | undefined;
+  let sourceRows: number | undefined;
   const queuing = (context: ReplPresentationContext): ReplPresentationContext => ({
     ...context,
+    ...(sourceRows === undefined ? {} : { sourceRows }),
     timeline,
     actionRefusal,
     ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
@@ -8434,6 +8443,18 @@ export function* prepareFrame(
   if (!second.ok) {
     return second;
   }
+  // Source keeps under half of what the pair has while the Round runs, so the
+  // heading's row and any odd row go to Output, and the rows the running
+  // status gives back on settling go to Output too: Source never moves.
+  const stack = second.value.boundsOf(ROUND_STACK);
+  const bar = second.value.boundsOf(ROUND_BAR);
+  const pair =
+    stack === undefined
+      ? undefined
+      : bar === undefined
+        ? stack.height
+        : bar.y - stack.y - roundActivityRows(view.size);
+  sourceRows = pair === undefined ? undefined : Math.floor(Math.max(0, Math.floor(pair) - 1) / 2);
   const catalog = entriesRowCount(view.model);
   const windowed = catalog > capacityOf(second.value.boundsOf(entriesViewportOf(trial.manifest)));
   const entriesRows = windowed ? undefined : catalog;
@@ -9116,6 +9137,7 @@ export function* prepareFrame(
     drawer: envelope,
     ...(configureDrawer === undefined ? {} : { configureDrawer }),
     queueText: messageText,
+    ...(sourceRows === undefined ? {} : { sourceRows }),
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
     draft: draftRows,

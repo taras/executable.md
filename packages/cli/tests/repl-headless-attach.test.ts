@@ -415,6 +415,7 @@ function* locate(
   terminal: Terminal,
   label: string,
   appliedFrames?: AppliedFrames,
+  below = -1,
 ): Operation<{ row: number; column: number }> {
   const applied = appliedFrames?.get(terminal);
   if (applied !== undefined) {
@@ -423,12 +424,28 @@ function* locate(
   const rows = terminal.screen?.rows() ?? [];
   const matches = rows.flatMap((text, row) => {
     const column = text.indexOf(label);
-    return column < 0 ? [] : [{ row, column }];
+    return column < 0 || row <= below ? [] : [{ row, column }];
   });
   if (matches.length !== 1 || matches[0] === undefined) {
     throw new Error(`Expected one ${label}: ${rows.join("\n")}`);
   }
   return matches[0];
+}
+
+/**
+ * A label in the Round's Output, below its heading: the Round's Source above
+ * it shows the same text as it was written.
+ */
+function* locateInOutput(
+  terminal: Terminal,
+  label: string,
+): Operation<{ row: number; column: number }> {
+  const rows = terminal.screen?.rows() ?? [];
+  const heading = rows.findIndex((text) => /│ {2}Output ─/.test(text));
+  if (heading < 0) {
+    throw new Error(`No Round Output heading: ${rows.join("\n")}`);
+  }
+  return yield* locate(terminal, label, undefined, heading);
 }
 
 function pointerPress(at: { row: number; column: number }): string {
@@ -1801,7 +1818,7 @@ describe("attached child mouse press, drag motion and release", () => {
     yield* held.input.ready(terminal);
 
     // Valid paced readable-pane drag delivers exact ordered events and copies once.
-    const readable = yield* locate(terminal, "ATTACH_DRAG_TEXT");
+    const readable = yield* locateInOutput(terminal, "ATTACH_DRAG_TEXT");
     const readStart = { row: readable.row, column: readable.column };
     const readMid = { row: readable.row, column: readable.column + 6 };
     const readEnd = { row: readable.row, column: readable.column + "ATTACH_DRAG_TEXT".length - 1 };
@@ -2033,7 +2050,7 @@ describe("attached child mouse press, drag motion and release", () => {
     terminal.feed(pointerClick(yield* locate(terminal, "Bindings")));
     yield* gone(terminal, COMPOSER);
     yield* held.input.ready(terminal);
-    const witness = yield* locate(terminal, "DRAG_CANCEL_WITNESS");
+    const witness = yield* locateInOutput(terminal, "DRAG_CANCEL_WITNESS");
     const dragStart = { row: witness.row, column: witness.column };
     const dragEnd = { row: witness.row, column: witness.column + "DRAG_CANCEL_WITNESS".length - 1 };
 

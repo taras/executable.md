@@ -85,7 +85,8 @@ export function destinationOf(
  *
  * The document's line is not part of the place: moving the caret updates the
  * step it is on. The surface, the narrow view and the right-hand pane are tab
- * choices, not places.
+ * choices, not places. A Round shows its Source and Output together, so which
+ * of them has focus is not a place either; a receipt's two tabs are.
  */
 export function samePlace(one: ReplDestination, other: ReplDestination): boolean {
   const a = one.route;

@@ -30,10 +30,10 @@
         <Terminal.Screenshot name={"running-" + size.join("x")} />
         <If condition={size[0] === 72}>
           <Terminal.Key key="Ctrl+G" />
-          <Terminal.WaitForText text=" 2 " row={actions} />
+          <Terminal.WaitForText text=" 2 " row={status-1} />
           <Terminal.WaitForText text="● Round 2" at={title} />
           <Terminal.Key key="Escape" />
-          <Terminal.WaitForText text=" 2 " row={actions} present={false} />
+          <Terminal.WaitForText text=" 2 " row={status-1} present={false} />
         </If>
 
         {/* Reading an older Round leaves the running one on its row */}

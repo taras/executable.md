@@ -31,8 +31,9 @@
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="Round 1" row={2} />
-    <ReplBench.WaitForText text="Source" as="output" />
-    <ReplBench.WaitForText text="bound-stdout" row={output.row+2} />
+    {/* Output's first row under its heading; Source above shows only the commands as written */}
+    <ReplBench.WaitForText text="Output ──" as="output" />
+    <ReplBench.WaitForText text="bound-stdout" row={output.row+1} />
     <ReplBench.WaitForText text="bound-stdout" count={1} />
     <ReplBench.WaitForText text="Command stderr" as="stderr" />
     <ReplBench.WaitForText text="capture-stderr" row={stderr.row+1} />

@@ -28,10 +28,15 @@ Two parcels weighed.
         {/* Command output keeps its place between the Output and the error */}
         <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text="× failed" row={2} />
-        <Terminal.WaitForText text="Two parcels weighed." as="rendered" />
-        <Terminal.WaitForText text="Command stdout" as="command" />
-        <Terminal.WaitForText text="failed: The third parcel is gone." as="reason" />
-        <AssertEquals actual={rendered.row < command.row && command.row < reason.row} expected={true} />
+        {/* Source above shows the same text as written; Output's text starts under its heading */}
+        <Terminal.WaitForText text="Output ──" as="out" />
+        <Terminal.WaitForText text="Command stdout" column={out.column} as="command" />
+        <Terminal.WaitForText text="failed: The third parcel is gone." column={out.column} as="reason" />
+        <AssertEquals actual={command.row < reason.row} expected={true} />
+        {/* Output follows its end; read up through its own rows to what it rendered first */}
+        <Terminal.Scroll at={{row:out.row + 1,column:out.column}} delta={-3} />
+        <Terminal.WaitForText text="Two parcels weighed." column={out.column} as="rendered" />
+        <AssertEquals actual={rendered.row > out.row} expected={true} />
         <Terminal.Screenshot name={"just-failed-" + size.join("x")} />
 
         {/* Nothing rendered: the outcome, then the error */}
@@ -71,13 +76,15 @@ Two parcels weighed.
         <Terminal.Click at={older} />
         <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text="× failed" row={2} />
-        <Terminal.WaitForText text="Output" row={2} as="output" />
-        <Terminal.Click at={output} />
-        <Terminal.WaitForText text="failed: The third parcel is gone." as="reason" />
-        <Terminal.WaitForText text="Parcel list" as="heading" />
-        <Terminal.WaitForText text="Two parcels weighed." as="rendered" />
-        <AssertEquals actual={heading.row < rendered.row && rendered.row < reason.row} expected={true} />
-        <AssertEquals actual={reason.column} expected={rendered.column} />
+        {/* Its Output stands under its heading below Source, from its first line */}
+        <Terminal.WaitForText text="Output ──" as="output" />
+        <Terminal.WaitForText text="Parcel list" column={output.column} as="heading" />
+        <Terminal.WaitForText text="Two parcels weighed." column={output.column} as="rendered" />
+        <AssertEquals actual={heading.row < rendered.row} expected={true} />
+        {/* and ends with the error, read on through Output's own rows where they clip it */}
+        <Terminal.Scroll at={{row:output.row + 1,column:output.column}} delta={3} />
+        <Terminal.WaitForText text="failed: The third parcel is gone." column={output.column} as="reason" />
+        <AssertEquals actual={reason.row > output.row} expected={true} />
         <Terminal.WaitForText text="Last agent message" present={false} />
         <Terminal.WaitForText text="Task" present={false} />
         <Terminal.Screenshot name={"older-failed-" + size.join("x")} />

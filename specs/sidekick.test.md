@@ -2176,7 +2176,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 
 ## A completed Round’s Source and Output
 
-<Test name="Read the parcel manifest one row below the Round tabs" timeout="90s">
+<Test name="Read the parcel manifest beside its source instructions" timeout="90s">
   <Let as="parcel" select="code">
     ````xmd
     <If condition={false}>
@@ -2219,37 +2219,31 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="1 ✓" />
-          <Terminal.WaitForText text="Source" as="tab" />
-          <Terminal.WaitForText text="Output" at={{row:tab.row,column:tab.column+10}} />
-          <Terminal.WaitForText text="━━━━━━" row={tab.row+1} />
-          <Terminal.WaitForText text="Parcel manifest" at={{row:tab.row+2,column:size.left}} bold={true} />
-          <Terminal.WaitForText text="A17 ready for pickup." at={{row:tab.row+4,column:size.left}} />
+          <Terminal.WaitForText text="Output ─" as="output" />
+          <Terminal.WaitForText text="<If condition=" as="source" />
+          <AssertEquals actual={source.row < output.row} expected={true} />
+          <Terminal.Click at={output} />
+          <Terminal.Key key="Home" />
+          <Terminal.WaitForText text="Parcel manifest" at={{row:output.row+1,column:size.left}} />
+          <Terminal.WaitForText text="A17 ready for pickup." at={{row:output.row+3,column:size.left}} />
           <Terminal.WaitForText text="Keep the blue ribbon." />
+          <If condition={size.columns === 72}>
+            <Terminal.Scroll at={{row:output.row+2,column:output.column}} delta={2} />
+          </If>
           <Terminal.WaitForText text="Status" />
-          <Terminal.WaitForText text="https://example.test/depot" as="depot" />
+          <Terminal.WaitForText text="https://example.test/depot" />
           <Terminal.Screenshot name={"manifest-output-" + size.columns} />
-          <Terminal.Scroll at={depot} delta={4} />
+          <Terminal.Click at={output} />
+          <Terminal.Key key="End" />
           <Terminal.WaitForText text="second parcel" as="second" />
           <Terminal.WaitForText text="first parcel" row={second.row-2} />
-
-          Inspect the nested instructions. Return to the parcel manifest with the keyboard.
-
-          <Terminal.Click at={tab} />
-          <Terminal.WaitForText text="━━━━━━" row={tab.row+1} />
-          <Terminal.WaitForText text={"<If condition="} at={{row:tab.row+2,column:size.left}} />
-          <Terminal.WaitForText text={'  <Agent name="codex">'} at={{row:tab.row+3,column:size.left}} />
-          <Terminal.WaitForText text={'    <Session'} at={{row:tab.row+4,column:size.left}} />
-          <Let as="attribute" value={'name="review-the-packing-slip-and-check-every-item-against-the-dispatch-manifest-before-collection">'} />
-          <Let as="lineWidth" value={size.width-4} />
-          <Terminal.WaitForText text={attribute.slice(0,lineWidth)} at={{row:tab.row+5,column:size.left+4}} />
-          <Terminal.WaitForText text={attribute.slice(lineWidth,2*lineWidth)} at={{row:tab.row+6,column:size.left+4}} />
-          <Terminal.Screenshot name={"manifest-source-" + size.columns} />
-          <Terminal.Key key="ArrowRight" />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Output" focused={true} row={tab.row} />
+          <Terminal.Click at={source} />
+          <Terminal.WaitForText text="<Agent" row={source.row+1} />
+          <Terminal.WaitForText text="<Session" row={source.row+2} />
+          <Repl.Panes.Round text="<Session" as="instructions" />
+          <AssertStringIncludes actual={instructions.source.replace(/\s+/g,"").replace(/│/g,"")} expected={"review-the-packing-slip-and-check-every-item-against-the-dispatch-manifest-before-collection"} />
           <Terminal.WaitForText text="second parcel" row={second.row} />
-          <Terminal.Click at={tab} />
-          <Terminal.WaitForText text={'  <Agent name="codex">'} at={{row:tab.row+3,column:size.left}} />
+          <Terminal.Screenshot name={"manifest-source-" + size.columns} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
 
@@ -2257,9 +2251,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 
         <AssertStringIncludes actual={saved.location} expected="view=source" />
         <XMD.Repl resume={saved.resume}>
-          <Terminal.WaitForText text="Source" as="reopened" />
-          <Terminal.WaitForText text={"<If condition="} at={{row:reopened.row+2,column:size.left}} />
-          <Terminal.WaitForText text={'  <Agent name="codex">'} at={{row:reopened.row+3,column:size.left}} />
+          <Terminal.WaitForText text="<If condition=" as="reopened" />
+          <Terminal.WaitForText text={'  <Agent name="codex">'} row={reopened.row+1} />
         </XMD.Repl>
       </Terminal>
     </TempDir>
@@ -2277,11 +2270,15 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="1 ✓" />
-        <Terminal.WaitForText text="Source" as="tabs" />
-        <Terminal.WaitForText text={"7".repeat(pane.width)} at={{row:tabs.row+4,column:pane.left}} />
-        <Terminal.WaitForText text="A17" at={{row:tabs.row+5,column:pane.left}} />
-        <Terminal.WaitForText text={route} at={{row:tabs.row+7,column:pane.left}} />
-        <Terminal.WaitForText text="F" at={{row:tabs.row+8,column:pane.left}} />
+        <Terminal.WaitForText text="Output ─" as="output" />
+        <Terminal.Click at={output} />
+        <Terminal.Key key="Home" />
+        <Terminal.WaitForText text={"7".repeat(pane.width)} at={{row:output.row+3,column:pane.left}} />
+        <Terminal.WaitForText text="A17" at={{row:output.row+4,column:pane.left}} />
+        <Terminal.Key key="End" />
+        <Terminal.WaitForText text={route} column={pane.left} as="wrapped" />
+        <AssertEquals actual={wrapped.row > output.row} expected={true} />
+        <Terminal.WaitForText text="F" at={{row:wrapped.row+1,column:pane.left}} />
       </XMD.Repl>
     </TempDir>
   </Each>
@@ -2299,9 +2296,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="1 ✓" />
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="settled" />
         <Terminal.Click at={settled} />
-        <Terminal.WaitForText text="Source" as="sourceTab" />
-        <Terminal.Click at={sourceTab} />
-        <Terminal.WaitForText text="<Output>" />
+        <Terminal.WaitForText text="<Output>" as="sourceBody" />
+        <Terminal.Click at={sourceBody} />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Discard" as="discard" />
@@ -2314,9 +2310,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
         <Terminal.Click at={round} />
         <Terminal.WaitForText text="Dispatch receipt:" />
-        <Terminal.WaitForText text="<Output>" present={false} />
-        <Terminal.WaitForText text="Source" as="tab" />
-        <Terminal.Click at={tab} />
+        <Terminal.WaitForText text="<Output>" as="sourceBody" />
+        <Terminal.Click at={sourceBody} />
         <Terminal.WaitForText text="Bindings" as="bindings" />
         <Terminal.Click at={bindings} />
         <Terminal.WaitForText text="Round 1 input" />
@@ -2328,34 +2323,23 @@ the sent draft and show one pending message, with a spinner and elapsed time.
       <XMD.Repl resume={source.resume} expectExit={true} as="output">
         <Terminal.WaitForText text="Round 1 input" />
         <Terminal.WaitForText text="<Output>" />
-        <Terminal.WaitForText text="Source" as="sourceTab" />
-        <Terminal.WaitForText text="Output" row={sourceTab.row} as="tab" />
-        <Terminal.Click at={sourceTab} />
-        <Terminal.WaitForText text="Source" focused={true} row={sourceTab.row} />
-        <Terminal.Key key="ArrowRight" />
-        <Terminal.WaitForText text="Output" focused={true} row={sourceTab.row} />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="<Output>" present={false} />
-        <Terminal.WaitForText text="Dispatch receipt:" />
+        <Terminal.WaitForText text="Output ─" as="panel" />
+        <Terminal.Click at={panel} />
+        <Terminal.WaitForText text="Dispatch receipt:" row={panel.row+1} />
         <Terminal.Screenshot name="round-output" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
       <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings" />
       <XMD.Repl resume={output.resume} expectExit={true} as="editor">
         <Terminal.WaitForText text="Round 1 input" />
+        <Terminal.WaitForText text="<Output>" />
         <Terminal.WaitForText text="Dispatch receipt:" />
-        <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
-        <Terminal.WaitForText text="Sessions" row={0} />
-        <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
-        <Terminal.Click at={sourceTab} />
+        <Terminal.WaitForText text="Rounds" row={0} bold={true} />
         <Terminal.WaitForText text="<Output>Dispatch receipt:" />
-        <Terminal.Screenshot name="round-source-narrow" />
-        <Terminal.WaitForText text="Output" row={sourceTab.row} as="outputTab" />
-        <Terminal.Click at={outputTab} />
-        <Terminal.WaitForText text="<Output>" present={false} />
-        <Terminal.WaitForText text="Dispatch receipt:" />
-        <Terminal.Screenshot name="round-output-narrow" />
+        <Terminal.WaitForText text="Output ─" as="narrowOutput" />
+        <Terminal.WaitForText text="Dispatch receipt:" row={narrowOutput.row+1} />
+        <Terminal.Screenshot name="round-panels-narrow" />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Check the parcel count." />
@@ -2524,8 +2508,6 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.WaitForText text="Round 12 ›" as="link" />
           <Terminal.Click at={link} />
           <Terminal.WaitForText text="Dispatch receipt: two parcels ready." />
-          <Terminal.WaitForText text="Source" as="roundSource" />
-          <Terminal.Click at={roundSource} />
           <Terminal.WaitForText text="<Output>Dispatch receipt: two parcels ready.</Output>" />
           <Terminal.WaitForText text="Back to receipt" as="back" />
           <Terminal.Click at={back} />
@@ -3486,18 +3468,16 @@ Corrected pass.
         <Terminal.WaitForText text="Correction completed." />
         <Terminal.WaitForText text="New round draft" present={false} />
         <XMD.Repl.Entry entry={1} status="completed" />
-        <Terminal.WaitForText text="Source" as="source" />
-        <Terminal.Click at={source} />
         <Terminal.WaitForText text="  <Output>" />
         <Terminal.WaitForText text="    Corrected pass." />
+        <Terminal.WaitForText text="Output ─" />
         <Terminal.Screenshot name="format-admitted-source" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
       <XMD.Repl resume={closed.resume} columns={160} rows={36} waitTimeout="15s">
-        <Terminal.WaitForText text="Source" as="source" />
-        <Terminal.Click at={source} />
         <Terminal.WaitForText text="  <Output>" />
         <Terminal.WaitForText text="    Corrected pass." />
+        <Terminal.WaitForText text="Output ─" />
         <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
         <Terminal.WaitForText text="1 ✓" row={35} />
         <Terminal.Screenshot name="format-reopened-source" />

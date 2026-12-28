@@ -168,10 +168,13 @@
         <Terminal.WaitForText text="Submit to Round 1" focused={true} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="1 ✓" row={place.row} />
+        <Terminal.WaitForText text="Token length: 10" />
+        {/* Output holds its end below the Round's Source, so it is read upward from its first row */}
+        <Terminal.WaitForText text="Output ──" as="output" />
+        <Terminal.Scroll at={{row:output.row + 1,column:output.column}} delta={-3} />
         <Terminal.WaitForText text={'"channel": "stable"'} />
         <Terminal.WaitForText text={'"notify": true'} />
         <Terminal.WaitForText text={'"token": "[redacted]"'} />
-        <Terminal.WaitForText text="Token length: 10" />
         <Terminal.WaitForText text="dummy" present={false} />
         <Terminal.Screenshot name={"controls-answered-" + shot} />
       </XMD.Repl>

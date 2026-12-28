@@ -394,7 +394,11 @@
 
         {/* Release first arrival while scrolled up -> wait for acknowledgement, older row stays pinned, 1 jump to latest appears */}
         <File path="arrival-1">release</File>
-        <Terminal.WaitForText text="1 acknowledged." />
+
+        ```sh exec silent
+        while [ ! -f arrival-2.ready ]; do sleep 0.05; done
+        ```
+
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.WaitForText text="jump to latest" as="jumpCue" />
         <Terminal.Region name="transcript">
@@ -403,7 +407,11 @@
 
         {/* Release second arrival -> wait for acknowledgement BEFORE checking pin & single jump control */}
         <File path="arrival-2">release</File>
-        <Terminal.WaitForText text="2 acknowledged." />
+
+        ```sh exec silent
+        while [ ! -f arrival-3.ready ]; do sleep 0.05; done
+        ```
+
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="[A] Parcel check 01" at={pinnedOld} />

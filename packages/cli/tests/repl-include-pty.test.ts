@@ -234,13 +234,12 @@ describe("REPL includes through the production source terminal", () => {
       // An earlier Round is chosen from inline History.
       yield* showing(pty, "1 ✓", ACT_MS);
       yield* click(pty, "1 ✓");
-      yield* showingAcross(pty, '<Greeting fromFirst="ok" />', ACT_MS);
-      yield* click(pty, "Output");
-      yield* showing(pty, "First greeting rendered.", ACT_MS);
-      yield* showing(pty, "External-only rendered.", ACT_MS);
-      yield* click(pty, "Source");
+      // Its Source and its Output are drawn together: the calls as written,
+      // and what each retained definition rendered.
       yield* showingAcross(pty, '<Greeting fromFirst="ok" />', ACT_MS);
       yield* showingAcross(pty, "<ExternalOnly />", ACT_MS);
+      yield* showing(pty, "First greeting rendered.", ACT_MS);
+      yield* showing(pty, "External-only rendered.", ACT_MS);
       yield* leave(pty);
       expect(yield* readTextFile(join(workspace, "witness.txt"))).toBe("external edit survives");
       expect(yield* readTextFile(history)).toBe(retained);

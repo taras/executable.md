@@ -3,7 +3,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped } from "effection";
 import type { Operation } from "effection";
-import type { ReplPage, PageKey } from "./support/repl-page.ts";
+import type { ReplPage, PageKey, ScreenReading } from "./support/repl-page.ts";
 import {
   applyConfigure,
   composerAt,
@@ -836,12 +836,16 @@ describe("1048 — generated retained output", () => {
         }
         yield* page.press(link);
         const title = `Round ${entry}`;
-        const selected = yield* page.until(`${title} selected`, (one) =>
-          one.rows.some((row) => row.includes(title) && row.includes("Source")),
+        // Output stands under its own heading below the Round's Source, which
+        // shows the same sentinels as written.
+        const headingOf = (one: ScreenReading) =>
+          one.rows.findIndex((row) => /Output ─{4,}/.test(row));
+        const selected = yield* page.until(
+          `${title} selected`,
+          (one) => one.rows[2]?.includes(title) === true && headingOf(one) > 2,
         );
-        // Output starts under the title. The tabs sit at the right edge of that row.
-        const trail = selected.locate(title, { onRow: "Source" });
-        const cell = { column: trail.column, row: trail.row + 2 };
+        const heading = headingOf(selected);
+        const cell = { column: selected.rows[heading].indexOf("Output"), row: heading + 1 };
         for (
           let step = 0;
           step < 100 &&
@@ -856,7 +860,8 @@ describe("1048 — generated retained output", () => {
         for (let step = 0; step < 100 && remaining.size > 0; step++) {
           for (const row of page.screen().rows.slice(cell.row)) {
             const output = row.slice(cell.column, cell.column + 15);
-            if (output.startsWith("Source")) {
+            // Output ends on the rule above the Round's status.
+            if (output.startsWith("─")) {
               break;
             }
             for (const sentinel of remaining) {

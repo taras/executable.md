@@ -80,7 +80,9 @@
           <Terminal.Click at={south} />
           <Terminal.WaitForText text="Clear" />
           <Terminal.WaitForText text="south Read the south" />
-          <Terminal.WaitForText text="north Count" present={false} />
+          <Terminal.Region name="transcript">
+            <Terminal.WaitForText text="north Count" present={false} />
+          </Terminal.Region>
           <Terminal.WaitForText text="Private loading code confirmed." as="privateReply" />
           <AssertEquals actual={privateReply.column > 90} expected={true} />
           <Terminal.WaitForText text="473" column={3} as="emptyRound" />
@@ -90,7 +92,9 @@
           <Terminal.Click at={clear} />
           <Terminal.WaitForText text="479" column={3} />
           <Terminal.WaitForText text="north Prepare the final" />
-          <Terminal.WaitForText text="north Count" present={false} />
+          <Terminal.Region name="transcript">
+            <Terminal.WaitForText text="north Count" present={false} />
+          </Terminal.Region>
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
           <Terminal.Click at={sessions} />

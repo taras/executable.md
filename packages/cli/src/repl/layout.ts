@@ -1469,6 +1469,14 @@ export function workspaceActivitySpacing(size: ReplTerminalSize): number {
   return profileFor(size) === "narrow" ? 0 : 2;
 }
 
+/**
+ * The rows a running Round's status takes below its Output: the rule, the
+ * status row, and the gap a spaced frame leaves under it.
+ */
+export function roundActivityRows(size: ReplTerminalSize): number {
+  return 2 + (workspaceActivitySpacing(size) > 0 ? 1 : 0);
+}
+
 /** How many blank rows an open document has above its text, and how many below. */
 export function documentTextSpacing(size: ReplTerminalSize): number {
   return profileFor(size) === "narrow" ? 0 : 1;
@@ -1564,6 +1572,17 @@ export function sideWidths(inside: number): { readonly source: number; readonly 
 /** Source and Output in one row that takes the rest of the Round column. */
 export function sidesRowProps(inside: number): ReplBoxProps {
   return { layout: { width: fixed(Math.max(0, inside)), height: grow(), direction: "ltr" } };
+}
+
+/** Source or Output, or both, stacked at `width` cells; `rows` tall where stated. */
+export function stackedProps(width: number, rows: number | undefined): ReplBoxProps {
+  return {
+    layout: {
+      width: fixed(Math.max(0, width)),
+      height: rows === undefined ? grow() : fixed(Math.max(0, rows)),
+      direction: "ttb",
+    },
+  };
 }
 
 /** One side of a Round, with the rule that starts it when it is not the first. */

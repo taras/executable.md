@@ -1,6 +1,9 @@
-import { inspectSource, type SourceElement } from "@executablemd/core";
+import { inspectSource, inspectSourceDraft } from "@executablemd/core";
+import type { SourceElement, SourceFence } from "@executablemd/core";
 import type { ReplEntry, ReplScope } from "./model.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "./lifecycle.ts";
+import { executionRail, observedStates } from "./execution-rail.ts";
+import type { ReplExecutionRail } from "./execution-rail.ts";
 
 interface RoundCrumb {
   readonly name: string;
@@ -13,6 +16,7 @@ interface RoundCrumb {
 interface Region {
   readonly source: string;
   readonly elements: ReadonlyMap<number, SourceElement>;
+  readonly fences: readonly SourceFence[];
   readonly start: number;
   readonly end: number;
   readonly scope: ReplScope;
@@ -31,6 +35,7 @@ function document(sources: ReturnType<typeof roundSources>, scope: ReplScope): R
   const region = {
     source: scope.source,
     elements: new Map(read.ok ? read.value.map((element) => [element.opening.start, element]) : []),
+    fences: read.ok ? inspectSourceDraft(scope.source, "document").fences : [],
     start: 0,
     end:
       scope.source.length -
@@ -91,6 +96,10 @@ export interface RoundPassage {
   readonly text: string;
   readonly indent: string;
   readonly lineKeys?: readonly string[];
+  /** Where each line of `text` starts in the source it was read from. */
+  readonly offsets?: readonly number[];
+  /** How far that source's steps ran. */
+  readonly rail?: ReplExecutionRail;
   readonly invocation?: ReplOccurrence;
   /** The call a closing delimiter belongs to, which colours its brackets. */
   readonly closes?: ReplOccurrence;
@@ -224,6 +233,29 @@ export function roundDocument(
     return { crumbs, source: last.source, leaf, inspection: last.inspection, passages };
   }
   const innermost = body;
+  const rails = new Map<Region["elements"], ReplExecutionRail>();
+  function railOf(region: Region): ReplExecutionRail {
+    const held = rails.get(region.elements);
+    if (held !== undefined) {
+      return held;
+    }
+    const made = executionRail(
+      region.source,
+      [...region.elements.values()],
+      region.fences,
+      observedStates(reading, entry.key, region.scope.path),
+    );
+    rails.set(region.elements, made);
+    return made;
+  }
+  /** Where each line of the text starting at `start` begins. */
+  function linesFrom(start: number, text: string): number[] {
+    const offsets = [start];
+    for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+      offsets.push(start + at + 1);
+    }
+    return offsets;
+  }
 
   function expand(depth: number, indent: string): void {
     const frame = entered[depth];
@@ -231,72 +263,32 @@ export function roundDocument(
     if (!region) {
       return;
     }
+    const rail = railOf(region);
     const parent = entered[depth - 1]?.call;
-    const replacements = new Map<number, { end: number; text: string }>();
-    const siblings = children.get(parent?.key) ?? [];
-    const contributions = [...siblings];
-    for (const call of contributions) {
-      // A returned projected child may have run below an intervening
-      // definition. Only calls written in this paired interval replace text.
-      const element = site(region, call);
-      if (!element && entered[depth - 1]?.content === region) {
-        for (const child of children.get(call.key) ?? []) {
-          contributions.push(child);
-        }
-      }
-      if (call.phase !== "settled") {
-        continue;
-      }
-      if (element !== undefined) {
-        replacements.set(element.opening.start, {
-          end: (element.closing ?? element.opening).end,
-          text: (call.rendered ?? "").replaceAll(
-            "\n",
-            "\n" + indentation(region.source, element.opening.start),
-          ),
-        });
-      }
-    }
-    const ordered = [...replacements].sort(([a], [b]) => a - b);
     const owner = parent?.key ?? entry.key;
 
     function prose(start: number, end: number, afterCall: boolean, beforeCall: boolean) {
-      const parts: string[] = [];
-      const keys: string[] = [];
-      function append(value: string, key: string, offset: number) {
-        if (!value) {
-          return;
-        }
-        if (!parts.length || parts[parts.length - 1].endsWith("\n")) {
-          keys[Math.max(0, keys.length - 1)] = key + ":" + offset;
-        }
-        for (let at = value.indexOf("\n"); at >= 0; at = value.indexOf("\n", at + 1)) {
-          keys.push(key + ":" + (offset + at + 1));
-        }
-        parts.push(value);
-      }
-      let cursor = start;
-      for (const [at, replacement] of ordered) {
-        if (at >= cursor && replacement.end <= end) {
-          append(region.source.slice(cursor, at), owner, cursor);
-          append(replacement.text, owner + ":return:" + at, 0);
-          cursor = replacement.end;
-        }
-      }
-      append(region.source.slice(cursor, end), owner, cursor);
-      let text = parts.join("");
+      let text = region.source.slice(start, end);
+      const offsets = text ? linesFrom(start, text) : [];
       // The invocation occupies its own row. The adjacent newline separates
       // that row from its neighbor, so only further newlines are blank rows.
       if (afterCall && /^\r?\n/.test(text)) {
-        keys.shift();
+        offsets.shift();
         text = text.replace(/^\r?\n/, "");
       }
       if (beforeCall && /\r?\n$/.test(text)) {
-        keys.pop();
+        offsets.pop();
         text = text.replace(/\r?\n$/, "");
       }
       if (text.length > 0) {
-        passages.push({ key: owner + ":body:" + start, text, indent, lineKeys: keys });
+        passages.push({
+          key: owner + ":body:" + start,
+          text,
+          indent,
+          lineKeys: offsets.map((at) => owner + ":" + at),
+          offsets,
+          rail,
+        });
       }
     }
 
@@ -314,12 +306,15 @@ export function roundDocument(
     const slot = indent + prefix;
     const inner = entered[depth + 1]?.region ?? innermost;
     if (closing || !inner) {
+      const text = prefix + region.source.slice(opening.start, opening.end);
       passages.push({
         key: "instruction:" + current.key,
         instruction: current === leaf,
-        text: prefix + region.source.slice(opening.start, opening.end),
+        text,
         indent,
         invocation: current,
+        offsets: linesFrom(opening.start - prefix.length, text),
+        rail,
       });
     }
     expand(depth + 1, inner?.scope === region.scope ? indent : slot);
@@ -327,13 +322,15 @@ export function roundDocument(
       passages.push({ key: current.key + ":reply", text: "", indent: slot, reply: true });
     }
     if (closing) {
+      const before = indentation(region.source, closing.start);
+      const text = before + region.source.slice(closing.start, closing.end);
       passages.push({
         key: current.key + ":close",
-        text:
-          indentation(region.source, closing.start) +
-          region.source.slice(closing.start, closing.end),
+        text,
         indent,
         closes: current,
+        offsets: linesFrom(closing.start - before.length, text),
+        rail,
       });
     }
     prose(end, region.end, true, false);

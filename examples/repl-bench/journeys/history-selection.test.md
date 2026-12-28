@@ -41,7 +41,10 @@
             <Terminal.WaitForText text="148 " focused={true} row={last} />
             <Terminal.WaitForText text="Round 148" row={2} />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
-            <Terminal.WaitForText text="QX-148-7731" present={false} />
+            {/* The seal its run read is Output's alone, once, below the Source that names the file. */}
+            <Terminal.WaitForText text="Output ──" as="ledgerOutput" />
+            <Terminal.WaitForText text="Ledger 148 seal: QX-148-7731" at={{row:ledgerOutput.row + 1,column:ledgerOutput.column}} />
+            <Terminal.WaitForText text="QX-148-7731" count={1} />
             <Terminal.Screenshot name={"source-148-" + size.cols} />
             <Loop max={3}>
               <Try>
@@ -58,25 +61,25 @@
             <Terminal.Click at={n149} />
             <Terminal.WaitForText text="149 " focused={true} row={last} />
             <Terminal.WaitForText text="Round 149" row={2} />
-            <Terminal.WaitForText text="const weight = 40 + 2;" />
-            <Terminal.WaitForText text="weighs 42 kg" present={false} />
-            {/* Output is the same Round's other reading. */}
-            <Terminal.WaitForText text="Source" as="tabs" />
-            <Terminal.WaitForText text="Output" row={tabs.row} as="outputTab" />
-            <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="weighs 42 kg" />
-            <Terminal.WaitForText text="const weight = 40 + 2;" present={false} />
+            {/* Output is the same Round's other reading, below its Source, and each holds its own text once. */}
+            <Terminal.WaitForText text="const weight = 40 + 2;" as="weightSource" />
+            <Terminal.WaitForText text="Output ──" as="weightOutput" />
+            <Terminal.WaitForText text="Parcel 149 weighs 42 kg" at={{row:weightOutput.row + 1,column:weightOutput.column}} />
+            <Terminal.WaitForText text="weighs 42 kg" count={1} />
+            <AssertEquals actual={weightSource.row < weightOutput.row} expected={true} />
             {/* The keyboard reaches the same numbers from the last row. Moving reads nothing; Enter reads Source. */}
             <Repl.Focus.History />
             <Terminal.WaitForText text="149 ✓" focused={true} row={last} />
             <Terminal.Key key="ArrowLeft" />
             <Terminal.WaitForText text="148 ✓" focused={true} row={last} />
+            <Terminal.WaitForText text="Round 149" row={2} />
             <Terminal.WaitForText text="weighs 42 kg" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="148 " focused={true} row={last} />
             <Terminal.WaitForText text="Round 148" row={2} />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
-            <Terminal.WaitForText text="QX-148-7731" present={false} />
+            <Terminal.WaitForText text="QX-148-7731" count={1} />
+            <Terminal.WaitForText text="weighs 42 kg" present={false} />
             <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="149 ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
@@ -90,25 +93,25 @@
             <Terminal.WaitForText text="const weight = 40 + 2;" />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
-          <AssertStringIncludes actual={chosen.location} expected="/entries/entry-149?view=source" />
+          <AssertEquals actual={chosen.location.split("/").slice(4).join("/")} expected="entries/entry-149?view=source" />
 
-          {/* A saved Source location reopens to Source, and a saved Output location to Output. */}
+          {/* A saved Source location reopens to both readings; pressing Output saves Output as the reading in use. */}
           <XMD.Repl resume={chosen.resume} expectExit={true} as="output">
             <Terminal.WaitForText text="Round 149" row={2} />
-            <Terminal.WaitForText text="const weight = 40 + 2;" />
-            <Terminal.WaitForText text="weighs 42 kg" present={false} />
-            <Terminal.WaitForText text="Source" as="tabs" />
-            <Terminal.WaitForText text="Output" row={tabs.row} as="outputTab" />
-            <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="weighs 42 kg" />
+            <Terminal.WaitForText text="const weight = 40 + 2;" count={1} />
+            <Terminal.WaitForText text="Output ──" as="savedOutput" />
+            <Terminal.WaitForText text="Parcel 149 weighs 42 kg" at={{row:savedOutput.row + 1,column:savedOutput.column}} />
+            <Terminal.Click at={savedOutput} />
+            <Terminal.WaitForText text="Parcel 149 weighs 42 kg" at={{row:savedOutput.row + 1,column:savedOutput.column}} />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
-          <AssertStringIncludes actual={output.location} expected="/entries/entry-149?view=output" />
+          <AssertEquals actual={output.location.split("/").slice(4).join("/")} expected="entries/entry-149?view=output" />
 
           <XMD.Repl resume={output.resume} expectExit={true} as="stepped">
             <Terminal.WaitForText text="Round 149" row={2} />
-            <Terminal.WaitForText text="weighs 42 kg" />
-            <Terminal.WaitForText text="const weight = 40 + 2;" present={false} />
+            <Terminal.WaitForText text="Output ──" as="reopenedOutput" />
+            <Terminal.WaitForText text="Parcel 149 weighs 42 kg" at={{row:reopenedOutput.row + 1,column:reopenedOutput.column}} />
+            <Terminal.WaitForText text="const weight = 40 + 2;" count={1} />
             {/* Two clicks on one number read its Round, and the second asks for nothing. */}
             <Loop max={3}>
               <Try>
@@ -131,7 +134,7 @@
             <Terminal.Screenshot name={"twice-148-" + size.cols} />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
-          <AssertStringIncludes actual={stepped.location} expected="/entries/entry-148?view=source" />
+          <AssertEquals actual={stepped.location.split("/").slice(4).join("/")} expected="entries/entry-148?view=source" />
 
           <XMD.Repl resume={stepped.resume} expectExit={true} as="editor">
             <Terminal.WaitForText text="Round 148" row={2} />
@@ -153,18 +156,16 @@
           <File path="ledger-148.md">MUTATED AFTER RUN</File>
           <XMD.Repl resume={stepped.resume} expectExit={true} as="live">
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
-            <Terminal.WaitForText text="Source" as="tabs" />
-            <Terminal.WaitForText text="Output" row={tabs.row} as="outputTab" />
-            <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="QX-148-7731" />
+            <Terminal.WaitForText text="Output ──" as="savedLedger" />
+            <Terminal.WaitForText text="Ledger 148 seal: QX-148-7731" at={{row:savedLedger.row + 1,column:savedLedger.column}} />
             <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
             {/* The newest number reads its Round and holds focus through a resize and after focus moves. */}
             <Terminal.WaitForText text="155 ✓" row={last} as="liveControl" />
             <Terminal.Click at={liveControl} />
             <Terminal.WaitForText text="155 ✓" focused={true} row={last} />
             <Terminal.WaitForText text="Round 155" row={2} />
-            <Terminal.WaitForText text="Requested changes:" />
-            <Terminal.WaitForText text="<Output>Requested" present={false} />
+            <Terminal.WaitForText text="Output ──" as="reviewOutput" />
+            <Terminal.WaitForText text="Requested changes:" at={{row:reviewOutput.row + 1,column:reviewOutput.column}} />
             <Terminal.Screenshot name={"live-155-" + size.cols} />
             <Terminal.Resize columns={120} rows={30} />
             <Terminal.WaitForText text="155 ✓" focused={true} row={29} />
@@ -206,8 +207,8 @@
             <Terminal.WaitForText text="155 ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Round 155" row={2} />
-            <Terminal.WaitForText text="Requested changes:" />
-            <Terminal.WaitForText text="<Output>Requested" present={false} />
+            <Terminal.WaitForText text="Output ──" as="newestOutput" />
+            <Terminal.WaitForText text="Requested changes:" at={{row:newestOutput.row + 1,column:newestOutput.column}} />
             {/* The page controls reach both ends too, with the newest number on every page. */}
             <Loop max={60}>
               <Try>
@@ -487,18 +488,16 @@
           <File path="cart.md">MUTATED AFTER RUN</File>
           <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" expectExit={true} as="reopened">
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
-            <Terminal.WaitForText text="Round 1" row={2} />
-            <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
-            <Terminal.WaitForText text="Round" row={2} as="title" />
-            <Terminal.WaitForText text="Output" row={2} as="outputTab" />
-            <Terminal.Click at={outputTab} />
-            <Terminal.WaitForText text="Saved Line 1: alpha" />
-            <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
+            <Terminal.WaitForText text="Round 1" row={2} as="title" />
             <Terminal.WaitForText text="Sidekick" row={2} as="sidekickTab" />
-            <Terminal.Click at={sourceTab} />
+            {/* Output holds the saved run and Source the document, each inside the Round column. */}
+            <Terminal.WaitForText text="Output ──" column={title.column} as="output" />
+            <Terminal.WaitForText text="Saved Line 1: alpha" column={output.column} as="saved" />
+            <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
             <Terminal.WaitForText text={'<File path="cart.md"'} as="filePathRow" />
             <Terminal.WaitForText text={'as="cart" />'} row={filePathRow.row} as="fileAsRow" />
-            <AssertEquals actual={filePathRow.row > sourceTab.row && filePathRow.column >= title.column && filePathRow.column < sidekickTab.column} expected={true} />
+            <AssertEquals actual={saved.row > output.row} expected={true} />
+            <AssertEquals actual={filePathRow.row > title.row && filePathRow.row < output.row && filePathRow.column >= title.column && filePathRow.column < sidekickTab.column} expected={true} />
             <AssertEquals actual={fileAsRow.column >= title.column && fileAsRow.column < sidekickTab.column} expected={true} />
             <ReplBench.SidekickProvider.Requests includeSetup={true} as="afterReopen" />
             <AssertEquals actual={afterReopen.map((r) => [r.method, r.status ?? null])} expected={[["session/new", null], ["session/prompt", "completed"]]} />

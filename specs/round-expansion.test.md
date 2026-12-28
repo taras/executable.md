@@ -91,10 +91,10 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         while [ ! -f at-tax ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text="Sales tax: $1.60" as="afterTax" />
+        <Repl.Panes.Round text="<CalculateTax />" as="afterTax" />
         <AssertMatch actual={afterTax.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals$/} />
         <AssertMatch actual={afterTax.bar} expected={/^● Round 1 {2}\S/} />
-        <AssertEquals actual={afterTax.body} expected={totals.body.replace("<CalculateTax />", "Sales tax: $1.60")} />
+        <AssertEquals actual={afterTax.source.replaceAll("▶","│")} expected={totals.source.replaceAll("▶","│")} />
         <Terminal.Screenshot name="tax" />
 
         <File path="release-tax">return the order total to Checkout</File>
@@ -103,10 +103,10 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         while [ ! -f at-total ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text="Order total: $21.60" as="afterTotals" />
+        <Repl.Panes.Round text="<Totals />" as="afterTotals" />
         <AssertMatch actual={afterTotals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout$/} />
         <AssertMatch actual={afterTotals.bar} expected={/^● Round 1 {2}\S/} />
-        <AssertEquals actual={afterTotals.body} expected={checkoutReceipt.body.replace("<Totals />", "Order total: $21.60")} />
+        <AssertEquals actual={afterTotals.source.replaceAll("▶","│")} expected={checkoutReceipt.source.replaceAll("▶","│")} />
         <Terminal.Screenshot name="total" />
 
         <File path="release-total">return the receipt to the order</File>
@@ -115,10 +115,10 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         while [ ! -f at-receipt ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text="Receipt M-42 · Paid $21.60 for two mugs." as="afterCheckout" />
+        <Repl.Panes.Round text="<Checkout />" as="afterCheckout" />
         <AssertMatch actual={afterCheckout.heading} expected={/Round 1(?: · running)?$/} />
         <AssertMatch actual={afterCheckout.bar} expected={/^● Round 1 {2}\S/} />
-        <AssertEquals actual={afterCheckout.body} expected={root.body.replace("<Checkout />", "Receipt M-42 · Paid $21.60 for two mugs.")} />
+        <AssertEquals actual={afterCheckout.source.replaceAll("▶","│")} expected={root.source.replaceAll("▶","│")} />
         <Terminal.Screenshot name="receipt" />
 
         <File path="release-receipt">enter PickupWindow</File>
@@ -141,22 +141,21 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         while [ ! -f at-confirmation ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text="Pickup confirmed for Saturday, 10–11 am." as="afterPickup" />
+        <Repl.Panes.Round text="<PickupWindow />" as="afterPickup" />
         <AssertMatch actual={afterPickup.heading} expected={/Round 1(?: · running)?$/} />
         <AssertMatch actual={afterPickup.bar} expected={/^● Round 1 {2}\S/} />
-        <AssertEquals actual={afterPickup.body} expected={afterCheckout.body.replace("<PickupWindow />", "Pickup confirmed for Saturday, 10–11 am.")} />
+        <AssertEquals actual={afterPickup.source.replaceAll("▶","│")} expected={root.source.replaceAll("▶","│")} />
         <Terminal.Screenshot name="confirmation" />
 
         <File path="release-confirmation">complete the order</File>
 
         <Terminal.WaitForText text="1 ✓" />
         <Repl.Panes.Round text="Pickup confirmed for Saturday, 10–11 am." as="completed" />
-        <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
+        <AssertEquals actual={documentTitles.filter(title => completed.source.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={completed.heading} expected={/^Round 1$/} />
-        <Let as="rows" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
-        <Terminal.WaitForText text="Source" row={2} />
-        <Terminal.WaitForText text="Output" row={2} />
-        <Let as="output" value={rows.filter(Boolean)} />
+        <Let as="rows" value={completed.output.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
+        <Terminal.WaitForText text="Output ─" />
+        <Let as="output" value={rows.filter(line => line && !/^─+$/.test(line))} />
         <AssertEquals actual={output} expected={[
           "Saturday market order",
           "Mara packed two blue mugs for the morning pickup.",
@@ -313,10 +312,11 @@ The provider pauses between reply deltas, public activity and its final answer. 
         while [ ! -f waiting-2 ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text={first} as="prefix" />
+        <Terminal.WaitForText text={first} />
+        <Repl.Panes.Round text={slot} as="prefix" />
         <AssertStringIncludes actual={prefix.heading} expected="Session › Prompt" />
         <AssertStringIncludes actual={prefix.body} expected={question} />
-        <AssertEquals actual={prefix.body.indexOf(question) < prefix.body.indexOf(first)} expected={true} />
+        <AssertEquals actual={prefix.source.includes(first)} expected={false} />
         <AssertMatch actual={prefix.bar} expected={/^● Round 1 {2}\S/} />
         <Terminal.Screenshot name="first-delta" />
         <File path="release-2">Working</File>
@@ -326,7 +326,8 @@ The provider pauses between reply deltas, public activity and its final answer. 
         ```
 
         <Terminal.WaitForText text="Working" />
-        <Repl.Panes.Round text={first} as="activity" />
+        <Terminal.WaitForText text={first} />
+        <Repl.Panes.Round text={slot} as="activity" />
         <AssertEquals actual={activity.bar} expected="● Round 1  Working" />
         <AssertEquals actual={activity.heading.includes("Working")} expected={false} />
         <AssertEquals actual={activity.body} expected={prefix.body} />
@@ -337,10 +338,12 @@ The provider pauses between reply deltas, public activity and its final answer. 
         while [ ! -f waiting-4 ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text={second} as="reply" />
+        <Terminal.WaitForText text={first} />
+        <Terminal.WaitForText text="↳ Working" />
+        <Terminal.WaitForText text={second} present={false} />
+        <Repl.Panes.Round text={slot} as="reply" />
         <AssertStringIncludes actual={reply.heading} expected="Session › Prompt" />
-        <Let as="lines" value={reply.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
-        <AssertEquals actual={lines[lines.indexOf(first) + 1]?.replace(/▍$/, "")} expected={second} />
+        <AssertEquals actual={reply.source.includes(second)} expected={false} />
         <Terminal.Screenshot name="second-delta" />
         <File path="release-4">settle</File>
 
@@ -348,14 +351,16 @@ The provider pauses between reply deltas, public activity and its final answer. 
         while [ ! -f returned ]; do sleep 0.05; done
         ```
 
-        <Repl.Panes.Round text={answer} as="returned" />
+        <Repl.Panes.Round text={slot} as="returned" />
         <AssertEquals actual={returned.heading} expected={session.heading} />
         <AssertStringIncludes actual={returned.heading} expected="Session" />
-        <AssertEquals actual={returned.body} expected={session.body.replace(slot, answer)} />
+        <AssertStringIncludes actual={returned.source} expected={slot} />
         <AssertMatch actual={returned.bar} expected={/^● Round 1 {2}\S/} />
         <Terminal.Screenshot name="session-after-return" />
         <File path="finish">finish</File>
         <Terminal.WaitForText text="1 ✓" />
+        <Repl.Panes.Round text={answer} as="settled" />
+        <AssertStringIncludes actual={settled.output} expected={answer} />
         <File path="requests.json" as="requests" />
         <AssertEquals actual={JSON.parse(requests)} expected={[question]} />
       </XMD.Repl>
@@ -365,7 +370,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
 
 ## Two identical calls
 
-<Test name="Each occurrence of the same invocation replaces only its own call site" timeout="60s">
+<Test name="Repeated invocations preserve their Source slots and record each result in Output" timeout="60s">
   <Let as="repeated" select="code">
     ~~~~xmd
     # The handoff log
@@ -417,18 +422,26 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <Repl.Panes.Round text="End of the log." as="original" />
         <AssertEquals actual={original.body.split(slot).length} expected={3} />
         <File path="first">go</File>
-        <Terminal.WaitForText text="Packed at the counter." />
+
+        ```sh exec silent
+        while [ ! -f between ]; do sleep 0.05; done
+        ```
         <Repl.Panes.Round text="End of the log." as="one" />
-        <AssertEquals actual={one.body} expected={original.body.replace(slot,"Packed at the counter.")} />
+        <AssertEquals actual={one.source.split(slot).length} expected={3} />
         <File path="note.txt">Handed to Mara.</File>
         <File path="second">go</File>
-        <Terminal.WaitForText text="Handed to Mara." />
+
+        ```sh exec silent
+        while [ ! -f after ]; do sleep 0.05; done
+        ```
         <Repl.Panes.Round text="End of the log." as="both" />
-        <AssertEquals actual={both.body} expected={one.body.replace(slot,"Handed to Mara.")} />
+        <AssertEquals actual={both.source.split(slot).length} expected={3} />
         <AssertEquals actual={both.heading} expected={original.heading} />
         <AssertMatch actual={both.bar} expected={/^● Round 1 {2}\S/} />
         <File path="finish">finish</File>
         <Terminal.WaitForText text="1 ✓" />
+        <Repl.Panes.Round text="Handed to Mara." as="finished" />
+        <AssertEquals actual={finished.output.indexOf("Packed at the counter.") >= 0 && finished.output.indexOf("Packed at the counter.") < finished.output.indexOf("Handed to Mara.")} expected={true} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -492,13 +505,14 @@ test releases its return.
               <Terminal.Screenshot name={fixture + "-held-" + size.join("x")} />
 
               <File path="release-b">return the parcel count</File>
-              <Repl.Panes.Round text="Parcel counted." as="returned" />
+              <Repl.Panes.Round text={"<B />"} brackets={0x5aa87c} as="returned" />
               <File path="frames.json"><Json value={{column, margin, first, last, held, returned}} /></File>
               <Terminal.Screenshot name={fixture + "-returned-" + size.join("x")} />
               <File path="return-parent">finish the Round</File>
               <Terminal.WaitForText text="1 ✓" />
               <Terminal.WaitForText text="Stop" present={false} />
               <Repl.Panes.Round text="Parcel counted." as="settled" />
+              <File path="settled.json"><Json value={settled} /></File>
               <AssertEquals actual={settled.bar} expected="" />
               <AssertMatch actual={settled.actions} expected={/^(?:>\s*)?\+ New Round$/} />
             </XMD.Repl>
@@ -556,9 +570,10 @@ test releases its return.
           ```
 
           <Repl.Panes.Round text="Local tax rate: 8%" as="entered" />
-          <AssertStringIncludes actual={entered.body} expected="Checkout receipt" />
-          <AssertStringIncludes actual={entered.body} expected="Invoice complete." />
-          <AssertStringIncludes actual={entered.body} expected="Receipt ready." />
+          <AssertStringIncludes actual={entered.source} expected="Checkout receipt" />
+          <AssertMatch actual={entered.source} expected={/^ {2}▶ {2}\x60{3}sh exec silent$/m} />
+          <AssertStringIncludes actual={entered.source} expected="Total: $21.60" />
+          <AssertEquals actual={entered.output} expected="" />
 
           <Each in={demoCalls} let="call">
             <If condition={call === "DemoTaxRate"}>
@@ -591,7 +606,7 @@ test releases its return.
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Markdown definition" present={false} />
             <Repl.Panes.Round text="Local tax rate: 8%" as="live" />
-            <AssertStringIncludes actual={live.body} expected="Receipt ready." />
+            <AssertEquals actual={live.source} expected={entered.source} />
           </Each>
 
           <Terminal.Resize columns={72} rows={20} />
@@ -651,13 +666,13 @@ test releases its return.
             <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/>$/m} />
             <AssertEquals actual={frame.brackets.filter(one => one.foreground === 0x7fd3e8).map(one => one.line.includes('<Sleep duration="10s" />'))} expected={[true]} />
           </Each>
-          <Let as="deepestLines" value={deepest.body.split("\n")} />
-          <Let as="pendingSleeps" value={deepestLines.filter(line => line.includes('<Sleep duration="6s" />'))} />
-          <AssertEquals actual={deepestLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={deepestLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
+          <Let as="deepestLines" value={deepest.source.split("\n")} />
+          <Let as="pendingSleeps" value={deepest.brackets.filter(one => one.line.includes('<Sleep duration="6s" />') && one.foreground === 0x4e8b9c)} />
+          <AssertEquals actual={deepestLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={deepestLines.find(line => line.includes("Taxable amount: $20.00")).indexOf("Taxable amount: $20.00")} />
           <AssertEquals actual={pendingSleeps.length} expected={4} />
-          <AssertEquals actual={pendingSleeps.every(line => !/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(line))} expected={true} />
-          <Let as="wideLines" value={wide.body.split("\n")} />
-          <AssertEquals actual={wideLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={wideLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
+          <AssertEquals actual={deepestLines.filter(line => line.includes('<Sleep duration="6s" />')).every(line => !/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(line))} expected={true} />
+          <Let as="wideLines" value={wide.source.split("\n")} />
+          <AssertEquals actual={wideLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={wideLines.find(line => line.includes("Taxable amount: $20.00")).indexOf("Taxable amount: $20.00")} />
           <Terminal.Screenshot name="taxrate-72x20" />
           <Terminal.WaitForText text="› DemoSalesTax" row={3} as="narrowSales" />
           <Terminal.Click at={narrowSales} />
@@ -680,11 +695,13 @@ test releases its return.
 
           <Terminal.WaitForText text="Checkout receipt" at={anchor} as="afterScroll" />
           <Repl.Panes.Round text="Checkout receipt" as="scrolled" />
-          <AssertEquals actual={narrow.body.split("\n").find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={scrolled.body.split("\n").find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
+          <AssertEquals actual={narrow.source.split("\n").find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={scrolled.source.split("\n").find(line => line.includes("# Checkout receipt")).indexOf("# Checkout receipt")} />
           <AssertEquals actual={scrolled.body.includes("<Demo")} expected={false} />
           <AssertEquals actual={scrolled.body.includes("◀ EXIT")} expected={false} />
           <Terminal.Click at={scrolled.control} />
           <Terminal.Resize columns={160} rows={36} />
+          <Terminal.WaitForText text="Taxable amount: $20.00" as="taxable" />
+          <Terminal.Scroll at={taxable} delta={4} />
           <Repl.Panes.Round text="Local tax rate: 8%" as="exit" />
           <Terminal.WaitForText text="› DemoSalesTax" row={3} as="sales" />
           <Terminal.Click at={sales} />
@@ -696,14 +713,15 @@ test releases its return.
           ```
           <Terminal.Click at={pinned.control} />
           <Repl.Panes.Round text={'<Sleep duration="6s" />'} brackets={0x7fd3e8} as="returned" />
-          <AssertEquals actual={returned.body.includes("<DemoTaxRate />")} expected={false} />
-          <AssertEquals actual={/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(returned.body.split("\n").find(line => line.includes("Local tax rate: 8%")))} expected={false} />
+          <AssertEquals actual={returned.brackets.filter(one => one.line.includes("<DemoTaxRate />")).map(one => one.foreground)} expected={[0x5aa87c]} />
+          <AssertEquals actual={/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(returned.source.split("\n").find(line => line.includes("<DemoTaxRate />")))} expected={false} />
+          <AssertEquals actual={returned.output.includes("Local tax rate: 8%")} expected={false} />
           <Terminal.Screenshot name="salestax-return" />
           <File path="frames.json"><Json value={{wide, narrow, timer, resumedTimer, deepest, scrolled, exit, returned, anchor, afterScroll}} /></File>
           <Terminal.WaitForText text="1 ✓" timeout="45s" />
-          <Repl.Panes.Round text="Receipt ready." as="completed" />
-          <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
-          <AssertEquals actual={output.filter(line => line !== "Output" && !/^>?\s*Source\s+.*Output$/.test(line))} expected={receiptLines} />
+          <Terminal.Resize columns={160} rows={64} />
+          <Repl.Panes.Round text="Checkout receipt" as="completed" />
+          <AssertEquals actual={completed.output.split("\n").map(line => line.trim()).filter(line => line && !/^─+$/.test(line))} expected={receiptLines} />
         </XMD.Repl>
       </XMD.Build>
     </Dir>
@@ -762,16 +780,15 @@ test releases its return.
           <AssertStringIncludes actual={finished.heading} expected="Completed" />
           <Terminal.Screenshot name="salestax-pinned-completed" />
           <Terminal.Click at={finished.control} />
-          <Terminal.Resize columns={160} rows={36} />
-          <Repl.Panes.Round text="Receipt ready." as="completed" />
-          <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
-          <AssertEquals actual={output.filter(line => line !== "Output" && !/^>?\s*Source\s+.*Output$/.test(line))} expected={receiptLines} />
+          <Terminal.Resize columns={160} rows={64} />
+          <Repl.Panes.Round text="Checkout receipt" as="completed" />
+          <Let as="output" value={completed.output.split("\n").map(line => line.trim()).filter(line => line && !/^─+$/.test(line))} />
+          <AssertEquals actual={output} expected={receiptLines} />
           <Terminal.Screenshot name="taxrate-receipt" />
-          <Terminal.WaitForText text="Source" as="sourceTab" />
-          <Terminal.Click at={sourceTab} />
+          <Terminal.WaitForText text="Output ─" />
           <Repl.Panes.Round text="<DemoCheckout />" brackets={0x5aa87c} as="returnedSource" />
           <AssertEquals actual={returnedSource.brackets.map(one => one.foreground)} expected={[0x5aa87c]} />
-          <Terminal.Screenshot name="checkout-source-160x36" />
+          <Terminal.Screenshot name="checkout-source-160x64" />
           <File path="frames.json"><Json value={{selected, childReturned, callerReturned, finished, completed, output}} /></File>
         </XMD.Repl>
       </XMD.Build>
@@ -809,24 +826,31 @@ test releases its return.
       </Then>
     </Scenario>
 
-    <Scenario title="B returns its text at A’s original column">
+    <Scenario title="B settles in A’s slot and its text reaches Output when A returns">
       <Given description="The invoice has a self-closing A.">
         <File path={"invoice-" + width + "/frames.json"} as="raw" />
         <Let as="journey" value={JSON.parse(raw)} />
+        <File path={"invoice-" + width + "/settled.json"} as="rawSettled" />
       </Given>
-      <When description="B returns its parcel count.">
+      <When description="B returns its parcel count while A still runs.">
         <Let as="frame" value={journey.returned} />
-        <Let as="lines" value={frame.body.split("\n")} />
-        <Let as="at" value={lines.findIndex(line => line.includes("Parcel counted."))} />
+        <Let as="lines" value={frame.source.split("\n")} />
+        <Let as="at" value={lines.findIndex(line => line.includes("<B />"))} />
       </When>
-      <Then description="The parcel occupies the authored column.">
-        <AssertEquals actual={lines[at].indexOf("Parcel counted.")} expected={journey.column} />
+      <Then description="B keeps the authored column with its succeeded brackets.">
+        <AssertEquals actual={lines[at].indexOf("<B />")} expected={journey.column} />
+        <AssertEquals actual={frame.brackets.map(one => one.foreground)} expected={[0x5aa87c]} />
       </Then>
-      <Then description="The A wrapper is absent.">
-        <AssertEquals actual={frame.body.includes("<A />")} expected={false} />
+      <Then description="The A wrapper is absent and the breadcrumb returns to A.">
+        <AssertEquals actual={frame.source.includes("<A />")} expected={false} />
+        <AssertMatch actual={frame.heading} expected={/^Round 1 › A$/} />
       </Then>
       <Then description="The surrounding prose brackets the slot.">
         <AssertEquals actual={[lines[at - 1].slice(journey.margin), lines[at + 1].slice(journey.margin)]} expected={[journey.first, journey.last]} />
+      </Then>
+      <Then description="The count is not in Output until A returns it to the root.">
+        <AssertEquals actual={frame.output.includes("Parcel counted.")} expected={false} />
+        <AssertEquals actual={JSON.parse(rawSettled).output.split("\n").map(line => line.trim()).filter(line => line && !/^─+$/.test(line))} expected={[journey.first, "Parcel counted.", journey.last]} />
       </Then>
     </Scenario>
 
@@ -857,18 +881,25 @@ test releases its return.
       </Then>
     </Scenario>
 
-    <Scenario title="B returns inside the paired C">
+    <Scenario title="B settles inside the paired C and its text reaches Output when C returns">
       <Given description="The packing list has a paired C.">
         <File path={"packing-" + width + "/frames.json"} as="raw" />
         <Let as="journey" value={JSON.parse(raw)} />
+        <File path={"packing-" + width + "/settled.json"} as="rawSettled" />
       </Given>
-      <When description="B returns its parcel count.">
+      <When description="B returns its parcel count while C exits.">
         <Let as="frame" value={journey.returned} />
-        <Let as="lines" value={frame.body.split("\n")} />
-        <Let as="at" value={lines.findIndex(line => line.includes("Parcel counted."))} />
+        <Let as="lines" value={frame.source.split("\n")} />
+        <Let as="at" value={lines.findIndex(line => line.includes("<B />"))} />
       </When>
-      <Then description="The parcel occupies the authored column.">
-        <AssertEquals actual={lines[at].indexOf("Parcel counted.")} expected={journey.column} />
+      <Then description="B keeps the authored column; C stays running around it.">
+        <AssertEquals actual={lines[at].indexOf("<B />")} expected={journey.column} />
+        <AssertEquals actual={frame.brackets.map(one => one.foreground)} expected={[0x7fd3e8, 0x5aa87c, 0x7fd3e8]} />
+        <AssertMatch actual={frame.heading} expected={/^Round 1 › C$/} />
+      </Then>
+      <Then description="The count is not in Output until C returns it to the root.">
+        <AssertEquals actual={frame.output.includes("Parcel counted.")} expected={false} />
+        <AssertEquals actual={JSON.parse(rawSettled).output.split("\n").map(line => line.trim()).filter(line => line && !/^─+$/.test(line))} expected={[journey.first, "Parcel counted.", journey.last]} />
       </Then>
       <Then description="The child is inset two cells from C.">
         <AssertEquals actual={journey.column - lines[at - 1].indexOf("<C>")} expected={2} />
@@ -909,10 +940,11 @@ test releases its return.
       <Let as="journey" value={JSON.parse(raw)} />
     </Given>
     <When description="The tax rate returns.">
-      <Let as="body" value={journey.returned.body} />
+      <Let as="source" value={journey.returned.source} />
     </When>
-    <Then description="The SalesTax timer follows the returned rate.">
-      <AssertMatch actual={body} expected={/Local tax rate: 8%[\s\S]*▶[^\n]*<Sleep duration="6s" \/>\n[\s\S]*Sales tax: \$1\.60/} />
+    <Then description="TaxRate folds back to its authored call and the SalesTax timer follows it.">
+      <AssertMatch actual={source} expected={/<DemoTaxRate \/>[\s\S]*▶[^\n]*<Sleep duration="6s" \/>\n[\s\S]*Sales tax: \$1\.60/} />
+      <AssertEquals actual={source.includes("Local tax rate: 8%")} expected={false} />
       <AssertEquals actual={journey.returned.brackets.filter(one => one.foreground === 0x7fd3e8).map(one => one.line.includes('<Sleep duration="6s" />'))} expected={[true]} />
     </Then>
   </Scenario>
@@ -923,7 +955,7 @@ test releases its return.
       <Let as="journey" value={JSON.parse(raw)} />
     </Given>
     <When description="The narrow pane follows the timer.">
-      <Let as="rows" value={journey.narrow.body.trimEnd().split("\n")} />
+      <Let as="rows" value={journey.narrow.source.trimEnd().split("\n")} />
     </When>
     <Then description="The timer occupies the last document row.">
       <AssertMatch actual={rows.at(-1)} expected={/▶ +<Sleep duration="10s" \/>$/} />
@@ -1007,7 +1039,7 @@ test releases its return.
       <Let as="journey" value={JSON.parse(raw)} />
     </Given>
     <When description="Activate Completed in the pinned source.">
-      <Let as="lines" value={journey.output.filter(line => line !== "Output" && !/^>?\s*Source\s+.*Output$/.test(line))} />
+      <Let as="lines" value={journey.output} />
     </When>
     <Then description="The final receipt contains all nine lines in order.">
       <AssertEquals actual={lines} expected={receiptLines} />
@@ -1162,24 +1194,28 @@ Each Source row starts with the execution rail or the current instruction's mark
 
           <Repl.Panes.Round text="<Prompt text=" as="before" />
           <AssertMatch actual={before.bar} expected={/^● Round 1 {2}\S/} />
-          <Let as="rows" value={before.body.split("\n")} />
-          <Let as="source" value={rows.slice(0, rows.findIndex(row => row.endsWith("/>")) + 1)} />
-          <AssertEquals actual={source.filter(row => row.startsWith("  ▶      <Prompt text=")).length} expected={1} />
+          <Let as="rows" value={before.source.split("\n")} />
+          <AssertEquals actual={rows.filter(row => row.startsWith("  ▶      <Prompt text=")).length} expected={1} />
           <AssertEquals actual={rows.filter(row => row && !railed.test(row))} expected={[]} />
           <Terminal.Screenshot name={"source-before-tool-" + size.join("x")} />
 
-          The longest row ends two cells inside the pane's last column.
+          Source follows the Prompt only as far as its first row. One wheel step brings the wrapped path into view; the longest row ends two cells inside the pane's last column.
 
+          <Terminal.WaitForText text="Mara opens the counter" as="note" />
+          <Terminal.Scroll at={note} delta={1} />
+          <Repl.Panes.Round text="checkout/saturday" as="path" />
+          <Let as="source" value={path.source.split("\n")} />
+          <AssertEquals actual={source.filter(row => row && !railed.test(row))} expected={[]} />
           <Let as="longest" value={source.reduce((longest, row) => row.length > longest.length ? row : longest).trim()} />
           <Terminal.WaitForText text={longest} as="edge" />
-          <AssertEquals actual={edge.column + longest.length - 1} expected={before.right - 2} />
+          <AssertEquals actual={edge.column + longest.length - 1} expected={path.right - 2} />
 
           <File path="release-2">start the tool</File>
           <Terminal.WaitForText text="● Round 1  Read cart.md" />
-          <Repl.Panes.Round text="<Prompt text=" as="during" />
+          <Repl.Panes.Round text="checkout/saturday" as="during" />
           <AssertEquals actual={during.bar} expected="● Round 1  Read cart.md" />
           <AssertMatch actual={during.actions} expected={/^(?:>\s*)?\+ New Round\s+Pause\s+Stop$/} />
-          <AssertEquals actual={during.body.split("\n").slice(0, source.length)} expected={source} />
+          <AssertEquals actual={during.source} expected={path.source} />
           <Terminal.Screenshot name={"source-during-tool-" + size.join("x")} />
 
           <File path="release-3">second delta</File>
@@ -1190,10 +1226,10 @@ Each Source row starts with the execution rail or the current instruction's mark
           ```
 
           <Terminal.WaitForText text="● Round 1  Read" present={false} />
-          <Repl.Panes.Round text="<Prompt text=" as="after" />
+          <Repl.Panes.Round text="checkout/saturday" as="after" />
           <AssertMatch actual={after.bar} expected={/^● Round 1 {2}\S/} />
           <AssertMatch actual={after.actions} expected={/^(?:>\s*)?\+ New Round\s+Pause\s+Stop$/} />
-          <AssertEquals actual={after.body.split("\n").slice(0, source.length)} expected={source} />
+          <AssertEquals actual={after.source} expected={path.source} />
           <Terminal.Screenshot name={"source-after-tool-" + size.join("x")} />
 
           <File path="release-answer">return the answer</File>
@@ -1266,15 +1302,22 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
           ```
 
           <Repl.Panes.Round text="Parcel one counted." as="held" />
-          <AssertEquals actual={held.body.includes("<Parcel")} expected={false} />
-          <AssertEquals actual={held.brackets.filter(one => one.line.includes("<Label")).map(one => [0x5aa87c, 0xc2766e, 0x7fd3e8].includes(one.foreground))} expected={[false]} />
+          <AssertEquals actual={held.source.includes("<Parcel")} expected={true} />
+          <AssertEquals actual={held.brackets.filter(one => one.line.includes("<Parcel")).map(one => one.foreground)} expected={[0x5aa87c]} />
+
+          Source has eleven rows; at 72×20 it shows five. Scrolling past its end brings the last instructions into view.
+
+          <Terminal.Scroll at={{row: 5, column: held.right - 10}} delta={10} />
+          <Repl.Panes.Round text="<Label />" as="heldEnd" />
+          <AssertEquals actual={heldEnd.brackets.filter(one => !one.line.includes("<Parcel")).map(one => [one.line.replace(/^[│×▶]\s*/, "").slice(0, 6), one.foreground])} expected={[["<Fail ", 0x4e8b9c], ["<Label", 0x4e8b9c]]} />
           <Terminal.Screenshot name={"parcel-run-held-" + size.join("x")} />
           <File path="release-parcel-run">fail</File>
           <Terminal.WaitForText text="1 ×" />
-          <Terminal.WaitForText text="Source" as="sourceTab" />
-          <Terminal.Click at={sourceTab} />
+          <Terminal.WaitForText text="Output ─" />
+          <Terminal.Scroll at={{row: 5, column: held.right - 10}} delta={10} />
           <Repl.Panes.Round text="<Label />" as="settled" />
-          <AssertEquals actual={settled.brackets.map(one => [one.line.slice(0, 6), one.foreground])} expected={[["<Parce", 0x5aa87c], ["<Fail ", 0xc2766e], ["<Label", 0x4e8b9c]]} />
+          <AssertEquals actual={settled.brackets.filter(one => !one.line.includes("<Parcel")).map(one => [one.line.replace(/^[│×▶]\s*/, "").slice(0, 6), one.foreground])} expected={[["<Fail ", 0xc2766e], ["<Label", 0x495259]]} />
+          <AssertMatch actual={settled.source} expected={/^ {2}× {2}<Fail message="Missing\." \/>$/m} />
           <Terminal.Screenshot name={"parcel-run-settled-source-" + size.join("x")} />
           <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
           <Terminal.Click at={details} />
@@ -1283,8 +1326,8 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
         </XMD.Repl>
         <XMD.Repl resume={closed.resume} include={[parcels]}>
           <Terminal.WaitForText text="1 ×" />
-          <Terminal.WaitForText text="Source" as="reopenedTab" />
-          <Terminal.Click at={reopenedTab} />
+          <Terminal.WaitForText text="Output ─" />
+          <Terminal.Scroll at={{row: 5, column: held.right - 10}} delta={10} />
           <Repl.Panes.Round text="<Label />" as="reopened" />
           <AssertEquals actual={reopened.brackets} expected={settled.brackets} />
           <Terminal.Screenshot name={"parcel-run-reopened-source-" + size.join("x")} />

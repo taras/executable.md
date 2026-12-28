@@ -155,6 +155,7 @@ import {
   workspaceTranscriptWidth,
   workspaceWorkWidth,
   sideProps,
+  stackedProps,
   sidesFit,
   sidesRowProps,
   sideWidths,
@@ -1413,6 +1414,14 @@ export interface ReplViewports {
    * where the current one comes back to.
    */
   readonly sidekickFollowing: Readonly<Record<string, boolean>>;
+  /**
+   * Which Round Outputs are following their newest line, by reading key.
+   *
+   * Recorded while the Round runs, so a reading still following when the
+   * Round settles keeps its end in view. Scrolling away from the end clears it
+   * and returning to the end sets it again.
+   */
+  readonly outputFollowing?: Readonly<Record<string, boolean>>;
   /** Rows the Entries catalog is scrolled by. */
   readonly entries: number;
   /** Rows the open permission drawer is scrolled by. */
@@ -4531,18 +4540,26 @@ function reduced(
       if (window === undefined) {
         return settled({ ...state, refusal: undefined });
       }
-      // Beside each other, the side that moves is the side last used.
-      const used = admission.windows.has(SOURCE_WINDOW)
-        ? onSide(state, action.side ?? "output")
-        : state;
-      const key = entryReadingKeyOf(used, model);
+      const key = entryReadingKeyOf(
+        admission.windows.has(SOURCE_WINDOW) ? onSide(state, action.side ?? "output") : state,
+        model,
+      );
       const from = scrolled(window, action.delta);
       const round = window.round;
       const row = round?.rows[from];
+      const output = admission.windows.has(SOURCE_WINDOW) && action.side !== "source";
       return settled({
-        ...used,
+        ...state,
         viewports: Object.freeze({
           ...state.viewports,
+          ...(output
+            ? {
+                outputFollowing: Object.freeze({
+                  ...state.viewports.outputFollowing,
+                  [key]: from >= window.total - window.capacity,
+                }),
+              }
+            : {}),
           readings: Object.freeze({
             ...state.viewports.readings,
             [key]: from,
@@ -8465,18 +8482,32 @@ export function focusSettled(
   ) {
     state = onSide(state, focused === SOURCE_ANCHOR ? "source" : "output");
   }
-  const readingWindow = admission?.windows.get(READING_WINDOW);
-  if (readingWindow?.round !== undefined && readingWindow.capacity > 0) {
-    const key = entryReadingKeyOf(state, view.model);
-    if (readingWindow.from !== (state.viewports.readings[key] ?? 0)) {
+  const documentWindow = admission?.windows.get(documentWindowOf(view));
+  if (documentWindow?.round !== undefined && documentWindow.capacity > 0) {
+    const key = documentReadingKeyOf(view);
+    if (documentWindow.from !== (state.viewports.readings[key] ?? 0)) {
       state = {
         ...state,
         viewports: {
           ...state.viewports,
-          readings: { ...state.viewports.readings, [key]: readingWindow.from },
+          readings: { ...state.viewports.readings, [key]: documentWindow.from },
         },
       };
     }
+  }
+  const output = outputReadingKeyOf(view);
+  if (
+    admission?.windows.has(READING_WINDOW) === true &&
+    state.viewports.outputFollowing?.[output] === undefined &&
+    outputFollowing(view)
+  ) {
+    state = {
+      ...state,
+      viewports: {
+        ...state.viewports,
+        outputFollowing: { ...state.viewports.outputFollowing, [output]: true },
+      },
+    };
   }
   const tabFrom = admission?.windows.get(SIDEKICK_TAB_WINDOW)?.from;
   if (
@@ -10600,7 +10631,12 @@ function selectedPrompt(view: ReplView) {
       );
 }
 
-/** One mounted body, following the same occurrence that supplied the breadcrumb. */
+/**
+ * One mounted body, following the same occurrence that supplied the breadcrumb.
+ *
+ * A running Round's Source is its admitted document with the running step
+ * marked, and its Output is the same reading a settled Round's Output is.
+ */
 export function selectedWorkLines(
   view: ReplView,
   formatted?: ReplMarkdownStore,
@@ -10611,18 +10647,13 @@ export function selectedWorkLines(
     if (document.inspection !== undefined) {
       return readingLines(stepReading(document.inspection, document.source));
     }
-    const prompt = selectedPrompt(view);
-    const body = documentLines(document.passages, formatted, prompt && (prompt.preview ?? ""));
-    if (
-      view.live.output.length === 0 &&
-      !view.live.commandOutput?.some(
-        (one) => one.entry === view.live.lifecycle.entry && one.chunks.length,
-      )
-    ) {
-      return body;
+    if (view.state.route.tab !== "output" || !sidesShown(view)) {
+      // The Round's Source is the authored document: a running Prompt's reply
+      // is not written there. Only a reading that follows the Prompt itself
+      // shows the reply so far.
+      const prompt = roundPanelsShown(view) ? undefined : selectedPrompt(view);
+      return documentLines(document.passages, formatted, prompt && (prompt.preview ?? ""));
     }
-    const reading = readingOf(view, formatted, sourceInspections, "output");
-    return [...body, ...readingLines(reading)];
   }
   return readingLines(readingOf(view, formatted, sourceInspections));
 }
@@ -10639,7 +10670,7 @@ function selectedStepOf(view: ReplView, entry: ReplEntry) {
 }
 
 function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | undefined {
-  return entry.terminal !== undefined && view.state.route.scopes.length <= 1
+  return (entry.terminal !== undefined || sidesShown(view)) && view.state.route.scopes.length <= 1
     ? (view.state.route.tab ?? (staged(view) === undefined ? undefined : "output"))
     : undefined;
 }
@@ -10647,8 +10678,9 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
 /**
  * The columns the selected work reading keeps beside its text.
  *
- * Settled document tabs use the entire padded body. A running Round's document
- * keeps its execution rail, and the footer says the Round's status. Inspected
+ * Settled document tabs use the entire padded body, except a Round's Source,
+ * which keeps its execution rail as a running one does; the footer says the
+ * Round's status. Inspected
  * steps and the entry's own element tree keep their lifecycle columns.
  */
 function liveInstructionReading(view: ReplView, entry: ReplEntry): boolean {
@@ -10666,12 +10698,19 @@ export function readingColumns(view: ReplView): ReplReadingColumns {
   if (view.state.route.receipt !== undefined) {
     return "none";
   }
+  if (view.state.route.tab === "output" && sidesShown(view)) {
+    return "none";
+  }
   if (view.roundDocument !== undefined) {
     return view.roundDocument.inspection === undefined ? "rail" : "status";
   }
   const entry = workspaceEntry(view);
   if (entry !== undefined && liveInstructionReading(view, entry)) {
     return "rail";
+  }
+  if (sidesShown(view)) {
+    // A Round's Source keeps its rail once it settles, so what ran stays read.
+    return view.state.route.tab === "source" && roundPanelsShown(view) ? "rail" : "none";
   }
   if (entry === undefined || entry.terminal === undefined) {
     return "status";
@@ -14484,6 +14523,12 @@ export const TRANSCRIPT_BODY = "box:transcript:body";
 /** The inset body of a Round's Source, while it is drawn beside its Output. */
 export const SOURCE_BODY = "box:source:body";
 
+/** Source and Output, one above the other, measured whole to share its rows. */
+export const ROUND_STACK = "box:round-stack";
+
+/** The Round's own controls, the row the stacked readings end above. */
+export const ROUND_BAR = "box:round-bar";
+
 /** The two sides of a Round, by the ids a press is placed against. */
 export const SIDE_COLUMNS: readonly { readonly id: string; readonly anchor: string }[] =
   Object.freeze([
@@ -14622,8 +14667,14 @@ export interface ReplPresentationContext {
    * which is why it describes none.
    */
   readonly reading: ReplPreparedReading | undefined;
-  /** The Round's Source, prepared the same way while it is beside the Output. */
+  /** The Round's Source, prepared the same way while it is beside or above the Output. */
   readonly sourceReading?: ReplPreparedReading | undefined;
+  /**
+   * The rows Source keeps while Output is below it: under half of what the
+   * measured pair holds, with Output's heading taking the row between them.
+   * Unmeasured, both grow.
+   */
+  readonly sourceRows?: number;
   /**
    * The open question's message, fitted to the drawer's own width.
    *
@@ -14821,6 +14872,46 @@ function entryReadingKeyOf(state: ReplState, model: ReplModel): string {
       ? `occurrence:${pinned.crumbs.at(-1)?.key}`
       : undefined;
   return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.step ?? selected ?? state.route.tab ?? (live ? "live" : "output")}`;
+}
+
+/** The window a running Round's document is drawn in. */
+function documentWindowOf(view: ReplView): string {
+  return sidesShown(view) ? SOURCE_WINDOW : READING_WINDOW;
+}
+
+/** The key the running document's own position is held under. */
+function documentReadingKeyOf(view: ReplView): string {
+  return entryReadingKeyOf(
+    sidesShown(view) ? onSide(view.state, "source") : view.state,
+    view.model,
+  );
+}
+
+/** The key a Round's Output position is held under. */
+function outputReadingKeyOf(view: ReplView): string {
+  return entryReadingKeyOf(onSide(view.state, "output"), view.model);
+}
+
+/**
+ * Whether the Round's Output keeps its newest line in view.
+ *
+ * A running Round's Output follows until the reader scrolls away from its
+ * end. One opened after it settled starts at its first line. A receipt's
+ * Output is not the Round's, so it never follows, even while a Round runs.
+ */
+function outputFollowing(view: ReplView): boolean {
+  const entry = workspaceEntry(view);
+  if (
+    entry === undefined ||
+    view.state.route.at !== undefined ||
+    !sidesShown(view) ||
+    !roundPanelsShown(view)
+  ) {
+    return false;
+  }
+  return (
+    view.state.viewports.outputFollowing?.[outputReadingKeyOf(view)] ?? entry.terminal === undefined
+  );
 }
 
 /**
@@ -16701,6 +16792,7 @@ export function admissionFor(input: {
     fitted: undefined,
   };
   const windows = new Map<string, ReplWindow>();
+  const documentReading = documentWindowOf(view) === SOURCE_WINDOW ? input.sourceReading : reading;
   if (sequence.asking?.window !== undefined) {
     windows.set(ASKING_WINDOW, sequence.asking.window);
   }
@@ -16734,20 +16826,19 @@ export function admissionFor(input: {
       );
       continue;
     }
+    const documentRows = slot.window === documentWindowOf(view) ? documentReading : undefined;
     if (
-      slot.window === READING_WINDOW &&
+      documentRows !== undefined &&
       view.roundDocument !== undefined &&
       view.roundDocument.inspection === undefined &&
-      bounds !== undefined &&
-      reading !== undefined
+      bounds !== undefined
     ) {
-      const held = offsetOf(view, READING_WINDOW);
+      const held = offsetOf(view, slot.window);
       const anchor = view.state.viewports.roundAnchor;
-      const manual =
-        anchor !== undefined && anchor.reading === entryReadingKeyOf(view.state, view.model);
+      const manual = anchor !== undefined && anchor.reading === documentReadingKeyOf(view);
       const at = manual
-        ? reading.rows.findIndex((row) => row.key === anchor.row)
-        : reading.rows.findIndex((row) => row.instruction);
+        ? documentRows.rows.findIndex((row) => row.key === anchor.row)
+        : documentRows.rows.findIndex((row) => row.instruction);
       const offset =
         at < 0 || capacity < 1
           ? held
@@ -16755,8 +16846,8 @@ export function admissionFor(input: {
             ? at + bounds.y - anchor.top
             : Math.min(Math.max(held, at - capacity + 1), at);
       windows.set(slot.window, {
-        ...admitRows({ offset, total: reading.rows.length, capacity }),
-        round: { top: bounds.y, rows: reading.rows },
+        ...admitRows({ offset, total: documentRows.rows.length, capacity }),
+        round: { top: bounds.y, rows: documentRows.rows },
       });
       continue;
     }
@@ -16909,6 +17000,9 @@ function offsetFor(
   sessions: ReplSessionSequence,
 ): number {
   const held = offsetOf(view, window);
+  if (window === READING_WINDOW && outputFollowing(view)) {
+    return Math.max(0, total - capacity);
+  }
   if (window === QUEUE_WINDOW && capacity > 0 && view.state.restore?.kind === "reveal") {
     const requested = view.state.restore.key;
     const at = queueSequence(staged(view) ?? workspaceOf(), queue).findIndex(
@@ -18842,9 +18936,13 @@ function workspaceHeadings(
     state.style.role === "lifecycle-active" &&
     view.selection.ancestry.length <= 1;
   const sides = sidesShown(view);
+  const panels = roundPanelsShown(view);
+  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
   const readingRound =
-    !sides &&
-    (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
+    (!sides || panels) &&
+    (view.state.route.tab !== undefined ||
+      view.state.route.step !== undefined ||
+      (panels && !head)) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
   const following = view.state.pinnedDocument !== undefined || view.selection.ancestry.length <= 1;
@@ -18872,7 +18970,6 @@ function workspaceHeadings(
       names[at] = elided(names[at], room);
     }
   }
-  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
   // The footer says the Round is running. The header offers Follow only to a
   // reader who has stopped following: one inspecting a definition or holding
   // an older line by scrolling.
@@ -18938,7 +19035,13 @@ function workspaceHeadings(
       innermost.text,
       last && trail && trail.length > 1 && view.roundDocument?.inspection === undefined
         ? { select: "scope", scopes: last.scopes, occurrence: last.key }
-        : { select: "reveal", key: "work:crumbs" },
+        : // A step reading keeps the full pane, and the Round's title is the way
+          // back to its two readings. At a frozen position it stays inert.
+          view.state.route.step !== undefined &&
+            view.state.route.at === undefined &&
+            view.selection.ancestry.length <= 1
+          ? { select: "read-round", entry: entry.key, tab: "source" }
+          : { select: "reveal", key: "work:crumbs" },
       styleOf("metadata"),
       { inline: true, claim: focusClaim(view), runs: innermost.runs },
     ),
@@ -19000,12 +19103,11 @@ function receiptHeading(
   );
 }
 
-/** Whether the Round pane's title row offers the reading's Source and Output. */
+/** Whether the Round pane's title row offers a recorded receipt's Source and Output. */
 function roundTabsShown(view: ReplView): boolean {
   return (
     staged(view) !== undefined &&
-    (workspaceEntry(view)?.terminal !== undefined || selectedReceipt(view) !== undefined) &&
-    view.roundDocument?.inspection === undefined &&
+    selectedReceipt(view) !== undefined &&
     !view.state.draftOpen &&
     !documentChosen(view.state, view.live.document) &&
     view.state.route.scopes.length <= 1
@@ -19013,20 +19115,45 @@ function roundTabsShown(view: ReplView): boolean {
 }
 
 /**
- * Whether this frame draws a finished Round's Source and Output beside each other.
+ * Whether the Round pane reads the selected Round as its Source and its Output.
  *
- * Decided by the room the Round column has, so nothing turns it on or off. One
- * step's own text is a single reading and keeps the pane to itself.
+ * A running Round and a settled one alike, so nothing moves when it settles.
+ * A draft, a document, one step's own text and a nested or inspected scope
+ * keep the pane to themselves.
+ */
+function roundPanelsShown(view: ReplView): boolean {
+  return (
+    staged(view) !== undefined &&
+    selectedReceipt(view) === undefined &&
+    workspaceEntry(view) !== undefined &&
+    view.roundDocument?.inspection === undefined &&
+    !view.state.draftOpen &&
+    !documentChosen(view.state, view.live.document) &&
+    view.state.route.scopes.length <= 1 &&
+    view.state.route.step === undefined
+  );
+}
+
+/**
+ * Whether this frame draws the Round's Source and Output as two readings.
+ *
+ * A Round always has both; a receipt has both where the column has room for
+ * them beside each other, and tabs otherwise.
  */
 export function sidesShown(view: ReplView): boolean {
   return (
     view.refusal === undefined &&
     view.restore === undefined &&
-    roundTabsShown(view) &&
-    view.roundDocument === undefined &&
-    view.state.route.step === undefined &&
-    sidesFit(view.size, sessionsFolded(view))
+    (roundPanelsShown(view) ||
+      (roundTabsShown(view) &&
+        view.state.route.step === undefined &&
+        sidesFit(view.size, sessionsFolded(view))))
   );
+}
+
+/** Whether the two readings stand beside each other rather than Output below Source. */
+function sidesBeside(view: ReplView): boolean {
+  return sidesShown(view) && sidesFit(view.size, sessionsFolded(view));
 }
 
 /** The state with this side as the one last used. */
@@ -19112,7 +19239,7 @@ function followingLive(view: ReplView): boolean {
     return false;
   }
   const anchor = view.state.viewports.roundAnchor;
-  return anchor === undefined || anchor.reading !== entryReadingKeyOf(view.state, view.model);
+  return anchor === undefined || anchor.reading !== documentReadingKeyOf(view);
 }
 
 interface ReplRoundStatus {
@@ -21963,9 +22090,47 @@ function workspacePresentation(input: {
     if (sides) {
       contents.push({ region, id: SOURCE_BODY, kind: "body" });
     }
+    // Output below Source, its heading on the rule between them. Source's
+    // height is stated from the measured pair, so both are whole rows.
+    const stacked = (width: number): ReplBox => {
+      const title = `${" ".repeat(BODY_GUTTER)}Output `;
+      const rule = "─".repeat(Math.max(0, width - title.length));
+      return box({
+        id: ROUND_STACK,
+        region,
+        props: stackedProps(width, undefined),
+        children: [
+          box({
+            id: SIDE_COLUMNS[0].id,
+            region,
+            props: stackedProps(width, context.sourceRows),
+            children: [bodyOf("source", width)],
+          }),
+          box({
+            id: SIDE_COLUMNS[1].id,
+            region,
+            props: stackedProps(width, undefined),
+            children: [
+              box({
+                id: `${SIDE_COLUMNS[1].id}:heading`,
+                region,
+                props: partsRowProps(1, 0, width),
+                text: title + rule,
+                style: styleOf("pane-heading"),
+                runs: tokenRuns([
+                  { text: title, token: "pane-heading" },
+                  { text: rule, token: "divider" },
+                ]),
+              }),
+              bodyOf("reading", width),
+            ],
+          }),
+        ],
+      });
+    };
     const reading = [
       ...headerRows("work", region, header, inside),
-      sides
+      sides && sidesBeside(view)
         ? box({
             id: "box:round-sides",
             region,
@@ -21975,7 +22140,9 @@ function workspacePresentation(input: {
               sideOf(SIDE_COLUMNS[1].id, "Output", split.output, true),
             ],
           })
-        : bodyOf("reading", inside),
+        : sides
+          ? stacked(inside)
+          : bodyOf("reading", inside),
     ];
     const heading = document === undefined ? [] : documentName(document, footer);
     const open = byKey("document:open").length > 0;
@@ -22287,7 +22454,8 @@ function workspacePresentation(input: {
       ...(!running
         ? []
         : [
-            ...(spaced && !open
+            // Output ends on this rule, as it does on the controls' once settled.
+            ...((spaced || sides) && !open
               ? [box({ id: "box:round-activity:rule", region, props: dividerRowProps() })]
               : []),
             box({
@@ -22307,8 +22475,18 @@ function workspacePresentation(input: {
             ...(!running && !open
               ? [box({ id: "box:round-bar:divider", region, props: dividerRowProps() })]
               : []),
+            // A settled Round's panels keep the rows its running status took, so
+            // neither reading moves when it settles.
+            ...(!running && !open && sides && roundPanelsShown(view)
+              ? [
+                  box({ id: "box:round-activity:reserved", region, props: partsRowProps(1, 0) }),
+                  ...(spaced && notice.length === 0
+                    ? [box({ id: "box:round-activity:gap", region, props: partsRowProps(1, 0) })]
+                    : []),
+                ]
+              : []),
             box({
-              id: "box:round-bar",
+              id: ROUND_BAR,
               region,
               props: roundFooterRowProps(footer),
               children: bar,

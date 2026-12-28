@@ -39,10 +39,12 @@
  * wrong bytes of somebody else's file.
  */
 
-import { formatSource, inspectSource } from "@executablemd/core";
+import { formatSource, inspectSource, inspectSourceDraft } from "@executablemd/core";
 import type { SourceElement } from "@executablemd/core";
 import type { RoundPassage } from "./round-document.ts";
-import type { ReplEntry, ReplGenerated, ReplInstructionOutcome, ReplScope } from "./model.ts";
+import type { ReplEntry, ReplGenerated, ReplScope } from "./model.ts";
+import { executionRail, observedStates, retainedStates, statesKey } from "./execution-rail.ts";
+import type { ReplExecutionRail, ReplRailRow, ReplStepStates } from "./execution-rail.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "./lifecycle.ts";
 import { styleOf } from "./presentation-style.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
@@ -96,6 +98,8 @@ export interface ReplReadingLine extends ReplMarkdownLine {
   readonly key: string;
   readonly sourceSlice?: (from: number, to: number) => string;
   readonly instruction?: boolean;
+  /** Whether this line starts the innermost step that failed, which marks its rail `×`. */
+  readonly failure?: boolean;
   /** Which region this line is in, as a rail role. */
   readonly rail: ReplPresentationRole;
   /** How deeply nested the region is, counted from the entry's own source. */
@@ -230,20 +234,16 @@ export function createSourceInspectionStore() {
       commands.set(owner, { text, prefix, style, lines });
       return lines;
     },
-    settledSource(
-      source: string,
-      style: ReplRowStyle,
-      instructions?: readonly ReplInstructionOutcome[],
-    ) {
+    settledSource(source: string, style: ReplRowStyle, steps?: ReplStepStates) {
       // Two entries can admit the same text and end differently, so what their
       // instructions completed with is part of what this reading is of.
-      const outcomes = outcomeKey(instructions);
+      const outcomes = steps === undefined ? "" : statesKey(steps);
       if (
         document?.source !== source ||
         document.style.inspected !== style.inspected ||
         document.outcomes !== outcomes
       ) {
-        document = { source, style, outcomes, lines: settledSource(source, style, instructions) };
+        document = { source, style, outcomes, lines: settledSource(source, style, steps) };
       }
       return document.lines;
     },
@@ -311,7 +311,7 @@ function documentSource(
   source: string,
   inspections?: ReplSourceInspectionStore,
   inspected = false,
-  instructions?: readonly ReplInstructionOutcome[],
+  steps?: ReplStepStates,
 ): ReplReadingSection {
   return {
     caption: "Source",
@@ -319,13 +319,25 @@ function documentSource(
     lines: (inspections?.settledSource ?? settledSource)(
       source,
       styleOf("source", { inspected }),
-      instructions,
+      steps,
     ),
   };
 }
 
-function outcomeKey(instructions: readonly ReplInstructionOutcome[] | undefined): string {
-  return (instructions ?? []).map((one) => `${one.offset}:${one.outcome}`).join(",");
+/**
+ * How far an entry's steps ran: what this process observes of it while it
+ * runs, or else what its records retained — every command it finished, and,
+ * once it settled, its instruction record.
+ */
+function entrySteps({ entry, lifecycle }: ReplReadingRequest): ReplStepStates {
+  const terminal = entry.terminal;
+  return terminal === undefined && lifecycle.entry === entry.key
+    ? observedStates(lifecycle, entry.key, entry.scope.path)
+    : retainedStates(terminal?.instructions, terminal?.status, {
+        records: entry.records,
+        path: entry.scope.path,
+        source: entry.source,
+      });
 }
 
 /**
@@ -361,7 +373,7 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
             request.entry.source,
             request.sourceInspections,
             request.inspected,
-            request.entry.terminal?.instructions,
+            entrySteps(request),
           )
         : request.tab === "output"
           ? NO_READING.source
@@ -372,28 +384,30 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
 /**
  * What this entry produced.
  *
- * Four readings, and exactly one of them is true at a time. Live text is
- * labelled as live because it is still arriving and the reader must not take a
- * partial document for a finished one; a retained final result replaces it once
- * and stops being labelled. A root that settled having rendered nothing is not
- * an absence of information — it is the outcome, which is said instead.
+ * Text still arriving and the retained final result read under the same
+ * heading, so nothing changes but the text when the Round settles. A root that
+ * settled having rendered nothing is not an absence of information — it is the
+ * outcome, which is said instead. A prefix that froze before any output is the
+ * one reading that says nothing was recorded.
  */
 function outputSection(request: ReplReadingRequest): ReplReadingSection {
   const { entry, live, inspected, formatted } = request;
   const terminal = entry.terminal;
   if (terminal === undefined) {
     // Still going. Its own emitted text, if any has arrived.
-    if (live.length > 0) {
+    if (live.length > 0 || request.liveInstructions === true) {
       return Object.freeze({
-        caption: "Output · live",
-        captionStyle: styleOf("waiting", { inspected }),
+        caption: "Output",
+        captionStyle: styleOf("pane-heading", { inspected }),
         lines: output(
           live,
           request.livePassages,
           "output:live",
           styleOf("output", { inspected }),
           formatted,
-          false,
+          // The Output reading is laid out as its settled document will be,
+          // so no row moves when the Round settles.
+          request.tab === "output",
         ),
       });
     }
@@ -460,8 +474,9 @@ function failureLines(request: ReplReadingRequest): readonly ReplReadingLine[] {
 /**
  * Fit-ready lines for the caller text, entered invocations and their bodies.
  *
- * The prose around the delimiters, with what settled calls returned in it, is
- * what the Round's Output becomes, so it reads terminal styles as Output does.
+ * A passage read from a source is that source as written, and each of its rows
+ * carries the rail of the step it belongs to. The running Prompt's reply is
+ * that Prompt's, so it keeps the running rail.
  */
 export function documentLines(
   passages: readonly RoundPassage[],
@@ -481,24 +496,41 @@ export function documentLines(
       (run) => run.token !== BADGES.enter.role && run.token !== BADGES.active.role,
     );
     const delimiter = call ?? part.closes;
-    const lines = delimiter
-      ? delimiterLines(plain(text, part.key, styleOf("source")), delimiter, "source")
-      : written(text, part.key, styleOf("output"), formatted, false, true);
-    return lines.map((one, i) => ({
-      ...one,
-      key: part.lineKeys?.[i] ?? (i === 0 ? part.key : one.key),
-      ...(part.indent &&
-        one.text && {
-          text: part.indent + one.text,
-          ...(one.table && {
-            table: { ...one.table, prefix: part.indent.length + one.table.prefix },
+    const { rail, offsets } = part;
+    const lines =
+      rail !== undefined && offsets !== undefined
+        ? delimiterLines(plain(text, part.key, styleOf("source")), undefined)
+        : delimiter
+          ? delimiterLines(plain(text, part.key, styleOf("source")), delimiter, "source")
+          : written(text, part.key, styleOf("output"), formatted, false, true);
+    return lines.map((one, i) => {
+      const at = offsets?.[i];
+      const row = at === undefined ? undefined : rail?.row(at, one.text);
+      const coloured =
+        at === undefined || rail === undefined
+          ? one.runs
+          : railRuns(one.runs, (column, token) => rail.delimiter(at + column, token));
+      const runs = row?.skipped === true ? dimmed(coloured) : coloured;
+      return {
+        ...one,
+        key: part.lineKeys?.[i] ?? (i === 0 ? part.key : one.key),
+        runs,
+        ...(part.indent &&
+          one.text && {
+            text: part.indent + one.text,
+            ...(one.table && {
+              table: { ...one.table, prefix: part.indent.length + one.table.prefix },
+            }),
+            runs: tokenRuns([{ text: part.indent, token: "punctuation" }, ...runs]),
           }),
-          runs: tokenRuns([{ text: part.indent, token: "punctuation" }, ...one.runs]),
-        }),
-      instruction: i === 0 && part.instruction,
-      badge: i === 0 && badge.some((run) => run.token !== "punctuation") ? badge : undefined,
-      rail: observed.rail,
-    }));
+        // A row read from source is marked by its innermost running step,
+        // which can be a command inside the call the breadcrumb follows.
+        instruction: row === undefined ? i === 0 && part.instruction : row.mark === "running",
+        badge: i === 0 && badge.some((run) => run.token !== "punctuation") ? badge : undefined,
+        rail: part.reply ? ("lifecycle-active" as const) : observed.rail,
+        ...(row && railOf(row)),
+      };
+    });
   });
 }
 
@@ -656,36 +688,47 @@ export function stepReading(label: string, text: string): ReplReading {
 /**
  * Display formatter indentation while keeping selections in the admitted text.
  *
- * An instruction whose outcome the entry's result records has it in its angle
- * brackets.
+ * Each row carries the rail of the step it belongs to, from the outcomes its
+ * steps reached, and a step with an outcome has it in its angle brackets. The
+ * record names opening delimiters by their offset in the admitted text and the
+ * reader is drawn from the formatted text, so a formatter edit, which changes
+ * only a line's prefix, moves every later cell on that line by the same amount.
+ * A line whose escaped controls changed its width keeps source colours rather
+ * than being coloured at a guessed column.
  */
 function settledSource(
   source: string,
   style: ReplRowStyle,
-  instructions?: readonly ReplInstructionOutcome[],
+  steps?: ReplStepStates,
 ): readonly ReplReadingLine[] {
   const formatted = formatSource(source);
   const original = source.split("\n");
   const lines = (formatted.ok ? formatted.value : source).split("\n");
   const display = lines.map(inertCommandText);
-  const highlight = recordedBrackets(
-    sourceDocumentRuns(display),
-    source,
-    original,
-    display,
-    lines,
-    instructions,
-  );
+  const runs = sourceDocumentRuns(display);
+  const rail =
+    steps === undefined || original.length !== lines.length ? undefined : sourceRail(source, steps);
+  let start = 0;
   return lines.map((line, index) => {
     const admitted = original[index];
     const text = display[index];
     const sourceSlice = text === admitted ? undefined : originalSlice(line, text, admitted);
+    const at = start;
+    start += admitted.length + 1;
+    const shift = line.length - admitted.length;
+    const row = rail?.row(at, admitted);
+    const coloured =
+      rail === undefined || text !== line
+        ? runs[index]
+        : railRuns(runs[index], (column, token) =>
+            column < shift ? undefined : rail.delimiter(at + column - shift, token),
+          );
     return {
       key: `src:${index}`,
       text,
-      runs: highlight[index],
+      runs: row?.skipped === true ? dimmed(coloured) : coloured,
       ...(sourceSlice && { sourceSlice }),
-      rail: "rail-pending",
+      ...railOf(row),
       depth: 0,
       badge: undefined,
       style,
@@ -693,78 +736,46 @@ function settledSource(
   });
 }
 
-function outcomeRole(one: ReplInstructionOutcome): ReplPresentationRole {
-  return one.outcome === "ok" ? "successful-outcome" : "failed-outcome";
+function sourceRail(source: string, steps: ReplStepStates): ReplExecutionRail | undefined {
+  const read = inspectSource(source, "document");
+  return read.ok
+    ? executionRail(source, read.value, inspectSourceDraft(source, "document").fences, steps)
+    : undefined;
 }
 
-/**
- * Formatted source runs with each recorded instruction's brackets in its outcome.
- *
- * The record names opening delimiters by their offset in the admitted text,
- * and the reader is drawn from the formatted text, so the elements are read
- * from the admitted text and carried across. A formatter edit changes only a
- * line's prefix, which moves every later cell on that line by the same amount;
- * a line whose escaped controls changed its width is left in source colours
- * rather than coloured at a guessed column.
- */
-function recordedBrackets(
-  runs: readonly (readonly ReplTokenRun[])[],
-  source: string,
-  original: readonly string[],
-  display: readonly string[],
-  formatted: readonly string[],
-  instructions: readonly ReplInstructionOutcome[] | undefined,
-): readonly (readonly ReplTokenRun[])[] {
-  if (instructions === undefined || instructions.length === 0) {
-    return runs;
-  }
-  const read = inspectSource(source, "document");
-  if (!read.ok || original.length !== formatted.length) {
-    return runs;
-  }
-  const roles = new Map(instructions.map((one) => [one.offset, outcomeRole(one)]));
-  const starts = [0];
-  for (const line of original) {
-    starts.push(starts[starts.length - 1] + line.length + 1);
-  }
-  const cells = new Map<number, Map<number, ReplPresentationRole>>();
-  for (const element of read.value) {
-    const role = roles.get(element.opening.start);
-    if (role === undefined) {
-      continue;
-    }
-    for (const span of element.closing ? [element.opening, element.closing] : [element.opening]) {
-      for (let at = span.start; at < span.end; at += 1) {
-        const line = starts.findLastIndex((start) => start <= at);
-        if (display[line] !== formatted[line] || source[at] === "\n") {
-          continue;
-        }
-        const column = at - starts[line] + formatted[line].length - original[line].length;
-        const row = cells.get(line) ?? new Map<number, ReplPresentationRole>();
-        row.set(column, role);
-        cells.set(line, row);
-      }
-    }
-  }
-  return runs.map((line, index) => {
-    const row = cells.get(index);
-    if (row === undefined) {
-      return line;
-    }
-    let column = 0;
-    return tokenRuns(
-      line.flatMap((run) => {
-        const from = column;
-        column += run.text.length;
-        return run.token !== "xmd-delimiter"
-          ? [run]
-          : [...run.text].map((character, at) => ({
-              text: character,
-              token: row.get(from + at) ?? run.token,
-            }));
-      }),
-    );
-  });
+/** A line's rail, and its mark where it starts the innermost running or failed step. */
+function railOf(row: ReplRailRow | undefined) {
+  return {
+    rail: row?.rail ?? ("rail-pending" as const),
+    ...(row?.mark === "running" && { instruction: true }),
+    ...(row?.mark === "failed" && { failure: true }),
+  };
+}
+
+/** Runs with each delimiter character in its step's colour, where it has one. */
+function railRuns(
+  runs: readonly ReplTokenRun[],
+  roleAt: (column: number, token: ReplPresentationRole) => ReplPresentationRole | undefined,
+): readonly ReplTokenRun[] {
+  let column = 0;
+  return tokenRuns(
+    runs.flatMap((run) => {
+      const from = column;
+      column += run.text.length;
+      const roles = [...run.text].map((_, at) => roleAt(from + at, run.token));
+      return roles.every((role) => role === undefined)
+        ? [run]
+        : [...run.text].map((character, at) => ({
+            text: character,
+            token: roles[at] ?? run.token,
+          }));
+    }),
+  );
+}
+
+/** A skipped row: its text read but not run. */
+function dimmed(runs: readonly ReplTokenRun[]): readonly ReplTokenRun[] {
+  return tokenRuns(runs.map((run) => ({ text: run.text, token: "inactive" })));
 }
 
 /** A formatter edit changes a line's prefix; an escaped control expands one code unit. */
@@ -1076,7 +1087,11 @@ class Build {
       return undefined;
     }
     const found = entry.terminal?.instructions?.find((one) => one.offset === element.opening.start);
-    return found === undefined ? undefined : outcomeRole(found);
+    return found === undefined
+      ? undefined
+      : found.outcome === "ok"
+        ? "successful-outcome"
+        : "failed-outcome";
   }
 
   /**

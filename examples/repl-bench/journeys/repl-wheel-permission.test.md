@@ -78,8 +78,9 @@
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
-    <ReplBench.WaitForText text="Source" as="output" />
-    <ReplBench.WaitForText text="Permission prompt completed." row={output.row+2} />
+    {/* Output's first row under its heading, below the Round's Source */}
+    <ReplBench.WaitForText text="Output ──" as="output" />
+    <ReplBench.WaitForText text="Permission prompt completed." row={output.row+1} />
     <ReplBench.WaitForText text="Round 1" row={2} />
     <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 99." present={false} />
   </ReplBench>

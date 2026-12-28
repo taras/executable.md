@@ -26,8 +26,7 @@
           <Terminal.WaitForText text="11 ✓" row={35} as="tip" />
           <Terminal.Click at={tip} />
           <Terminal.WaitForText text="Round 11" row={2} as="title" />
-          <Terminal.WaitForText text="Source" row={2} as="source" />
-          <Terminal.Click at={source} />
+          {/* Source stands under the title, above Output, with nothing to press */}
           <Terminal.WaitForText text="Source marker 6:" as="six" />
           <Terminal.Scroll at={six} delta={1} />
           <Terminal.WaitForText text="Source marker 1:" present={false} />
@@ -44,8 +43,8 @@
           <Terminal.WaitForText text="15 ✓" row={35} as="newest" />
           <Terminal.Click at={newest} />
           <Terminal.WaitForText text="Round 15" row={2} as="title" />
-          <Terminal.WaitForText text="Output" row={2} />
-          <Terminal.WaitForText text="Parcel 15 verified." at={{row: 4, column: title.column}} />
+          <Terminal.WaitForText text="Output ──" column={title.column} as="output" />
+          <Terminal.WaitForText text="Parcel 15 verified." at={{row: output.row + 1, column: title.column}} />
 
           <XMD.Repl.SidekickPrompt text="Check parcel 16." />
           <Terminal.WaitForText text="15/16" />

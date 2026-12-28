@@ -67,6 +67,7 @@ import { fields, readDescription, runText, tokenRuns } from "../src/repl/descrip
 import type { ReplDescription } from "../src/repl/description.ts";
 import type { ReplAction } from "../src/repl/components/actions.ts";
 import { roundDocument, roundSources } from "../src/repl/round-document.ts";
+import { retainedStates } from "../src/repl/execution-rail.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
 import type { ReplEntry, ReplModel, ReplScope, ReplTerminal } from "../src/repl/model.ts";
@@ -82,6 +83,8 @@ import {
   reduceRepl,
   readingColumns,
   selectedWorkLines,
+  sideView,
+  SOURCE_WINDOW,
   TRANSCRIPT_BODY,
   viewFor,
   withWorkspace,
@@ -301,7 +304,7 @@ describe("inline Round reading", () => {
     return { document, lines: documentLines(document.passages) };
   }
 
-  it("marks only the current instruction and folds the returning occurrence in place", function* () {
+  it("marks only the current instruction and keeps each returned call's authored line", function* () {
     const live = projection([first, second, timer]).lines;
     expect(live.filter((line) => line.badge)).toEqual([]);
     expect(runningBrackets(live)).toEqual(['<Sleep duration="10s" />']);
@@ -316,25 +319,23 @@ describe("inline Round reading", () => {
     expect(
       exiting.filter((line) => line.badge).map((line) => [line.text, runText(line.badge!)]),
     ).toEqual([]);
-    expect(exiting.map((line) => line.text)).not.toContain(rate);
+    // The first call returned, and Source keeps the line that called it: what
+    // it returned reads only in Output.
+    expect(exiting[0]?.text).toBe(rate);
+    expect(exiting.map((line) => line.text)).not.toContain("First rate");
     const returned = projection([
       first,
       { ...second, phase: "settled", rendered: "Local tax rate: 8%" },
       { ...timer, phase: "settled" },
       { name: "Sleep", position: at(source.indexOf(sleep)) },
     ]).lines;
-    expect(returned.map((line) => line.text)).toEqual([
-      "First rate",
-      "Local tax rate: 8%",
-      sleep,
-      "Pending receipt",
-    ]);
+    expect(returned.map((line) => line.text)).toEqual([rate, rate, sleep, "Pending receipt"]);
     expect(returned.filter((line) => line.badge)).toEqual([]);
     expect(runningBrackets(returned)).toEqual([sleep]);
     expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
   });
 
-  it("reads the caller’s Markdown child through two forwarding definitions", function* () {
+  it("reads the caller’s Markdown child through two forwarding definitions and returns to its line", function* () {
     const source = "<C>\n  <B />\n</C>";
     const content = "<Content />";
     const c = scope({
@@ -394,7 +395,7 @@ describe("inline Round reading", () => {
       documentLines(
         roundDocument(entry, returned, undefined, undefined, sources)?.passages ?? [],
       ).map((line) => line.text),
-    ).toEqual(["<C>", "  Parcel counted.", "</C>"]);
+    ).toEqual(["<C>", "  <B />", "</C>"]);
   });
 
   it("preserves the authored columns of a multiline delimiter at both sizes", () =>
@@ -432,7 +433,7 @@ describe("inline Round reading", () => {
         { name: "Sleep", position: at(0) },
         { name: "Sleep", position: at(first.length + 1) },
       ]);
-      const view = stagedRoundView({ source, lifecycle });
+      const view = sideView(stagedRoundView({ source, lifecycle }), "source");
       const columns = readingColumns(view);
       const lines = selectedWorkLines(view);
       const prepared = yield* prepareReading(renderer, WIDE, lines, 41, undefined, columns);
@@ -472,7 +473,7 @@ describe("inline Round reading", () => {
       }
     }));
 
-  it("reveals an instruction by the smallest displacement and holds a scrolled row as the call folds", function* () {
+  it("reveals an instruction by the smallest displacement and holds a scrolled row as the call returns", function* () {
     const lead = Array.from({ length: 40 }, (_, i) => `Line ${i}`);
     const tail = Array.from({ length: 50 }, (_, i) => `Pending ${i}`);
     const lines = [
@@ -508,33 +509,40 @@ describe("inline Round reading", () => {
 
     const live = view(entered);
     const before = (yield* presenter.commit(live)).committed.admission;
-    const window = windowOf(before, READING_WINDOW);
+    const window = windowOf(before, SOURCE_WINDOW);
     expect(window.from).toBeGreaterThan(0);
     expect(window.round?.rows[window.from + window.count - 1]?.key).toBe("instruction:entry-1#2");
     const followed = focusSettled(live, undefined, before);
-    const after = (yield* presenter.commit(view(returned, followed))).committed.admission;
-    expect(windowOf(after, READING_WINDOW).from).toBe(window.from);
+    const after = windowOf(
+      (yield* presenter.commit(view(returned, followed))).committed.admission,
+      SOURCE_WINDOW,
+    );
+    // The pair keeps its authored rows, so the next instruction, two rows
+    // further down, is brought to the last row and no further.
+    expect(after.from).toBe(window.from + 2);
+    expect(after.round?.rows[after.from + after.count - 1]?.key).toBe("instruction:entry-1#3");
 
-    // Read a pending line below the open call. Its index changes when the call folds.
+    // Read a pending line below the open call, which stays where it was read as the call returns.
     const scrolled = reduceRepl(
       followed,
-      { kind: "scroll-reading", delta: window.capacity + 5 },
+      { kind: "scroll-reading", side: "source", delta: window.capacity + 5 },
       live.model,
       live.live,
       before,
     ).state;
     const held = windowOf(
       (yield* presenter.commit(view(entered, scrolled))).committed.admission,
-      READING_WINDOW,
+      SOURCE_WINDOW,
     );
     const pendingRow = presenter.grid.rows().findIndex((row) => /Pending \d+/.test(row));
     const pending = presenter.grid.rows()[pendingRow]?.match(/Pending \d+/)?.[0];
     expect(pending).toBeDefined();
     const folded = windowOf(
       (yield* presenter.commit(view(returned, scrolled))).committed.admission,
-      READING_WINDOW,
+      SOURCE_WINDOW,
     );
-    expect(folded.from).toBeLessThan(held.from);
+    // Nothing folds, so the window moves only as far as its own top did.
+    expect(folded.from - (folded.round?.top ?? 0)).toBe(held.from - (held.round?.top ?? 0));
     expect(presenter.grid.rows()[pendingRow]).toContain(pending);
 
     // Resuming live follow clears the manual anchor and moves upward only far
@@ -543,7 +551,7 @@ describe("inline Round reading", () => {
     expect(resumed.viewports.roundAnchor).toBeUndefined();
     const liveTop = windowOf(
       (yield* presenter.commit(view(entered, resumed))).committed.admission,
-      READING_WINDOW,
+      SOURCE_WINDOW,
     );
     expect(liveTop.round?.rows[liveTop.from]?.key).toBe("instruction:entry-1#2");
   });
@@ -916,9 +924,13 @@ describe("recorded instruction outcomes in a settled reading", () => {
   it("reads identical source with different outcomes as two readings", function* () {
     const store = createSourceInspectionStore();
     const style = styleOf("source");
-    const first = store.settledSource(SOURCE, style, recorded);
-    expect(store.settledSource(SOURCE, style, recorded)).toBe(first);
-    const other = store.settledSource(SOURCE, style, [{ offset: LAST, outcome: "ok" }]);
+    const first = store.settledSource(SOURCE, style, retainedStates(recorded, "ok"));
+    expect(store.settledSource(SOURCE, style, retainedStates(recorded, "ok"))).toBe(first);
+    const other = store.settledSource(
+      SOURCE,
+      style,
+      retainedStates([{ offset: LAST, outcome: "ok" }], "ok"),
+    );
     expect(other).not.toBe(first);
     expect(bracketRoles(other).map(([, marks]) => marks[0])).toEqual([
       "xmd-delimiter",
@@ -926,7 +938,9 @@ describe("recorded instruction outcomes in a settled reading", () => {
       "xmd-delimiter",
       "successful-outcome",
     ]);
-    expect(bracketRoles(store.settledSource(SOURCE, style, recorded))).toEqual(expected);
+    expect(
+      bracketRoles(store.settledSource(SOURCE, style, retainedStates(recorded, "ok"))),
+    ).toEqual(expected);
   });
 });
 
@@ -1396,15 +1410,25 @@ describe("the reading one entry is shown as", () => {
   });
 
   describe("S3 the output half says what actually happened", () => {
-    it("labels text still arriving as live", function* () {
+    it("reads text still arriving under the heading it keeps once settled", function* () {
       const reading = entryReading({
         entry: entryOf("hello\n"),
         lifecycle: NO_LIFECYCLE,
         live: "partial outp",
         inspected: false,
       });
-      expect(reading.output.caption).toBe("Output · live");
+      expect(reading.output.caption).toBe("Output");
       expect(reading.output.lines.map((one) => one.text)).toEqual(["partial outp"]);
+      // A live Round that has rendered nothing yet still has an open Output.
+      const quiet = entryReading({
+        entry: entryOf("hello\n"),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+        liveInstructions: true,
+        inspected: false,
+      });
+      expect(quiet.output.caption).toBe("Output");
+      expect(quiet.output.lines.map((one) => one.text).join("")).toBe("");
     });
 
     it("replaces it with the retained result, once, unlabelled", function* () {
@@ -3314,53 +3338,50 @@ describe("Settled Round documents fill the padded body", () => {
       }
     }));
 
-  it("reserves the status column only while live at 219x70", () =>
+  it("keeps the rail beside Source and gives Output the padded body, live or settled, at 219x70", () =>
     scoped(function* () {
       const renderer = yield* useReplRenderer(COMPLETED_OUTPUT_SIZE);
-      const sourceView = stagedRoundView({
+      const read = function* (view: ReturnType<typeof stagedRoundView>) {
+        const frame = yield* prepareFrame(renderer, view);
+        if (!frame.ok) {
+          throw frame.error;
+        }
+        const { reading, sourceReading } = frame.value.context;
+        if (reading === undefined || sourceReading === undefined) {
+          throw new Error("Expected the Round's Source and Output readings");
+        }
+        return { source: sourceReading, output: reading };
+      };
+      const settledView = stagedRoundView({
         source: COMPLETED_OUTPUT,
         output: COMPLETED_OUTPUT,
         tab: "source",
       });
-      expect(readingColumns(sourceView)).toBe("none");
-      const sourceFrame = yield* prepareFrame(renderer, sourceView);
-      expect(sourceFrame.ok).toBe(true);
-      if (!sourceFrame.ok) {
-        return;
-      }
-      const sourceReading = sourceFrame.value.context.reading;
-      expect(sourceReading).toBeDefined();
-      if (sourceReading === undefined) {
-        return;
-      }
-      expect(sourceReading.reservation.status).toBe(0);
-      expect(sourceReading.reservation.content).toBe(72);
-      expect(sourceReading.rows.map((one) => one.text)).toEqual([
+      expect(readingColumns(sideView(settledView, "source"))).toBe("rail");
+      expect(readingColumns(sideView(settledView, "output"))).toBe("none");
+      const settled = yield* read(settledView);
+      // Source keeps the rail it ran with, and no status column.
+      expect(settled.source.reservation).toMatchObject({ rail: 1, separator: 2, status: 0 });
+      expect(settled.source.rows.map((one) => one.text)).toEqual([
         COMPLETED_OUTPUT_LINE,
         "",
         "Receipt filed.",
       ]);
+      expect(settled.output.reservation.status).toBe(0);
+      expect(settled.output.reservation.content).toBe(72);
 
       const liveView = stagedRoundView({
         source: COMPLETED_OUTPUT,
         liveOutput: COMPLETED_OUTPUT,
       });
-      expect(readingColumns(liveView)).toBe("status");
-      const liveFrame = yield* prepareFrame(renderer, liveView);
-      expect(liveFrame.ok).toBe(true);
-      if (!liveFrame.ok) {
-        return;
-      }
-      const liveReading = liveFrame.value.context.reading;
-      expect(liveReading).toBeDefined();
-      if (liveReading === undefined) {
-        return;
-      }
-      expect(liveReading.reservation.status).toBeGreaterThan(0);
-      expect(liveReading.reservation.content).toBe(49);
+      expect(readingColumns(sideView(liveView, "output"))).toBe("none");
+      const live = yield* read(liveView);
+      // Text still arriving takes the same padded body the settled text does.
+      expect(live.output.reservation.status).toBe(0);
+      expect(live.output.reservation.content).toBe(settled.output.reservation.content);
       expect(
-        liveReading.rows.filter((one) => one.line === "output:live:0").map((one) => one.text),
-      ).toEqual(["The parcel arrived at the north depot before the ", "evening shift began."]);
+        live.output.rows.filter((one) => one.line === "output:live:0").map((one) => one.text),
+      ).toEqual([COMPLETED_OUTPUT_LINE]);
     }));
 
   it("keeps only the rail beside a running Round's document and the status column beside an inspected call", () =>
@@ -3393,22 +3414,27 @@ describe("Settled Round documents fill the padded body", () => {
         if (!frame.ok) {
           throw frame.error;
         }
-        const { reading } = frame.value.context;
+        const { reading, sourceReading } = frame.value.context;
         if (reading === undefined) {
           throw new Error("Expected a prepared reading");
         }
-        return { columns: readingColumns(view), reading };
+        // A running Round's document is its Source; an inspected call keeps the pane.
+        return {
+          columns: readingColumns(sourceReading === undefined ? view : sideView(view, "source")),
+          reading,
+          source: sourceReading ?? reading,
+        };
       };
 
       const running = yield* read(round.state);
       expect(running.columns).toBe("rail");
-      expect(running.reading.reservation).toMatchObject({
+      expect(running.source.reservation).toMatchObject({
         rail: 1,
         separator: 2,
         status: 0,
         content: 69,
       });
-      expect(running.reading.rows.map((one) => one.text)).toEqual([
+      expect(running.source.rows.map((one) => one.text)).toEqual([
         "<Outer>",
         "  The parcel arrived at the north depot before the evening shift ",
         "began.",

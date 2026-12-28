@@ -33,8 +33,8 @@ interface ReplRegionFacts {
   /** Whether the frame routes one narrow outlet. */
   readonly narrow: boolean;
   /**
-   * Whether a Round's Source and Output are beside each other, and whether the
-   * heading above them has a control of its own.
+   * Whether a Round's Source and Output are drawn as two readings, and whether
+   * the heading above them has a control of its own.
    */
   readonly sides?: { readonly heading: boolean } | undefined;
 }
@@ -424,8 +424,12 @@ function screenPlacement(
     return { region: selected, groups: [horizontal("round-reading")] };
   }
   if (key === "source:anchor") {
-    // The way to the Round goes to Source when nothing above it takes focus.
-    return { region: facts.sides?.heading === false ? selected : SOURCE_REGION, entry: 0 };
+    // The way to the Round goes to Source when nothing above it takes focus,
+    // which includes a narrow title, since it takes no entry of its own.
+    return {
+      region: facts.sides?.heading === false || facts.narrow ? selected : SOURCE_REGION,
+      entry: 0,
+    };
   }
   if (key === "reading:anchor") {
     return facts.sides === undefined

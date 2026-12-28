@@ -706,6 +706,8 @@ const sidekickActions = [
         .object({
           heading: z.string(),
           body: z.string(),
+          source: z.string().optional(),
+          output: z.string().optional(),
           bar: z.string(),
           actions: z.string(),
           right: z.int(),
