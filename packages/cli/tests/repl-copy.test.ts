@@ -32,7 +32,13 @@ import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { MOUNTED_DEADLINE_MS } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
+import type {
+  ReplPage,
+  ScreenBounds,
+  ScreenCell,
+  ScreenReading,
+  ScreenScope,
+} from "./support/repl-page.ts";
 import {
   BINDINGS,
   COMPOSER_VALUE,
@@ -227,16 +233,10 @@ function* submitRoundSource(page: ReplPage, source: string, order = 1): Operatio
   return yield* page.until(`Round ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
 }
 
-function* openRoundSourceTab(page: ReplPage): Operation<ScreenReading> {
-  const before = page.screen();
-  const scope = roundPaneScope(before);
-  if (before.found("Source", scope) === 1) {
-    yield* page.press("Source", scope);
-  }
-  return yield* page.until(
-    "Round Source visible",
-    (one) => one.focuses("Source") && one.found("Source", roundPaneScope(one)) === 1,
-  );
+// Source and Output are both drawn below 121 cells: Source under the Round
+// title and Output under its heading on the divider.
+function* roundSourceShown(page: ReplPage): Operation<ScreenReading> {
+  return yield* page.until("Round Source visible", (one) => outputHeadingRow(one) !== undefined);
 }
 
 function backgroundAt(page: ReplPage, cell: ScreenCell): number | undefined {
@@ -268,25 +268,56 @@ function paneDividerColumns(reading: ScreenReading): number[] {
 }
 
 function roundPaneScope(reading: ScreenReading): ScreenScope {
+  return { within: roundPaneBounds(reading) };
+}
+
+function roundPaneBounds(reading: ScreenReading): ScreenBounds {
   const dividers = paneDividerColumns(reading);
   if (dividers.length >= 2) {
     return {
-      within: {
-        top: 1,
-        bottom: reading.size.rows - 1,
-        left: dividers[0] + 1,
-        right: dividers[1],
-      },
+      top: 1,
+      bottom: reading.size.rows - 1,
+      left: dividers[0] + 1,
+      right: dividers[1],
     };
   }
   return {
-    within: {
-      top: 1,
-      bottom: reading.size.rows - 1,
-      left: 0,
-      right: reading.size.columns,
-    },
+    top: 1,
+    bottom: reading.size.rows - 1,
+    left: 0,
+    right: reading.size.columns,
   };
+}
+
+/** The row of the Round pane's Output heading, where Source and Output are stacked. */
+function outputHeadingRow(reading: ScreenReading): number | undefined {
+  const within = roundPaneBounds(reading);
+  for (let row = within.top; row < within.bottom; row += 1) {
+    const drawn = (reading.rows[row] ?? "").slice(within.left, within.right);
+    if (/^[\s│]*Output ─/.test(drawn)) {
+      return row;
+    }
+  }
+  return undefined;
+}
+
+function roundPanelScope(reading: ScreenReading, panel: "source" | "output"): ScreenScope {
+  const within = roundPaneBounds(reading);
+  const heading = outputHeadingRow(reading);
+  if (heading === undefined) {
+    throw new Error(`Round Source and Output are not both drawn: ${reading.rows.join("\n")}`);
+  }
+  return {
+    within: panel === "source" ? { ...within, bottom: heading } : { ...within, top: heading + 1 },
+  };
+}
+
+function roundSourceScope(reading: ScreenReading): ScreenScope {
+  return roundPanelScope(reading, "source");
+}
+
+function roundOutputScope(reading: ScreenReading): ScreenScope {
+  return roundPanelScope(reading, "output");
 }
 
 function transcriptPaneScope(reading: ScreenReading): ScreenScope {
@@ -397,12 +428,12 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     // Switch right pane to Bindings so Sidekick is closed while inspecting Round Source.
     yield* page.press(BINDINGS);
     yield* page.until("Sidekick closed on Bindings", (one) => one.composer === undefined);
-    yield* openRoundSourceTab(page);
+    yield* roundSourceShown(page);
     const reading = yield* page.until("indented Source fixture visible", (one) =>
       one.shows("const ledgerSummary"),
     );
 
-    const scope = roundPaneScope(reading);
+    const scope = roundSourceScope(reading);
     const firstWord = reading.locate("const ledgerSummary", scope);
     // Two leading spaces sit directly before `const` on the same logical line.
     const dragStart: ScreenCell = { row: firstWord.row, column: firstWord.column - 2 };
@@ -441,9 +472,15 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
     const line = "1234567890 ".repeat(4) + "ABCDE";
     yield* submitRoundSource(page, line + " F");
-    const screen = yield* page.until("full-width Output", (one) => one.shows(line));
-    const start = screen.locate("ABCDE", roundPaneScope(screen));
-    const end = { column: screen.locate(line, roundPaneScope(screen)).column, row: start.row + 1 };
+    const screen = yield* page.until(
+      "full-width Output",
+      (one) => outputHeadingRow(one) !== undefined && one.found(line, roundOutputScope(one)) === 1,
+    );
+    const start = screen.locate("ABCDE", roundOutputScope(screen));
+    const end = {
+      column: screen.locate(line, roundOutputScope(screen)).column,
+      row: start.row + 1,
+    };
     yield* page.drag(start, end);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toEqual(["ABCDE F"]);
@@ -455,8 +492,8 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
     const source = "<Output>\n<If condition={true}>\nParcel A17\n    \nLabel\tB\n</If>\n</Output>";
     yield* submitRoundSource(page, source);
-    const screen = yield* openRoundSourceTab(page);
-    const scope = roundPaneScope(screen);
+    const screen = yield* roundSourceShown(page);
+    const scope = roundSourceScope(screen);
     const first = screen.locate("<Output>", scope);
     const last = cellEnd(screen, "</Output>", scope);
     yield* page.pointerDown(first);
@@ -660,16 +697,17 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* submitRoundSource(page, `${outputLine}\n`, 1);
     const outputScreen = yield* page.until(
       "Round Output visible",
-      (one) => one.found(outputLine, roundPaneScope(one)) === 1,
+      (one) =>
+        outputHeadingRow(one) !== undefined && one.found(outputLine, roundOutputScope(one)) === 1,
     );
 
     // Drag Round Output right through the pane edge into Sidekick.
-    const outStart = outputScreen.locate(outputLine, roundPaneScope(outputScreen));
+    const outStart = outputScreen.locate(outputLine, roundOutputScope(outputScreen));
     const pastEdge: ScreenCell = { row: outStart.row, column: WIDE.columns - 2 };
     yield* page.drag(outStart, pastEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes[0]).toBe(outputLine);
-    expect(page.screen().found(outputLine, roundPaneScope(page.screen()))).toBe(1);
+    expect(page.screen().found(outputLine, roundOutputScope(page.screen()))).toBe(1);
 
     // Produce a feedback receipt and open its receipt reader.
     page.repl.fake.script({
@@ -794,7 +832,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     // Determine exact Source content columns dynamically so `e\u0301界` lands at
     // row 0 end and `👩‍💻` wraps visually onto row 1 before `\nB`.
     yield* submitRoundSource(page, `${"w".repeat(90)}\n`, 1);
-    yield* openRoundSourceTab(page);
+    yield* roundSourceShown(page);
     const probeScreen = yield* page.until("probe Source row drawn", (one) =>
       one.shows("wwwwwwwwww"),
     );
@@ -803,14 +841,17 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const witnessPrefix = "p".repeat(Math.max(1, wideContentCols - 3));
     const witnessText = "e\u0301\u754c\uD83D\uDC69\u200D\uD83D\uDCBB\nB";
     yield* submitRoundSource(page, `${witnessPrefix}${witnessText}`, 2);
-    yield* openRoundSourceTab(page);
+    yield* roundSourceShown(page);
 
     // 1) Wide layout with Sidekick open.
     const wideOpen = yield* page.until("Unicode witness rendered wide", (one) => {
-      const scope = roundPaneScope(one);
+      if (outputHeadingRow(one) === undefined) {
+        return false;
+      }
+      const scope = roundSourceScope(one);
       return one.found("\u754c", scope) === 1 && one.found("B", scope) === 1;
     });
-    const wideScope = roundPaneScope(wideOpen);
+    const wideScope = roundSourceScope(wideOpen);
     const wideDividers = paneDividerColumns(wideOpen);
     const kaiWide = wideOpen.locate("\u754c", wideScope);
     // `e + U+0301` occupies the 1-cell column immediately left of `界`.
@@ -855,7 +896,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.resize(NARROW);
     const narrowProbe = yield* submitRoundSource(page, `${"w".repeat(90)}\n`, 3);
     expect(narrowProbe.size).toEqual(NARROW);
-    yield* openRoundSourceTab(page);
+    yield* roundSourceShown(page);
     const narrowProbeScreen = yield* page.until("probe Source row drawn narrow", (one) =>
       one.shows("wwwwwwwwww"),
     );
@@ -863,13 +904,16 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const narrowContentCols = (narrowProbeRow.match(/w+/g)?.[0] ?? "").length;
     const narrowPrefix = "q".repeat(Math.max(1, narrowContentCols - 3));
     yield* submitRoundSource(page, `${narrowPrefix}${witnessText}`, 4);
-    yield* openRoundSourceTab(page);
+    yield* roundSourceShown(page);
 
     const narrowSource = yield* page.until("Unicode witness rendered narrow", (one) => {
-      const scope = roundPaneScope(one);
+      if (outputHeadingRow(one) === undefined) {
+        return false;
+      }
+      const scope = roundSourceScope(one);
       return one.found("\u754c", scope) === 1 && one.found("B", scope) === 1;
     });
-    const kaiNarrow = narrowSource.locate("\u754c", roundPaneScope(narrowSource));
+    const kaiNarrow = narrowSource.locate("\u754c", roundSourceScope(narrowSource));
     const startNarrow: ScreenCell = { row: kaiNarrow.row, column: kaiNarrow.column - 1 };
     const endNarrow = narrowSource.locate("B", {
       within: {
@@ -1011,10 +1055,12 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* submitRoundSource(page, "REFUSED_COPY_TARGET\n", 1);
     const screen = yield* page.until(
       "target text drawn",
-      (one) => one.found("REFUSED_COPY_TARGET", roundPaneScope(one)) === 1,
+      (one) =>
+        outputHeadingRow(one) !== undefined &&
+        one.found("REFUSED_COPY_TARGET", roundOutputScope(one)) === 1,
     );
-    const start = screen.locate("REFUSED_COPY_TARGET", roundPaneScope(screen));
-    const end = cellEnd(screen, "REFUSED_COPY_TARGET", roundPaneScope(screen));
+    const start = screen.locate("REFUSED_COPY_TARGET", roundOutputScope(screen));
+    const end = cellEnd(screen, "REFUSED_COPY_TARGET", roundOutputScope(screen));
     yield* page.drag(start, end);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toEqual(["REFUSED_COPY_TARGET"]);
@@ -1032,11 +1078,13 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* submitRoundSource(page, "REQUEST_ONLY_TARGET\n", 1);
     const screen = yield* page.until(
       "target text drawn",
-      (one) => one.found("REQUEST_ONLY_TARGET", roundPaneScope(one)) === 1,
+      (one) =>
+        outputHeadingRow(one) !== undefined &&
+        one.found("REQUEST_ONLY_TARGET", roundOutputScope(one)) === 1,
     );
     const beforeWrites = page.repl.terminal.presented.length;
-    const start = screen.locate("REQUEST_ONLY_TARGET", roundPaneScope(screen));
-    const end = cellEnd(screen, "REQUEST_ONLY_TARGET", roundPaneScope(screen));
+    const start = screen.locate("REQUEST_ONLY_TARGET", roundOutputScope(screen));
+    const end = cellEnd(screen, "REQUEST_ONLY_TARGET", roundOutputScope(screen));
     yield* page.drag(start, end);
 
     const expectedOsc52 = new TextDecoder().decode(encodeOsc52("REQUEST_ONLY_TARGET"));
