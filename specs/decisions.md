@@ -1867,8 +1867,10 @@ local Deno command applies the manual-only rule to default and affected runs
 while preserving its existing native coverage outside the CI corpus. It keeps
 Deno's selector and options intact while constraining `--changed` and
 `--related` to discovered native files other than manual-only Workflow tests.
-Naming a manual-only Workflow test directly is an explicit request and remains
-supported.
+Every native invocation ignores the Workflow test directory except the
+portable artifact test and any individually named manual-only test paths. Only
+pre-separator positional paths select those exceptions; names passed as test
+arguments do not.
 
 ### Consequences
 

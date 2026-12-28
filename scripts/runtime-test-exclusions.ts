@@ -84,12 +84,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/365",
   },
   {
-    path: "scripts/tests/publishable-membership-agreement.test.ts",
-    reason:
-      "runs the publish-workflow generator over a fixture workspace by spawning the CLI through Deno.execPath(), which is the only way to exercise an eval block's selection rule (#237); the rule itself is asserted portably by publishedName's cases in version-lockstep.test.ts, and what this adds — that the generator and the release preflight reach that same rule — is Deno's own release tooling",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "scripts/tests/tty-preparation.test.ts",
     reason:
       "its subject is scripts/lib/prepare-tty.ts, the setup producer that `deno task deps` runs: it selects the pinned compiler by Deno.build and runs the upstream generator through Deno.execPath(), so by default the module cannot select a compiler under Node or Bun. The same suite hands it the tools of scripts/prepare-tty-bun.ts, whose real Bun run is the standalone-bun job's terminal check. The runtime it produces is exercised under all three by packages/cli/tests/repl-tty-cache.test.ts",
@@ -148,12 +142,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     reason:
       "runs the repository's own README through the source CLI with Deno.execPath() and a temporary `deno` shim; the subject is this Deno task graph, and the portable target mechanism is covered by Tier CT",
     issue: "https://github.com/taras/executable.md/issues/414",
-  },
-  {
-    path: "scripts/tests/publish-workflow-generator.test.ts",
-    reason:
-      "runs scripts/gen-publish-workflow.md through the xmd CLI with Deno.execPath(); the document is executed by Deno only",
-    issue: DERIVED_SCOPE,
   },
   {
     path: "packages/workflow/tests/workflow-run-storage.test.ts",
@@ -679,7 +667,8 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
 ];
 
 /**
- * Tests whose subject is the ordinary repository provider.
+ * Tests whose subject exercises the ordinary repository provider's Deno-only
+ * behavior.
  *
  * It holds a managed checkout with a kernel-released exclusive advisory lock,
  * which this repository reaches through the Deno runtime and which Node and Bun
@@ -689,9 +678,9 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
  */
 const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
-    path: "packages/git/tests/run-composition-ambient.test.ts",
+    path: "packages/git/tests/run-composition-ambient-lock.test.ts",
     reason:
-      "the subject is the ordinary run's repository provider, installed directly by the suite; it discovers an ambient repository and writes to a real checkout through the Deno runtime",
+      "these five cases acquire the production exclusive advisory lock through the Deno runtime; Node and Bun expose no equivalent",
     issue: DERIVED_SCOPE,
   },
   {
@@ -701,9 +690,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/git/tests/run-composition-remote.test.ts",
+    path: "packages/git/tests/run-composition-remote-lock.test.ts",
     reason:
-      "the same provider, publishing and reconciling against a modeled Git host; the transport and its evidence are Deno-only for the same reason the rest of the provider is",
+      "these five cases acquire the production exclusive advisory lock through the Deno runtime; Node and Bun expose no equivalent",
     issue: DERIVED_SCOPE,
   },
   {

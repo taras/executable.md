@@ -25,6 +25,7 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { publishableMembers } from "../lib/publishable-members.ts";
+import { launchPublishWorkflowGenerator } from "./support/publish-workflow-fixture.ts";
 
 const repoRoot = new URL("../../", import.meta.url);
 
@@ -127,19 +128,7 @@ function* fromPreflight(root: URL): Operation<string[]> {
 
 /** The members the real generator writes publish jobs for. */
 function* fromGenerator(root: URL): Operation<string[]> {
-  yield* exec(Deno.execPath(), {
-    arguments: [
-      "run",
-      "--allow-all",
-      // Without it Deno reads the fixture's own deno.json and no import resolves.
-      "--config",
-      fileURLToPath(new URL("deno.json", repoRoot)),
-      fileURLToPath(new URL("packages/cli/src/deno.ts", repoRoot)),
-      "run",
-      fileURLToPath(new URL("scripts/gen-publish-workflow.md", repoRoot)),
-    ],
-    cwd: fileURLToPath(root),
-  }).join();
+  yield* launchPublishWorkflowGenerator(root);
 
   // Read rather than trust the exit status: a failing eval block writes an
   // ERROR comment and leaves the CLI reporting success (#237), so an absent or
