@@ -5,7 +5,7 @@ import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
 import { join } from "node:path";
-import { writeTextFile } from "@effectionx/fs";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { intoComposer, intoDraft, typed } from "./support/screen-journeys.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
@@ -175,6 +175,58 @@ for (const size of [
         yield* page.until("editing after the return", editing);
         yield* page.type("!");
         yield* page.until("typed at the caret", (one) => one.shows("Second line!."));
+      });
+
+      it("holds off a double-click on a document's question while the draft's question waits", function* () {
+        const project = yield* useTemporary("xmd-repl-draft-discard-");
+        yield* writeTextFile(join(project, "notes.md"), "A note.\n");
+        const page = yield* useReplPage({ size, projectCwd: project, plugins: [editorPlugin] });
+        yield* drafted(page);
+        yield* page.key("Tab");
+        yield* page.key("Enter");
+        yield* page.until("the question", asked);
+        page.repl.fake.script({ reply: `<Editor.Open path="notes.md" />` });
+        page.repl.fake.script({ reply: "<Output>Opened.</Output>" });
+        yield* intoComposer(page);
+        yield* typed(page, "Open the note.");
+        yield* page.press("Send");
+        yield* page.until("the reply", (one) => one.shows("Opened.") && one.shows("notes.md"));
+        yield* page.press("Open", { onRow: "notes.md" });
+        const shown = yield* page.until(
+          "the document",
+          (one) => one.shows("A note.") && !one.shows("Second line."),
+        );
+        const text = shown.locate("A note.");
+        yield* page.click({ row: text.row, column: text.column + 2 });
+        yield* page.after(shown.index);
+        yield* page.type("my ");
+        const edited = yield* page.until("the edit", (one) => one.shows("A my note."));
+
+        // Close stands where the document's Discard is then drawn.
+        const close = edited.locate("Close");
+        yield* page.click(close);
+        yield* page.until(
+          "its question",
+          (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+        );
+        yield* page.click(close);
+        yield* page.key("ArrowRight");
+        yield* page.until(
+          "its question still standing",
+          (one) => one.shows("Save changes?") && one.focuses("Save"),
+        );
+        expect(page.screen().shows("A my note.")).toBe(true);
+        expect(yield* readTextFile(join(project, "notes.md"))).toBe("A note.\n");
+
+        yield* page.key("Escape");
+        yield* page.until("editing the document", (one) => !one.shows("Save changes?"));
+
+        // The draft's own question still waits for it.
+        yield* page.press("+ New Round");
+        yield* page.until(
+          "the draft still asking",
+          (one) => one.shows("Second line.") && asked(one),
+        );
       });
     }
   });
