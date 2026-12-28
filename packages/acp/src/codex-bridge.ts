@@ -647,8 +647,15 @@ const UNGRANTED: Json = Object.freeze({
   strictAutoReview: false,
 });
 
-/** A launcher Windows runs through its command processor rather than directly. */
-const WINDOWS_SHIM = /\.(?:cmd|bat)$/i;
+/**
+ * What Windows starts itself. Everything else — a `.cmd` or `.bat` shim, and
+ * the extensionless name an npm installation is normally resolved to — goes
+ * through the command processor, which is the rule cross-spawn applies to every
+ * command this repository already launches on Windows (cross-spawn's
+ * `lib/parse.js`, reached from `@effectionx/process`'s own `src/exec/win32.ts`,
+ * which is what resolves and runs the host's `--version` check).
+ */
+const WINDOWS_DIRECT = /\.(?:com|exe)$/i;
 
 /**
  * What a Windows command processor reads as syntax, which a launcher path
@@ -670,26 +677,29 @@ const UNRUNNABLE = /["%\r\n]/;
 /**
  * The program and arguments this host starts `codex app-server` with.
  *
- * Everywhere but Windows, and on Windows for a real executable, that is the
+ * Everywhere but Windows, and on Windows for a `.exe` or `.com`, that is the
  * launcher itself with one argument — the same structured vector ACPX passes a
  * carried adapter, so spaces and platform separators survive without
  * command-line splitting.
  *
- * Windows cannot execute the `.cmd` or `.bat` shim an npm installation resolves
- * to, so such a shim goes to the command processor in the form that processor
- * documents: `/d /s /c` followed by one argument holding the whole command
- * line in a single pair of quotes, with every character the processor reads as
- * syntax escaped inside it. `/s` is what makes that outer pair the one it
- * strips; without it the processor strips the quotes around a path instead, and
- * a path like `C:\Program Files (x86)\nodejs\codex.cmd` stops being one path.
- * The line is therefore pre-escaped and spawned verbatim, which is how the
- * vendored runtime starts the same shim for a carried adapter.
+ * Windows cannot execute anything else, and an npm installation gives it two
+ * things it cannot: the `.cmd` shim, and the extensionless file beside it that
+ * the host's own executable search normally returns first. Both go to the
+ * command processor, which finds the shim from either name by appending
+ * `PATHEXT` itself, in the form that processor documents: `/d /s /c` followed
+ * by one argument holding the whole command line in a single pair of quotes,
+ * with every character the processor reads as syntax escaped inside it. `/s` is
+ * what makes that outer pair the one it strips; without it the processor strips
+ * the quotes around a path instead, and a path like `C:\Program Files
+ * (x86)\nodejs\codex.cmd` stops being one path. The line is therefore
+ * pre-escaped and spawned verbatim, which is how the vendored runtime starts
+ * the same shim for a carried adapter.
  */
 export function appServerVector(
   executable: string,
   host: { readonly platform: string; readonly comSpec?: string },
 ): { command: string; args: readonly string[]; verbatim?: true } {
-  if (host.platform !== "win32" || !WINDOWS_SHIM.test(executable)) {
+  if (host.platform !== "win32" || WINDOWS_DIRECT.test(executable)) {
     return { command: executable, args: ["app-server"] };
   }
   if (UNRUNNABLE.test(executable)) {

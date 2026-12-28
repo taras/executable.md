@@ -2026,11 +2026,16 @@ configuration and not from anything XMD asked for.
 
 A worker starts its backend with the same structured vector a carried adapter is
 launched by: the selected host executable and one argument. POSIX hosts, and
-Windows for a real executable, run that launcher directly.
+Windows for a `.exe` or a `.com`, run that launcher directly.
 
-Windows cannot execute the `.cmd` or `.bat` shim an npm installation resolves
-to, which the command processor runs instead. A worker hands such a shim to that
-processor exactly as the vendored runtime hands it a carried adapter's own shim:
+Windows can execute nothing else, and an npm installation leaves it two things
+it cannot: the `.cmd` or `.bat` shim, and the extensionless file beside it that
+the host's own executable search returns first, because that search's candidates
+start with no extension. The command processor runs both, finding the shim from
+either name by appending `PATHEXT` itself — the rule every command this project
+launches on Windows already follows. A worker hands anything that is not a
+`.exe` or a `.com` to that processor exactly as the vendored runtime hands it a
+carried adapter's own shim:
 `/d /s /c` and then the whole command line as a single argument, wrapped in one
 pair of quotes, with every character the processor reads as syntax escaped
 inside it, spawned verbatim so nothing escapes it twice. `/s` is what makes that

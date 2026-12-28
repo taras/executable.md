@@ -1325,8 +1325,10 @@ targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
 terminals and signals and runs only on macOS and Linux. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
-host can get it wrong: it resolves Codex to a `.cmd` shim under a path holding a
-space and parentheses, names no `ComSpec`, and reaches a completed turn through
+host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
+the extensionless file beside it, in a directory on `PATH` holding a space and
+parentheses; it names neither the launcher nor `ComSpec`, so the host's own
+search selects the extensionless file, and it reaches a completed turn through
 the command processor
 ([acp-client-spec.md](acp-client-spec.md#adapter-snapshots)). On the Windows x64 row,
 `bun-session-ownership.test.ts` additionally runs its real embedded Claude and

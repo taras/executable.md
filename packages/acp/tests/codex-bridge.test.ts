@@ -823,6 +823,32 @@ describe(
           verbatim: true,
         });
       }
+      // The host's own executable search returns the extensionless file npm
+      // writes beside the shim before it ever reaches the `.cmd`
+      // (`../../runtime/node-executable-path.ts`, whose candidates start with
+      // `""`). Windows cannot execute that file either, so it goes to the
+      // processor as well, and the processor appends `PATHEXT` itself and finds
+      // the shim — the same rule cross-spawn applies to the `--version` check
+      // the path was selected by.
+      expect(appServerVector("C:\\Users\\a\\AppData\\Roaming\\npm (x86)\\codex", windows)).toEqual({
+        command: "C:\\Windows\\System32\\cmd.exe",
+        args: [
+          "/d",
+          "/s",
+          "/c",
+          '"C:\\Users\\a\\AppData\\Roaming\\npm^ ^(x86^)\\codex ^"app-server^""',
+        ],
+        verbatim: true,
+      });
+      // A `.com` is the other thing Windows starts itself; a directory that
+      // merely holds a dot leaves the file itself extensionless.
+      expect(appServerVector("C:\\bin\\codex.COM", windows)).toEqual({
+        command: "C:\\bin\\codex.COM",
+        args: ["app-server"],
+      });
+      expect(appServerVector("C:\\node.js\\bin\\codex", windows).command).toBe(
+        "C:\\Windows\\System32\\cmd.exe",
+      );
       // What escaping cannot carry is refused instead of spliced: a quote ends
       // the line's own quoting, a per cent sign is expanded before any escape is
       // read, and a line break ends the command.

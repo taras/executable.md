@@ -33,7 +33,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { delimiter, isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
@@ -600,9 +600,15 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   /**
    * The one launch only Windows can get wrong, on the only host that runs it.
    *
-   * A Windows host resolves its Codex to the `.cmd` shim an npm installation
-   * writes, which the operating system cannot execute and the command processor
-   * can. The path that shim sits under carries a space and parentheses — what
+   * The Codex here is installed the way npm installs one: a directory on `PATH`
+   * holding both the `.cmd` shim and the extensionless file beside it. Nothing
+   * names the launcher, so the host's own search selects it — the same search
+   * every run uses, whose candidates start with no extension at all, so what it
+   * returns is the extensionless file. Windows can execute neither that file
+   * nor the shim; only the command processor can, and only the processor finds
+   * the shim from the extensionless name.
+   *
+   * The directory those two sit under carries a space and parentheses — what
    * `C:\Program Files (x86)` is made of — and both are syntax to that
    * processor, so this row fails wherever the command line is handed over as
    * anything but one pre-escaped, verbatim argument. It also names no `ComSpec`,
@@ -612,7 +618,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   const itOnWindows = WINDOWS ? it : it.skip;
 
   itOnWindows(
-    "starts a Codex the host resolved to a `.cmd` shim beside a space and parentheses",
+    "starts the Codex its own search finds in an npm directory holding a space and parentheses",
     function* () {
       const xmd = yield* useElsewhere(binary);
       const doubles = yield* useTempDirectory("xmd-bun-codex-shim-");
@@ -633,10 +639,15 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
 
       const shimmed = join(doubles, "npm global (x86)");
       yield* ensureDir(shimmed);
-      const shim = join(shimmed, "codex.cmd");
-      // What an npm shim is: a batch file that runs the program with the
-      // arguments it was given.
-      yield* writeTextFile(shim, `@echo off\r\n"${codex}" %*\r\n`);
+      // What an npm installation leaves on a Windows PATH: the batch file that
+      // runs the program with the arguments it was given, and the shell script
+      // beside it that no Windows program can run and that the host's search
+      // nonetheless reaches first.
+      yield* writeTextFile(join(shimmed, "codex.cmd"), `@echo off\r\n"${codex}" %*\r\n`);
+      yield* writeTextFile(
+        join(shimmed, "codex"),
+        `#!/bin/sh\nexec ${JSON.stringify(codex)} "$@"\n`,
+      );
 
       const state = join(xmd.directory, "codex-state");
       yield* ensureDir(join(state, "holders"));
@@ -649,7 +660,13 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       const answered = yield* xmd.run(
         ["run", "shim.md", "--default-agent", "codex", "--deny-all", "--raw"],
         {
-          CODEX_PATH: shim,
+          // No `CODEX_PATH`: the launcher is selected off `PATH`, with the
+          // extensions a Windows host states, which is what makes the
+          // extensionless file the selected one.
+          PATH: [shimmed, join(process.env.SystemRoot ?? "C:\\Windows", "System32")].join(
+            delimiter,
+          ),
+          PATHEXT: ".COM;.EXE;.BAT;.CMD",
           FAKE_CODEX_WRITERS: state,
           FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
         },
@@ -665,6 +682,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
           .filter((line) => line.trim() !== "")
           .map((line) => JSON.parse(line));
       const launches = recorded(yield* readTextFile(join(state, "launch.jsonl")));
+      // Both halves of the selection ran through the shim: the host's own
+      // `--version` check on the path it selected, and the backend turn.
+      expect(launches.some((entry) => entry["version"] === true)).toBe(true);
       expect(launches.some((entry) => entry["appServer"] === true)).toBe(true);
       const events = recorded(yield* readTextFile(join(state, "events.jsonl")));
       expect(events.filter((entry) => entry["event"] === "turn/accepted").length).toBe(1);
