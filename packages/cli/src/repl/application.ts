@@ -14861,6 +14861,8 @@ export interface ReplPresentationContext {
   readonly documentQuestionBeside?: boolean;
   /** The rows of why the document cannot be formatted, fitted so where it fails always shows. */
   readonly documentNotice?: readonly string[];
+  /** The collapsed document row's path and edited state, fitted in the cells the engine measured. */
+  readonly documentLabel?: string;
   /** What stands under the document's passage about its request, fitted to its text. */
   readonly documentPassage?: ReplPassageWords;
   readonly drawerHelp?: readonly string[];
@@ -20561,19 +20563,43 @@ function draftActions(view: ReplView): readonly Described[] {
   ];
 }
 
-/** The open document's path, and whether it holds unsaved edits, in the room there is. */
+/** What follows the open document's path while it holds unsaved edits. */
+export function documentState(document: ReplDocumentReading): string {
+  return document.edited ? "  Edited" : "";
+}
+
+/**
+ * The cells the collapsed document row leaves its path and state.
+ *
+ * The row places a spacer between the path and Open, so it declares two gaps.
+ */
+export function documentLabelRoom(surface: number | undefined): number | undefined {
+  const room = roundFooterWidth(surface);
+  return room === undefined ? undefined : room - " Open ".length - 2 * WORKSPACE_DRAFT_GAP;
+}
+
+/**
+ * The open document's path, and whether it holds unsaved edits, in the room there is.
+ *
+ * `fitted` is the label as preparation cut it in measured cells; the state is
+ * its whole tail whenever it was kept.
+ */
 function documentName(
   document: ReplDocumentReading,
   room: number | undefined,
+  fitted?: string,
 ): readonly ReplTokenRun[] {
-  const state = document.edited ? "  Edited" : "";
-  const path = fitLine(
-    [{ text: document.path, elide: true }],
-    room === undefined ? undefined : room - state.length,
-  );
+  const state = documentState(document);
+  const label =
+    fitted ??
+    `${fitLine(
+      [{ text: document.path, elide: true }],
+      room === undefined ? undefined : room - state.length,
+    )}${state}`;
+  const path = state.length > 0 && label.endsWith(state) ? label.slice(0, -state.length) : label;
   return tokenRuns([
     { text: path, token: "pane-heading" },
-    { text: state, token: "metadata" },
+    { text: label.slice(path.length), token: "metadata" },
   ]);
 }
 
@@ -20996,11 +21022,10 @@ function workspaceDraft(
       ),
     );
   } else if (document !== undefined) {
-    const room = roundFooterWidth(context.widths?.surface);
-    // The row places a spacer between the path and Open, so it declares two gaps.
     const name = documentName(
       document,
-      room === undefined ? undefined : room - " Open ".length - 2 * WORKSPACE_DRAFT_GAP,
+      documentLabelRoom(context.widths?.surface),
+      context.documentLabel,
     );
     items.push(
       line("document:name", runText(name), styleOf("pane-heading"), name),
