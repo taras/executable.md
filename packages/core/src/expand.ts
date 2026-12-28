@@ -2632,13 +2632,15 @@ function structural<T>(
   frame: OutputFrame | undefined,
   /** Whether the element binds what it renders instead of rendering it. */
   bound = false,
+  /** Whether what the element renders is only what its region selects. */
+  selected = false,
 ): Operation<T> {
   return observeExpansion(
     snapshot(path, segment.name, segment.position),
     function* (observed, request) {
       // Before ACTIVE is published, so a host reading the request's phases
       // already knows where what the element renders goes.
-      yield* placeContribution(request, frame, bound);
+      yield* placeContribution(request, frame, bound, selected);
       observed.active();
       // Cancellation unless something says otherwise: the `finally` runs on an
       // unwind the work never returned from as well as on the two it did.
@@ -3481,10 +3483,13 @@ function spawnChild(
       function* (request) {
         // A host following this child reads where each of its commands
         // stands in what it renders.
-        // Not where the text it renders may still be left out of an <Output>.
-        const followed =
-          contributionBox(request) !== undefined &&
-          (childFrame === undefined || !childFrame.declared || childFrame.active);
+        // Where the text it renders may still be left out of an <Output>, only
+        // that <Output> tells what will be kept.
+        const followed = contributionBox(request) !== undefined;
+        const selects =
+          childFrame !== undefined && childFrame.declared && !childFrame.active
+            ? childFrame
+            : undefined;
         const expand = () =>
           expandSegmentsWithin(
             spawn.element.children,
@@ -3502,13 +3507,19 @@ function spawnChild(
             filesystem,
             childFrame,
           );
+        const region: FollowedRendering = { buffer: segments, from: () => 0, region: request };
         yield* followed
-          ? FollowedRendering.with({ buffer: segments, from: () => 0, region: request }, expand)
+          ? FollowedRendering.with(
+              selects === undefined ? region : selectingPart(region, selects, 0, false),
+              expand,
+            )
           : expand();
         runs.push(...spawnRuns(segments, childFrame, environment));
         yield* contribute(request, runs.map((run) => run.text).join(""));
       },
       childFrame,
+      false,
+      true,
     );
     yield* refuseCheckedFailure(ledger);
     return { runs };
@@ -3518,7 +3529,8 @@ function spawnChild(
 /**
  * Tell a host following this request when what the element renders does not
  * stand where the element is written: it binds it, its region is captured, or
- * its body selects an `<Output>` the element is outside of.
+ * its body selects an `<Output>` the element is outside of — unless what the
+ * element renders is already only what that `<Output>` selects.
  *
  * Presentation only, and only for the trusted host that opened the request's
  * box. What renders, and where, is decided exactly as it is without it.
@@ -3527,6 +3539,7 @@ function* placeContribution(
   request: ComponentExpansionRequest,
   frame: OutputFrame | undefined,
   bound: boolean,
+  selected = false,
 ): Operation<void> {
   const box = contributionBox(request);
   if (box === undefined) {
@@ -3535,7 +3548,8 @@ function* placeContribution(
   // A `<Let>` capture is a routing region whether or not an output frame is
   // open, and everything expanded inside it renders into its binding.
   const captured = (yield* declaredRouting())?.stdout === "capture";
-  if (bound || captured || frame?.private === true || (frame?.declared === true && !frame.active)) {
+  const outside = frame?.declared === true && !frame.active && !selected;
+  if (bound || captured || frame?.private === true || outside) {
     box.elsewhere = true;
   }
 }
@@ -3612,7 +3626,9 @@ function* expandAll(
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<void> {
-  return yield* structural(segment, path, () => work(), outputFrame);
+  // What it renders is what its <Spawn>s selected, so it stands where it is
+  // written even in a body that selects an <Output>.
+  return yield* structural(segment, path, () => work(), outputFrame, false, true);
 
   function* work(): Operation<void> {
     // Decided from source alone and shared with validation, completely, before a
@@ -5752,22 +5768,29 @@ export function* expandBody(
   const substituted = substituteContent(bodySegments, children, callerEnv, claim);
   try {
     if (!frame.declared) {
-      return yield* expandSegmentsWithin(
-        substituted,
-        meta,
-        props,
-        hideSet,
-        counter,
-        output,
-        path,
-        0,
-        checkedFailures,
-        environment,
-        imports,
-        returnBody,
-        filesystem,
-        frame,
-      );
+      // Where an enclosing body still selects, the whole of this one is kept
+      // once one of that body's <Output> regions is reached in it.
+      const enclosing = yield* FollowedRendering.get();
+      const expand = () =>
+        expandSegmentsWithin(
+          substituted,
+          meta,
+          props,
+          hideSet,
+          counter,
+          output,
+          path,
+          0,
+          checkedFailures,
+          environment,
+          imports,
+          returnBody,
+          filesystem,
+          frame,
+        );
+      return yield* enclosing?.selecting !== undefined && enclosing.buffer === output
+        ? FollowedRendering.with(selectingPart(enclosing, frame, start, true), expand)
+        : expand();
     }
     return yield* scoped(function* () {
       yield* ErrorMode.set("throw");
