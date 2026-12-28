@@ -1362,6 +1362,68 @@ describe("Round Output keeps a component's and an Each item's text around their 
     });
   }
 
+  for (const inside of [false, true]) {
+    const where = inside ? "inside a Spawn" : "at the root";
+    it(`reads a Dir's text around its command, running and finished, ${where}`, function* () {
+      const folder = held(["folder-line"]);
+      const other = held(["other-line"]);
+      yield* commands({ "folder-command": folder, "other-command": other });
+      const page = yield* useReplPage({ size: TALL });
+      const dir = [
+        '<Dir path="parcels">',
+        "Folder intro.",
+        "",
+        "```sh exec",
+        "folder-command",
+        "```",
+        "",
+        "Folder outro.",
+        "</Dir>",
+      ];
+      const body = inside
+        ? [
+            "<All>",
+            "<Spawn>",
+            ...dir,
+            "</Spawn>",
+            "<Spawn>",
+            "```sh exec",
+            "other-command",
+            "```",
+            "</Spawn>",
+            "</All>",
+          ]
+        : [...dir, "", "```sh exec", "other-command", "```"];
+      yield* submit(page, ["Before the folder.", "", ...body].join("\n"));
+      yield* folder.started.operation;
+      if (inside) {
+        yield* other.started.operation;
+      }
+      const running = yield* page.until("the folder's command line", (one) =>
+        outputRows(one).includes("folder-line"),
+      );
+      expect(
+        ascending(
+          order(outputRows(running), ["Before the folder.", "Folder intro.", "folder-line"]),
+        ),
+      ).toBe(true);
+      expect(outputRows(running).some((row) => row.includes("Folder outro."))).toBe(false);
+      folder.release.resolve();
+      const expected = ["Before the folder.", "Folder intro.", "folder-line", "Folder outro."];
+      const finished = yield* page.until("the folder's outro", (one) =>
+        outputRows(one).some((row) => row.includes("Folder outro.")),
+      );
+      expect(ascending(order(outputRows(finished), expected))).toBe(true);
+      other.release.resolve();
+      const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+      const rows = outputRows(settled);
+      expect(ascending(order(rows, expected))).toBe(true);
+      for (const line of expected) {
+        expect(everyRow(rows, line).length).toBe(1);
+      }
+    });
+  }
+
   it("reads each Each item's text before its command, inside a Spawn", function* () {
     const encoder = new TextEncoder();
     const second = withResolvers<void>();

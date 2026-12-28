@@ -136,11 +136,16 @@ export interface ReplBlockRun {
   readonly position: Readonly<SourcePosition>;
   readonly phase: "active" | "settled" | "failed" | "cancelled";
   /**
-   * How much text the region it was written in held when it began — a
-   * `<Spawn>`'s, or the root's not yet emitted — and that text where it may be
-   * shown. Present only where this process follows that region.
+   * How much text the region it was written in held when it began, and that
+   * text where it may be shown. Present only where this process follows that
+   * region.
    */
-  readonly lead?: CodeBlockLead;
+  readonly lead?: { readonly length: number; readonly text?: string };
+  /**
+   * The call whose rendering that region is — a `<Spawn>`, or an invocation
+   * whose content renders in place — or none for the root's text.
+   */
+  readonly region?: string;
 }
 
 /** Nothing observed. What a reading is between entries, and after one closes. */
@@ -238,7 +243,8 @@ interface ObservedBlock {
   started: number;
   position: Readonly<SourcePosition>;
   phase: ReplBlockRun["phase"];
-  lead?: CodeBlockLead;
+  lead?: { readonly length: number; readonly text?: string };
+  region?: string;
 }
 
 export function useReplLifecycle(): Operation<ReplLifecycle> {
@@ -252,6 +258,8 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
       let sequence = 0;
       const observed = new Map<string, Observed>();
       const blocks: ObservedBlock[] = [];
+      /** This generation's followed calls, by the request each was issued. */
+      const followedKeys = new WeakMap<ComponentExpansionRequest, string>();
       let emitted = 0;
       // One per call this generation observed, each ending once its call's
       // terminal phase has been read.
@@ -359,6 +367,9 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           return yield* run();
         }
         sequence += 1;
+        // A region this process does not know a call for is not one it follows.
+        const region = lead?.region === undefined ? undefined : followedKeys.get(lead.region);
+        const placed = lead !== undefined && (lead.region === undefined || region !== undefined);
         const one: ObservedBlock = {
           key: `${entry}#${sequence}`,
           parent: yield* CurrentOccurrence.get(),
@@ -366,7 +377,15 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           started: yield* ReplClock.operations.now(),
           position,
           phase: "active",
-          ...(lead === undefined ? {} : { lead }),
+          ...(placed
+            ? {
+                lead: {
+                  length: lead.length,
+                  ...(lead.text === undefined ? {} : { text: lead.text }),
+                },
+                ...(region === undefined ? {} : { region }),
+              }
+            : {}),
         };
         blocks.push(one);
         announce();
@@ -521,6 +540,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 if (following) {
                   wantComponentContribution(request);
                   one.request = request;
+                  followedKeys.set(request, key);
                 }
                 // Bound *around* the delegation rather than set on this frame,
                 // which is what makes it the enclosing key for everything the

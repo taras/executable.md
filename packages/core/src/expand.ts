@@ -190,7 +190,11 @@ import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
 import { renderSegments } from "./render.ts";
 import { markExactSource } from "./output/exact-source.ts";
-import { CodeBlockLeading, contributionBox } from "./component-expansion.ts";
+import {
+  CodeBlockLeading,
+  componentRendersElsewhere,
+  contributionBox,
+} from "./component-expansion.ts";
 import type { CodeBlockLead } from "./component-expansion.ts";
 import { retainsOptionalText } from "./secrets/policy.ts";
 import {
@@ -384,6 +388,8 @@ export interface OutputFrame {
 export interface FollowedRendering {
   readonly buffer: Segment[];
   readonly from: () => number;
+  /** The request that opened the region, or none for the root's. */
+  readonly region?: ComponentExpansionRequest;
 }
 
 export const FollowedRendering = createContext<FollowedRendering | undefined>(
@@ -401,6 +407,7 @@ function* leadOf(result: Segment[]): Operation<CodeBlockLead | undefined> {
   return {
     length: text.length,
     ...((yield* retainsOptionalText(text)) ? { text } : {}),
+    ...(followed.region === undefined ? {} : { region: followed.region }),
   };
 }
 
@@ -488,6 +495,11 @@ function projectedOutput(
 }
 
 interface ProjectionState {
+  /**
+   * The request of the invocation whose content this projects, when a host
+   * follows what that invocation renders where it is written.
+   */
+  following?: ComponentExpansionRequest;
   rendered?: (segments: Segment[], frame: OutputFrame | undefined) => void;
   stringRendered?: (segments: Segment[], frame: OutputFrame | undefined) => void;
   invocation: Invocation;
@@ -812,8 +824,12 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
     }
   }
 
-  function* runProjection(request: ProjectionRequest, current?: OutputFrame): Operation<Segment[]> {
-    const outcome = yield* runProjectionOutcome(request, current);
+  function* runProjection(
+    request: ProjectionRequest,
+    current?: OutputFrame,
+    asText = false,
+  ): Operation<Segment[]> {
+    const outcome = yield* runProjectionOutcome(request, current, asText);
     if (outcome.failure !== undefined) {
       throw outcome.failure;
     }
@@ -830,6 +846,8 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
   function* runProjectionOutcome(
     request: ProjectionRequest,
     current?: OutputFrame,
+    /** Whether the projection becomes a value rather than output. */
+    asText = false,
   ): Operation<{ segments: Segment[]; failure?: unknown }> {
     // First statement of the body, so the ordinal is taken when this operation
     // is interpreted and before anything it does can suspend. An operation that
@@ -916,6 +934,17 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
             // Dynamic markdown is the component's own text, so it is not written
             // where the caller's loop is and cannot break it.
             yield* ActiveLoop.set(request.kind === "markdown" ? undefined : state.callerLoop);
+            // The caller's content, rendering as output with nothing left to
+            // select out of it, is followed as the region of the invocation
+            // that renders it, by the host following that invocation.
+            yield* FollowedRendering.set(
+              state.following !== undefined &&
+                !asText &&
+                request.kind !== "markdown" &&
+                selection?.declared !== true
+                ? { buffer: rendered, from: () => 0, region: state.following }
+                : undefined,
+            );
             // Dynamic markdown is the component's own text for the same reason,
             // so a <Return> scanned out of it satisfies no caller declaration.
             yield* expandSegmentsWithin(
@@ -999,7 +1028,7 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
           "projectToString() requires somewhere to record printed errors; this handle only supports project().",
         );
       }
-      const segments = yield* runProjection(request, current);
+      const segments = yield* runProjection(request, current, true);
       state.stringRendered?.(segments, current);
       // A string result must not hide a failure: record the structured errors
       // where the invocation can refuse an `as=` capture.
@@ -3377,7 +3406,7 @@ function spawnChild(
             childFrame,
           );
         yield* followed
-          ? FollowedRendering.with({ buffer: segments, from: () => 0 }, expand)
+          ? FollowedRendering.with({ buffer: segments, from: () => 0, region: request }, expand)
           : expand();
         runs.push(...spawnRuns(segments, childFrame, environment));
         yield* contribute(request, runs.map((run) => run.text).join(""));
@@ -3960,6 +3989,9 @@ function* expandComponent(
         dispatcher,
         filesystem,
         outputFrame,
+        contributionBox(request) !== undefined && !componentRendersElsewhere(request)
+          ? request
+          : undefined,
       );
       yield* record(request, fnSegments);
       return fnSegments;
@@ -4571,6 +4603,8 @@ function* expandFunctionComponent(
   dispatcher: FunctionComponent | undefined,
   filesystem: FilesystemExpansion | undefined = undefined,
   outputFrame: OutputFrame | undefined = undefined,
+  /** The request a host follows this invocation by, where it renders in place. */
+  following: ComponentExpansionRequest | undefined = undefined,
 ): Operation<Segment[]> {
   // An invocation of core's own `<Test>` keeps its checked failures to itself:
   // they become that invocation's failure, which is how a failing test is the
@@ -4797,6 +4831,7 @@ function* expandFunctionComponent(
               ? body
               : environment.invokeGeneratedComponent(definition.fn, issued.invocation, body);
           const projectionState: ProjectionState = {
+            ...(following === undefined ? {} : { following }),
             rendered: (segments, frame) => {
               for (const source of selectionSources(frame, segments)) {
                 returnedSelection.add(source);
