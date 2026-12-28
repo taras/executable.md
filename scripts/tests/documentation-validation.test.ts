@@ -45,7 +45,9 @@ function* stageCandidate(): Operation<void> {
   for (const entry of yield* until(
     readdir(join(REPOSITORY, "packages"), { withFileTypes: true }),
   )) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory()) {
+      continue;
+    }
     const source = join(REPOSITORY, "packages", entry.name, "node_modules");
     const destination = join(ROOT, "packages", entry.name, "node_modules");
     if (yield* exists(source)) {
@@ -66,18 +68,18 @@ function* planted(relative: string, change: (text: string) => string): Operation
 function* validate(): Operation<{ ok: boolean; stderr: string }> {
   const runtime = cliRuntime();
   let command = process.execPath;
-  let arguments_: string[];
+  let args: string[];
   if (runtime === "node") {
     const [nodeCommand, ...base] = cliBase();
     command = nodeCommand;
-    arguments_ = [
+    args = [
       ...base.slice(0, -3),
       "--tsconfig",
       join(ROOT, "tsconfig.node.json"),
       join(ROOT, "scripts/validate-documentation.ts"),
     ];
   } else if (runtime === "deno") {
-    arguments_ = [
+    args = [
       "run",
       "--allow-all",
       "--node-modules-dir=manual",
@@ -86,10 +88,10 @@ function* validate(): Operation<{ ok: boolean; stderr: string }> {
       "scripts/validate-documentation.ts",
     ];
   } else {
-    arguments_ = ["--no-install", "--no-env-file", "run", "scripts/validate-documentation.ts"];
+    args = ["--no-install", "--no-env-file", "run", "scripts/validate-documentation.ts"];
   }
   const run = yield* exec(command, {
-    arguments: arguments_,
+    arguments: args,
     cwd: ROOT,
   }).join();
   return { ok: run.code === 0, stderr: run.stderr };
