@@ -2,8 +2,11 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { Stdio } from "@effectionx/process";
-import { withResolvers } from "effection";
+import { Ok, withResolvers } from "effection";
+import type { Operation, Result } from "effection";
 import { API } from "@executablemd/runtime";
+import { ReplClipboard } from "../src/repl/clipboard.ts";
+import type { ReplClipboardWrite } from "../src/repl/clipboard.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
@@ -65,6 +68,15 @@ function sourceRow(page: ReplPage, text: string, below = 0): Row {
     first: screen.styleAt(column, at).foreground,
     second: screen.styleAt(column + 1, at).foreground,
   };
+}
+
+/** The first cell of the topmost row showing `text`. */
+function topmost(reading: { readonly rows: readonly string[] }, text: string) {
+  const row = reading.rows.findIndex((one) => one.includes(text));
+  if (row < 0) {
+    throw new Error(`${text} is not shown: ${JSON.stringify(reading.rows)}`);
+  }
+  return { row, column: reading.rows[row].indexOf(text) };
 }
 
 describe("Source execution indicators", () => {
@@ -193,5 +205,132 @@ describe("Source execution indicators", () => {
       first: inactiveAction,
     });
     expect(sourceRow(page, "<Catch>")).toMatchObject({ mark: "│", rail: success, first: success });
+  });
+
+  it("reads a step opened from its breadcrumb in Source colours, set back and full width, with a grey rail", function* () {
+    const writes: string[] = [];
+    yield* ReplClipboard.around(
+      {
+        *write([text]): Operation<Result<ReplClipboardWrite>> {
+          writes.push(text);
+          return Ok({ kind: "confirmed" });
+        },
+      },
+      { at: "min" },
+    );
+    const gate = withResolvers<void>();
+    const started = withResolvers<void>();
+    yield* API.Process.around({
+      *exec() {
+        yield* Stdio.operations.stdout(new TextEncoder().encode("recovering\n"));
+        started.resolve();
+        yield* gate.operation;
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const prose =
+      "Recovering parcel `A17` from {error.message} before the evening shift at the north depot.";
+    const invocation = [
+      '  <Catch as="error">',
+      `    ${prose}`,
+      "    ```sh exec",
+      "    recover",
+      "    ```",
+      "  </Catch>",
+    ].join("\n");
+    const page = yield* useReplPage({ size: { columns: 160, rows: 40 } });
+    yield* pasteDraft(
+      page,
+      [
+        "<!-- Review. -->",
+        "<Try>",
+        '  <Fail message="first review failed" />',
+        invocation,
+        "</Try>",
+      ].join("\n"),
+    );
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* started.operation;
+    yield* page.until("Catch's command writing", (one) => one.shows("recovering"));
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("no screen is installed");
+    }
+    const { railPending, delimiter, focus, attribute, quoted, brace, reference, muted } =
+      REPL_PALETTE;
+    // Running Source: comments are grey, and only a fence's backticks take its outcome.
+    const comment = topmost(page.screen(), "<!-- Review. -->");
+    expect(screen.styleAt(comment.column, comment.row).foreground).toBe(muted);
+    const runningFence = topmost(page.screen(), "```sh exec");
+    expect(screen.styleAt(runningFence.column, runningFence.row).foreground).toBe(
+      REPL_PALETTE.lifecycleActive,
+    );
+    expect(screen.styleAt(runningFence.column + 3, runningFence.row).foreground).toBe(quoted);
+
+    function* opened() {
+      yield* page.press("Catch", { onRow: "› Catch" });
+      return yield* page.until("the invocation", (one) => one.shows("Invocation"));
+    }
+    function inspection(reading: ReturnType<typeof page.screen>) {
+      const opening = topmost(reading, '<Catch as="error">');
+      const closing = topmost(reading, "</Catch>");
+      const rail = opening.column - 3;
+      const rows = reading.rows.slice(opening.row - 1, closing.row + 1);
+      return { opening, closing, rail, rows };
+    }
+    function* assertInspection(reading: ReturnType<typeof page.screen>) {
+      const { opening, closing, rail } = inspection(reading);
+      // The opening line's indentation is subtracted from every line.
+      expect(closing.column).toBe(opening.column);
+      expect(topmost(reading, "Recovering").column).toBe(opening.column + 2);
+      expect(topmost(reading, "```sh exec").column).toBe(opening.column + 2);
+      // Every row keeps a grey rail, and no step's outcome reaches the brackets.
+      for (let row = opening.row - 1; row <= closing.row; row++) {
+        expect(screen!.at(rail, row)).toBe("│");
+        expect(screen!.styleAt(rail, row).foreground).toBe(railPending);
+      }
+      const colour = (column: number, row: number) => screen!.styleAt(column, row).foreground;
+      expect(colour(opening.column, opening.row)).toBe(delimiter);
+      expect(colour(opening.column + 1, opening.row)).toBe(focus);
+      expect(colour(opening.column + 7, opening.row)).toBe(attribute);
+      expect(colour(opening.column + 10, opening.row)).toBe(quoted);
+      expect(colour(opening.column + 17, opening.row)).toBe(delimiter);
+      expect(colour(closing.column, closing.row)).toBe(delimiter);
+      const code = topmost(reading, "`A17`");
+      expect(colour(code.column, code.row)).toBe(quoted);
+      const named = topmost(reading, "{error.message}");
+      expect(colour(named.column, named.row)).toBe(brace);
+      expect(colour(named.column + 1, named.row)).toBe(reference);
+      const fence = topmost(reading, "```sh exec");
+      expect(colour(fence.column, fence.row)).toBe(quoted);
+      // No status column: the prose wraps within a word of the pane's right
+      // inner edge, past where a reserved status column would have begun.
+      const first = topmost(reading, "Recovering");
+      const prosed = reading.rows[first.row];
+      const edge = prosed.indexOf("│", rail + 1);
+      expect(prosed.slice(0, edge).trimEnd().length).toBeGreaterThan(edge - 20);
+    }
+
+    const running = yield* opened();
+    yield* assertInspection(running);
+
+    // Copying gives back the authored text and its indentation.
+    const { opening, closing } = inspection(running);
+    yield* page.drag(opening, { row: closing.row, column: closing.column + "</Catch>".length - 1 });
+    yield* page.until("one copy", () => writes.length === 1);
+    expect(writes).toEqual([invocation]);
+
+    // `● running` returns to the active reading.
+    yield* page.press("● running");
+    yield* page.until(
+      "the running Round's Source",
+      (one) => one.shows("<!-- Review. -->") && !one.shows("Invocation"),
+    );
+
+    yield* assertInspection(yield* opened());
+    gate.resolve();
+    const settled = yield* page.until("the Round settled", (one) => one.shows("Completed"));
+    expect(settled.shows("Invocation")).toBe(true);
+    yield* assertInspection(settled);
   });
 });

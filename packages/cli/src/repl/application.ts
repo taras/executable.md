@@ -197,6 +197,7 @@ import type { ReplPreparedRail } from "./history-rail.ts";
 import { roundSteps } from "./model.ts";
 import {
   documentLines,
+  breadcrumbReading,
   entryReading,
   receiptReading,
   NO_READING,
@@ -10645,7 +10646,7 @@ export function selectedWorkLines(
   const document = view.roundDocument;
   if (document !== undefined) {
     if (document.inspection !== undefined) {
-      return readingLines(stepReading(document.inspection, document.source));
+      return readingLines(breadcrumbReading(document.inspection, document.source));
     }
     if (view.state.route.tab !== "output" || !sidesShown(view)) {
       // The Round's Source is the authored document: a running Prompt's reply
@@ -10680,8 +10681,8 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
  *
  * Settled document tabs use the entire padded body, except a Round's Source,
  * which keeps its execution rail as a running one does; the footer says the
- * Round's status. Inspected
- * steps and the entry's own element tree keep their lifecycle columns.
+ * Round's status. A step opened from the breadcrumb keeps the rail alone.
+ * Selected steps and the entry's own element tree keep their lifecycle columns.
  */
 function liveInstructionReading(view: ReplView, entry: ReplEntry): boolean {
   return (
@@ -10702,7 +10703,7 @@ export function readingColumns(view: ReplView): ReplReadingColumns {
     return "none";
   }
   if (view.roundDocument !== undefined) {
-    return view.roundDocument.inspection === undefined ? "rail" : "status";
+    return "rail";
   }
   const entry = workspaceEntry(view);
   if (entry !== undefined && liveInstructionReading(view, entry)) {
