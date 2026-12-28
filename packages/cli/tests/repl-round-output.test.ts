@@ -5,6 +5,9 @@ import { Stdio } from "@effectionx/process";
 import { Ok, sleep, withResolvers } from "effection";
 import type { Operation, Result, WithResolvers } from "effection";
 import { API } from "@executablemd/runtime";
+import { writeTextFile } from "@effectionx/fs";
+import { join } from "node:path";
+import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ReplClipboard } from "../src/repl/clipboard.ts";
 import { ReplClock } from "../src/repl/frame.ts";
 import type { ReplLifecycleReading } from "../src/repl/lifecycle.ts";
@@ -1289,5 +1292,176 @@ describe("Round Output reads one set of active steps", () => {
     };
     expect(runningSteps(reading)).toEqual(["entry-1#1"]);
     expect([...runningBands(reading).keys()]).toEqual(["entry-1#1"]);
+  });
+});
+
+describe("Round Output keeps a component's and an Each item's text around their commands", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  /** A component file whose body writes text, runs `command`, and writes more. */
+  function* parcelComponent(command: string): Operation<string> {
+    const components = yield* useTempDirectory("repl-round-parcel-");
+    yield* writeTextFile(
+      join(components, "Parcel.md"),
+      ["Parcel intro.", "", "```sh exec", command, "```", "", "Parcel outro.", ""].join("\n"),
+    );
+    return components;
+  }
+
+  for (const inside of [false, true]) {
+    const where = inside ? "inside a Spawn" : "at the root";
+    it(`reads a component's intro before its command and its outro after, ${where}`, function* () {
+      const parcel = held(["parcel-line"]);
+      const other = held(["other-line"]);
+      yield* commands({ "parcel-command": parcel, "other-command": other });
+      const components = yield* parcelComponent("parcel-command");
+      const page = yield* useReplPage({ size: TALL, includes: [components] });
+      const body = inside
+        ? [
+            "<All>",
+            "<Spawn>",
+            "<Parcel />",
+            "</Spawn>",
+            "<Spawn>",
+            "```sh exec",
+            "other-command",
+            "```",
+            "</Spawn>",
+            "</All>",
+          ]
+        : ["<Parcel />", "", "```sh exec", "other-command", "```"];
+      yield* submit(page, ["Before the parcel.", "", ...body].join("\n"));
+      yield* parcel.started.operation;
+      if (inside) {
+        yield* other.started.operation;
+      }
+      // While its command runs, the component's intro reads above its line.
+      const running = yield* page.until("the component's command line", (one) =>
+        outputRows(one).includes("parcel-line"),
+      );
+      expect(
+        ascending(
+          order(outputRows(running), ["Before the parcel.", "Parcel intro.", "parcel-line"]),
+        ),
+      ).toBe(true);
+      expect(outputRows(running).some((row) => row.includes("Parcel outro."))).toBe(false);
+      // The component finishes; the other command is running, or about to.
+      parcel.release.resolve();
+      const finished = yield* page.until("the component's outro", (one) =>
+        outputRows(one).some((row) => row.includes("Parcel outro.")),
+      );
+      const expected = ["Before the parcel.", "Parcel intro.", "parcel-line", "Parcel outro."];
+      expect(ascending(order(outputRows(finished), expected))).toBe(true);
+      other.release.resolve();
+      const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+      const rows = outputRows(settled);
+      expect(ascending(order(rows, expected))).toBe(true);
+      for (const line of expected) {
+        expect(everyRow(rows, line).length).toBe(1);
+      }
+    });
+  }
+
+  it("reads each Each item's text before its command, inside a Spawn", function* () {
+    const encoder = new TextEncoder();
+    const second = withResolvers<void>();
+    const holding = withResolvers<void>();
+    const other = held(["other-line"]);
+    let run = 0;
+    yield* API.Process.around({
+      *exec([options], next) {
+        const name = options.command.at(-1)?.trim() ?? "";
+        if (name !== "item-command") {
+          return yield* next(options);
+        }
+        run += 1;
+        yield* Stdio.operations.stdout(encoder.encode(`item-run-${run}\n`));
+        if (run === 2) {
+          holding.resolve();
+          yield* second.operation;
+        }
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    yield* commands({ "other-command": other });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(
+      page,
+      [
+        "Before the items.",
+        "",
+        "<All>",
+        "<Spawn>",
+        '<Each in={["a", "b"]} let="item">',
+        "Item {item} first.",
+        "",
+        "```sh exec",
+        "item-command",
+        "```",
+        "",
+        "</Each>",
+        "</Spawn>",
+        "<Spawn>",
+        "```sh exec",
+        "other-command",
+        "```",
+        "</Spawn>",
+        "</All>",
+      ].join("\n"),
+    );
+    yield* holding.operation;
+    const live = yield* page.until("the second item's line", (one) =>
+      outputRows(one).includes("item-run-2"),
+    );
+    const expected = [
+      "Before the items.",
+      "Item a first.",
+      "item-run-1",
+      "Item b first.",
+      "item-run-2",
+    ];
+    expect(ascending(order(outputRows(live), expected))).toBe(true);
+    second.resolve();
+    other.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    expect(ascending(order(rows, expected))).toBe(true);
+    for (const line of expected) {
+      expect(everyRow(rows, line).length).toBe(1);
+    }
+  });
+
+  it("previews nothing a component's body leaves out of its own Output", function* () {
+    const shown = held(["shown-line"]);
+    yield* commands({ "shown-command": shown });
+    const components = yield* useTempDirectory("repl-round-selected-");
+    yield* writeTextFile(
+      join(components, "Selected.md"),
+      [
+        "Left out note.",
+        "",
+        "<Output>",
+        "Selected intro.",
+        "",
+        "```sh exec",
+        "shown-command",
+        "```",
+        "</Output>",
+        "",
+      ].join("\n"),
+    );
+    const page = yield* useReplPage({ size: TALL, includes: [components] });
+    yield* submit(page, ["Before the component.", "", "<Selected />"].join("\n"));
+    yield* shown.started.operation;
+    const running = yield* page.until("the command's line", (one) =>
+      outputRows(one).includes("shown-line"),
+    );
+    expect(outputRows(running).some((row) => row.includes("Left out note."))).toBe(false);
+    shown.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    expect(rows.some((row) => row.includes("Left out note."))).toBe(false);
+    expect(rows.some((row) => row.includes("Selected intro."))).toBe(true);
+    expect(rows).toContain("shown-line");
   });
 });
