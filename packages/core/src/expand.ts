@@ -390,19 +390,46 @@ export interface FollowedRendering {
   readonly from: () => number;
   /** The request that opened the region, or none for the root's. */
   readonly region?: ComponentExpansionRequest;
-  /** Of what the region holds, what it will render: all of it, unless given. */
-  readonly keep?: (segments: Segment[]) => Segment[];
+  /**
+   * Of what the region holds from `start` on, what it will render: all of it,
+   * unless given.
+   */
+  readonly keep?: (segments: Segment[], start: number) => Segment[];
+  /**
+   * A body declaring `<Output>` that writes into the region. Until it returns,
+   * the region holds text its selection may leave out: no block written
+   * outside its `<Output>` regions is told anything, and those regions are told
+   * only what will be kept.
+   */
+  readonly selecting?: Selecting;
 }
 
-/**
- * The buffer a root that selects an `<Output>` renders into, where a host
- * captures its terminal. Only the root's own `<Output>` regions are read from
- * it, and only what they select.
- */
-export const SelectedRoot = createContext<Segment[] | undefined>(
-  "@executablemd/core:selected-root",
-  undefined,
-);
+/** Where a body that selects its `<Output>` has written into a followed region. */
+export interface Selecting {
+  readonly frame: OutputFrame;
+  /**
+   * Each part of what it has written, by where the part starts: either what
+   * the selection keeps whole once one of its `<Output>` regions is reached in
+   * it, as a body that selects nothing itself, or only what is selected.
+   */
+  readonly parts: readonly { readonly from: number; readonly whole: boolean }[];
+}
+
+/** Followed as `site` is, with a part written into it from `from` on. */
+function selectingPart(
+  site: FollowedRendering,
+  frame: OutputFrame,
+  from: number,
+  whole: boolean,
+): FollowedRendering {
+  return {
+    ...site,
+    selecting: {
+      frame: site.selecting?.frame ?? frame,
+      parts: [...(site.selecting?.parts ?? []), { from, whole }],
+    },
+  };
+}
 
 export const FollowedRendering = createContext<FollowedRendering | undefined>(
   "@executablemd/core:followed-rendering",
@@ -415,8 +442,12 @@ function* leadOf(result: Segment[]): Operation<CodeBlockLead | undefined> {
   if (followed === undefined || followed.buffer !== result) {
     return undefined;
   }
-  const held = result.slice(followed.from());
-  const text = renderSegments(followed.keep?.(held) ?? held);
+  if (followed.selecting !== undefined) {
+    return undefined;
+  }
+  const from = followed.from();
+  const held = result.slice(from);
+  const text = renderSegments(followed.keep?.(held, from) ?? held);
   return {
     length: text.length,
     ...((yield* retainsOptionalText(text)) ? { text } : {}),
@@ -729,6 +760,12 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
      * and a value is not output until it is complete.
      */
     owner?: Segment[];
+    /**
+     * What a host following the caller's region is told where this projection
+     * renders into it. The content scope runs apart from that site, so it is
+     * carried here rather than read there.
+     */
+    following?: FollowedRendering;
     path: string;
     outputFrame?: OutputFrame;
     filesystem: FilesystemExpansion | undefined;
@@ -795,6 +832,19 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
           }
           yield* ActiveProjection.set(options.inner);
           yield* ActiveLoop.set(options.loop);
+          // Placed as the site it renders into is, each time it renders there.
+          // Content that selects its own <Output> holds text it may leave out
+          // until it returns, as a body that does.
+          const site = options.owner === undefined ? undefined : options.following;
+          const selects =
+            options.outputFrame?.declared === true && !options.outputFrame.active
+              ? options.outputFrame
+              : undefined;
+          yield* FollowedRendering.set(
+            site === undefined || selects === undefined
+              ? site
+              : selectingPart(site, selects, renderedFrom, false),
+          );
           yield* expandSegmentsWithin(
             options.segments,
             options.meta,
@@ -1013,7 +1063,9 @@ function createProjectionHandle(state: ProjectionState): ProjectionHandle {
       // The error mode has to travel with them: the content task does not inherit
       // the documentation or <Output> frame this `<Content />` sits in.
       const mode = (yield* ErrorMode.get()) ?? "print";
+      const site = yield* FollowedRendering.get();
       return yield* runInContentScope({
+        ...(site?.buffer === owner ? { following: site } : {}),
         segments: element.children,
         filesystem,
         checkedFailures,
@@ -1442,21 +1494,37 @@ function* expandListSegments(
           const empty: Segment = { type: "text", content: "" };
           result.push(empty);
           markSelection(selected, [empty], [selected.source]);
-          // In the root's own <Output>, what the root will emit before a block
-          // here is what earlier regions selected and this region so far.
-          const root = (yield* SelectedRoot.get()) === result && outputFrame.source === "";
+          // In a followed region whose body selects, what the region will hold
+          // before a block here is what came before the body, what the body's
+          // earlier regions selected, and this region so far.
+          const enclosing = yield* FollowedRendering.get();
+          const body =
+            enclosing?.buffer === result &&
+            enclosing.selecting?.frame.source === outputFrame.source &&
+            enclosing.selecting.frame.marks === outputFrame.marks
+              ? enclosing.selecting
+              : undefined;
           yield* scoped(function* () {
             yield* ErrorMode.set("output");
-            if (root) {
+            if (enclosing !== undefined && body !== undefined) {
+              const outer = enclosing.keep;
+              const first = body.parts[0]?.from ?? regionStart;
+              const kept = (one: Segment, at: number) =>
+                at >= regionStart ||
+                body.parts.findLast((part) => part.from <= at)?.whole === true ||
+                body.frame.marks.get(one)?.includes(body.frame.source) === true;
               yield* FollowedRendering.set({
                 buffer: result,
-                from: () => 0,
-                keep: (segments) =>
-                  segments.filter(
-                    (one, at) =>
-                      at >= regionStart ||
-                      outputFrame.marks.get(one)?.includes(outputFrame.source) === true,
-                  ),
+                from: enclosing.from,
+                ...(enclosing.region === undefined ? {} : { region: enclosing.region }),
+                keep: (held, start) => {
+                  const cut = Math.min(held.length, Math.max(0, first - start));
+                  const before = held.slice(0, cut);
+                  return [
+                    ...(outer?.(before, start) ?? before),
+                    ...held.slice(cut).filter((one, at) => kept(one, start + cut + at)),
+                  ];
+                },
               });
             }
             yield* expandSegmentsWithin(
@@ -5704,9 +5772,15 @@ export function* expandBody(
     return yield* scoped(function* () {
       yield* ErrorMode.set("throw");
       // What this body renders is selected only once it returns, so until then
-      // the region holds text its <Output> may leave out: no block in it tells a
-      // host what the region held.
-      yield* FollowedRendering.set(undefined);
+      // the region holds text its <Output> may leave out: only its own <Output>
+      // regions tell a host what the region will hold. Written where an
+      // enclosing body may still leave it out, it tells nothing either.
+      const enclosing = yield* FollowedRendering.get();
+      if (enclosing?.selecting === undefined) {
+        yield* FollowedRendering.set(
+          enclosing?.buffer === output ? selectingPart(enclosing, frame, start, false) : undefined,
+        );
+      }
       return yield* expandSegmentsWithin(
         substituted,
         meta,
