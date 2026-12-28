@@ -23,6 +23,7 @@ import { exists, readTextFile } from "@effectionx/fs";
 import { timebox } from "@effectionx/timebox";
 import { launchEnvironment, shellQuote } from "@executablemd/test-support/launch";
 import { readlink } from "node:fs/promises";
+import { posix } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -33,6 +34,8 @@ import {
   isManualOnlyTestFile,
   isMarkdownSuite,
   listTestFiles,
+  MANUAL_ONLY_TEST_ARTIFACT,
+  MANUAL_ONLY_TEST_PREFIX,
 } from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
@@ -466,8 +469,14 @@ const DENO_TEST_SEPARATE_VALUE_FLAGS = new Set([
 // In a short option group, -c and -L take a separate value only at the end.
 const DENO_TEST_SHORT_SEPARATE_VALUE = /^-[AEhINPqRrSuVvW]*[cL]$/;
 
-const DENO_MANUAL_ONLY_IGNORE =
-  "--ignore=packages/workflow/tests/**,!packages/workflow/tests/xmd-artifact.test.ts";
+function denoManualOnlyIgnore(paths: string[] = []): string {
+  return `--ignore=**/${MANUAL_ONLY_TEST_PREFIX}**,!**/${MANUAL_ONLY_TEST_ARTIFACT}${paths.map((path) => `,!**/${path}`).join("")}`;
+}
+
+function normalizedRepositoryPath(path: string): string {
+  const normalized = posix.normalize(path.replaceAll("\\", "/"));
+  return normalized.startsWith("./") ? normalized.slice(2) : normalized;
+}
 
 /**
  * `deno task test`. With no arguments it runs discovered native tests except
@@ -478,14 +487,10 @@ const DENO_MANUAL_ONLY_IGNORE =
  */
 export function* localDenoTests(args: string[], root: URL): Operation<number> {
   const run = yield* TestRuns.expect();
-  const native = (selected: string[], ignoreManualOnly = true) =>
+  const native = (selected: string[], manualOnlyPaths: string[] = []) =>
     run({
       command: RUNNERS.deno.command,
-      arguments: [
-        ...RUNNERS.deno.prefix,
-        ...(ignoreManualOnly ? [DENO_MANUAL_ONLY_IGNORE] : []),
-        ...selected,
-      ],
+      arguments: [...RUNNERS.deno.prefix, denoManualOnlyIgnore(manualOnlyPaths), ...selected],
       cwd: fileURLToPath(root),
     });
 
@@ -496,7 +501,7 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
     }
     return status;
   }
-  let explicitManualOnlyNativePath = false;
+  const explicitManualOnlyNativePaths = new Set<string>();
   const candidates: string[] = [];
   const flags: string[] = [];
   for (let index = 0; index < args.length; index++) {
@@ -514,20 +519,27 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
       ) {
         index++;
       }
-    } else if (arg.endsWith(".test.ts") && isManualOnlyTestFile(arg.replace(/^\.\//, ""))) {
-      explicitManualOnlyNativePath = true;
+    } else if (arg.endsWith(".test.ts")) {
+      const path = normalizedRepositoryPath(arg);
+      if (isManualOnlyTestFile(path)) {
+        explicitManualOnlyNativePaths.add(path);
+      }
     } else if (isMarkdownSuite(arg)) {
       candidates.push(arg);
     }
   }
+  const manualOnlyPaths =
+    explicitManualOnlyNativePaths.size === 0
+      ? []
+      : (yield* listTestFiles(root)).filter((path) => explicitManualOnlyNativePaths.has(path));
   if (candidates.length === 0) {
-    return yield* native(args, !explicitManualOnlyNativePath);
+    return yield* native(args, manualOnlyPaths);
   }
 
   const suites = new Set((yield* applicableTestFiles("deno", root)).filter(isMarkdownSuite));
   const markdown = candidates.filter((path) => suites.has(path.replace(/^\.\//, "")));
   if (markdown.length === 0) {
-    return yield* native(args, !explicitManualOnlyNativePath);
+    return yield* native(args, manualOnlyPaths);
   }
 
   if (flags.length > 0) {
@@ -538,8 +550,7 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
   }
   const selected = new Set(markdown);
   const nativePaths = args.filter((arg) => !selected.has(arg));
-  let status =
-    nativePaths.length === 0 ? 0 : yield* native(nativePaths, !explicitManualOnlyNativePath);
+  let status = nativePaths.length === 0 ? 0 : yield* native(nativePaths, manualOnlyPaths);
   for (const path of markdown) {
     status = firstFailure(status, yield* runOneFile("deno", path.replace(/^\.\//, ""), root));
   }
