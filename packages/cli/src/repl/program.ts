@@ -4715,7 +4715,8 @@ function* drive(
     }
     /**
      * What a press on the text does while its question stands: it answers Cancel,
-     * with the caret where the press landed.
+     * with the caret where the press landed. Mounted at once, because keys sent
+     * before the next frame are delivered to what is mounted.
      */
     function* cancelAsked(hit: ReplEditorHit): Operation<void> {
       if (hit.purpose === "draft" && state.confirmingDiscard === true) {
@@ -4729,11 +4730,27 @@ function* drive(
           }),
           restore: Object.freeze({ kind: "reveal" as const, key: "footer:input" }),
         });
-      }
-      if (hit.purpose === "document" && documents?.current?.prompting === true) {
+      } else if (hit.purpose === "document" && documents?.current?.prompting === true) {
         yield* documents.use("keep");
+        documents.edit({
+          kind: "move-caret",
+          caret: {
+            value: hit.editor.caret.value,
+            offset: hit.cell.start,
+            ...(hit.cell.backward ? { backward: true } : {}),
+          },
+        });
         state = documentControlled(state, documents.current, "keep");
+        // A step that waited on the question ends here, as choosing anywhere
+        // else ends it: the press chose this document over the Round editor.
+        const history = state.backForward;
+        if (history?.pending !== undefined) {
+          state = Object.freeze({ ...state, backForward: arrivedAt(history, history.at) });
+        }
+      } else {
+        return;
       }
+      yield* remount();
     }
     /**
      * Focus that moves into an editor's text while its question stands, by Tab
@@ -7834,7 +7851,7 @@ type ReplCompose = (size: ReplTerminalSize) => Operation<ReplView>;
 const PREPARATIONS = 8;
 
 /** How soon a second press on the same cell is the second half of a double-click. */
-const DOUBLE_CLICK_SECONDS = 0.5;
+export const DOUBLE_CLICK_SECONDS = 0.5;
 
 /** How long a keyboard selection stands still before its passage is offered to Sidekick. */
 const SELECTION_SETTLE_SECONDS = 0.25;

@@ -393,6 +393,37 @@ describe("Back and Forward while the editor asks", () => {
       yield* go(page, "Alt+ArrowRight", "the Round", roundShown);
     });
 
+    it(`stays with the text when a press in it answers the question at ${at}`, function* () {
+      const { page } = yield* mounted(size);
+      yield* askedOnTheWayBack(page);
+
+      // The press answers Cancel, and keys sent straight after it land there.
+      yield* page.click(page.screen().locate("Another"));
+      yield* page.type("Z");
+      yield* page.until(
+        "typed at the press",
+        (one) => one.shows("1 mine ZAnother") && !one.shows("Save changes?"),
+      );
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+
+      // Asked from the open Round editor, the press still keeps the document.
+      yield* pasteDraft(page, "kept draft");
+      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Cancel"));
+      yield* page.click(page.screen().locate("ZAnother"));
+      yield* page.type("Y");
+      const kept = yield* page.until(
+        "typed at the second press",
+        (one) => one.shows("1 mine YZAnother") && !one.shows("Save changes?"),
+      );
+      expect(draftOpen(kept)).toBe(false);
+      yield* page.press("+ New Round");
+      yield* page.until(
+        "the draft as it was",
+        (one) => draftOpen(one) && draftShows(one, "kept draft"),
+      );
+    });
+
     it(`keeps the place and the history when saving meets a changed file at ${at}`, function* () {
       const { page, project } = yield* mounted(size);
       yield* askedOnTheWayBack(page);

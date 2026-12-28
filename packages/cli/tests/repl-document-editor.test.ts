@@ -10,6 +10,7 @@ import { ensureDir, exists, FsApi, readTextFile, rm, writeTextFile } from "@effe
 import { forEach } from "@effectionx/stream-helpers";
 import { ensure, Ok, resource, scoped, sleep, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { DOUBLE_CLICK_SECONDS } from "../src/repl/program.ts";
 import { Component, retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
@@ -265,6 +266,8 @@ for (const size of [
       yield* writeTextFile(file, "Newest.\n");
       yield* page.press("Save");
       yield* page.until("the choices for it", (one) => one.focuses("Cancel"));
+      // Overwrite stands where Save was, so a press there waits out a double-click.
+      yield* sleep(DOUBLE_CLICK_SECONDS * 1000);
       yield* page.press("Overwrite");
       yield* page.until("the save", (one) => one.shows("mine") && !one.shows("Edited"));
       expect(yield* readTextFile(file)).toContain("mine ");
@@ -430,6 +433,39 @@ for (const size of [
       yield* page.type("more ");
       yield* page.until("editing once more", (one) => !one.shows("× Changed on disk"));
       yield* page.until("typed on", (one) => one.shows("3 mine more Check"));
+    });
+
+    it("answers Cancel when focus moves back into the text or a press lands in it", function* () {
+      const { page } = yield* mounted(size);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* intoDocument(page, size);
+      yield* page.type("mine ");
+      yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+      yield* page.press("Close");
+      yield* page.until(
+        "the question",
+        (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+      );
+
+      // Backtab reaches the text, which answers Cancel with the caret kept.
+      yield* page.key("Backtab");
+      yield* page.until(
+        "editing by traversal",
+        (one) => !one.shows("Save changes?") && one.shows("Close"),
+      );
+      yield* page.type("more ");
+      yield* page.until("typed at the caret", (one) => one.shows("3 mine more Check"));
+
+      // Keys sent straight after a press in the text land where it did.
+      yield* page.press("Close");
+      const asked = yield* page.until(
+        "the question again",
+        (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+      );
+      yield* page.click(asked.locate("Check"));
+      yield* page.type("Z");
+      yield* page.until("typed at the press", (one) => one.shows("3 mine more ZCheck"));
+      expect(page.screen().shows("Save changes?")).toBe(false);
     });
 
     for (const disk of ["changed", "deleted"] as const) {

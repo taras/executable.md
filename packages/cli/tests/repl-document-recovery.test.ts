@@ -10,6 +10,7 @@ import { when } from "@effectionx/converge";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { DOUBLE_CLICK_SECONDS } from "../src/repl/program.ts";
 import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
 import { retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
@@ -627,6 +628,8 @@ describe("Unsaved document recovery", () => {
         // Overwrite writes person's text with CRLF preserved and removes recovery file.
         yield* reopened.press("Save");
         yield* reopened.until("conflict choices again", (one) => one.shows("Overwrite"));
+        // Overwrite stands where Save was, so a press there waits out a double-click.
+        yield* sleep(DOUBLE_CLICK_SECONDS * 1000);
         yield* reopened.press("Overwrite");
         yield* reopened.until("overwritten", (one) => !one.shows("Edited"));
         expect(yield* readTextFile(join(project, "docs/release.md"))).toBe(
