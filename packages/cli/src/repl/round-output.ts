@@ -149,6 +149,7 @@ export function outputParts(request: {
   const { text, base } = request;
   const steps = stepsOf(request.steps, request.bands === true);
   const known = new Set(steps.map((one) => one.key));
+  const regions = regionsOf(steps);
   const commands = commandParts(request.chunks, known);
   const children = new Map<string | undefined, Step[]>();
   for (const one of steps) {
@@ -181,14 +182,19 @@ export function outputParts(request: {
       // Nothing the root emitted stands for this step yet: it is still running,
       // or its root selects an `<Output>` and emits only when it returns. What
       // the step has rendered where it stands is read in its place.
-      parts.push(...compose(step, children, commands, false, false).map(part));
+      parts.push(...compose(step, children, commands, regions, false, false).map(part));
       return;
     }
     const partial = !request.settled && end > text.length;
-    for (const piece of placed(compose(step, children, commands, true, false), whole, ROOT, {
-      from: cursor,
-      to: end,
-    })) {
+    for (const piece of placed(
+      compose(step, children, commands, regions, true, false),
+      whole,
+      ROOT,
+      {
+        from: cursor,
+        to: end,
+      },
+    )) {
       if (piece.kind === "own") {
         slice(piece.from, piece.to);
       } else if (piece.kind === "found") {
@@ -220,6 +226,7 @@ function compose(
   step: Step,
   children: ReadonlyMap<string | undefined, readonly Step[]>,
   commands: ReadonlyMap<string | undefined, readonly Piece[]>,
+  regions: ReadonlyMap<string, Region>,
   top: boolean,
   kept: boolean,
 ): readonly Piece[] {
@@ -229,7 +236,7 @@ function compose(
     anchor === undefined || piece.kind === "text" ? piece : { ...piece, anchor },
   );
   const inner = (children.get(step.key) ?? []).flatMap((child) =>
-    compose(child, children, commands, false, hidden),
+    compose(child, children, commands, regions, false, hidden),
   );
   // A running step's band stands below everything it has written so far.
   const band: readonly Piece[] =
@@ -243,50 +250,76 @@ function compose(
             ...(anchor === undefined ? {} : { anchor }),
           },
         ];
-  const pieces = [...own, ...inner, ...band];
+  const region = regions.get(step.key);
   if (hidden) {
-    return pieces.filter((piece) => piece.kind !== "text");
+    return [...own, ...inner, ...band].filter((piece) => piece.kind !== "text");
   }
   if (step.settled && step.rendered !== undefined) {
+    // A call's content is its region only where what it rendered begins with
+    // the text each of its commands followed; otherwise its commands are
+    // placed as any others are.
+    const rendered = step.rendered;
+    const holds =
+      region !== undefined &&
+      (step.name === "Spawn" ||
+        (region.complete && region.texts.every((text) => rendered.startsWith(text))));
+    const pieces = [...own, ...inner, ...band].map((piece) =>
+      holds || piece.kind === "text" || piece.anchor?.scope !== step.key
+        ? piece
+        : unanchored(piece),
+    );
     // At the top, the root's own text is what the pieces are found in. A part
     // that appends its children's text in place leaves a command written in an
     // enclosing region to be placed there.
-    if (top || (inPlace(step) && step.name !== "Spawn" && pieces.some(anchored))) {
+    if (!holds && (top || (inPlace(step) && pieces.some(anchored)))) {
       return pieces;
     }
-    return fitted(pieces, step.rendered, step.key, false);
+    return fitted(pieces, rendered, step.key, false);
   }
+  const pieces = [...own, ...inner, ...band];
   if (inPlace(step)) {
-    // A running `<Spawn>` has rendered at least the text its latest command
-    // followed, which is read ahead of that command.
-    const lead = step.name === "Spawn" ? spawnLead(step, children) : undefined;
+    // A running region that renders in place has rendered at least the text
+    // its latest command followed, which is read ahead of that command.
+    const lead = region?.longest;
     return lead === undefined ? pieces : fitted(pieces, lead, step.key, true);
   }
   return pieces.filter((piece) => piece.kind !== "text");
 }
 
-function anchored(piece: Piece): boolean {
-  return piece.kind !== "text" && piece.anchor !== undefined;
+/** What the commands written in one region followed. */
+interface Region {
+  /** The longest text one of them followed, where any was told. */
+  readonly longest?: string;
+  readonly texts: readonly string[];
+  /** Whether every one of them was told the text it followed. */
+  readonly complete: boolean;
 }
 
-/** The text a running `<Spawn>`'s latest command written directly in it followed. */
-function spawnLead(
-  step: Step,
-  children: ReadonlyMap<string | undefined, readonly Step[]>,
-): string | undefined {
-  let lead: string | undefined;
-  const visit = (key: string) => {
-    for (const child of children.get(key) ?? []) {
-      if (child.anchor?.scope === step.key && child.lead !== undefined) {
-        lead = child.lead.length >= (lead?.length ?? 0) ? child.lead : lead;
-      }
-      if (child.name !== "Spawn") {
-        visit(child.key);
-      }
+/** Each region's commands, by the call whose region it is. */
+function regionsOf(steps: readonly Step[]): ReadonlyMap<string, Region> {
+  const regions = new Map<string, Region>();
+  for (const step of steps) {
+    const scope = step.anchor?.scope;
+    if (scope === undefined || scope === ROOT) {
+      continue;
     }
-  };
-  visit(step.key);
-  return lead;
+    const held = regions.get(scope) ?? { texts: [], complete: true };
+    const text = step.lead;
+    regions.set(scope, {
+      ...(text !== undefined && text.length >= (held.longest?.length ?? 0)
+        ? { longest: text }
+        : held.longest === undefined
+          ? {}
+          : { longest: held.longest }),
+      texts: text === undefined ? held.texts : [...held.texts, text],
+      complete: held.complete && text !== undefined,
+    });
+  }
+  return regions;
+}
+
+function anchored(piece: Piece): boolean {
+  return piece.kind !== "text" && piece.anchor !== undefined;
 }
 
 /**
@@ -481,17 +514,6 @@ function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): rea
     elsewhere: one.elsewhere === true,
     ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
   }));
-  const names = new Map(reading.occurrences.map((one) => [one.key, one]));
-  // The region a block run wrote into: the nearest `<Spawn>` it was reached
-  // through, or the root.
-  const region = (parent: string | undefined): string => {
-    for (let key = parent; key !== undefined; key = names.get(key)?.parent) {
-      if (names.get(key)?.name === "Spawn") {
-        return key;
-      }
-    }
-    return ROOT;
-  };
   const runs = (reading.blocks ?? []).flatMap((one) =>
     one.key === undefined
       ? []
@@ -500,12 +522,12 @@ function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): rea
             ...(one.lead === undefined
               ? {}
               : {
+                  // The root's offsets count from the start of its Output; any
+                  // other region's from the start of what it renders.
                   anchor: {
-                    scope: region(one.parent),
+                    scope: one.region ?? ROOT,
                     at:
-                      region(one.parent) === ROOT
-                        ? (one.at ?? 0) + one.lead.length
-                        : one.lead.length,
+                      one.region === undefined ? (one.at ?? 0) + one.lead.length : one.lead.length,
                   },
                   ...(one.lead.text === undefined ? {} : { lead: one.lead.text }),
                 }),

@@ -150,6 +150,11 @@ export interface CodeBlockLead {
   readonly length: number;
   /** Absent where the execution's secrets policy does not retain it. */
   readonly text?: string;
+  /**
+   * The request whose rendering the region is — a `<Spawn>`'s, or a followed
+   * invocation's content — or none for the root's.
+   */
+  readonly region?: ComponentExpansionRequest;
 }
 
 /** Set by expansion around each code block's modifier chain. */
