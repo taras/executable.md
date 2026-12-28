@@ -11,7 +11,10 @@ import { agentIdentityComponents } from "@executablemd/agent/host";
 import { API, cwd, Permissions, realpath, useHostFiles } from "@executablemd/runtime";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { z } from "zod";
-import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import { executeInstalled } from "@executablemd/core/host";
 import { installAgentProviderStack } from "../src/agent-stack.ts";
 import { git, gitOutput } from "../../git/tests/support/git-remotes.ts";
@@ -732,6 +735,58 @@ describe("adversarial problem-solver phase", () => {
     test.changeRevision();
     yield* expectRefusal(test.run(join(test.root, "stale")), "exact assigned revision");
     expect(test.fake.prompts).toHaveLength(1);
+  });
+
+  it("prepares the adapters it runs with `node`, on a host that runs its own", function* () {
+    const root = yield* useTempDirectory("xmd-diagnosis-prepare-");
+    git(["init", root], root, root);
+    const prepared: string[] = [];
+    const adapters = {
+      ...createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] }),
+      // deno-lint-ignore require-yield
+      *materialize(provider: string) {
+        prepared.push(provider);
+      },
+    };
+    const fake = createFakeAcp();
+    yield* useHostFiles();
+    yield* useComponentModuleLoader();
+    yield* API.Env.around({
+      // deno-lint-ignore require-yield
+      *cwd() {
+        return root;
+      },
+    });
+    yield* API.Process.around({
+      *exec([options], next) {
+        return options.command.includes("/usr/bin/true")
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : yield* next(options);
+      },
+    });
+    yield* installAgentProviderStack(
+      { provider: "acpx", defaultAgent: "codex", permissionMode: "deny-all", adapters },
+      {
+        prepareAgent: embeddedAdapterDependencies(adapters).prepareAgent,
+        createRuntime: fake.create,
+        sessionStore: makeStore(),
+      },
+    );
+    const path = join(root, "document.md");
+    for (const agent of ["codex", "claude"]) {
+      fake.script({ reply: `diagnosed by ${agent}` });
+      yield* writeTextFile(
+        path,
+        `<AgentProvider name="diagnostic-acpx" defaultAgent="${agent}">\n\n<Prompt text="ask" />\n\n</AgentProvider>\n`,
+      );
+      const output = yield* collect(
+        yield* executeInstalled({ path, stream: new InMemoryStream() }, [
+          { components: agentIdentityComponents() },
+        ]),
+      );
+      expect(output).toContain(`diagnosed by ${agent}`);
+    }
+    expect([...new Set(prepared)]).toEqual(["codex", "claude"]);
   });
 });
 

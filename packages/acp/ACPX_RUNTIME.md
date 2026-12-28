@@ -36,9 +36,11 @@ spelling for ordinary registries while keeping the released quoted XMD
 coordinate for carried embedded adapters. For unpinned carried launches whose
 ACPX vector spelling differs from that coordinate, the provider supplies ACPX a
 private load/save view over the session store that translates only records
-matching the exact carried command pair and two-member `agentArgv`, leaving
-legacy string records without `agentArgv` untouched on read and keeping host
-placement and rollback compatibility intact.
+matching the exact carried command pair and two-member `agentArgv`. A host that
+runs the adapters itself launches another vector, and the same view keeps that
+vector out of every record. The view leaves legacy string records without
+`agentArgv` untouched on read, which keeps host placement and rollback
+compatibility intact.
 
 **Failure details:** the released turn result carries the failure's origin and
 the numeric ACP code, message and selected `data.message`/`data.details`. It

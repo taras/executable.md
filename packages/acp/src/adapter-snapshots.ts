@@ -33,7 +33,7 @@ import {
   hostCodexExecutable,
   useQuietProcessOutput,
 } from "@executablemd/runtime";
-import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
+import { createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
@@ -140,8 +140,8 @@ function parseMarker(raw: string): Published | undefined {
 
 /**
  * Package-private marker on factory-built {@link EmbeddedAdapters} instances
- * carrying the structured two-member launch pairs alongside their legacy XMD
- * command strings. Defined as an own enumerable symbol so object-spread
+ * carrying the structured launch pairs alongside their legacy XMD command
+ * strings. Defined as an own enumerable symbol so object-spread
  * decorators (such as `{ ...embedded, *materialize() {} }`) preserve it, while
  * injected command-only test adapters remain unqualified.
  */
@@ -183,9 +183,9 @@ export interface EmbeddedAdapters {
    *
    * Answers before the adapter is on disk, because the path is the snapshot's
    * digest beneath a known root. Session keys, ownership tuples, routes and
-   * selector matching compare against this spelling; live execution passes the
-   * structured `["node", executablePath]` vector through the overlay so spaces
-   * and platform path separators survive without command-line splitting.
+   * selector matching compare against this spelling; live execution passes a
+   * structured vector through the overlay so spaces and platform path separators
+   * survive without command-line splitting.
    */
   command(provider: string): string;
   /**
@@ -235,8 +235,7 @@ function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
  * The legacy quoted XMD command coordinate for one materialized adapter entry.
  *
  * Kept byte-for-byte for XMD session keys, ownership tuples, routes, selector
- * matching and legacy records. Live execution passes the structured
- * `["node", entry]` vector instead.
+ * matching and legacy records. Live execution passes a structured vector instead.
  */
 function legacyCommandFor(entry: string): string {
   return `node "${entry.replaceAll('"', '\\"')}"`;
@@ -352,6 +351,53 @@ export interface EmbeddedAdapterObservers {
   readonly beforeRecoveryElection?: () => Operation<void>;
 }
 
+/** What a host states about the adapters it creates, beside where they go. */
+export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
+  /**
+   * The complete invocation that starts this program again, from a host that answers
+   * {@link isCarriedAdapterMode} before it parses anything public and holds every
+   * {@link CarriedProgram} as a module. The adapters then run in this program and are
+   * never put on disk for it. Without it, `node` runs them.
+   */
+  readonly relaunch?: readonly string[];
+}
+
+/**
+ * The internal first argument that asks this program to be a carried adapter.
+ *
+ * An execution mode rather than a command: it appears in no help and no public grammar.
+ */
+const CARRIED_ADAPTER_MODE = "__xmd-carried-adapter";
+
+/** What a relaunched program can be: an adapter, or the hook Claude's gives its CLI. */
+export type CarriedProgram = "codex" | "claude" | "claude-session-start";
+
+/** Whether these arguments ask this program to be one it carries. */
+export function isCarriedAdapterMode(argv: readonly string[]): boolean {
+  return argv[0] === CARRIED_ADAPTER_MODE;
+}
+
+/**
+ * The program an internal launch asks for, or a refusal when this build does not carry it.
+ *
+ * Any caller can write these arguments, so they choose among fixed answers and nothing
+ * else: a launch names the provider and the digest, and both have to be this build's own.
+ * A process started by a build that carries another adapter is refused the same way.
+ */
+export function carriedProgram(argv: readonly string[]): CarriedProgram {
+  const [, provider, digest, ...rest] = argv;
+  const carried = EMBEDDED_ADAPTER_SNAPSHOTS.some(
+    (snapshot) => snapshot.provider === provider && snapshot.sha256 === digest,
+  );
+  if (carried && (provider === "codex" || provider === "claude") && rest.length === 0) {
+    return provider;
+  }
+  if (carried && provider === "claude" && rest.length === 1 && rest[0] === "session-start") {
+    return "claude-session-start";
+  }
+  throw new AdapterSnapshotError("an internal launch did not name an adapter this build carries");
+}
+
 /**
  * The embedded adapters, materializing beneath `root`.
  *
@@ -361,7 +407,7 @@ export interface EmbeddedAdapterObservers {
  */
 export function createEmbeddedAdapters(
   root: string,
-  observers: EmbeddedAdapterObservers = {},
+  options: EmbeddedAdapterOptions = {},
 ): EmbeddedAdapters {
   const byProvider = new Map(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => [snapshot.provider, snapshot]),
@@ -548,7 +594,7 @@ export function createEmbeddedAdapters(
       yield* ensure(() => releaseTicket(claims, mine));
 
       for (let attempt = 0; attempt < RECOVERY_ATTEMPTS; attempt += 1) {
-        const observe = observers.beforeRecoveryElection;
+        const observe = options.beforeRecoveryElection;
         if (observe !== undefined) {
           yield* observe();
         }
@@ -583,7 +629,7 @@ export function createEmbeddedAdapters(
       }
 
       yield* scoped(function* () {
-        const observe = observers.beforeRecoveryCleanup;
+        const observe = options.beforeRecoveryCleanup;
         if (observe !== undefined) {
           yield* observe();
         }
@@ -617,9 +663,12 @@ export function createEmbeddedAdapters(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => {
       const entry = entryPoint(root, snapshot);
       const argv = Object.freeze(["node", entry] as const);
+      const live =
+        options.relaunch === undefined
+          ? argv
+          : [...options.relaunch, CARRIED_ADAPTER_MODE, snapshot.provider, snapshot.sha256];
       const legacyCommand = legacyCommandFor(entry);
-      const renderedCommand = agentCommandIdentity(argv);
-      return [snapshot.provider, Object.freeze({ legacyCommand, renderedCommand, argv })];
+      return [snapshot.provider, Object.freeze({ legacyCommand, argv, live })];
     }),
   );
 
@@ -700,6 +749,23 @@ export function createEmbeddedAdapters(
 }
 
 /**
+ * How this host launches one provider's carried adapter, or nothing when `adapters`
+ * names some other command or entry for it.
+ */
+function carriedLaunchFor(
+  adapters: EmbeddedAdapters,
+  agentName: string,
+): CarriedAgentLaunch | undefined {
+  const pair = carriedLaunchTable(adapters)?.get(agentName);
+  return pair !== undefined &&
+    adapters.providers.includes(agentName) &&
+    adapters.command(agentName) === pair.legacyCommand &&
+    adapters.executablePath(agentName) === pair.argv[1]
+    ? pair
+    : undefined;
+}
+
+/**
  * ACPX's own agent registry, with this host's embedded adapters over the top.
  *
  * An overlay, not a replacement. The two providers this build carries a patched
@@ -721,8 +787,9 @@ export function createEmbeddedAdapters(
  *
  * `resolve` answers without touching the disk on both paths. For factory-built
  * embedded adapters whose command and entry path remain unchanged, it returns a
- * fresh `["node", executablePath]` argument vector carrying its released quoted
- * `command()` coordinate privately on that vector, so delegating registry
+ * fresh copy of the vector this host launches, `["node", executablePath]` unless
+ * the host relaunches itself. That vector privately carries the released quoted
+ * `command()` coordinate and the vector records keep, so delegating registry
  * decorators (such as the REPL's headless-children wrapper) preserve XMD
  * session keys, routes, ownership, host selection and store compatibility while
  * replaced registries receive no conversion. Injected command-only adapters
@@ -733,31 +800,13 @@ export function overlaidAdapterRegistry(
   baseline: AcpAgentRegistry = createAgentRegistry(),
 ): AcpAgentRegistry {
   const embedded = new Set(adapters.providers);
-  const carried = carriedLaunchTable(adapters);
-
-  function carriedFor(agentName: string): CarriedAgentLaunch | undefined {
-    if (!embedded.has(agentName) || carried === undefined) {
-      return undefined;
-    }
-    const pair = carried.get(agentName);
-    if (pair === undefined) {
-      return undefined;
-    }
-    if (
-      adapters.command(agentName) !== pair.legacyCommand ||
-      adapters.executablePath(agentName) !== pair.argv[1]
-    ) {
-      return undefined;
-    }
-    return pair;
-  }
 
   return {
     resolve: (agentName: string) => {
       if (!embedded.has(agentName)) {
         return baseline.resolve(agentName);
       }
-      const pair = carriedFor(agentName);
+      const pair = carriedLaunchFor(adapters, agentName);
       return pair === undefined ? adapters.command(agentName) : tagCarriedAgentArgv(pair);
     },
     // Both, deduplicated: the embedded providers are ACPX names this build
@@ -783,7 +832,8 @@ export function carriesEmbeddedAdapter(adapters: EmbeddedAdapters, agentName: st
  * Preparation happens at the first point the provider would run that command,
  * which is its availability probe — earlier than a `<Session>` request, and
  * earlier than any turn. A snapshot that cannot prove itself refuses the agent
- * there rather than surfacing later as an adapter that would not start.
+ * there rather than surfacing later as an adapter that would not start. An adapter
+ * this program runs itself is neither read from disk nor written there.
  *
  * It is asked only about an agent this build actually carries. An agent ACPX
  * resolves is already a command on this machine, so there is nothing to put on
@@ -830,6 +880,10 @@ export function embeddedAdapterDependencies(
     },
     *prepareAgent(agentName: string): Operation<void> {
       if (!carriesEmbeddedAdapter(adapters, agentName)) {
+        return;
+      }
+      const launch = carriedLaunchFor(adapters, agentName);
+      if (launch !== undefined && !launch.live.includes(launch.argv[1])) {
         return;
       }
       yield* adapters.materialize(agentName);

@@ -1883,13 +1883,15 @@ carries, and every other agent to the
 command ACPX resolves for it. The snapshot is installed under
 `~/.xmd/adapters/<sha256>` at the provider's availability probe — the first
 point either command would run an agent — so an invocation that asks for no
-agent installs nothing, and a second one runs what the first put there. An
+agent installs nothing, and a second one runs what the first put there. The
+standalone Bun executable [runs the adapters itself](#the-standalone-executable)
+and installs nothing for them. An
 embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
 Each carried adapter keeps two representations of that same invocation. Live
-probing and session execution pass the structured two-member argument vector
-`["node", <entry>]` to ACPX so spaces and platform path separators survive
+probing and session execution pass a structured argument vector, `["node", <entry>]`
+on every host but the standalone executable, to ACPX so spaces and platform path separators survive
 without command-line splitting or Windows raw-string refusal; the adapter entry
 is separate from the host-selected `claude` or `codex` CLI executable that the
 adapter launches privately. Session keys, ownership tuples, construction routes,
@@ -1916,6 +1918,55 @@ and Host-owned dependencies. Provider identity, first-turn acceptance,
 completed-turn checkpoints and cleanup retain their existing contracts. Every
 other provider retains ordinary registry resolution. The trade-offs are recorded
 in [decision 004](decisions/004-host-installed-codex-cli.md).
+
+#### The standalone executable
+
+The standalone Bun `xmd` holds both adapters as part of its own program
+([release process](release-process-spec.md#the-carried-adapters-in-the-executable)).
+An ordinary turn with either one needs the agent's own CLI and no JavaScript runtime
+or package manager. It launches the adapter as
+
+```text
+[<xmd>, "__xmd-carried-adapter", <provider>, <sha256>]
+```
+
+and nothing beneath `~/.xmd/adapters` is read, repaired or created for it.
+
+**A session is saved as every other host saves it.** The key, owner, route, usage
+attribution and saved command use `node "<entry>"`, and the saved vector is
+`["node", <entry>]`, whether or not a file is there. ACPX compares a record with what
+it would launch, so the provider gives it a view of the session store in which a
+record in that form reads as this host's launch and is written back unchanged. A
+record from a release that saved the command alone is continued through exact resume
+and then holds both. A session therefore moves between the executable and any other
+host that shares its store, in both directions, under one key. The view covers only a
+launch this build resolved for an adapter it carries: a custom command, a pinned one
+and a replaced registry entry are launched and recorded as given.
+
+**`<sha256>` names the archive.** Codex's compiled code is its archive's, byte for
+byte. Claude's is its archive's with two recorded changes:
+
+- **The startup hook.** The adapter gives its CLI a SessionStart hook that runs the
+  current executable with the path of a script, which the standalone executable would
+  read as a document. There the hook is
+  `<xmd> __xmd-carried-adapter claude <sha256> session-start`, which runs that script.
+- **The CLI's own runtime.** When the selected `claude` is a JavaScript file, the SDK
+  starts it with `bun` if Bun runs the SDK. The standalone executable starts it with
+  `node`, as every other host does. Such a CLI needs `node` on `PATH`; a native one
+  does not.
+
+`__xmd-carried-adapter` is an internal execution mode, answered before anything public
+is parsed and absent from help. Its arguments are `codex <sha256>`, `claude <sha256>` or
+`claude <sha256> session-start`, each digest being the one this build carries. It never
+takes a path. Anything else exits with code 1, a message on standard error and nothing
+on standard output, before any adapter code is evaluated. The adapter has the process's
+standard streams to itself and sees no arguments, as under `node <entry>`. No
+environment variable selects the mode, so the agent CLI inherits nothing from it.
+
+The [diagnostic profile](#diagnostic-profile) states its own sandboxed `node` command,
+so diagnosis installs the snapshot and needs `node` on this host as on every other.
+[Decision 008](decisions/008-standalone-runs-carried-adapters.md) records the
+trade-offs.
 
 ### `xmd agent options`
 

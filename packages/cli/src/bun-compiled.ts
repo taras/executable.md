@@ -6,6 +6,7 @@
  */
 
 import process from "node:process";
+import { CARRIED_ADAPTERS } from "./bun-carried-adapters.ts";
 import { runBunHost } from "./bun-host.ts";
 import { XMD_VERSION } from "./cli.ts";
 
@@ -18,6 +19,7 @@ import { XMD_VERSION } from "./cli.ts";
 await runBunHost({
   command: [process.execPath],
   binary: process.execPath,
+  carried: CARRIED_ADAPTERS,
   upgrade: {
     provenance: process.platform === "win32" ? "compiled-windows" : "compiled",
     currentVersion: XMD_VERSION,

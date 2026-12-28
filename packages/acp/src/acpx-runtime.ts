@@ -10,38 +10,46 @@ export * from "../vendor/acpx/generated/runtime.js";
 import type { AcpAgentRegistry, AcpSessionStore } from "../vendor/acpx/generated/runtime.d.ts";
 
 /**
- * Package-private pairing of one carried embedded adapter launch: the exact
- * two-member argv ACPX executes, ACPX's rendered identity text for that vector,
- * and the released quoted XMD coordinate that owns keys, routes and selectors.
+ * Package-private pairing of one carried embedded adapter launch.
+ *
+ * What a session is saved as and what this host executes are separate facts. The
+ * coordinate and `argv` are the released ones, so every host that shares a store
+ * reads the same record. `live` is this host's own way to run the same entry, and
+ * reaches no record.
  */
 export interface CarriedAgentLaunch {
+  /** The released quoted XMD coordinate that owns keys, routes and selectors. */
   readonly legacyCommand: string;
-  readonly renderedCommand: string;
+  /** The released vector a saved record keeps beside that coordinate. */
   readonly argv: readonly [string, string];
+  /** The vector ACPX executes on this host. */
+  readonly live: readonly string[];
 }
 
 const CARRIED_AGENT_LAUNCH = Symbol.for("executablemd.acp.carried-agent-launch/v1");
 
 function matchesCarriedArgv(
   actual: string | readonly string[] | undefined,
-  expected: readonly [string, string],
+  expected: readonly string[],
 ): boolean {
   return (
     Array.isArray(actual) &&
-    actual.length === 2 &&
-    actual[0] === expected[0] &&
-    actual[1] === expected[1]
+    actual.length === expected.length &&
+    expected.every((member, at) => actual[at] === member)
   );
 }
 
+function isVector(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((member) => typeof member === "string");
+}
+
 /**
- * Return a fresh two-member argv array carrying its package-private legacy
- * coordinate pairing as a non-enumerable symbol, so delegating registry
- * decorators preserve the pairing while replaced registries receive none.
+ * Return a fresh array of the live vector carrying its package-private pairing as
+ * a non-enumerable symbol, so delegating registry decorators preserve the pairing
+ * while replaced registries receive none.
  */
 export function tagCarriedAgentArgv(launch: CarriedAgentLaunch): string[] {
-  const argv = [launch.argv[0], launch.argv[1]];
-  return Object.defineProperty(argv, CARRIED_AGENT_LAUNCH, {
+  return Object.defineProperty([...launch.live], CARRIED_AGENT_LAUNCH, {
     value: launch,
     enumerable: false,
     configurable: false,
@@ -58,23 +66,18 @@ function carriedLaunchOf(resolved: string | readonly string[]): CarriedAgentLaun
     return undefined;
   }
   const legacyCommand: unknown = Reflect.get(value, "legacyCommand");
-  const renderedCommand: unknown = Reflect.get(value, "renderedCommand");
   const argv: unknown = Reflect.get(value, "argv");
+  const live: unknown = Reflect.get(value, "live");
   if (
     typeof legacyCommand !== "string" ||
-    typeof renderedCommand !== "string" ||
-    !Array.isArray(argv) ||
+    !isVector(argv) ||
     argv.length !== 2 ||
-    typeof argv[0] !== "string" ||
-    typeof argv[1] !== "string"
+    !isVector(live) ||
+    !matchesCarriedArgv(resolved, live)
   ) {
     return undefined;
   }
-  const expected: readonly [string, string] = [argv[0], argv[1]];
-  if (!matchesCarriedArgv(resolved, expected)) {
-    return undefined;
-  }
-  return { legacyCommand, renderedCommand, argv: expected };
+  return { legacyCommand, argv: [argv[0]!, argv[1]!], live };
 }
 
 function activeCarriedLaunches(
@@ -99,20 +102,27 @@ function activeCarriedLaunches(
 
 /**
  * Give ACPX a private load/save view over `store` for active unpinned carried
- * launches whose ACPX vector text differs from the released XMD coordinate.
+ * launches that this host executes, or ACPX spells, differently from the released
+ * coordinate and vector.
  *
- * Host callers and placement code continue reading `store` directly, keeping
- * the released XMD coordinate on disk while preserving persisted `agentArgv`
- * and ACPX's exact equality checks.
+ * ACPX compares a record with what it would launch, and launches what a record
+ * holds. Through this view a record in the released form reads as this host's live
+ * launch, and is written back in the released form. Host callers and placement
+ * code continue reading `store` directly. A record without a vector matches
+ * neither side and is left to ACPX's own exact resume.
  */
 export function carriedSessionStore(
   store: AcpSessionStore,
   registry: AcpAgentRegistry,
   agent?: string,
 ): AcpSessionStore {
-  const translated = activeCarriedLaunches(registry, agent).filter(
-    (entry) => entry.legacyCommand !== entry.renderedCommand,
-  );
+  const translated = activeCarriedLaunches(registry, agent)
+    .map((launch) => ({ ...launch, liveCommand: agentCommandIdentity(launch.live) }))
+    .filter(
+      (launch) =>
+        launch.legacyCommand !== launch.liveCommand ||
+        !matchesCarriedArgv(launch.live, launch.argv),
+    );
   if (translated.length === 0) {
     return store;
   }
@@ -123,21 +133,25 @@ export function carriedSessionStore(
           return undefined;
         }
         const match = translated.find(
-          (entry) =>
-            record.agentCommand === entry.legacyCommand &&
-            matchesCarriedArgv(record.agentArgv, entry.argv),
+          (launch) =>
+            record.agentCommand === launch.legacyCommand &&
+            matchesCarriedArgv(record.agentArgv, launch.argv),
         );
-        return match === undefined ? record : { ...record, agentCommand: match.renderedCommand };
+        return match === undefined
+          ? record
+          : { ...record, agentCommand: match.liveCommand, agentArgv: [...match.live] };
       });
     },
     save(record) {
       const match = translated.find(
-        (entry) =>
-          record.agentCommand === entry.renderedCommand &&
-          matchesCarriedArgv(record.agentArgv, entry.argv),
+        (launch) =>
+          record.agentCommand === launch.liveCommand &&
+          matchesCarriedArgv(record.agentArgv, launch.live),
       );
       return store.save(
-        match === undefined ? record : { ...record, agentCommand: match.legacyCommand },
+        match === undefined
+          ? record
+          : { ...record, agentCommand: match.legacyCommand, agentArgv: [...match.argv] },
       );
     },
   };

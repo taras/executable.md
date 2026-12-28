@@ -863,6 +863,39 @@ build's entry is a module of its own at the repository root.
 It builds with Bun 1.5.0 or later. An executable an earlier Bun compiles runs,
 but an eval block that uses an import fails in it.
 
+#### The carried adapters in the executable
+
+The build compiles both carried adapters (§11) into the executable, which runs them
+itself ([ACP client](acp-client-spec.md#the-standalone-executable)).
+`scripts/lib/carried-adapters.ts` reads their source in memory from archives that
+match their records. Nothing is unpacked to disk, resolved from it or installed.
+
+| Archive | Where it is | What it has to match |
+| --- | --- | --- |
+| Codex adapter | the generated snapshot | the snapshot's SHA-256 |
+| Claude adapter | the prepared Claude module | the SHA-256 the changes below are recorded for |
+| `@agentclientprotocol/sdk` 1.3.0, `zod` 4.4.3 | `scripts/vendor/claude-adapter/` | the `integrity` upstream's `package-lock.json` pins |
+
+The last row holds the packages Claude's adapter imports, exactly as the registry
+published them, licences included. They are inputs of this build alone. No published
+package or other binary carries them, and preparation (§11) neither reads nor writes
+them.
+
+The source takes the place of `packages/cli/src/bun-carried-adapters.ts`, the module
+that names the adapters and is empty for anything else that loads it. Each carried
+module is known by its path inside the archives, on every machine. An import is another
+carried file, an export of a carried package's own manifest, or one of Node's modules.
+Anything else fails the build, a module that only Bun has included.
+
+Two files of Claude's adapter are compiled with a change. The same script records each
+one's file, reason, original text, replacement and resulting SHA-256. A change that
+does not apply exactly once, or gives another result, fails the build. So does an
+archive that does not match, and a build that never read the module above. A failed
+build leaves no executable behind and does not replace one that was there.
+
+The executable also carries both adapter archives whole, for diagnosis, and with them
+each adapter's licence and the Claude SDK's notice.
+
 The executable reads no `.env` and no `bunfig.toml` from the directory it is run
 in. It does read `package.json`, because a selected Plugin's packages resolve
 through their manifests.
@@ -904,7 +937,8 @@ Bun its system translates. The rows cover glibc Linux and no other. Every row
 checks out line endings unchanged, because the executable embeds Markdown.
 
 The Windows row leaves out what needs a POSIX terminal: the reopened REPL session
-and the Sidekick suite below. It therefore says nothing about the REPL or its
+and the Sidekick suite below. It also leaves out the carried adapter suite, whose
+stand-ins are shell scripts. It therefore says nothing about the REPL or its
 terminal engine on Windows.
 
 The same job runs `scripts/tests/advisory-lock.test.ts`: real processes contend
@@ -921,7 +955,7 @@ killed, the build of the other runtime recovers it. A session's construction rou
 is the first one published, whichever runtime reads it. On the Windows x64 row
 the same suite adds a real embedded-adapter group for both `claude` and `codex`
 through `xmd.exe run` with Node and npm on `PATH` and spaced home, adapter,
-workspace and executable directories: it materializes the digest-verified
+workspace and executable directories: it runs the compiled
 adapters, drives Bun-compiled native doubles for the host CLIs (one via `PATH`
 and one via explicit override), verifies first-turn creation, persisted
 two-member `agentArgv`, continuation of a legacy string-only record without
@@ -932,8 +966,19 @@ recovery after the owner dies.
 Linux row. It moves a retained Claude and a retained Codex Sidekick
 chat from Deno to the executable and back in real terminals. With a Claude turn
 held open, each build asks for the session; the owner is then killed and its
-session recovered. Both packaged adapters are real and install from npm; the
-agent CLIs they launch are scripted.
+session recovered. Both packaged adapters are real, and the Deno build installs its
+own from npm; the agent CLIs they launch are scripted.
+
+`scripts/tests/carried-adapter-parity.test.ts` runs the executable on every macOS and
+Linux row with a `PATH` that holds a scripted agent CLI, compiled so that it needs no
+runtime, and failing stand-ins for Node, Bun, Deno and the package managers. For Codex
+and for Claude, two processes hold one conversation and no adapter store exists
+afterwards. A chat the Deno `xmd` saved, in either saved form, is continued and then
+continued by Deno again under the same key. A selected CLI that is a script runs under
+`node`, and the adapter still does not. The scripted Claude CLI runs the startup hook
+it is given and reports what the hook did. The internal launch refuses everything but a
+carried adapter's own digest. `scripts/tests/carried-adapters.test.ts` covers what the
+build accepts as source, on all three runtimes.
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the

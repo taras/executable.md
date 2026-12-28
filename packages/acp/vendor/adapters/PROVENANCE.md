@@ -217,6 +217,14 @@ unpublished tree at the target is abandoned work and is replaced, because a
 rename cannot overwrite a non-empty directory and leaving it would wedge that
 adapter permanently.
 
+The standalone Bun executable is the exception. Its build compiles both adapters into
+it from these same archives, and it runs those instead of installing one. Codex's code
+is compiled unmodified. Claude's is compiled with the two changes, and beside the two
+locked packages, that `scripts/lib/carried-adapters.ts` records. To reproduce a changed
+file, take it from the archive the record names and replace the recorded text once. The
+archive, its digest and every other host's copy have neither change
+([release process](../../../../specs/release-process-spec.md#the-carried-adapters-in-the-executable)).
+
 Every failure refuses: a digest that does not match, an install that fails, a
 missing entry point, a marker naming another snapshot. Nothing falls back to the
 published adapter — doing so would produce exactly the silent, token-free run

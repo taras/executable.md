@@ -19,10 +19,16 @@
 
 export {
   AdapterSnapshotError,
+  carriedProgram,
   carriesEmbeddedAdapter,
   createEmbeddedAdapters,
   embeddedAdapterDependencies,
   embeddedAdapterIdentities,
+  isCarriedAdapterMode,
   overlaidAdapterRegistry,
 } from "./src/adapter-snapshots.ts";
-export type { EmbeddedAdapters, EmbeddedAdapterSnapshot } from "./src/adapter-snapshots.ts";
+export type {
+  CarriedProgram,
+  EmbeddedAdapters,
+  EmbeddedAdapterSnapshot,
+} from "./src/adapter-snapshots.ts";

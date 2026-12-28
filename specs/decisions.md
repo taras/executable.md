@@ -37,6 +37,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
 | Separate Bun checkout preparation and offline builds | [DEC-039](#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline); [the release process specification](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline) owns current behavior. |
 | Narrowing `@executablemd/web` to caller-supplied browser pages | [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb); [the web page specification](web-form-spec.md) owns current behavior. |
+| Carried adapters compiled into the standalone executable | [Decision record 008](decisions/008-standalone-runs-carried-adapters.md); [the ACP client specification](acp-client-spec.md#adapter-snapshots) and [the release process specification](release-process-spec.md#the-carried-adapters-in-the-executable) own current behavior. |
 | Directories a `<Glob>` search reads | [Decision record 007](decisions/007-glob-prefix-pruning.md); [the language specification](executable-mdx-spec.md#which-directories-are-read) owns current behavior. |
 
 ---

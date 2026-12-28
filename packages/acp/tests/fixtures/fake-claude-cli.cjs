@@ -14,7 +14,7 @@
  */
 const fs = require("node:fs");
 const crypto = require("node:crypto");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const LOG = process.env.FAKE_CLAUDE_LOG;
 /**
@@ -205,6 +205,43 @@ if (confirmation === "held" && process.env.FAKE_CLAUDE_HELD_HELPER === "1") {
   helper = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: "pipe" });
   helper.on("close", onHelperClose);
 }
+/**
+ * What each SessionStart hook in this CLI's settings did.
+ *
+ * By default every hook is only said to have succeeded. With FAKE_CLAUDE_HOOK_LOG set each
+ * one is run as the real CLI runs it, its own result is reported, and the log keeps it.
+ */
+function ranHooks() {
+  const hookLog = process.env.FAKE_CLAUDE_HOOK_LOG;
+  if (!hookLog) {
+    return [{ stdout: "", stderr: "", output: "", exit_code: 0, outcome: "success" }];
+  }
+  const source = RESUMED ? "resume" : "startup";
+  const settings = JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]);
+  return (settings.hooks?.SessionStart ?? [])
+    .filter(({ matcher }) => matcher === undefined || matcher === source)
+    .flatMap(({ hooks }) => hooks)
+    .map(({ command, args }) => {
+      const { status, stdout, stderr } = spawnSync(command, args ?? [], {
+        input: JSON.stringify({ hook_event_name: "SessionStart", session_id: SESSION, source }),
+        encoding: "utf8",
+        timeout: 20_000,
+      });
+      const { BUN_BE_BUN } = process.env;
+      fs.appendFileSync(
+        hookLog,
+        JSON.stringify({ command, args, source, status, stdout, stderr, BUN_BE_BUN }) + "\n",
+      );
+      return {
+        stdout: stdout ?? "",
+        stderr: stderr ?? "",
+        output: stdout ?? "",
+        exit_code: status ?? 1,
+        outcome: status === 0 ? "success" : "error",
+      };
+    });
+}
+
 function confirm() {
   if (confirmation === "absent" || confirmation === "held") {
     return;
@@ -212,20 +249,19 @@ function confirm() {
   if (confirmation === "stream-error" || confirmation === "missing-history") {
     process.exit(2);
   }
-  emit({
-    type: "system",
-    subtype: "hook_response",
-    hook_id: "internal",
-    hook_name: "opaque lifecycle label",
-    hook_event: confirmation === "wrong-event" ? "Stop" : "SessionStart",
-    stdout: "",
-    stderr: "",
-    output: "",
-    exit_code: confirmation === "failed" ? 1 : 0,
-    outcome: confirmation === "failed" ? "error" : "success",
-    uuid: crypto.randomUUID(),
-    session_id: confirmation === "mismatch" ? "other-conversation" : SESSION,
-  });
+  for (const ran of ranHooks()) {
+    emit({
+      type: "system",
+      subtype: "hook_response",
+      hook_id: "internal",
+      hook_name: "opaque lifecycle label",
+      hook_event: confirmation === "wrong-event" ? "Stop" : "SessionStart",
+      ...ran,
+      ...(confirmation === "failed" ? { exit_code: 1, outcome: "error" } : {}),
+      uuid: crypto.randomUUID(),
+      session_id: confirmation === "mismatch" ? "other-conversation" : SESSION,
+    });
+  }
   if (confirmation === "conflicting" && process.env.FAKE_CLAUDE_CONFLICT_AT !== "context-request") {
     emit({
       type: "system",

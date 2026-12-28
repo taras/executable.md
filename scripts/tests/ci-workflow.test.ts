@@ -189,6 +189,7 @@ const STANDALONE_BUN_SUITES = [
   "scripts/tests/advisory-lock.test.ts",
   "scripts/tests/bun-session-ownership.test.ts",
   "scripts/tests/bun-sidekick-sessions.test.ts",
+  "scripts/tests/carried-adapter-parity.test.ts",
 ];
 
 /** The three sharded runtime jobs, by job ID. */
@@ -849,6 +850,7 @@ describe("the standalone Bun job", () => {
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
       ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
+      `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os == 'Windows' }}`,

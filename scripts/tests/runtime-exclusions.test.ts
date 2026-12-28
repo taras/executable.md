@@ -79,7 +79,7 @@ describe("runtime exclusions", () => {
 
     // Deno's list is not empty and not portability-shaped. The shards run
     // source; these suites' subject is the compiled `dist/xmd`, which only the
-    // `smoke` job builds — or, for the last three, the executable only Bun can build,
+    // `smoke` job builds — or, for the last four, the executable only Bun can build,
     // which the `standalone-bun` job runs. Anything else appearing here means a
     // Deno test was dropped for a reason this manifest has not stated.
     expect(exclusions.deno.map((entry) => entry.path)).toEqual([
@@ -93,6 +93,7 @@ describe("runtime exclusions", () => {
       "scripts/tests/bun-standalone.test.ts",
       "scripts/tests/bun-session-ownership.test.ts",
       "scripts/tests/bun-sidekick-sessions.test.ts",
+      "scripts/tests/carried-adapter-parity.test.ts",
     ]);
   });
 

@@ -9,6 +9,8 @@ import { action, createSignal, main, run, spawn, withResolvers } from "effection
 import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 import { isReplSubmit, runReplSubmit } from "./sidekick-acp/submit.ts";
 import process from "node:process";
+import { carriedProgram, isCarriedAdapterMode } from "@executablemd/acp/embedded-adapters";
+import type { CarriedProgram } from "@executablemd/acp/embedded-adapters";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
@@ -23,17 +25,41 @@ import { useBunMachineSessions } from "./session-coordinator.ts";
 import { installBunEvalModules } from "./bun-eval-modules.ts";
 import { useBunService } from "./bun-service.ts";
 
+/** Every carried program, each evaluated only when it is asked for. */
+export type CarriedModules = Readonly<Record<CarriedProgram, () => Promise<unknown>>>;
+
 /** The facts only a Bun entrypoint can state about the copy that is running. */
 export interface BunHost {
   /** The complete invocation that launches this copy again, without arguments. */
   readonly command: readonly string[];
   /** The standalone executable, when this copy is one. */
   readonly binary?: string;
+  /** Evaluate a carried adapter's program, from a copy that holds them as modules. */
+  readonly carried?: CarriedModules;
   readonly upgrade: UpgradeAssembly;
 }
 
+/**
+ * Be one of the carried programs, on this process's own standard streams. It sees no
+ * arguments, as under `node <entry>`, and nothing of `xmd` is running beside it.
+ */
+async function runCarried(carried: CarriedModules): Promise<void> {
+  let program: CarriedProgram;
+  try {
+    program = carriedProgram(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
+  process.argv = process.argv.slice(0, 2);
+  await carried[program]();
+}
+
 export async function runBunHost(host: BunHost): Promise<void> {
-  if (isReplSubmit(process.argv.slice(2))) {
+  if (host.carried !== undefined && isCarriedAdapterMode(process.argv.slice(2))) {
+    await runCarried(host.carried);
+  } else if (isReplSubmit(process.argv.slice(2))) {
     try {
       process.exitCode = await run(function* () {
         const signals = createSignal<void, never>();
@@ -108,7 +134,10 @@ export async function runBunHost(host: BunHost): Promise<void> {
         host.upgrade,
         (options) => readInputStream(process.stdin, options),
         importPluginModule,
-        useBunMachineSessions(),
+        {
+          ...useBunMachineSessions(),
+          ...(host.carried === undefined ? {} : { adapterRelaunch: host.command }),
+        },
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );
     });
