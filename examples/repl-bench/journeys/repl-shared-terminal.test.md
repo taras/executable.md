@@ -68,8 +68,9 @@
     <Terminal.Resize columns={120} rows={30} />
     <XMD.Repl resume={reopened.resume}>
       <Terminal.WaitForText text="Transcript" row={2} />
-      <Terminal.WaitForText text="Output" row={2} as="output" />
-      <Terminal.WaitForText text="│  retained-marker-1272" row={output.row + 2} />
+      {/* Output stands under its heading below the Round's Source */}
+      <Terminal.WaitForText text="Output ──" as="output" />
+      <Terminal.WaitForText text="│  retained-marker-1272" row={output.row + 1} />
     </XMD.Repl>
   </Terminal>
 </Test>

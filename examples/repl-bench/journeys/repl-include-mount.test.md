@@ -73,8 +73,7 @@
       <ReplBench.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
-      <ReplBench.WaitForText text="Source" row={2} as="source" />
-      <ReplBench.Click at={source} />
+      {/* Source stands above Output with nothing to press */}
       <ReplBench.WaitForText text="<Greeting />" />
       <ReplBench.WaitForText text="<ExternalOnly />" />
       <ReplBench.Key key="Ctrl+C" />
