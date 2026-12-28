@@ -9,16 +9,19 @@
  * emitted, and a command is kept after the text that preceded it.
  *
  * Only a parent that appends its children's text in place shows that text
- * before it returns. A component's own call can bind or reshape what its body
+ * before it returns. A component's own call can reshape what its body
  * rendered, so a running component shows none of its children's text — only
- * what their commands wrote. Some elements that keep their content are not
- * observed at all, `<Let>` among them, so the root's source says where they
- * stand: nothing written inside one shows its text before the root emits it.
+ * what their commands wrote. Where a step's text goes is the execution's own
+ * answer: one bound with `as`, written inside a capture such as `<Let>`, or
+ * outside the `<Output>` its body selects renders elsewhere, and neither it nor
+ * anything inside it shows its text here. A root that selects an `<Output>`
+ * emits only when it returns, so until then its selected steps are read from
+ * what they rendered.
  */
 
 import type { ReplCommandChunk } from "./command-output.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
-import type { SourceElement, SourcePosition } from "@executablemd/core";
+import type { SourcePosition } from "@executablemd/core";
 import type { TerminalPassage } from "@executablemd/core/host";
 
 /** One stretch of a Round's Output. */
@@ -60,9 +63,6 @@ const IN_PLACE = new Set(["All", "Spawn", "Dir", "Loop", "Each", "If", "Else", "
 /** Elements that only hold other steps, and so have no band of their own. */
 const CONTAINERS = IN_PLACE;
 
-/** Unobserved elements whose content is rendered where they stand. */
-const UNOBSERVED_IN_PLACE = new Set(["PrintErrors"]);
-
 interface Step {
   readonly key: string;
   readonly parent: string | undefined;
@@ -73,6 +73,8 @@ interface Step {
   readonly failed: boolean;
   readonly rendered: string | undefined;
   readonly position: Readonly<SourcePosition> | undefined;
+  /** Whether what this step renders goes somewhere other than where it is written. */
+  readonly elsewhere: boolean;
   /** Present while this step is an innermost running one and bands are shown. */
   readonly band?: ReplOutputBand;
 }
@@ -100,14 +102,11 @@ export function outputParts(request: {
   readonly chunks: readonly ReplCommandChunk[];
   /** Whether the Round has settled, so nothing more will be emitted. */
   readonly settled: boolean;
-  /** The elements written in the root's source, or none where it could not be read. */
-  readonly elements: readonly SourceElement[] | undefined;
   /** Whether each innermost running step has a band where it stands. */
   readonly bands?: boolean;
 }): readonly ReplOutputPart[] {
   const { text, base } = request;
   const steps = stepsOf(request.steps, request.bands === true);
-  const withholds = keeping(request.elements, steps);
   const known = new Set(steps.map((one) => one.key));
   const commands = commandParts(request.chunks, known);
   const children = new Map<string | undefined, Step[]>();
@@ -134,10 +133,14 @@ export function outputParts(request: {
     slice(cursor, at);
     cursor = at;
     const end = Math.max(cursor, Math.min(top[index + 1]?.at ?? text.length, text.length));
-    // Text the root has not emitted yet is shown only for the step it is still
-    // waiting on, and only where that step appends its parts in place.
-    const pending = end === cursor && !request.settled && index === top.length - 1 && inPlace(step);
-    for (const piece of compose(step, children, commands, withholds, true, false)) {
+    if (end === cursor && !request.settled) {
+      // Nothing the root emitted stands for this step yet: it is still running,
+      // or its root selects an `<Output>` and emits only when it returns. What
+      // the step has rendered where it stands is read in its place.
+      parts.push(...compose(step, children, commands, false, false));
+      return;
+    }
+    for (const piece of compose(step, children, commands, true, false)) {
       if (piece.kind !== "text") {
         parts.push(piece);
         continue;
@@ -149,8 +152,6 @@ export function outputParts(request: {
         cursor = found + piece.text.length;
       } else if (step.failed) {
         parts.push({ ...piece, withheld: true });
-      } else if (pending) {
-        parts.push(piece);
       }
     }
   });
@@ -169,14 +170,13 @@ function compose(
   step: Step,
   children: ReadonlyMap<string | undefined, readonly Step[]>,
   commands: ReadonlyMap<string | undefined, readonly Piece[]>,
-  withholds: (step: Step) => boolean,
   top: boolean,
   kept: boolean,
 ): readonly Piece[] {
-  const hidden = kept || withholds(step);
+  const hidden = kept || step.elsewhere;
   const own = commands.get(step.key) ?? [];
   const inner = (children.get(step.key) ?? []).flatMap((child) =>
-    compose(child, children, commands, withholds, false, hidden),
+    compose(child, children, commands, false, hidden),
   );
   // A running step's band stands below everything it has written so far.
   const band: readonly Piece[] =
@@ -197,38 +197,6 @@ function compose(
 
 function inPlace(step: Step): boolean {
   return step.name !== undefined && IN_PLACE.has(step.name);
-}
-
-/**
- * Whether a step is written inside an element of the root's source that keeps
- * its content, such as a `<Let>` capture.
- *
- * The root's steps are the ones observed with no parent, so their file is the
- * root's; a step written in any other file is a component's, and only its own
- * observed calls stand between it and the root.
- */
-function keeping(
-  elements: readonly SourceElement[] | undefined,
-  steps: readonly Step[],
-): (step: Step) => boolean {
-  if (elements === undefined) {
-    // Where a capture stands is unknown, so any step could be inside one.
-    return () => true;
-  }
-  const root = steps.find((one) => one.parent === undefined)?.position?.path;
-  const ranges = elements.flatMap((one) =>
-    one.closing === undefined || IN_PLACE.has(one.name) || UNOBSERVED_IN_PLACE.has(one.name)
-      ? []
-      : [{ from: one.opening.end, to: one.closing.start }],
-  );
-  return (step) => {
-    const position = step.position;
-    return (
-      position !== undefined &&
-      position.path === root &&
-      ranges.some(({ from, to }) => from <= position.offset && position.offset < to)
-    );
-  };
 }
 
 /**
@@ -311,6 +279,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): rea
     failed: one.phase === "failed",
     rendered: one.rendered,
     position: one.position,
+    elsewhere: one.elsewhere === true,
     ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
   }));
   const runs = (reading.blocks ?? []).flatMap((one) =>
@@ -327,6 +296,7 @@ function stepsOf(reading: ReplLifecycleReading | undefined, bands: boolean): rea
             failed: one.phase === "failed",
             rendered: undefined,
             position: one.position,
+            elsewhere: false,
             ...(running.has(one.key) ? { band: running.get(one.key) } : {}),
           },
         ],

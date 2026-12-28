@@ -423,7 +423,6 @@ function entryParts(request: ReplReadingRequest): readonly ReplOutputPart[] {
     steps: lifecycle.entry === entry.key ? lifecycle : request.closedSteps,
     chunks: request.commandOutput ?? [],
     settled: terminal !== undefined,
-    elements: rootElements(request),
     // Only the live head says what is running now. A retained position and a
     // settled Round say what happened.
     bands:
@@ -432,13 +431,6 @@ function entryParts(request: ReplReadingRequest): readonly ReplOutputPart[] {
       terminal === undefined &&
       lifecycle.entry === entry.key,
   });
-}
-
-/** The elements written in an entry's source, as its Source reading inspects them. */
-function rootElements({ entry, sourceInspections }: ReplReadingRequest) {
-  const read =
-    sourceInspections?.inspect(entry.source, "document") ?? inspectSource(entry.source, "document");
-  return read.ok ? read.value : undefined;
 }
 
 /**

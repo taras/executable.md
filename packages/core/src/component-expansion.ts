@@ -119,6 +119,8 @@ interface ExpansionWork {
 
 interface Contribution {
   rendered?: string;
+  /** What the element renders goes somewhere other than where it is written. */
+  elsewhere?: true;
 }
 
 // Only the trusted host can request or take a contribution. The box belongs to
@@ -134,6 +136,15 @@ export function wantComponentContribution(request: ComponentExpansionRequest): v
 
 export function takeComponentContribution(request: ComponentExpansionRequest): string | undefined {
   return requestContribution(request, "take")?.rendered;
+}
+
+/**
+ * Whether what the element renders goes somewhere other than where it is
+ * written: into a binding, a captured region, or text an `<Output>` leaves out.
+ * Known once the element's work begins; false for a request nobody follows.
+ */
+export function componentRendersElsewhere(request: ComponentExpansionRequest): boolean {
+  return requestContribution(request, "read")?.elsewhere === true;
 }
 
 export function contributionBox(request: ComponentExpansionRequest): Contribution | undefined {

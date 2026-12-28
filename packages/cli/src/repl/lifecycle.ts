@@ -39,7 +39,11 @@ import type { ComponentExpansionPhase, ComponentExpansionRequest } from "@execut
 import { createContext } from "effection";
 import type { Context } from "effection";
 import type { ExecutionInstallation } from "@executablemd/core/host";
-import { takeComponentContribution, wantComponentContribution } from "@executablemd/core/host";
+import {
+  componentRendersElsewhere,
+  takeComponentContribution,
+  wantComponentContribution,
+} from "@executablemd/core/host";
 import type { SourcePosition } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
 import { Agent, isSessionRequest } from "@executablemd/agent/api";
@@ -74,6 +78,12 @@ export interface ReplOccurrence {
   readonly at?: number;
   /** When this process saw the call begin, on the REPL's clock. */
   readonly started?: number;
+  /**
+   * Whether what this call renders goes somewhere other than where it is
+   * written — a binding, a captured region, or text an `<Output>` leaves out —
+   * as the execution itself decided it. Present only when it does.
+   */
+  readonly elsewhere?: true;
 }
 
 /** What an element is waiting on, counted rather than guessed. */
@@ -208,6 +218,9 @@ interface Observed {
   rendered: string | undefined;
   at: number;
   started: number;
+  /** The request this call was issued, while the execution may still answer for it. */
+  request?: ComponentExpansionRequest;
+  elsewhere: boolean;
   activity?: ActivityNode;
 }
 
@@ -311,6 +324,10 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 rendered: one.rendered,
                 at: one.at,
                 started: one.started,
+                ...(one.elsewhere ||
+                (one.request !== undefined && componentRendersElsewhere(one.request))
+                  ? { elsewhere: true as const }
+                  : {}),
               }),
             ),
           ),
@@ -464,6 +481,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                   rendered: undefined,
                   at: emitted,
                   started: yield* ReplClock.operations.now(),
+                  elsewhere: false,
                 };
                 observed.set(key, one);
                 announce();
@@ -491,6 +509,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 const following = round !== undefined;
                 if (following) {
                   wantComponentContribution(request);
+                  one.request = request;
                 }
                 // Bound *around* the delegation rather than set on this frame,
                 // which is what makes it the enclosing key for everything the
@@ -498,6 +517,8 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 // nothing beside it.
                 yield* CurrentOccurrence.with(key, () => next(request));
                 if (following) {
+                  one.elsewhere = componentRendersElsewhere(request);
+                  one.request = undefined;
                   const rendered = takeComponentContribution(request);
                   if (rendered !== undefined && generation === entry) {
                     one.rendered = rendered;
