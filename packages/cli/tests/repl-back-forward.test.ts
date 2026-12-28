@@ -9,7 +9,7 @@ import { editorPlugin } from "../src/repl/editor/plugin.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { PageKey, ReplPage, ScreenReading } from "./support/repl-page.ts";
+import type { PageKey, ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import {
   draftOpen,
   draftShows,
@@ -21,6 +21,8 @@ import {
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const OWNER = "packages/cli/tests/repl-back-forward.test.ts";
+/** The answers to a question in the action row, after the question's own words. */
+const ANSWERS: ScreenScope = { rightOf: "Cancel" };
 const WIDE: ReplTerminalSize = { columns: 160, rows: 36 };
 const MEDIUM: ReplTerminalSize = { columns: 120, rows: 30 };
 const LONG =
@@ -210,14 +212,14 @@ describe("Back and Forward between documents", () => {
       expect(active(page, "→")).toBe(true);
 
       // Going back to the first asks about the second's unsaved edits.
-      yield* go(page, "←", "the question", (one) => one.focuses("Keep editing"));
+      yield* go(page, "←", "the question", (one) => one.focuses("Cancel"));
       expect(active(page, "←")).toBe(false);
       expect(active(page, "→")).toBe(false);
       yield* page.key("Alt+ArrowRight");
       yield* sleep(100);
-      expect(page.screen().focuses("Keep editing")).toBe(true);
+      expect(page.screen().focuses("Cancel")).toBe(true);
       // Keeping it leaves the second showing and both directions as they were.
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the second document again",
         (one) => one.shows("1 mine Another") && one.shows("Undo"),
@@ -237,8 +239,8 @@ describe("Back and Forward between documents", () => {
 
       // Opened once the person lets it replace the unsaved text.
       yield* writeTextFile(release, SOURCE);
-      yield* go(page, "Alt+ArrowLeft", "the question again", (one) => one.focuses("Keep editing"));
-      yield* page.press("Discard and open");
+      yield* go(page, "Alt+ArrowLeft", "the question again", (one) => one.focuses("Cancel"));
+      yield* page.press("Discard", ANSWERS);
       yield* page.until("the first document from disk", (one) => one.shows(" 3 Check that every"));
       expect(active(page, "→")).toBe(true);
       // The second is closed now, so Forward opens it from disk.
@@ -300,7 +302,7 @@ function* askedOnTheWayBack(page: ReplPage): Operation<void> {
   yield* pressNumber(page, 1);
   yield* page.until("the Round", roundShown);
   yield* go(page, "←", "the edited second document", (one) => one.shows("1 mine Another"));
-  yield* go(page, "←", "the question", (one) => one.focuses("Keep editing"));
+  yield* go(page, "←", "the question", (one) => one.focuses("Cancel"));
   expect(active(page, "←")).toBe(false);
   expect(active(page, "→")).toBe(false);
 }
@@ -339,12 +341,10 @@ describe("Back and Forward while the editor asks", () => {
       expect(active(page, "→")).toBe(true);
 
       // Back to the edited document, where its question still waits.
-      yield* go(page, "←", "the edited document and its question", (one) =>
-        one.focuses("Keep editing"),
-      );
+      yield* go(page, "←", "the edited document and its question", (one) => one.focuses("Cancel"));
       expect(active(page, "←")).toBe(false);
       expect(active(page, "→")).toBe(false);
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the edited text",
         (one) => one.shows("1 mine Another") && one.shows("Undo"),
@@ -362,17 +362,17 @@ describe("Back and Forward while the editor asks", () => {
     it(`reopens the Round editor it asked over, and lets it leave the question at ${at}`, function* () {
       const { page } = yield* mounted(size);
       yield* askedOnTheWayBack(page);
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the edited text",
         (one) => one.shows("1 mine Another") && one.shows("Undo"),
       );
       yield* pasteDraft(page, "kept draft");
 
-      // Asked from the open Round editor, Keep editing opens it again as it is.
-      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Keep editing"));
+      // Asked from the open Round editor, Cancel opens it again as it is.
+      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Cancel"));
       expect(draftOpen(page.screen())).toBe(false);
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the Round editor again",
         (one) => draftOpen(one) && draftShows(one, "kept draft") && one.focuses("New round draft"),
@@ -381,7 +381,7 @@ describe("Back and Forward while the editor asks", () => {
       yield* page.until("typing at its caret", (one) => draftShows(one, "kept draft!"));
 
       // Opening the Round editor over the question leaves it with the editor.
-      yield* go(page, "←", "the question again", (one) => one.focuses("Keep editing"));
+      yield* go(page, "←", "the question again", (one) => one.focuses("Cancel"));
       expect(active(page, "←")).toBe(false);
       yield* page.press("+ New Round");
       yield* page.until(
@@ -397,18 +397,18 @@ describe("Back and Forward while the editor asks", () => {
       const { page, project } = yield* mounted(size);
       yield* askedOnTheWayBack(page);
       yield* writeTextFile(join(project, "docs/other.md"), "Changed elsewhere.\n");
-      yield* page.press("Save and open");
+      yield* page.press("Save", ANSWERS);
       yield* page.until(
         "the conflict",
-        (one) => one.shows("× Changed on disk since you opened it") && one.focuses("Keep editing"),
+        (one) => one.shows("× Changed on disk") && one.focuses("Cancel"),
       );
       expect(active(page, "←")).toBe(false);
       expect(active(page, "→")).toBe(false);
       yield* page.key("Alt+ArrowLeft");
       yield* sleep(100);
-      expect(page.screen().shows("× Changed on disk since you opened it")).toBe(true);
+      expect(page.screen().shows("× Changed on disk")).toBe(true);
 
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the edited text",
         (one) => one.shows("1 mine Another") && one.shows("Undo"),
@@ -419,7 +419,7 @@ describe("Back and Forward while the editor asks", () => {
       // The history is where it was: Forward is the Round, Back asks again.
       yield* go(page, "→", "the Round", roundShown);
       yield* go(page, "←", "the edited document", (one) => one.shows("1 mine Another"));
-      yield* go(page, "Alt+ArrowLeft", "the question again", (one) => one.focuses("Keep editing"));
+      yield* go(page, "Alt+ArrowLeft", "the question again", (one) => one.focuses("Cancel"));
     });
   }
 });
@@ -434,16 +434,16 @@ describe("Back and Forward when a confirmed open fails", () => {
       const { page, project } = yield* mounted(size);
       const release = join(project, "docs/release.md");
       yield* askedOnTheWayBack(page);
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the edited text",
         (one) => one.shows("1 mine Another") && one.shows("Undo"),
       );
       yield* pasteDraft(page, "kept draft");
 
-      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Keep editing"));
+      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Cancel"));
       yield* rm(release);
-      yield* page.press("Discard and open");
+      yield* page.press("Discard", ANSWERS);
       const failed = yield* page.until(
         "the Round editor and the reason",
         (one) =>
@@ -460,9 +460,9 @@ describe("Back and Forward when a confirmed open fails", () => {
 
       // Keeping the edits is no failure: nothing is said once the question goes.
       yield* writeTextFile(release, SOURCE);
-      yield* go(page, "←", "the question again", (one) => one.focuses("Keep editing"));
+      yield* go(page, "←", "the question again", (one) => one.focuses("Cancel"));
       expect(page.screen().shows("does not exist")).toBe(false);
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until(
         "the Round editor again",
         (one) => draftOpen(one) && draftShows(one, "kept draft!"),
@@ -489,9 +489,9 @@ describe("Back and Forward when a confirmed open fails", () => {
       yield* go(page, "←", "the Round", roundShown);
 
       // Toward the other document, under the Round, the editor asks first.
-      yield* go(page, "←", "the question", (one) => one.focuses("Keep editing"));
+      yield* go(page, "←", "the question", (one) => one.focuses("Cancel"));
       yield* rm(join(project, "docs/other.md"));
-      yield* page.press("Discard and open");
+      yield* page.press("Discard", ANSWERS);
       const failed = yield* page.until(
         "the Round and the reason",
         (one) => roundShown(one) && one.shows("docs/other.md does not exist"),

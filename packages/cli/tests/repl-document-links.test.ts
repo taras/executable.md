@@ -22,9 +22,12 @@ import { PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
 import { REPL_DIRECTORY } from "../src/repl/storage.ts";
 import { mountedExecution, useMountedHost } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import { intoComposer, typed } from "./support/screen-journeys.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+
+/** The answers to a question in the action row, after the question's own words. */
+const ANSWERS: ScreenScope = { rightOf: "Cancel" };
 
 const LONG =
   "Check that every test has passed and that the changelog names each change before you publish the packages to every target.";
@@ -381,7 +384,7 @@ describe("Project document editor deep links (#1869)", () => {
     });
   });
 
-  it("preserves unsaved edits through switch confirmation for Keep editing, Save and open, Discard and open, and disk conflicts", function* () {
+  it("preserves unsaved edits through switch confirmation for Cancel, Save, Discard, and disk conflicts", function* () {
     const { project, dataRoot } = yield* setupProject();
     const size = { columns: 160, rows: 36 };
     let execution = "";
@@ -404,7 +407,7 @@ describe("Project document editor deep links (#1869)", () => {
 
     const otherLink = documentLocation(execution, "docs/other.md", 3);
 
-    // 1. Keep editing preserves docs/release.md and its unsaved edits.
+    // 1. Cancel preserves docs/release.md and its unsaved edits.
     yield* scoped(function* () {
       const page = yield* useReplPage({
         size,
@@ -416,21 +419,23 @@ describe("Project document editor deep links (#1869)", () => {
       yield* page.until(
         "switch prompt",
         (one) =>
-          one.shows("Open docs/other.md instead?") &&
-          one.focuses("Keep editing") &&
-          one.shows("Save and open") &&
-          one.shows("Discard and open"),
+          one.shows("Save changes?") &&
+          one.focuses("Cancel") &&
+          one.rows.some((row) => /Cancel +Save +Discard\b/.test(row)),
       );
       yield* page.key("Enter");
       yield* page.until(
         "kept editing dirty doc",
-        (one) => one.shows("docs/release.md  Edited") && one.shows("1 DIRTY # Release"),
+        (one) =>
+          one.shows("docs/release.md  Edited") &&
+          one.shows("1 DIRTY # Release") &&
+          !one.shows("Save changes?"),
       );
       yield* exitSession(page);
     });
     expect(yield* readTextFile(join(project, "docs/release.md"))).toBe(SOURCE);
 
-    // 2. Save and open when disk changed enters ordinary disk-conflict flow without opening other.md.
+    // 2. Save when disk changed enters ordinary disk-conflict flow without opening other.md.
     yield* writeTextFile(join(project, "docs/release.md"), "Changed externally.\n");
     yield* scoped(function* () {
       const page = yield* useReplPage({
@@ -440,13 +445,13 @@ describe("Project document editor deep links (#1869)", () => {
         location: otherLink,
         plugins: [editorPlugin],
       });
-      yield* page.until("switch prompt on conflict", (one) => one.shows("Save and open"));
-      yield* page.press("Save and open");
+      yield* page.until("switch prompt on conflict", (one) => one.focuses("Cancel"));
+      yield* page.press("Save", ANSWERS);
       yield* page.until(
         "disk conflict instead of switching",
         (one) =>
-          one.shows("× Changed on disk since you opened it") &&
-          one.focuses("Keep editing") &&
+          one.shows("× Changed on disk") &&
+          one.focuses("Cancel") &&
           one.shows("Overwrite") &&
           one.shows("docs/release.md  Edited"),
       );
@@ -454,7 +459,7 @@ describe("Project document editor deep links (#1869)", () => {
     });
     expect(yield* readTextFile(join(project, "docs/release.md"))).toBe("Changed externally.\n");
 
-    // 3. Discard and open drops unsaved edits, removes recovery, and opens other.md at #L3.
+    // 3. Discard drops unsaved edits, removes recovery, and opens other.md at #L3.
     yield* writeTextFile(join(project, "docs/release.md"), SOURCE);
     yield* scoped(function* () {
       const page = yield* useReplPage({
@@ -464,8 +469,8 @@ describe("Project document editor deep links (#1869)", () => {
         location: otherLink,
         plugins: [editorPlugin],
       });
-      yield* page.until("switch prompt for discard", (one) => one.shows("Discard and open"));
-      yield* page.press("Discard and open");
+      yield* page.until("switch prompt for discard", (one) => one.focuses("Cancel"));
+      yield* page.press("Discard", ANSWERS);
       yield* page.until(
         "switched to other.md at line 3",
         (one) =>
@@ -482,7 +487,7 @@ describe("Project document editor deep links (#1869)", () => {
     });
     expect(yield* readTextFile(join(project, "docs/release.md"))).toBe(SOURCE);
 
-    // 4. Save and open saves clean base to disk and opens other.md at #L3.
+    // 4. Save saves clean base to disk and opens other.md at #L3.
     yield* scoped(function* () {
       const page = yield* useReplPage({
         size,
@@ -504,8 +509,8 @@ describe("Project document editor deep links (#1869)", () => {
         location: otherLink,
         plugins: [editorPlugin],
       });
-      yield* page.until("switch prompt for save", (one) => one.shows("Save and open"));
-      yield* page.press("Save and open");
+      yield* page.until("switch prompt for save", (one) => one.focuses("Cancel"));
+      yield* page.press("Save", ANSWERS);
       yield* page.until(
         "saved release.md and opened other.md at line 3",
         (one) =>
@@ -634,8 +639,8 @@ describe("Project document editor deep links (#1869)", () => {
       );
       // Discard dirty edits so we can also verify clean inaccessible-file & unavailable-line behavior.
       yield* page.press("Close");
-      yield* page.until("close prompt", (one) => one.shows("Close without saving"));
-      yield* page.press("Close without saving");
+      yield* page.until("close prompt", (one) => one.focuses("Cancel"));
+      yield* page.press("Discard", ANSWERS);
       yield* page.until("closed", (one) => !one.shows("docs/release.md"));
       yield* exitSession(page);
     });
