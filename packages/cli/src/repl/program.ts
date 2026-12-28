@@ -353,6 +353,7 @@ import {
   hitEditor,
   hitReadablePane,
   sideAt,
+  containsPoint,
   readableHighlights,
   type ReplCommittedFrame,
   type ReplEditorHit,
@@ -4680,13 +4681,38 @@ function* drive(
         };
     let activeDrag: ActiveDrag | undefined;
     /**
-     * Where a press just asked a question in place, and until when a second press
-     * there is the rest of the same double-click rather than an answer.
+     * The control whose press just put a question in place, and until when a
+     * second press on it is the rest of the same double-click rather than an
+     * answer drawn where it was.
      */
-    let askedAt: { readonly at: ReplPointerAt; readonly until: number } | undefined;
-    /** Whether the draft or the document is asking a question in its action row. */
-    const asking = (): boolean =>
-      state.confirmingDiscard === true || documents?.current?.prompting === true;
+    let askedAt: { readonly bounds: ReplBounds; readonly until: number } | undefined;
+    /** Which question the draft or the document is asking in its action row, if any. */
+    const askedQuestion = (): string | undefined => {
+      if (state.confirmingDiscard === true) {
+        return "draft";
+      }
+      const document = documents?.current;
+      return document?.prompting === true
+        ? `document:${document.loaded}:${document.controls.map(({ id }) => id).join(",")}`
+        : undefined;
+    };
+    /**
+     * Act on a press, and hold off a second press on the same control if it
+     * put a new question in place — one asked over another included.
+     */
+    function* actPressed(event: ReplInputEvent, at: ReplPointerAt): Operation<boolean> {
+      const before = askedQuestion();
+      const bounds = event.kind === "pointer" ? rendered?.map.regionOf(event.target) : undefined;
+      const departs = yield* act(event);
+      const after = askedQuestion();
+      if (after !== undefined && after !== before) {
+        askedAt = {
+          bounds: bounds ?? { x: at.column, y: at.row, width: 1, height: 1 },
+          until: (yield* ReplClock.operations.now()) + DOUBLE_CLICK_SECONDS,
+        };
+      }
+      return departs;
+    }
     /**
      * What a press on the text does while its question stands: it answers Cancel,
      * with the caret where the press landed.
@@ -4708,6 +4734,30 @@ function* drive(
         yield* documents.use("keep");
         state = documentControlled(state, documents.current, "keep");
       }
+    }
+    /**
+     * Focus that moves into an editor's text while its question stands, by Tab
+     * or a shortcut, answers Cancel: the person is editing again, and the next
+     * key reaches the text rather than a question left behind it. Focus already
+     * there when the question was asked by a press is not an arrival.
+     */
+    let focusSeen: string | undefined;
+    function* answerByFocus(): Operation<boolean> {
+      const here = keyOfFocus(tree);
+      const arrived = here !== focusSeen;
+      focusSeen = here;
+      if (!arrived) {
+        return false;
+      }
+      if (here === "footer:input" && state.confirmingDiscard === true) {
+        state = Object.freeze({ ...state, confirmingDiscard: false });
+      } else if (here === DOCUMENT_INPUT && documents?.current?.prompting === true) {
+        yield* documents.use("keep");
+      } else {
+        return false;
+      }
+      yield* remount();
+      return true;
     }
     /** When a selection being made with the keyboard counts as chosen. */
     let selectionSettlesAt: number | undefined;
@@ -5093,6 +5143,9 @@ function* drive(
         if (departing) {
           break;
         }
+        if (yield* answerByFocus()) {
+          skipFrame = false;
+        }
         if (wake.kind !== "screen" || wake.event.kind !== "wheel") {
           // Anything else may move what the next measurement reads.
           wheelGeometry = undefined;
@@ -5168,12 +5221,10 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "pointer") {
-          const pressed = yield* ReplClock.operations.now();
           const repeated =
             askedAt !== undefined &&
-            pressed < askedAt.until &&
-            askedAt.at.column === wake.event.at.column &&
-            askedAt.at.row === wake.event.at.row;
+            (yield* ReplClock.operations.now()) < askedAt.until &&
+            containsPoint(askedAt.bounds, wake.event.at);
           askedAt = undefined;
           if (repeated) {
             continue;
@@ -5243,12 +5294,8 @@ function* drive(
           skipFrame = false;
           activeDrag = undefined;
           if (aimed !== undefined) {
-            const before = asking();
-            if (yield* act(aimed)) {
+            if (yield* actPressed(aimed, wake.event.at)) {
               departing = true;
-            }
-            if (!before && asking()) {
-              askedAt = { at: wake.event.at, until: pressed + DOUBLE_CLICK_SECONDS };
             }
           }
         } else if (wake.event.kind === "pointer-move") {
@@ -5317,7 +5364,10 @@ function* drive(
           }
           if (drag.kind === "readable") {
             if (!drag.moved) {
-              if (drag.pendingTarget !== undefined && (yield* act(drag.pendingTarget))) {
+              if (
+                drag.pendingTarget !== undefined &&
+                (yield* actPressed(drag.pendingTarget, drag.anchorAt))
+              ) {
                 departing = true;
               }
             } else {
@@ -5455,6 +5505,9 @@ function* drive(
         }
       }
 
+      if (yield* answerByFocus()) {
+        skipFrame = false;
+      }
       if (skipFrame && !ended && !departing) {
         if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
           observePass("complete");

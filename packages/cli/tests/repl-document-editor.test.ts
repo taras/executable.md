@@ -431,6 +431,51 @@ for (const size of [
       yield* page.until("editing once more", (one) => !one.shows("× Changed on disk"));
       yield* page.until("typed on", (one) => one.shows("3 mine more Check"));
     });
+
+    for (const disk of ["changed", "deleted"] as const) {
+      it(`keeps the text and the file when a double-click on Save meets a ${disk} file`, function* () {
+        const { page, project } = yield* mounted(size);
+        const file = join(project, "docs/release.md");
+        yield* open(page, "docs/release.md", "It is in Rounds.");
+        yield* intoDocument(page, size);
+        yield* page.type("mine ");
+        yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+        if (disk === "changed") {
+          yield* writeTextFile(file, "Newer.\n");
+        } else {
+          yield* rm(file);
+        }
+        yield* page.press("Close");
+        const asked = yield* page.until(
+          "the question",
+          (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+        );
+        // The second press moves a cell within the same Save.
+        const save = asked.locate("Save", ANSWERS);
+        yield* page.click(save);
+        const conflict = yield* page.until(
+          "the disk conflict",
+          (one) =>
+            one.shows(disk === "changed" ? "× Changed on disk" : "× Deleted on disk") &&
+            one.focuses("Cancel"),
+        );
+        yield* page.click({ row: save.row, column: save.column + 1 });
+        yield* page.key("ArrowRight");
+        const standing = yield* page.until(
+          "the conflict still standing",
+          (one) =>
+            one.shows(disk === "changed" ? "× Changed on disk" : "× Deleted on disk") &&
+            one.focuses(disk === "changed" ? "Reload" : "Save"),
+        );
+        expect(standing.shows("3 mine Check")).toBe(true);
+        expect(conflict.shows("3 mine Check")).toBe(true);
+        if (disk === "changed") {
+          expect(yield* readTextFile(file)).toBe("Newer.\n");
+        } else {
+          expect(yield* exists(file)).toBe(false);
+        }
+      });
+    }
   });
 }
 

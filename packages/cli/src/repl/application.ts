@@ -3487,7 +3487,7 @@ function reduced(
           conversationReturn: undefined,
           restore: Object.freeze<NonNullable<ReplState["restore"]>>({
             kind: "reveal",
-            key: documentArrival(live.document),
+            key: DOCUMENT_INPUT,
           }),
         }),
       };
@@ -8247,7 +8247,7 @@ export function traveled(
     conversationReturn: undefined,
     historyPage: undefined,
     ...(destination.pane === "document"
-      ? { restore: Object.freeze({ kind: "reveal" as const, key: documentArrival(live.document) }) }
+      ? { restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_INPUT }) }
       : {}),
   });
 }
@@ -8353,19 +8353,34 @@ function returnsToDraft(view: ReplView): boolean {
  * row it names is not there — the answer's record has not been projected yet —
  * and the hint waits rather than being spent on nothing.
  */
+/**
+ * Focus asked for an editor's text while its question stands goes to Cancel:
+ * the text is reached by answering, so a question is never left behind its editor.
+ */
+function answering(view: ReplView, key: string): string;
+function answering(view: ReplView, key: string | undefined): string | undefined;
+function answering(view: ReplView, key: string | undefined): string | undefined {
+  if (key === "footer:input" && view.state.confirmingDiscard === true) {
+    return DRAFT_DISCARD_CANCEL;
+  }
+  return key === DOCUMENT_INPUT && documentVisible(view) && view.live.document?.prompting === true
+    ? `${DOCUMENT_CONTROL}keep`
+    : key;
+}
+
 export function focusClaim(view: ReplView): string | undefined {
   const { state, selection, live } = view;
   if (state.restore === undefined || detailsOpen(view)) {
     return undefined;
   }
   if (state.restore.kind === "reveal" || state.restore.kind === "focus") {
-    return sideFocusKey(view, state.restore.key);
+    return answering(view, sideFocusKey(view, state.restore.key));
   }
   if (modalOpen(view) || state.restore.kind === "page") {
     return undefined;
   }
   if (returnsToDraft(view)) {
-    return "footer:input";
+    return answering(view, "footer:input");
   }
   if (state.restore.kind === "asked") {
     return answerable(view) === undefined ? undefined : "footer:asked";
@@ -15816,9 +15831,9 @@ export function presentationFor(
       );
   const requested =
     view.state.restore?.kind === "reveal" || view.state.restore?.kind === "focus"
-      ? sideFocusKey(view, view.state.restore.key)
+      ? answering(view, sideFocusKey(view, view.state.restore.key))
       : returnsToDraft(view)
-        ? "footer:input"
+        ? answering(view, "footer:input")
         : undefined;
   const containsRequest = (items: readonly ReplDescription<ReplAction>[]): boolean =>
     items.some((one) => {
@@ -20512,11 +20527,6 @@ function documentPassageItems(
     }
   }
   return rows.slice(0, visibleRows).flat();
-}
-
-/** Where focus lands on arriving at the document: its text, or Cancel while it asks. */
-function documentArrival(document: ReplDocumentReading | undefined): string {
-  return document?.prompting === true ? `${DOCUMENT_CONTROL}keep` : DOCUMENT_INPUT;
 }
 
 /** Cells the document's question stands in from its row's edge, under the pane's title. */
