@@ -594,9 +594,21 @@ function selectedSpeed(fast, ultra) {
 	if (fast === "on") return "fast";
 	return fast ?? "off";
 }
-function codexSpeedForReplay(agentName, options, desired, { previous, pending, previousAgent, currentVersion, replacingSpeed, modelAcknowledged } = {}) {
-	if (agentName !== "@agentclientprotocol/codex-acp") return { desired };
-	const legacy = pending === void 0 ? legacyCatalog(previous, previousAgent) : pending !== "selector";
+// XMD bridged codex speed: the Codex adapter dialect a worker's identity facts stand for (#1834).
+function codexConfigDialect(facts) {
+	const agent = facts?.agentInfo;
+	if (agent?.name === "@agentclientprotocol/codex-acp") return { version: agent.version };
+	const stated = facts?._meta?.["executablemd.acp-bridge/v1"];
+	if (stated?.backend !== "codex" || stated.adapter?.name !== "@agentclientprotocol/codex-acp") return void 0;
+	const version = stated.adapter.version;
+	return typeof version === "string" && /^\d+\.\d+\.\d+/u.test(version) ? { version } : void 0;
+}
+// XMD bridged codex speed: the dialect decides, and its adapter version is the only release
+// `isToggleRelease` compares.
+function codexSpeedForReplay(dialect, options, desired, { previous, pending, previousDialect, replacingSpeed, modelAcknowledged } = {}) {
+	if (dialect === void 0) return { desired };
+	const currentVersion = dialect.version;
+	const legacy = pending === void 0 ? legacyCatalog(previous, previousDialect) : pending !== "selector";
 	const live = options ?? [];
 	if (!pending) {
 		if (combinedChoice(desired["fast-mode"], desired["ultrafast-mode"], legacy)) return replayCombinedChoice(options, desired, modelAcknowledged, currentVersion);
@@ -620,10 +632,11 @@ function isToggleRelease(version) {
 	const parts = /^(\d+)\.(\d+)\.\d+/u.exec(version ?? "");
 	return parts !== null && (Number(parts[1]) < 2 || Number(parts[1]) === 2 && Number(parts[2]) < 16);
 }
-function legacyCatalog(previous, agent) {
+// XMD bridged codex speed: the saved side states its dialect the same way.
+function legacyCatalog(previous, dialect) {
 	const { values } = speedChoices(previous ?? []);
 	if (values.size > 0) return values.has("on");
-	return agent?.name === "@agentclientprotocol/codex-acp" && isToggleRelease(agent.version);
+	return dialect !== void 0 && isToggleRelease(dialect.version);
 }
 function deferredSpeed(desired, rest, pendingFastDisable) {
 	if (desired["fast-mode"] === "off" && desired["ultrafast-mode"] === "off") return {
@@ -11328,15 +11341,17 @@ function isSpeedReplacement(key) {
 function configForReplay(params, modelReplay, modeMetadata, replacingModel) {
 	const replacingKey = replacingModel ? void 0 : resolveReplacingConfigOptionId(params.replacingConfigOption, params.record);
 	const liveOptions = replayCatalog(params, modeMetadata, modelReplay);
-	const agent = params.client.initializeResult?.agentInfo;
+	// XMD bridged codex speed: a reopen replays preferences before the record is refreshed, so
+	// the live answer and the saved record state the dialect through one reader (#1834).
+	const dialect = codexConfigDialect(params.client.initializeResult);
 	const original = params.originalAcpx ?? {};
 	return {
 		replacingKey,
-		...codexSpeedForReplay(agent?.name, replacingModel ? void 0 : liveOptions, params.desiredConfigOptions, {
+		...codexSpeedForReplay(dialect, replacingModel ? void 0 : liveOptions, params.desiredConfigOptions, {
 			previous: original.config_options,
 			pending: original.pending_codex_speed,
-			previousAgent: params.record.agentInfo,
-			currentVersion: agent?.version,
+			// XMD bridged codex speed: the saved record states its own dialect.
+			previousDialect: codexConfigDialect({ agentInfo: params.record.agentInfo, _meta: params.record.initializeMeta }),
 			replacingSpeed: isSpeedReplacement(replacingKey),
 			modelAcknowledged: replacingModel || modelReplay.configOptions !== void 0
 		})

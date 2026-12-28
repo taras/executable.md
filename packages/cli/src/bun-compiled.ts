@@ -6,6 +6,7 @@
  */
 
 import process from "node:process";
+import { runCodexBridge } from "@executablemd/acp/embedded-adapters";
 import { runBunHost } from "./bun-host.ts";
 import { XMD_VERSION } from "./cli.ts";
 
@@ -18,6 +19,10 @@ import { XMD_VERSION } from "./cli.ts";
 await runBunHost({
   command: [process.execPath],
   binary: process.execPath,
+  // This executable carries no Node, so the carried Codex archive has nothing to
+  // run it with here. It answers for Codex itself instead, and the released
+  // coordinate, session key and route stay the ones that archive runs under.
+  bridges: { build: XMD_VERSION, workers: { codex: () => runCodexBridge(XMD_VERSION) } },
   upgrade: {
     provenance: process.platform === "win32" ? "compiled-windows" : "compiled",
     currentVersion: XMD_VERSION,

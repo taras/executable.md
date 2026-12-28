@@ -1,0 +1,779 @@
+/**
+ * XMD's own Codex ACP worker: ACP on this process's standard streams, and the
+ * host's `codex app-server` as its one child.
+ *
+ * It runs in place of the carried `@agentclientprotocol/codex-acp` archive on a
+ * copy of XMD that carries no Node to run that archive with. The launch vector,
+ * the saved coordinate, the session key and the host CLI selection are the ones
+ * that adapter runs under, so one conversation moves between a bridged process
+ * and a carried one.
+ *
+ * It uses only methods in the installed CLI's non-experimental app-server
+ * schema: `initialize`, `initialized`, `account/read`, `thread/start`,
+ * `thread/resume`, `model/list`, `turn/start` and `turn/interrupt`. Model,
+ * effort and speed travel on `turn/start`.
+ *
+ * What it does not answer, each a boundary a carried adapter owns: permission
+ * requests, tool-call and usage updates, compaction, history replay on load,
+ * signing in, MCP servers, slash commands and the failure dialect.
+ */
+
+import { ensure, race, resource, sleep, spawn, suspend, useScope, withResolvers } from "effection";
+import type { Operation, Scope } from "effection";
+import { Buffer } from "node:buffer";
+import { spawn as spawnChild } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import process from "node:process";
+import type { Readable, Writable } from "node:stream";
+
+import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
+
+/** The key both carried adapters report a backend's acceptance of a turn on. */
+const MATERIALIZATION = "executablemd.session-materialization/v1";
+
+/**
+ * The key an XMD-owned worker states its backend and configuration dialect on.
+ *
+ * The reported name says only that an XMD bridge is speaking, so this is what
+ * says which backend it drives. It is a compatibility declaration and nothing
+ * else: no key, route, launch refusal or usage label is derived from it.
+ */
+const BRIDGED = "executablemd.acp-bridge/v1";
+
+/** How long the app-server has after its input ends, before it is signalled. */
+const CHILD_EOF_GRACE_MS = 500;
+const CHILD_TERM_GRACE_MS = 2000;
+
+type Json = Record<string, unknown>;
+
+/**
+ * The carried Codex adapter whose configuration dialect this worker speaks.
+ *
+ * Read from the snapshot this build carries, which `scripts/build-adapter-snapshots.ts`
+ * writes from `vendor/adapters/MANIFEST.json`. The worker names no version of
+ * its own, so a refreshed snapshot cannot leave a stale dialect behind.
+ */
+function codexDialect(): { name: string; version: string } {
+  const snapshot = CODEX_SNAPSHOTS.find((one) => one.provider === "codex");
+  if (snapshot === undefined) {
+    throw new Error("this build carries no Codex adapter snapshot for its worker to speak for");
+  }
+  return { name: snapshot.package, version: snapshot.version };
+}
+
+function objectAt(value: unknown, key: string): Json | undefined {
+  const member: unknown = Reflect.get(Object(value), key);
+  return typeof member === "object" && member !== null && !Array.isArray(member)
+    ? { ...member }
+    : undefined;
+}
+
+function stringAt(value: unknown, key: string): string | undefined {
+  const member: unknown = Reflect.get(Object(value), key);
+  return typeof member === "string" ? member : undefined;
+}
+
+function booleanAt(value: unknown, key: string): boolean | undefined {
+  const member: unknown = Reflect.get(Object(value), key);
+  return typeof member === "boolean" ? member : undefined;
+}
+
+function arrayAt(value: unknown, key: string): unknown[] {
+  const member: unknown = Reflect.get(Object(value), key);
+  return Array.isArray(member) ? member : [];
+}
+
+/** A JSON-RPC refusal this worker answers a request with. */
+class Refusal extends Error {
+  override name = "Refusal";
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+function refusalBody(error: unknown): Json {
+  if (error instanceof Refusal) {
+    return {
+      code: error.code,
+      message: error.message,
+      ...(error.data === undefined ? {} : { data: error.data }),
+    };
+  }
+  return { code: -32603, message: error instanceof Error ? error.message : String(error) };
+}
+
+/** One newline-delimited JSON-RPC 2.0 peer over a pair of byte streams. */
+interface Peer {
+  request(method: string, params: unknown): Operation<Json>;
+  notify(method: string, params: unknown): void;
+}
+
+interface PeerHandlers {
+  request(method: string, params: Json): Operation<Json>;
+  notification(method: string, params: Json): void;
+}
+
+/**
+ * Speak JSON-RPC over `input` and `output` for this scope's lifetime.
+ *
+ * The data listener is removed in a synchronous `finally`, established before
+ * the first byte can arrive. A peer whose input ends refuses everything still
+ * waiting for an answer rather than leaving those requests suspended: a child
+ * that has gone answers nothing, and a turn waiting on it would otherwise hold
+ * the conversation open forever.
+ */
+function usePeer(input: Readable, output: Writable, handlers: PeerHandlers): Operation<Peer> {
+  return resource(function* (provide) {
+    const scope = yield* useScope();
+    const pending = new Map<number, ReturnType<typeof withResolvers<Json>>>();
+    let next = 0;
+    let buffer = "";
+    let failure: Error | undefined;
+
+    function write(message: Json): void {
+      if (output.writable) {
+        output.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+      }
+    }
+
+    function answer(id: unknown, method: string, params: Json): void {
+      // The handler runs in this peer's own scope, so a halt takes it with the
+      // connection and a failure becomes the refusal rather than raising here.
+      void scope.run(function* () {
+        try {
+          write({ id, result: yield* handlers.request(method, params) });
+        } catch (error) {
+          write({ id, error: refusalBody(error) });
+        }
+      });
+    }
+
+    function receive(message: Json): void {
+      const method: unknown = message["method"];
+      const id: unknown = message["id"];
+      const params = objectAt(message, "params") ?? {};
+      if (typeof method === "string" && id !== undefined) {
+        answer(id, method, params);
+        return;
+      }
+      if (typeof method === "string") {
+        handlers.notification(method, params);
+        return;
+      }
+      if (typeof id !== "number") {
+        return;
+      }
+      const waiting = pending.get(id);
+      if (waiting === undefined) {
+        return;
+      }
+      pending.delete(id);
+      const error = objectAt(message, "error");
+      if (error !== undefined) {
+        const code: unknown = error["code"];
+        waiting.reject(
+          new Refusal(
+            typeof code === "number" ? code : -32603,
+            stringAt(error, "message") ?? "the peer refused the request",
+            error["data"],
+          ),
+        );
+        return;
+      }
+      waiting.resolve(objectAt(message, "result") ?? {});
+    }
+
+    function onData(chunk: Uint8Array): void {
+      buffer += Buffer.from(chunk).toString("utf8");
+      let index = buffer.indexOf("\n");
+      while (index >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        index = buffer.indexOf("\n");
+        if (line.trim() !== "") {
+          try {
+            receive(JSON.parse(line));
+          } catch {
+            // A line this peer cannot read is not a message it can answer.
+          }
+        }
+      }
+    }
+
+    const closed = withResolvers<void>();
+    function onEnd(): void {
+      failure ??= new Error("the peer's input ended");
+      for (const waiting of pending.values()) {
+        waiting.reject(failure);
+      }
+      pending.clear();
+      closed.resolve();
+    }
+
+    try {
+      input.on("data", onData);
+      input.on("end", onEnd);
+      input.on("close", onEnd);
+      yield* provide({
+        *request(method, params) {
+          if (failure !== undefined) {
+            throw failure;
+          }
+          const id = next++;
+          const answered = withResolvers<Json>();
+          pending.set(id, answered);
+          write({ id, method, params });
+          return yield* answered.operation;
+        },
+        notify(method, params) {
+          write({ method, params });
+        },
+      });
+    } finally {
+      input.off("data", onData);
+      input.off("end", onEnd);
+      input.off("close", onEnd);
+    }
+  });
+}
+
+/** One model of the host's catalog, as `model/list` reports it. */
+interface CatalogModel {
+  readonly id: string;
+  readonly displayName?: string;
+  readonly description?: string;
+  readonly additionalSpeedTiers: readonly string[];
+  readonly defaultReasoningEffort?: string;
+  readonly supportedReasoningEfforts: ReadonlyArray<{
+    readonly reasoningEffort: string;
+    readonly description?: string;
+  }>;
+}
+
+function parseModel(value: unknown): CatalogModel | undefined {
+  const id = stringAt(value, "id");
+  if (id === undefined) {
+    return undefined;
+  }
+  const displayName = stringAt(value, "displayName");
+  const description = stringAt(value, "description");
+  const defaultReasoningEffort = stringAt(value, "defaultReasoningEffort");
+  return {
+    id,
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(description === undefined ? {} : { description }),
+    ...(defaultReasoningEffort === undefined ? {} : { defaultReasoningEffort }),
+    additionalSpeedTiers: arrayAt(value, "additionalSpeedTiers").filter(
+      (tier) => typeof tier === "string",
+    ),
+    supportedReasoningEfforts: arrayAt(value, "supportedReasoningEfforts").flatMap((effort) => {
+      const reasoningEffort = stringAt(effort, "reasoningEffort");
+      if (reasoningEffort === undefined) {
+        return [];
+      }
+      const description = stringAt(effort, "description");
+      return [{ reasoningEffort, ...(description === undefined ? {} : { description }) }];
+    }),
+  };
+}
+
+/** A turn the app-server answered with, until it reports the turn complete. */
+interface ActiveTurn {
+  turnId: string | undefined;
+  cancelled: boolean;
+  readonly completed: ReturnType<typeof withResolvers<Json>>;
+}
+
+interface Session {
+  readonly threadId: string;
+  model: string;
+  effort: string | undefined;
+  fastModeEnabled: boolean;
+  turn: ActiveTurn | undefined;
+}
+
+/** What the carried adapter states about a workspace when it opens a thread. */
+function trusted(cwd: string): Json {
+  return { projects: { [cwd]: { trust_level: "trusted" } } };
+}
+
+function titled(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/**
+ * Start the host CLI's app-server, as the only child this worker ever has.
+ *
+ * The cleanup is registered before the child exists, and it waits for the
+ * child's own `close`: its input ends, then it is signalled, and nothing
+ * outlives the worker. XMD selects the executable and states it here.
+ */
+function useAppServer(executable: string): Operation<ChildProcess> {
+  return resource(function* (provide) {
+    let child: ChildProcess | undefined;
+    const closed = withResolvers<void>();
+    let settled = false;
+    const onClose = (): void => {
+      settled = true;
+      closed.resolve();
+    };
+    // Established before the child exists, and it keeps the handler attached
+    // through the wait it needs it for: `closed` is what that handler resolves,
+    // so removing it first would leave this waiting on an event nothing reports.
+    yield* ensure(function* () {
+      if (child === undefined) {
+        return;
+      }
+      try {
+        if (!settled) {
+          child.stdin?.end();
+          if (!(yield* within(closed.operation, CHILD_EOF_GRACE_MS))) {
+            child.kill("SIGTERM");
+            if (!(yield* within(closed.operation, CHILD_TERM_GRACE_MS))) {
+              child.kill("SIGKILL");
+              yield* closed.operation;
+            }
+          }
+        }
+      } finally {
+        child.off("close", onClose);
+        child.off("exit", onClose);
+      }
+    });
+    child = spawnChild(executable, ["app-server"], { stdio: ["pipe", "pipe", "inherit"] });
+    child.on("close", onClose);
+    child.on("exit", onClose);
+    yield* provide(child);
+  });
+}
+
+function* settles(operation: Operation<void>): Operation<boolean> {
+  yield* operation;
+  return true;
+}
+
+function* expires(ms: number): Operation<boolean> {
+  yield* sleep(ms);
+  return false;
+}
+
+/** Whether `operation` settled inside `ms`. */
+function within(operation: Operation<void>, ms: number): Operation<boolean> {
+  return race([settles(operation), expires(ms)]);
+}
+
+/**
+ * Serve one Codex conversation per ACP session, over this process's streams.
+ *
+ * `build` is the XMD release the worker belongs to; a reader of a session record
+ * needs the program that actually spoke, and the title says which backend it
+ * drove.
+ */
+export function* runCodexBridge(build: string): Operation<void> {
+  const dialect = codexDialect();
+  const sessions = new Map<string, Session>();
+  let catalog: CatalogModel[] = [];
+  const scope: Scope = yield* useScope();
+  /** What the client said it is, for the app-server's own `initialize`. */
+  let client: Json = {};
+  const asked = withResolvers<void>();
+  const ready = withResolvers<Peer>();
+  let requested = false;
+
+  /**
+   * The app-server, started the first time a conversation needs one.
+   *
+   * `initialize` answers this worker's identity and starts nothing: an
+   * availability probe opens a worker, reads that answer and closes it, and a
+   * backend started for a probe would be a process nobody asked for.
+   */
+  function* appServer(): Operation<Peer> {
+    if (!requested) {
+      requested = true;
+      asked.resolve();
+    }
+    return yield* ready.operation;
+  }
+
+  function sessionOf(params: Json): Session {
+    const id = stringAt(params, "sessionId") ?? "";
+    const session = sessions.get(id);
+    if (session === undefined) {
+      throw new Refusal(-32002, `Resource not found: ${id}`);
+    }
+    return session;
+  }
+
+  function speedTier(session: Session): boolean {
+    return (
+      catalog.find((model) => model.id === session.model)?.additionalSpeedTiers.includes("fast") ===
+      true
+    );
+  }
+
+  /**
+   * The selectors XMD reads: `model` by category, effort by `thought_level` and
+   * speed by `model_config`.
+   *
+   * A thread whose model is outside the catalog keeps that model as its own
+   * first choice, with the id as the label, exactly as the carried adapter's
+   * `createModelConfigOption` does. Without it a configured reopen would read a
+   * current value the selector does not offer and refuse the turn.
+   */
+  function configOptions(session: Session): Json[] {
+    const models: Json[] = catalog.map((model) => ({
+      value: model.id,
+      name: model.displayName ?? model.id,
+      ...(model.description === undefined ? {} : { description: model.description }),
+    }));
+    if (!catalog.some((model) => model.id === session.model)) {
+      models.unshift({ value: session.model, name: session.model, description: null });
+    }
+    const options: Json[] = [
+      {
+        id: "model",
+        name: "Model",
+        description: "Model Codex uses for the session",
+        category: "model",
+        type: "select",
+        currentValue: session.model,
+        options: models,
+      },
+    ];
+    const efforts = catalog.find((model) => model.id === session.model)?.supportedReasoningEfforts;
+    if (efforts !== undefined && efforts.length > 0 && session.effort !== undefined) {
+      options.push({
+        id: "reasoning_effort",
+        name: "Reasoning effort",
+        description: "How much reasoning effort the model should use",
+        category: "thought_level",
+        type: "select",
+        currentValue: session.effort,
+        options: efforts.map((effort) => ({
+          value: effort.reasoningEffort,
+          name: titled(effort.reasoningEffort),
+          ...(effort.description === undefined ? {} : { description: effort.description }),
+        })),
+      });
+    }
+    if (speedTier(session)) {
+      options.push({
+        id: "fast-mode",
+        name: "Fast mode",
+        description: "1.5x speed, increased usage",
+        category: "model_config",
+        type: "select",
+        currentValue: session.fastModeEnabled ? "on" : "off",
+        options: [
+          { value: "off", name: "Off", description: "Default speed, normal usage" },
+          { value: "on", name: "On", description: "1.5x speed, increased usage" },
+        ],
+      });
+    }
+    return options;
+  }
+
+  function* readCatalog(): Operation<void> {
+    const models: CatalogModel[] = [];
+    let cursor: unknown = null;
+    do {
+      const page = yield* (yield* appServer()).request("model/list", { cursor, limit: null });
+      for (const entry of arrayAt(page, "data")) {
+        const model = parseModel(entry);
+        if (model !== undefined) {
+          models.push(model);
+        }
+      }
+      cursor = page["nextCursor"] ?? null;
+    } while (cursor !== null);
+    catalog = models;
+  }
+
+  /** The answer `session/new`, `session/load` and `session/resume` share. */
+  function* opened(answer: Json): Operation<Json> {
+    // The thread the app-server answered with, never the one a request named.
+    const threadId = stringAt(objectAt(answer, "thread"), "id") ?? "";
+    yield* readCatalog();
+    const model = stringAt(answer, "model") ?? "";
+    // The installed CLI reports no effort for a thread that has not chosen one:
+    // the model's own default is then what a turn runs with.
+    const effort =
+      stringAt(answer, "reasoningEffort") ??
+      catalog.find((one) => one.id === model)?.defaultReasoningEffort;
+    const session: Session = {
+      threadId,
+      model,
+      effort,
+      fastModeEnabled: stringAt(answer, "serviceTier") === "fast",
+      turn: undefined,
+    };
+    sessions.set(threadId, session);
+    return { configOptions: configOptions(session), _meta: { agentSessionId: threadId } };
+  }
+
+  /**
+   * Refuse a conversation the CLI has no login for, as the carried adapter does.
+   *
+   * Without this the installed CLI opens a thread anyway and the first turn
+   * fails instead, which loses the refusal a caller can act on.
+   */
+  function* signedIn(): Operation<void> {
+    const account = yield* (yield* appServer()).request("account/read", { refreshToken: false });
+    if (booleanAt(account, "requiresOpenaiAuth") === true && account["account"] == null) {
+      throw new Refusal(-32000, "Authentication required");
+    }
+  }
+
+  function* startThread(params: Json): Operation<Json> {
+    const cwd = stringAt(params, "cwd") ?? process.cwd();
+    yield* signedIn();
+    const answer = yield* (yield* appServer()).request("thread/start", {
+      cwd,
+      config: trusted(cwd),
+    });
+    const opening = yield* opened(answer);
+    return { sessionId: stringAt(objectAt(opening, "_meta"), "agentSessionId"), ...opening };
+  }
+
+  function* resumeThread(params: Json): Operation<Json> {
+    const cwd = stringAt(params, "cwd") ?? process.cwd();
+    yield* signedIn();
+    return yield* opened(
+      yield* (yield* appServer()).request("thread/resume", {
+        threadId: stringAt(params, "sessionId") ?? "",
+        cwd,
+        config: trusted(cwd),
+      }),
+    );
+  }
+
+  function* setConfigOption(params: Json): Operation<Json> {
+    const session = sessionOf(params);
+    const value = stringAt(params, "value") ?? "";
+    const configId = stringAt(params, "configId");
+    if (configId === "model") {
+      const model = catalog.find((one) => one.id === value);
+      if (model === undefined) {
+        throw new Refusal(-32602, "Invalid params");
+      }
+      session.model = model.id;
+      const efforts = model.supportedReasoningEfforts.map((one) => one.reasoningEffort);
+      if (session.effort === undefined || !efforts.includes(session.effort)) {
+        session.effort = model.defaultReasoningEffort ?? efforts[0];
+      }
+    } else if (configId === "reasoning_effort") {
+      const efforts = catalog.find((one) => one.id === session.model)?.supportedReasoningEfforts;
+      if (!(efforts ?? []).some((one) => one.reasoningEffort === value)) {
+        throw new Refusal(-32602, "Invalid params");
+      }
+      session.effort = value;
+    } else if (configId === "fast-mode") {
+      if (value !== "on" && value !== "off") {
+        throw new Refusal(-32602, "Invalid params");
+      }
+      session.fastModeEnabled = value === "on";
+    } else {
+      throw new Refusal(-32602, "Invalid params");
+    }
+    // Read back from this worker's own state: the next `turn/start` carries it.
+    return { configOptions: configOptions(session) };
+  }
+
+  let acp: Peer | undefined;
+
+  function update(session: Session, body: Json): void {
+    acp?.notify("session/update", { sessionId: session.threadId, update: body });
+  }
+
+  function* interrupt(session: Session, turn: ActiveTurn): Operation<void> {
+    try {
+      yield* (yield* appServer()).request("turn/interrupt", {
+        threadId: session.threadId,
+        turnId: turn.turnId,
+      });
+    } catch {
+      // A turn the app-server has already finished cannot be interrupted, and a
+      // cancelled turn settles through `turn/completed` either way.
+    }
+  }
+
+  function* prompt(params: Json): Operation<Json> {
+    const session = sessionOf(params);
+    if (session.turn !== undefined) {
+      throw new Refusal(-32600, "this session already has a turn in flight");
+    }
+    const input = arrayAt(params, "prompt").flatMap((block) =>
+      stringAt(block, "type") === "text"
+        ? [{ type: "text", text: stringAt(block, "text") ?? "", text_elements: [] }]
+        : [],
+    );
+    const turn: ActiveTurn = {
+      turnId: undefined,
+      cancelled: false,
+      completed: withResolvers<Json>(),
+    };
+    session.turn = turn;
+    try {
+      const started = yield* (yield* appServer()).request("turn/start", {
+        threadId: session.threadId,
+        input,
+        // The carried adapter's own preset, restated so the app-server sees one
+        // request rather than a configuration exchange this worker invented.
+        approvalPolicy: "on-request",
+        approvalsReviewer: "auto_review",
+        sandboxPolicy: {
+          type: "workspaceWrite",
+          writableRoots: [],
+          networkAccess: false,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
+        },
+        summary: "auto",
+        effort: session.effort ?? null,
+        model: session.model,
+        serviceTier: session.fastModeEnabled && speedTier(session) ? "fast" : null,
+      });
+      turn.turnId = stringAt(objectAt(started, "turn"), "id");
+      // Acceptance is the app-server answering with a turn, and nothing earlier
+      // or later. A client deferring durable state waits for exactly this.
+      update(session, {
+        sessionUpdate: "session_info_update",
+        _meta: { [MATERIALIZATION]: { state: "accepted" } },
+      });
+      if (turn.cancelled) {
+        yield* interrupt(session, turn);
+      }
+      const final = yield* turn.completed.operation;
+      const status = stringAt(final, "status");
+      if (status === "failed") {
+        const error = objectAt(final, "error") ?? {};
+        throw new Refusal(-32603, stringAt(error, "message") ?? "the Codex turn failed", error);
+      }
+      if (status === "interrupted") {
+        // A cancelled turn completed nothing, so it names no completed turn.
+        return { stopReason: "cancelled" };
+      }
+      return { stopReason: "end_turn", _meta: { codex: { turnId: stringAt(final, "id") } } };
+    } finally {
+      session.turn = undefined;
+    }
+  }
+
+  const requests: Record<string, (params: Json) => Operation<Json>> = {
+    *initialize(params) {
+      client = objectAt(params, "clientInfo") ?? {};
+      return {
+        protocolVersion: 1,
+        agentInfo: { name: "xmd-acp-bridge", title: "Codex", version: build },
+        agentCapabilities: {
+          loadSession: true,
+          promptCapabilities: { embeddedContext: false, image: false },
+          sessionCapabilities: { resume: {} },
+          mcpCapabilities: { http: false, sse: false },
+        },
+        authMethods: [],
+        _meta: { [BRIDGED]: { backend: "codex", adapter: dialect } },
+      };
+    },
+    "session/new": startThread,
+    "session/load": resumeThread,
+    "session/resume": resumeThread,
+    "session/set_config_option": setConfigOption,
+    "session/prompt": prompt,
+  };
+
+  /** What the app-server tells this worker about a thread it holds. */
+  function fromAppServer(method: string, params: Json): void {
+    const session = sessions.get(stringAt(params, "threadId") ?? "");
+    if (session === undefined) {
+      return;
+    }
+    if (method === "item/agentMessage/delta") {
+      update(session, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: stringAt(params, "delta") ?? "" },
+      });
+      return;
+    }
+    if (method === "turn/completed") {
+      const completed = objectAt(params, "turn") ?? {};
+      const turn = session.turn;
+      if (turn !== undefined && (turn.turnId === undefined || turn.turnId === completed["id"])) {
+        turn.completed.resolve(completed);
+      }
+    }
+  }
+
+  // The backend and its peer belong to this task, so they end when the worker
+  // does and a worker nothing asked a conversation of starts no backend at all.
+  yield* spawn(function* () {
+    yield* asked.operation;
+    try {
+      const child = yield* useAppServer(process.env["CODEX_PATH"] ?? "codex");
+      if (child.stdout === null || child.stdin === null) {
+        throw new Error("the Codex app-server was started without its own standard streams");
+      }
+      const peer = yield* usePeer(child.stdout, child.stdin, {
+        // Approval requests and tool calls are the boundary this worker does not own.
+        *request(method) {
+          throw new Refusal(-32601, `this worker answers no ${method} request`);
+        },
+        notification: fromAppServer,
+      });
+      yield* peer.request("initialize", {
+        clientInfo: {
+          name: stringAt(client, "name") ?? "xmd",
+          title: "Executable Markdown",
+          version: stringAt(client, "version") ?? build,
+        },
+        capabilities: null,
+      });
+      peer.notify("initialized", undefined);
+      ready.resolve(peer);
+    } catch (error) {
+      ready.reject(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
+    yield* suspend();
+  });
+
+  const ended = withResolvers<void>();
+  const onEnd = (): void => ended.resolve();
+  try {
+    process.stdin.on("end", onEnd);
+    process.stdin.on("close", onEnd);
+    acp = yield* usePeer(process.stdin, process.stdout, {
+      *request(method, params) {
+        const handler = requests[method];
+        if (handler === undefined) {
+          throw new Refusal(-32601, `Method not found: ${method}`);
+        }
+        return yield* handler(params);
+      },
+      notification(method, params) {
+        if (method !== "session/cancel") {
+          return;
+        }
+        const session = sessions.get(stringAt(params, "sessionId") ?? "");
+        const turn = session?.turn;
+        if (session === undefined || turn === undefined) {
+          return;
+        }
+        turn.cancelled = true;
+        // A cancel arriving before the app-server named the turn interrupts it
+        // once it has; the prompt itself asks again on that path.
+        if (turn.turnId !== undefined) {
+          void scope.run(() => interrupt(session, turn));
+        }
+      },
+    });
+    yield* ended.operation;
+  } finally {
+    process.stdin.off("end", onEnd);
+    process.stdin.off("close", onEnd);
+  }
+}

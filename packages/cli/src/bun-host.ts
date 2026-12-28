@@ -6,9 +6,12 @@
  */
 
 import { action, createSignal, main, run, spawn, withResolvers } from "effection";
+import type { Operation } from "effection";
 import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 import { isReplSubmit, runReplSubmit } from "./sidekick-acp/submit.ts";
 import process from "node:process";
+import { adapterBridgeProgram, isAdapterBridgeMode } from "@executablemd/acp/embedded-adapters";
+import type { AdapterBridges } from "@executablemd/acp/embedded-adapters";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
@@ -23,17 +26,76 @@ import { useBunMachineSessions } from "./session-coordinator.ts";
 import { installBunEvalModules } from "./bun-eval-modules.ts";
 import { useBunService } from "./bun-service.ts";
 
+/**
+ * The ACP workers a copy serves itself, in place of a carried adapter archive.
+ *
+ * The build that puts a worker here is what knows which XMD release it is, so
+ * the workers and that release are one value. A copy that states none runs every
+ * carried adapter from its archive with `node`, which is what every host but the
+ * standalone executable does.
+ */
+export interface AcpBridgeWorkers {
+  /** The XMD release these workers belong to. */
+  readonly build: string;
+  /** Each provider this copy answers for itself, and the worker that answers. */
+  readonly workers: Readonly<Partial<Record<string, () => Operation<void>>>>;
+}
+
 /** The facts only a Bun entrypoint can state about the copy that is running. */
 export interface BunHost {
   /** The complete invocation that launches this copy again, without arguments. */
   readonly command: readonly string[];
   /** The standalone executable, when this copy is one. */
   readonly binary?: string;
+  /** The ACP workers this copy serves itself, from a copy that carries them. */
+  readonly bridges?: AcpBridgeWorkers;
   readonly upgrade: UpgradeAssembly;
 }
 
+/** What this copy states to the adapters about the workers it serves itself. */
+function bridgesIn(host: BunHost): AdapterBridges | undefined {
+  const bridges = host.bridges;
+  if (bridges === undefined) {
+    return undefined;
+  }
+  return {
+    relaunch: host.command,
+    builds: Object.fromEntries(
+      Object.keys(bridges.workers).map((provider) => [provider, bridges.build]),
+    ),
+  };
+}
+
+/**
+ * Be one of the ACP workers this copy carries, on its own standard streams.
+ *
+ * It sees no arguments, as the carried archive does under `node <entry>`, and
+ * nothing of `xmd` is running beside it.
+ */
+async function runBridge(host: BunHost, bridges: AdapterBridges): Promise<void> {
+  let provider: string;
+  try {
+    provider = adapterBridgeProgram(process.argv.slice(2), bridges);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
+  const worker = host.bridges?.workers[provider];
+  if (worker === undefined) {
+    console.error("an internal launch did not name a worker this build carries");
+    process.exitCode = 1;
+    return;
+  }
+  process.argv = process.argv.slice(0, 2);
+  await main(worker);
+}
+
 export async function runBunHost(host: BunHost): Promise<void> {
-  if (isReplSubmit(process.argv.slice(2))) {
+  const bridges = bridgesIn(host);
+  if (bridges !== undefined && isAdapterBridgeMode(process.argv.slice(2))) {
+    await runBridge(host, bridges);
+  } else if (isReplSubmit(process.argv.slice(2))) {
     try {
       process.exitCode = await run(function* () {
         const signals = createSignal<void, never>();
@@ -108,7 +170,10 @@ export async function runBunHost(host: BunHost): Promise<void> {
         host.upgrade,
         (options) => readInputStream(process.stdin, options),
         importPluginModule,
-        useBunMachineSessions(),
+        {
+          ...useBunMachineSessions(),
+          ...(bridges === undefined ? {} : { adapterBridges: bridges }),
+        },
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );
     });

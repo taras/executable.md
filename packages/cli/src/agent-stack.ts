@@ -91,7 +91,10 @@ export function* resolvePlanWriterStack(
   return Ok({
     provider: flags.agentProvider,
     defaultAgent,
-    adapters: createEmbeddedAdapters(DEFAULT_ADAPTER_ROOT),
+    adapters: createEmbeddedAdapters(
+      DEFAULT_ADAPTER_ROOT,
+      sessions?.adapterBridges === undefined ? {} : { bridges: sessions.adapterBridges },
+    ),
     ...(sessions === undefined ? {} : { sessions }),
   });
 }

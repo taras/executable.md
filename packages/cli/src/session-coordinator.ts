@@ -27,6 +27,7 @@ import {
   createDenoSessionRouteStore,
 } from "@executablemd/acp";
 import type { AgentSessionRouteStore, PromptUsageHost } from "@executablemd/acp";
+import type { AdapterBridges } from "@executablemd/acp/embedded-adapters";
 
 export function sessionCoordinatorRoot(): string {
   return join(homedir(), ".acpx", "xmd-native-sessions", "v1");
@@ -49,6 +50,11 @@ export interface MachineSessionAssembly {
   advertiseClientNativeAttachment: readonly string[];
   /** What this host states about its own build, for the Prompt usage its turns retain. */
   usage?: PromptUsageHost;
+  /**
+   * The providers this copy answers for itself, in place of running their
+   * carried archive with `node`, and the invocation that starts it again as one.
+   */
+  adapterBridges?: AdapterBridges;
 }
 
 /** This host's session coordinator, or nothing when it cannot provide one. */

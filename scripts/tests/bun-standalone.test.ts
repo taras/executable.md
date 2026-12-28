@@ -55,6 +55,7 @@ import { portRefuses } from "../../packages/web/tests/server-support.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
+import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TIMEOUT = 60_000;
@@ -93,6 +94,11 @@ const HOST_MODULES = [
 ].join("\n");
 
 const WINDOWS = process.platform === "win32";
+
+/** The Codex adapter dialect this build's own worker speaks for. */
+const CODEX_DIALECT: string = embeddedAdapterIdentities().find(
+  ({ provider }) => provider === "codex",
+)!.version;
 
 /** A command that would outlast every row, for a document to give up on. */
 const ENDLESS = WINDOWS ? ["ping", "-n", "600", "127.0.0.1"] : ["/bin/sleep", "600"];
@@ -143,7 +149,7 @@ interface Elsewhere {
   readonly cache: string;
   /** Bun's own settings, for a run that reaches neither npm nor this machine's cache. */
   readonly packages: Record<string, string>;
-  run(args: readonly string[]): Operation<ProcessResult>;
+  run(args: readonly string[], extra?: Record<string, string>): Operation<ProcessResult>;
 }
 
 function* build(assets?: readonly string[]): Operation<string> {
@@ -163,12 +169,12 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
     directory,
     cache,
     packages,
-    *run(args) {
+    *run(args, extra = {}) {
       const attempt = yield* timebox(TIMEOUT, () =>
         exec(shellQuote(binary), {
           arguments: [...args],
           cwd: directory,
-          env: { ...environment(directory), ...packages },
+          env: { ...environment(directory), ...packages, ...extra },
         }).join(),
       );
       if (attempt.timeout) {
@@ -349,6 +355,109 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect((yield* until(readdir(xmd.directory))).filter((name) => name.includes("ctrlc"))).toEqual(
       [],
     );
+  });
+
+  /**
+   * The one provider this executable answers for itself.
+   *
+   * Everything else about the launch stays the carried Codex adapter's: the
+   * released coordinate the session key, the route and the record are named by,
+   * and the host CLI the adapter would have selected. What differs is that no
+   * `node` runs the archive, because this row's `PATH` holds none — so a build
+   * that still reached for the archive would reach for a program that is not
+   * there, and the scripted Codex would never be asked for a thread.
+   *
+   * The scripted `codex app-server` is compiled to an executable of its own for
+   * the same reason: a fixture with a `node` shebang would put the interpreter
+   * back on the path being tested.
+   */
+  it("answers for Codex itself, with no Node to run the carried archive", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const doubles = yield* useTempDirectory("xmd-bun-codex-double-");
+    const codex = join(doubles, WINDOWS ? "codex.exe" : "codex");
+    const built = yield* exec(shellQuote(process.execPath), {
+      arguments: [
+        "--no-install",
+        "build",
+        "--compile",
+        join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
+        "--outfile",
+        codex,
+      ],
+      cwd: ROOT,
+      env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+    }).join();
+    expect([built.code, built.stderr]).toEqual([0, ""]);
+
+    const state = join(xmd.directory, "codex-state");
+    yield* ensureDir(join(state, "holders"));
+    yield* ensureDir(join(state, "replies"));
+    for (const turn of [1, 2]) {
+      yield* writeTextFile(join(state, "replies", `${turn}.txt`), `scripted answer ${turn}`);
+    }
+    const provider = {
+      CODEX_PATH: codex,
+      FAKE_CODEX_WRITERS: state,
+      FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
+    };
+
+    const asked = function* (name: string, text: string): Operation<ProcessResult> {
+      yield* writeTextFile(
+        join(xmd.directory, name),
+        `<Session name="standalone-codex">\n  <Prompt text="${text}" />\n</Session>\n`,
+      );
+      return yield* xmd.run(
+        ["run", name, "--default-agent", "codex", "--deny-all", "--raw"],
+        provider,
+      );
+    };
+
+    const first = yield* asked("first.md", "first question");
+    expect([first.code, first.stderr]).toEqual([0, ""]);
+    expect(first.stdout).toContain("scripted answer 1");
+
+    // The same named session in another process: a reopen, not a second thread.
+    const second = yield* asked("second.md", "second question");
+    expect([second.code, second.stderr]).toEqual([0, ""]);
+    expect(second.stdout).toContain("scripted answer 2");
+
+    const events = (yield* readTextFile(join(state, "events.jsonl")))
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line));
+    const threads = new Set(
+      events.flatMap((entry) => (entry.thread === undefined ? [] : [String(entry.thread)])),
+    );
+    // One conversation: the reopen continued the thread the first run began.
+    expect([...threads].length).toBe(1);
+    const count = (event: string): number => events.filter((entry) => entry.event === event).length;
+    expect([count("thread/start"), count("turn/accepted")]).toEqual([1, 2]);
+    expect(count("thread/resume")).toBeGreaterThan(0);
+
+    // Every backend the worker started is one it asked the host CLI for, and
+    // each ended through its own input rather than being left behind.
+    const launches = (yield* readTextFile(join(state, "launch.jsonl")))
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line));
+    const servers = launches.filter((entry) => entry.appServer === true);
+    expect([servers.length > 0, count("eof")]).toEqual([true, servers.length]);
+
+    // The worker that spoke says so, and says which backend and dialect it drove.
+    const sessions = join(xmd.directory, ".acpx", "sessions");
+    const [name, ...others] = yield* until(readdir(sessions));
+    expect([name !== undefined, others]).toEqual([true, []]);
+    const record = JSON.parse(yield* readTextFile(join(sessions, name!)));
+    expect(record.agent_info?.name).toBe("xmd-acp-bridge");
+    expect(record.agent_info?.title).toBe("Codex");
+    expect(record.initialize_meta?.["executablemd.acp-bridge/v1"]).toEqual({
+      backend: "codex",
+      adapter: { name: "@agentclientprotocol/codex-acp", version: CODEX_DIALECT },
+    });
+    // The released coordinate, which is what a Deno host would have saved too.
+    expect(record.agent_command).toMatch(/^node ".*index\.js"$/u);
+    // Nothing was put on disk for it: the archive is what `node` would have run.
+    expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
   });
 
   const itInTerminal = WINDOWS ? it.skip : it;

@@ -1469,7 +1469,10 @@ under the record `providerRecordId`; `providerSessionId` is the ACP session it
 was prompted in. They are observations: none routes a turn, authorizes work or
 names a native Session, which stays `agentSessionId`. Each is absent when it was
 not observed. `provenance` names the host and the builds that produced the turn;
-an unmeasured build stays absent rather than borrowed from elsewhere.
+an unmeasured build stays absent rather than borrowed from elsewhere. A turn a
+build answered for a provider itself — Adapter snapshots — names `xmd-bridge` as
+its `adapter` version with no digest, because no adapter release produced it and
+`xmd` beside it already says which build did.
 
 Each reading is one source's own view, under the source's own counter names:
 
@@ -1888,14 +1891,60 @@ embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
 Each carried adapter keeps two representations of that same invocation. Live
-probing and session execution pass the structured two-member argument vector
-`["node", <entry>]` to ACPX so spaces and platform path separators survive
-without command-line splitting or Windows raw-string refusal; the adapter entry
-is separate from the host-selected `claude` or `codex` CLI executable that the
-adapter launches privately. Session keys, ownership tuples, construction routes,
-usage attribution and host selector matching retain the released quoted command
-spelling `node "<entry>"`, keeping existing placement and ownership intact
-across releases.
+probing and session execution pass a structured argument vector to ACPX so
+spaces and platform path separators survive without command-line splitting or
+Windows raw-string refusal; where this host runs the archive that vector is the
+two members `["node", <entry>]`, and the adapter entry is separate from the
+host-selected `claude` or `codex` CLI executable that the adapter launches
+privately. Session keys, ownership tuples, construction routes, usage
+attribution and host selector matching retain the released quoted command
+spelling `node "<entry>"` whatever this host executes, keeping existing
+placement and ownership intact across releases.
+
+A build may answer for a carried provider itself instead of running its archive.
+Codex inside the compiled Bun executable is that provider: the executable
+carries no Node to run the archive with, so its live vector is the four members
+`[<this executable>, "__xmd-acp-bridge", "codex", "xmd-bridge@<release>+<snapshot sha256>"]`
+and that provider materializes nothing under `~/.xmd/adapters`. The last member
+is a private compatibility coordinate, not a credential: a build answers an
+internal launch only when it carries a worker for that provider at that exact
+release and snapshot digest, and refuses every other one. Every deployed host
+that has Node keeps running the archive, and because the released coordinate
+still owns keys, routes, selector matching and the `agent_command` a session
+saves, a session the worker opened reopens against the carried archive and the
+reverse.
+
+Such a worker speaks ACP v1 on stdio and drives the host-selected `codex`
+executable's own app server, which it starts at the first request that needs a
+backend rather than at `initialize`, so asking what a build is costs no provider
+process. It reports itself rather than the archive — `agentInfo` name
+`xmd-acp-bridge`, title `Codex`, the XMD release version — and states the
+adapter dialect it is compatible with on its `initialize` result, which a
+session retains whole:
+
+```json
+{
+  "_meta": {
+    "executablemd.acp-bridge/v1": {
+      "backend": "codex",
+      "adapter": { "name": "@agentclientprotocol/codex-acp", "version": "1.8.0" }
+    }
+  }
+}
+```
+
+That statement is a compatibility declaration, not authentication: it says which
+release's configuration meanings the worker answers with, and the version it
+names is the snapshot this build carries. A saved session restores a Codex
+configuration from the declared dialect only when the identity that saved it is
+not itself a traced adapter release, so genuine upstream identity keeps
+precedence and a session saved by the worker and reopened against the carried
+archive persists nothing it did not genuinely defer. A worker carries the
+provider's model, reasoning effort and speed configuration, its turns,
+cancellation and agent message updates; it advertises neither embedded prompt
+context, images nor MCP transports, and permission requests, tool-call and usage
+updates, compaction, replayed history on load, sign-in and slash commands stay
+with the carried archive.
 
 Claude's snapshot is generated during `deno task deps` from exact public
 adapter source, pinned SDK input and readable source patches. `deno task setup`
