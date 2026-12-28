@@ -553,16 +553,19 @@ async function withInterrupt(run, onInterrupt) {
 function isLegacyZedCodexAcpInvocation(agentCommand) {
 	return /@zed-industries\/codex-acp\b/u.test(agentCommand);
 }
-function preferCodexPermissionRefusal(request, agentName) {
-	if (agentName !== "@agentclientprotocol/codex-acp") return request;
+// XMD bridged codex permissions: the dialect decides, so a worker that answers for Codex
+// presents and explains a refusal the way the carried adapter does (#1834).
+function preferCodexPermissionRefusal(request, facts) {
+	if (codexConfigDialect(facts) === void 0) return request;
 	const preferred = request.options.find((option) => option.kind === "reject_once" && ["decline", "reject_permissions"].includes(option.optionId));
 	return preferred ? {
 		...request,
 		options: [preferred, ...request.options.filter((option) => option !== preferred)]
 	} : request;
 }
-function codexPermissionNotice(request, response, agentName) {
-	if (agentName !== "@agentclientprotocol/codex-acp") return;
+// XMD bridged codex permissions: the same dialect reader explains the refusal (#1834).
+function codexPermissionNotice(request, response, facts) {
+	if (codexConfigDialect(facts) === void 0) return;
 	if (response.outcome.outcome === "cancelled") return "No matching permission option was available. The request was safely cancelled; Codex may end the current turn.";
 	const selectedId = response.outcome.optionId;
 	return request.options.find((option) => option.optionId === selectedId)?.kind === "reject_once" && selectedId === "cancel" ? "Permission refused using Codex's cancellation option; this can end the current turn. The operation was not approved." : void 0;
@@ -7347,7 +7350,8 @@ var AcpClient = class {
 	hostPermissionDecisionResponse(params, owner, decision) {
 		if (!this.isDelegatedRequestActive(owner)) return cancelledPermissionResponse();
 		if (!decision) return;
-		const response = decisionToResponse(preferCodexPermissionRefusal(params, this.initResult?.agentInfo?.name), decision);
+		// XMD bridged codex permissions: the identity facts, read as a dialect (#1834).
+		const response = decisionToResponse(preferCodexPermissionRefusal(params, this.initResult), decision);
 		return decision.outcome === "cancel" ? response : this.explainPermissionRefusal(params, response);
 	}
 	hostPermissionErrorResponse(owner, error) {
@@ -7357,7 +7361,8 @@ var AcpClient = class {
 	async resolvePermissionRequestFromMode(params, owner) {
 		try {
 			assertControlAuthority(owner);
-			const result = await resolvePermissionRequest(preferCodexPermissionRefusal(params, this.initResult?.agentInfo?.name), this.options.permissionMode, this.options.nonInteractivePermissions ?? "deny", this.options.permissionPolicy, owner.signal);
+			// XMD bridged codex permissions: the same reader on the mode-resolved path (#1834).
+			const result = await resolvePermissionRequest(preferCodexPermissionRefusal(params, this.initResult), this.options.permissionMode, this.options.nonInteractivePermissions ?? "deny", this.options.permissionPolicy, owner.signal);
 			assertControlAuthority(owner);
 			this.emitPermissionEscalation(result.escalation);
 			return this.explainPermissionRefusal(params, result.response);
@@ -7367,7 +7372,8 @@ var AcpClient = class {
 		}
 	}
 	explainPermissionRefusal(params, response) {
-		const notice = codexPermissionNotice(params, response, this.initResult?.agentInfo?.name);
+		// XMD bridged codex permissions: the notice a cancelling refusal earns (#1834).
+		const notice = codexPermissionNotice(params, response, this.initResult);
 		if (!notice || this.cancellingSessionIds.has(params.sessionId)) return response;
 		try {
 			this.eventHandlers.onClientOperation?.({

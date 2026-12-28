@@ -44,7 +44,7 @@ closure. The ordinary published dependency supports independent client probes.
 
 ## Retained changes
 
-Six behavioral changes remain. #1709 tracks each with its counterpart and the
+Seven behavioral changes remain. #1709 tracks each with its counterpart and the
 condition for removing it; the sections below state the behavior.
 
 | Seam | Counterpart or owner | Remove when |
@@ -55,6 +55,7 @@ condition for removing it; the sections below state the behavior.
 | `XMD verified resume:` | #1709 (#891); openclaw/acpx#1137 requested it and was closed as not planned | Every adapter that owes a native identity verifies it and refuses the load or resume before acknowledging it, so the released strict resume stops first. |
 | `XMD retained command:` | #1709, downstream only | XMD finds and reopens retained sessions across command spelling and range changes. |
 | `XMD bridged codex speed:` | #1834, downstream only | A release reads a worker's stated backend and adapter dialect instead of its reported name. |
+| `XMD bridged codex permissions:` | #1834, downstream only | A release presents and explains a Codex refusal from the stated dialect instead of the reported name. |
 
 ## Materialization patch (#648)
 
@@ -262,6 +263,30 @@ turns, carries no service tier, and is resolved only by configuring the speed.
 Remove this seam when a published runtime reads a worker's stated backend and
 adapter dialect rather than its reported name, and passes the same configured
 session regressions and offline vendor verification.
+
+## Bridged Codex permission presentation (#1834)
+
+`preferCodexPermissionRefusal` and `codexPermissionNotice` decided the same way,
+from `agentInfo.name`. The first puts Codex's own `decline` ahead of its other
+refusals, so a host that answers with a kind rather than an option refuses
+without cancelling the turn; the second explains a refusal that selected
+Codex's cancellation option, which can end the turn. A worker answering for
+Codex offers exactly those options, so under the released code a refused
+request on the mode-resolved path could select the cancelling option, and a
+person would see no explanation for the turn ending.
+
+The `XMD bridged codex permissions:` seam reads `codexConfigDialect` — the one
+reader the speed seam already uses — instead, so both decisions follow the
+stated dialect. The scope is the same declared statement: a published Codex
+adapter keeps the handling it had, a worker that states the dialect gets it,
+and anything else keeps generic ACP behavior. Nothing else about a request, a
+decision, an escalation or a notice changes, and a host that answers with an
+exact option id is unaffected either way, because that path never consults the
+preference.
+
+Remove this seam when a published runtime presents and explains a Codex
+refusal from a worker's stated dialect rather than its reported name, and
+passes the same permission regressions and offline vendor verification.
 
 ## Exact-model replay (#1177)
 

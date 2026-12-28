@@ -18,10 +18,12 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { writeTextFile } from "@effectionx/fs";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { each, ensure, stream, until } from "effection";
 import type { Operation } from "effection";
+import process from "node:process";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   carriedSessionStore,
@@ -29,7 +31,12 @@ import {
   launchesBridge,
   tagCarriedAgentArgv,
 } from "../src/acpx-runtime.ts";
-import type { AcpAgentRegistry, AcpRuntimeTurn, CarriedAgentLaunch } from "../src/acpx-runtime.ts";
+import type {
+  AcpAgentRegistry,
+  AcpRuntimeEvent,
+  AcpRuntimeTurn,
+  CarriedAgentLaunch,
+} from "../src/acpx-runtime.ts";
 import {
   adapterBridgeProgram,
   createEmbeddedAdapters,
@@ -340,6 +347,181 @@ describe(
         expect(second?.agentCommand).toBe(`node "${entry}"`);
         expect(second?.agentSessionId).toBe(first?.agentSessionId);
         expect(second?.acpSessionId).toBe(first?.acpSessionId);
+      });
+    }
+  },
+);
+
+/** The App Server double every worker case below drives, and the worker entry. */
+const FAKE_CODEX = fileURLToPath(new URL("./fixtures/fake-codex-app-server.cjs", import.meta.url));
+const WORKER_ENTRY = fileURLToPath(new URL("./fixtures/codex-bridge-worker.ts", import.meta.url));
+
+/** Two internal requests in one turn: the last reading, and the thread's total. */
+const READINGS = JSON.stringify([
+  {
+    last: {
+      totalTokens: 110,
+      inputTokens: 100,
+      cachedInputTokens: 40,
+      outputTokens: 10,
+      reasoningOutputTokens: 3,
+    },
+    total: {
+      totalTokens: 110,
+      inputTokens: 100,
+      cachedInputTokens: 40,
+      outputTokens: 10,
+      reasoningOutputTokens: 3,
+    },
+    modelContextWindow: 1000,
+  },
+  {
+    last: {
+      totalTokens: 155,
+      inputTokens: 150,
+      cachedInputTokens: 90,
+      outputTokens: 5,
+      reasoningOutputTokens: 2,
+    },
+    total: {
+      totalTokens: 265,
+      inputTokens: 250,
+      cachedInputTokens: 130,
+      outputTokens: 15,
+      reasoningOutputTokens: 5,
+    },
+    modelContextWindow: 1000,
+  },
+]);
+
+describe(
+  "Tier CB — the conversation the worker itself serves",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    for (const [mode, decision, ran] of [
+      ["approve-all", "accept", true],
+      ["deny-all", "decline", false],
+    ] as const) {
+      it(`CB6: a ${mode} host decides the command the backend asked about`, function* () {
+        const dir = yield* useTempDirectory("xmd-bridge-approval-");
+        const host = join(dir, "codex.jsonl");
+        const store = createAcpxSessionStore(dir);
+        const entry = join(dir, "adapters", CODEX.sha256, "index.js");
+        const registry: AcpAgentRegistry = {
+          resolve: () =>
+            tagCarriedAgentArgv({
+              legacyCommand: `node "${entry}"`,
+              argv: ["node", entry],
+              // The production operation, in a process of its own, with the
+              // App Server double named the way XMD names the host CLI.
+              live: [
+                "/usr/bin/env",
+                `CODEX_PATH=${FAKE_CODEX}`,
+                `FAKE_CODEX_LOG=${host}`,
+                "FAKE_CODEX_APPROVAL=command",
+                "FAKE_CODEX_COMPACTION=1",
+                `FAKE_CODEX_TOKEN_USAGE=${READINGS}`,
+                process.execPath,
+                "run",
+                "--allow-all",
+                WORKER_ENTRY,
+                BUILD,
+              ],
+              bridge: BUILD,
+            }),
+          list: () => ["codex"],
+        };
+        const runtime = createAcpRuntime({
+          cwd: dir,
+          sessionStore: carriedSessionStore(store, registry, "codex"),
+          agentRegistry: registry,
+          permissionMode: mode,
+          nonInteractivePermissions: "deny",
+        });
+        yield* ensure(() => until(runtime.shutdown()));
+        const handle = yield* until(
+          runtime.ensureSession({
+            sessionKey: "bridged-approval",
+            agent: "codex",
+            mode: "persistent",
+          }),
+        );
+        const turn = runtime.startTurn({
+          handle,
+          text: "run the thing",
+          requestId: "approval",
+          mode: "prompt",
+        });
+        const events: AcpRuntimeEvent[] = [];
+        for (const event of yield* each(stream(turn.events))) {
+          events.push(event);
+          yield* each.next();
+        }
+        const result = yield* until(turn.result);
+        expect(result.status).toBe("completed");
+
+        // What the App Server was told, which is the only answer it acts on.
+        const decided = (yield* readTextFile(host))
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .map((line) => JSON.parse(line))
+          .filter((message) => message.direction === "decision");
+        expect(decided.map((message) => message.decision)).toEqual([decision]);
+
+        // The command the decision governed, as live activity on the turn.
+        const activity = events.flatMap((event) =>
+          event.type === "tool_call" && event.toolCallId === "approved-shell" ? [event] : [],
+        );
+        expect(activity.map((event) => [event.tag, event.status])).toEqual([
+          ["tool_call", "in_progress"],
+          ["tool_call_update", ran ? "completed" : "failed"],
+        ]);
+        expect([activity[0]?.kind, activity[0]?.title]).toEqual([
+          "execute",
+          "APPROVED_COMMAND_WITNESS",
+        ]);
+        expect(activity[0]?.content).toEqual([{ type: "terminal", terminalId: "approved-shell" }]);
+        expect(activity[1]?.rawOutput).toEqual({
+          formatted_output: ran ? "APPROVED_WITNESS" : "",
+          exit_code: ran ? 0 : null,
+        });
+
+        // The compactions the turn confirmed: one per identity, not one per report.
+        const compactions = events.flatMap((event) =>
+          event.type === "status" &&
+          event.tag === "compaction_update" &&
+          event.compaction?.status === "completed"
+            ? [event.compaction.compactionId]
+            : [],
+        );
+        expect(compactions).toEqual(["compact-a", "compact-b"]);
+
+        // The readings the turn reports: the last internal request, net of
+        // cached input, with reasoning apart — and the live context occupancy.
+        expect(result.usage?.response).toEqual({
+          totalTokens: 155,
+          inputTokens: 60,
+          cachedReadTokens: 90,
+          outputTokens: 5,
+          thoughtTokens: 2,
+        });
+        expect(result.usage?.quota?.tokenCount).toEqual({
+          totalTokens: 155,
+          inputTokens: 60,
+          cachedInputTokens: 90,
+          outputTokens: 5,
+          reasoningOutputTokens: 2,
+        });
+        expect(
+          events.flatMap((event) =>
+            event.type === "status" && event.tag === "usage_update"
+              ? [[event.used, event.size]]
+              : [],
+          ),
+        ).toEqual([
+          [110, 1000],
+          [155, 1000],
+        ]);
       });
     }
   },

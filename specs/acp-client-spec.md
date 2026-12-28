@@ -1203,13 +1203,19 @@ responses and retirements continue through their own event handling.
 Activity is transient. Prompt reply concatenation, durable publication and
 replay use the same text and results as a turn without activity.
 
-A provider a build answers for itself (§Adapter snapshots) reports no tool call
-at all: its worker forwards the backend's agent message and the acceptance of a
-turn, and nothing else. A Codex session on such a build therefore produces
-neither generic tool activity nor the shell lifecycle above, while the same
-conversation on any host that runs the carried archive produces both. That is a
-gap in what a worker carries, not a narrower contract for the provider: #1834
-records it unresolved, and the archive's behavior above is unchanged.
+A provider a build answers for itself (§Adapter snapshots) reports the activity
+its backend reports. Its worker names a running command as a tool call under the
+identity the backend gave that item, titled with the command and carrying a
+terminal of its own, so the shell lifecycle above holds there exactly as it does
+on a host that runs the carried archive. A command the backend announced as one
+read, listing or search is reported as that kind instead, with the path it names,
+and starts no shell. Edits and the backend's own named tool calls are reported as
+generic activity.
+
+What such a worker does not report, none of which reaches anything above: the
+backend's terminal output stream, the diff of an edit, and the item kinds beyond
+commands, edits and named tool calls — a tool call served by an MCP server among
+them (#1834).
 
 ### Confirmed context compactions
 
@@ -1230,9 +1236,11 @@ snapshot. Disclosure and withdrawal apply to the whole observation: withdrawal
 clears the visible count and no further observation is offered afterwards.
 The count changes neither reply concatenation nor usage.
 
-A worker a build answers for a provider with (§Adapter snapshots) emits no
-compaction evidence, so a turn it ran confirms none and retains no count. A
-backend that compacted is reported by nothing (#1834, unresolved).
+A worker a build answers for a provider with (§Adapter snapshots) confirms a
+compaction once per identity the backend gave it, within the turn that saw it,
+and a report naming no identity confirms only when no identified one already
+has. That is the rule the carried archive applies, so a turn either of them ran
+retains the same count.
 
 ### Saved Prompt failure details
 
@@ -1412,10 +1420,10 @@ before this member existed reads. Parsing an older record is unchanged, and
 nothing rewrites one.
 
 A turn a build ran for a provider itself (§Adapter snapshots, §Permissions)
-omits the member too, because no request reached a policy — and such a record
-therefore reads exactly like a turn whose provider asked nothing, even when its
-backend did ask and was refused inside the worker. The audit cannot tell those
-two apart (#1834, unresolved).
+retains the same members as any other: its worker routes the backend's approval
+requests to the policy, so the audit names the tool call the backend asked
+about, the options it offered and the decision that came back. A record that
+omits the member is a turn whose backend asked nothing.
 
 The audit observes decisions without granting permission. Each turn has its own
 ledger, and overlapping turns cannot take one another's entries. A request that
@@ -1487,14 +1495,16 @@ under the record `providerRecordId`; `providerSessionId` is the ACP session it
 was prompted in. They are observations: none routes a turn, authorizes work or
 names a native Session, which stays `agentSessionId`. Each is absent when it was
 not observed. `provenance` names the host and the builds that produced the turn;
-an unmeasured build stays absent rather than borrowed from elsewhere. A turn a
+an unmeasured build stays absent rather than borrowed from elsewhere. `host`
+names the kind of copy rather than the toolchain that built it: a standalone
+executable reports `compiled` whichever entrypoint it was compiled from, exactly
+as its upgrade provenance does, and a copy that states no host of its own —
+a source checkout running under Bun — retains no usage at all. A turn a
 build answered for a provider itself — Adapter snapshots — names `xmd-bridge` as
 its `adapter` version with no digest, because no adapter release produced it and
-`xmd` beside it already says which build did. That turn reports no reading at
-all: its worker forwards no usage, so the list is empty, `finalReport` is
-`unavailable`, and the scope and counter are `unknown` with
-`source-semantics-unknown` — an empty list of readings is not zero, and the
-provider's own counters are reported by nothing (#1834, unresolved).
+`xmd` beside it already says which build did. Its worker reads the backend's own
+readings and reports them the way the carried release does, so such a turn
+carries the same views with the same meanings, stated in the table below.
 
 Each reading is one source's own view, under the source's own counter names:
 
@@ -1516,6 +1526,7 @@ traced adapter release's view covers:
 | --- | --- | --- | --- |
 | Claude 0.70.0 | `main-loop`, `turn-total` | `broader-model-work`, `turn-total` | `partial`: subagent inclusion is unverified, absent counters are reported as zero, and reasoning is billed inside output |
 | Codex 1.8.0 | `last-request`, `snapshot` | `last-request`, `snapshot` | `partial`: only the final internal request is reported |
+| Codex, `xmd-bridge` | `last-request`, `snapshot` | `last-request`, `snapshot` | `partial`: the same reading, read from the same backend by XMD's own worker |
 
 Any other release reports `unknown` scope and counter with
 `source-semantics-unknown`. `finalReport` is `unavailable` when the turn ended
@@ -1724,18 +1735,28 @@ when it offered several options of one kind. An unoffered option and a
 cancellation answer `cancelled`, and the strict profile's refusal still selects
 a reject option by kind.
 
-**A provider a build answers for itself does not reach this policy.** Its worker
-(§Adapter snapshots) speaks the backend's own protocol, and answers the
-backend's approval requests inside itself with a method refusal: no
-`session/request_permission` arrives, no policy decides, no option is selected
-and the turn's retained audit stays empty. The sandbox the worker states for a
-turn is the carried adapter's own default preset, so what the backend may do
-without asking is unchanged; what is absent is the asking. What the backend does
-with a refused approval is not established here. This is a gap in what a worker
-carries and not a policy of its own: the policies above, their composition and
-every host that runs the carried archive are unchanged, and #1834 records the
-gap unresolved rather than settling whether such a build should answer for the
-provider at all.
+**A provider a build answers for itself reaches this policy too.** Its worker
+(§Adapter snapshots) speaks the backend's own protocol and turns each approval
+the backend asks about — a command, a set of edits, additional sandbox
+permissions — into one `session/request_permission` on the session that turn
+belongs to. The options are the ones the carried adapter offers for the
+decisions the backend stated, in the same order and with the same words, and the
+decision the selected option stands for is what the backend is told. The sandbox
+the worker states for a turn is the carried adapter's own default preset, so what
+the backend may do without asking is unchanged.
+
+Anything that is not a decision answers with the carried adapter's own fail-safe
+and grants nothing: cancel for a command or a set of edits, and no permissions at
+all for a sandbox permission request. That covers a request about a turn nobody
+is waiting on — a cancelled turn, a turn already past, a thread the worker does
+not hold — a policy that refuses, raises or cancels, and a decision set with no
+way to allow or no way to refuse, which is cancelled without asking anyone.
+
+Two decisions a host may add are not offered by a worker: an execpolicy
+amendment and a network policy amendment. A person deciding on such a build
+therefore cannot choose to stop being asked about commands sharing a prefix, or
+about a host, and is offered the remaining allow and refuse choices instead
+(#1834).
 
 ### The strict Agent profile
 
@@ -1980,14 +2001,16 @@ not itself a traced adapter release, so genuine upstream identity keeps
 precedence and a session saved by the worker and reopened against the carried
 archive persists nothing it did not genuinely defer. A worker carries the
 provider's model, reasoning effort and speed configuration, its turns,
-cancellation and agent message updates; it advertises neither embedded prompt
-context, images nor MCP transports. Permission requests, tool-call and usage
-updates, compaction, replayed history on load, sign-in and slash commands are
-**absent on a host that answers for the provider itself** — not served elsewhere,
-because that host runs no archive to serve them. §Permissions, §The permission
-audit a turn retains, §Live tool activity, §Confirmed context compactions and
-§Prompt usage state what each of those means for a turn, and #1834 records the
-whole of it as unresolved.
+cancellation and agent message updates, the approvals its backend asks about,
+the command, edit and tool activity it reports, the compactions it confirms and
+the token readings it reports; it advertises neither embedded prompt context,
+images nor MCP transports. Replayed history on load, sign-in, slash commands,
+plan review, steering, MCP servers and their elicitations, and the provider's
+failure dialect are **absent on a host that answers for the provider itself** —
+not served elsewhere, because that host runs no archive to serve them.
+§Permissions, §The permission audit a turn retains, §Live tool activity,
+§Confirmed context compactions and §Prompt usage state what a turn such a host
+ran reports, and what each of them still leaves to the archive (#1834).
 
 Claude's snapshot is generated during `deno task deps` from exact public
 adapter source, pinned SDK input and readable source patches. `deno task setup`

@@ -394,7 +394,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const state = join(xmd.directory, "codex-state");
     yield* ensureDir(join(state, "holders"));
     yield* ensureDir(join(state, "replies"));
-    for (const turn of [1, 2]) {
+    for (const turn of [1, 2, 3, 4]) {
       yield* writeTextFile(join(state, "replies", `${turn}.txt`), `scripted answer ${turn}`);
     }
     const provider = {
@@ -460,6 +460,122 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(record.agent_command).toMatch(/^node ".*index\.js"$/u);
     // Nothing was put on disk for it: the archive is what `node` would have run.
     expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
+
+    // The surface a carried adapter owns, answered by this worker instead. One
+    // scripted command approval decided by the host's own permission policy, the
+    // compactions the turn confirmed and the readings it reported — read back
+    // from the journal the run was asked to keep, which is where a host retains
+    // what a turn was granted.
+    const reading = (input: number, cached: number, output: number, reasoning: number) => ({
+      totalTokens: input + output,
+      inputTokens: input,
+      cachedInputTokens: cached,
+      outputTokens: output,
+      reasoningOutputTokens: reasoning,
+    });
+    const mediating = {
+      ...provider,
+      FAKE_CODEX_APPROVAL: "command",
+      FAKE_CODEX_COMPACTION: "1",
+      // Two internal requests in one turn: the second is the last reading.
+      FAKE_CODEX_TOKEN_USAGE: JSON.stringify([
+        { last: reading(100, 40, 10, 3), total: reading(100, 40, 10, 3), modelContextWindow: 1000 },
+        { last: reading(150, 90, 5, 2), total: reading(250, 130, 15, 5), modelContextWindow: 1000 },
+      ]),
+    };
+    const decided = function* (name: string, policy: string): Operation<Record<string, unknown>> {
+      const trace = join(xmd.directory, `${name}.jsonl`);
+      yield* writeTextFile(
+        join(xmd.directory, `${name}.md`),
+        `<Session name="standalone-codex">\n  <Prompt text="${name} question" />\n</Session>\n`,
+      );
+      const run = yield* xmd.run(
+        ["run", `${name}.md`, "--default-agent", "codex", policy, "--journal", trace, "--raw"],
+        mediating,
+      );
+      expect([name, run.code, run.stderr]).toEqual([name, 0, ""]);
+      const records = (yield* readTextFile(trace))
+        .split("\n")
+        .filter((line) => line.includes('"agent_prompt"'))
+        .map((line) => Object(Reflect.get(Object(JSON.parse(line)), "result")))
+        .map((result) => Object(Reflect.get(result, "value")));
+      expect([name, records.length]).toEqual([name, 1]);
+      return records[0]!;
+    };
+    /** The vocabulary a person chooses from, which is the adapter's own. */
+    const offered = [
+      { optionId: "allow_once", name: "Yes, proceed", kind: "allow_once" },
+      {
+        optionId: "allow_for_session",
+        name: "Yes, and don't ask again for this command in this session",
+        kind: "allow_always",
+      },
+      { optionId: "decline", name: "No, continue without running it", kind: "reject_once" },
+      {
+        optionId: "cancel",
+        name: "No, and tell Codex what to do differently",
+        kind: "reject_once",
+      },
+    ];
+    const retained = function (record: Record<string, unknown>, optionId: string): void {
+      expect(record["permissions"]).toEqual([
+        {
+          toolCallId: "approved-shell",
+          title: "Run command",
+          kind: "execute",
+          options: offered,
+          outcome: { outcome: "selected", optionId },
+        },
+      ]);
+      // Two reports of one compaction and one of another: two confirmations.
+      expect(record["contextCompactions"]).toBe(2);
+      const usage = Object(record["usage"]);
+      expect(Reflect.get(Object(usage["provenance"]), "adapter")).toEqual({
+        version: "xmd-bridge",
+      });
+      const readings = Array.isArray(usage["readings"]) ? usage["readings"] : [];
+      // The last internal request, net of cached input, with reasoning apart —
+      // and what the turn said it meant, rather than that it is unknown.
+      expect(readings.find((entry) => Reflect.get(Object(entry), "source") === "response")).toEqual(
+        {
+          source: "response",
+          scope: "last-request",
+          kind: "tokens",
+          counter: "snapshot",
+          tokens: {
+            totalTokens: 155,
+            inputTokens: 60,
+            cachedReadTokens: 90,
+            outputTokens: 5,
+            thoughtTokens: 2,
+          },
+        },
+      );
+      expect(readings.find((entry) => Reflect.get(Object(entry), "kind") === "context")).toEqual({
+        source: "update",
+        scope: "session",
+        kind: "context",
+        used: 155,
+        size: 1000,
+      });
+      const coverage = Object(usage["coverage"]);
+      expect(coverage["outerPrompt"]).toBe("partial");
+      expect(coverage["limitations"]).toEqual(expect.arrayContaining(["codex-last-request-only"]));
+      expect(coverage["limitations"]).not.toContain("source-semantics-unknown");
+    };
+    const approved = yield* decided("approved", "--approve-all");
+    retained(approved, "allow_once");
+    expect(approved["text"]).toContain("scripted answer 3");
+    const denied = yield* decided("denied", "--deny-all");
+    retained(denied, "decline");
+
+    // The command ran under the decision that allowed it and not under the one
+    // that refused it, which is what the backend did with the answer it got.
+    const answered = (yield* readTextFile(join(state, "events.jsonl")))
+      .split("\n")
+      .filter((line) => line.includes("approval-decision"))
+      .map((line) => Reflect.get(Object(JSON.parse(line)), "decision"));
+    expect(answered).toEqual(["accept", "decline"]);
 
     // The program this build states is the worker it was compiled from, and not
     // the source placeholder: the compile replaced it, and the launch above is

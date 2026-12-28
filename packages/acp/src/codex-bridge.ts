@@ -13,9 +13,19 @@
  * `thread/resume`, `model/list`, `turn/start` and `turn/interrupt`. Model,
  * effort and speed travel on `turn/start`.
  *
- * What it does not answer, each a boundary a carried adapter owns: permission
- * requests, tool-call and usage updates, compaction, history replay on load,
- * signing in, MCP servers, slash commands and the failure dialect.
+ * An approval the backend asks for is routed to the client's own ACP permission
+ * path, under the options and words the carried adapter offers for it, and the
+ * decision that comes back is the one the backend is told. Anything that is not
+ * a decision — a refused, cancelled or unanswerable request, a turn nobody is
+ * waiting on — grants nothing. Commands, edits and tool calls are reported as
+ * they happen, confirmed compactions once per identity, and token readings both
+ * live and on the response.
+ *
+ * What it does not answer, each a boundary a carried adapter owns: history
+ * replay on load, signing in, MCP servers and their elicitations, slash
+ * commands, plan review and the failure dialect. It states no execpolicy or
+ * network policy amendment among a command's decisions, and no diff, location
+ * or terminal output beside the activity it reports.
  */
 
 import { ensure, race, resource, sleep, spawn, suspend, useScope, withResolvers } from "effection";
@@ -61,16 +71,24 @@ function codexDialect(): { name: string; version: string } {
   return { name: snapshot.package, version: snapshot.version };
 }
 
-function objectAt(value: unknown, key: string): Json | undefined {
-  const member: unknown = Reflect.get(Object(value), key);
-  return typeof member === "object" && member !== null && !Array.isArray(member)
-    ? { ...member }
+function recordOf(value: unknown): Json | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? { ...value }
     : undefined;
+}
+
+function objectAt(value: unknown, key: string): Json | undefined {
+  return recordOf(Reflect.get(Object(value), key));
 }
 
 function stringAt(value: unknown, key: string): string | undefined {
   const member: unknown = Reflect.get(Object(value), key);
   return typeof member === "string" ? member : undefined;
+}
+
+function numberAt(value: unknown, key: string): number | undefined {
+  const member: unknown = Reflect.get(Object(value), key);
+  return typeof member === "number" && Number.isFinite(member) ? member : undefined;
 }
 
 function booleanAt(value: unknown, key: string): boolean | undefined {
@@ -285,6 +303,11 @@ function parseModel(value: unknown): CatalogModel | undefined {
 interface ActiveTurn {
   turnId: string | undefined;
   cancelled: boolean;
+  /** The compactions this turn has already confirmed, by the identity each carried. */
+  readonly compactions: Set<string>;
+  /** The first compaction identity this turn saw, which names an unidentified one. */
+  firstCompaction: string | undefined;
+  legacyCompaction: boolean;
   readonly completed: ReturnType<typeof withResolvers<Json>>;
 }
 
@@ -294,6 +317,14 @@ interface Session {
   effort: string | undefined;
   fastModeEnabled: boolean;
   turn: ActiveTurn | undefined;
+  /**
+   * The last internal request's reading, as the carried adapter keeps it.
+   *
+   * A thread's reading, not a turn's: the app-server reports it per internal
+   * request, and a response reports whichever was last. Nothing accumulates it,
+   * which is exactly the limitation the usage semantics state.
+   */
+  usage: Json | undefined;
 }
 
 /** What the carried adapter states about a workspace when it opens a thread. */
@@ -304,6 +335,290 @@ function trusted(cwd: string): Json {
 function titled(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
+
+/** What ACP calls the state one App Server item reports about itself. */
+const ITEM_STATUS: Readonly<Record<string, string>> = Object.freeze({
+  inProgress: "in_progress",
+  completed: "completed",
+});
+
+function itemStatus(item: Json): string {
+  return ITEM_STATUS[stringAt(item, "status") ?? ""] ?? "failed";
+}
+
+/** A command as a person reads it: the shell wrapper a host added is not part of it. */
+function strippedCommand(command: string): string {
+  const bare = command.replace(/^(?:\/bin\/)?(?:bash|zsh|sh)\s+(?:-[lc]+\s+)?/u, "");
+  return bare.startsWith("'") && bare.endsWith("'") ? bare.slice(1, -1) : bare;
+}
+
+/** The single action a command announced, when it announced exactly one. */
+function loneAction(item: Json): Json | undefined {
+  const actions = arrayAt(item, "commandActions");
+  return actions.length === 1 ? recordOf(actions[0]) : undefined;
+}
+
+function searchTitle(query: string | undefined, path: string | undefined): string {
+  if (query !== undefined && path !== undefined) {
+    return `Search for '${query}' in ${path}`;
+  }
+  if (query !== undefined) {
+    return `Search for '${query}'`;
+  }
+  if (path !== undefined) {
+    return `Search in '${path}'`;
+  }
+  return "Search";
+}
+
+/**
+ * One command the backend is running, as the tool call its activity belongs to.
+ *
+ * A command that announced exactly one thing it does is reported as that thing;
+ * anything else is a shell. The shell carries a terminal of its own named by the
+ * item, which is what makes it live shell activity to a client rather than a
+ * tool call that happens to run something.
+ */
+function commandCall(id: string, item: Json): Json {
+  const status = itemStatus(item);
+  const cwd = stringAt(item, "cwd") ?? "";
+  const action = loneAction(item);
+  const type = action === undefined ? "unknown" : stringAt(action, "type");
+  if (type === "read") {
+    const path = stringAt(action, "path") ?? "";
+    return {
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      status,
+      kind: "read",
+      title: `Read file '${path}'`,
+      locations: [{ path }],
+    };
+  }
+  if (type === "search") {
+    return {
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      status,
+      kind: "search",
+      title: searchTitle(stringAt(action, "query"), stringAt(action, "path")),
+    };
+  }
+  if (type === "listFiles") {
+    const path = stringAt(action, "path");
+    return {
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      status,
+      kind: "read",
+      title: path === undefined ? "List files" : `List files in '${path}'`,
+    };
+  }
+  const command = stringAt(action ?? item, "command") ?? "";
+  return {
+    sessionUpdate: "tool_call",
+    toolCallId: id,
+    status,
+    kind: "execute",
+    title: strippedCommand(command),
+    content: [{ type: "terminal", terminalId: id }],
+    rawInput: { command, cwd },
+    _meta: { terminal_info: { cwd, terminal_id: id } },
+  };
+}
+
+/** What a started item is, as activity, or nothing this worker reports for it. */
+function startedCall(item: Json): Json | undefined {
+  const id = stringAt(item, "id");
+  if (id === undefined) {
+    return undefined;
+  }
+  const type = stringAt(item, "type");
+  if (type === "commandExecution") {
+    return commandCall(id, item);
+  }
+  if (type === "fileChange") {
+    return {
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      title: "Editing files",
+      kind: "edit",
+      status: itemStatus(item),
+    };
+  }
+  if (type === "dynamicToolCall") {
+    return {
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      kind: "execute",
+      title: stringAt(item, "tool") ?? id,
+      status: itemStatus(item),
+      rawInput: { arguments: Reflect.get(item, "arguments") },
+    };
+  }
+  return undefined;
+}
+
+/** What a completed item is, as activity, or nothing this worker reports for it. */
+function completedCall(item: Json): Json | undefined {
+  const id = stringAt(item, "id");
+  if (id === undefined) {
+    return undefined;
+  }
+  const reported = stringAt(item, "status");
+  const status = reported === "completed" ? "completed" : "failed";
+  const type = stringAt(item, "type");
+  if (type === "commandExecution") {
+    if (reported === "inProgress") {
+      return undefined;
+    }
+    return {
+      sessionUpdate: "tool_call_update",
+      toolCallId: id,
+      status,
+      rawOutput: {
+        formatted_output: stringAt(item, "aggregatedOutput") ?? "",
+        exit_code: numberAt(item, "exitCode") ?? null,
+      },
+    };
+  }
+  if (type === "fileChange" || type === "dynamicToolCall") {
+    return { sessionUpdate: "tool_call_update", toolCallId: id, status };
+  }
+  return undefined;
+}
+
+/** One reading as the carried adapter counts it: input net of its cached part. */
+function tokenCount(reading: Json | undefined): Json | undefined {
+  if (reading === undefined) {
+    return undefined;
+  }
+  const input = numberAt(reading, "inputTokens") ?? 0;
+  const cached = numberAt(reading, "cachedInputTokens") ?? 0;
+  return {
+    totalTokens: numberAt(reading, "totalTokens") ?? 0,
+    inputTokens: input - cached,
+    cachedInputTokens: cached,
+    outputTokens: numberAt(reading, "outputTokens") ?? 0,
+    reasoningOutputTokens: numberAt(reading, "reasoningOutputTokens") ?? 0,
+  };
+}
+
+/** The same reading under the names a prompt response reports usage with. */
+function promptUsage(count: Json): Json {
+  return {
+    totalTokens: count["totalTokens"],
+    inputTokens: count["inputTokens"],
+    cachedReadTokens: count["cachedInputTokens"],
+    outputTokens: count["outputTokens"],
+    thoughtTokens: count["reasoningOutputTokens"],
+  };
+}
+
+/** One decision the host offered, under the option a client selects it by. */
+interface Decision {
+  readonly option: Json;
+  readonly decision: unknown;
+}
+
+function choice(optionId: string, name: string, kind: string, decision: unknown): Decision {
+  return { option: { optionId, name, kind }, decision };
+}
+
+/** Where each kind of answer belongs in a list a person reads: allowing first. */
+const OPTION_ORDER: Readonly<Record<string, number>> = Object.freeze({
+  allow_once: 0,
+  allow_always: 1,
+});
+
+function optionOrder(decision: Decision): number {
+  return OPTION_ORDER[String(decision.option["kind"])] ?? 2;
+}
+
+/** What a command approval is called, from the one action the command announced. */
+function commandTitle(params: Json): string {
+  const actions = arrayAt(params, "commandActions");
+  const type = stringAt(recordOf(actions[0]), "type");
+  if (type === "read") {
+    return actions.length === 1 ? "Read file" : "Run command with file reads";
+  }
+  if (type === "listFiles") {
+    return "List files";
+  }
+  if (type === "search") {
+    return "Search files";
+  }
+  return "Run command";
+}
+
+/** The decisions a host offers for a command when it states none itself. */
+function defaultDecisions(params: Json): unknown[] {
+  if (objectAt(params, "additionalPermissions") !== undefined) {
+    return ["accept", "cancel"];
+  }
+  return ["accept", "acceptForSession", "decline", "cancel"];
+}
+
+/**
+ * One command's authoritative decision set, as the options to select from.
+ *
+ * Each option is the one the carried adapter offers for that decision, with its
+ * own words, ordered the way it orders them. A decision this worker cannot
+ * spell — the execpolicy and network policy amendments a host may add — is left
+ * out rather than guessed at. A set that then has no way to allow or no way to
+ * refuse is not a choice at all, and the caller cancels instead of asking.
+ */
+function commandDecisions(params: Json): Decision[] | undefined {
+  const stated: unknown = params["availableDecisions"];
+  const decisions = stated === undefined || stated === null ? defaultDecisions(params) : stated;
+  if (!Array.isArray(decisions) || decisions.length === 0) {
+    return undefined;
+  }
+  const network = objectAt(params, "networkApprovalContext") !== undefined;
+  const permissions = objectAt(params, "additionalPermissions") !== undefined;
+  const sessionName = (): string => {
+    if (network) {
+      return "Yes, and allow this host for this conversation";
+    }
+    if (permissions) {
+      return "Yes, and allow these permissions for this session";
+    }
+    return "Yes, and don't ask again for this command in this session";
+  };
+  const offered = decisions.flatMap((decision) => {
+    if (decision === "accept") {
+      const name = network ? "Yes, just this once" : "Yes, proceed";
+      return [choice("allow_once", name, "allow_once", decision)];
+    }
+    if (decision === "acceptForSession") {
+      return [choice("allow_for_session", sessionName(), "allow_always", decision)];
+    }
+    if (decision === "decline") {
+      return [choice("decline", "No, continue without running it", "reject_once", decision)];
+    }
+    if (decision === "cancel") {
+      return [
+        choice("cancel", "No, and tell Codex what to do differently", "reject_once", decision),
+      ];
+    }
+    return [];
+  });
+  offered.sort((left, right) => optionOrder(left) - optionOrder(right));
+  const ids = offered.map(({ option }) => option["optionId"]);
+  const allows = offered.some(({ option }) => String(option["kind"]).startsWith("allow"));
+  const refuses = offered.some(({ option }) => String(option["kind"]).startsWith("reject"));
+  return allows && refuses && new Set(ids).size === ids.length ? offered : undefined;
+}
+
+/** What a command or an edit is answered with when no decision was reached. */
+const CANCELLED: Json = Object.freeze({ decision: "cancel" });
+
+/** What a request for additional sandbox permissions is answered with likewise. */
+const UNGRANTED: Json = Object.freeze({
+  permissions: {},
+  scope: "turn",
+  strictAutoReview: false,
+});
 
 /**
  * Start the host CLI's app-server, as the only child this worker ever has.
@@ -510,6 +825,7 @@ export function* runCodexBridge(build: string): Operation<void> {
       effort,
       fastModeEnabled: stringAt(answer, "serviceTier") === "fast",
       turn: undefined,
+      usage: undefined,
     };
     sessions.set(threadId, session);
     return { configOptions: configOptions(session), _meta: { agentSessionId: threadId } };
@@ -589,6 +905,228 @@ export function* runCodexBridge(build: string): Operation<void> {
     acp?.notify("session/update", { sessionId: session.threadId, update: body });
   }
 
+  /**
+   * Ask the client to decide one thing the app-server asked about a turn.
+   *
+   * Nobody is asked when nobody is waiting: a thread this worker does not hold,
+   * a turn it has no prompt for, a turn already cancelled, or a turn other than
+   * the one the request named. A client that refuses, errs or cancels reaches
+   * the same answer — no decision — which every caller turns into the carried
+   * adapter's own fail-safe rather than into an approval.
+   */
+  function* decided(
+    params: Json,
+    toolCall: Json,
+    title: string,
+    options: readonly Decision[],
+  ): Operation<unknown> {
+    const session = sessions.get(stringAt(params, "threadId") ?? "");
+    const turn = session?.turn;
+    const turnId = stringAt(params, "turnId");
+    if (session === undefined || turn === undefined || turn.cancelled) {
+      return undefined;
+    }
+    if (turnId !== undefined && turn.turnId !== undefined && turn.turnId !== turnId) {
+      return undefined;
+    }
+    const peer = acp;
+    if (peer === undefined) {
+      return undefined;
+    }
+    const reason = stringAt(params, "reason")?.trim();
+    try {
+      const answer = yield* peer.request("session/request_permission", {
+        sessionId: session.threadId,
+        toolCall,
+        options: options.map(({ option }) => option),
+        _meta: {
+          permission: {
+            version: 1,
+            title,
+            ...(reason === undefined || reason === "" ? {} : { description: reason }),
+          },
+        },
+      });
+      const outcome = objectAt(answer, "outcome") ?? {};
+      if (stringAt(outcome, "outcome") !== "selected") {
+        return undefined;
+      }
+      const selected = stringAt(outcome, "optionId");
+      return options.find(({ option }) => option["optionId"] === selected)?.decision;
+    } catch {
+      // A client that could not be asked decided nothing, and a turn that keeps
+      // running on an unanswered request is worse than one that does not.
+      return undefined;
+    }
+  }
+
+  /** Decide one command the backend asked about before running it. */
+  function* commandApproval(params: Json): Operation<Json> {
+    const options = commandDecisions(params);
+    if (options === undefined) {
+      return CANCELLED;
+    }
+    const network = objectAt(params, "networkApprovalContext");
+    const host = stringAt(network, "host");
+    const protocol = stringAt(network, "protocol");
+    const command = stringAt(params, "command");
+    const cwd = stringAt(params, "cwd");
+    const permissions = objectAt(params, "additionalPermissions");
+    const rawInput: Json = {
+      ...(command === undefined ? {} : { command: strippedCommand(command) }),
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(protocol === "http" || protocol === "https" ? { url: `${protocol}://${host}` } : {}),
+      ...(permissions === undefined ? {} : { additionalPermissions: permissions }),
+    };
+    const decision = yield* decided(
+      params,
+      {
+        toolCallId: stringAt(params, "itemId") ?? "",
+        kind: "execute",
+        status: "pending",
+        title:
+          network === undefined ? commandTitle(params) : `${protocol} network access to ${host}`,
+        ...(Object.keys(rawInput).length === 0 ? {} : { rawInput }),
+      },
+      network === undefined ? "Run command?" : "Allow network access?",
+      options,
+    );
+    return typeof decision === "string" ? { decision } : CANCELLED;
+  }
+
+  /** Decide one set of edits the backend asked about before writing them. */
+  function* fileChangeApproval(params: Json): Operation<Json> {
+    const decision = yield* decided(
+      params,
+      {
+        toolCallId: stringAt(params, "itemId") ?? "",
+        kind: "edit",
+        status: "pending",
+        title: "Edit files",
+      },
+      "Make edits?",
+      [
+        choice("allow_once", "Yes, proceed", "allow_once", "accept"),
+        choice(
+          "allow_for_session",
+          "Yes, and don't ask again for these files",
+          "allow_always",
+          "acceptForSession",
+        ),
+        choice("cancel", "No, and tell Codex what to do differently", "reject_once", "cancel"),
+      ],
+    );
+    return typeof decision === "string" ? { decision } : CANCELLED;
+  }
+
+  /**
+   * Decide one set of additional sandbox permissions the backend asked for.
+   *
+   * What is granted is what was asked for and nothing else, under the scope the
+   * selected option names. Every other answer grants nothing at all.
+   */
+  function* permissionsApproval(params: Json): Operation<Json> {
+    const asked = objectAt(params, "permissions") ?? {};
+    const granted = recordOf(
+      yield* decided(
+        params,
+        {
+          toolCallId: stringAt(params, "itemId") ?? "",
+          kind: "other",
+          status: "pending",
+          title: "Additional sandbox permissions",
+          rawInput: {
+            permissions: asked,
+            cwd: params["cwd"],
+            environmentId: params["environmentId"],
+          },
+        },
+        "Grant permissions?",
+        [
+          choice(
+            "allow_permissions_turn",
+            "Yes, grant these permissions for this turn",
+            "allow_once",
+            {
+              scope: "turn",
+              strictAutoReview: false,
+            },
+          ),
+          choice(
+            "allow_permissions_turn_strict_auto_review",
+            "Yes, grant for this turn with strict auto review",
+            "allow_once",
+            { scope: "turn", strictAutoReview: true },
+          ),
+          choice(
+            "allow_permissions_session",
+            "Yes, grant these permissions for this session",
+            "allow_always",
+            { scope: "session", strictAutoReview: false },
+          ),
+          choice(
+            "reject_permissions",
+            "No, continue without permissions",
+            "reject_once",
+            undefined,
+          ),
+        ],
+      ),
+    );
+    if (granted === undefined) {
+      return UNGRANTED;
+    }
+    const network = objectAt(asked, "network");
+    const fileSystem = objectAt(asked, "fileSystem");
+    return {
+      permissions: {
+        ...(network === undefined ? {} : { network }),
+        ...(fileSystem === undefined ? {} : { fileSystem }),
+      },
+      ...granted,
+    };
+  }
+
+  /**
+   * Confirm one compaction, once per identity, for the turn that saw it.
+   *
+   * An unidentified report — the one a host sends about the thread rather than
+   * about an item — names the turn's first identity, and is confirmed only when
+   * no identified one already has been. This is the carried adapter's own rule,
+   * and it is what keeps one compaction from being counted twice by a host that
+   * reports it both ways.
+   */
+  function compacted(session: Session, id: string | undefined): void {
+    const turn = session.turn;
+    if (turn === undefined) {
+      return;
+    }
+    if (id === undefined) {
+      if (turn.legacyCompaction || turn.compactions.size > 0) {
+        return;
+      }
+      turn.legacyCompaction = true;
+      update(session, {
+        sessionUpdate: "compaction_update",
+        compactionId: turn.firstCompaction ?? "legacy",
+        status: "completed",
+      });
+      return;
+    }
+    if (turn.compactions.has(id)) {
+      return;
+    }
+    turn.compactions.add(id);
+    if (turn.compactions.size === 1 && turn.legacyCompaction) {
+      return;
+    }
+    update(session, {
+      sessionUpdate: "compaction_update",
+      compactionId: id,
+      status: "completed",
+    });
+  }
+
   function* interrupt(session: Session, turn: ActiveTurn): Operation<void> {
     try {
       yield* (yield* appServer()).request("turn/interrupt", {
@@ -614,6 +1152,9 @@ export function* runCodexBridge(build: string): Operation<void> {
     const turn: ActiveTurn = {
       turnId: undefined,
       cancelled: false,
+      compactions: new Set<string>(),
+      firstCompaction: undefined,
+      legacyCompaction: false,
       completed: withResolvers<Json>(),
     };
     session.turn = turn;
@@ -657,7 +1198,19 @@ export function* runCodexBridge(build: string): Operation<void> {
         // A cancelled turn completed nothing, so it names no completed turn.
         return { stopReason: "cancelled" };
       }
-      return { stopReason: "end_turn", _meta: { codex: { turnId: stringAt(final, "id") } } };
+      const reading = session.usage;
+      return {
+        stopReason: "end_turn",
+        usage: reading === undefined ? null : promptUsage(reading),
+        _meta: {
+          quota: {
+            ...(reading === undefined ? {} : { token_count: reading }),
+            model_usage:
+              reading === undefined ? [] : [{ model: session.model, token_count: reading }],
+          },
+          codex: { turnId: stringAt(final, "id") },
+        },
+      };
     } finally {
       session.turn = undefined;
     }
@@ -699,6 +1252,52 @@ export function* runCodexBridge(build: string): Operation<void> {
       });
       return;
     }
+    if (method === "item/started") {
+      const item = objectAt(params, "item") ?? {};
+      if (stringAt(item, "type") === "contextCompaction") {
+        const turn = session.turn;
+        if (turn !== undefined) {
+          turn.firstCompaction ??= stringAt(item, "id");
+        }
+        return;
+      }
+      const started = startedCall(item);
+      if (started !== undefined) {
+        update(session, started);
+      }
+      return;
+    }
+    if (method === "item/completed") {
+      const item = objectAt(params, "item") ?? {};
+      if (stringAt(item, "type") === "contextCompaction") {
+        compacted(session, stringAt(item, "id"));
+        return;
+      }
+      const finished = completedCall(item);
+      if (finished !== undefined) {
+        update(session, finished);
+      }
+      return;
+    }
+    if (method === "thread/compacted") {
+      compacted(session, undefined);
+      return;
+    }
+    if (method === "thread/tokenUsage/updated") {
+      const reported = objectAt(params, "tokenUsage") ?? {};
+      const last = tokenCount(objectAt(reported, "last"));
+      if (last !== undefined) {
+        session.usage = last;
+      }
+      const used = numberAt(last, "totalTokens");
+      const size = numberAt(reported, "modelContextWindow");
+      // Occupancy only: a window a host reports as absent or empty is not one a
+      // client can show a reading against.
+      if (used !== undefined && size !== undefined && size > 0) {
+        update(session, { sessionUpdate: "usage_update", used, size });
+      }
+      return;
+    }
     if (method === "turn/completed") {
       const completed = objectAt(params, "turn") ?? {};
       const turn = session.turn;
@@ -718,8 +1317,17 @@ export function* runCodexBridge(build: string): Operation<void> {
         throw new Error("the Codex app-server was started without its own standard streams");
       }
       const peer = yield* usePeer(child.stdout, child.stdin, {
-        // Approval requests and tool calls are the boundary this worker does not own.
-        *request(method) {
+        *request(method, params) {
+          if (method === "item/commandExecution/requestApproval") {
+            return yield* commandApproval(params);
+          }
+          if (method === "item/fileChange/requestApproval") {
+            return yield* fileChangeApproval(params);
+          }
+          if (method === "item/permissions/requestApproval") {
+            return yield* permissionsApproval(params);
+          }
+          // MCP elicitation and a tool's own questions stay a carried boundary.
           throw new Refusal(-32601, `this worker answers no ${method} request`);
         },
         notification: fromAppServer,

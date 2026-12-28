@@ -21,6 +21,7 @@ import { useBunReplTerminal } from "./bun-repl-terminal.ts";
 import { RunTerminal } from "./run-profile.ts";
 import { readInputStream } from "./standard-input.ts";
 import { importPluginModule } from "./host-plugin-modules.ts";
+import type { PromptUsageHost } from "@executablemd/acp";
 import type { UpgradeAssembly } from "./upgrade.ts";
 import { useBunMachineSessions } from "./session-coordinator.ts";
 import { installBunEvalModules } from "./bun-eval-modules.ts";
@@ -52,6 +53,14 @@ export interface BunHost {
   readonly binary?: string;
   /** The ACP workers this copy serves itself, from a copy that carries them. */
   readonly bridges?: AcpBridgeWorkers;
+  /**
+   * Where a turn this copy runs says its usage was produced.
+   *
+   * Stated by the entrypoint, because only it knows what this copy is. A copy
+   * that states none reports no usage at all, which is what a source checkout
+   * running under Bun does.
+   */
+  readonly usage?: PromptUsageHost;
   readonly upgrade: UpgradeAssembly;
 }
 
@@ -176,6 +185,7 @@ export async function runBunHost(host: BunHost): Promise<void> {
         {
           ...useBunMachineSessions(),
           ...(bridges === undefined ? {} : { adapterBridges: bridges }),
+          ...(host.usage === undefined ? {} : { usage: host.usage }),
         },
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );

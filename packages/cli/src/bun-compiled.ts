@@ -30,6 +30,8 @@ await runBunHost({
     build: `${XMD_VERSION}+${BRIDGE_PROGRAM}`,
     workers: { codex: () => runCodexBridge(XMD_VERSION) },
   },
+  // A standalone executable, which is what its upgrade provenance calls it too.
+  usage: { host: "compiled", xmd: { version: XMD_VERSION } },
   upgrade: {
     provenance: process.platform === "win32" ? "compiled-windows" : "compiled",
     currentVersion: XMD_VERSION,
