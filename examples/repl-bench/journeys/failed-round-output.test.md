@@ -25,18 +25,21 @@ Two parcels weighed.
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="1 ×" row={numbers} />
 
-        {/* Command output keeps its place between the Output and the error */}
+        {/* Output reads in document order: the command where it ran, the text after it, then the error */}
         <Terminal.WaitForText text="Round 1" row={2} />
         <Terminal.WaitForText text="× failed" row={2} />
         {/* Source above shows the same text as written; Output's text starts under its heading */}
         <Terminal.WaitForText text="Output ──" as="out" />
-        <Terminal.WaitForText text="Command stdout" column={out.column} as="command" />
+        {/* Read from Output's first row: the command's channel stands first, over what it wrote */}
+        <Terminal.Scroll at={{row:out.row + 1,column:out.column}} delta={-20} />
+        <Terminal.WaitForText text="Command stdout" at={{row:out.row + 1,column:out.column}} as="command" />
+        <Terminal.WaitForText text="Scanned bay 6" column={out.column} as="wrote" />
+        <AssertEquals actual={wrote.row > command.row} expected={true} />
+        {/* Read on to Output's end: the text it rendered after the command, then the error */}
+        <Terminal.Scroll at={{row:out.row + 1,column:out.column}} delta={20} />
         <Terminal.WaitForText text="failed: The third parcel is gone." column={out.column} as="reason" />
-        <AssertEquals actual={command.row < reason.row} expected={true} />
-        {/* Output follows its end; read up through its own rows to what it rendered first */}
-        <Terminal.Scroll at={{row:out.row + 1,column:out.column}} delta={-3} />
         <Terminal.WaitForText text="Two parcels weighed." column={out.column} as="rendered" />
-        <AssertEquals actual={rendered.row > out.row} expected={true} />
+        <AssertEquals actual={out.row < rendered.row && rendered.row < reason.row} expected={true} />
         <Terminal.Screenshot name={"just-failed-" + size.join("x")} />
 
         {/* Nothing rendered: the outcome, then the error */}
