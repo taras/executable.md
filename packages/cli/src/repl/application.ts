@@ -8576,11 +8576,15 @@ export function focusSettled(
   if (shown !== undefined && panelEntry !== undefined) {
     const running = outputRunning(view, panelEntry);
     const step = running.length === 1 ? running[0] : running.length === 0 ? held?.step : undefined;
+    // An Output read from its first row, holding no place and following no
+    // step, is where it opens anyway: nothing is kept for it.
+    const opening = held === undefined && step === undefined && outputWindow?.from === 0;
     if (
-      held?.row !== shown.row ||
-      held.step !== step ||
-      held.near?.row !== shown.near?.row ||
-      held.near?.delta !== shown.near?.delta
+      !opening &&
+      (held?.row !== shown.row ||
+        held.step !== step ||
+        held.near?.row !== shown.near?.row ||
+        held.near?.delta !== shown.near?.delta)
     ) {
       state = {
         ...state,
