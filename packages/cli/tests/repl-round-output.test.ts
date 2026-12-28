@@ -413,4 +413,113 @@ describe("Round Output in document order", () => {
     ).toBe(true);
     expect(final.some((row) => row.includes("captured note."))).toBe(false);
   });
+
+  it("follows one running step's latest line, holds for several, and keeps the top row", function* () {
+    const source = [
+      "Before the parcels.",
+      "",
+      "```sh exec",
+      "solo-command",
+      "```",
+      "",
+      "<All>",
+      "<Spawn>",
+      "```sh exec",
+      "upper-command",
+      "```",
+      "</Spawn>",
+      "<Spawn>",
+      "```sh exec",
+      "lower-command",
+      "```",
+      "</Spawn>",
+      "</All>",
+    ].join("\n");
+    // Each command writes its batches in turn, waiting at a gate before each one.
+    const encoder = new TextEncoder();
+    const batches = (name: string, counts: readonly number[]) => {
+      let written = 0;
+      return counts.map((count) => {
+        const lines = Array.from(
+          { length: count },
+          () => `${name}-${String(++written).padStart(2, "0")}`,
+        );
+        return { lines, gate: withResolvers<void>(), wrote: withResolvers<void>() };
+      });
+    };
+    const scripts: Record<string, ReturnType<typeof batches>> = {
+      "solo-command": batches("s", [8, 0]),
+      "upper-command": batches("u", [4, 4, 1, 0]),
+      "lower-command": batches("l", [6, 0]),
+    };
+    const started = { upper: withResolvers<void>(), lower: withResolvers<void>() };
+    yield* API.Process.around({
+      *exec([options]) {
+        const name = options.command.at(-1)?.trim() ?? "";
+        if (name === "upper-command") {
+          started.upper.resolve();
+        } else if (name === "lower-command") {
+          started.lower.resolve();
+        }
+        for (const batch of scripts[name] ?? []) {
+          yield* batch.gate.operation;
+          for (const line of batch.lines) {
+            yield* Stdio.operations.stdout(encoder.encode(`${line}\n`));
+          }
+          batch.wrote.resolve();
+        }
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const { "solo-command": solo, "upper-command": upper, "lower-command": lower } = scripts;
+    const page = yield* useReplPage({ size: { columns: 72, rows: 24 } });
+    yield* submit(page, source);
+    const top = (one: ScreenReading) => outputRows(one)[0];
+    const shows = (one: ScreenReading, line: string) => outputRows(one).includes(line);
+    /** Release a batch and wait for the frame drawn after it was written. */
+    function* write(batch: (typeof solo)[number]): Operation<ScreenReading> {
+      const before = page.screen().index;
+      batch.gate.resolve();
+      yield* batch.wrote.operation;
+      return yield* page.until("the frame after the batch", (one) => one.index > before);
+    }
+
+    // One step running: Output follows its latest line.
+    yield* write(solo[0]);
+    const alone = yield* page.until("s-08 in Output", (one) => shows(one, "s-08"));
+    expect(shows(alone, "s-01")).toBe(false);
+
+    // Two running: Output stays where it is while both write.
+    solo[1].gate.resolve();
+    yield* started.upper.operation;
+    yield* started.lower.operation;
+    const index = page.screen().index;
+    const parallel = yield* page.until("the reading with both running", (one) => one.index > index);
+    yield* write(upper[0]);
+    const both = yield* write(lower[0]);
+    expect(top(both)).toBe(top(parallel));
+    expect(shows(both, "l-06")).toBe(false);
+
+    // At the end the lower step's lines are read; the upper step's new lines
+    // arrive above them and the rows being read keep their place.
+    const heading = outputHeading(both);
+    yield* page.wheel("down", { row: heading + 2, column: 6 }, 20);
+    const end = yield* page.until("Output at its end", (one) => shows(one, "l-06"));
+    const grown = yield* write(upper[1]);
+    expect(outputRows(grown).slice(0, 4)).toEqual(outputRows(end).slice(0, 4));
+    expect(shows(grown, "u-08")).toBe(false);
+
+    // With only the upper step running, its latest line is followed even though
+    // the lower step's lines end the Output.
+    lower[1].gate.resolve();
+    yield* page.until("the upper step's latest line", (one) => shows(one, "u-08"));
+    yield* write(upper[2]);
+    const followed = yield* page.until("u-09 followed", (one) => shows(one, "u-09"));
+    expect(shows(followed, "l-06")).toBe(false);
+
+    // Settling keeps the reading where it is.
+    upper[3].gate.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    expect(outputRows(settled).slice(0, 4)).toEqual(outputRows(followed).slice(0, 4));
+  });
 });
