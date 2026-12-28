@@ -48,7 +48,7 @@ const ONE = "packages/alpha/tests/one.test.ts";
 const TWO = "packages/alpha/tests/two.test.ts";
 const THREE = "packages/beta/tests/three.test.ts";
 const DENO_MANUAL_ONLY_IGNORE =
-  "--ignore=packages/workflow/tests/**,!packages/workflow/tests/xmd-artifact.test.ts";
+  "--ignore=**/packages/workflow/tests/**,!**/packages/workflow/tests/xmd-artifact.test.ts";
 const SUITE = "examples/adversarial-implementation/tests/Implementation.test.md";
 const AFFECTED_MARKDOWN_SUITES = [
   "ProductionRole",
@@ -567,8 +567,56 @@ describe("the local Deno suite", () => {
     ).toEqual([
       line({
         command: "deno",
-        arguments: [...NATIVE, "packages/workflow/tests/workflow-definition.test.ts"],
+        arguments: [
+          ...NATIVE,
+          `${DENO_MANUAL_ONLY_IGNORE},!**/packages/workflow/tests/workflow-definition.test.ts`,
+          "packages/workflow/tests/workflow-definition.test.ts",
+        ],
       }),
+    ]);
+  });
+
+  it("keeps only individually named Workflow files in a mixed directory selection", function* () {
+    const named = "packages/workflow/tests/workflow-definition.test.ts";
+    const artifact = "packages/workflow/tests/xmd-artifact.test.ts";
+    const launches = (yield* local(["packages/workflow/tests/", `./${named}`])).launches;
+    expect(launches).toEqual([
+      line({
+        command: "deno",
+        arguments: [
+          ...NATIVE,
+          `${DENO_MANUAL_ONLY_IGNORE},!**/${named}`,
+          "packages/workflow/tests/",
+          `./${named}`,
+        ],
+      }),
+    ]);
+    expect(launches[0]).toContain(artifact);
+  });
+
+  it("does not turn a quoted wildcard into a Workflow exception", function* () {
+    const wildcard = "packages/workflow/tests/*.test.ts";
+    expect((yield* local([wildcard])).launches).toEqual([
+      line({
+        command: "deno",
+        arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, wildcard],
+      }),
+    ]);
+  });
+
+  it("normalizes individually named paths and ignores test arguments after --", function* () {
+    const named = "packages/workflow/tests/workflow-definition.test.ts";
+    const normalized = `./packages/workflow/tests/nested/../${named.split("/").at(-1)}`;
+    for (const path of [normalized, named.replaceAll("/", "\\")]) {
+      expect((yield* local([path])).launches).toEqual([
+        line({
+          command: "deno",
+          arguments: [...NATIVE, `${DENO_MANUAL_ONLY_IGNORE},!**/${named}`, path],
+        }),
+      ]);
+    }
+    expect((yield* local(["--", named])).launches).toEqual([
+      line({ command: "deno", arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, "--", named] }),
     ]);
   });
 
