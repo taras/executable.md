@@ -10,6 +10,7 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
   pasteDraft,
+  pressNumber,
   RAIL,
   railMark,
   sendMessage,
@@ -404,5 +405,27 @@ describe("Round Source and Output panels", () => {
         .some((row) => row.slice(column).includes("PARTIAL_REPLY_WITNESS")),
     ).toBe(true);
     page.repl.fake.releaseDeltas();
+  });
+
+  it("says an older Round's position on its title above both readings", function* () {
+    const page = yield* useReplPage({ size: MEDIUM });
+    for (const [order, text] of [
+      [1, "First answer."],
+      [2, "Second answer."],
+    ] as const) {
+      yield* pasteDraft(page, `<Output>${text}</Output>`);
+      yield* page.press("Submit", { onRow: "Discard" });
+      yield* page.until(`Round ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
+    }
+    yield* pressNumber(page, 1);
+    const older = yield* page.until(
+      "the older Round's title",
+      (one) => one.rows[2].includes("Round 1") && stackedHeading(one) > 2,
+    );
+    // Its number out of the current total, where the title row has room.
+    expect(older.rows[2]).toMatch(/Round 1\s.*\b1\/2\b/);
+    expect(between(older, stackedHeading(older), older.rows.length).join("\n")).toContain(
+      "First answer.",
+    );
   });
 });

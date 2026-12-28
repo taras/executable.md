@@ -18937,8 +18937,10 @@ function workspaceHeadings(
     state.style.role === "lifecycle-active" &&
     view.selection.ancestry.length <= 1;
   const sides = sidesShown(view);
+  // A Round read in its own panels says its position as a tabbed one did; a
+  // receipt's two readings do not.
   const readingRound =
-    !sides &&
+    (!sides || roundPanelsShown(view)) &&
     (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
