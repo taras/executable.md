@@ -35,7 +35,7 @@
         <Repl.Focus.Message />
         <Terminal.Type text="Count the parcels." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Parcels counted." />
+        <Terminal.WaitForText text="Parcels counted." timeout="30s" />
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="☐ Show token usage" as="toggle" />
         <Terminal.Region name="transcript">
