@@ -25,6 +25,7 @@
 
 import type { ReplCommandChunk } from "./command-output.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
+import { RESERVED_STRUCTURAL } from "@executablemd/core";
 import type { SourcePosition } from "@executablemd/core";
 import type { TerminalPassage } from "@executablemd/core/host";
 
@@ -64,8 +65,14 @@ export interface ReplOutputBand {
 /** Elements whose children's text reaches their own output unchanged and in order. */
 const IN_PLACE = new Set(["All", "Spawn", "Dir", "Loop", "Each", "If", "Else", "Switch", "Case"]);
 
-/** Elements that only hold other steps, and so have no band of their own. */
-const CONTAINERS = IN_PLACE;
+/**
+ * Whether an element only holds other steps: one of the language's structural
+ * constructs, or a fixed folder. Between its steps it is doing nothing of its
+ * own, so it is never a running step itself.
+ */
+function holdsSteps(name: string): boolean {
+  return RESERVED_STRUCTURAL.has(name) || name === "Dir";
+}
 
 interface Step {
   readonly key: string;
@@ -551,32 +558,33 @@ function within(
 
 /**
  * The innermost steps still running: each a call or block run with no running
- * step beneath it, so a container counts only while nothing inside it runs.
+ * step beneath it. A construct that only holds steps is never one, even
+ * between its steps, so the bands, the Round's count and what Output follows
+ * all read this one set.
  */
 export function runningSteps(reading: ReplLifecycleReading): readonly string[] {
   const running = [
     ...reading.occurrences.flatMap((one) =>
       one.phase === "enter" || one.phase === "active" || one.phase === "exit"
-        ? [{ key: one.key, parent: one.parent }]
+        ? [{ key: one.key, parent: one.parent, holds: holdsSteps(one.name) }]
         : [],
     ),
     ...(reading.blocks ?? []).flatMap((one) =>
-      one.phase === "active" && one.key !== undefined ? [{ key: one.key, parent: one.parent }] : [],
+      one.phase === "active" && one.key !== undefined
+        ? [{ key: one.key, parent: one.parent, holds: false }]
+        : [],
     ),
   ];
   const parents = new Set(running.map((one) => one.parent));
-  return running.filter((one) => !parents.has(one.key)).map((one) => one.key);
+  return running.filter((one) => !one.holds && !parents.has(one.key)).map((one) => one.key);
 }
 
-/**
- * The bands of a Round's innermost running steps, by step, in the order they
- * started. A container holds steps rather than being one, so it has none.
- */
+/** The bands of a Round's innermost running steps, by step, in the order they started. */
 export function runningBands(reading: ReplLifecycleReading): ReadonlyMap<string, ReplOutputBand> {
   const running = new Set(runningSteps(reading));
   const bands = new Map<string, ReplOutputBand>();
   for (const one of reading.occurrences) {
-    if (running.has(one.key) && !CONTAINERS.has(one.name)) {
+    if (running.has(one.key)) {
       bands.set(one.key, {
         step: one.key,
         name: one.name,
