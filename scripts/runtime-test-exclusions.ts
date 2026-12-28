@@ -144,12 +144,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/414",
   },
   {
-    path: "scripts/tests/publish-workflow-generator.test.ts",
-    reason:
-      "runs scripts/gen-publish-workflow.md through the xmd CLI with Deno.execPath(); the document is executed by Deno only",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/workflow/tests/workflow-run-storage.test.ts",
     reason:
       "the subject is the Deno workflow-run storage adapter, which opens `node:sqlite`. The provider-neutral contracts it sits on are covered portably by workflow-definition.test.ts",

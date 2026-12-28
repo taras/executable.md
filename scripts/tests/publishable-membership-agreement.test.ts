@@ -18,16 +18,14 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
-import { cliCommand, cliRuntime } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { symlink } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { publishableMembers } from "../lib/publishable-members.ts";
+import { launchPublishWorkflowGenerator } from "./support/publish-workflow-fixture.ts";
 
 const repoRoot = new URL("../../", import.meta.url);
 
@@ -130,37 +128,7 @@ function* fromPreflight(root: URL): Operation<string[]> {
 
 /** The members the real generator writes publish jobs for. */
 function* fromGenerator(root: URL): Operation<string[]> {
-  yield* until(
-    symlink(
-      fileURLToPath(new URL("node_modules", repoRoot)),
-      fileURLToPath(new URL("node_modules", root)),
-      "dir",
-    ),
-  );
-  if (cliRuntime() === "deno") {
-    yield* exec(Deno.execPath(), {
-      arguments: [
-        "run",
-        "--allow-all",
-        // Without it Deno reads the fixture's own deno.json and no import resolves.
-        "--config",
-        fileURLToPath(new URL("deno.json", repoRoot)),
-        fileURLToPath(new URL("packages/cli/src/deno.ts", repoRoot)),
-        "run",
-        fileURLToPath(new URL("scripts/gen-publish-workflow.md", repoRoot)),
-      ],
-      cwd: fileURLToPath(root),
-    }).join();
-  } else {
-    const command = cliCommand([
-      "run",
-      fileURLToPath(new URL("scripts/gen-publish-workflow.md", repoRoot)),
-    ]);
-    yield* exec(command.command, {
-      arguments: command.arguments,
-      cwd: fileURLToPath(root),
-    }).join();
-  }
+  yield* launchPublishWorkflowGenerator(root);
 
   // Read rather than trust the exit status: a failing eval block writes an
   // ERROR comment and leaves the CLI reporting success (#237), so an absent or

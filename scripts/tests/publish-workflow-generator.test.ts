@@ -16,14 +16,11 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import type { Operation } from "effection";
 import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { launchPublishWorkflowGenerator } from "./support/publish-workflow-fixture.ts";
 
 const REPO_ROOT = new URL("../../", import.meta.url);
-const CONFIG = fileURLToPath(new URL("deno.json", REPO_ROOT));
-const CLI = fileURLToPath(new URL("packages/cli/src/deno.ts", REPO_ROOT));
-const GENERATOR = fileURLToPath(new URL("scripts/gen-publish-workflow.md", REPO_ROOT));
 
 interface FixtureMember {
   dir: string;
@@ -59,10 +56,7 @@ function* generate(members: FixtureMember[]): Operation<string> {
     );
   }
 
-  yield* exec(Deno.execPath(), {
-    arguments: ["run", "--allow-all", "--config", CONFIG, CLI, "run", GENERATOR],
-    cwd: base,
-  }).expect();
+  yield* launchPublishWorkflowGenerator(root);
 
   return yield* readTextFile(new URL(".github/workflows/publish-packages.yml", root));
 }
