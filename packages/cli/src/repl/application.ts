@@ -22470,6 +22470,16 @@ function workspacePresentation(input: {
             ...(!running && !open
               ? [box({ id: "box:round-bar:divider", region, props: dividerRowProps() })]
               : []),
+            // A settled Round's panels keep the rows its running status took, so
+            // neither reading moves when it settles.
+            ...(!running && !open && sides && roundPanelsShown(view)
+              ? [
+                  box({ id: "box:round-activity:reserved", region, props: partsRowProps(1, 0) }),
+                  ...(spaced && notice.length === 0
+                    ? [box({ id: "box:round-activity:gap", region, props: partsRowProps(1, 0) })]
+                    : []),
+                ]
+              : []),
             box({
               id: ROUND_BAR,
               region,

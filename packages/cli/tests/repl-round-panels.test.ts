@@ -163,10 +163,15 @@ describe("Round Source and Output panels", () => {
     expect(stackedHeading(settled)).toBe(heading);
     expect(settled.shows("Source")).toBe(false);
     expect(settled.shows("Output · live")).toBe(false);
+    // Five Source rows and five Output rows, as while it ran: the rule stays,
+    // and the status row's place is kept blank above the controls.
+    expect(heading - titleRule(settled) - 1).toBe(5);
+    expect(settled.rows[status - 1]).toMatch(/^─+$/);
+    expect(settled.rows[status].trim()).toBe("");
+    expect(rowOf(settled, "+ New Round")).toBe(status + 1);
+    const output = between(settled, heading, status - 1);
+    expect(output.length).toBe(5);
     // Still at its end, with the line that arrived before settling.
-    // Output keeps the status row's place once settled: six rows above the rule.
-    const output = between(settled, heading, rowOf(settled, "+ New Round") - 1);
-    expect(output.length).toBe(6);
     expect(output.some((row) => row.includes("line-final"))).toBe(true);
     expect(output.some((row) => row.includes("line-12"))).toBe(true);
   });
