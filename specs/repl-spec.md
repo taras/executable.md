@@ -2989,11 +2989,13 @@ shows waiting, and an exiting delimiter carries exit while it remains visible,
 each at the right edge of its first display line when that line has room for
 it. The rail's colour beside the delimiter shows either state at any width.
 
-On return the occurrence’s rendered contribution takes its slot. Pending
-instructions and returned values carry no badge.
+On return the occurrence keeps its Source line. Its rendered contribution
+appears in Output in document order. Pending instructions and returned
+values carry no badge.
 
-A running Prompt shows its authored question and the cleared reply prefix for
-that invocation. Public tool activity appears in the Round pane's activity row. An uncaptured
+The Round's Source shows a running Prompt's authored question. An inspected
+Prompt can show its cleared reply prefix. Public tool activity appears in
+the Round pane's activity row. An uncaptured
 Prompt contributes its accepted final return, even when it differs from the
 streamed text. A captured Prompt publishes its binding under the usual
 expansion rules. Reading a Round performs no component or provider work.
