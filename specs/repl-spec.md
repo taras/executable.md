@@ -1182,7 +1182,7 @@ reading, from an older Round and from a frozen position alike. The reading pane
 names the Round and its status, the Transcript divider identifies the same Round,
 and its position shows its number out of the current total where the title row has
 [room for it](#source-and-output-on-the-title-row). Output reads
-the same Round, and Source and Output keep their own scroll. A newer Round can
+the same Round beside or below Source. Each reading keeps its own scroll. A newer Round can
 finish while an older one is selected. The older reading keeps its address,
 scroll and focus.
 
@@ -1203,7 +1203,7 @@ While [a document](#editing-a-project-document) or the new round draft stands in
 the Round pane of a session with a document open, the number of the selected Round
 shows that Round, and the text that stood there stays as it was. Otherwise
 activating the number of the Round being read does nothing, by pointer or
-keyboard, and neither does a second click on a number. The reading, its tab and
+keyboard, and neither does a second click on a number. The reading, its
 scroll, focus and an open editor's text and caret stay as they are. Activating
 another number reads that Round and keeps focus on the number. Before any Round is
 admitted the timeline is blank and is skipped by the keyboard.
@@ -1211,7 +1211,7 @@ admitted the timeline is blank and is skipped by the keyboard.
 A Round records its nested components, file reads and return, and no control
 lists them. A saved location whose `step` names one of those records opens what
 it names in the Round pane, and one whose scopes name a nested component opens
-that component. Source and Output return from a step to the Round's own reading,
+that component. Returning from a step restores the Round's two readings,
 and another Round's number leaves it too.
 
 Activating another Round's number, by pointer or keyboard, also reveals that Round's
@@ -3607,32 +3607,30 @@ written and something was recorded — never that anything is running now.
 
 Marked input is projected before command bytes enter the entry’s output buffer or undergo control escaping. The producing entry owns that privacy operation through provider cleanup after root Close and through Stop/join, preserving channel routing, selection and drafts.
 
-Selecting a completed Round opens its retained Output, except from the timeline's
-numbers, which open its Source as described in the timeline rules. The
-[Round pane](#source-and-output-on-the-title-row) shows both readings when
-they fit. Otherwise a click or Enter on a focused tab switches readings. Source
-reads the admitted document, including the original text of an Evaluate.
-Output reads the Round's recorded result. Each reading keeps its own scroll
-position during navigation.
+Selecting a Round shows its admitted Source and its Output together. A
+completed Round selected from Transcript focuses its retained Output. The
+timeline opens the Round at Source and keeps focus on the number.
 
 The canonical addresses use the Round's entry path with `view=source` or
-`view=output`. Reopening either address against the same session selects that
-Round and reading. When both are visible, the addressed reading takes focus. The next-entry draft stays available when the reader returns to
-the editor. Opening a completed Round performs no evaluation.
+`view=output`. Reopening either selects the same Round and directs focus to
+the addressed reading. The next-entry draft stays available when the reader
+returns to the editor. Opening a completed Round performs no evaluation.
 
-At the live head, the active component document keeps the entry's already-emitted
-Output and command channels in the same reading. A frozen unfinished entry or a
-nested scope without a live occurrence keeps its annotated Output and Source. With no explicit entry, the reading follows
-the last entry the prefix admitted.
+In Source the admitted program stays visible throughout execution. A
+settled step keeps its authored line, and its return appears in Output only
+where the document renders it. Source follows an active step just far enough
+to show it. Output reads the Round's rendered text as it arrives, then its
+command channels and any failure reason. It uses the same heading and pane
+through settlement. It follows the newest line until the person scrolls
+away from the end, and follows again when they return to the end. Settlement
+keeps the reading at its current position.
 
-Output says which of four things is true, and never two of them. Text still
-arriving is `Output · live`. The retained final result replaces it once and the
-label becomes `Output`. A root that settled having rendered nothing reads `No
-rendered output.` and then the outcome it closed with. A recorded reason ends
-either reading. A prefix that retained no output for its entry reads `No entry
-output recorded at this checkpoint.` — never text borrowed from a later
-position or from a run still going. Output text is drawn as
-[written Markdown](#written-markdown-in-output-and-in-the-chat).
+A Round still rendering nothing leaves the Output pane open. A settled
+root that rendered nothing says `No rendered output.` and gives its outcome.
+A frozen prefix with no retained output says `No entry output recorded at
+this checkpoint.` It never reads from a later position or the live head.
+Nested and inspected readings keep their own Source and Output behavior.
+Output text is drawn as [written Markdown](#written-markdown-in-output-and-in-the-chat).
 
 Which of those is shown is decided by what the record says, not by the words in
 it. A document whose own prose contains `failed` is still output; a root that
@@ -3641,8 +3639,8 @@ closed `err` is a failure whatever it rendered. Nothing is attributed to an
 invented as a receipt for a bound value that emitted nothing.
 
 Ordinary `exec` stdout and stderr stream into the producing entry's reading as
-`Command stdout` and `Command stderr`, between Output and Source. The channel
-labels follow received order. Long lines wrap in the same scrollable reading;
+`Command stdout` and `Command stderr` after the rendered text in Output. The
+channel labels follow received order. Long lines wrap in the same scrollable reading;
 blank lines and partial lines remain readable. This presentation is separate
 from rendered document Output: forwarding adds nothing to the root result.
 Bound commands display only what the document explicitly renders, a `<Let as>`
@@ -3659,8 +3657,7 @@ Colour and weight are the exception, because they are how a test run marks what
 failed. Command stdout and stderr, the reason a failed entry ends with, and
 rendered output outside terminal passages read each SGR sequence (`ESC [`, digits and semicolons, `m`) as
 a style and leave the sequence out of the text. Rendered output is an entry's
-Output — live, settled and reopened — the prose of a running Round's document
-with what its settled calls returned, the first Output line a Round shows in
+Output — live, settled and reopened — the first Output line a Round shows in
 the Sidekick chat, and the agent's side of the chat: its previews, its replies
 and what an unfinished or failed turn had said.
 
@@ -3999,40 +3996,57 @@ In a completed Round or a recorded Sidekick receipt, each reading has two cells
 of padding on each side. Text wraps within the remaining width and begins two
 rows below its tab or heading.
 
-### Source and Output on the title row
+<a id="source-and-output-on-the-title-row"></a>
+### Source and Output in the Round pane
 
 At 121 cells across the Round column, including its edge, Source and Output
-appear together. This starts at 268 terminal columns with Sessions open and
-220 with it folded. The Round number and status span both readings. Below the
-title rule, plain bold headings identify Source on the left and Output on the
-right. A one-cell vertical rule in `#1f2a31` separates them. Divide the interior
-after the rule equally, giving Output any extra cell. Drafts, questions,
-permission requests and individual step readings keep the full pane.
+appear side by side. This starts at 268 terminal columns with Sessions open
+and 220 with it folded. The Round title spans both. Plain bold headings name
+Source on the left and Output on the right. One vertical rule in `#1f2a31`
+separates them. Divide the interior after the rule equally, giving Output
+any extra cell.
 
-Each side has its own reading stop and scroll position. Tab moves from Source
-to Output and Shift+Tab returns. Clicking a heading or its reading focuses that
-side. The wheel scrolls only the side under the pointer. When the column
-narrows, the last side focused or scrolled becomes the selected tab. Widening
-returns focus to the corresponding reading when its tab or text held focus.
-Folding Sessions applies the same rule and leaves the timeline available.
-A receipt opens on Output and keeps its Round links above the readings.
+Below 121 cells, Source starts below the Round title and Output starts on
+the divider beneath Source. The body space is split about evenly. At 72×20
+each reading has five body rows. The two readings and their geometry stay
+when the Round settles. Drafts, questions, permission requests and individual
+step readings keep the full pane. Recorded Sidekick receipts keep their own
+reading controls and Round links.
 
-Below 121 cells, Source and Output end the row that names the Round, each as wide as its name with
-three blank cells between them, and only those cells answer a click. A Round's
-title gives way to them. It drops the position first, then says the outcome
-in fewer cells: `Round 12 · ✓ completed`, then `Round 12 ✓ completed`, then
-`Round 12 ✓`. So at 120×30 a failed Round reads `Round 12 × failed` beside them
-and a completed one reads `Round 12 ✓`. A receipt whose own links
-do not fit beside its title puts them, and then the tabs, on rows below it.
+Tab moves between the two readings, Shift+Tab moves back, and clicking a
+reading or its heading gives it focus. The wheel scrolls only the reading
+under the pointer. Resizing and folding Sessions preserve the reading's
+focus and each scroll position. Both readings stay available when empty.
 
-Source displays the in-process formatter’s indentation and XMD syntax colors.
-Copying selects the corresponding admitted text, including its original
-indentation. Opening or switching readings preserves that record. In recorded
-Output, a word that reaches the last usable column stays on that row. A single
-space before the next word becomes the visual break and is included when
-copying across it. One blank row separates a heading from adjacent blocks.
-A leading heading occupies the first document row. Code retains its internal
-blank lines.
+Source uses the formatter's indentation and XMD syntax colors, with comments
+in grey. Copying recovers the admitted source and its original indentation.
+In Output, a word that reaches the last usable column stays on that row. A
+single space before the next word becomes the visual break and is included
+when copying across it. A leading heading occupies the first document row.
+A blank row separates later headings from adjacent blocks. Code keeps its
+internal blank lines.
+
+#### Source execution indicators
+
+Color the rail and a step's angle brackets by its own outcome. A step that
+succeeded is green. A running step is cyan across its rows, with `▶` on its
+first row. A failed step is red. Mark `×` on the innermost failed step.
+For fenced code, color its opening and closing fences in place of brackets.
+An unstarted step has a grey rail and ordinary Source colors. A step skipped
+after failure keeps the grey rail and dim Source text. Each row follows its
+innermost step. Text and comments between steps turn green once reached.
+Concurrent steps each have their own running marker.
+
+When a step inside `Try` fails, it stays red while `Catch` runs in cyan.
+The skipped steps in the attempted body are dim. A successful recovery
+makes `Try` and `Catch` green and keeps the inner red failure. If recovery
+fails or there is none, `Try` stays red. `Finally` shows its own outcome,
+and later skipped steps are dim. Output reads only what the Round emits
+and any recorded terminal failure reason.
+
+Settled Source keeps colors supported by the retained outcomes. A repeated
+step with differing outcomes has a grey rail and ordinary Source colors.
+A frozen reading uses only the outcomes its prefix holds.
 
 The Round editor keeps each source line on one row and scrolls it sideways to
 reveal the caret. Measure the outline and inset as part of the pane. Fit the
@@ -4749,7 +4763,7 @@ The entry watches the pinned head until the checks settle, the head changes,
 or the entry is stopped. A terminal read error ends the watch early. Supply
 `timeoutSeconds` to set a deadline. The
 [watch contract](git-spec.md#44-watching-checks) defines the
-`{ outcome, reason?, headSha, checks }` result. While it waits, **Output · live** shows the short head and how many
+`{ outcome, reason?, headSha, checks }` result. While it waits, **Output** shows the short head and how many
 checks passed, failed and are pending, and says when a read is being retried.
 Those lines are live only: the entry's output is what the document renders once
 the watch settles.
@@ -4939,7 +4953,7 @@ belongs to no position — it stays editable beneath the selected Round, and
 the newest number brings it back to the head with the current Rounds. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
-the position itself. Switching a Round between Source and Output, choosing a
+the position itself. Focusing a Round's Source or Output, choosing a
 Round from its Sessions or Transcript divider, inspecting a recorded turn,
 opening that turn's Round Output and going Back keep the position too. Before the root closes, output this process has produced but the file has
 not recorded appears as an explicit overlay; once the durable close exists, the
