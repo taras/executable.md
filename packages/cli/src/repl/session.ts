@@ -887,6 +887,8 @@ function* start(
     /** Where command text lies in `output`. */
     let passages: readonly TerminalPassage[] = [];
     const commandOutput = new Map<string, ReplCommandChunk[]>();
+    /** Each entry's command text, command by command, merged as it arrives. */
+    const commandStreams = new Map<string, Map<string | undefined, ReplCommandChunk[]>>();
     /** Where each entry's steps were when it closed in this process. */
     const closedSteps = new Map<string, ReplLifecycleReading>();
     /** Whether an entry's execution is still running in this process. */
@@ -1176,6 +1178,7 @@ function* start(
             return Object.freeze({
               entry,
               chunks: Object.freeze([...(commandOutput.get(entry) ?? [])]),
+              streams: Object.freeze([...(commandStreams.get(entry)?.values() ?? [])].flat()),
               ...(steps === undefined ? {} : { lifecycle: steps }),
             });
           }),
@@ -2098,6 +2101,7 @@ function* start(
       try {
         const privacy = yield* useSecretInputs();
         const chunks: ReplCommandChunk[] = [];
+        const streams = new Map<string | undefined, ReplCommandChunk[]>();
         // One decoder per command and channel: concurrent commands each hold
         // their own incomplete characters.
         const decoders = new Map<string, TextDecoder>();
@@ -2128,6 +2132,19 @@ function* start(
             chunks.push(chunk);
           }
           commandOutput.set(key, chunks);
+          // The command's own stream changes only where this command wrote, so
+          // every other command keeps the very chunks it was read as.
+          const stream = streams.get(command) ?? [];
+          const tail = stream[stream.length - 1];
+          if (tail?.channel === channel) {
+            stream[stream.length - 1] = Object.freeze({ ...tail, text: tail.text + text });
+          } else {
+            stream.push(
+              Object.freeze({ channel, text, ...(command === undefined ? {} : { command }) }),
+            );
+          }
+          streams.set(command, stream);
+          commandStreams.set(key, streams);
           outputs.send(output);
         }
         // Registered before entry resources so their cleanup can still emit.

@@ -212,7 +212,7 @@ import type { SidekickFeedback } from "./sidekick/model.ts";
 import { replyFailureText } from "./sidekick/model.ts";
 import { DRAFT_FILLED } from "./sidekick/controls.ts";
 import type { SidekickRoundDelivery } from "./sidekick/history.ts";
-import { inertCommandText, styledParts } from "./command-output.ts";
+import { commandStreams, inertCommandText, styledParts } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
 import type { ReplReading, ReplSourceInspectionStore } from "./source-reading.ts";
 import {
@@ -10886,7 +10886,7 @@ export function readingOf(
     liveInstructions: liveInstructionReading(view, entry),
     live: running ? view.live.output : "",
     livePassages: running ? view.live.passages : undefined,
-    commandOutput: commands?.chunks ?? [],
+    commandOutput: commandStreams(commands),
     closedSteps: commands?.lifecycle,
     inspected: view.state.route.at !== undefined,
     formatted,
