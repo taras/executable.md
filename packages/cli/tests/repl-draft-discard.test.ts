@@ -4,7 +4,11 @@ import type { Operation } from "effection";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
-import { intoDraft } from "./support/screen-journeys.ts";
+import { join } from "node:path";
+import { writeTextFile } from "@effectionx/fs";
+import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { intoComposer, intoDraft, typed } from "./support/screen-journeys.ts";
+import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const QUESTION = "Discard draft?";
 
@@ -125,5 +129,53 @@ for (const size of [
       yield* page.until("typed at the press", (one) => one.shows("YSecond line."));
       expect(page.screen().shows("First line.")).toBe(true);
     });
+
+    it("answers Cancel when focus moves back into the text", function* () {
+      const page = yield* useReplPage({ size });
+      yield* drafted(page);
+      yield* page.key("Tab");
+      yield* page.key("Enter");
+      yield* page.until("the question", asked);
+
+      // Backtab reaches the text, which answers Cancel with the caret kept.
+      yield* page.key("Backtab");
+      const back = yield* page.until("editing by traversal", editing);
+      expect(back.shows("Submit")).toBe(true);
+      yield* page.type("!");
+      yield* page.until("typed at the caret", (one) => one.shows("Second line!."));
+      expect(page.screen().shows(QUESTION)).toBe(false);
+    });
+
+    if (size.columns >= 120) {
+      it("still asks when a draft left while asking is opened again", function* () {
+        const project = yield* useTemporary("xmd-repl-draft-discard-");
+        yield* writeTextFile(join(project, "notes.md"), "A note.\n");
+        const page = yield* useReplPage({ size, projectCwd: project, plugins: [editorPlugin] });
+        yield* drafted(page);
+        yield* page.key("Tab");
+        yield* page.key("Enter");
+        yield* page.until("the question", asked);
+
+        // A document opened in its place closes the editor, and + New Round brings
+        // it back still asking.
+        page.repl.fake.script({ reply: `<Editor.Open path="notes.md" />` });
+        page.repl.fake.script({ reply: "<Output>Opened.</Output>" });
+        yield* intoComposer(page);
+        yield* typed(page, "Open the note.");
+        yield* page.press("Send");
+        yield* page.until("the reply", (one) => one.shows("Opened.") && one.shows("notes.md"));
+        yield* page.press("Open", { onRow: "notes.md" });
+        yield* page.until(
+          "the document",
+          (one) => one.shows("A note.") && !one.shows("Second line."),
+        );
+        yield* page.press("+ New Round");
+        yield* page.until("the draft returned", (one) => one.shows("Second line.") && asked(one));
+        yield* page.key("Escape");
+        yield* page.until("editing after the return", editing);
+        yield* page.type("!");
+        yield* page.until("typed at the caret", (one) => one.shows("Second line!."));
+      });
+    }
   });
 }
