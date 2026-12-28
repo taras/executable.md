@@ -205,6 +205,7 @@ import {
   readingLines,
   stepReading,
 } from "./source-reading.ts";
+import { commandLinesOf, runningSteps } from "./round-output.ts";
 import { roundDocument, roundSources, scopeOccurrence } from "./round-document.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
 import { replyFailureText } from "./sidekick/model.ts";
@@ -1378,6 +1379,15 @@ export interface ReplSidekickReveal {
 export interface ReplViewports {
   /** The first visible fitted row after a person scrolls away from the live instruction. */
   readonly roundAnchor?: { readonly reading: string; readonly row: string; readonly top: number };
+  /**
+   * The row at the top of a Round's Output, which keeps its place as rows
+   * arrive above it, and the last step Output followed on its own.
+   */
+  readonly outputAnchor?: {
+    readonly reading: string;
+    readonly row: string;
+    readonly step?: string;
+  };
   /** Rows the non-staged Sessions reading is scrolled by. */
   readonly sessions: number;
   /** Rows the staged Sessions tab is scrolled by. */
@@ -4566,7 +4576,15 @@ function reduced(
             [key]: from,
           }),
           ...(round !== undefined && row !== undefined && from !== window.from
-            ? { roundAnchor: { reading: key, row: row.key, top: round.top } }
+            ? output
+              ? {
+                  outputAnchor: {
+                    ...state.viewports.outputAnchor,
+                    reading: key,
+                    row: row.key,
+                  },
+                }
+              : { roundAnchor: { reading: key, row: row.key, top: round.top } }
             : {}),
         }),
         refusal: undefined,
@@ -8530,6 +8548,26 @@ export function focusSettled(
         outputFollowing: { ...state.viewports.outputFollowing, [output]: true },
       },
     };
+  }
+  // The row this frame shows at the top of the Output, so the next frame finds
+  // it again however many rows arrived above it.
+  const outputWindow = admission?.windows.get(READING_WINDOW);
+  const top = outputWindow?.round?.rows[outputWindow.from]?.key;
+  const held = state.viewports.outputAnchor;
+  const panelEntry = outputPanelEntry(view);
+  if (top !== undefined && panelEntry !== undefined) {
+    const running = outputRunning(view, panelEntry);
+    const kept = held?.reading === output ? held.step : undefined;
+    const step = running.length === 1 ? running[0] : running.length === 0 ? kept : undefined;
+    if (held?.reading !== output || held.row !== top || held.step !== step) {
+      state = {
+        ...state,
+        viewports: {
+          ...state.viewports,
+          outputAnchor: { reading: output, row: top, ...(step === undefined ? {} : { step }) },
+        },
+      };
+    }
   }
   const tabFrom = admission?.windows.get(SIDEKICK_TAB_WINDOW)?.from;
   if (
@@ -14895,18 +14933,78 @@ function outputReadingKeyOf(view: ReplView): string {
  * Output is not the Round's, so it never follows, even while a Round runs.
  */
 function outputFollowing(view: ReplView): boolean {
+  const entry = outputPanelEntry(view);
+  return (
+    entry !== undefined &&
+    (view.state.viewports.outputFollowing?.[outputReadingKeyOf(view)] ??
+      entry.terminal === undefined)
+  );
+}
+
+/** The entry whose Output is read in the Round's panels at the head, if one is. */
+function outputPanelEntry(view: ReplView): ReplEntry | undefined {
   const entry = workspaceEntry(view);
-  if (
-    entry === undefined ||
+  return entry === undefined ||
     view.state.route.at !== undefined ||
     !sidesShown(view) ||
     !roundPanelsShown(view)
-  ) {
-    return false;
+    ? undefined
+    : entry;
+}
+
+/**
+ * Where a Round's Output window starts.
+ *
+ * Following one running step keeps its latest line in view; with none running
+ * that is the newest line. With several running, once the reader has scrolled,
+ * and once the Round settles, the row that was at the top stays at the top,
+ * wherever rows arrive.
+ */
+function outputOffset(
+  view: ReplView,
+  entry: ReplEntry,
+  rows: readonly ReplPreparedRow[],
+  capacity: number,
+): number {
+  const key = outputReadingKeyOf(view);
+  const anchor = view.state.viewports.outputAnchor;
+  const at =
+    anchor?.reading === key
+      ? rows.findIndex((row) => steadyRowKey(row.key) === steadyRowKey(anchor.row))
+      : -1;
+  const standing = at >= 0 ? at : offsetOf(view, READING_WINDOW);
+  if (!outputFollowing(view)) {
+    return standing;
   }
-  return (
-    view.state.viewports.outputFollowing?.[outputReadingKeyOf(view)] ?? entry.terminal === undefined
-  );
+  const running = outputRunning(view, entry);
+  // Settling moves nothing: the reading stays at the row it was showing.
+  if (entry.terminal !== undefined || running.length > 1) {
+    return standing;
+  }
+  const latestOf = (step: string) =>
+    rows.findLastIndex((row) => row.line.startsWith(commandLinesOf(step)));
+  if (running.length === 0) {
+    // The step it followed has finished, and its lines stay where they were.
+    const followed = anchor?.reading === key ? anchor.step : undefined;
+    return followed !== undefined && latestOf(followed) >= 0
+      ? standing
+      : Math.max(0, rows.length - capacity);
+  }
+  const latest = latestOf(running[0]);
+  return latest < 0 ? Math.max(0, rows.length - capacity) : Math.max(0, latest - capacity + 1);
+}
+
+/** The innermost steps of a Round's Output still running in this process. */
+function outputRunning(view: ReplView, entry: ReplEntry): readonly string[] {
+  const lifecycle = view.live.lifecycle;
+  return entry.terminal === undefined && lifecycle.entry === entry.key
+    ? runningSteps(lifecycle)
+    : [];
+}
+
+/** A row's identity through settlement, when live text becomes the recorded text. */
+function steadyRowKey(key: string): string {
+  return key.replace("output:live", "output");
 }
 
 /**
@@ -16843,6 +16941,18 @@ export function admissionFor(input: {
       windows.set(slot.window, {
         ...admitRows({ offset, total: documentRows.rows.length, capacity }),
         round: { top: bounds.y, rows: documentRows.rows },
+      });
+      continue;
+    }
+    const panelEntry = slot.window === READING_WINDOW ? outputPanelEntry(view) : undefined;
+    if (panelEntry !== undefined && reading !== undefined) {
+      windows.set(slot.window, {
+        ...admitRows({
+          offset: outputOffset(view, panelEntry, reading.rows, capacity),
+          total: reading.rows.length,
+          capacity,
+        }),
+        round: { top: bounds?.y ?? 0, rows: reading.rows },
       });
       continue;
     }

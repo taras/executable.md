@@ -263,7 +263,7 @@ function commandParts(
       owner,
       held.map((chunk, index) => ({
         kind: "command" as const,
-        key: `command:${owner ?? "entry"}:${index}`,
+        key: `${commandLinesOf(owner ?? "entry")}${index}`,
         chunk,
       })),
     ]),
@@ -320,4 +320,28 @@ function within(
       ? []
       : [{ start: Math.max(start, from) - from, end: Math.min(end, to) - from }],
   );
+}
+
+/**
+ * The innermost steps still running: each a call or block run with no running
+ * step beneath it, so a container counts only while nothing inside it runs.
+ */
+export function runningSteps(reading: ReplLifecycleReading): readonly string[] {
+  const running = [
+    ...reading.occurrences.flatMap((one) =>
+      one.phase === "enter" || one.phase === "active" || one.phase === "exit"
+        ? [{ key: one.key, parent: one.parent }]
+        : [],
+    ),
+    ...(reading.blocks ?? []).flatMap((one) =>
+      one.phase === "active" && one.key !== undefined ? [{ key: one.key, parent: one.parent }] : [],
+    ),
+  ];
+  const parents = new Set(running.map((one) => one.parent));
+  return running.filter((one) => !parents.has(one.key)).map((one) => one.key);
+}
+
+/** The row-key prefix of the lines a step's commands wrote. */
+export function commandLinesOf(step: string): string {
+  return `command:${step}:`;
 }
