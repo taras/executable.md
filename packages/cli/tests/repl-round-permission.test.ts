@@ -194,7 +194,8 @@ for (const size of SIZES) {
         yield* page.press("Submit", { onRow: "Discard" });
         yield* page.until(
           "the Round at work",
-          (one) => one.shows("● Round 1  running") && one.shows("Stop") && !draftOpen(one),
+          // Both parallel steps wait on their files, so the status counts them.
+          (one) => one.shows("● Round 1  2 steps") && one.shows("Stop") && !draftOpen(one),
         );
         yield* pasteDraft(page, DRAFT);
         const quiet = timeline(page.screen()).indexOf("1 ");
