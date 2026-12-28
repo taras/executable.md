@@ -4199,9 +4199,13 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* until(session, "a request waiting", () => session.agent.requests.length === 1);
     const retired = session.agent.requests[0]?.key ?? "";
 
-    // Under another modal, a discard confirmation, the request is offered, not
-    // opened: by the timeline's Answer, inside the modal so pointer and Tab reach it.
-    const covered = Object.freeze({ ...initialState("agents"), confirmingDiscard: true });
+    // Under another modal, Configure, the request is offered, not opened: by
+    // the timeline's Answer, inside the modal so pointer and Tab reach it.
+    const initial = initialState("agents");
+    const covered = Object.freeze({
+      ...initial,
+      configuring: Object.freeze({ ...initial.configuring, open: true }),
+    });
     const inModal = function* () {
       const view = withWorkspace(reading(covered, session), workspaceOf(session.model));
       const { descriptions } = presentationFor(view, yield* contextOf(view));
