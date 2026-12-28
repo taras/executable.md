@@ -460,7 +460,7 @@ function partLines(
   let withheld = false;
   /** The row the last command's final newline opened, while it is the last row. */
   let opened: string | undefined;
-  for (const part of parts) {
+  for (const part of joined(parts)) {
     if (part.kind === "band") {
       withheld = false;
       // A short panel spends no row on the blank a command's last newline
@@ -539,6 +539,44 @@ function partLines(
     );
   }
   return lines;
+}
+
+/**
+ * Text that reads on from the text before it, nothing standing between them,
+ * as one stretch under the first one's key: a step's place in the root's text
+ * is where Output is cut, never where its Markdown breaks, so a paragraph or
+ * the blank line between two is read as the unbroken text reads it.
+ */
+function joined(parts: readonly ReplOutputPart[]): readonly ReplOutputPart[] {
+  const read: ReplOutputPart[] = [];
+  for (const part of parts) {
+    const last = read.at(-1);
+    if (
+      part.kind !== "text" ||
+      last?.kind !== "text" ||
+      (last.withheld === true) !== (part.withheld === true)
+    ) {
+      read.push(part);
+      continue;
+    }
+    const shift = last.text.length;
+    const passages: TerminalPassage[] = [...(last.passages ?? [])];
+    for (const { start, end } of part.passages ?? []) {
+      const before = passages.at(-1);
+      // A passage cut where the text was is one passage again.
+      if (before !== undefined && before.end === start + shift) {
+        passages[passages.length - 1] = { start: before.start, end: end + shift };
+      } else {
+        passages.push({ start: start + shift, end: end + shift });
+      }
+    }
+    read[read.length - 1] = {
+      ...last,
+      text: last.text + part.text,
+      ...(passages.length === 0 ? {} : { passages }),
+    };
+  }
+  return read;
 }
 
 /** A blank row that sets a band apart, which a short panel does without. */
