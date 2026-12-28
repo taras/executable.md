@@ -4588,7 +4588,8 @@ function* drive(
           (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
         (state.draftOpen === true) !== (before.draftOpen === true) ||
         state.documentLeft !== before.documentLeft ||
-        movesWithinQuestion(before, state)
+        movesWithinQuestion(before, state) ||
+        claimsFocus(before, state)
       ) {
         // Before this call returns, so the next event of the burst is dispatched
         // against the controls that are now offered rather than the ones that
@@ -4597,9 +4598,11 @@ function* drive(
         // Opening or closing the Round editor changes the offer in the
         // reduction alone, with nothing performed to report it. Enter in a
         // question's form moves focus the same way, and a password typed right
-        // behind it must not land in the field it left.
+        // behind it must not land in the field it left. A click that enters a
+        // reading asks for focus too, and Home pressed behind it is that
+        // reading's.
         yield* remount();
-        if (tabs.length > 0 || movesWithinQuestion(before, state)) {
+        if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
           focused = keyOfFocus(tree);
         }
       } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {
@@ -5974,6 +5977,17 @@ function* reproject(
 function keyOfFocus(tree: ReplTree<ReplAction>): string | undefined {
   const node = tree.focused();
   return node === undefined ? undefined : tree.keyOf(node);
+}
+
+/**
+ * Whether a reduction newly asks for focus to move to a named control, which the
+ * tree only grants when it is next given the descriptions.
+ */
+function claimsFocus(before: ReplState, after: ReplState): boolean {
+  return (
+    after.restore !== before.restore &&
+    (after.restore?.kind === "reveal" || after.restore?.kind === "focus")
+  );
 }
 
 /**

@@ -314,14 +314,30 @@ describe("Round Source and Output panels", () => {
     const edge = live.rows[heading].indexOf("│", title);
     const output = (one: ScreenReading) =>
       between(one, heading, heading + 9).map((row) => row.slice(title, edge));
+    // The running command's band below its line makes Output taller than its
+    // panel, and Output follows that band until the reader moves it.
+    const band = (one: ScreenReading) =>
+      between(one, heading, rowOf(one, "● Round 1"))
+        .map((row) => row.slice(title, edge))
+        .some((row) => /^\s*[⠋⠙⠹⠸] Shell {2}running +\d+s\s*$/.test(row));
+    yield* page.until("Output following its band", band);
+    expect(output(page.screen())[0].includes("Report")).toBe(false);
     yield* settle(page, () => page.click({ row: heading + 3, column: title + 2 }));
-    // The running command's band below its line makes Output one row taller
-    // than its panel, and Output follows that band.
-    yield* page.wheel("up", { row: heading + 3, column: title + 2 }, 3);
+    yield* page.key("Home");
     const top = yield* page.until("Output at its first line", (one) =>
       output(one)[0].includes("Report"),
     );
     const read = output(top);
+    yield* page.key("End");
+    yield* page.until(
+      "Output at its band again",
+      (one) => band(one) && !output(one)[0].includes("Report"),
+    );
+    // The wheel reaches the same first line.
+    yield* page.wheel("up", { row: heading + 3, column: title + 2 }, 3);
+    yield* page.until("Output at its first line by the wheel", (one) =>
+      output(one)[0].includes("Report"),
+    );
     // The wrapped line keeps its words, and one blank row separates it from
     // the next heading.
     const next = read.findIndex((row) => row.includes("Next"));
