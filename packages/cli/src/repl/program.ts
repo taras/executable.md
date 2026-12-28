@@ -136,6 +136,8 @@ import {
   documentPassageRowCount,
   passageControlCells,
   documentVisible,
+  documentLabelRoom,
+  documentState,
   DOCUMENT_WINDOW,
   documentControlled,
   documentTextVisible,
@@ -8265,6 +8267,25 @@ export function* prepareFrame(
     return documentNotice;
   }
   const noticeRows = documentNotice.value?.map((one) => one.text);
+  // The collapsed document row's path, cut through the engine at a character:
+  // a wide character takes two cells and counts as one code unit, and the
+  // row's Open keeps all of its own cells beside whatever the path is.
+  const collapsed = workspace && !documentVisible(view) ? view.live.document : undefined;
+  const labelRoom = documentLabelRoom(widths.surface);
+  let documentLabel: string | undefined;
+  if (collapsed !== undefined && labelRoom !== undefined) {
+    const fitted = yield* fitCells(
+      renderer,
+      view.size,
+      collapsed.path,
+      documentState(collapsed),
+      labelRoom,
+    );
+    if (!fitted.ok) {
+      return fitted;
+    }
+    documentLabel = fitted.value.text;
+  }
   const drawerRoom = widths.drawer ?? 0;
   const help =
     !workspace ||
@@ -8425,6 +8446,7 @@ export function* prepareFrame(
     actionRefusal,
     ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
     ...(noticeRows === undefined ? {} : { documentNotice: noticeRows }),
+    ...(documentLabel === undefined ? {} : { documentLabel }),
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
@@ -9130,6 +9152,7 @@ export function* prepareFrame(
     actionRefusal,
     ...(questionRows === undefined ? {} : { documentQuestion: questionRows }),
     ...(noticeRows === undefined ? {} : { documentNotice: noticeRows }),
+    ...(documentLabel === undefined ? {} : { documentLabel }),
     drawerHelp,
     refusal: refusalRows,
     ...(errorDetails.value === undefined ? {} : { errorDetails: errorDetails.value }),
