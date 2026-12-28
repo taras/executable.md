@@ -1,7 +1,7 @@
 import { Agent, registerAgentProvider } from "@executablemd/agent/api";
 import type { AgentPromptEvent, Session } from "@executablemd/agent/api";
 import { Plugin } from "@executablemd/core/api";
-import { cwd, stat } from "@executablemd/runtime";
+import { cwd, stat, writeTextFile } from "@executablemd/runtime";
 import { createChannel, sleep, spawn } from "effection";
 import type { Operation, Stream } from "effection";
 import { join } from "node:path";
@@ -140,6 +140,9 @@ export default Plugin({
 
     function* waitForGate(name: string): Operation<void> {
       const path = join(directory, name);
+      if (name.startsWith("arrival-")) {
+        yield* writeTextFile(path + ".ready", "ready");
+      }
       while (!(yield* stat(path)).exists) {
         yield* sleep(25);
       }
