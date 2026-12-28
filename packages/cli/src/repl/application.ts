@@ -18936,11 +18936,13 @@ function workspaceHeadings(
     state.style.role === "lifecycle-active" &&
     view.selection.ancestry.length <= 1;
   const sides = sidesShown(view);
-  // A Round read in its own panels says its position as a tabbed one did; a
-  // receipt's two readings do not.
+  const panels = roundPanelsShown(view);
+  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
   const readingRound =
-    (!sides || roundPanelsShown(view)) &&
-    (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
+    (!sides || panels) &&
+    (view.state.route.tab !== undefined ||
+      view.state.route.step !== undefined ||
+      (panels && !head)) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
   const following = view.state.pinnedDocument !== undefined || view.selection.ancestry.length <= 1;
@@ -18968,7 +18970,6 @@ function workspaceHeadings(
       names[at] = elided(names[at], room);
     }
   }
-  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
   // The footer says the Round is running. The header offers Follow only to a
   // reader who has stopped following: one inspecting a definition or holding
   // an older line by scrolling.
