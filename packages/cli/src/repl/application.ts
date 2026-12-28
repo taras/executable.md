@@ -1380,14 +1380,12 @@ export interface ReplViewports {
   /** The first visible fitted row after a person scrolls away from the live instruction. */
   readonly roundAnchor?: { readonly reading: string; readonly row: string; readonly top: number };
   /**
-   * The row at the top of a Round's Output, which keeps its place as rows
-   * arrive above it, and the last step Output followed on its own.
+   * The row at the top of each Round's Output, which keeps its place as rows
+   * arrive above it, and the last step that Output followed on its own.
    */
-  readonly outputAnchor?: {
-    readonly reading: string;
-    readonly row: string;
-    readonly step?: string;
-  };
+  readonly outputAnchors?: Readonly<
+    Record<string, { readonly row: string; readonly step?: string }>
+  >;
   /** Rows the non-staged Sessions reading is scrolled by. */
   readonly sessions: number;
   /** Rows the staged Sessions tab is scrolled by. */
@@ -4578,11 +4576,10 @@ function reduced(
           ...(round !== undefined && row !== undefined && from !== window.from
             ? output
               ? {
-                  outputAnchor: {
-                    ...state.viewports.outputAnchor,
-                    reading: key,
-                    row: row.key,
-                  },
+                  outputAnchors: Object.freeze({
+                    ...state.viewports.outputAnchors,
+                    [key]: { ...state.viewports.outputAnchors?.[key], row: row.key },
+                  }),
                 }
               : { roundAnchor: { reading: key, row: row.key, top: round.top } }
             : {}),
@@ -8553,18 +8550,20 @@ export function focusSettled(
   // it again however many rows arrived above it.
   const outputWindow = admission?.windows.get(READING_WINDOW);
   const top = outputWindow?.round?.rows[outputWindow.from]?.key;
-  const held = state.viewports.outputAnchor;
+  const held = state.viewports.outputAnchors?.[output];
   const panelEntry = outputPanelEntry(view);
   if (top !== undefined && panelEntry !== undefined) {
     const running = outputRunning(view, panelEntry);
-    const kept = held?.reading === output ? held.step : undefined;
-    const step = running.length === 1 ? running[0] : running.length === 0 ? kept : undefined;
-    if (held?.reading !== output || held.row !== top || held.step !== step) {
+    const step = running.length === 1 ? running[0] : running.length === 0 ? held?.step : undefined;
+    if (held?.row !== top || held.step !== step) {
       state = {
         ...state,
         viewports: {
           ...state.viewports,
-          outputAnchor: { reading: output, row: top, ...(step === undefined ? {} : { step }) },
+          outputAnchors: Object.freeze({
+            ...state.viewports.outputAnchors,
+            [output]: { row: top, ...(step === undefined ? {} : { step }) },
+          }),
         },
       };
     }
@@ -14967,11 +14966,11 @@ function outputOffset(
   capacity: number,
 ): number {
   const key = outputReadingKeyOf(view);
-  const anchor = view.state.viewports.outputAnchor;
+  const anchor = view.state.viewports.outputAnchors?.[key];
   const at =
-    anchor?.reading === key
-      ? rows.findIndex((row) => steadyRowKey(row.key) === steadyRowKey(anchor.row))
-      : -1;
+    anchor === undefined
+      ? -1
+      : rows.findIndex((row) => steadyRowKey(row.key) === steadyRowKey(anchor.row));
   const standing = at >= 0 ? at : offsetOf(view, READING_WINDOW);
   if (!outputFollowing(view)) {
     return standing;
@@ -14985,7 +14984,7 @@ function outputOffset(
     rows.findLastIndex((row) => row.line.startsWith(commandLinesOf(step)));
   if (running.length === 0) {
     // The step it followed has finished, and its lines stay where they were.
-    const followed = anchor?.reading === key ? anchor.step : undefined;
+    const followed = anchor?.step;
     return followed !== undefined && latestOf(followed) >= 0
       ? standing
       : Math.max(0, rows.length - capacity);
