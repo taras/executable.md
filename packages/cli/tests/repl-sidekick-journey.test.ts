@@ -4682,11 +4682,14 @@ describe("Follow: submitted rounds in the running command", () => {
       return read.model.entries.length === 3 && read.model.entries[2]?.terminal === undefined;
     });
     yield* asking.operation;
+    // Output stands under its own heading below the Round's Source.
     yield* page.until("the interrupted prefix below live Output while Elicit is active", (one) => {
-      if (!one.shows("<Elicit") || one.occurrences("Output · live") !== 1) {
+      const headings = one.rows.flatMap((text, row) => (/│ {2}Output ─/.test(text) ? [row] : []));
+      if (!one.shows("<Elicit") || headings.length !== 1) {
         return false;
       }
-      const { row, column } = one.locate("Output · live");
+      const row = headings[0];
+      const column = one.rows[row].indexOf("Output");
       return one.rows[row + 1]?.startsWith("INTERRUPTED-PREFIX", column) === true;
     });
     yield* page.until("Entry Stop", (one) => one.found("Stop", ROUND_RUNNING) === 1);
@@ -5949,7 +5952,9 @@ describe("1183 — a follow-up sent during live automatic feedback", () => {
  */
 describe("1342 — written Markdown in the chat and in entry Output", () => {
   beforeEach(journalBeforeEach(OWNER));
-  const WIDE_SIZE = { columns: 160, rows: 44 };
+  // Output stands below the Round's Source with about half the pane, so the
+  // wide frame is tall enough for the entry's whole formatted Output.
+  const WIDE_SIZE = { columns: 160, rows: 72 };
   const NARROW_SIZE = { columns: 72, rows: 20 };
   const longPath = `${"0123456789".repeat(13)}-end`;
   const longUrls = {
@@ -6195,12 +6200,14 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
 
     // The fence: its payload literal and in code, its indentation in place,
     // its blank line a row and the Markdown inside it unformatted.
+    // An entry's Source above its Output quotes the same fence as written.
+    const below = word === "entry" ? reading.rows.findIndex((row) => /Output ─{4,}/.test(row)) : -1;
     const indent = cellsOf(
       page,
       reading,
       `${word}fence indent`,
       (style) => style.foreground === REPL_PALETTE.quoted,
-    );
+    ).filter((spot) => spot.row > below);
     expect(indent).toHaveLength(1);
     const payload = indent[0];
     expect(fromColumn(page, payload.row, payload.column - 2).startsWith("  ")).toBe(true);
@@ -6354,16 +6361,25 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       expect(page.screen().shows("Entryend marker.")).toBe(false);
       yield* page.press("Round 1 · ✓ completed ›");
       yield* page.until("the narrow Round pane", (one) => openTab(one.rows, "Rounds"));
-      // The reading scrolls below the selected entry's trail.
-      const output = (one: ScreenReading) => ({
-        column: 4,
-        row: one.rows.findIndex((row, at) => at === 2 && row.includes("Round 1")) + 4,
-      });
+      // Output scrolls below its own heading, under the Round's Source, and
+      // still holds the end it followed while the Round ran.
+      const headingOf = (one: ScreenReading) =>
+        one.rows.findIndex((row) => /^[│ ]*Output ─{4,}/.test(row));
+      const inOutput = (one: ScreenReading, text: string) =>
+        one.rows.slice(headingOf(one) + 1).some((row) => row.includes(text));
+      const output = (one: ScreenReading) => ({ column: 4, row: headingOf(one) + 1 });
+      // Five rows of Output: its heading, then the label with its long line.
       yield* reveal(
         page,
         "the narrow entry heading",
-        (one) =>
-          one.shows("Entrymark heading") && one.shows("entrylabel") && one.shows("entry-long/"),
+        (one) => inOutput(one, "Entrymark heading"),
+        output,
+        "up",
+      );
+      yield* reveal(
+        page,
+        "the narrow entry label",
+        (one) => inOutput(one, "entrylabel") && inOutput(one, "entry-long/"),
         output,
         "down",
       );
@@ -6372,7 +6388,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       yield* reveal(
         page,
         "the end of the narrow Output destination",
-        (one) => one.shows("-end)"),
+        (one) => inOutput(one, "-end)"),
         output,
         "down",
       );
@@ -6380,7 +6396,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       yield* reveal(
         page,
         "the narrow entry fence",
-        (one) => one.shows("# entryfence *literal*"),
+        (one) => inOutput(one, "# entryfence *literal*"),
         output,
         "down",
       );
@@ -6887,10 +6903,9 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         );
       for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
         const index = page.screen().index;
-        const trail = page
-          .screen()
-          .rows.findIndex((row, at) => at === 2 && row.includes("Round 1"));
-        yield* page.wheel("up", { column: 4, row: trail + 4 });
+        // Output scrolls below its own heading, under the Round's Source.
+        const heading = page.screen().rows.findIndex((row) => /^ {2}Output ─/.test(row));
+        yield* page.wheel("up", { column: 4, row: heading + 1 });
         yield* page.until("the scrolled Round reading", (one) => one.index > index);
       }
       yield* page.until("Round Output table stacked by heading", stacked);
@@ -6903,7 +6918,9 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* page.type(source);
       yield* page.until("the draft", (one) => one.shows("Hold the round.</Elicit>"));
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("live Round Output", (one) => one.shows("Output · live"));
+      yield* page.until("live Round Output", (one) =>
+        one.rows.some((row) => /│ {2}Output ─/.test(row)),
+      );
       yield* columns(page);
 
       release.resolve();
