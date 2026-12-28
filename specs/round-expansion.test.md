@@ -447,6 +447,84 @@ The provider pauses between reply deltas, public activity and its final answer. 
   </TempDir>
 </Test>
 
+## Two parcels packed at once
+
+The two parcels are packed side by side. The lower one finishes first, so its result is ready before the upper one. Output keeps both where the order wrote them: each command's lines at its own place, the lower parcel's result below the upper parcel's command, and the upper parcel's result above the lower one once it arrives.
+
+<Test name="Parallel parcels keep document order in live Output when they finish in reverse" timeout="60s">
+  <Let as="parcels" select="code">
+    ~~~~xmd
+    Before the parcels.
+
+    <All>
+    <Spawn>
+
+    ```sh exec
+    printf 'upper-wrote\n'
+    printf ready > upper-started
+    while [ ! -f upper-go ]; do sleep 0.05; done
+    ```
+
+    Upper parcel packed.
+    </Spawn>
+    <Spawn>
+
+    ```sh exec
+    printf 'lower-wrote\n'
+    printf ready > lower-started
+    while [ ! -f lower-go ]; do sleep 0.05; done
+    ```
+
+    Lower parcel **packed**.
+    </Spawn>
+    </All>
+
+    After the parcels.
+    ~~~~
+  </Let>
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={240} rows={140}>
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.Type text={parcels} />
+        <Terminal.WaitForText text="After the parcels." />
+        <Terminal.WaitForText text="Submit" as="submit" />
+        <Terminal.Click at={submit} />
+
+        ```sh exec silent
+        while [ ! -f upper-started ] || [ ! -f lower-started ]; do sleep 0.05; done
+        ```
+
+        <Terminal.WaitForText text="lower-wrote" />
+        <Terminal.WaitForText text="2 steps" />
+        <File path="lower-go">go</File>
+        <Terminal.WaitForText text="Lower parcel packed." />
+
+        <Terminal.Screenshot name="parcels-reversed" />
+        <Repl.Panes.Round text="Lower parcel packed." as="reversed" />
+        <Let as="live" value={reversed.output.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
+        <Let as="at" value={text => live.findIndex(line => line.includes(text))} />
+        <AssertEquals actual={[at("Before the parcels."), at("upper-wrote"), at("lower-wrote"), at("Lower parcel packed.")].every((one, index, all) => one >= 0 && (index === 0 || one > all[index - 1])) ? true : live} expected={true} />
+        <AssertEquals actual={live.filter(line => line === "Command stdout").length} expected={2} />
+        <AssertEquals actual={at("Upper parcel packed.")} expected={-1} />
+        <AssertEquals actual={at("After the parcels.")} expected={-1} />
+        <AssertEquals actual={live.filter(line => /^[\u2800-\u28ff] Shell {2}running +\d+s$/.test(line)).length} expected={1} />
+        <AssertEquals actual={at("Shell  running") > at("upper-wrote") && at("Shell  running") < at("lower-wrote") ? true : live} expected={true} />
+
+        <File path="upper-go">go</File>
+        <Terminal.WaitForText text="1 ✓" />
+        <Repl.Panes.Round text="After the parcels." as="settled" />
+        <Let as="final" value={settled.output.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
+        <Let as="on" value={text => final.findIndex(line => line.includes(text))} />
+        <AssertEquals actual={[on("Before the parcels."), on("upper-wrote"), on("Upper parcel packed."), on("lower-wrote"), on("Lower parcel packed."), on("After the parcels.")].every((one, index, all) => one >= 0 && (index === 0 || one > all[index - 1])) ? true : final} expected={true} />
+        <AssertEquals actual={final.some(line => line.includes("running"))} expected={false} />
+        <Terminal.Screenshot name="parcels-settled" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## A parcel at its authored column
 
 The invoice calls A, whose entire definition is B. The packing list calls B
@@ -573,7 +651,7 @@ test releases its return.
           <AssertStringIncludes actual={entered.source} expected="Checkout receipt" />
           <AssertMatch actual={entered.source} expected={/^ {2}▶ {2}\x60{3}sh exec silent$/m} />
           <AssertStringIncludes actual={entered.source} expected="Total: $21.60" />
-          <AssertEquals actual={entered.output} expected="" />
+          <AssertMatch actual={entered.output.trim()} expected={/^\S+ Shell {2}running +\d+s$/} />
 
           <Each in={demoCalls} let="call">
             <If condition={call === "DemoTaxRate"}>

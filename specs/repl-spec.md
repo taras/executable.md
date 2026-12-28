@@ -3634,14 +3634,20 @@ The canonical addresses use the Round's entry path with `view=source` or
 the addressed reading. The next-entry draft stays available when the reader
 returns to the editor. Opening a completed Round performs no evaluation.
 
-In Source the admitted program stays visible throughout execution. A
-settled step keeps its authored line, and its return appears in Output only
-where the document renders it. Source follows an active step just far enough
-to show it. Output reads the Round's rendered text as it arrives, then its
-command channels and any failure reason. It uses the same heading and pane
-through settlement. It follows the newest line until the person scrolls
-away from the end, and follows again when they return to the end. Settlement
-keeps the reading at its current position.
+In Source the admitted program stays visible throughout execution. A settled
+step keeps its authored line. Source follows an active step just far enough
+to show it.
+
+Output places rendered text in document order as it becomes available. A
+finished child of a running container appears immediately in its authored
+position. Parallel children keep their authored order regardless of their
+completion order. Several runs of the same step appear in run order at that
+step's position. The Round keeps the same pane and heading through settlement.
+
+With one step running, Output follows its latest line until the reader scrolls
+away. Returning to the end resumes following. With several steps running,
+Output holds its position. Rows arriving above the viewport preserve the
+screen position of the rows being read. Settlement keeps that position.
 
 A Round still rendering nothing leaves the Output pane open. A settled
 root that rendered nothing says `No rendered output.` and gives its outcome.
@@ -3650,19 +3656,23 @@ this checkpoint.` It never reads from a later position or the live head.
 Nested and inspected readings keep their own Source and Output behavior.
 Output text is drawn as [written Markdown](#written-markdown-in-output-and-in-the-chat).
 
-Which of those is shown is decided by what the record says, not by the words in
-it. A document whose own prose contains `failed` is still output; a root that
-closed `err` is a failure whatever it rendered. Nothing is attributed to an
-`<Elicit>` or a `<File>`, reconstructed by concatenating block results, or
-invented as a receipt for a bound value that emitted nothing.
+Output shows what the document prints. A bound value contributes only where
+the document renders it. The Round's terminal failure reason comes last.
+A document whose prose contains the word `failed` retains its recorded outcome.
 
-Ordinary `exec` stdout and stderr stream into the producing entry's reading as
-`Command stdout` and `Command stderr` after the rendered text in Output. The
-channel labels follow received order. Long lines wrap in the same scrollable reading;
-blank lines and partial lines remain readable. This presentation is separate
-from rendered document Output: forwarding adds nothing to the root result.
-Bound commands display only what the document explicitly renders, a `<Let as>`
-capture still hides stdout, and `silent exec` displays neither channel.
+Ordinary `exec` stdout and stderr stream under `Command stdout` and
+`Command stderr` at the originating command's position. Separate commands
+keep separate streams even when their bytes arrive at the same time. The
+channel labels follow received order within each command. Long lines wrap in
+the same scrollable reading. Blank lines and partial lines remain readable.
+Forwarding adds nothing to the root result. A command bound with `as` displays
+what the document explicitly renders. A `<Let>` capture hides its command
+streams and `silent exec` displays neither channel.
+
+If a child of `<All>` fails and the parent emits no text, the child text the
+reader has already seen stays visible and dimmed under `Not in the final output`.
+Command streams keep their ordinary styling. Copying Round Output omits the
+dimmed text. This presentation preserves the Round's returned and saved output.
 
 Command text is inert before measurement and drawing. LF separates rows; other
 C0 controls, DEL and C1 controls appear as ASCII `\xNN` escapes. Cursor motion,
@@ -4054,6 +4064,25 @@ and indentation. The inspection's rail stays grey during and after execution.
 Angle brackets keep their ordinary Source colors. The `● running` control
 returns to the active reading.
 
+#### Running and waiting bands in Output
+
+Each innermost active step has a full-width row at its Output position.
+Containers such as `<All>`, `<Spawn>`, and `<Dir>` add no bands of their own.
+A command keeps its band below its last line as it writes. A silent active
+step still has a band. A band's row disappears when the step finishes.
+
+Use the top-bar background, the cyan Sidekick spinner and step name, grey
+`running`, and the step's elapsed time at the right. Advance the spinner and
+time once a second. A waiting step uses a still amber question mark, its name,
+and `waiting for permission` or `waiting for your answer` in amber. Shorten the name with an ellipsis
+before clipping the time. Leave one blank row between the band and neighboring
+text. Drop the blank rows first in a short Output panel, including at 72×20.
+
+The Round's bottom status stays available when a band scrolls out of view.
+With several running steps it shows the count, such as `2 steps`. The time
+at the right is the Round's total. Bands have no focus or pointer target.
+Copied text, saved output, and Sidekick feedback exclude bands.
+
 #### Source execution indicators
 
 Color the rail and a step's angle brackets by its own outcome. A step that
@@ -4070,8 +4099,8 @@ When a step inside `Try` fails, it stays red while `Catch` runs in cyan.
 The skipped steps in the attempted body are dim. A successful recovery
 makes `Try` and `Catch` green and keeps the inner red failure. If recovery
 fails or there is none, `Try` stays red. `Finally` shows its own outcome,
-and later skipped steps are dim. Output reads only what the Round emits
-and any recorded terminal failure reason.
+and later skipped steps are dim. A handled failure whose recovery emits no
+text leaves its failure mark in Source.
 
 Settled Source keeps colors supported by the retained outcomes. A repeated
 step with differing outcomes has a grey rail and ordinary Source colors.
