@@ -60,7 +60,9 @@
         <Terminal.Click at={submitExact} />
         <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
         <Repl.Focus.Transcript />
-        <Terminal.WaitForText text="Session " present={false} />
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Session " present={false} />
+        </Terminal.Region>
         <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 3} as="toggle" />
         <Terminal.WaitForText text="↓" present={false} />
         <Terminal.WaitForText text="Total ·" present={false} />
@@ -119,7 +121,9 @@
         <Terminal.WaitForText text="Codex · desk" />
         <Terminal.WaitForText text="☑ Show token usage" at={toggle} />
         <Terminal.WaitForText text="1 turn unavailable" row={toggle.row - 1} />
-        <Terminal.WaitForText text="Session " present={false} />
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Session " present={false} />
+        </Terminal.Region>
 
         {/* The session ID is in the details */}
         <Terminal.WaitForText text="XMD REPL" row={0} as="button" />
