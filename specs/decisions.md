@@ -1970,4 +1970,5 @@ Claude needs only its own CLI on the host: nothing else for a native one, and `n
 one installed as a script. A digest alone no longer says that two hosts run the same
 bytes. The record does, and a new archive stops the build until its changes are recorded
 again. Each session start runs the whole executable once more for the hook, which takes
-about a third of a second. The executable grows by 2.7 MB.
+about a third of a second. The executable grows by 2.4 MB, and every start of it takes
+about 40 ms longer.

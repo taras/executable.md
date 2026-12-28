@@ -86,7 +86,7 @@ function compileUnchanged(output: string): Operation<void> {
         return loaded;
       }
       const source = Buffer.from(contents).toString("utf8");
-      const change = CLAUDE_CHANGES.changes.find(({ to }) => source.includes(to));
+      const change = Object.values(CLAUDE_CHANGES.changes).find(({ to }) => source.includes(to));
       return change === undefined
         ? loaded
         : { ...Object(loaded), contents: source.replace(change.to, () => change.from) };
@@ -505,16 +505,20 @@ describe("the carried adapters on a host with no JavaScript runtime", () => {
 
   /**
    * An ending without what differs between two runs of one program: the conversation's
-   * name, and the notifications that may still have been on their way.
+   * name, the notifications that may still have been on their way, and Claude's report that
+   * its client left first, which only some runs are quick enough to write.
    */
   function comparable(ending: Ending): Ending {
     const answers = ending.stdout.split("\n").filter((line) => line.startsWith('{"jsonrpc"'));
     const plain = (text: string): string =>
       text.replace(/thread-[0-9a-f]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "<id>");
+    const reports = ending.stderr
+      .split(/^(?=Unhandled Rejection at:)/m)
+      .filter((one) => !/^Unhandled Rejection at:[^]*ACP connection closed/.test(one));
     return {
       ...ending,
       stdout: plain(answers.filter((line) => JSON.parse(line).method === undefined).join("\n")),
-      stderr: plain(ending.stderr),
+      stderr: plain(reports.join("")),
     };
   }
 
@@ -870,17 +874,26 @@ describe("the carried adapters on a host with no JavaScript runtime", () => {
 
   // deno-lint-ignore require-yield
   it("the build refuses a change it cannot apply exactly as recorded, and an import it does not carry", function* () {
-    const [hook, launcher] = CLAUDE_CHANGES.changes;
+    const { changes } = CLAUDE_CHANGES;
+    const hook = changes["startup-hook"];
     const altered = (change: Partial<typeof hook>) => () =>
       claudeAdapterModules(undefined, {
         ...CLAUDE_CHANGES,
-        changes: [{ ...hook!, ...change }, launcher!],
+        changes: { ...changes, "startup-hook": { ...hook, ...change } },
       });
     expect(altered({})).not.toThrow();
     expect(altered({ from: "a line the adapter no longer has" })).toThrow("applies 0 times");
     expect(altered({ from: "process.execPath" })).toThrow(/applies [2-9] times/);
     expect(altered({ to: "args: []," })).toThrow("and its record is");
     expect(altered({ file: "dist/gone.js" })).toThrow("hold no");
+    for (const left of ["startup-hook", "cli-runtime"] as const) {
+      expect(() =>
+        claudeAdapterModules(undefined, {
+          ...CLAUDE_CHANGES,
+          changes: { ...changes, [left]: undefined },
+        }),
+      ).toThrow(`${left} change is not recorded`);
+    }
     expect(() =>
       claudeAdapterModules(undefined, { ...CLAUDE_CHANGES, archive: "0".repeat(64) }),
     ).toThrow("are recorded for");

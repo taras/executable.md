@@ -880,10 +880,11 @@ unpacked to disk, resolved from it or installed.
 Two files of Claude's adapter are compiled with a change.
 `packages/acp/vendor/adapters/claude/standalone.json` records the archive the changes
 were made for and, for each one, its file, reason, original text, replacement and the
-SHA-256 of the changed file. The build fails when it carries another archive, when the
-original text occurs any number of times but once, or when the result has another
-SHA-256. The changes are no input to the preparation of the archive (§11), whose bytes
-and digest are the same with and without them.
+SHA-256 of the changed file. The build fails when it carries another archive, when
+either change is not recorded, when the original text occurs any number of times but
+once, or when the result has another SHA-256. The changes are no input to the
+preparation of the archive (§11), whose bytes and digest are the same with and without
+them.
 
 These modules' identities do not depend on the machine. A build that leaves one of the
 programs or a changed file out fails and leaves no executable. The executable still

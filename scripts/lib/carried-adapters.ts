@@ -61,16 +61,23 @@ export interface ClaudeAdapterModules {
   resolve(specifier: string, importer: string): string | undefined;
 }
 
+/** What the adapter cannot run in the executable without. */
+const REQUIRED_CHANGES = ["startup-hook", "cli-runtime"] as const;
+
+interface ClaudeAdapterChange {
+  readonly file: string;
+  readonly from: string;
+  readonly to: string;
+  /** The changed file's digest. */
+  readonly sha256: string;
+}
+
 /** The changes to compile into the adapter whose archive has this digest. */
 export interface ClaudeAdapterChanges {
   readonly archive: string;
-  readonly changes: readonly {
-    readonly file: string;
-    readonly from: string;
-    readonly to: string;
-    /** The changed file's digest. */
-    readonly sha256: string;
-  }[];
+  readonly changes: Readonly<
+    Partial<Record<(typeof REQUIRED_CHANGES)[number], ClaudeAdapterChange>>
+  >;
 }
 
 export function claudeAdapterModules(
@@ -104,7 +111,12 @@ export function claudeAdapterModules(
         `carries ${snapshot.sha256}`,
     );
   }
-  const changed = changes.map(({ file, from, to, sha256 }) => {
+  const changed = REQUIRED_CHANGES.map((name) => {
+    const change = changes[name];
+    if (change === undefined) {
+      throw new Error(`the Claude adapter's ${name} change is not recorded`);
+    }
+    const { file, from, to, sha256 } = change;
     const path = `${snapshot.package}/${file}`;
     const parts = Buffer.from(source(path)).toString("utf8").split(from);
     if (parts.length !== 2) {
