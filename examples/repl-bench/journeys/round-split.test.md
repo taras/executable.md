@@ -45,8 +45,8 @@
       <Terminal.WaitForText text="1 ✓" row={size[1]-1} />
       <Terminal.Screenshot name={"folded-"+size[0]+"x"+size[1]} />
     </Each>
-    <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
-    <Terminal.Click at={sessions} />
+    <Terminal.WaitForText text="Transcript" row={0} as="reopen" />
+    <Terminal.Click at={reopen} />
     <Terminal.WaitForText text="Sessions" row={2} />
     <Terminal.WaitForText text="Output" row={4} as="output" />
     <Terminal.Screenshot name="open-320x50" />

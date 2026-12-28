@@ -153,7 +153,8 @@ import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading } from "./support/repl-page.ts";
 import {
   composerHolds,
-  dismissFailureNotice,
+  failedInline,
+  inlineFailure,
   draftHolds,
   draftText,
   entrySettles,
@@ -5134,6 +5135,20 @@ describe("automatic feedback after a settings reconnect refusal", () => {
   });
 });
 
+/**
+ * The first `count` rows of the newest direct failure's reason, read from the
+ * column its reason starts in.
+ */
+function newestReason(reading: ScreenReading, count: number): readonly string[] {
+  const title = "[S] × Reply failed";
+  const at = reading.rows.findLastIndex((row) => row.includes(title));
+  if (at < 0) {
+    return [];
+  }
+  const column = (reading.rows[at] ?? "").indexOf(title) + "[S] ".length;
+  return reading.rows.slice(at + 1, at + 1 + count).map((row) => row.slice(column).trimEnd());
+}
+
 describe("resume retention and mounted retained recovery corrections", () => {
   beforeEach(journalBeforeEach(OWNER));
   const savedText = "Continue the exact saved instruction.";
@@ -5154,7 +5169,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host.fake.script({ reply: "<REPL.Bindings />" });
       host.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, oldText);
-      yield* dismissFailureNotice(page);
+      yield* inlineFailure(page);
       yield* page.until("the interrupted feedback", (one) => one.shows("Feedback receipt unknown"));
       execution = yield* mountedExecution(page.repl);
       page.repl.terminal.end();
@@ -5349,9 +5364,15 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(retryable(failed, held.conversation, request.message)).toEqual(Ok(text));
     expect(page.screen().shows("Retry")).toBe(true);
     held.host.fake.refuseSessionResume(held.session, "unknown pre-send fault", true);
-    yield* page.until("the first failure notice", (one) => one.shows("Click X or press Esc"));
-    yield* page.key("Escape");
-    yield* page.until("the dismissed failure", (one) => one.shows("dismissed"));
+    // Said where the request failed, with its own Retry, and no box to dismiss.
+    // The failed row is drawn while the work behind it is still settling; at
+    // rest the working row is gone and the chat stops moving under the pointer.
+    const first = yield* page.until(
+      "the first failure inline, at rest",
+      (one) => failedInline(one) && sidekickIdle(one),
+    );
+    expect(first.shows("Click X or press Esc")).toBe(false);
+    expect(first.found("Retry", { after: text })).toBe(1);
     yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* sendMessage(page, secondText);
     yield* awaited("the second failed ensure", () => held.host.fake.ensured.length > ensured + 1);
@@ -5363,15 +5384,16 @@ describe("resume retention and mounted retained recovery corrections", () => {
     }
     expect(retryable(twice, held.conversation, second.message)).toEqual(Ok(secondText));
     held.host.fake.script({ reply: "<Output>Retried once.</Output>" });
-    yield* page.until(
-      "the second failure notice",
-      (one) => one.shows(secondText) && one.shows("Click X or press Esc"),
+    const secondFailed = yield* page.until(
+      "the second failure inline under its own request",
+      (one) =>
+        one.shows(secondText) &&
+        one.rows.findLastIndex((row) => row.includes("× Reply failed")) >
+          one.locate(secondText).row &&
+        one.found("Retry", { after: secondText }) === 1 &&
+        sidekickIdle(one),
     );
-    yield* page.key("Escape");
-    yield* page.until(
-      "the closed second failure notice",
-      (one) => !one.shows("Click X or press Esc"),
-    );
+    expect(secondFailed.shows("Click X or press Esc")).toBe(false);
     yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
     yield* page.press("Retry", { after: secondText });
     yield* page.until("the retry's reply", (one) => one.shows("Retried once."));
@@ -5425,7 +5447,12 @@ describe("resume retention and mounted retained recovery corrections", () => {
     yield* page.until("the loaded instruction", (one) => composerHolds(one, savedText));
     yield* intoComposer(page);
     yield* page.key("Enter");
-    yield* dismissFailureNotice(page);
+    // This request's own failure, not the retained chat's earlier one: the
+    // chat follows its end, so the tail of its whole reason is what shows.
+    yield* page.until(
+      "the long refusal's tail inline",
+      (one) => one.shows("inventory line. End of report.") && one.shows("Start new chat"),
+    );
     const history = project(yield* readSidekickRecords(held.chat.location.sidekick));
     expect(history.turns.at(-1)?.incomplete?.failure).toContain(reason);
     for (const size of [
@@ -5439,7 +5466,9 @@ describe("resume retention and mounted retained recovery corrections", () => {
       const summary = frame.rows[action.row - 2]!.slice(action.column - 1).trimEnd();
       expect(summary.startsWith("Parcel review refused.")).toBe(true);
       expect(summary.endsWith("…")).toBe(true);
-      expect(frame.shows("· dismissed")).toBe(true);
+      // The failure is said inline, not in a box or a repeated header status.
+      expect(frame.shows("Click X or press Esc")).toBe(false);
+      expect(frame.shows("· dismissed")).toBe(false);
       expect(composerHolds(frame, savedText)).toBe(true);
       expect(frame.shows("Send")).toBe(true);
       expect(frame.rows[0]).toContain("XMD REPL");
@@ -5484,13 +5513,9 @@ describe("resume retention and mounted retained recovery corrections", () => {
     const attemptText = reading.turns.at(-1)?.incomplete?.failure ?? "";
     expect(attemptText.startsWith(`${reason}\n`)).toBe(true);
     expect(attemptText.split(reason).length - 1).toBe(1);
-    // The failure notice and the continuation's recovery report each lead with
+    // The inline failure and the continuation's recovery report each lead with
     // the reason once, followed by the saved message rather than the reason.
-    const notice = failed.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
-    const column = (failed.rows[notice] ?? "").indexOf("× Sidekick reply failed");
-    const [lead, next] = [failed.rows[notice + 1], failed.rows[notice + 2]].map((row) =>
-      (row ?? "").slice(column),
-    );
+    const [lead, next] = newestReason(failed, 2);
     expect(lead).toContain(reason);
     expect(next).toContain(attemptText.split("\n")[1]?.slice(0, 12) ?? "");
     expect(next).not.toContain("usage limit");

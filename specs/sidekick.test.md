@@ -1114,8 +1114,7 @@ before allowing their replies to stream.
           </If>
           <If condition={mode === "failure"}>
             <File path="fail-reply">release</File>
-            <Terminal.WaitForText text="× Sidekick reply failed" />
-            <Terminal.Key key="Escape" />
+            <Terminal.WaitForText text="[S] × Reply failed" />
           </If>
           <If condition={mode !== "failure"}>
             <Terminal.WaitForText text="Stop Sidekick" row={controls.row} as="stop" />
@@ -1782,12 +1781,12 @@ before allowing their replies to stream.
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="again" />
           <AssertEquals actual={again} expected={held} />
           <File path="invoice-outcome.md">fail</File>
-          <Terminal.WaitForText text="Click X or press Esc" />
+          <Terminal.WaitForText text="[S] × Reply failed" />
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
           <Terminal.WaitForText text="Resume queue" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
-          <Terminal.Screenshot name="failure-notification-retry" />
+          <Terminal.Screenshot name="inline-failure-retry" />
 
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="failedTurns" />
           <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
@@ -1795,8 +1794,8 @@ before allowing their replies to stream.
           <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
 
           <File path="invoice-outcome.md">recover</File>
-          <Terminal.WaitForText text="Retry   Click X or press Esc" as="noticeRetry" />
-          <Terminal.Click at={{row: noticeRetry.row, column: noticeRetry.column + 2}} />
+          <Terminal.WaitForText text=" Retry " as="retry" />
+          <Terminal.Click at={{row: retry.row, column: retry.column + 2}} />
           <Terminal.WaitForText text="[S] Invoice acknowledged." />
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
@@ -1863,7 +1862,7 @@ before allowing their replies to stream.
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="again" />
           <AssertEquals actual={again} expected={held} />
           <File path="invoice-outcome.md">fail</File>
-          <Terminal.WaitForText text="Click X or press Esc" />
+          <Terminal.WaitForText text="[S] × Reply failed" />
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
           <Terminal.WaitForText text="Resume queue" />
@@ -1879,9 +1878,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="X" row={waiting.row} as="remove" />
           <Terminal.Click at={remove} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
-          <Terminal.Key key="Escape" />
-          <Terminal.WaitForText text="dismissed" />
-          <Terminal.WaitForText text="Click X or press Esc" present={false} />
+          <Terminal.WaitForText text="[S] × Reply failed" />
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
@@ -1907,9 +1904,10 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
           <Terminal.WaitForText text="Resume queue" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
-          <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
+          <Terminal.WaitForText text="[S] × Reply failed" as="failedReply" />
+          <Terminal.WaitForText text="Invoice provider failure." row={failedReply.row + 1} />
           <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
-          <Terminal.WaitForText text=" Retry " row={failedReply.row + 1} as="retry" />
+          <Terminal.WaitForText text=" Retry " row={failedReply.row + 3} as="retry" />
           <Terminal.Screenshot name="failed-entry-after-shipping" />
 
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="shippedTurns" />
@@ -2110,8 +2108,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             <Terminal.Click at={stop} />
             <Else>
               <File path="live-fail">release</File>
-              <Terminal.WaitForText text="× Sidekick reply failed" />
-              <Terminal.Key key="Escape" />
+              <Terminal.WaitForText text="[S] × Reply failed" />
             </Else>
           </If>
           <Terminal.WaitForText text="Send" row={controls.row} />
@@ -3481,7 +3478,7 @@ Corrected pass.
         <Terminal.WaitForText text="│ <Session>" />
         <Terminal.WaitForText text="First pass." present={false} />
         <Terminal.WaitForText text="New round draft" />
-        <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+        <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
         <Terminal.Screenshot name="format-refused-submit" />
         <Repl.Focus.Message />
         <Terminal.Type text="Correct it and run it." />
@@ -3501,7 +3498,7 @@ Corrected pass.
         <Terminal.Click at={source} />
         <Terminal.WaitForText text="  <Output>" />
         <Terminal.WaitForText text="    Corrected pass." />
-        <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+        <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
         <Terminal.WaitForText text="1 ✓" row={35} />
         <Terminal.Screenshot name="format-reopened-source" />
       </XMD.Repl>
@@ -3598,7 +3595,7 @@ Generated pass.
         <Terminal.WaitForText text="│ <Output>" />
         <Terminal.WaitForText text="│ Generated pass." />
         <Terminal.WaitForText text="│ </If> by hand" />
-        <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+        <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
         <Terminal.Screenshot name="format-taken-over" />
       </XMD.Repl>
     </XMD.Build>

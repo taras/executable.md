@@ -42,7 +42,7 @@
   </Terminal>
 </Test>
 
-<Test name="#971 a Sidekick preview starts with content and a dismissed error remains in the conversation" timeout="90s">
+<Test name="#971 a Sidekick preview starts with content and a failed reply stays inline in the conversation" timeout="90s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl scenario={fixtureRoot + "/repl-ui-status.md"}>
       <XMD.Repl.SidekickPrompt text="Show the formatting fixture." as="turn" />
@@ -60,10 +60,13 @@
       <Repl.Focus.Message />
       <Terminal.Type text="Trigger the scripted prompt mismatch." />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Sidekick reply failed" as="notification" />
-      <AssertEquals actual={notification.row < 8} expected={true} />
-      <AssertEquals actual={notification.column > 100} expected={true} />
-      <Terminal.Screenshot name="failure-notification" />
+      {/* Inline in the Sidekick column, with no notice over it and no mark while it shows */}
+      <Terminal.WaitForText text="× Reply failed" as="failure" />
+      <Terminal.WaitForText text="Sidekick" row={2} as="pane" />
+      <AssertEquals actual={failure.column} expected={pane.column + 4} />
+      <Terminal.WaitForText text="Click X or press Esc" present={false} />
+      <Terminal.WaitForText text="Sidekick ×" present={false} />
+      <Terminal.Screenshot name="failure-inline" />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
@@ -72,17 +75,18 @@
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
-      <Terminal.WaitForText text="Sidekick reply failed" as="narrow" />
-      <AssertEquals actual={narrow.row < 6 && narrow.column < 10} expected={true} />
-      <Terminal.Screenshot name="failure-notification-narrow" />
-      <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Sidekick reply failed" present={false} />
-      <Terminal.WaitForText text="dismissed" />
-      <Terminal.Screenshot name="failure-dismissed-narrow" />
+      {/* The chat follows its newest rows: the end of the reason and its own Retry */}
+      <Terminal.WaitForText text="Trigger the scripted prompt mismatch." as="asked" />
+      <Terminal.WaitForText text="Retry" as="narrow" />
+      <AssertEquals actual={narrow.row > asked.row} expected={true} />
+      <AssertEquals actual={narrow.column < 10} expected={true} />
+      <Terminal.WaitForText text="Sidekick ×" present={false} />
+      <Terminal.Screenshot name="failure-inline-narrow" />
       <Terminal.Resize columns={160} rows={36} />
-      <Terminal.WaitForText text="Sidekick reply failed" present={false} />
-      <Terminal.WaitForText text="dismissed" />
-      <Terminal.Screenshot name="failure-dismissed" />
+      <Terminal.WaitForText text="× Reply failed" />
+      <Terminal.WaitForText text="dismissed" present={false} />
+      <Terminal.WaitForText text="Click X or press Esc" present={false} />
+      <Terminal.Screenshot name="failure-inline-wide" />
     </XMD.Repl>
   </Terminal>
 </Test>

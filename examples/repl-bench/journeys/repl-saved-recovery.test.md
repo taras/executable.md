@@ -4,17 +4,19 @@
     <Repl.Sidekick.Activate />
     <ReplBench.Type text="Inspect output." />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="× Sidekick reply failed" count={1} />
+    <ReplBench.WaitForText text="↳ × Sidekick reply failed" count={1} />
     <Terminal.Screenshot name="visible-follow-failure" />
-    <ReplBench.Key key="Escape" />
     <ReplBench.WaitForText text="Click X or press Esc" present={false} />
-    <ReplBench.WaitForText text="scripted (unfinished): Failed to import component" />
+    <ReplBench.WaitForText text="Sidekick ×" present={false} />
+    <ReplBench.WaitForText text="Failed to import component" />
     <ReplBench.WaitForText text="! Failed to import component" present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." />
     <ReplBench.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
     <ReplBench.WaitForText text="OUTPUT-BEGIN: verified…" at={{row:round.row + 1,column:round.column + 4}} />
     <ReplBench.WaitForText text="↳ Started by Sidekick" at={{row:round.row + 2,column:round.column + 4}} />
     <ReplBench.WaitForText text="Feedback receipt unknown." at={{row:round.row + 3,column:round.column + 4}} />
+    <ReplBench.WaitForText text="↳ × Sidekick reply failed" at={{row:round.row + 4,column:round.column + 4}} />
+    <ReplBench.WaitForText text="Failed to import component" at={{row:round.row + 5,column:round.column + 6}} />
     <Terminal.Screenshot name="saved-receipt-wide" />
     <ReplBench.SidekickStatus as="before" />
     <ReplBench.EntryOutput entry={1} as="entryBefore" />

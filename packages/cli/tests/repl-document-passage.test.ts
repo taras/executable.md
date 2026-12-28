@@ -1856,7 +1856,10 @@ describe("Mounted Ask Retry", () => {
     yield* page.key("Enter");
     const failed = yield* page.until(
       "the failed question",
-      (one) => one.shows("Sidekick reply failed") && one.shows("Retry"),
+      (one) =>
+        one.shows("[S] × Reply failed") &&
+        one.shows('agent prompt failed with stop reason "refusal"') &&
+        one.found("Retry", { after: "Why is this here?" }) === 1,
     );
 
     yield* page.click(failed.locate("A context witness."));

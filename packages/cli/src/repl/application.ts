@@ -83,8 +83,6 @@ import {
   formBodyProps,
   formHeadingProps,
   conversationTabsPlacement,
-  sidekickNoticeProps,
-  sidekickNoticeWidth,
   routeDrawerRect,
   sidekickDrawerRect,
   footerProps,
@@ -1461,11 +1459,19 @@ export const AT_TOP: ReplViewports = Object.freeze({
   readings: Object.freeze({}),
 });
 
+/**
+ * The newest Sidekick failure this process saw arrive, by its turn.
+ *
+ * Process-local: a reopened session starts without one. `seen` records that a
+ * frame drew the failure's own row, which is what ends the mark on the
+ * control that shows Sidekick.
+ */
 interface ReplSidekickNotice {
-  readonly failure: string | undefined;
   readonly conversation: string;
   readonly turn: number;
-  readonly decision?: "dismissed" | "retried";
+  readonly seen?: true;
+  /** Asks the next frame that measures the chat to place this failure in its window. */
+  readonly reveal?: true;
 }
 
 interface ReplInspection {
@@ -3674,6 +3680,26 @@ function reduced(
           restore: { kind: "reveal", key: tabHeader(action.tab) },
         });
       }
+      // A marked failure is what this activation shows, with focus on its
+      // first button where it has one. The frame that measures the chat places it.
+      // Only one the control could be marking: a question's mark, or a turn
+      // still working, leaves the activation what it always was.
+      const failure = markableFailure(state, live);
+      const notice = moved.state.sidekickNotice;
+      if (
+        failure !== undefined &&
+        notice !== undefined &&
+        live.sidekick?.reading === failure.conversation
+      ) {
+        const first = failureFocus(state, live, failure);
+        return settled({
+          ...moved.state,
+          revealing: undefined,
+          sidekickNotice: Object.freeze({ ...notice, reveal: true as const }),
+          sidekickTab: undefined,
+          restore: first === undefined ? { kind: "message" } : { kind: "reveal", key: first },
+        });
+      }
       return settled({ ...moved.state, sidekickTab: undefined, restore: { kind: "message" } });
     }
     case "read-round":
@@ -5079,14 +5105,6 @@ function reduced(
         },
       };
     }
-    case "dismiss-sidekick-notice": {
-      const notice = state.sidekickNotice;
-      return settled(
-        notice?.conversation === action.conversation && notice.turn === action.turn
-          ? { ...state, sidekickNotice: { ...notice, decision: "dismissed" } }
-          : state,
-      );
-    }
     case "retry-message": {
       return {
         state: Object.freeze({ ...state, refusal: undefined }),
@@ -6060,13 +6078,16 @@ interface ReplChatControl {
   readonly shownWith?: string;
 }
 
+/** What every Retry key starts with; the saved message it sends again follows. */
+const RETRY_PREFIX = "sidekick:retry:";
+
 function chatRetry(asked: {
   readonly conversation: string;
   readonly message: number;
 }): ReplChatComposed {
   return Object.freeze({
     kind: "control",
-    key: `sidekick:retry:${asked.message}`,
+    key: `${RETRY_PREFIX}${asked.message}`,
     label: "Retry",
     action: { select: "retry-message", conversation: asked.conversation, message: asked.message },
     style: styleOf("button-title"),
@@ -7065,9 +7086,6 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   const reading = view.live.sidekick;
   const staging = chatStagingOf(view);
   const facts: (string | number | boolean | null | undefined)[] = [
-    view.state.sidekickNotice?.conversation,
-    view.state.sidekickNotice?.turn,
-    view.state.sidekickNotice?.decision,
     reading !== undefined,
     reading?.reading,
     reading?.agent,
@@ -7076,6 +7094,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     reading?.refusal,
     reading?.savedRecovery?.id,
     reading?.savedRecovery?.text,
+    recoveryRetryOf(view.state, view.live)?.key,
     ...(reading?.uncertainFeedback ?? []),
     view.state.showUsage === true,
     view.state.showUsage === true ? reading?.usageTotal : undefined,
@@ -7798,6 +7817,13 @@ export function* prepareInlineRecovery(
       }
     }
   }
+  const retry = buttons.length > 0 ? recoveryRetryOf(view.state, view.live)?.retry : undefined;
+  if (retry !== undefined) {
+    const own = chatRetry(retry);
+    if (own.kind === "control") {
+      buttons.unshift({ ...own, action: { ...own.action, buttonGroup: RECOVERY_BUTTONS } });
+    }
+  }
   if (rows.length === 0 && buttons.length === 0) {
     return Ok([]);
   }
@@ -7805,6 +7831,52 @@ export function* prepareInlineRecovery(
   return fitted.ok
     ? Ok(chatSequence([...rows, ...recoveryButtons(buttons, width)], fitted.value).rows)
     : fitted;
+}
+
+/**
+ * The keys of the recovery buttons a failure offers in the current chat, in
+ * the order they are drawn. Continue and Cancel belong to a switch already
+ * chosen, so they are not among them.
+ */
+function recoveryChoices(state: ReplState, live: Pick<ReplLive, "sidekick">): readonly string[] {
+  const reading = live.sidekick;
+  if (!reading?.current) {
+    return [];
+  }
+  const saved = reading.savedRecovery;
+  const held = state.recovering;
+  const choices: string[] = [];
+  if (saved !== undefined && reading.conversation !== undefined && held?.reference === undefined) {
+    choices.push(`sidekick:recovery:use:${saved.id}`);
+  }
+  if (
+    held !== undefined &&
+    held.conversation === reading.conversation &&
+    held.reference === undefined &&
+    reading.recovery &&
+    held.canStartNewChat
+  ) {
+    choices.push(`sidekick:recovery:new:${saved?.id ?? ""}`);
+  }
+  return choices;
+}
+
+/** The newest turn of the current chat, where it failed and its Retry joins recovery's buttons. */
+function recoveryRetryOf(
+  state: ReplState,
+  live: Pick<ReplLive, "sidekick">,
+): ReplSidekickChatRow | undefined {
+  const reading = live.sidekick;
+  if (reading === undefined || recoveryChoices(state, live).length === 0) {
+    return undefined;
+  }
+  const last = reading.chat.findLast(
+    (item) =>
+      item.conversation === reading.reading && item.kind !== "person" && item.kind !== "preview",
+  );
+  return last?.retry !== undefined && (last.kind === "incomplete" || last.failure !== undefined)
+    ? last
+    : undefined;
 }
 
 /** The group the recovery buttons share, so a row of them starts at the text's column. */
@@ -8711,6 +8783,17 @@ const VIEW_TAB = Object.freeze({ inline: true, kind: "tab" } as const);
 /** What follows a tab's label while the Sidekick asks something behind it. */
 const QUESTION_MARK = " ?";
 
+/** What follows the Sidekick's label while its newest failure has not been seen. */
+const FAILURE_MARK = " ×";
+
+/** That label with the failure mark in the failure colour. */
+function failureRuns(label: string, token: ReplPresentationRole): readonly ReplTokenRun[] {
+  return tokenRuns([
+    { text: label, token },
+    { text: FAILURE_MARK, token: "failed-outcome" },
+  ]);
+}
+
 /** That tab's label with the mark in the waiting colour. */
 function askingRuns(label: string, token: ReplPresentationRole): readonly ReplTokenRun[] {
   return tokenRuns([
@@ -9589,60 +9672,6 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
   return items;
 }
 
-export function visibleSidekickNotice(view: ReplView) {
-  const notice = view.state.sidekickNotice;
-  if (notice === undefined || notice.decision !== undefined || modalOpen(view)) {
-    return undefined;
-  }
-  const retry = view.live.sidekick?.chat.findLast(
-    (item) =>
-      item.conversation === notice.conversation &&
-      item.turn === notice.turn &&
-      item.retry !== undefined,
-  )?.retry;
-  return { ...notice, retry };
-}
-
-function sidekickNoticeRows(view: ReplView, reason: readonly string[] = []): readonly Described[] {
-  const notice = visibleSidekickNotice(view);
-  if (notice === undefined) {
-    return [];
-  }
-  return [
-    line("notice:title", "× Sidekick reply failed", styleOf("failed-outcome")),
-    // A plain X, as the queue's: the bracketed spelling belongs to the older layout.
-    row(
-      "notice:dismiss",
-      staged(view) === undefined ? "[X]" : "X",
-      {
-        select: "dismiss-sidekick-notice",
-        conversation: notice.conversation,
-        turn: notice.turn,
-      },
-      styleOf(staged(view) === undefined ? "action" : "metadata"),
-      { inline: true },
-    ),
-    ...reason.map((text, index) => line(`notice:reason:${index}`, text, styleOf("output"))),
-    line("notice:help", "Click X or press Esc", styleOf("metadata")),
-    ...(notice.retry === undefined
-      ? []
-      : [
-          row(
-            "notice:retry",
-            "Retry",
-            {
-              select: "retry-message",
-              conversation: notice.retry.conversation,
-              message: notice.retry.message,
-              noticeTurn: notice.turn,
-            },
-            styleOf("button-title"),
-            { button: true },
-          ),
-        ]),
-  ];
-}
-
 function described(view: ReplView, context: ReplPresentationContext): DescribedScreen {
   if (profileFor(view.size) === "too-small") {
     return { items: [], rows: [] };
@@ -9870,20 +9899,28 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     for (const tab of workspace === undefined ? [...tabs].reverse() : tabs) {
       const waiting =
         tab.pane === "sidekick" && !tab.active && live.sidekick?.question !== undefined;
+      // The narrow switcher carries the failure mark in its own cells.
+      const failed = tab.pane === "sidekick" && !narrow && failureMarked(view, context);
       const role = tab.active ? "pane-heading" : "metadata";
       items.push(
         row(
           tab.key,
-          !waiting
-            ? tab.label
-            : workspace === undefined
+          waiting
+            ? workspace === undefined
               ? `${tab.label} (question)`
-              : tab.label + QUESTION_MARK,
+              : tab.label + QUESTION_MARK
+            : failed
+              ? tab.label + FAILURE_MARK
+              : tab.label,
           { select: "pane", pane: tab.pane },
           styleOf(role, { selected: tab.active }),
           {
             ...VIEW_TAB,
-            ...(waiting && workspace !== undefined ? { runs: askingRuns(tab.label, role) } : {}),
+            ...(waiting && workspace !== undefined
+              ? { runs: askingRuns(tab.label, role) }
+              : failed
+                ? { runs: failureRuns(tab.label, role) }
+                : {}),
           },
         ),
       );
@@ -10013,14 +10050,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     );
   }
 
-  if (
-    view.state.sidekickNotice !== undefined &&
-    view.live.sidekick?.busy !== true &&
-    view.live.sidekick?.reading === view.state.sidekickNotice.conversation
-  ) {
-    items.push(line("notice:state", "× reply failed", styleOf("failed-outcome")));
-  }
-  items.push(...sidekickNoticeRows(view, context.noticeReason));
   const timeline = workspace === undefined ? undefined : (context.timeline ?? timelineOf(view));
   // The way out, on every screen and in every state: the button whose details
   // hold it, or the control itself where no identity row is drawn. It is one
@@ -12150,6 +12179,138 @@ function askingOutOfSight(view: ReplView): boolean {
   return view.live.sidekick?.question !== undefined && !conversationShown(view);
 }
 
+/** The failed turn the notice names, until a frame has drawn its row. */
+function unseenFailure(
+  state: ReplState,
+  live: Pick<ReplLive, "sidekick">,
+): ReplSidekickChatRow | undefined {
+  const notice = state.sidekickNotice;
+  if (notice === undefined || notice.seen === true) {
+    return undefined;
+  }
+  return live.sidekick?.chat.findLast(
+    (item) =>
+      item.conversation === notice.conversation &&
+      item.turn === notice.turn &&
+      (item.kind === "incomplete" || (item.kind === "reply" && item.failure !== undefined)),
+  );
+}
+
+/** Whether this frame draws the failed turn's own row, uncovered and inside the chat window. */
+function failureShown(
+  view: ReplView,
+  context: ReplPresentationContext,
+  failure: ReplSidekickChatRow,
+): boolean {
+  const window = context.admission.windows.get(SIDEKICK_WINDOW);
+  const at = context.chatSequence?.positions.get(`sidekick:${failure.key}`);
+  return (
+    window !== undefined &&
+    at !== undefined &&
+    at >= window.from &&
+    at < window.from + window.count &&
+    conversationShown(view) &&
+    !modalOpen(view) &&
+    view.live.sidekick?.reading === failure.conversation
+  );
+}
+
+/**
+ * The unseen failure the control that shows Sidekick may mark.
+ *
+ * Not while Sidekick works on another turn, and not while it asks something:
+ * the question's own mark takes those cells, and activating the control then
+ * goes to the question rather than to this failure.
+ */
+function markableFailure(
+  state: ReplState,
+  live: Pick<ReplLive, "sidekick">,
+): ReplSidekickChatRow | undefined {
+  const reading = live.sidekick;
+  return reading?.busy === true || reading?.question !== undefined
+    ? undefined
+    : unseenFailure(state, live);
+}
+
+/** Whether the control that shows Sidekick carries the failure mark. */
+function failureMarked(view: ReplView, context: ReplPresentationContext): boolean {
+  const failure = markableFailure(view.state, view.live);
+  return (
+    staged(view) !== undefined && failure !== undefined && !failureShown(view, context, failure)
+  );
+}
+
+/**
+ * Whether the Sidekick tab's label carries a mark in the two cells after it.
+ *
+ * Those cells are the gap before the next tab, so no tab moves when a mark
+ * comes or goes. The narrow switcher keeps its own reserved cells instead.
+ */
+function sidekickTabMarked(view: ReplView, context: ReplPresentationContext): boolean {
+  return (
+    askingOutOfSight(view) || (profileFor(view.size) !== "narrow" && failureMarked(view, context))
+  );
+}
+
+/**
+ * The state once a committed frame has drawn the marked failure's row, or has
+ * placed the failure activation asked to see.
+ *
+ * A placed failure keeps its window where that frame put it, and counts as
+ * seen even where its reason is longer than the window holds.
+ */
+export function failureSettled(
+  state: ReplState,
+  view: ReplView,
+  context: ReplPresentationContext,
+): ReplState {
+  const notice = state.sidekickNotice;
+  const failure = unseenFailure(state, view.live);
+  if (notice === undefined || failure === undefined) {
+    return state;
+  }
+  const seen = Object.freeze({ ...notice, seen: true as const, reveal: undefined });
+  const window = context.admission.windows.get(SIDEKICK_WINDOW);
+  if (
+    notice.reveal === true &&
+    window !== undefined &&
+    context.chatSequence?.positions.has(`sidekick:${failure.key}`) === true &&
+    conversationShown(view) &&
+    !modalOpen(view) &&
+    view.live.sidekick?.reading === failure.conversation
+  ) {
+    const chat = failure.conversation;
+    return Object.freeze({
+      ...state,
+      sidekickNotice: seen,
+      viewports: Object.freeze({
+        ...state.viewports,
+        sidekick: Object.freeze({ ...state.viewports.sidekick, [chat]: window.from }),
+        sidekickFollowing: Object.freeze({
+          ...state.viewports.sidekickFollowing,
+          [chat]: window.from >= endOf(window),
+        }),
+      }),
+    });
+  }
+  return failureShown(view, context, failure)
+    ? Object.freeze({ ...state, sidekickNotice: seen })
+    : state;
+}
+
+/**
+ * Where activating Sidekick puts focus while its failure is marked: the
+ * failure's first button, or none where it offers no button.
+ */
+function failureFocus(
+  state: ReplState,
+  live: Pick<ReplLive, "sidekick">,
+  failure: ReplSidekickChatRow,
+): string | undefined {
+  const retry = live.sidekick?.current === true ? failure.retry : undefined;
+  return retry !== undefined ? `${RETRY_PREFIX}${retry.message}` : recoveryChoices(state, live)[0];
+}
+
 /**
  * The staged Round question's rectangle: the Round pane, in the editor's place.
  *
@@ -12222,10 +12383,9 @@ export const DETAILS_BUTTON = "identity:repl";
 const BACK_BUTTON = "identity:back";
 const FORWARD_BUTTON = "identity:forward";
 
-/** Whether Back and Forward stand beside XMD REPL: the staged screen, wide or medium. */
+/** Whether Back and Forward stand beside XMD REPL: the staged screen at every size it draws. */
 function travelOffered(view: ReplView): boolean {
-  const profile = profileFor(view.size);
-  return staged(view) !== undefined && (profile === "wide" || profile === "medium");
+  return staged(view) !== undefined && profileFor(view.size) !== "too-small";
 }
 
 /**
@@ -14659,7 +14819,6 @@ export interface ReplPresentationContext {
    * interior has room for. None before the frame has measured one.
    */
   readonly notices?: ReplPreparedNotices | undefined;
-  readonly noticeReason?: readonly string[];
   readonly details?: readonly ReplFittedLine[] | undefined;
   /** The Error details body, fitted to the page's width. None before a frame fits it. */
   readonly errorDetails?: readonly ReplErrorDetailsRow[] | undefined;
@@ -15017,7 +15176,6 @@ function slotOf(key: string): ReplSlot | undefined {
   }
 
   if (
-    key.startsWith("notice:") ||
     key === "transcript:sessions" ||
     key === "transcript:transcript" ||
     key === "conversation:tab:sessions" ||
@@ -16866,15 +17024,31 @@ function offsetFor(
     // A chat that is following is asking for wherever the bottom is *now*,
     // which is why no number for it is stored: appending rows would leave a
     // stored one describing the bottom the list had before they arrived.
-    if (view.state.viewports.sidekickFollowing[chatRead(view)] ?? true) {
-      return Math.max(0, total - capacity);
+    const following = view.state.viewports.sidekickFollowing[chatRead(view)] ?? true;
+    const inside = following
+      ? undefined
+      : view.focused?.startsWith("asking:")
+        ? sequence.positions.get(view.focused)
+        : undefined;
+    const standing = following
+      ? Math.max(0, total - capacity)
+      : inside === undefined || capacity < 1
+        ? held
+        : Math.min(Math.max(held, inside - capacity + 1), inside);
+    // The failure activating Sidekick asked to see: from its first row, unless
+    // the window holds all of it at the newest rows, and always with the button
+    // that takes focus.
+    const failure =
+      view.state.sidekickNotice?.reveal === true ? unseenFailure(view.state, view.live) : undefined;
+    const title =
+      failure === undefined ? undefined : sequence.positions.get(`sidekick:${failure.key}`);
+    if (title === undefined || capacity < 1) {
+      return standing;
     }
-    const inside = view.focused?.startsWith("asking:")
-      ? sequence.positions.get(view.focused)
-      : undefined;
-    return inside === undefined || capacity < 1
-      ? held
-      : Math.min(Math.max(held, inside - capacity + 1), inside);
+    const restore = view.state.restore;
+    const action = restore?.kind === "reveal" ? sequence.positions.get(restore.key) : undefined;
+    const first = Math.min(Math.max(0, total - capacity), title);
+    return action === undefined ? first : Math.max(action - capacity + 1, Math.min(first, action));
   }
   // A Round chosen in inline History, or the newest Round on returning Live,
   // placed in whichever tab is visible against the window this frame measured,
@@ -17298,8 +17472,9 @@ interface ReplChatStaging {
   readonly feedback: readonly ReplRecordedFeedback[];
   readonly started: readonly ReplReceiptReading[];
   readonly inspection?: ReplInspection;
-  readonly notice?: ReplSidekickNotice;
   readonly showUsage: boolean;
+  /** The failed turn whose Retry stands with recovery's buttons rather than under its reason. */
+  readonly recoveryRetry?: string;
 }
 
 interface ReplChatComponentActivity {
@@ -17414,6 +17589,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const newest = view.model.entries.at(-1);
   const wait = newest === undefined ? undefined : roundWait(newest, view);
   return {
+    recoveryRetry: recoveryRetryOf(view.state, view.live)?.key,
     roundTotals: chatRoundTotals(view, workspace),
     waiting:
       newest === undefined || wait === undefined
@@ -17458,7 +17634,6 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     receipt: view.state.route.receipt,
     receiptTab: view.state.route.tab,
     linkedEntry: view.state.linkedEntry,
-    notice: view.state.sidekickNotice,
     // A live chat's usage is in the Transcript. A saved chat being read is where
     // its token sources and limitations are inspected.
     showUsage: view.state.showUsage === true && view.live.sidekick?.inspectUsage === true,
@@ -18206,69 +18381,7 @@ function workspaceChatComposed(
         ),
       );
     } else if (item.kind === "incomplete" || item.failure !== undefined) {
-      const notice =
-        staging.notice?.conversation === item.conversation && staging.notice.turn === item.turn
-          ? staging.notice
-          : undefined;
-      const noticeLabel = notice === undefined ? "" : ` · ${notice.decision ?? "see notification"}`;
-
-      // Said the way the preview above it is said, and the way the ordinary
-      // pane says it: who answered, how far it got, then the reason. The mark
-      // in front already says this row is the Sidekick's, and the name is what
-      // says *which* agent answered in this chat — a conversation does not
-      // change agent in place, so a row that left it out would make two chats
-      // by two agents read identically.
-      items.push(
-        text(
-          key,
-          `${
-            item.kind === "incomplete" || item.failure === undefined
-              ? `${reading.agent} (unfinished): ${item.failure ?? "this turn did not complete"}`
-              : replyFailureText(reading.agent, item.failure, item.refused)
-          }${noticeLabel}`,
-          styleOf("failed-outcome"),
-          SIDEKICK_MARK,
-        ),
-      );
-      if (item.kind === "incomplete" && item.text !== "") {
-        items.push(
-          chatBody(
-            formatted,
-            `${key}:said`,
-            "",
-            chatBlockBody(item.text),
-            styleOf("source"),
-            `${CONTROL_ROOM}${MARKER_ROOM}`,
-            { terminalStyles: true },
-          ),
-        );
-      } else if (item.kind !== "incomplete" && item.hasOutput) {
-        items.push(
-          chatBody(
-            formatted,
-            `${key}:said`,
-            "",
-            chatBlockBody(item.text),
-            styleOf("output"),
-            `${CONTROL_ROOM}${MARKER_ROOM}`,
-            { terminalStyles: true },
-          ),
-        );
-      }
-      // And the way to ask for the same thing again, which is the one thing a
-      // reader can do about an attempt that did not finish. The ordinary pane
-      // offers it on the same condition — a request this history can name, in
-      // the conversation it is still continuing — and a staged pane that said
-      // the turn failed and then offered nothing would be the same reading
-      // with its one action taken away.
-      if (
-        item.kind === "incomplete" &&
-        item.retry !== undefined &&
-        reading.current &&
-        (notice === undefined || notice.decision !== undefined)
-      ) {
-        items.push(chatRetry(item.retry));
-      }
+      items.push(...failureRows(item, key, reading, shownChat, staging, formatted));
     } else if (item.hasOutput) {
       const saved = savedTurns.get(`${item.conversation}:${item.turn}`);
       items.push(
@@ -18497,6 +18610,83 @@ function failedStartRows(
   ];
 }
 
+/**
+ * A failed Sidekick turn: what failed, its whole reason, what it had said, and
+ * the Retry its own request still allows.
+ *
+ * A turn that answered a person's message is that message's failed reply. One
+ * that carried results, with no message of its own, is a step under them.
+ */
+function failureRows(
+  item: ReplSidekickChatRow,
+  key: string,
+  reading: ReplSidekickReading,
+  shownChat: readonly ReplSidekickChatRow[],
+  staging: ReplChatStaging,
+  formatted: ChatMarkdown | undefined,
+): readonly ReplChatComposed[] {
+  const asked = shownChat.some(
+    (one) =>
+      one.kind === "person" && one.conversation === item.conversation && one.turn === item.turn,
+  );
+  const reason = inertCommandText(
+    item.kind === "reply" && item.failure !== undefined && item.refused !== undefined
+      ? replyFailureText(reading.agent, item.failure, item.refused)
+      : (item.failure ?? "this turn did not complete"),
+  );
+  const rows: ReplChatComposed[] = asked
+    ? [
+        {
+          kind: "text",
+          key,
+          text: insetChatText("× Reply failed"),
+          style: styleOf("failed-outcome"),
+          mark: SIDEKICK_MARK,
+        },
+        {
+          kind: "text",
+          key: `${key}:reason`,
+          text: insetChatText(reason),
+          style: styleOf("output"),
+        },
+      ]
+    : [
+        {
+          kind: "text",
+          key,
+          text: `${STEP}× Sidekick reply failed`,
+          style: styleOf("failed-outcome"),
+        },
+        {
+          kind: "text",
+          key: `${key}:reason`,
+          text: reason
+            .split("\n")
+            .map((own) => `${CONTROL_ROOM}${MARKER_ROOM}  ${own}`)
+            .join("\n"),
+          style: styleOf("output"),
+        },
+      ];
+  if (item.text !== "" && (item.kind === "incomplete" || item.hasOutput)) {
+    rows.push(
+      chatBody(
+        formatted,
+        `${key}:said`,
+        "",
+        chatBlockBody(item.text),
+        styleOf(item.kind === "incomplete" ? "source" : "output"),
+        `${CONTROL_ROOM}${MARKER_ROOM}`,
+        { terminalStyles: true },
+      ),
+    );
+  }
+  // Beside recovery's own buttons instead, where it offers any.
+  if (item.retry !== undefined && reading.current && staging.recoveryRetry !== item.key) {
+    rows.push(chatSpace(`${key}:actions`), chatRetry(item.retry));
+  }
+  return rows;
+}
+
 function selectedReceipt(view: ReplView): ReplReceiptReading | undefined {
   const key = view.state.route.receipt;
   return key === undefined
@@ -18550,7 +18740,7 @@ function workspaceHeadings(
   /** Which of the two headings this frame has a region for. */
   shown: {
     readonly transcript: boolean;
-    /** Whether the top bar names the two tabs, because their column is folded away. */
+    /** Whether the top bar holds the button that reopens the folded column on its tab. */
     readonly folded: boolean;
     readonly sessionRows?: ReplSessionSequence;
     readonly work: boolean;
@@ -18561,21 +18751,16 @@ function workspaceHeadings(
 ): readonly Described[] {
   const items: Described[] = [];
   if (shown.folded) {
-    const claim = focusClaim(view);
+    // One button, named for the tab the column was folded on, under that tab's
+    // own key so the focus folding restores lands on it.
+    const tab = conversationTabOf(view.state);
     items.push(
       row(
-        "conversation:tab:sessions",
-        "Sessions",
-        { select: "open-sessions", tab: "sessions" },
+        `conversation:tab:${tab}`,
+        tab === "sessions" ? "Sessions" : "Transcript",
+        { select: "open-sessions", tab },
         styleOf("button-title"),
-        { button: true, claim },
-      ),
-      row(
-        "conversation:tab:transcript",
-        "Transcript",
-        { select: "open-sessions", tab: "transcript" },
-        styleOf("button-title"),
-        { button: true, claim },
+        { button: true, claim: focusClaim(view) },
       ),
     );
   }
@@ -18607,7 +18792,7 @@ function workspaceHeadings(
     );
     if (profileFor(view.size) !== "narrow") {
       items.push(
-        row(FOLD_BUTTON, "‹", { select: "fold-sessions" }, styleOf("button-title"), {
+        row(FOLD_BUTTON, "‹", { select: "fold-sessions" }, styleOf("metadata"), {
           button: true,
           claim,
         }),
@@ -21002,7 +21187,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "conversation",
     gap: TAB_GAP,
     left: Object.freeze(["tab:sidekick", SIDEKICK_TAB_HEADER + "*", "tab:bindings"]),
-    right: Object.freeze(["notice:state"]),
+    right: Object.freeze([]),
   }),
   Object.freeze({
     id: "tray",
@@ -21065,8 +21250,12 @@ function headingDivider(
   let open = "";
   for (const [at, tab] of tabs.entries()) {
     if (tab.style?.selected === true) {
+      // The line is the label's own: a failure mark beside it stands in the gap.
+      const label = tab.text.trim();
       before += 1;
-      open = "━".repeat(tab.text.trim().length);
+      open = "━".repeat(
+        label.endsWith(FAILURE_MARK) ? label.length - FAILURE_MARK.length : label.length,
+      );
       break;
     }
     before += tab.text.length + gap(at);
@@ -21425,7 +21614,7 @@ function workspacePresentation(input: {
     }
     const spec = WORKSPACE_HEADERS.find((one) => one.id === id);
     const tabs = headerKeysOf(spec?.left ?? [], candidates).flatMap(byKey);
-    const asking = id === "conversation" && tabs.length > 1 && askingOutOfSight(view);
+    const asking = id === "conversation" && tabs.length > 1 && sidekickTabMarked(view, context);
     const line = headingDivider(
       `${rows[0].id}:open`,
       region,
@@ -21475,12 +21664,8 @@ function workspacePresentation(input: {
           children: [
             ...left,
             spacer(`box:${region}:header:space`, region),
-            ...right.map((one) =>
-              box({
-                ...one,
-                props: { ...statedPartProps(placement.fold), bg: BUTTON_PROPS.bg },
-              }),
-            ),
+            // Unfilled until it has focus, so it never reads as a second Back.
+            ...right.map((one) => box({ ...one, props: statedPartProps(placement.fold) })),
           ],
         }),
       ];
@@ -21536,7 +21721,7 @@ function workspacePresentation(input: {
     const rightCells = right.reduce((sum, one) => sum + cellsOf(one) + spec.gap, 0);
     // The mark takes the cells between this tab and the next, so no tab moves
     // when a question arrives or goes.
-    if (id === "conversation" && left.length > 1 && askingOutOfSight(view)) {
+    if (id === "conversation" && left.length > 1 && sidekickTabMarked(view, context)) {
       left.splice(
         0,
         2,
@@ -22699,41 +22884,6 @@ function workspacePresentation(input: {
     );
   }
 
-  const [noticeTitle] = byKey("notice:title");
-  if (noticeTitle !== undefined) {
-    const detail = startingWith("notice:reason:");
-    const retry = parts(["notice:retry"], "inspection");
-    const width = sidekickNoticeWidth(size) - 4;
-    const headRows = headerRows("conversation", "inspection", header).length;
-    const top = workspaceTopRows(size) + headRows;
-    columns.push(
-      box({
-        id: "box:sidekick:notice",
-        region: "inspection",
-        props: sidekickNoticeProps(size, top, detail.length + 4),
-        children: [
-          box({
-            id: "box:sidekick:notice:header",
-            region: "inspection",
-            props: bandRowProps(REPL_PALETTE.restoreFailureSurface),
-            children: [
-              part(noticeTitle, "inspection"),
-              spacer("box:sidekick:notice:space", "inspection"),
-              ...parts(["notice:dismiss"], "inspection"),
-            ],
-          }),
-          ...detail.map((one) => rowBox(one, "inspection", width)),
-          box({
-            id: "box:sidekick:notice:actions",
-            region: "inspection",
-            props: partsRowProps(1, TAB_GAP),
-            children: [...retry, ...parts(["notice:help"], "inspection")],
-          }),
-        ],
-      }),
-    );
-  }
-
   // Whichever drawer is presented, through the one calculation both use.
   const rect = presentedRect(view, context);
   const [title] = of("drawer-title");
@@ -22838,7 +22988,7 @@ function workspacePresentation(input: {
 
   const button = byKey(DETAILS_BUTTON);
   const travel = [BACK_BUTTON, FORWARD_BUTTON].flatMap(byKey);
-  const foldedTabs = sessionsFolded(view)
+  const reopen = sessionsFolded(view)
     ? headerKeysOf(WORKSPACE_HEADERS[0].left, candidates).flatMap(byKey)
     : [];
   const timeline = context.timeline ?? timelineOf(view);
@@ -22903,20 +23053,19 @@ function workspacePresentation(input: {
                 children: [
                   box({ id: "box:identity:gutter", props: statedPartProps(TAB_INSET) }),
                   ...button.map((one) => part(one, undefined)),
+                  ...(travel.length > 0
+                    ? [box({ id: "box:identity:gap:travel", props: statedPartProps(TAB_GAP) })]
+                    : []),
+                  // One filled block whatever either arrow can do, so nothing
+                  // moves or changes shape when one becomes inactive.
                   ...travel.map((one) =>
                     box({
                       ...part(one, undefined),
-                      props: {
-                        ...statedPartProps(TRAVEL_CELLS),
-                        ...(one.button === true ? { bg: BUTTON_PROPS.bg } : {}),
-                      },
+                      props: { ...statedPartProps(TRAVEL_CELLS), bg: BUTTON_PROPS.bg },
                     }),
                   ),
-                  ...foldedTabs.flatMap((one, at) => [
-                    box({
-                      id: `box:identity:gap:${at}`,
-                      props: statedPartProps(at === 0 ? TAB_GAP : BUTTON_GAP),
-                    }),
+                  ...reopen.flatMap((one) => [
+                    box({ id: "box:identity:gap:reopen", props: statedPartProps(TAB_GAP) }),
                     box({
                       ...part(one, undefined),
                       props: { ...statedPartProps(one.text.length + 1), bg: BUTTON_PROPS.bg },
@@ -22937,14 +23086,27 @@ function workspacePresentation(input: {
                               props: fittedRowProps(0),
                               children: [
                                 ...byKey("surface:sidekick").map((one) => part(one, undefined)),
-                                // Kept free for the mark, so the views stay in
-                                // place when a question arrives.
+                                // Kept for the mark, so the views stay in place
+                                // when a question or a failure arrives.
                                 ...(askingOutOfSight(view) && !showingSidekick(view)
                                   ? []
                                   : [
                                       box({
                                         id: "box:identity:views:mark",
                                         props: statedPartProps(QUESTION_MARK.length),
+                                        ...(failureMarked(view, context)
+                                          ? {
+                                              // In the cell the question's mark takes.
+                                              text: FAILURE_MARK.trim(),
+                                              style: styleOf("failed-outcome"),
+                                              runs: tokenRuns([
+                                                {
+                                                  text: FAILURE_MARK.trim(),
+                                                  token: "failed-outcome",
+                                                },
+                                              ]),
+                                            }
+                                          : {}),
                                       }),
                                     ]),
                               ],

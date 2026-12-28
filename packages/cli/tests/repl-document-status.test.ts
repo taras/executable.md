@@ -14,7 +14,7 @@ import {
   openDocument,
 } from "./support/document-editor.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
-import { PLACEHOLDER, typed } from "./support/screen-journeys.ts";
+import { PLACEHOLDER, failedInline, typed } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-document-status.test.ts";
 const LINES = ["# Release", "", "one", "two", "three", "", "tail"];
@@ -107,12 +107,15 @@ for (const size of EDITOR_SIZES) {
         page.repl.fake.script({ reply });
       }
       yield* asked(page, "Tighten this");
-      yield* page.until("Sidekick's notice", (one) => one.shows("Sidekick reply failed"));
-      yield* page.key("Escape");
+      // Said in the conversation too, or marked on Sidekick where the document
+      // takes the screen, and nothing covers either.
       const failed = yield* page.until(
         "the failure",
-        (one) => one.shows("× Sidekick couldn't reply.") && !one.shows("press Esc"),
+        (one) =>
+          one.shows("× Sidekick couldn't reply.") &&
+          (failedInline(one) || (one.rows[0] ?? "").trimEnd().endsWith("Sidekick ×")),
       );
+      expect(failed.shows("Click X or press Esc")).toBe(false);
       // The reason stays, whole, under what it means for the text.
       const said = failed.rows.map((_, at) => row(failed, at)).join(" ");
       expect(said.replace(/\s+/g, " ")).toContain(

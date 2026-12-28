@@ -1328,7 +1328,7 @@ describe("Owned footer, History and single-field inventory", () => {
     const refusal = yield* page.until("document refused", (one) =>
       one.shows("Cannot resolve component:"),
     );
-    expect(refusal.rows[0]).toMatch(/^\s+XMD REPL\s+Sessions\s+Rounds\s+Sidekick\s*$/);
+    expect(refusal.rows[0]).toMatch(/^\s+XMD REPL {4}← {2}→\s+Sessions\s+Rounds\s+Sidekick\s*$/);
     expect(refusal.shows(recovery)).toBe(false);
     expect(refusal.rows[refusal.locate("Submit").row - 1].trim()).toMatch(/^× .*Nowhere.*…$/);
     expect(refusal.focuses("Submit")).toBe(true);

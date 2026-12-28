@@ -51,8 +51,12 @@ release channel.
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Stop Sidekick" />
         <If condition={size[0] === 72}>
-          <Terminal.WaitForText text="Rounds" row={0} as="rounds" />
-          <Terminal.Click at={rounds} />
+          <Repl.Focus.SurfaceBar />
+          <Terminal.WaitForText text="Sessions" row={0} focused={true} />
+          <Terminal.Key key="ArrowRight" />
+          <Terminal.WaitForText text="Rounds" row={0} focused={true} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Rounds" row={0} bold={true} />
         </If>
         <Terminal.WaitForText text=" 6 # Release checks" as="heading" />
         <Terminal.Screenshot name={"opened-" + size.join("x")} />
@@ -112,9 +116,14 @@ release channel.
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Changing" />
         <File path="reply-3">yes</File>
-        <Terminal.WaitForText text="Sidekick reply failed" />
-        <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="Sidekick reply failed" present={false} />
+        {/* The conversation says it too: inline beside the document, or marked behind it */}
+        <If condition={size[0] === 72}>
+          <Terminal.WaitForText text="Sidekick ×" row={0} />
+          <Else>
+            <Terminal.WaitForText text="↳ × Sidekick reply failed" />
+          </Else>
+        </If>
+        <Terminal.WaitForText text="Click X or press Esc" present={false} />
         <Terminal.WaitForText text="× Sidekick couldn't reply." />
         <Terminal.WaitForText text="Dismiss" />
         <Terminal.Screenshot name={"failed-" + size.join("x")} />

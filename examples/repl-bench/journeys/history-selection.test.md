@@ -5,7 +5,7 @@
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
           <Terminal.WaitForText text="XMD REPL" />
-          <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -253,7 +253,7 @@
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
           <Terminal.WaitForText text="XMD REPL" />
-          <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -270,7 +270,7 @@
           <Terminal.WaitForText text="Discard" as="bar" />
           <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
           <Terminal.WaitForText text="9 ⠋" row={35} />
           <Terminal.WaitForText text="7 ✓" row={35} as="seven" />
           <Terminal.Click at={seven} />
@@ -284,7 +284,7 @@
           <File path="round-release">release</File>
           {/* The newest number is pressed once Round 9 has finished settling: until then its mark still changes. */}
           <Terminal.WaitForText text="9 ✓" />
-          <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
           <Terminal.WaitForText text="9 ✓" row={35} as="nine" />
           <Terminal.WaitForText text="7 " focused={true} row={35} />
           <Terminal.WaitForText text="Review case 6" row={anchor.row} />
@@ -364,7 +364,7 @@
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
           <Terminal.WaitForText text="XMD REPL" />
-          <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -463,7 +463,7 @@
             <Terminal.Click at={liveControl} />
             <Terminal.WaitForText text="2 ✓" focused={true} row={35} />
             <Terminal.WaitForText text="2 ✓" />
-            <Terminal.WaitForText text="XMD REPL  ←  →" row={0} endOfLine={true} />
+            <Terminal.WaitForText text="XMD REPL    ←  →" row={0} endOfLine={true} />
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="keep sidekick note" />
