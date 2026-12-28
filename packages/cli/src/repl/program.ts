@@ -4927,7 +4927,11 @@ function* drive(
         }
       }
       const opening = state.route.tab;
-      if (opening !== undefined && sidesShown(yield* inputView(state, yield* screen.size()))) {
+      if (
+        opening !== undefined &&
+        state.route.drawers.length === 0 &&
+        sidesShown(yield* inputView(state, yield* screen.size()))
+      ) {
         state = { ...state, restore: { kind: "reveal", key: `round-tab:${opening}` } };
       } else if (focusMessage) {
         yield* focusShortcut("1", true);

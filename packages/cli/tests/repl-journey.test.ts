@@ -799,6 +799,7 @@ describe("REPL original retained readings and navigation", () => {
           drawers: [{ kind: "binding", name: binding.name }],
           at: marker,
           inspect: true,
+          tab: "source",
         }),
         binding: binding.name,
         entry: entry.name,
@@ -827,10 +828,9 @@ describe("REPL original retained readings and navigation", () => {
       ).toContain(location.nested);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
       yield* readTo(page, "Decision: approve");
-      // Reading on in Output makes it the reading last used, which the address
-      // names; nothing else about the location moved.
+      // Only closing the drawer changes the saved address.
       expect(yield* leaveWithLocation(page)).toBe(
-        encodeLocation({ ...route(location.url), drawers: [], tab: "output" }),
+        encodeLocation({ ...route(location.url), drawers: [] }),
       );
       expect(performed).toEqual({ reads: [], compiles: 0, asked: 0 });
       released(page.repl.terminal);
