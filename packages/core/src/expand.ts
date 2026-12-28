@@ -190,7 +190,8 @@ import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
 import { renderSegments } from "./render.ts";
 import { markExactSource } from "./output/exact-source.ts";
-import { contributionBox } from "./component-expansion.ts";
+import { CodeBlockLeading, contributionBox } from "./component-expansion.ts";
+import type { CodeBlockLead } from "./component-expansion.ts";
 import { retainsOptionalText } from "./secrets/policy.ts";
 import {
   layerEnvironments,
@@ -373,6 +374,34 @@ export interface OutputFrame {
   readonly projected?: true;
   readonly marks: WeakMap<Segment, readonly string[]>;
   readonly stringSelection?: Set<string>;
+}
+
+/**
+ * The buffer a followed region renders into, and where that region's own text
+ * in it starts. Code blocks written directly into it tell the host following
+ * the region how much text was ahead of them.
+ */
+export interface FollowedRendering {
+  readonly buffer: Segment[];
+  readonly from: () => number;
+}
+
+export const FollowedRendering = createContext<FollowedRendering | undefined>(
+  "@executablemd/core:followed-rendering",
+  undefined,
+);
+
+/** What the followed region `result` held as a block written in it begins. */
+function* leadOf(result: Segment[]): Operation<CodeBlockLead | undefined> {
+  const followed = yield* FollowedRendering.get();
+  if (followed === undefined || followed.buffer !== result) {
+    return undefined;
+  }
+  const text = renderSegments(result.slice(followed.from()));
+  return {
+    length: text.length,
+    ...((yield* retainsOptionalText(text)) ? { text } : {}),
+  };
 }
 
 const ExecutingOutput = createContext<OutputFrame | undefined>(
@@ -1907,6 +1936,7 @@ function* expandListSegments(
           break;
         }
 
+        const lead = yield* leadOf(result);
         try {
           const codeResult = yield* withExecutingOutput(projectedFrame, function* () {
             if (inputParts.some((part) => typeof part !== "string")) {
@@ -1914,7 +1944,11 @@ function* expandListSegments(
               yield* applyBoundModifiers(segment.modifiers, issued.request);
               return issued.result();
             }
-            return yield* applyModifiers(segment.modifiers, context);
+            // Set for every block, so one dispatched inside it never reads
+            // what an enclosing block's region held.
+            return yield* CodeBlockLeading.with(lead, () =>
+              applyModifiers(segment.modifiers, context),
+            );
           });
 
           // What the command printed and whether it failed are two separate
@@ -3319,22 +3353,31 @@ function spawnChild(
       spawn.element,
       childPath,
       function* (request) {
-        yield* expandSegmentsWithin(
-          spawn.element.children,
-          parentMeta,
-          parentProps,
-          new Set(hideSet),
-          createBlockCounter(),
-          segments,
-          childPath,
-          0,
-          ledger,
-          environment,
-          imports,
-          undefined,
-          filesystem,
-          childFrame,
-        );
+        // A host following this child reads where each of its commands
+        // stands in what it renders.
+        const followed =
+          contributionBox(request) !== undefined &&
+          (childFrame === undefined || !childFrame.declared || childFrame.active);
+        const expand = () =>
+          expandSegmentsWithin(
+            spawn.element.children,
+            parentMeta,
+            parentProps,
+            new Set(hideSet),
+            createBlockCounter(),
+            segments,
+            childPath,
+            0,
+            ledger,
+            environment,
+            imports,
+            undefined,
+            filesystem,
+            childFrame,
+          );
+        yield* followed
+          ? FollowedRendering.with({ buffer: segments, from: () => 0 }, expand)
+          : expand();
         runs.push(...spawnRuns(segments, childFrame, environment));
         yield* contribute(request, runs.map((run) => run.text).join(""));
       },

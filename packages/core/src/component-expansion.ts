@@ -15,7 +15,7 @@
  * normally.
  */
 
-import { createQueue, ensure, Err, Ok } from "effection";
+import { createContext, createQueue, ensure, Err, Ok } from "effection";
 import type { Operation, Queue, Stream } from "effection";
 import { expandThroughTerminal } from "./component-api.ts";
 import type { ComponentExpansionPhase, ComponentExpansionRequest } from "./component-api.ts";
@@ -136,6 +136,34 @@ export function wantComponentContribution(request: ComponentExpansionRequest): v
 
 export function takeComponentContribution(request: ComponentExpansionRequest): string | undefined {
   return requestContribution(request, "take")?.rendered;
+}
+
+/**
+ * How much text the region a code block renders into held when the block
+ * began, and that text where it may be shown.
+ *
+ * Told only to a host following the region — a `<Spawn>` whose request it
+ * opened, or a root whose terminal it captures — so it can place what the
+ * command writes among the text around it before that text is emitted.
+ */
+export interface CodeBlockLead {
+  readonly length: number;
+  /** Absent where the execution's secrets policy does not retain it. */
+  readonly text?: string;
+}
+
+/** Set by expansion around each code block's modifier chain. */
+export const CodeBlockLeading = createContext<CodeBlockLead | undefined>(
+  "@executablemd/core:code-block-lead",
+  undefined,
+);
+
+/**
+ * Read from the code block's own modifier dispatch: what the region it renders
+ * into held when it began, if a host follows that region.
+ */
+export function* codeBlockLead(): Operation<CodeBlockLead | undefined> {
+  return yield* CodeBlockLeading.get();
 }
 
 /**

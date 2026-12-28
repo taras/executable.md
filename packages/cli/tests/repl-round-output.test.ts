@@ -839,3 +839,167 @@ describe("Round Output keeps text that renders elsewhere private", () => {
     expect(outputRows(settled).some((row) => row.includes("Outside"))).toBe(false);
   });
 });
+
+/** Every row index holding `text`, in order. */
+function everyRow(rows: readonly string[], text: string): readonly number[] {
+  return rows.flatMap((row, at) => (row.includes(text) ? [at] : []));
+}
+
+describe("Round Output keeps authored text around a command", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("reads a Spawn's text on both sides of its command, running and finished", function* () {
+    const source = [
+      "Before the parcels.",
+      "",
+      "<All>",
+      "<Spawn>",
+      "Upper intro.",
+      "",
+      "```sh exec",
+      "upper-command",
+      "```",
+      "",
+      "Upper outro.",
+      "</Spawn>",
+      "<Spawn>",
+      "Lower intro.",
+      "",
+      "```sh exec",
+      "lower-command",
+      "```",
+      "",
+      "Lower outro.",
+      "</Spawn>",
+      "</All>",
+    ].join("\n");
+    const upper = held(["upper-line"]);
+    const lower = held(["lower-line"]);
+    yield* commands({ "upper-command": upper, "lower-command": lower });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    yield* upper.started.operation;
+    yield* lower.started.operation;
+    lower.release.resolve();
+    // The lower Spawn has finished; the upper one still runs its command.
+    const running = yield* page.until("the lower Spawn's outro", (one) =>
+      outputRows(one).some((row) => row.includes("Lower outro.")),
+    );
+    const rows = outputRows(running);
+    expect(
+      ascending(
+        order(rows, [
+          "Before the parcels.",
+          "Upper intro.",
+          "upper-line",
+          "Lower intro.",
+          "lower-line",
+          "Lower outro.",
+        ]),
+      ),
+    ).toBe(true);
+    expect(rows.some((row) => row.includes("Upper outro."))).toBe(false);
+    upper.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    expect(
+      ascending(
+        order(outputRows(settled), [
+          "Before the parcels.",
+          "Upper intro.",
+          "upper-line",
+          "Upper outro.",
+          "Lower intro.",
+          "lower-line",
+          "Lower outro.",
+        ]),
+      ),
+    ).toBe(true); // Settling reads the Round's own text once, with each command in its place.
+    for (const line of [
+      "Before the parcels.",
+      "Upper intro.",
+      "upper-line",
+      "Upper outro.",
+      "Lower intro.",
+      "lower-line",
+      "Lower outro.",
+    ]) {
+      expect(everyRow(outputRows(settled), line).length).toBe(1);
+    }
+  });
+
+  it("reads each run of a Loop between the prose it repeats", function* () {
+    const source = [
+      "Three checks.",
+      "",
+      "<Loop max={3}>",
+      "Checking now.",
+      "",
+      "```sh exec",
+      "check-command",
+      "```",
+      "",
+      "</Loop>",
+      "",
+      "Checks done.",
+    ].join("\n");
+    let run = 0;
+    const second = withResolvers<void>();
+    const holding = withResolvers<void>();
+    const encoder = new TextEncoder();
+    yield* API.Process.around({
+      *exec() {
+        run += 1;
+        yield* Stdio.operations.stdout(encoder.encode(`check-run-${run}\n`));
+        if (run === 2) {
+          holding.resolve();
+          yield* second.operation;
+        }
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    yield* holding.operation;
+    const live = yield* page.until("the second run's line", (one) =>
+      outputRows(one).includes("check-run-2"),
+    );
+    const rows = outputRows(live);
+    const prose = everyRow(rows, "Checking now.");
+    expect(prose.length).toBe(2);
+    expect(
+      ascending([
+        rows.indexOf("Three checks."),
+        prose[0],
+        rows.indexOf("check-run-1"),
+        prose[1],
+        rows.indexOf("check-run-2"),
+      ]),
+    ).toBe(true);
+    second.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const final = outputRows(settled);
+    const repeated = everyRow(final, "Checking now.");
+    expect(repeated.length).toBe(3);
+    expect(
+      ascending([
+        final.indexOf("Three checks."),
+        repeated[0],
+        final.indexOf("check-run-1"),
+        repeated[1],
+        final.indexOf("check-run-2"),
+        repeated[2],
+        final.indexOf("check-run-3"),
+        final.findIndex((row) => row.includes("Checks done.")),
+      ]),
+    ).toBe(true);
+    for (const line of [
+      "Three checks.",
+      "check-run-1",
+      "check-run-2",
+      "check-run-3",
+      "Checks done.",
+    ]) {
+      expect(everyRow(final, line).length).toBe(1);
+    }
+  });
+});
