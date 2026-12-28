@@ -8830,13 +8830,18 @@ export function* prepareFrame(
   // grapheme, which is a refusal and stays one.
   const sides = sidesShown(view);
   const shownReading = sides ? sideView(view, "output") : view;
+  // The rows this frame measured for Output, which decide whether a running
+  // step's band has room to be set apart.
+  const outputSlot = measured.manifest.viewports.find((slot) => slot.window === READING_WINDOW);
+  const outputRows =
+    outputSlot === undefined ? undefined : capacityOf(third.boundsOf(outputSlot.id));
   const reading =
     widths.surfaceBody < 1
       ? Ok(undefined)
       : yield* prepareReading(
           renderer,
           view.size,
-          selectedWorkLines(shownReading, store?.formatted, store?.sourceInspections),
+          selectedWorkLines(shownReading, store?.formatted, store?.sourceInspections, outputRows),
           widths.surfaceBody,
           store,
           readingColumns(shownReading),
