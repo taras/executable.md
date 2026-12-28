@@ -34,8 +34,9 @@
           <Terminal.Screenshot name="inline-choice" />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Round 1" row={2} as="title" />
-          <Terminal.WaitForText text="Source" as="source" />
-          <Terminal.WaitForText text="<Output>Amber</Output>" at={{row:source.row+2,column:title.column}} />
+          {/* Source starts under the title's rule, its text after the step rail */}
+          <Terminal.WaitForText text="<Output>Amber</Output>" at={{row:title.row+2,column:title.column+3}} />
+          <Terminal.WaitForText text="Output ──" column={title.column} />
           <Terminal.Screenshot name="older-source" />
           <Repl.Focus.Draft />
           <Terminal.WaitForText text="+ New Round" />
