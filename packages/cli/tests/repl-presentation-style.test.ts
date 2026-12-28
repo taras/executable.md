@@ -1358,11 +1358,14 @@ describe("REPL presentation: what one row's cells say it is", () => {
 
     // The overlay is what this process is producing, so it reads as output
     // rather than as one more fact about an event. Re-anchored for #881 PR 2
-    // onto the reading's Output half, which now also says it is still arriving.
+    // onto the reading's Output half. Its heading is the same plain Output a
+    // settled Round's has: what is still arriving needs no label of its own.
     const live = placed(observed, "reading:output:live:0");
     expect(textOf(grid, live)).toContain("building the plan");
     expect(inkOfSpan(grid, live, "building the plan").foreground).toBe(REPL_PALETTE.output);
-    expect(textOf(grid, placed(observed, "reading:anchor"))).toContain("live");
+    const heading = textOf(grid, placed(observed, "reading:anchor"));
+    expect(heading).toContain("Output");
+    expect(heading).not.toContain("live");
   });
 
   it("G1: an empty screen's placeholders are subordinate, and the draft is a surface", function* () {
