@@ -1916,3 +1916,32 @@ describe("Document editor", () => {
     expect(yield* readTextFile(file)).toBe("Later disk text\n");
   });
 });
+
+describe("Document editor questions at the edge of fitting beside their answers", () => {
+  beforeEach(journalBeforeEach("packages/cli/tests/repl-document-editor.test.ts"));
+
+  // At 150 columns the Round pane's footer is 48 cells, at 154 it is 49.
+  for (const { columns, beside } of [
+    { columns: 150, beside: false },
+    { columns: 154, beside: true },
+  ]) {
+    it(`asks ${beside ? "beside" : "above"} answers that stay whole at ${columns}x30`, function* () {
+      const size = { columns, rows: 30 };
+      const { page, project } = yield* mounted(size);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* intoDocument(page, size);
+      yield* page.type("mine ");
+      yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+      yield* writeTextFile(join(project, "docs/release.md"), "Newer.\n");
+      yield* page.press("Save");
+      const conflict = yield* page.until(
+        "the conflict",
+        (one) => one.shows("× Changed on disk") && one.focuses("Cancel"),
+      );
+      const answers = conflict.locate("Cancel").row;
+      expect(conflict.locate("× Changed on disk").row).toBe(beside ? answers : answers - 1);
+      // Every answer is drawn whole, inside the pane's right edge.
+      expect(conflict.rows[answers]).toMatch(/Cancel +Reload +Overwrite +│/);
+    });
+  }
+});

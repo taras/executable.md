@@ -1402,6 +1402,18 @@ export function roundFooterWidth(pane: number | undefined): number | undefined {
   return pane === undefined ? undefined : Math.max(0, pane - 2 * WORKSPACE_LIST_GUTTER);
 }
 
+/**
+ * The cells a question has at the start of its answers' row, laid out by
+ * `roundFooterRowProps` as the question, a spacer and the answers: what the
+ * answers leave once each is a gap apart, with a gap on each side of the spacer.
+ */
+export function questionRoomBeside(width: number, answers: readonly number[]): number {
+  return answers.reduce(
+    (room, cells) => room - WORKSPACE_DRAFT_GAP - cells,
+    width - WORKSPACE_DRAFT_GAP,
+  );
+}
+
 export function roundFooterRowProps(width: number | undefined): ReplBoxProps {
   const props = partsRowProps(
     1,

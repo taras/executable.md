@@ -124,6 +124,7 @@ import {
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
   roundFooterWidth,
+  questionRoomBeside,
   roundFooterRowProps,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
@@ -22120,10 +22121,13 @@ function workspacePresentation(input: {
     const asked = byKey(DRAFT_DISCARD_QUESTION)[0];
     const askedBeside =
       asked !== undefined &&
-      [DRAFT_DISCARD_CANCEL, DRAFT_DISCARD_CONFIRM]
-        .flatMap(byKey)
-        .reduce((cells, one) => cells + WORKSPACE_DRAFT_GAP + one.text.length, asked.text.length) <=
-        (footer ?? Infinity);
+      asked.text.length <=
+        questionRoomBeside(
+          footer ?? Infinity,
+          [DRAFT_DISCARD_CANCEL, DRAFT_DISCARD_CONFIRM]
+            .flatMap(byKey)
+            .map((one) => one.text.length),
+        );
     const spaced = workspaceActivitySpacing(size) > 0;
     const running = byKey("draft:running").length > 0;
     const sides = !editing && inside !== undefined && sidesShown(view);

@@ -301,8 +301,8 @@ import {
   INSTRUCTION_BOX_ROWS,
   profileFor,
   roundActivityRows,
+  questionRoomBeside,
   roundFooterWidth,
-  WORKSPACE_DRAFT_GAP,
   routeDrawerRect,
   skeletonOps,
   workspaceMessageRows,
@@ -8373,11 +8373,14 @@ export function* prepareFrame(
     : undefined;
   // The question starts the row its answers end where it fits there whole, and
   // takes the rows above them where it does not.
-  const askedRoom = (roundFooterWidth(widths.surface) ?? 0) - DOCUMENT_QUESTION_INSET;
-  const answerCells = (view.live.document?.controls ?? []).reduce(
-    (cells, { label }) => cells + WORKSPACE_DRAFT_GAP + label.length + 2,
-    0,
-  );
+  // No room at all there fits no row, so the question goes above.
+  const footerRoom = roundFooterWidth(widths.surface) ?? 0;
+  const askedRoom = footerRoom - DOCUMENT_QUESTION_INSET;
+  const besideRoom =
+    questionRoomBeside(
+      footerRoom,
+      (view.live.document?.controls ?? []).map(({ label }) => label.length + 2),
+    ) - DOCUMENT_QUESTION_INSET;
   const besideQuestion =
     documentAsks === undefined
       ? Ok(undefined)
@@ -8385,7 +8388,7 @@ export function* prepareFrame(
           renderer,
           view.size,
           [{ key: "document:question", text: documentAsks }],
-          askedRoom - answerCells,
+          besideRoom,
         );
   if (!besideQuestion.ok) {
     return besideQuestion;
