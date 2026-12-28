@@ -523,3 +523,152 @@ describe("Round Output in document order", () => {
     expect(outputRows(settled).slice(0, 4)).toEqual(outputRows(followed).slice(0, 4));
   });
 });
+
+/** A running step's band, as Output's trimmed rows read it. */
+const RUNNING_BAND = /^[⠋⠙⠹⠸] Shell {2}running +\d+s$/;
+
+function bands(rows: readonly string[]): readonly number[] {
+  return rows.flatMap((row, at) => (RUNNING_BAND.test(row) ? [at] : []));
+}
+
+describe("Round Output running bands", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("marks each running parallel step below its lines, counts them, and leaves them out of a copy", function* () {
+    const writes: string[] = [];
+    yield* ReplClipboard.around(
+      {
+        *write([text]): Operation<Result<ReplClipboardWrite>> {
+          writes.push(text);
+          return Ok({ kind: "confirmed" });
+        },
+      },
+      { at: "min" },
+    );
+    const upper = held(["upper-line"]);
+    const lower = held(["lower-line"]);
+    yield* commands({ "upper-command": upper, "lower-command": lower });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, PARALLEL);
+    yield* upper.started.operation;
+    yield* lower.started.operation;
+
+    const both = yield* page.until("two bands", (one) => {
+      const rows = outputRows(one);
+      return bands(rows).length === 2 && rows.includes("lower-line");
+    });
+    const rows = outputRows(both);
+    const [first, second] = bands(rows);
+    // Each band stands below its own command's last line, a blank row each way.
+    expect(rows.indexOf("upper-line")).toBe(first - 2);
+    expect(rows[first - 1]).toBe("");
+    expect(rows[first + 1]).toBe("");
+    expect(rows.indexOf("lower-line")).toBe(second - 2);
+    expect(rows.indexOf("Before the parcels.")).toBeLessThan(first);
+    expect(both.shows("2 steps")).toBe(true);
+    // On the top bar's surface, the spinner in the running colour.
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("this terminal drew no screen");
+    }
+    const bandRow = both.rows.findIndex(
+      (one, at) => at > outputHeading(both) && one.includes("Shell  running"),
+    );
+    const shell = both.rows[bandRow].indexOf("Shell");
+    expect(screen.styleAt(shell, bandRow).background).toBe(REPL_PALETTE.chromeSurface);
+    expect(screen.styleAt(shell, bandRow).foreground).toBe(REPL_PALETTE.lifecycleActive);
+
+    // A copy across both bands holds only what the Round wrote.
+    const firstRow = outputHeading(both) + 1;
+    const lastRow = both.rows.findIndex((one, at) => at > bandRow && one.includes("lower-line"));
+    yield* page.drag(
+      { row: firstRow, column: both.rows[firstRow].indexOf("Before the parcels.") },
+      { row: lastRow, column: both.rows[lastRow].indexOf("lower-line") + "lower-line".length - 1 },
+    );
+    yield* page.until("the copy receipt", (one) => one.shows("Copied "));
+    expect(writes.length).toBe(1);
+    expect(writes[0]).toContain("upper-line");
+    expect(writes[0]).toContain("lower-line");
+    expect(writes[0]).not.toContain("Shell");
+    expect(writes[0]).not.toContain("running");
+
+    // A finished step's band goes; the count goes with the second step.
+    upper.release.resolve();
+    const one = yield* page.until("one band", (screen) => bands(outputRows(screen)).length === 1);
+    expect(outputRows(one).indexOf("lower-line")).toBe(bands(outputRows(one))[0] - 2);
+    expect(one.shows("2 steps")).toBe(false);
+    lower.release.resolve();
+    const settled = yield* page.until(
+      "the settled Round",
+      (screen) => railMark(screen, 1) === RAIL.ok,
+    );
+    expect(bands(outputRows(settled))).toEqual([]);
+    expect(outputRows(settled).some((row) => row.includes("running"))).toBe(false);
+  });
+
+  it("marks a silent step that writes nothing, then a step waiting for an answer", function* () {
+    const silent = held([]);
+    yield* commands({ "quiet-command": silent });
+    const source = [
+      "Before the quiet step.",
+      "",
+      "```sh silent exec",
+      "quiet-command",
+      "```",
+      "",
+      '<Elicit as="response"><Form.Input name="response" label="response" required />Tell me.</Elicit>',
+    ].join("\n");
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    yield* silent.started.operation;
+    const quiet = yield* page.until(
+      "the silent step's band",
+      (one) => bands(outputRows(one)).length === 1,
+    );
+    expect(outputRows(quiet).some((row) => row.includes("quiet-command"))).toBe(false);
+
+    silent.release.resolve();
+    const waiting = yield* page.until("the waiting band", (one) =>
+      outputRows(one).some((row) => /^\? Elicit {2}waiting for your answer +\d+s$/.test(row)),
+    );
+    expect(bands(outputRows(waiting))).toEqual([]);
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("this terminal drew no screen");
+    }
+    const row = waiting.rows.findIndex(
+      (one, at) => at > outputHeading(waiting) && one.includes("waiting for your answer"),
+    );
+    const words = waiting.rows[row].indexOf("waiting for your answer");
+    expect(screen.styleAt(words, row).foreground).toBe(REPL_PALETTE.waiting);
+    expect(screen.styleAt(words, row).background).toBe(REPL_PALETTE.chromeSurface);
+  });
+
+  it("drops the blank rows beside a followed band in a short panel at 72x20", function* () {
+    const solo = held(["solo-line"]);
+    yield* commands({ "solo-command": solo });
+    const source = [
+      "Before the step.",
+      "",
+      "```sh exec",
+      "solo-command",
+      "```",
+      "",
+      "After the step.",
+    ].join("\n");
+    const page = yield* useReplPage({ size: { columns: 72, rows: 20 } });
+    yield* submit(page, source);
+    yield* solo.started.operation;
+    const narrow = yield* page.until("the band below the command", (one) => {
+      const rows = outputRows(one);
+      return bands(rows).length === 1 && rows.includes("solo-line");
+    });
+    const rows = outputRows(narrow);
+    const [band] = bands(rows);
+    expect(rows[band - 1]).toBe("solo-line");
+    expect(rows[band + 1] ?? "the panel's end").not.toBe("");
+    solo.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    expect(bands(outputRows(settled))).toEqual([]);
+  });
+});

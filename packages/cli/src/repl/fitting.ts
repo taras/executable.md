@@ -103,6 +103,8 @@ export interface ReplPreparedRow {
   readonly style: ReplReadingLine["style"];
   /** How many cells the engine says `text` occupies. */
   readonly width: number;
+  /** The running step a band row stands for, laid out when the frame is drawn. */
+  readonly band?: ReplReadingLine["band"];
 }
 
 /**
@@ -1456,6 +1458,7 @@ function row(
     instruction: !continuation && line.instruction,
     failure: !continuation && line.failure,
     style: line.style,
+    ...(line.band === undefined ? {} : { band: line.band }),
   });
 }
 
