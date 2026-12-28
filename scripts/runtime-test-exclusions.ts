@@ -690,9 +690,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/git/tests/run-composition-remote.test.ts",
+    path: "packages/git/tests/run-composition-remote-lock.test.ts",
     reason:
-      "the same provider, publishing and reconciling against a modeled Git host; the transport and its evidence are Deno-only for the same reason the rest of the provider is",
+      "these five cases acquire the production exclusive advisory lock through the Deno runtime; Node and Bun expose no equivalent",
     issue: DERIVED_SCOPE,
   },
   {
