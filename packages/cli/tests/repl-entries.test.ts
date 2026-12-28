@@ -2617,11 +2617,11 @@ describe("REPL entries: the transcript belongs to the entry that is selected", (
       const standing = initialState(EXECUTION);
       // Reading the entry that is running: the overlay is its own, so it shows.
       const running = reading(selecting(standing, "entry-2"), model, live, WIDE);
-      // Re-anchored for #881 PR 2: the Output half says once that its text is
-      // still arriving, so each row no longer repeats an ellipsis. Both claims
-      // are kept — the text is shown, and it is marked as live.
+      // The text still arriving reads in the Round's Output under the heading
+      // it keeps once settled.
       expect(yield* overlayOf(running)).toContain("CHARLIE-LIVE");
-      expect(yield* transcriptOf(running)).toContain("Output · live");
+      expect(yield* transcriptOf(running)).toContain("Output");
+      expect(yield* transcriptOf(running)).not.toContain("Output · live");
 
       // Reading the settled entry before it: the overlay is somebody else's
       // run, and attributing it here would show text this entry never produced.

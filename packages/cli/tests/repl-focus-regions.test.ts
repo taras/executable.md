@@ -257,10 +257,12 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "Enter");
     yield* key(page, "End");
     yield* page.until("the final Output row", (one) => documentContains(one, 49));
-    yield* page.press("Source", { onRow: "Output" });
-    yield* page.until("Source selected", (one) => openTab(one.rows, "Source"));
-    yield* page.press("Output", { onRow: "Source" });
-    yield* page.until("the same final Output row", (one) => documentContains(one, 49));
+    // Leaving for the other reading and coming back keeps both places reached.
+    const reached = page.screen().rows;
+    yield* key(page, "Tab");
+    yield* key(page, "Backtab");
+    yield* page.until("the same final row", (one) => documentContains(one, 49));
+    expect(page.screen().rows).toEqual(reached);
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
     expect(page.screen().admitting).toBe(true);
@@ -395,12 +397,15 @@ describe("REPL focus regions: owned composition invariants", () => {
       throw resolved.error;
     }
     const shown = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
+    expect(shown.keys).toContain("source:anchor");
     expect(shown.keys).toContain("reading:anchor");
     expect(shown.keys.some((key) => key.startsWith("work:crumb:"))).toBe(false);
-    expect(focused(presenter)).toBe("reading:anchor");
+    // The Round's first reading takes focus, and Tab reaches its Output.
+    expect(focused(presenter)).toBe("source:anchor");
     yield* dispatched(presenter, "Tab");
-    yield* dispatched(presenter, "Focus5");
     expect(focused(presenter)).toBe("reading:anchor");
+    yield* dispatched(presenter, "Focus5");
+    expect(focused(presenter)).toBe("source:anchor");
   });
 
   it("recovers from below-minimum refusal into selected content rather than Draft", function* () {
@@ -433,8 +438,8 @@ describe("REPL focus regions: owned composition invariants", () => {
       throw recovered.error;
     }
     const shown = yield* presenter.commit(withWorkspace(recovered.value, workspaceOf(model)));
-    expect(shown.keys).toContain("reading:anchor");
-    expect(focused(presenter)).toBe("reading:anchor");
+    expect(shown.keys).toContain("source:anchor");
+    expect(focused(presenter)).toBe("source:anchor");
     expect(state.draft).toBe("unsent draft");
     expect(recovered.value.selection.entry?.key).toBe(before.value.selection.entry?.key);
     expect(recovered.value.state.route).toEqual(before.value.state.route);
@@ -444,7 +449,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       throw widened.error;
     }
     yield* presenter.commit(withWorkspace(widened.value, workspaceOf(model)));
-    expect(focused(presenter)).toBe("reading:anchor");
+    expect(focused(presenter)).toBe("source:anchor");
   });
 
   for (const size of [WIDE, MEDIUM]) {
