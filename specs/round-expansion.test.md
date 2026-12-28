@@ -651,7 +651,7 @@ test releases its return.
           <AssertStringIncludes actual={entered.source} expected="Checkout receipt" />
           <AssertMatch actual={entered.source} expected={/^ {2}▶ {2}\x60{3}sh exec silent$/m} />
           <AssertStringIncludes actual={entered.source} expected="Total: $21.60" />
-          <AssertMatch actual={entered.output.trim()} expected={/^\S+ Shell {2}running +\d+s$/} />
+          <AssertMatch actual={entered.output} expected={/^\s*Checkout receipt\n[\s\S]*Taxable amount: \$20\.00\n[\s\S]*^\s*\S+ Shell {2}running +\d+s$/m} />
 
           <Each in={demoCalls} let="call">
             <If condition={call === "DemoTaxRate"}>
