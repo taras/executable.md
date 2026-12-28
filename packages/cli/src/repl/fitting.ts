@@ -71,6 +71,8 @@ export interface ReplPreparedRow {
   readonly joinBefore?: string;
   readonly sourceSlice?: (from: number, to: number) => string;
   readonly instruction?: boolean;
+  /** Whether this row starts the innermost failed step, whose rail is marked `×`. */
+  readonly failure?: boolean;
   readonly key: string;
   /** Exactly the characters this row draws. Never trimmed, never shortened. */
   readonly text: string;
@@ -1452,6 +1454,7 @@ function row(
     depth: line.depth,
     badge: continuation ? undefined : line.badge,
     instruction: !continuation && line.instruction,
+    failure: !continuation && line.failure,
     style: line.style,
   });
 }
@@ -1504,7 +1507,7 @@ export function readingRuns(
     reservation.rail === 0
       ? []
       : [
-          { text: one.instruction ? "▶" : RAIL, token: one.rail },
+          { text: one.instruction ? "▶" : one.failure ? "×" : RAIL, token: one.rail },
           { text: SEPARATOR, token: "punctuation" },
         ];
   if (indent > 0) {

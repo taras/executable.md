@@ -10647,8 +10647,9 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
 /**
  * The columns the selected work reading keeps beside its text.
  *
- * Settled document tabs use the entire padded body. A running Round's document
- * keeps its execution rail, and the footer says the Round's status. Inspected
+ * Settled document tabs use the entire padded body, except a Round's Source,
+ * which keeps its execution rail as a running one does; the footer says the
+ * Round's status. Inspected
  * steps and the entry's own element tree keep their lifecycle columns.
  */
 function liveInstructionReading(view: ReplView, entry: ReplEntry): boolean {
@@ -10677,7 +10678,8 @@ export function readingColumns(view: ReplView): ReplReadingColumns {
     return "rail";
   }
   if (sidesShown(view)) {
-    return "none";
+    // A Round's Source keeps its rail once it settles, so what ran stays read.
+    return view.state.route.tab === "source" && roundPanelsShown(view) ? "rail" : "none";
   }
   if (entry === undefined || entry.terminal === undefined) {
     return "status";

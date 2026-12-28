@@ -67,6 +67,7 @@ import { fields, readDescription, runText, tokenRuns } from "../src/repl/descrip
 import type { ReplDescription } from "../src/repl/description.ts";
 import type { ReplAction } from "../src/repl/components/actions.ts";
 import { roundDocument, roundSources } from "../src/repl/round-document.ts";
+import { retainedStates } from "../src/repl/execution-rail.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
 import type { ReplEntry, ReplModel, ReplScope, ReplTerminal } from "../src/repl/model.ts";
@@ -916,9 +917,13 @@ describe("recorded instruction outcomes in a settled reading", () => {
   it("reads identical source with different outcomes as two readings", function* () {
     const store = createSourceInspectionStore();
     const style = styleOf("source");
-    const first = store.settledSource(SOURCE, style, recorded);
-    expect(store.settledSource(SOURCE, style, recorded)).toBe(first);
-    const other = store.settledSource(SOURCE, style, [{ offset: LAST, outcome: "ok" }]);
+    const first = store.settledSource(SOURCE, style, retainedStates(recorded, "ok"));
+    expect(store.settledSource(SOURCE, style, retainedStates(recorded, "ok"))).toBe(first);
+    const other = store.settledSource(
+      SOURCE,
+      style,
+      retainedStates([{ offset: LAST, outcome: "ok" }], "ok"),
+    );
     expect(other).not.toBe(first);
     expect(bracketRoles(other).map(([, marks]) => marks[0])).toEqual([
       "xmd-delimiter",
@@ -926,7 +931,9 @@ describe("recorded instruction outcomes in a settled reading", () => {
       "xmd-delimiter",
       "successful-outcome",
     ]);
-    expect(bracketRoles(store.settledSource(SOURCE, style, recorded))).toEqual(expected);
+    expect(
+      bracketRoles(store.settledSource(SOURCE, style, retainedStates(recorded, "ok"))),
+    ).toEqual(expected);
   });
 });
 

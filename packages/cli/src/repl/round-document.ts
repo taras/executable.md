@@ -1,6 +1,8 @@
 import { inspectSource, type SourceElement } from "@executablemd/core";
 import type { ReplEntry, ReplScope } from "./model.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "./lifecycle.ts";
+import { executionRail, observedStates } from "./execution-rail.ts";
+import type { ReplExecutionRail } from "./execution-rail.ts";
 
 interface RoundCrumb {
   readonly name: string;
@@ -91,6 +93,10 @@ export interface RoundPassage {
   readonly text: string;
   readonly indent: string;
   readonly lineKeys?: readonly string[];
+  /** Where each line of `text` starts in the source it was read from. */
+  readonly offsets?: readonly number[];
+  /** How far that source's steps ran. */
+  readonly rail?: ReplExecutionRail;
   readonly invocation?: ReplOccurrence;
   /** The call a closing delimiter belongs to, which colours its brackets. */
   readonly closes?: ReplOccurrence;
@@ -224,6 +230,28 @@ export function roundDocument(
     return { crumbs, source: last.source, leaf, inspection: last.inspection, passages };
   }
   const innermost = body;
+  const rails = new Map<Region["elements"], ReplExecutionRail>();
+  function railOf(region: Region): ReplExecutionRail {
+    const held = rails.get(region.elements);
+    if (held !== undefined) {
+      return held;
+    }
+    const made = executionRail(
+      region.source,
+      [...region.elements.values()],
+      observedStates(reading, entry.key, region.scope.path),
+    );
+    rails.set(region.elements, made);
+    return made;
+  }
+  /** Where each line of the text starting at `start` begins. */
+  function linesFrom(start: number, text: string): number[] {
+    const offsets = [start];
+    for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+      offsets.push(start + at + 1);
+    }
+    return offsets;
+  }
 
   function expand(depth: number, indent: string): void {
     const frame = entered[depth];
@@ -231,27 +259,32 @@ export function roundDocument(
     if (!region) {
       return;
     }
+    const rail = railOf(region);
     const parent = entered[depth - 1]?.call;
     const owner = parent?.key ?? entry.key;
 
     function prose(start: number, end: number, afterCall: boolean, beforeCall: boolean) {
       let text = region.source.slice(start, end);
-      const keys = text ? [owner + ":" + start] : [];
-      for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
-        keys.push(owner + ":" + (start + at + 1));
-      }
+      const offsets = text ? linesFrom(start, text) : [];
       // The invocation occupies its own row. The adjacent newline separates
       // that row from its neighbor, so only further newlines are blank rows.
       if (afterCall && /^\r?\n/.test(text)) {
-        keys.shift();
+        offsets.shift();
         text = text.replace(/^\r?\n/, "");
       }
       if (beforeCall && /\r?\n$/.test(text)) {
-        keys.pop();
+        offsets.pop();
         text = text.replace(/\r?\n$/, "");
       }
       if (text.length > 0) {
-        passages.push({ key: owner + ":body:" + start, text, indent, lineKeys: keys });
+        passages.push({
+          key: owner + ":body:" + start,
+          text,
+          indent,
+          lineKeys: offsets.map((at) => owner + ":" + at),
+          offsets,
+          rail,
+        });
       }
     }
 
@@ -269,12 +302,15 @@ export function roundDocument(
     const slot = indent + prefix;
     const inner = entered[depth + 1]?.region ?? innermost;
     if (closing || !inner) {
+      const text = prefix + region.source.slice(opening.start, opening.end);
       passages.push({
         key: "instruction:" + current.key,
         instruction: current === leaf,
-        text: prefix + region.source.slice(opening.start, opening.end),
+        text,
         indent,
         invocation: current,
+        offsets: linesFrom(opening.start - prefix.length, text),
+        rail,
       });
     }
     expand(depth + 1, inner?.scope === region.scope ? indent : slot);
@@ -282,13 +318,15 @@ export function roundDocument(
       passages.push({ key: current.key + ":reply", text: "", indent: slot, reply: true });
     }
     if (closing) {
+      const before = indentation(region.source, closing.start);
+      const text = before + region.source.slice(closing.start, closing.end);
       passages.push({
         key: current.key + ":close",
-        text:
-          indentation(region.source, closing.start) +
-          region.source.slice(closing.start, closing.end),
+        text,
         indent,
         closes: current,
+        offsets: linesFrom(closing.start - before.length, text),
+        rail,
       });
     }
     prose(end, region.end, true, false);
