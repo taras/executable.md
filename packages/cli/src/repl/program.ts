@@ -4686,26 +4686,34 @@ function* drive(
      * answer drawn where it was.
      */
     let askedAt: { readonly bounds: ReplBounds; readonly until: number } | undefined;
-    /** Which question the draft or the document is asking in its action row, if any. */
-    const askedQuestion = (): string | undefined => {
-      if (state.confirmingDiscard === true) {
-        return "draft";
-      }
+    /**
+     * The questions standing now, each editor's apart: the draft's stays while
+     * its editor is hidden, so a document can ask beside it.
+     */
+    const askedQuestions = () => {
       const document = documents?.current;
-      return document?.prompting === true
-        ? `document:${document.loaded}:${document.controls.map(({ id }) => id).join(",")}`
-        : undefined;
+      return {
+        draft: state.confirmingDiscard === true,
+        document:
+          document?.prompting === true
+            ? `${document.loaded}:${document.controls.map(({ id }) => id).join(",")}`
+            : undefined,
+      };
     };
     /**
      * Act on a press, and hold off a second press on the same control if it
-     * put a new question in place — one asked over another included.
+     * put a new question in place — one asked over another included. One
+     * question answered while another stands puts nothing new in place.
      */
     function* actPressed(event: ReplInputEvent, at: ReplPointerAt): Operation<boolean> {
-      const before = askedQuestion();
+      const before = askedQuestions();
       const bounds = event.kind === "pointer" ? rendered?.map.regionOf(event.target) : undefined;
       const departs = yield* act(event);
-      const after = askedQuestion();
-      if (after !== undefined && after !== before) {
+      const after = askedQuestions();
+      if (
+        (after.draft && !before.draft) ||
+        (after.document !== undefined && after.document !== before.document)
+      ) {
         askedAt = {
           bounds: bounds ?? { x: at.column, y: at.row, width: 1, height: 1 },
           until: (yield* ReplClock.operations.now()) + DOUBLE_CLICK_SECONDS,
@@ -4731,7 +4739,7 @@ function* drive(
           restore: Object.freeze({ kind: "reveal" as const, key: "footer:input" }),
         });
       } else if (hit.purpose === "document" && documents?.current?.prompting === true) {
-        yield* documents.use("keep");
+        yield* keepDocumentText();
         documents.edit({
           kind: "move-caret",
           caret: {
@@ -4740,17 +4748,26 @@ function* drive(
             ...(hit.cell.backward ? { backward: true } : {}),
           },
         });
-        state = documentControlled(state, documents.current, "keep");
-        // A step that waited on the question ends here, as choosing anywhere
-        // else ends it: the press chose this document over the Round editor.
-        const history = state.backForward;
-        if (history?.pending !== undefined) {
-          state = Object.freeze({ ...state, backForward: arrivedAt(history, history.at) });
-        }
       } else {
         return;
       }
       yield* remount();
+    }
+    /**
+     * The document's question answered Cancel by going back to its text. A
+     * step that waited on the question ends here, as choosing anywhere else
+     * ends it: the text was chosen over the Round editor it would reopen.
+     */
+    function* keepDocumentText(): Operation<void> {
+      if (documents === undefined) {
+        return;
+      }
+      yield* documents.use("keep");
+      state = documentControlled(state, documents.current, "keep");
+      const history = state.backForward;
+      if (history?.pending !== undefined) {
+        state = Object.freeze({ ...state, backForward: arrivedAt(history, history.at) });
+      }
     }
     /**
      * Focus that moves into an editor's text while its question stands, by Tab
@@ -4769,7 +4786,7 @@ function* drive(
       if (here === "footer:input" && state.confirmingDiscard === true) {
         state = Object.freeze({ ...state, confirmingDiscard: false });
       } else if (here === DOCUMENT_INPUT && documents?.current?.prompting === true) {
-        yield* documents.use("keep");
+        yield* keepDocumentText();
       } else {
         return false;
       }

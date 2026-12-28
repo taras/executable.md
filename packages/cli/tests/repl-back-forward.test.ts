@@ -424,6 +424,37 @@ describe("Back and Forward while the editor asks", () => {
       );
     });
 
+    it(`stays with the text when Backtab reaches it while the question stands at ${at}`, function* () {
+      const { page } = yield* mounted(size);
+      yield* askedOnTheWayBack(page);
+
+      // Focus that reaches the text answers Cancel and ends the wait, with the
+      // caret where it was.
+      yield* page.key("Backtab");
+      yield* page.until("editing by traversal", (one) => !one.shows("Save changes?"));
+      yield* page.type("Z");
+      yield* page.until("typed at the caret", (one) => one.shows("1 mine ZAnother"));
+      expect(active(page, "←")).toBe(true);
+      expect(active(page, "→")).toBe(true);
+
+      // Asked from the open Round editor, the text still keeps the keys.
+      yield* pasteDraft(page, "kept draft");
+      yield* go(page, "Alt+ArrowLeft", "the question", (one) => one.focuses("Cancel"));
+      yield* page.key("Backtab");
+      yield* page.until("editing by traversal again", (one) => !one.shows("Save changes?"));
+      yield* page.type("Y");
+      const kept = yield* page.until("typed at the caret again", (one) =>
+        one.shows("1 mine ZYAnother"),
+      );
+      expect(draftOpen(kept)).toBe(false);
+      expect(active(page, "←")).toBe(true);
+      yield* page.press("+ New Round");
+      yield* page.until(
+        "the draft as it was",
+        (one) => draftOpen(one) && draftShows(one, "kept draft"),
+      );
+    });
+
     it(`keeps the place and the history when saving meets a changed file at ${at}`, function* () {
       const { page, project } = yield* mounted(size);
       yield* askedOnTheWayBack(page);
