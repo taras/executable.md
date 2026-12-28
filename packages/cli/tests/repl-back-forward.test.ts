@@ -164,17 +164,23 @@ for (const size of [WIDE, MEDIUM]) {
       yield* go(page, "←", "the Round", roundShown);
       expect(active(page, "→")).toBe(true);
 
-      // Somewhere new from here: the Round's Source.
-      yield* page.press("Source", { onRow: "Round 1" });
-      yield* page.until("the Source", (one) => one.shows("# Round one"));
+      // Entering the Round's Source is focus, not somewhere new: Forward stays.
+      const round = page.screen();
+      yield* page.click(round.locate("# Round one"));
+      yield* page.after(round.index);
+      yield* sleep(50);
+      expect(active(page, "→")).toBe(true);
+
+      // Somewhere new from here: what the Sidekick received.
+      yield* firstReceipt(page);
       expect(active(page, "→")).toBe(false);
       yield* page.key("Alt+ArrowRight");
       yield* sleep(100);
-      expect(page.screen().shows("# Round one")).toBe(true);
+      expect(receiptShown(page.screen())).toBe(true);
       expect(page.screen().shows(" 3 Check that every")).toBe(false);
 
-      // Back returns to the Round's Output, then to the Round before it.
-      yield* go(page, "Alt+ArrowLeft", "the Output", (one) => !one.shows("# Round one"));
+      // Back returns to the Round.
+      yield* go(page, "Alt+ArrowLeft", "the Round", (one) => roundShown(one) && !receiptShown(one));
       expect(active(page, "→")).toBe(true);
     });
   });
@@ -299,8 +305,17 @@ function* askedOnTheWayBack(page: ReplPage): Operation<void> {
   expect(active(page, "→")).toBe(false);
 }
 
-function sourceShown(one: ScreenReading): boolean {
-  return one.shows("# Round one") && !one.shows(" 3 ");
+function receiptShown(one: ScreenReading): boolean {
+  return one.shows("Receipt · turn") && !one.shows(" 3 ");
+}
+
+/** Open the first result the Sidekick received, which is somewhere new. */
+function* firstReceipt(page: ReplPage): Operation<void> {
+  const label = "[X] Editor.Open result sent to Sidekick";
+  const screen = page.screen();
+  const row = screen.rows.findIndex((text) => text.includes(label));
+  yield* page.click({ row, column: screen.rows[row].indexOf(label) + 4 });
+  yield* page.until("the receipt", receiptShown);
 }
 
 describe("Back and Forward while the editor asks", () => {
@@ -319,9 +334,8 @@ describe("Back and Forward while the editor asks", () => {
       yield* page.until("the Round", roundShown);
       expect(active(page, "←")).toBe(true);
       expect(active(page, "→")).toBe(false);
-      yield* page.press("Source", { onRow: "Round 1" });
-      yield* page.until("the Source", sourceShown);
-      yield* go(page, "Alt+ArrowLeft", "the Output", (one) => roundShown(one) && !sourceShown(one));
+      yield* firstReceipt(page);
+      yield* go(page, "Alt+ArrowLeft", "the Round", (one) => roundShown(one) && !receiptShown(one));
       expect(active(page, "→")).toBe(true);
 
       // Back to the edited document, where its question still waits.
@@ -340,8 +354,8 @@ describe("Back and Forward while the editor asks", () => {
       yield* go(
         page,
         "Alt+ArrowRight",
-        "the Output again",
-        (one) => roundShown(one) && !sourceShown(one),
+        "the Round again",
+        (one) => roundShown(one) && !receiptShown(one),
       );
     });
 
