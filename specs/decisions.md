@@ -37,6 +37,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
 | Separate Bun checkout preparation and offline builds | [DEC-039](#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline); [the release process specification](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline) owns current behavior. |
 | Narrowing `@executablemd/web` to caller-supplied browser pages | [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb); [the web page specification](web-form-spec.md) owns current behavior. |
+| Workflow tests during the freeze | [DEC-041](#dec-041-workflow-tests-run-only-when-named-during-the-freeze); [the testing specification](testing-spec.md#applicable-corpus) owns current behavior. |
 | Directories a `<Glob>` search reads | [Decision record 007](decisions/007-glob-prefix-pruning.md); [the language specification](executable-mdx-spec.md#which-directories-are-read) owns current behavior. |
 
 ---
@@ -1844,3 +1845,35 @@ wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
 - Callers that want a browser interaction supply their own HTML, declared
   same-origin assets, and optional synchronous `validate(value)` hook to
   `usePageServer()` or `livePage()`.
+
+## DEC-041: Workflow tests run only when named during the freeze
+
+**Status:** Decided
+
+**Date:** 2026-12-28
+
+### Context
+
+The Workflow test package is under a temporary freeze while its suites are
+reviewed. Runtime shard selection already uses `applicableTestFiles()`, but the
+local Deno command also invokes native discovery directly and forwards Deno's
+affected selectors. Those paths could still start frozen Workflow suites.
+
+### Decision
+
+Automatic corpus selection omits `packages/workflow/tests/` for every runtime,
+except `xmd-artifact.test.ts`, which remains an automatic portable suite. The
+local Deno command applies the manual-only rule to default and affected runs
+while preserving its existing native coverage outside the CI corpus. It keeps
+Deno's selector and options intact while constraining `--changed` and
+`--related` to discovered native files other than manual-only Workflow tests.
+Naming a manual-only Workflow test directly is an explicit request and remains
+supported.
+
+### Consequences
+
+- Default and affected test runs do not start frozen Workflow suite bodies.
+- The sealed XMD artifact test remains in each runtime's automatic corpus.
+- Operators can still request a frozen Workflow test by naming its path.
+- The selection boundary is tested through captured Deno launches, so the
+  regression evidence does not execute frozen suite bodies.

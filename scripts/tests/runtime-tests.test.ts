@@ -38,7 +38,7 @@ import {
   withDeadline,
 } from "../lib/runtime-tests.ts";
 import type { RunLaunch } from "../lib/runtime-tests.ts";
-import { applicableTestFiles } from "../lib/test-files.ts";
+import { applicableTestFiles, isManualOnlyTestFile, listTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { exclusions, RUNTIMES } from "../runtime-test-exclusions.ts";
 
@@ -47,6 +47,8 @@ const ROOT = new URL("../../", import.meta.url);
 const ONE = "packages/alpha/tests/one.test.ts";
 const TWO = "packages/alpha/tests/two.test.ts";
 const THREE = "packages/beta/tests/three.test.ts";
+const DENO_MANUAL_ONLY_IGNORE =
+  "--ignore=packages/workflow/tests/**,!packages/workflow/tests/xmd-artifact.test.ts";
 const SUITE = "examples/adversarial-implementation/tests/Implementation.test.md";
 const AFFECTED_MARKDOWN_SUITES = [
   "ProductionRole",
@@ -83,7 +85,10 @@ function recorder(failing?: string): Recorder {
     peak: 0,
     *run(launch) {
       const file =
-        launch.arguments.find((arg) => arg.endsWith(".test.ts") || arg.endsWith(".test.md")) ?? "";
+        launch.arguments.find(
+          (arg) =>
+            (arg.endsWith(".test.ts") || arg.endsWith(".test.md")) && !arg.startsWith("--ignore="),
+        ) ?? "";
       state.launches.push(line(launch));
       state.files.push(file);
       active += 1;
@@ -508,25 +513,38 @@ describe("the local Deno suite", () => {
     return { status, launches: runs.launches };
   }
 
-  it("runs Deno's whole native suite and then every Markdown suite once when given nothing", function* () {
+  it("runs discovered native tests except manual-only Workflow suites by default", function* () {
     const suites = (yield* applicableTestFiles("deno", ROOT)).filter((file) =>
       file.endsWith(".md"),
     );
     expect(suites).toContain(SUITE);
-
     expect((yield* local([])).launches).toEqual([
-      line({ command: "deno", arguments: [...NATIVE] }),
+      line({ command: "deno", arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE] }),
       ...suites.map((file) => line(oneFileCommand("deno", file, ROOT))),
     ]);
   });
 
-  it("forwards focused paths and flags to deno test verbatim", function* () {
-    for (const args of [
-      [ONE],
+  it("preserves native discovery and places the Workflow ignore before selectors", function* () {
+    for (const selector of [
       ["--changed"],
       ["--changed=origin/main"],
       ["--related=packages/core/src/expand.ts"],
+      ["--related", "packages/core/src/expand.ts"],
+    ]) {
+      expect((yield* local(selector)).launches).toEqual([
+        line({
+          command: "deno",
+          arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, ...selector],
+        }),
+      ]);
+    }
+  });
+
+  it("forwards direct native selections and other options to deno test verbatim", function* () {
+    for (const args of [
+      [ONE],
       ["--filter", "a name", ONE],
+      ["--filter", "packages/workflow/tests/workflow-definition.test.ts", ONE],
       ["--filter=README.md", ONE],
       ["--doc", "README.md"],
       ["--doc", "examples/adversarial-implementation/tests/preparation-cases.md"],
@@ -537,11 +555,21 @@ describe("the local Deno suite", () => {
       ["--lock", "README.md", ONE],
       ["-Ac", "README.md", ONE],
       [ONE, "--", SUITE],
+      ["--", "--changed"],
+      ["--", "packages/workflow/tests/workflow-definition.test.ts"],
     ]) {
       expect((yield* local(args)).launches).toEqual([
-        line({ command: "deno", arguments: [...NATIVE, ...args] }),
+        line({ command: "deno", arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, ...args] }),
       ]);
     }
+    expect(
+      (yield* local(["packages/workflow/tests/workflow-definition.test.ts"])).launches,
+    ).toEqual([
+      line({
+        command: "deno",
+        arguments: [...NATIVE, "packages/workflow/tests/workflow-definition.test.ts"],
+      }),
+    ]);
   });
 
   it("runs a named Markdown suite through its one-file command beside named TypeScript paths", function* () {
@@ -551,7 +579,10 @@ describe("the local Deno suite", () => {
     ]);
     const mixed = yield* local([ONE, SUITE, TWO], ONE);
     expect(mixed.launches).toEqual([
-      line({ command: "deno", arguments: [...NATIVE, ONE, TWO] }),
+      line({
+        command: "deno",
+        arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, ONE, TWO],
+      }),
       line(oneFileCommand("deno", SUITE, ROOT)),
     ]);
     expect(mixed.status).toEqual(7);

@@ -28,7 +28,12 @@ import { fileURLToPath } from "node:url";
 
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
 import type { Selector } from "./affected-tests.ts";
-import { applicableTestFiles, isMarkdownSuite, listTestFiles } from "./test-files.ts";
+import {
+  applicableTestFiles,
+  isManualOnlyTestFile,
+  isMarkdownSuite,
+  listTestFiles,
+} from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
 import { parseTestWeights, weightsFile } from "./test-weights.ts";
@@ -461,20 +466,26 @@ const DENO_TEST_SEPARATE_VALUE_FLAGS = new Set([
 // In a short option group, -c and -L take a separate value only at the end.
 const DENO_TEST_SHORT_SEPARATE_VALUE = /^-[AEhINPqRrSuVvW]*[cL]$/;
 
+const DENO_MANUAL_ONLY_IGNORE =
+  "--ignore=packages/workflow/tests/**,!packages/workflow/tests/xmd-artifact.test.ts";
+
 /**
- * `deno task test`. With no arguments it is Deno's own whole-repository run —
- * including the files the CI corpus leaves to smoke jobs — followed by every
- * applicable Markdown suite. Arguments go to `deno test` verbatim, so focused
- * paths, doctests, `--changed` and `--related` keep their native meaning.
+ * `deno task test`. With no arguments it runs discovered native tests except
+ * manual-only Workflow files, followed by every applicable Markdown suite.
+ * Deno's affected selectors keep their native meaning within that selection.
  * An applicable Markdown suite is selected by naming its path, beside any
  * native test paths, with no Deno options or test arguments.
  */
 export function* localDenoTests(args: string[], root: URL): Operation<number> {
   const run = yield* TestRuns.expect();
-  const native = (selected: string[]) =>
+  const native = (selected: string[], ignoreManualOnly = true) =>
     run({
       command: RUNNERS.deno.command,
-      arguments: [...RUNNERS.deno.prefix, ...selected],
+      arguments: [
+        ...RUNNERS.deno.prefix,
+        ...(ignoreManualOnly ? [DENO_MANUAL_ONLY_IGNORE] : []),
+        ...selected,
+      ],
       cwd: fileURLToPath(root),
     });
 
@@ -485,6 +496,7 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
     }
     return status;
   }
+  let explicitManualOnlyNativePath = false;
   const candidates: string[] = [];
   const flags: string[] = [];
   for (let index = 0; index < args.length; index++) {
@@ -502,18 +514,20 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
       ) {
         index++;
       }
+    } else if (arg.endsWith(".test.ts") && isManualOnlyTestFile(arg.replace(/^\.\//, ""))) {
+      explicitManualOnlyNativePath = true;
     } else if (isMarkdownSuite(arg)) {
       candidates.push(arg);
     }
   }
   if (candidates.length === 0) {
-    return yield* native(args);
+    return yield* native(args, !explicitManualOnlyNativePath);
   }
 
   const suites = new Set((yield* applicableTestFiles("deno", root)).filter(isMarkdownSuite));
   const markdown = candidates.filter((path) => suites.has(path.replace(/^\.\//, "")));
   if (markdown.length === 0) {
-    return yield* native(args);
+    return yield* native(args, !explicitManualOnlyNativePath);
   }
 
   if (flags.length > 0) {
@@ -524,7 +538,8 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
   }
   const selected = new Set(markdown);
   const nativePaths = args.filter((arg) => !selected.has(arg));
-  let status = nativePaths.length === 0 ? 0 : yield* native(nativePaths);
+  let status =
+    nativePaths.length === 0 ? 0 : yield* native(nativePaths, !explicitManualOnlyNativePath);
   for (const path of markdown) {
     status = firstFailure(status, yield* runOneFile("deno", path.replace(/^\.\//, ""), root));
   }
