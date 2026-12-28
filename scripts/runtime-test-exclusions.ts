@@ -737,18 +737,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/retained-repository-observations-deno.test.ts",
-    reason:
-      "the subject is the native side of a REPL entry's repository host: cancelling a finished read's append unwinds a Deno-backed Files provider, a held read excludes the same entry's mutation only once that mutation reaches a real `git` child, and a completed read answers after its checkout is repointed only once the native provider recorded it live. The record format, its admission, every refusal and the rest of cancellation and persistence run on every runtime in packages/cli/tests/retained-repository-observations.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/retained-repository-local.test.ts",
-    reason:
-      "the subject is a REPL entry's native repository host: it discovers a real checkout with a `git` subprocess and records what a real filesystem answered. The record format and the admission are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-records.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/cli/tests/retained-repository-selection.test.ts",
     reason:
       "the subject is a REPL entry's managed selection: it clones and adds worktrees with real `git` children, holds their slots under a kernel-released exclusive advisory lock taken through the Deno runtime, and interrupts those children to observe their close. The placement record and its admission are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-records.test.ts; that a runtime without the provider refuses a managed selector before it reaches a clone is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
@@ -776,12 +764,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     path: "packages/cli/tests/repl-repositories.test.ts",
     reason:
       "drives the production entry host, which only Deno and the compiled binary register. That Node and Bun start a REPL and perform ordinary File and Dir work without it is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/repl-issues.test.ts",
-    reason:
-      "drives the production entry issue host, which only Deno and the compiled binary select. The durable envelope and its record encodings are provider-neutral and are proven on every runtime by packages/workflow/tests/git/issue-owned.test.ts; that a runtime selecting no entry host reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
     issue: DERIVED_SCOPE,
   },
   {
