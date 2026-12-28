@@ -52,6 +52,14 @@ export function isMarkdownSuite(file: string): boolean {
   return file.endsWith(".test.md");
 }
 
+/** Workflow tests that require an explicit selection instead of a runtime corpus. */
+export function isManualOnlyTestFile(file: string): boolean {
+  return (
+    file.startsWith("packages/workflow/tests/") &&
+    file !== "packages/workflow/tests/xmd-artifact.test.ts"
+  );
+}
+
 /**
  * Every test file in the repository, as sorted repository-relative POSIX paths.
  *
@@ -112,7 +120,9 @@ function* listMarkdownSuites(root: URL): Operation<string[]> {
  */
 export function* applicableTestFiles(runtime: Runtime, root: URL): Operation<string[]> {
   const skip = new Set(exclusions[runtime].map((entry) => entry.path));
-  return (yield* listTestFiles(root)).filter((file) => !skip.has(file));
+  return (yield* listTestFiles(root)).filter(
+    (file) => !skip.has(file) && !isManualOnlyTestFile(file),
+  );
 }
 
 function posix(path: string): string {

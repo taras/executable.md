@@ -10,10 +10,20 @@ import { exists } from "@effectionx/fs";
 import { shellQuote } from "@executablemd/test-support/launch";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { applicableTestFiles, listTestFiles, relativeWithin } from "../lib/test-files.ts";
+import {
+  applicableTestFiles,
+  isManualOnlyTestFile,
+  listTestFiles,
+  relativeWithin,
+} from "../lib/test-files.ts";
 import { exclusions, parseRuntime, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
-import { exitCode, MARKDOWN_DEADLINES, oneFileCommand } from "../lib/runtime-tests.ts";
+import {
+  exitCode,
+  MARKDOWN_DEADLINES,
+  namedTestFiles,
+  oneFileCommand,
+} from "../lib/runtime-tests.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -140,23 +150,37 @@ describe("the applicable corpus", () => {
     });
   }
 
-  it("is discovery minus exactly that runtime's manifest, still sorted", function* () {
+  it("omits manual-only Workflow suites from automatic runs and keeps unrelated suites", function* () {
     const discovered = yield* listTestFiles(ROOT);
+    const manualOnly = discovered.filter(isManualOnlyTestFile);
+    expect(manualOnly.length).toBeGreaterThan(0);
+    expect(manualOnly).not.toContain("packages/workflow/tests/xmd-artifact.test.ts");
 
     for (const runtime of RUNTIMES) {
       const excluded = new Set(exclusions[runtime].map((entry) => entry.path));
       const applicable = yield* applicableTestFiles(runtime, ROOT);
 
-      expect(applicable).toEqual(discovered.filter((file) => !excluded.has(file)));
+      expect(applicable).toEqual(
+        discovered.filter((file) => !excluded.has(file) && !isManualOnlyTestFile(file)),
+      );
+      expect(manualOnly.filter((file) => applicable.includes(file))).toEqual([]);
+      expect(applicable).toContain("packages/core/tests/all.test.ts");
       expect(applicable).toEqual([...applicable].sort());
       expect(applicable.filter((file) => excluded.has(file))).toEqual([]);
     }
   });
 
-  it("gives Deno the whole discovered corpus but its own manifest", function* () {
+  it("keeps named Workflow selection available when the runtime permits it", function* () {
+    const workflow = "packages/workflow/tests/workflow-definition.test.ts";
+    expect(yield* namedTestFiles("deno", [workflow], ROOT)).toEqual([workflow]);
+  });
+
+  it("derives Deno's CI corpus from discovery and its own manifest", function* () {
     const excluded = new Set(exclusions.deno.map((entry) => entry.path));
     expect(yield* applicableTestFiles("deno", ROOT)).toEqual(
-      (yield* listTestFiles(ROOT)).filter((file) => !excluded.has(file)),
+      (yield* listTestFiles(ROOT)).filter(
+        (file) => !excluded.has(file) && !isManualOnlyTestFile(file),
+      ),
     );
   });
 
@@ -216,14 +240,21 @@ describe("the applicable corpus", () => {
     }
   });
 
-  it("drops a file from a runtime only through the manifest", function* () {
+  it("drops runtime exclusions and manual-only Workflow suites", function* () {
     const discovered = yield* listTestFiles(ROOT);
 
     for (const runtime of RUNTIMES) {
       const applicable = new Set(yield* applicableTestFiles(runtime, ROOT));
       const dropped = discovered.filter((file) => !applicable.has(file));
 
-      expect(dropped).toEqual(exclusions[runtime].map((entry) => entry.path).sort());
+      expect(dropped).toEqual(
+        [
+          ...new Set([
+            ...exclusions[runtime].map((entry) => entry.path),
+            ...discovered.filter(isManualOnlyTestFile),
+          ]),
+        ].sort(),
+      );
     }
   });
 });

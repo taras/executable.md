@@ -935,7 +935,9 @@ repository-relative POSIX paths for every `*.test.ts` beneath `tests/` in each
 root workspace member plus `scripts/tests/`, and the Markdown suites, and
 nothing else. Walking those concrete directories rather than the repository
 root is what keeps nested worktrees, the site, and the deliberately malformed
-fixtures out without naming any of them.
+fixtures out without naming any of them. During the freeze, automatic corpus
+selection skips `packages/workflow/tests/`; explicit named paths still select
+applicable Workflow tests.
 
 The TypeScript paths and the dedicated bench directories
 `examples/repl-bench/tests/` and `examples/xmd-profile/tests/` together cover
@@ -975,14 +977,15 @@ sorted order. Every supported runtime has its own explicit list, even when
 that list is empty.
 
 Deno, Node and Bun each include `packages/workflow/tests/xmd-artifact.test.ts`
-exactly once. It exercises the [sealed XMD
+exactly once, including during the freeze. This is the spec-required portable
+sealed XMD artifact test. It exercises the [sealed XMD
 artifact](../packages/workflow/xmd-artifact-spec.md#5-container-and-compatibility)
 on real SQLite files. The Workflow run host still requires Deno.
 
-A file leaves a runtime only through that manifest, and each entry carries a
-reason and an issue. The manifest is validated structurally; it cannot show that
-an excluded test has become portable, so removing a stale entry stays a manual
-act. The [CI jobs](#ci-topology) that build and test executables own the
+A runtime exclusion is recorded only through that manifest, and each entry
+carries a reason and an issue. The manifest is validated structurally; it cannot
+show that an excluded test has become portable, so removing a stale entry stays
+a manual act. The [CI jobs](#ci-topology) that build and test executables own the
 compiled suites outside the runtime shards.
 
 ### Versioned weights
@@ -1205,18 +1208,28 @@ Cancellation is distinct from failure. Halting a shard halts the process group
 of the file it is running, releases that file's scratch state and starts no
 later file.
 
-`deno task test` is the local Deno suite. With no arguments it runs Deno's own
-whole-repository `deno test --allow-all --frozen`, including the files the CI
-corpus leaves to smoke jobs, then each applicable Markdown suite through its
-one-file command. Otherwise its arguments reach `deno test` verbatim unless a
-positional path selects an applicable Markdown suite. Native Markdown
-doctests outside that corpus, focused paths, `--changed` and `--related` keep
-their Deno meaning. Select an applicable Markdown suite by its
+`deno task test` is the local Deno suite. With no arguments it runs native
+discovery with a Workflow exclusion, then each applicable Markdown suite
+through its one-file command. This retains Deno's local coverage of active
+tests outside the CI corpus. During the Workflow freeze, the native test
+command ignores `packages/workflow/tests/` except for the portable
+`xmd-artifact.test.ts` suite. The same ignore precedes `--changed`, `--related`,
+and other native arguments, preserving Deno's native discovery and selector
+behavior. Directly naming a frozen Workflow test omits the ignore and reaches
+Deno unchanged. Native
+Markdown doctests outside
+the applicable corpus and other focused paths keep their Deno meaning. Select
+an applicable Markdown suite by its
 repository-relative path, optionally prefixed with `./`. That selection may
 include native test paths and must contain only paths. Each portion runs only
 when it is nonempty, and the first failure is the status. `pnpm test:node` and
 `bun run test:bun` are the `runtime-tests.ts` run of their runtime. Alone they run
 its whole corpus, and `bun run test:bun <test file>...` runs the named files.
+For example, `deno task test
+packages/workflow/tests/workflow-definition.test.ts` explicitly selects a
+manual-only Workflow test, while `deno task test
+packages/workflow/tests/xmd-artifact.test.ts` selects the artifact suite that
+also runs automatically.
 
 ### Affected tests
 
