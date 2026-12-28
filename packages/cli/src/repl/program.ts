@@ -3735,6 +3735,13 @@ function* drive(
     }
 
     function* act(event: ReplInputEvent): Operation<boolean> {
+      if (claimed && event.kind === "key") {
+        // A click that entered a reading asked for focus, and Home pressed
+        // behind it is that reading's.
+        claimed = false;
+        yield* remount();
+        focused = keyOfFocus(tree);
+      }
       // The session error page leaves on its own control or Control-C. Escape
       // puts its details away and otherwise does nothing, so a stray key cannot
       // stop a running Round.
@@ -4582,14 +4589,16 @@ function* drive(
         // Either way whatever the readiness last refused is not what is showing.
         refusedByReadiness = false;
       }
+      if (claimsFocus(before, state)) {
+        claimed = true;
+      }
       if (
         performed.remounted === true ||
         (tabs.length > 0 &&
           (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
         (state.draftOpen === true) !== (before.draftOpen === true) ||
         state.documentLeft !== before.documentLeft ||
-        movesWithinQuestion(before, state) ||
-        claimsFocus(before, state)
+        movesWithinQuestion(before, state)
       ) {
         // Before this call returns, so the next event of the burst is dispatched
         // against the controls that are now offered rather than the ones that
@@ -4598,10 +4607,9 @@ function* drive(
         // Opening or closing the Round editor changes the offer in the
         // reduction alone, with nothing performed to report it. Enter in a
         // question's form moves focus the same way, and a password typed right
-        // behind it must not land in the field it left. A click that enters a
-        // reading asks for focus too, and Home pressed behind it is that
-        // reading's.
+        // behind it must not land in the field it left.
         yield* remount();
+        claimed = false;
         if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
           focused = keyOfFocus(tree);
         }
@@ -4666,6 +4674,13 @@ function* drive(
     }
 
     let focused: string | undefined;
+    /**
+     * A reduction asked for focus that no mount has granted yet. A key is
+     * dispatched to the focused control, so that focus is mounted before the
+     * next key; a press is resolved against the frame that was drawn, so it
+     * leaves that frame standing.
+     */
+    let claimed = false;
     let committedFrame: ReplCommittedFrame | undefined;
     type ActiveDrag =
       | {
@@ -5850,6 +5865,8 @@ function* drive(
       }
       presentedAt = showing();
       rendered = painted.rendered;
+      // The commit mounted whatever focus was asked for.
+      claimed = false;
       if (painted.view.sessionError === undefined) {
         errorDetails = undefined;
       }
