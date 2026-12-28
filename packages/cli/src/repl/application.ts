@@ -18839,7 +18839,13 @@ function workspaceHeadings(
       innermost.text,
       last && trail && trail.length > 1 && view.roundDocument?.inspection === undefined
         ? { select: "scope", scopes: last.scopes, occurrence: last.key }
-        : { select: "reveal", key: "work:crumbs" },
+        : // A step reading keeps the full pane, and the Round's title is the way
+          // back to its two readings. At a frozen position it stays inert.
+          view.state.route.step !== undefined &&
+            view.state.route.at === undefined &&
+            view.selection.ancestry.length <= 1
+          ? { select: "read-round", entry: entry.key, tab: "source" }
+          : { select: "reveal", key: "work:crumbs" },
       styleOf("metadata"),
       { inline: true, claim: focusClaim(view), runs: innermost.runs },
     ),

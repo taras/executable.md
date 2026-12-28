@@ -590,8 +590,8 @@ describe("History round controls", () => {
         expect(state.route.at).toBeUndefined();
         const observed = yield* frame(scene, state);
         expect(presenter.grid.rows().join("\n")).toContain(heading);
-        // Its tabs are the way back to the Round's own readings.
-        const source = yield* activate(scene, observed, state, "round-tab:source", method);
+        // The Round's title is the way back to its two readings.
+        const source = yield* activate(scene, observed, state, "work:crumbs", method);
         expect([source.route.step, source.route.tab]).toEqual([undefined, "source"]);
       }
     }
