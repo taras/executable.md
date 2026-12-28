@@ -10649,7 +10649,10 @@ export function selectedWorkLines(
       return readingLines(stepReading(document.inspection, document.source));
     }
     if (view.state.route.tab !== "output" || !sidesShown(view)) {
-      const prompt = selectedPrompt(view);
+      // The Round's Source is the authored document: a running Prompt's reply
+      // is not written there. Only a reading that follows the Prompt itself
+      // shows the reply so far.
+      const prompt = roundPanelsShown(view) ? undefined : selectedPrompt(view);
       return documentLines(document.passages, formatted, prompt && (prompt.preview ?? ""));
     }
   }

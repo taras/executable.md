@@ -366,4 +366,43 @@ describe("Round Source and Output panels", () => {
     expect(receipt.shows('"next": null')).toBe(false);
     gate.resolve();
   });
+
+  it("keeps a running Prompt's reply out of Source, and in the inspected Prompt", function* () {
+    const page = yield* useReplPage({ size: MEDIUM });
+    page.repl.fake.script({ deltas: ["PARTIAL_REPLY_WITNESS ", "and the rest."], holdAfter: 1 });
+    yield* pasteDraft(page, '<Session><Prompt text="review request" /></Session>\n');
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.repl.fake.streamingTurns(1);
+    // The Transcript says the reply so far, so the frame has it.
+    const live = yield* page.until(
+      "the streamed reply in Transcript",
+      (one) => one.shows("[A] review request · streaming") && one.shows("PARTIAL_REPLY_WITNESS"),
+    );
+    const heading = stackedHeading(live);
+    const title = live.rows[rowOf(live, "Round 1")];
+    const left = title.indexOf("│");
+    const right = title.indexOf("│", left + 1);
+    const source = between(live, titleRule(live), heading)
+      .map((row) => row.slice(left, right))
+      .join("\n");
+    expect(source).toContain('<Prompt text="review request" />');
+    expect(source).toContain("</Session>");
+    expect(source).not.toContain("PARTIAL_REPLY_WITNESS");
+    expect(source).not.toMatch(/^\W*Reply\s*│?$/m);
+    expect(source).not.toContain("▍");
+    // The inspected Prompt keeps the reply so far.
+    yield* page.press("[A] review request · streaming");
+    const inspected = yield* page.until("the inspected Prompt", (one) =>
+      one.shows("Component-generated Prompt"),
+    );
+    const reply = rowOf(inspected, "Reply");
+    expect(reply).toBeGreaterThan(rowOf(inspected, "review request"));
+    const column = inspected.rows[reply].indexOf("Reply");
+    expect(
+      inspected.rows
+        .slice(reply)
+        .some((row) => row.slice(column).includes("PARTIAL_REPLY_WITNESS")),
+    ).toBe(true);
+    page.repl.fake.releaseDeltas();
+  });
 });
