@@ -1557,4 +1557,45 @@ describe("Round Output keeps a component's and an Each item's text around their 
       expect(everyRow(rows, line).length).toBe(1);
     }
   });
+
+  it("reads a root Output's selected text around its command, and nothing it leaves out", function* () {
+    const selected = held(["selected-line"]);
+    yield* commands({ "selected-command": selected });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(
+      page,
+      [
+        "Outside note.",
+        "",
+        "<Output>",
+        "Selected intro.",
+        "",
+        "```sh exec",
+        "selected-command",
+        "```",
+        "",
+        "Selected outro.",
+        "</Output>",
+        "",
+        "Outside end.",
+      ].join("\n"),
+    );
+    yield* selected.started.operation;
+    const running = yield* page.until("the selected command's line", (one) =>
+      outputRows(one).includes("selected-line"),
+    );
+    const live = outputRows(running);
+    expect(ascending(order(live, ["Selected intro.", "selected-line"]))).toBe(true);
+    expect(live.some((row) => row.includes("Outside"))).toBe(false);
+    expect(live.some((row) => row.includes("Selected outro."))).toBe(false);
+    selected.release.resolve();
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    const expected = ["Selected intro.", "selected-line", "Selected outro."];
+    expect(ascending(order(rows, expected))).toBe(true);
+    for (const line of expected) {
+      expect(everyRow(rows, line).length).toBe(1);
+    }
+    expect(rows.some((row) => row.includes("Outside"))).toBe(false);
+  });
 });
