@@ -3384,7 +3384,7 @@ describe("Settled Round documents fill the padded body", () => {
       ).toEqual([COMPLETED_OUTPUT_LINE]);
     }));
 
-  it("keeps only the rail beside a running Round's document and the status column beside an inspected call", () =>
+  it("keeps only the rail beside a running Round's document and beside an inspected call", () =>
     scoped(function* () {
       const text = `<Outer>\n  ${COMPLETED_OUTPUT_LINE}\n</Outer>`;
       const round = stagedRoundView({ source: text });
@@ -3441,9 +3441,10 @@ describe("Settled Round documents fill the padded body", () => {
         "</Outer>",
       ]);
 
+      // A call opened from the breadcrumb keeps the rail and gives its text the rest.
       const inspected = yield* read({ ...round.state, pinnedDocument });
-      expect(inspected.columns).toBe("status");
-      expect(inspected.reading.reservation.content).toBe(49);
+      expect(inspected.columns).toBe("rail");
+      expect(inspected.reading.reservation).toMatchObject({ status: 0, content: 69 });
     }));
 
   it("cuts a running Round's rows the same whether or not its call waits", () =>

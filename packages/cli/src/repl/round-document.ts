@@ -216,7 +216,9 @@ export function roundDocument(
       key: current.key,
       name: current.name,
       scopes,
-      source: imported?.source ?? body.source.slice(opening.start, end),
+      source:
+        imported?.source ??
+        indentation(body.source, opening.start) + body.source.slice(opening.start, end),
       inspection: imported ? "Markdown definition" : "Invocation",
     });
     const definition: Region | undefined = imported && document(sources, imported);

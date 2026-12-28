@@ -686,6 +686,46 @@ export function stepReading(label: string, text: string): ReplReading {
 }
 
 /**
+ * A step opened from its breadcrumb, as Source reads it.
+ *
+ * The opening line's indentation is display only: every line is set back by
+ * it, no further than its own left edge, and copying gives the authored line.
+ * Its rail and brackets say nothing about how the step ran.
+ */
+export function breadcrumbReading(label: string, source: string): ReplReading {
+  const authored = source.split("\n");
+  const indent = /^[ \t]*/.exec(authored[0])?.[0].length ?? 0;
+  const lines = authored.map((line) =>
+    line.slice(Math.min(indent, /^[ \t]*/.exec(line)?.[0].length ?? 0)),
+  );
+  const display = lines.map(inertCommandText);
+  const runs = sourceDocumentRuns(display);
+  const style = styleOf("source");
+  return {
+    tab: "output",
+    output: {
+      caption: label,
+      captionStyle: styleOf("pane-heading"),
+      lines: lines.map((line, index) =>
+        Object.freeze({
+          key: `step:${index}`,
+          text: display[index],
+          runs: runs[index],
+          ...(display[index] !== authored[index] && {
+            sourceSlice: originalSlice(line, display[index], authored[index]),
+          }),
+          rail: "rail-pending" as const,
+          depth: 0,
+          badge: undefined,
+          style,
+        }),
+      ),
+    },
+    source: NO_READING.source,
+  };
+}
+
+/**
  * Display formatter indentation while keeping selections in the admitted text.
  *
  * Each row carries the rail of the step it belongs to, from the outcomes its
