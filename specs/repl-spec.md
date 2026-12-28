@@ -3666,8 +3666,8 @@ keep separate streams even when their bytes arrive at the same time. The
 channel labels follow received order within each command. Long lines wrap in
 the same scrollable reading. Blank lines and partial lines remain readable.
 Forwarding adds nothing to the root result. A command bound with `as` displays
-what the document explicitly renders. A `<Let>` capture hides its command
-streams and `silent exec` displays neither channel.
+what the document explicitly renders. A `<Let as>` capture hides stdout
+and forwards stderr. `silent exec` displays neither channel.
 
 If a child of `<All>` fails and the parent emits no text, the child text the
 reader has already seen stays visible and dimmed under `Not in the final output`.
