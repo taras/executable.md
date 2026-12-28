@@ -1213,10 +1213,12 @@ discovery with a Workflow exclusion, then each applicable Markdown suite
 through its one-file command. This retains Deno's local coverage of active
 tests outside the CI corpus. During the Workflow freeze, the native test
 command ignores `packages/workflow/tests/` except for the portable
-`xmd-artifact.test.ts` suite. The same ignore precedes `--changed`, `--related`,
-and other native arguments, preserving Deno's native discovery and selector
-behavior. Directly naming a frozen Workflow test omits the ignore and reaches
-Deno unchanged. Native
+`xmd-artifact.test.ts` suite and individually named manual-only test paths. The
+ignore and exceptions use Deno's recursive glob form, and the same generated
+ignore precedes `--changed`, `--related`, and other native arguments, preserving
+Deno's native discovery and selector behavior. Naming one frozen Workflow test
+does not expose its siblings. Only pre-separator positional paths add an
+exception; paths after `--` are test arguments. Native
 Markdown doctests outside
 the applicable corpus and other focused paths keep their Deno meaning. Select
 an applicable Markdown suite by its
