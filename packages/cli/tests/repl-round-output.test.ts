@@ -7,6 +7,8 @@ import type { Operation, Result, WithResolvers } from "effection";
 import { API } from "@executablemd/runtime";
 import { ReplClipboard } from "../src/repl/clipboard.ts";
 import { ReplClock } from "../src/repl/frame.ts";
+import type { ReplLifecycleReading } from "../src/repl/lifecycle.ts";
+import { runningBands, runningSteps } from "../src/repl/round-output.ts";
 import type { ReplClipboardWrite } from "../src/repl/clipboard.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
@@ -1218,5 +1220,74 @@ describe("Round Output keeps a waiting band's time", () => {
     yield* page.until("the next wakes", () => clock.waits.length > 3);
     expect(waited(clock, 0.3)).toBe(false);
     expect(waited(clock, 0.8)).toBe(true);
+  });
+});
+
+describe("Round Output reads one set of active steps", () => {
+  const at = (offset: number) =>
+    Object.freeze({
+      path: "repl://entry-1",
+      generatedSource: undefined,
+      offset,
+      line: 1,
+      column: 1,
+    });
+  const call = (
+    key: string,
+    name: string,
+    parent: string | undefined,
+    phase: "active" | "settled",
+  ) =>
+    Object.freeze({
+      key,
+      expansion: key,
+      name,
+      parent,
+      position: undefined,
+      phase,
+      waiting: Object.freeze([]),
+    });
+  const run = (key: string, parent: string, phase: "active" | "settled", offset: number) =>
+    Object.freeze({ key, parent, position: at(offset), phase });
+
+  it("counts one command beside a Spawn between its steps as the one step running", function* () {
+    const reading: ReplLifecycleReading = {
+      entry: "entry-1",
+      occurrences: [
+        call("entry-1#1", "All", undefined, "active"),
+        call("entry-1#2", "Spawn", "entry-1#1", "active"),
+        call("entry-1#3", "Spawn", "entry-1#1", "active"),
+      ],
+      // The upper Spawn runs its command; the lower one has finished its first
+      // and not begun its next.
+      blocks: [
+        run("entry-1#4", "entry-1#2", "active", 10),
+        run("entry-1#5", "entry-1#3", "settled", 20),
+      ],
+    };
+    expect(runningSteps(reading)).toEqual(["entry-1#4"]);
+    expect([...runningBands(reading).keys()]).toEqual(["entry-1#4"]);
+  });
+
+  it("gives Try, Catch and Finally no band between their steps", function* () {
+    for (const name of ["Try", "Catch", "Finally"]) {
+      const reading: ReplLifecycleReading = {
+        entry: "entry-1",
+        occurrences: [call("entry-1#1", name, undefined, "active")],
+        blocks: [run("entry-1#2", "entry-1#1", "settled", 10)],
+      };
+      expect(runningSteps(reading)).toEqual([]);
+      expect(runningBands(reading).size).toBe(0);
+    }
+  });
+
+  it("keeps a band for a component between its steps", function* () {
+    const reading: ReplLifecycleReading = {
+      entry: "entry-1",
+      occurrences: [call("entry-1#1", "Checkout", undefined, "active")],
+      blocks: [run("entry-1#2", "entry-1#1", "settled", 10)],
+    };
+    expect(runningSteps(reading)).toEqual(["entry-1#1"]);
+    expect([...runningBands(reading).keys()]).toEqual(["entry-1#1"]);
   });
 });
