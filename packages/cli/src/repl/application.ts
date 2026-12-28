@@ -10788,13 +10788,15 @@ export function readingOf(
     );
   }
   const running = livesHere(view.model, view.selection);
+  const commands = view.live.commandOutput?.find((one) => one.entry === entry.key);
   return entryReading({
     entry,
     lifecycle: view.live.lifecycle,
     liveInstructions: liveInstructionReading(view, entry),
     live: running ? view.live.output : "",
     livePassages: running ? view.live.passages : undefined,
-    commandOutput: view.live.commandOutput?.find((one) => one.entry === entry.key)?.chunks ?? [],
+    commandOutput: commands?.chunks ?? [],
+    closedSteps: commands?.lifecycle,
     inspected: view.state.route.at !== undefined,
     formatted,
     sourceInspections,

@@ -2461,24 +2461,27 @@ function ifError(segment: ComponentElement, message: string): ErrorSegment {
 function structural<T>(
   segment: { readonly name: string; readonly position?: SourcePosition },
   path: string,
-  work: () => Operation<T>,
+  work: (request: ComponentExpansionRequest) => Operation<T>,
 ): Operation<T> {
-  return observeExpansion(snapshot(path, segment.name, segment.position), function* (observed) {
-    observed.active();
-    // Cancellation unless something says otherwise: the `finally` runs on an
-    // unwind the work never returned from as well as on the two it did.
-    let reason: "returned" | "failed" | "cancelled" = "cancelled";
-    try {
-      const value = yield* work();
-      reason = "returned";
-      return value;
-    } catch (error) {
-      reason = "failed";
-      throw error;
-    } finally {
-      observed.settled(reason);
-    }
-  });
+  return observeExpansion(
+    snapshot(path, segment.name, segment.position),
+    function* (observed, request) {
+      observed.active();
+      // Cancellation unless something says otherwise: the `finally` runs on an
+      // unwind the work never returned from as well as on the two it did.
+      let reason: "returned" | "failed" | "cancelled" = "cancelled";
+      try {
+        const value = yield* work(request);
+        reason = "returned";
+        return value;
+      } catch (error) {
+        reason = "failed";
+        throw error;
+      } finally {
+        observed.settled(reason);
+      }
+    },
+  );
 }
 
 function* expandIf(
@@ -3270,10 +3273,18 @@ function spawnChild(
     // a checked command failure inside one child fails that child, and a
     // sibling's walk is not stopped by a ledger it does not own.
     const ledger = { ...containedLedger(inherited), cancellation };
+    // Runs rather than one joined string. What a child produced is prose, or a
+    // program's approved source, or both in order — and exact presentation is a
+    // provenance this execution recorded against the segments it marked. Those
+    // segments do not leave the child, so the child states what they were: a
+    // string would arrive in the caller as prose, and a durable close holding
+    // one could not say otherwise on a replay either.
+    const runs: SpawnRun[] = [];
     // Each child the `<All>` actually runs is its own element, observed on its
-    // own: real siblings reach their phases independently of each other.
-    yield* structural(spawn.element, childPath, () =>
-      expandSegmentsWithin(
+    // own: real siblings reach their phases independently of each other. What
+    // it rendered is offered to a host following it before its `<All>` joins.
+    yield* structural(spawn.element, childPath, function* (request) {
+      yield* expandSegmentsWithin(
         spawn.element.children,
         parentMeta,
         parentProps,
@@ -3288,37 +3299,50 @@ function spawnChild(
         undefined,
         filesystem,
         childFrame,
-      ),
-    );
+      );
+      runs.push(...spawnRuns(segments, childFrame, environment));
+      yield* contribute(request, runs.map((run) => run.text).join(""));
+    });
     yield* refuseCheckedFailure(ledger);
-    // Runs rather than one joined string. What a child produced is prose, or a
-    // program's approved source, or both in order — and exact presentation is a
-    // provenance this execution recorded against the segments it marked. Those
-    // segments do not leave the child, so the child states what they were: a
-    // string would arrive in the caller as prose, and a durable close holding
-    // one could not say otherwise on a replay either.
-    const runs: SpawnRun[] = [];
-    for (const segment of selectedOutput(childFrame, segments)) {
-      const text = renderSegment(segment);
-      const selection = [...(childFrame?.marks.get(segment) ?? [])].sort();
-      if (text === "" && selection.length === 0) {
-        continue;
-      }
-      const exact = exactly(environment?.sourceSegments, segment);
-      const previous = runs[runs.length - 1];
-      if (
-        previous !== undefined &&
-        previous.exact === exact &&
-        previous.selection.length === selection.length &&
-        previous.selection.every((source, index) => source === selection[index])
-      ) {
-        previous.text += text;
-      } else {
-        runs.push({ text, exact, selection });
-      }
-    }
     return { runs };
   });
+}
+
+/** Offer what an element rendered at its site to the host following its request. */
+function* contribute(request: ComponentExpansionRequest, text: string): Operation<void> {
+  const box = contributionBox(request);
+  if (box !== undefined && text.length > 0 && (yield* retainsOptionalText(text))) {
+    box.rendered = text;
+  }
+}
+
+/** What one `<Spawn>` rendered, as the runs its `<All>` appends. */
+function spawnRuns(
+  segments: Segment[],
+  childFrame: OutputFrame | undefined,
+  environment: ExecutionEnvironment | undefined,
+): SpawnRun[] {
+  const runs: SpawnRun[] = [];
+  for (const segment of selectedOutput(childFrame, segments)) {
+    const text = renderSegment(segment);
+    const selection = [...(childFrame?.marks.get(segment) ?? [])].sort();
+    if (text === "" && selection.length === 0) {
+      continue;
+    }
+    const exact = exactly(environment?.sourceSegments, segment);
+    const previous = runs[runs.length - 1];
+    if (
+      previous !== undefined &&
+      previous.exact === exact &&
+      previous.selection.length === selection.length &&
+      previous.selection.every((source, index) => source === selection[index])
+    ) {
+      previous.text += text;
+    } else {
+      runs.push({ text, exact, selection });
+    }
+  }
+  return runs;
 }
 
 /**
@@ -3634,18 +3658,14 @@ function* expandComponent(
     segments: Segment[],
     start = 0,
   ): Operation<void> {
-    const box = contributionBox(request);
-    if (box === undefined || segments.length === start) {
+    if (contributionBox(request) === undefined || segments.length === start) {
       return;
     }
     const selected = start === 0 ? segments : segments.slice(start);
     if (selected.some((segment) => segment.type === "error")) {
       return;
     }
-    const contribution = renderSegments(selected);
-    if (contribution.length > 0 && (yield* retainsOptionalText(contribution))) {
-      box.rendered = contribution;
-    }
+    yield* contribute(request, renderSegments(selected));
   }
 
   function* work(
