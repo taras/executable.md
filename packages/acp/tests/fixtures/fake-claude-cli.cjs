@@ -15,6 +15,7 @@
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
+const { ranHooks } = require("./claude-session-start.cjs");
 
 const LOG = process.env.FAKE_CLAUDE_LOG;
 /**
@@ -212,20 +213,19 @@ function confirm() {
   if (confirmation === "stream-error" || confirmation === "missing-history") {
     process.exit(2);
   }
-  emit({
-    type: "system",
-    subtype: "hook_response",
-    hook_id: "internal",
-    hook_name: "opaque lifecycle label",
-    hook_event: confirmation === "wrong-event" ? "Stop" : "SessionStart",
-    stdout: "",
-    stderr: "",
-    output: "",
-    exit_code: confirmation === "failed" ? 1 : 0,
-    outcome: confirmation === "failed" ? "error" : "success",
-    uuid: crypto.randomUUID(),
-    session_id: confirmation === "mismatch" ? "other-conversation" : SESSION,
-  });
+  for (const ran of ranHooks(SESSION, RESUMED ? "resume" : "startup")) {
+    emit({
+      type: "system",
+      subtype: "hook_response",
+      hook_id: "internal",
+      hook_name: "opaque lifecycle label",
+      hook_event: confirmation === "wrong-event" ? "Stop" : "SessionStart",
+      ...ran,
+      ...(confirmation === "failed" ? { exit_code: 1, outcome: "error" } : {}),
+      uuid: crypto.randomUUID(),
+      session_id: confirmation === "mismatch" ? "other-conversation" : SESSION,
+    });
+  }
   if (confirmation === "conflicting" && process.env.FAKE_CLAUDE_CONFLICT_AT !== "context-request") {
     emit({
       type: "system",

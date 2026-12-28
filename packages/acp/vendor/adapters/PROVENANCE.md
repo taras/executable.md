@@ -216,10 +216,18 @@ operation that could spawn that adapter — the provider's availability probe,
 which is earlier than any `<Session>` request and earlier than any turn. A
 document that opens no `<Session>` installs nothing.
 
-The standalone Bun executable is the exception. Its build compiles Codex's
-`dist/index.js` into it from the same verified archive, unmodified, and it runs that
-instead of a tree. It carries the archive as well, `LICENSE` included, because
-diagnosis still runs the adapter from disk.
+The standalone Bun executable is the exception. Its build compiles both adapters into
+it from the same verified archives, and it runs those instead of a tree. It carries the
+archives as well, with their licences and notices, because diagnosis still runs an
+adapter from disk.
+
+Codex's code is compiled unmodified. Claude's is compiled with the two changes in
+[`claude/standalone.json`](claude/standalone.json): the command of its startup hook, and
+the test that chooses `bun` for a JavaScript `claude`. Each entry gives the file, the
+reason, the text before and after, and the changed file's SHA-256. To reproduce a
+changed file, take it from the archive the record names and replace that text once.
+`scripts/lib/carried-adapters.ts` does the same at build time and refuses any other
+result. The archive, its digest and every other host's copy have neither change.
 
 Both adapters are unpacked from verified archives:
 `packages/acp/src/adapter-archive.ts` reads them, and no command runs. Codex's

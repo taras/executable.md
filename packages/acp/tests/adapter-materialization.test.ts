@@ -30,6 +30,7 @@ import {
 import type { EmbeddedAdapters, EmbeddedAdapterSnapshot } from "../src/adapter-snapshots.ts";
 import {
   AdapterSnapshotError,
+  carriedProgram,
   createEmbeddedAdapters,
   embeddedAdapterDependencies,
   embeddedAdapterIdentities,
@@ -208,24 +209,26 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(result).toMatchObject({ accepted: true, answered: true, originalSdkAbsent: true });
   });
 
-  it("AM Codex: a program that runs the adapter itself prepares nothing for that launch", function* () {
-    const root = join(yield* useRoot(), "adapters");
-    const adapters = createEmbeddedAdapters(root, { relaunch: ["/opt/xmd"] });
-    const prepare = function* (from: EmbeddedAdapters): Operation<void> {
-      yield* embeddedAdapterDependencies(from).prepareAgent!("codex");
-    };
+  for (const provider of ["codex", "claude"]) {
+    it(`AM: a program that runs the ${provider} adapter itself prepares nothing for that launch`, function* () {
+      const root = join(yield* useRoot(), "adapters");
+      const adapters = createEmbeddedAdapters(root, { relaunch: ["/opt/xmd"] });
+      const prepare = function* (from: EmbeddedAdapters): Operation<void> {
+        yield* embeddedAdapterDependencies(from).prepareAgent!(provider);
+      };
 
-    yield* prepare(adapters);
-    expect(yield* exists(root)).toBe(false);
+      yield* prepare(adapters);
+      expect(yield* exists(root)).toBe(false);
 
-    // A command that names the file still needs it, whoever wrote that command.
-    const entry = adapters.executablePath("codex");
-    yield* prepare({ ...adapters, command: () => `node "${entry}" --verbose` });
-    expect(yield* exists(entry)).toBe(true);
-    yield* rm(root, { recursive: true, force: true });
-    yield* prepare(createEmbeddedAdapters(root));
-    expect(yield* exists(entry)).toBe(true);
-  });
+      // A command that names the file still needs it, whoever wrote that command.
+      const entry = adapters.executablePath(provider);
+      yield* prepare({ ...adapters, command: () => `node "${entry}" --verbose` });
+      expect(yield* exists(entry)).toBe(true);
+      yield* rm(root, { recursive: true, force: true });
+      yield* prepare(createEmbeddedAdapters(root));
+      expect(yield* exists(entry)).toBe(true);
+    });
+  }
 
   it("AM1: the command is content-addressed and answers before anything is on disk", function* () {
     const root = yield* useRoot();
@@ -327,18 +330,14 @@ describe("Tier AM — embedded adapter materialization", () => {
     expect(delegated.resolve("customString")).toBe("custom-agent --acp");
     expect(delegated.resolve("customArray")).toEqual(["custom-agent", "--acp"]);
 
-    // A host that relaunches itself changes how Codex starts and nothing else: not
-    // the coordinate, the entry, Claude, or an override that replaced the command.
+    // A host that relaunches itself changes how an adapter starts and nothing else: not
+    // the coordinate, the entry, or an override that replaced the command.
     const relaunching = createEmbeddedAdapters(root, { relaunch: ["/opt/my tools/xmd"] });
     const relaunched = overlaidAdapterRegistry(relaunching, baseline);
-    expect(relaunched.resolve("codex")).toEqual([
-      "/opt/my tools/xmd",
-      "__xmd-carried-adapter",
-      "codex",
-      digestOf("codex"),
-    ]);
-    expect(relaunched.resolve("claude")).toEqual(["node", adapters.executablePath("claude")]);
     for (const provider of ["codex", "claude"]) {
+      const launch = ["__xmd-carried-adapter", provider, digestOf(provider)];
+      expect(relaunched.resolve(provider)).toEqual(["/opt/my tools/xmd", ...launch]);
+      expect(carriedProgram(launch)).toBe(provider);
       expect(relaunching.command(provider)).toBe(adapters.command(provider));
       expect(resolveAgentCommand(relaunched, provider)).toBe(adapters.command(provider));
     }

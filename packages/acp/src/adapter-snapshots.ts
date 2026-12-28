@@ -388,8 +388,8 @@ export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
   /**
    * The complete invocation that starts this program again, from a host that
    * answers {@link isCarriedAdapterMode} before it parses anything public and holds
-   * Codex's adapter as a module. That adapter then runs in this program and is never
-   * put on disk for it. Without it, `node` runs both.
+   * every {@link CarriedProgram} as a module. The adapters then run in this program and
+   * are never put on disk for it. Without it, `node` runs them.
    */
   readonly relaunch?: readonly string[];
 }
@@ -402,13 +402,13 @@ export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
  */
 const CARRIED_ADAPTER_MODE = "__xmd-carried-adapter";
 
-/**
- * The one adapter a program can stand in for `node` with. Claude's hands its CLI a
- * hook that names `process.execPath`, which has to be a JavaScript runtime.
- */
-const RELAUNCHED_PROVIDER = "codex";
+/** What follows Claude's launch to ask for the hook that adapter gives its CLI. */
+const SESSION_START = "session-start";
 
-/** Whether these arguments ask this program to be its carried adapter. */
+/** What a relaunched program can be: an adapter, or the hook Claude's gives its CLI. */
+export type CarriedProgram = "codex" | "claude" | "claude-session-start";
+
+/** Whether these arguments ask this program to be one it carries. */
 export function isCarriedAdapterMode(argv: readonly string[]): boolean {
   return argv[0] === CARRIED_ADAPTER_MODE;
 }
@@ -419,26 +419,30 @@ function carriedAdapterArguments(snapshot: EmbeddedAdapterSnapshot): readonly st
 }
 
 /**
- * Refuse an internal launch that asks for anything but the adapter this build carries.
+ * The program an internal launch asks for, or a refusal when this build does not carry it.
  *
- * Any caller can write these arguments, so they choose nothing: a launch names the
- * provider and the digest, and both have to be this build's own. A process started by
- * a build that carries another adapter is refused the same way.
+ * Any caller can write these arguments, so they choose among fixed answers and nothing
+ * else: a launch names the provider and the digest, and both have to be this build's own.
+ * A process started by a build that carries another adapter is refused the same way.
  */
-export function assertCarriedAdapter(argv: readonly string[]): void {
-  const carried = CODEX_SNAPSHOTS.some((snapshot) => {
-    const expected = carriedAdapterArguments(snapshot);
-    return (
-      snapshot.provider === RELAUNCHED_PROVIDER &&
-      argv.length === expected.length &&
-      expected.every((argument, at) => argv[at] === argument)
-    );
-  });
-  if (!carried) {
-    throw new AdapterSnapshotError(
-      `an internal launch did not name the ${RELAUNCHED_PROVIDER} adapter this build carries`,
-    );
+export function carriedProgram(argv: readonly string[]): CarriedProgram {
+  for (const snapshot of EMBEDDED_ADAPTER_SNAPSHOTS) {
+    const launch = carriedAdapterArguments(snapshot);
+    if (!launch.every((argument, at) => argv[at] === argument)) {
+      continue;
+    }
+    const [program, ...rest] = argv.slice(launch.length);
+    if (
+      program === undefined &&
+      (snapshot.provider === "codex" || snapshot.provider === "claude")
+    ) {
+      return snapshot.provider;
+    }
+    if (program === SESSION_START && rest.length === 0 && snapshot.provider === "claude") {
+      return "claude-session-start";
+    }
   }
+  throw new AdapterSnapshotError("an internal launch did not name an adapter this build carries");
 }
 
 /**
@@ -724,7 +728,7 @@ export function createEmbeddedAdapters(
       const entry = entryPoint(root, snapshot);
       const argv = Object.freeze(["node", entry] as const);
       const live =
-        options.relaunch !== undefined && snapshot.provider === RELAUNCHED_PROVIDER
+        options.relaunch !== undefined
           ? Object.freeze([...options.relaunch, ...carriedAdapterArguments(snapshot)])
           : argv;
       return [

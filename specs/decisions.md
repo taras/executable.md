@@ -34,6 +34,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Claude preparation without Node or npm | [DEC-033](#dec-033-bun-prepares-the-claude-snapshot-from-a-lock-it-derives); [the release process specification](release-process-spec.md#preparing-it-with-bun) owns current behavior. |
 | Claude's dependencies carried and verified | [DEC-041](#dec-041-claudes-dependencies-are-carried-and-checked-against-what-is-carried); [the ACP client specification](acp-client-spec.md#adapter-snapshots) and [the release process specification](release-process-spec.md#11-prepared-claude-adapter) own current behavior. |
 | Codex's adapter run by the standalone Bun executable | [DEC-042](#dec-042-the-standalone-bun-executable-runs-codexs-adapter-itself); [the ACP client specification](acp-client-spec.md#adapter-snapshots) owns current behavior. |
+| Claude's adapter compiled with recorded changes under its archive's digest | [DEC-043](#dec-043-claudes-compiled-adapter-keeps-its-archives-identity); [the ACP client specification](acp-client-spec.md#adapter-snapshots) and [the release process specification](release-process-spec.md#the-standalone-bun-build) own current behavior. |
 | Terminal runtime preparation with Bun | [DEC-034](#dec-034-bun-prepares-the-terminal-runtime-with-the-encoder-deno-uses); [the release process specification](release-process-spec.md#preparing-the-terminal-runtime-with-bun) owns current behavior. |
 | Markdown preparation with Bun, and where it is proved | [DEC-036](#dec-036-two-native-rows-rebuild-the-markdown-module-and-the-others-verify-it); [the release process specification](release-process-spec.md#preparing-the-markdown-module-with-bun) owns current behavior. |
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
@@ -1924,5 +1925,49 @@ enough. Starting its adapter loads the whole executable, which takes about a qua
 of a second longer than `node`. The executable grows by the adapter's 1.2 MB beside
 the archive, and every start of `xmd` takes about 15 ms longer. An executable replaced
 by a build that carries another adapter refuses the earlier one's digest, so a process
-still running from before the replacement cannot start Codex again. Claude still needs
-`node` until its hook names a runtime.
+still running from before the replacement cannot start Codex again.
+[DEC-043](#dec-043-claudes-compiled-adapter-keeps-its-archives-identity) runs Claude's
+adapter in the same way.
+
+## DEC-043: Claude's compiled adapter keeps its archive's identity
+
+**Status:** Decided
+
+**Date:** 2026-12-27
+
+### Context
+
+Two lines of Claude's adapter assume that the program running it runs scripts by path.
+Its startup hook does, and the SDK it carries starts a JavaScript `claude` with `bun`
+whenever Bun runs the SDK. In the standalone executable the first refuses every session
+and the second fails on a host with only `node`. Every named Claude session's key is
+derived from the digest of the adapter's archive.
+
+### Decision
+
+The key does not change. The standalone build compiles the archive's code with those two
+lines replaced, and nothing else has the replacements. The executable reports the
+archive's digest for that code. So the digest names the archive a compiled adapter came
+from, and a tracked record states what differs from it: the archive, each file, the text
+before and after, and the changed file's hash. The build applies each change exactly once
+or fails. The hook is a third fixed program of the internal mode, named by the same
+provider and digest.
+
+### Alternatives
+
+- Changing the preparation recipe would keep code and archive byte-equal. It would also
+  give the adapter a new digest on every host, and every named Claude session a new key
+  at upgrade.
+- A digest of the executable's own would split one session's key between the hosts that
+  share a store.
+- Recognising the hook's script by its path inside the executable depends on a layout
+  that is Bun's own and differs on Windows.
+- Setting `BUN_BE_BUN` for the hook reaches every program the CLI starts.
+
+### Consequences
+
+Claude needs only its own CLI on the host: nothing else for a native one, and `node` for
+one installed as a script. A digest alone no longer says that two hosts run the same
+bytes. The record does, and a new archive stops the build until its changes are recorded
+again. Each session start runs the whole executable once more for the hook, which takes
+about a third of a second. The executable grows by 2.7 MB.

@@ -1,0 +1,19 @@
+{
+  "archive": "e581028c65ca020e71d18e1cbe851d1236812659bdb664b5f6df5543a734926a",
+  "changes": [
+    {
+      "file": "dist/acp-agent.js",
+      "reason": "A carried adapter's CLI runs this hook as the running executable with a script path, which `node` accepts and the standalone executable does not. The hook names the executable's own internal mode for the same script.",
+      "from": "args: [fileURLToPath(new URL(\"./session-start.js\", import.meta.url))],",
+      "to": "args: [\"__xmd-carried-adapter\", \"claude\", \"e581028c65ca020e71d18e1cbe851d1236812659bdb664b5f6df5543a734926a\", \"session-start\"],",
+      "sha256": "b1f426437e54cb6b90f8f26eafe7bbab5678b0abb3214d111fca135cfcc392bb"
+    },
+    {
+      "file": "dist/sdk/sdk.mjs",
+      "reason": "The SDK starts a Claude CLI that is a JavaScript file with `bun` when Bun runs the SDK, and with `node` otherwise. The host's CLI needs the `node` it was installed for.",
+      "from": "function Ha(){return process.versions.bun!==void 0}",
+      "to": "function Ha(){return!1}",
+      "sha256": "5f63118bc14118604f1015a44d744a768d3d53b593dec7806680a028a103fa13"
+    }
+  ]
+}

@@ -737,48 +737,50 @@ describe("adversarial problem-solver phase", () => {
     expect(test.fake.prompts).toHaveLength(1);
   });
 
-  it("puts Codex's adapter on disk for its own command on a host that runs it itself", function* () {
-    const root = yield* useTempDirectory("xmd-diagnosis-prepare-");
-    git(["init", root], root, root);
-    const adapters = createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] });
-    const { prepareAgent } = embeddedAdapterDependencies(adapters);
-    yield* prepareAgent!("codex");
-    expect(yield* exists(adapters.executablePath("codex"))).toBe(false);
+  for (const agent of ["codex", "claude"]) {
+    it(`puts the ${agent} adapter on disk for its own command on a host that runs it itself`, function* () {
+      const root = yield* useTempDirectory("xmd-diagnosis-prepare-");
+      git(["init", root], root, root);
+      const adapters = createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] });
+      const { prepareAgent } = embeddedAdapterDependencies(adapters);
+      yield* prepareAgent!(agent);
+      expect(yield* exists(adapters.executablePath(agent))).toBe(false);
 
-    const fake = createFakeAcp();
-    fake.script({ reply: "diagnosed" });
-    yield* useHostFiles();
-    yield* useComponentModuleLoader();
-    yield* API.Env.around({
-      // deno-lint-ignore require-yield
-      *cwd() {
-        return root;
-      },
+      const fake = createFakeAcp();
+      fake.script({ reply: "diagnosed" });
+      yield* useHostFiles();
+      yield* useComponentModuleLoader();
+      yield* API.Env.around({
+        // deno-lint-ignore require-yield
+        *cwd() {
+          return root;
+        },
+      });
+      yield* API.Process.around({
+        *exec([options], next) {
+          return options.command.includes("/usr/bin/true")
+            ? { exitCode: 0, stdout: "", stderr: "" }
+            : yield* next(options);
+        },
+      });
+      yield* installAgentProviderStack(
+        { provider: "acpx", defaultAgent: agent, permissionMode: "deny-all", adapters },
+        { prepareAgent, createRuntime: fake.create, sessionStore: makeStore() },
+      );
+      const path = join(root, "document.md");
+      yield* writeTextFile(
+        path,
+        `<AgentProvider name="diagnostic-acpx" defaultAgent="${agent}">\n\n<Prompt text="ask" />\n\n</AgentProvider>\n`,
+      );
+      const output = yield* collect(
+        yield* executeInstalled({ path, stream: new InMemoryStream() }, [
+          { components: agentIdentityComponents() },
+        ]),
+      );
+      expect(output).toContain("diagnosed");
+      expect(yield* exists(adapters.executablePath(agent))).toBe(true);
     });
-    yield* API.Process.around({
-      *exec([options], next) {
-        return options.command.includes("/usr/bin/true")
-          ? { exitCode: 0, stdout: "", stderr: "" }
-          : yield* next(options);
-      },
-    });
-    yield* installAgentProviderStack(
-      { provider: "acpx", defaultAgent: "codex", permissionMode: "deny-all", adapters },
-      { prepareAgent, createRuntime: fake.create, sessionStore: makeStore() },
-    );
-    const path = join(root, "document.md");
-    yield* writeTextFile(
-      path,
-      '<AgentProvider name="diagnostic-acpx" defaultAgent="codex">\n\n<Prompt text="ask" />\n\n</AgentProvider>\n',
-    );
-    const output = yield* collect(
-      yield* executeInstalled({ path, stream: new InMemoryStream() }, [
-        { components: agentIdentityComponents() },
-      ]),
-    );
-    expect(output).toContain("diagnosed");
-    expect(yield* exists(adapters.executablePath("codex"))).toBe(true);
-  });
+  }
 });
 
 function* expectRefusal(operation: Operation<string>, message: string) {

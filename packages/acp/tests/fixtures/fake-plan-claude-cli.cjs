@@ -7,6 +7,7 @@
  * that conversation compacts, is stopped by a hook and says nothing else.
  */
 const crypto = require("node:crypto");
+const { ranHooks } = require("./claude-session-start.cjs");
 
 const flag = (name) =>
   process.argv.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -155,16 +156,14 @@ system("init", {
   cwd: process.cwd(),
   output_style: "default",
 });
-system("hook_response", {
-  hook_id: "internal",
-  hook_name: "opaque lifecycle label",
-  hook_event: "SessionStart",
-  stdout: "",
-  stderr: "",
-  output: "",
-  exit_code: 0,
-  outcome: "success",
-});
+for (const ran of ranHooks(SESSION, flag("resume") === undefined ? "startup" : "resume")) {
+  system("hook_response", {
+    hook_id: "internal",
+    hook_name: "opaque lifecycle label",
+    hook_event: "SessionStart",
+    ...ran,
+  });
+}
 let buffer = "";
 process.stdin.on("end", () => process.exit(0));
 process.stdin.on("data", (chunk) => {

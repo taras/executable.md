@@ -826,7 +826,7 @@ jobs:
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}
         run: bun test --timeout=300000 ./scripts/tests/bun-sidekick-sessions.test.ts
 
-      - name: The carried Codex adapter with no JavaScript runtime on PATH
+      - name: The carried adapters with no JavaScript runtime on PATH
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}
         run: bun test --timeout=300000 ./scripts/tests/carried-adapter-parity.test.ts
 

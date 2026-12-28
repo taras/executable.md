@@ -860,16 +860,35 @@ path in place of that shared URL and embeds each asset at its repository path, s
 the lookup in §9 is unchanged. Those paths resolve from the entry's URL, so the
 build's entry is a module of its own at the repository root.
 
-The build also compiles the carried Codex adapter (§11) into the executable, which
-runs it itself ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
-Before Bun starts, the build checks the archive's length and SHA-256 against its
-record and reads the archive whole. An archive that does not match, or lacks the
-adapter's entry, fails the build. The verified bytes of `dist/index.js` then stand in
-for one module of the repository, `packages/cli/src/carried-codex-adapter.ts`, so the
-module's identity does not depend on the machine. A build that leaves that module out
-fails too. Nothing is unpacked to disk, and the adapter imports only Node's own
-modules, so nothing is resolved or installed for it. The executable still carries the
-whole archive, with the adapter's licence, for diagnosis.
+The build also compiles the carried adapters (§11) into the executable, which
+runs them itself ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
+Before Bun starts, the build checks each archive's length and SHA-256 against its
+record, Claude's dependency archive included, and reads every archive whole. An archive
+that is absent, does not match, or lacks a program's entry fails the build. Nothing is
+unpacked to disk, resolved from it or installed.
+
+- **Codex.** The verified bytes of `dist/index.js` stand in for one module of the
+  repository, `packages/cli/src/carried-codex-adapter.ts`. The adapter imports only
+  Node's own modules.
+- **Claude.** `packages/cli/src/carried-claude-adapter.ts` and
+  `carried-claude-session-start.ts` stand for the adapter's entry and its startup hook.
+  Every module those reach is named by its path inside the archives and read from their
+  verified bytes. An import is another carried file, an export of a carried package's
+  own manifest, or one of Node's modules. Anything else fails the build, a module that
+  only Bun has included.
+
+Two files of Claude's adapter are compiled with a change.
+`packages/acp/vendor/adapters/claude/standalone.json` records the archive the changes
+were made for and, for each one, its file, reason, original text, replacement and the
+SHA-256 of the changed file. The build fails when it carries another archive, when the
+original text occurs any number of times but once, or when the result has another
+SHA-256. The changes are no input to the preparation of the archive (§11), whose bytes
+and digest are the same with and without them.
+
+These modules' identities do not depend on the machine. A build that leaves one of the
+programs or a changed file out fails and leaves no executable. The executable still
+carries the archives whole, for diagnosis. With them it carries each adapter's licence,
+the Claude SDK's notice, and the licences of the packages Claude's adapter imports.
 
 It builds with Bun 1.5.0 or later. An executable an earlier Bun compiles runs,
 but an eval block that uses an import fails in it.
@@ -933,8 +952,7 @@ killed, the build of the other runtime recovers it. A session's construction rou
 is the first one published, whichever runtime reads it. On the Windows x64 row
 the same suite adds a real embedded-adapter group for both `claude` and `codex`
 through `xmd.exe run` with Node and npm on `PATH` and spaced home, adapter,
-workspace and executable directories: it materializes the digest-verified
-adapters, drives Bun-compiled native doubles for the host CLIs (one via `PATH`
+workspace and executable directories: it runs the compiled adapters, drives Bun-compiled native doubles for the host CLIs (one via `PATH`
 and one via explicit override), verifies first-turn creation, persisted
 two-member `agentArgv`, continuation of a legacy string-only record without
 `agentArgv`, live Deno-owner contention refusal, and explicit current-revision
@@ -948,14 +966,19 @@ session recovered. Both packaged adapters are real; the agent CLIs they launch
 are scripted.
 
 `scripts/tests/carried-adapter-parity.test.ts` runs the executable on every macOS
-and Linux row with a `PATH` that holds a scripted Codex CLI, compiled so that it
+and Linux row with a `PATH` that holds a scripted agent CLI, compiled so that it
 needs no runtime, and failing stand-ins for Node, Bun, Deno and the package
-managers. A first turn and a second process run the compiled Codex adapter, and no
-adapter store exists afterwards. A store that cannot be read, holding a damaged
-adapter, changes neither. A chat the Deno `xmd` saved is continued and then
-continued by Deno again. The internal launch refuses everything but the carried
-adapter's own digest, and answers and ends as `node` running the same adapter does. An
-archive that does not match its record yields no source to compile
+managers. For Codex and for Claude, a first turn and a second process run the compiled
+adapter, and no adapter store exists afterwards. A store that cannot be read, holding a
+damaged adapter, changes neither. A chat the Deno `xmd` saved is continued and then
+continued by Deno again. The internal launch refuses everything but a carried
+adapter's own digest, and answers and ends as `node` running the same adapter does. The
+scripted Claude CLI runs the startup hook it is given and reports what the hook did. An
+executable built without the recorded changes refuses its session, and starts a
+JavaScript CLI with `bun`. With them, such a CLI runs under `node`, and the adapter
+still does not. A cleared context's notices keep the public session's name. An
+archive that does not match its record, or a change that does not apply exactly once,
+yields no source to compile
 ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
 
 The generated modules are the same bytes for every target, and
@@ -1068,7 +1091,7 @@ Claude's embedded snapshot is generated, not committed. Repository source carrie
 
 The adapter archive contains the adapter runtime, one patched SDK runtime, truthful executable metadata and separate upstream notices. It omits pristine SDK source, build tools and the original SDK runtime dependency.
 
-The module carries a second archive, with the packages the adapter imports: `@agentclientprotocol/sdk` and `zod`. The recipe pins each version, URL and integrity, and upstream's verified lock must agree. They come from the same locked install that supplies the compiler, unmodified and with their licences, leaving out the declarations, TypeScript source and source maps that Node never loads. Preparation refuses a package that the adapter or either dependency names and the recipe does not. The archive has its own expected hash and length and is no part of the adapter's identity. A host unpacks both archives and installs nothing else ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
+The module carries a second archive, with the packages the adapter imports: `@agentclientprotocol/sdk` and `zod`. The recipe pins each version, URL and integrity, and upstream's verified lock must agree. They come from the same locked install that supplies the compiler, unmodified and with their licences, leaving out the declarations, TypeScript source and source maps that Node never loads. Preparation refuses a package that the adapter or either dependency names and the recipe does not. The archive has its own expected hash and length and is no part of the adapter's identity. A host that runs the adapter with `node` unpacks both archives and installs nothing else ([ACP client — Adapter snapshots](acp-client-spec.md#adapter-snapshots)).
 
 Preparation verifies all input hashes and patch sites before publication. A changed input or missing/ambiguous patch site leaves prior complete output unchanged. Cancellation joins its tools and writes before removing invocation-owned scratch; publication uses staged atomic replacement. Readiness is recorded only after the complete preparation succeeds.
 

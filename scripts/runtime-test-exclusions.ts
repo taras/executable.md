@@ -863,7 +863,7 @@ const BUN_TARGET_HOSTS: RuntimeExclusion[] = [
   {
     path: "scripts/tests/carried-adapter-parity.test.ts",
     reason:
-      "the subject is the standalone executable running its carried adapter with no JavaScript runtime installed, beside a Deno peer the Bun shards do not install. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target",
+      "the subject is the standalone executable running its carried adapters with no JavaScript runtime installed, beside a Deno peer the Bun shards do not install. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target",
     issue: "https://github.com/taras/executable.md/issues/1834",
   },
 ];

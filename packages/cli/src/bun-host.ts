@@ -9,7 +9,8 @@ import { action, createSignal, main, run, spawn, withResolvers } from "effection
 import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 import { isReplSubmit, runReplSubmit } from "./sidekick-acp/submit.ts";
 import process from "node:process";
-import { assertCarriedAdapter, isCarriedAdapterMode } from "@executablemd/acp/embedded-adapters";
+import { carriedProgram, isCarriedAdapterMode } from "@executablemd/acp/embedded-adapters";
+import type { CarriedProgram } from "@executablemd/acp/embedded-adapters";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
@@ -30,30 +31,31 @@ export interface BunHost {
   readonly command: readonly string[];
   /** The standalone executable, when this copy is one. */
   readonly binary?: string;
-  /** Evaluate the carried Codex adapter, from a copy that holds it as a module. */
-  readonly codexAdapter?: () => Promise<unknown>;
+  /** Evaluate a carried adapter's program, from a copy that holds them as modules. */
+  readonly carried?: Readonly<Record<CarriedProgram, () => Promise<unknown>>>;
   readonly upgrade: UpgradeAssembly;
 }
 
 /**
- * Be the carried adapter, on this process's own standard streams. It sees no arguments,
- * as under `node <entry>`, and nothing of `xmd` is running beside it.
+ * Be one of the carried programs, on this process's own standard streams. It sees no
+ * arguments, as under `node <entry>`, and nothing of `xmd` is running beside it.
  */
-async function runCarriedAdapter(adapter: () => Promise<unknown>): Promise<void> {
+async function runCarried(carried: NonNullable<BunHost["carried"]>): Promise<void> {
+  let program: CarriedProgram;
   try {
-    assertCarriedAdapter(process.argv.slice(2));
+    program = carriedProgram(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
     return;
   }
   process.argv = process.argv.slice(0, 2);
-  await adapter();
+  await carried[program]();
 }
 
 export async function runBunHost(host: BunHost): Promise<void> {
-  if (host.codexAdapter !== undefined && isCarriedAdapterMode(process.argv.slice(2))) {
-    await runCarriedAdapter(host.codexAdapter);
+  if (host.carried !== undefined && isCarriedAdapterMode(process.argv.slice(2))) {
+    await runCarried(host.carried);
   } else if (isReplSubmit(process.argv.slice(2))) {
     try {
       process.exitCode = await run(function* () {
@@ -131,7 +133,7 @@ export async function runBunHost(host: BunHost): Promise<void> {
         importPluginModule,
         {
           ...useBunMachineSessions(),
-          ...(host.codexAdapter === undefined ? {} : { adapterRelaunch: host.command }),
+          ...(host.carried === undefined ? {} : { adapterRelaunch: host.command }),
         },
         { install: () => useBunRepl(host.command, { binary: host.binary }) },
       );

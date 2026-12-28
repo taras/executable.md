@@ -1884,8 +1884,8 @@ command ACPX resolves for it. A snapshot that `node` runs is installed under
 `~/.xmd/adapters/<sha256>` at the provider's availability probe — the first
 point either command would run an agent — so an invocation that asks for no
 agent installs nothing, and a second one runs what the first put there. The
-standalone Bun executable holds Codex's adapter as part of its own program and
-installs nothing to run it. An embedded agent never falls through to the published adapter ACPX's own table
+standalone Bun executable holds both adapters as part of its own program and
+installs nothing to run them. An embedded agent never falls through to the published adapter ACPX's own table
 pins: a snapshot that cannot be verified or materialized refuses that agent.
 
 A snapshot is installed by unpacking the verified bytes this build carries. That
@@ -1924,20 +1924,38 @@ store therefore reads the same records, whichever host wrote them.
 a structured argument vector, so spaces and platform path separators survive without
 command-line splitting or Windows raw-string refusal:
 
-| Host | Codex | Claude |
-| --- | --- | --- |
-| Standalone Bun `xmd` | `[<xmd>, "__xmd-carried-adapter", "codex", <sha256>]` | `["node", <entry>]` |
-| Every other host | `["node", <entry>]` | `["node", <entry>]` |
+| Host | Launch |
+| --- | --- |
+| Standalone Bun `xmd` | `[<xmd>, "__xmd-carried-adapter", <provider>, <sha256>]` |
+| Every other host | `["node", <entry>]` |
 
-The standalone executable is a JavaScript runtime. Its build compiles Codex's
-adapter into it, from the archive whose digest is `<sha256>`
+The standalone executable is a JavaScript runtime. Its build compiles both adapters
+into it, each from the archive whose digest is `<sha256>`
 ([release process — The standalone Bun build](release-process-spec.md#the-standalone-bun-build)),
-so it runs that adapter itself and needs no `node`. Such a launch names no file, and
+so it runs them itself and needs no `node`. Such a launch names no file, and
 nothing beneath `~/.xmd/adapters` is read, checked, repaired or created for it.
 `<entry>` remains part of what is recorded, whether or not a file is there. Another
-host that shares the store installs its own tree at that path. Claude's adapter gives its CLI a hook that names the
-running executable, which has to be a runtime that runs a script by its path, so
-it still requires `node`.
+host that shares the store installs its own tree at that path.
+
+**`<sha256>` names the archive, on every host.** Codex's compiled code is its
+archive's, byte for byte. Claude's is its archive's with two recorded changes, which
+only the standalone executable has:
+
+- **The startup hook.** The adapter gives its CLI a SessionStart hook that runs the
+  current executable with the path of a script. Under `node` that is a script to run.
+  The standalone executable would read it as a document, so there the hook is
+  `<xmd> __xmd-carried-adapter claude <sha256> session-start`, which runs the same script.
+- **The CLI's own runtime.** When the selected `claude` is a JavaScript file, the SDK
+  starts it with `bun` if Bun runs the SDK and with `node` otherwise. The standalone
+  executable starts it with `node`, as every other host does.
+
+The session key, the saved coordinate, the owner, the route and the usage attribution
+of a compiled adapter all name that archive digest. A session therefore keeps its key
+when it moves between a host that runs the archive's code and one that runs the
+compiled form.
+
+A `claude` that is a native executable needs no JavaScript runtime on the host. One
+that is a JavaScript file needs `node` on `PATH`, for the CLI and not for the adapter.
 
 ACPX compares a record with what it would launch. The provider gives it a view of
 the session store in which a record in the released form reads as this host's
@@ -1950,18 +1968,26 @@ the snapshot it names on every host, the standalone executable included.
 
 `__xmd-carried-adapter` is an internal execution mode of the standalone executable
 and absent from its help and grammar. It is answered before anything public is
-parsed. It takes exactly two arguments, the provider `codex` and the digest of the
-adapter this build carries. It never takes a path. Another provider, another digest,
-a missing argument or an extra one is refused with exit code 1, with a message on
-standard error and nothing on standard output, before any adapter code is evaluated.
+parsed. Its arguments select one of three programs and nothing else:
+
+| Arguments | Program |
+| --- | --- |
+| `codex <sha256>` | Codex's adapter |
+| `claude <sha256>` | Claude's adapter |
+| `claude <sha256> session-start` | the hook Claude's adapter gives its CLI |
+
+Each digest is the one this build carries for that provider. The mode never takes a
+path. Another provider, another digest, a missing argument or any other one is refused
+with exit code 1, with a message on standard error and nothing on standard output,
+before any adapter code is evaluated.
 A process still running from before its executable was replaced therefore cannot
-start an adapter that the new executable does not carry.
+start an adapter, or confirm a Claude session, that the new executable does not carry.
 
 The adapter's code is evaluated in that process alone, and never in one that runs a
 public command. It has the process's standard streams to itself and sees no
 arguments, as under `node <entry>`. Its answers, exit codes and response to a closed
 input or a signal are the same as there. No environment variable selects the mode, so
-the Codex CLI the adapter starts inherits nothing from it.
+the agent CLI the adapter starts inherits nothing from it.
 
 The adapter entry is separate from the host-selected `claude` or `codex` CLI
 executable that the adapter launches privately.

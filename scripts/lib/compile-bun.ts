@@ -8,8 +8,8 @@
  * where its reader looks. The build therefore states each module's repository
  * path in place of the shared URL and embeds every asset at its repository path.
  *
- * The executable also runs the carried Codex adapter. Its source is one more module,
- * read from the archive this build carries and never from an unpacked copy.
+ * The executable also runs the carried adapters. `carried-adapters.ts` reads their source
+ * from the archives this build carries, and it takes the place of modules that name it.
  */
 
 import { readTextFile } from "@effectionx/fs";
@@ -20,10 +20,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { readPackageArchive } from "../../packages/acp/src/adapter-archive.ts";
-import type { EmbeddedAdapterSnapshot } from "../../packages/acp/src/adapter-snapshot-type.ts";
-import { verifiedBytes } from "../../packages/acp/src/verified-archive.ts";
-import { EMBEDDED_ADAPTER_SNAPSHOTS } from "../../packages/acp/vendor/adapters/generated/snapshots.ts";
+import { claudeAdapterModules, codexAdapterSource } from "./carried-adapters.ts";
 import { EMBEDDED_ASSETS } from "./compile.ts";
 import { FileRenames } from "./staged-write.ts";
 
@@ -91,40 +88,28 @@ exports.ctrlc = (pid) => {
 };
 `;
 
-/** The module the carried Codex adapter's source takes the place of. */
-const CODEX_ADAPTER = join(ROOT, "packages", "cli", "src", "carried-codex-adapter.ts");
+/** A module that carried source takes the place of. */
+function placeholder(name: string): string {
+  return join(ROOT, "packages", "cli", "src", name);
+}
+
+/** What the bundler calls the Claude adapter's modules: names of this build's, not files. */
+const CLAUDE_MODULES = "carried-claude";
 
 /** One module the bundler asks this build to read. */
 interface Module {
   readonly path: string;
 }
 
+/** One import the bundler asks this build to resolve. */
+interface Import extends Module {
+  readonly importer: string;
+}
+
 /** What the bundler reads in place of a module's own file. */
 interface Loaded {
   readonly contents: string | Uint8Array;
   readonly loader: string;
-}
-
-/**
- * The Codex adapter's source, from an archive whose bytes match its record.
- *
- * It imports only Node's own modules, so this one file is all of it.
- */
-export function codexAdapterSource(
-  snapshot: EmbeddedAdapterSnapshot | undefined = EMBEDDED_ADAPTER_SNAPSHOTS.find(
-    (one) => one.provider === "codex",
-  ),
-): Uint8Array {
-  if (snapshot === undefined) {
-    throw new Error("this checkout carries no Codex adapter to build into the executable");
-  }
-  const entry = readPackageArchive(verifiedBytes("codex adapter", snapshot)).find(
-    (file) => file.path === "dist/index.js",
-  );
-  if (entry === undefined) {
-    throw new Error("the carried Codex adapter's archive holds no dist/index.js");
-  }
-  return entry.bytes;
 }
 
 /** Every embedded file: a directory entry contributes everything beneath it. */
@@ -216,6 +201,21 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
   return scoped(function* () {
     const invoke = yield* BunCompileBuilds.expect();
     const codex = codexAdapterSource();
+    const claude = claudeAdapterModules();
+    const carried = new Map<string, Loaded>([
+      [placeholder("carried-codex-adapter.ts"), { contents: codex, loader: "js" }],
+      [
+        placeholder("carried-claude-adapter.ts"),
+        { contents: `import "${CLAUDE_MODULES}:${claude.entry}";`, loader: "js" },
+      ],
+      [
+        placeholder("carried-claude-session-start.ts"),
+        { contents: `import "${CLAUDE_MODULES}:${claude.sessionStart}";`, loader: "js" },
+      ],
+    ]);
+    const outfile = resolve(ROOT, request.output);
+    /** Source the bundler has yet to ask for, once it has this build's plugin. */
+    const missing = new Set<string>();
 
     const entrypoints = [ENTRYPOINT, ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS))];
     const scope = yield* useScope();
@@ -246,7 +246,7 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
       naming: { entry: "[dir]/[name].[ext]", asset: "[dir]/[name].[ext]" },
       loader: { ".md": "file", ".txt": "file", ".exe": "file" },
       compile: {
-        outfile: resolve(ROOT, request.output),
+        outfile,
         // The directory a person runs `xmd` in configures their project, not
         // the program.
         autoloadDotenv: false,
@@ -259,16 +259,36 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
           name: "repository module locations",
           setup(build: {
             onLoad(
-              match: { filter: RegExp },
+              match: { filter: RegExp; namespace?: string },
               load: (module: Module) => Promise<Loaded | undefined>,
             ): void;
-            onEnd(check: () => void): void;
+            onResolve(
+              match: { filter: RegExp; namespace?: string },
+              resolve: (module: Import) => { path: string; namespace: string } | undefined,
+            ): void;
           }) {
-            let carried = false;
-            build.onEnd(() => {
-              if (!carried) {
-                throw new Error("the standalone Bun build left out the carried Codex adapter");
-              }
+            for (const path of [
+              ...carried.keys(),
+              ...claude.changed,
+              claude.entry,
+              claude.sessionStart,
+            ]) {
+              missing.add(path);
+            }
+            build.onResolve({ filter: new RegExp(`^${CLAUDE_MODULES}:`) }, ({ path }) => ({
+              path: path.slice(CLAUDE_MODULES.length + 1),
+              namespace: CLAUDE_MODULES,
+            }));
+            build.onResolve({ filter: /./, namespace: CLAUDE_MODULES }, ({ path, importer }) => {
+              const module = claude.resolve(path, importer);
+              return module === undefined ? undefined : { path: module, namespace: CLAUDE_MODULES };
+            });
+            build.onLoad({ filter: /./, namespace: CLAUDE_MODULES }, async ({ path }) => {
+              missing.delete(path);
+              return {
+                contents: claude.source(path),
+                loader: path.endsWith(".json") ? "json" : "js",
+              };
             });
             if (process.platform === "win32") {
               build.onLoad({ filter: /[\\/]ctrlc-windows[\\/]lib[\\/]index\.js$/ }, async () => ({
@@ -280,9 +300,10 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
               if (settledBuild) {
                 return undefined;
               }
-              if (path === CODEX_ADAPTER) {
-                carried = true;
-                return { contents: codex, loader: "js" };
+              const source = carried.get(path);
+              if (source !== undefined) {
+                missing.delete(path);
+                return source;
               }
               if (path.startsWith(join(ROOT, "packages") + sep) && !path.includes("node_modules")) {
                 return await track(scope.run(() => located(path)));
@@ -298,6 +319,12 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
     settledBuild = true;
     if (!built.success) {
       throw new Error(["the standalone Bun build failed", ...built.logs.map(String)].join("\n"));
+    }
+    if (missing.size > 0) {
+      yield* until(rm(outfile, { force: true }));
+      throw new Error(
+        `the standalone Bun build left out carried source: ${[...missing].join(", ")}`,
+      );
     }
   });
 }

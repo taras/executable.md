@@ -1,5 +1,5 @@
 /**
- * One Codex conversation moved between a host that launches the carried adapter with
+ * One conversation moved between a host that launches the carried adapter with
  * `node` and one that launches it with itself.
  *
  * A released `xmd` left two forms on disk: the quoted string alone, and that string
@@ -178,56 +178,60 @@ ${yield* readTextFile(entry)}`,
       });
     }
 
-    it("ACPX reads its own launch from a released record, and no other record changes", function* () {
-      const root = yield* useTempDirectory("xmd-store-view-");
-      const adapters = createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] });
-      const registry = overlaidAdapterRegistry(adapters);
-      const entry = adapters.executablePath("codex");
-      const live = ["/opt/xmd", "__xmd-carried-adapter", "codex", digestOf("codex")];
-      const store = createAcpxSessionStore(join(root, "store"));
-      const view = carriedSessionStore(store, registry, "codex");
+    for (const [agent, other] of [
+      ["codex", "claude"],
+      ["claude", "codex"],
+    ] as const) {
+      it(`ACPX reads its own ${agent} launch from a released record, and no other record changes`, function* () {
+        const root = yield* useTempDirectory("xmd-store-view-");
+        const adapters = createEmbeddedAdapters(join(root, "adapters"), { relaunch: ["/opt/xmd"] });
+        const registry = overlaidAdapterRegistry(adapters);
+        const entry = adapters.executablePath(agent);
+        const live = ["/opt/xmd", "__xmd-carried-adapter", agent, digestOf(agent)];
+        const store = createAcpxSessionStore(join(root, "store"));
+        const view = carriedSessionStore(store, registry, agent);
 
-      function* saved(id: string, agentCommand: string, agentArgv?: string[]) {
-        const record = {
-          ...makeRecord(agentCommand, root),
-          acpxRecordId: id,
-          ...(agentArgv === undefined ? {} : { agentArgv }),
-        };
-        yield* until(view.save(record));
-        const launch = (value: Awaited<ReturnType<typeof store.load>>) => ({
-          command: value?.agentCommand,
-          argv: value?.agentArgv,
-        });
-        return {
-          kept: launch(yield* until(store.load(id))),
-          seen: launch(yield* until(view.load(id))),
-        };
-      }
+        function* saved(id: string, agentCommand: string, agentArgv?: string[]) {
+          const record = {
+            ...makeRecord(agentCommand, root),
+            acpxRecordId: id,
+            ...(agentArgv === undefined ? {} : { agentArgv }),
+          };
+          yield* until(view.save(record));
+          const launch = (value: Awaited<ReturnType<typeof store.load>>) => ({
+            command: value?.agentCommand,
+            argv: value?.agentArgv,
+          });
+          return {
+            kept: launch(yield* until(store.load(id))),
+            seen: launch(yield* until(view.load(id))),
+          };
+        }
 
-      const released = { command: adapters.command("codex"), argv: ["node", entry] };
-      const launched = { command: agentCommandIdentity(live), argv: live };
-      for (const form of [released, launched]) {
-        expect(yield* saved("carried", form.command, form.argv)).toEqual({
-          kept: released,
-          seen: launched,
-        });
-      }
+        const released = { command: adapters.command(agent), argv: ["node", entry] };
+        const launched = { command: agentCommandIdentity(live), argv: live };
+        for (const form of [released, launched]) {
+          expect(yield* saved("carried", form.command, form.argv)).toEqual({
+            kept: released,
+            seen: launched,
+          });
+        }
 
-      const claude = adapters.executablePath("claude");
-      const older = entry.replace(/[0-9a-f]{64}/, "0".repeat(64));
-      for (const [id, command, argv] of [
-        ["string-only", adapters.command("codex"), undefined],
-        ["claude", adapters.command("claude"), ["node", claude]],
-        ["another-release", `node "${older}"`, ["node", older]],
-        ["custom", "custom-codex --acp", ["custom-codex", "--acp"]],
-        ["custom-node", agentCommandIdentity(["node", entry]), ["node", entry]],
-      ] as const) {
-        const unchanged = { command, argv: argv === undefined ? undefined : [...argv] };
-        expect(yield* saved(id, command, argv === undefined ? undefined : [...argv])).toEqual({
-          kept: unchanged,
-          seen: unchanged,
-        });
-      }
-    });
+        const older = entry.replace(/[0-9a-f]{64}/, "0".repeat(64));
+        for (const [id, command, argv] of [
+          ["string-only", adapters.command(agent), undefined],
+          ["the-other-agent", adapters.command(other), ["node", adapters.executablePath(other)]],
+          ["another-release", `node "${older}"`, ["node", older]],
+          ["custom", "custom-codex --acp", ["custom-codex", "--acp"]],
+          ["custom-node", agentCommandIdentity(["node", entry]), ["node", entry]],
+        ] as const) {
+          const unchanged = { command, argv: argv === undefined ? undefined : [...argv] };
+          expect(yield* saved(id, command, argv === undefined ? undefined : [...argv])).toEqual({
+            kept: unchanged,
+            seen: unchanged,
+          });
+        }
+      });
+    }
   },
 );

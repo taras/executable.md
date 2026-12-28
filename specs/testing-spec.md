@@ -1314,8 +1314,8 @@ matrices. Sidekick drives POSIX terminals and signals, and the carried adapter
 suite puts shell stand-ins on `PATH`, so both run only on macOS and Linux; on the
 Windows x64 row,
 `bun-session-ownership.test.ts` additionally runs its real embedded Claude and
-Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm as
-explicit host prerequisites, covering spaced paths, legacy string-only resume,
+Codex `xmd.exe run` group against Bun-compiled CLI doubles with Node and npm on
+`PATH`, covering spaced paths, legacy string-only resume,
 live contention and explicit recovery. The matrix also runs
 `scripts/tests/advisory-lock.test.ts` under Bun. The Deno shards keep that
 suite, while the Node and Bun shards exclude it. Within `bun-standalone.test.ts`, a dedicated `@executablemd/web` group exercises
