@@ -511,22 +511,32 @@ dirty-buffer patches never write disk. A file whose lines all end in CRLF keeps
 those endings.
 The file also keeps its read, write and execute permissions, so a script stays
 executable.
-Save compares the file with the text last read from or
-written to it first. If they differ, the file is left alone and
-`× Changed on disk since you opened it` stands above **Keep editing**, **Reload**
-and **Overwrite**. Typing on is keeping editing. Reload replaces the document's
-text with the file's. If the file was deleted, `× Deleted on disk since you opened it`
-stands above **Keep editing** and **Save anyway**. Any other failure is named in
-the same row and the text stays **Edited**.
+Save compares the file with the text last read from or written to it. If they
+differ, the file stays untouched and the editor offers `× Changed on disk`
+with **Cancel**, **Reload**, and **Overwrite**. Reload replaces the document
+buffer with the on-disk text. If the file was deleted, the editor offers
+`× Deleted on disk` with **Cancel** and **Save**. Typing after a disk conflict
+resumes editing. Other save failures report their reason and leave the buffer
+**Edited**.
 
 When the open file changes on disk and the document holds no unsaved edits, the
 document takes the new text and keeps its caret. Unsaved edits are never replaced
 that way.
 
-**Close** closes a saved document at once and shows the selected Round. With
-unsaved edits, **Save your changes to docs/release.md?** stands in place of the
-text, with **Keep editing** focused beside **Save and close** and **Close without
-saving**.
+**Close** closes a saved document at once and shows the selected Round.
+Leaving a document with unsaved text asks `Save changes?` with **Cancel**,
+**Save**, and **Discard**. Save writes before leaving. Discard leaves without
+writing. A failed save leaves the current document open.
+
+A draft or file confirmation uses the action row, with the question at the
+left and answers at the right. If they cannot fit together, put the question
+on the row above. The editor stays visible. **Cancel** comes first and starts
+focused. Cancel and Escape return to editing with the same text, caret, and
+scroll position. Clicking the text cancels and moves the caret to where the
+person clicked. A repeated Enter reaches Cancel. Ignore the second click of
+a double-click on the initiating action, including when the action row places
+an answer at the same position. **Discard**, **Reload**, and **Overwrite**
+are red. **Save** is cyan.
 
 One document is open at a time. A reply that opens another replaces a saved one.
 With unsaved edits, the reply asks the person through an ordinary
@@ -554,8 +564,7 @@ on reopen, and the terminal repeats that line above the reopen command. Reopenin
 the session restores the unsaved document, marked **Edited**, with its caret in
 place and no undo or redo history. If the project file changed or was deleted on
 disk meanwhile, the person's text stays, the editor reports the disk change or
-deletion, and **Save** offers the ordinary conflict choices (**Keep editing**,
-**Reload** and **Overwrite**, or **Keep editing** and **Save anyway**). Leaving
+deletion, and **Save** offers the ordinary disk-conflict choices. Leaving
 with a clean document keeps no recovery file and reopening opens no document.
 
 A retained REPL location can directly address a project document on the `entries`
@@ -586,9 +595,9 @@ the requested one-based source line independent of soft wrap. A same-file link
 operates directly on the open live buffer (including recovered unsaved edits)
 without reloading from disk. When another document holds unsaved edits (or a
 queued change), a different-file link validates the target first
-and asks in place with **Keep editing** focused beside **Save and open** and
-**Discard and open** (or **Open anyway** when clean with a queued request); a
-save conflict enters the ordinary disk-conflict flow and leaves the requested
+and asks in the editor's action row. Unsaved text uses **Cancel**, **Save**,
+and **Discard**. A clean document with a queued request offers **Open anyway**.
+A save conflict enters the ordinary disk-conflict flow and leaves the requested
 file unopened. An inaccessible file leaves the session and any open dirty
 buffer untouched and reports the refusal reason as a notice. An unavailable
 line number opens or reveals the document non-destructively, leaves existing
@@ -2276,7 +2285,7 @@ guidance. Above Content, show what Enter does for the focused control, Esc to
 close, Tab to move, and PageUp/PageDown to read more. Keep reading and editing
 directions appropriate to the focused control. Fit this guidance to the measured
 drawer width in as many rows as it takes. Its rows reduce the scrolling Content
-window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size), the live permission drawer and the entry's own question drawer omit these guidance rows: those show what is asked and the controls that answer it, and their keys behave as described above.
+window, and the fixed controls stay reachable. The live permission drawer and the entry's own question drawer omit these guidance rows. They show the request and its answer controls.
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a
@@ -3055,12 +3064,11 @@ restores the text, selection and scroll position from before, once. The next
 change to the draft, from typing, a Sidekick fill, Discard or admission, brings
 **Format** back.
 
-Discarding an empty editor restores the prior
-selection in the Round pane immediately. With any text, **Discard this draft?** opens with
-**Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
-immediately below the question. Keep editing or Escape restores editor focus, text
-and caret. Explicit **Discard** clears the draft and restores the prior
-reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
+Discarding an empty draft restores the prior Round reading immediately.
+Discarding a draft with text asks `Discard draft?` with **Cancel** and
+**Discard** in the editor action row. Discard clears the draft and restores
+the prior reading. The next draft opens empty. See the
+[Round editor acceptance scenarios](./round-editor.test.md).
 
 While the editor is open, **+ New Round** is not on the screen. The timeline keeps
 its row below the editor at every size, so an earlier
@@ -4036,12 +4044,23 @@ when copying across it. A leading heading occupies the first document row.
 A blank row separates later headings from adjacent blocks. Code keeps its
 internal blank lines.
 
+#### Breadcrumb Source inspections
+
+An `Invocation` or `Markdown definition` opened from the breadcrumb uses
+the existing Source syntax colors in each color mode. Its text uses the full
+available reading width. Subtract the opening line's indentation from each
+later line, stopping at the left edge. Copying recovers the authored text
+and indentation. The inspection's rail stays grey during and after execution.
+Angle brackets keep their ordinary Source colors. The `● running` control
+returns to the active reading.
+
 #### Source execution indicators
 
 Color the rail and a step's angle brackets by its own outcome. A step that
 succeeded is green. A running step is cyan across its rows, with `▶` on its
 first row. A failed step is red. Mark `×` on the innermost failed step.
-For fenced code, color its opening and closing fences in place of brackets.
+For fenced code, color the delimiters of the opening and closing fences.
+Tag names, attributes, values, and fence info strings keep their Source colors.
 An unstarted step has a grey rail and ordinary Source colors. A step skipped
 after failure keeps the grey rail and dim Source text. Each row follows its
 innermost step. Text and comments between steps turn green once reached.
@@ -4945,9 +4964,8 @@ destination. The list is local to the open screen and starts empty on reopen.
 
 When the destination names the document still held by the editor, reveal its
 current text, caret, selection and undo history. When it names a closed
-document, open it from disk at the recorded line. If switching files requires
-**Keep editing**, **Save and open**, or **Discard and open**, adopt the
-destination only after the requested file opens. Cancelling or failing to
+document, open it from disk at the recorded line. When switching files asks
+`Save changes?`, adopt the destination only after the requested file opens. Cancelling or failing to
 open leaves the prior destination and the available steps in place. A failure
 shows its reason. Navigation leaves running work and queued input with their
 owners.

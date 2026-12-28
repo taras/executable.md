@@ -68,8 +68,11 @@ export function sourceRuns(line: string): readonly ReplTokenRun[] {
   return classifySourceLine(line, { tag: false });
 }
 
-function classifySourceLine(line: string, context: { tag: boolean }): readonly ReplTokenRun[] {
-  const heading = context.tag ? null : HEADING.exec(line);
+function classifySourceLine(
+  line: string,
+  context: { tag: boolean; comment?: boolean },
+): readonly ReplTokenRun[] {
+  const heading = context.tag || context.comment ? null : HEADING.exec(line);
   if (heading !== null) {
     return tokenRuns([
       { text: heading[1], token: "source" },
@@ -78,12 +81,20 @@ function classifySourceLine(line: string, context: { tag: boolean }): readonly R
   }
   const parts: Part[] = [];
   let at = 0;
-  const list = context.tag ? null : /^(\s*)([-+*]|\d+[.)])(?=\s)/.exec(line);
+  const list = context.tag || context.comment ? null : /^(\s*)([-+*]|\d+[.)])(?=\s)/.exec(line);
   if (list) {
     parts.push({ text: list[1], token: "source" }, { text: list[2], token: "source-heading" });
     at = list[0].length;
   }
   while (at < line.length) {
+    if (context.comment) {
+      const close = line.indexOf("-->", at);
+      const end = close < 0 ? line.length : close + 3;
+      parts.push({ text: line.slice(at, end), token: "source-comment" });
+      context.comment = close < 0;
+      at = end;
+      continue;
+    }
     if (context.tag) {
       const stepped = withinTag(line, at, parts);
       at = stepped.at;
@@ -91,6 +102,14 @@ function classifySourceLine(line: string, context: { tag: boolean }): readonly R
       continue;
     }
     const ch = line.charCodeAt(at);
+    if (ch === 0x3c && line.startsWith("<!--", at)) {
+      const close = line.indexOf("-->", at + 4);
+      const end = close < 0 ? line.length : close + 3;
+      parts.push({ text: line.slice(at, end), token: "source-comment" });
+      context.comment = close < 0;
+      at = end;
+      continue;
+    }
     if (ch === 0x3c) {
       TAG_OPEN_AT.lastIndex = at;
       if (TAG_OPEN_AT.test(line)) {
@@ -140,6 +159,8 @@ export function sourceDocumentRuns(lines: readonly string[]): readonly (readonly
 /** What a line's highlighting takes from the lines above it. */
 export interface ReplSourceState {
   readonly tag: boolean;
+  /** Inside an HTML comment that a later line closes. */
+  readonly comment?: true;
   readonly fence?: { readonly marker: string; readonly length: number };
 }
 
@@ -148,13 +169,16 @@ export const SOURCE_START: ReplSourceState = Object.freeze({ tag: false });
 /** Highlight one line, and say what the line after it starts from. */
 export function sourceLineRuns(
   line: string,
-  { tag, fence }: ReplSourceState,
+  { tag, comment, fence }: ReplSourceState,
 ): { readonly runs: readonly ReplTokenRun[]; readonly next: ReplSourceState } {
-  const marker = tag ? null : /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  const marker = tag || comment ? null : /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
   if (fence === undefined && marker === null) {
-    const context = { tag };
+    const context: { tag: boolean; comment?: boolean } = { tag, comment };
     const runs = classifySourceLine(line, context);
-    return { runs, next: context };
+    return {
+      runs,
+      next: context.comment ? { tag: context.tag, comment: true } : { tag: context.tag },
+    };
   }
   const runs = tokenRuns([{ text: line, token: "markdown-code" }]);
   if (marker === null) {

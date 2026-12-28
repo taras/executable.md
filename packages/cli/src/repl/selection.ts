@@ -106,7 +106,7 @@ const ASCII_PRINTABLE = /^[ -~]*$/;
 const CHAT_STAGED_PREFIX = CONTROL_ROOM.length + MARKER_ROOM.length;
 const CHAT_PLAIN_PREFIX = CONTROL_ROOM.length;
 
-function containsPoint(bounds: ReplBounds, at: ReplPointerAt): boolean {
+export function containsPoint(bounds: ReplBounds, at: ReplPointerAt): boolean {
   return (
     at.column >= bounds.x &&
     at.column < bounds.x + bounds.width &&

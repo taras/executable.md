@@ -31,6 +31,8 @@ export type ReplPresentationRole =
   | "source"
   /** A heading written in the source being shown. */
   | "source-heading"
+  /** An HTML comment written in the source, its markers included. */
+  | "source-comment"
   /**
    * Written Markdown emphasis and a link's label: the row's own colour, with
    * the weight, slant or underline the Markdown asked for.
@@ -739,6 +741,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.chromeEdge;
     case "metadata":
     case "metadata-strong":
+    case "source-comment":
     case "field-hint":
     case "form-edge":
       return REPL_PALETTE.muted;

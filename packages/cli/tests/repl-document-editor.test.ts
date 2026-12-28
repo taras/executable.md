@@ -10,6 +10,7 @@ import { ensureDir, exists, FsApi, readTextFile, rm, writeTextFile } from "@effe
 import { forEach } from "@effectionx/stream-helpers";
 import { ensure, Ok, resource, scoped, sleep, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { DOUBLE_CLICK_SECONDS } from "../src/repl/program.ts";
 import { Component, retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
@@ -22,20 +23,22 @@ import { useEditor } from "../src/repl/editor/service.ts";
 import { TodoDirectoryWatch } from "../src/repl/todo/watch.ts";
 import { useMountedHost } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
   backspace,
   chooseOption,
   intoComposer,
   openQuestion,
   typed,
-  unwrapped,
 } from "./support/screen-journeys.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const LONG =
   "Check that every test has passed and that the changelog names each change before you publish the packages.";
 const SOURCE = `# Release\n\n${LONG}\n\nTell the channel.\n`;
+/** The answers to a question in the action row, after the question's own words. */
+const ANSWERS: ScreenScope = { rightOf: "Cancel" };
 
 /** Mount the REPL over a project of two documents. */
 function* mounted(size: { columns: number; rows: number }) {
@@ -217,14 +220,18 @@ for (const size of [
       yield* backspace(page);
       yield* page.until("the erased cell", (one) => one.shows("3 oneCheck"));
       yield* page.press("Close");
-      const asked = yield* page.until("the question", (one) => one.focuses("Keep editing"));
-      expect(unwrapped(asked.rows.join("\n"))).toContain("Save your changes to");
-      expect(asked.shows("Tell the channel")).toBe(false);
+      const asked = yield* page.until("the question", (one) => one.focuses("Cancel"));
+      expect(asked.shows("Save changes?")).toBe(true);
+      // The text stays on screen while the question is answered.
+      expect(asked.shows("3 oneCheck")).toBe(true);
       yield* page.key("Enter");
-      yield* page.until("the text again", (one) => one.shows("3 oneCheck"));
+      yield* page.until(
+        "the text again",
+        (one) => one.shows("3 oneCheck") && !one.shows("Save changes?"),
+      );
       yield* page.press("Close");
-      yield* page.until("the question again", (one) => one.focuses("Keep editing"));
-      yield* page.press("Close without saving");
+      yield* page.until("the question again", (one) => one.focuses("Cancel"));
+      yield* page.press("Discard", ANSWERS);
       yield* page.until(
         "no document",
         (one) => !one.shows("docs/release.md") && one.focuses("+ New Round"),
@@ -244,15 +251,13 @@ for (const size of [
       yield* page.until(
         "the choices",
         (one) =>
-          one.shows("× Changed on disk since you opened it") &&
-          one.focuses("Keep editing") &&
-          one.shows("3 mine Check"),
+          one.shows("× Changed on disk") && one.focuses("Cancel") && one.shows("3 mine Check"),
       );
       expect(yield* readTextFile(file)).toBe("Newer.\n");
-      yield* page.press("Keep editing");
+      yield* page.press("Cancel");
       yield* page.until("the ordinary controls", (one) => one.shows("Undo"));
       yield* page.press("Save");
-      yield* page.until("the choices again", (one) => one.focuses("Keep editing"));
+      yield* page.until("the choices again", (one) => one.focuses("Cancel"));
       yield* page.press("Reload");
       yield* page.until("the newer file", (one) => one.shows("1 Newer.") && !one.shows("Edited"));
 
@@ -260,7 +265,9 @@ for (const size of [
       yield* page.until("the edit of it", (one) => one.shows("mine"));
       yield* writeTextFile(file, "Newest.\n");
       yield* page.press("Save");
-      yield* page.until("the choices for it", (one) => one.focuses("Keep editing"));
+      yield* page.until("the choices for it", (one) => one.focuses("Cancel"));
+      // Overwrite stands where Save was, so a press there waits out a double-click.
+      yield* sleep(DOUBLE_CLICK_SECONDS * 1000);
       yield* page.press("Overwrite");
       yield* page.until("the save", (one) => one.shows("mine") && !one.shows("Edited"));
       expect(yield* readTextFile(file)).toContain("mine ");
@@ -294,43 +301,219 @@ for (const size of [
   });
 }
 
-describe("Document editor question for a wide file name", () => {
-  beforeEach(journalBeforeEach("packages/cli/tests/repl-document-editor.test.ts"));
+/** The first numbered entry the document's window shows. */
+function firstEntry(one: ScreenReading): string | undefined {
+  return one.rows.map((row) => /entry (\d\d)/.exec(row)?.[1]).find((at) => at !== undefined);
+}
 
-  for (const size of [
-    { columns: 120, rows: 30 },
-    { columns: 72, rows: 20 },
-  ]) {
-    it(`draws every character of it at ${size.columns}x${size.rows}`, function* () {
-      const name = `docs/${"日本語のファイル名前".repeat(4)}.md`;
+function inkAt(page: ReplPage, at: { column: number; row: number }): number | undefined {
+  return page.repl.terminal.screen?.styleAt(at.column, at.row).foreground;
+}
+
+for (const size of [
+  { columns: 72, rows: 20 },
+  { columns: 120, rows: 30 },
+]) {
+  describe(`Document editor questions in the action row at ${size.columns}x${size.rows}`, () => {
+    beforeEach(journalBeforeEach("packages/cli/tests/repl-document-editor.test.ts"));
+
+    it("asks beside or above its answers and keeps the text, caret and window on Cancel", function* () {
       const { page, project } = yield* mounted(size);
-      yield* writeTextFile(join(project, name), "alpha one\n");
-      yield* open(page, name, "It is in Rounds.");
+      const lines = Array.from(
+        { length: 60 },
+        (_, at) => `entry ${String(at + 1).padStart(2, "0")}`,
+      );
+      const file = join(project, "docs/long.md");
+      yield* writeTextFile(file, `${lines.join("\n")}\n`);
+      yield* open(page, "docs/long.md", "It is in Rounds.");
       yield* showRounds(page, size);
-      const shown = yield* page.until("the document", (one) => one.shows("alpha one"));
-      const { index } = page.screen();
-      yield* page.click(shown.locate("alpha one"));
-      yield* page.after(index);
-      yield* page.type("x");
-      yield* page.until("the edit", (one) => one.shows("xalpha one"));
-      yield* page.press("Close");
-      const asked = yield* page.until("the question", (one) => one.focuses("Keep editing"));
-      let left = `Save your changes to ${name}?`;
-      for (const row of asked.rows.slice(asked.locate("Save your changes to").row)) {
-        // As much of what is left as this row draws in one piece.
-        let length = left.length;
-        while (!row.includes(left.slice(0, length))) {
-          length -= 1;
-        }
-        left = left.slice(length).trimStart();
-        if (length === 0 || left === "") {
-          break;
-        }
+      const shown = yield* page.until("the document", (one) => one.shows("entry 01"));
+      yield* page.click(shown.locate("entry 01"));
+      yield* page.after(shown.index);
+      for (let at = 0; at < 30; at += 1) {
+        yield* page.key("ArrowDown");
       }
-      expect(left).toBe("");
+      yield* page.type("x");
+      const edited = yield* page.until(
+        "the edit far down",
+        (one) => one.shows("xentry 31") && !one.shows("entry 01"),
+      );
+      const first = firstEntry(edited);
+
+      yield* page.press("Close");
+      const asked = yield* page.until(
+        "the question",
+        (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+      );
+      const answers = asked.locate("Cancel").row;
+      expect(asked.rows[answers]).toMatch(/Cancel +Save +Discard\b/);
+      // Beside its answers where the pane is wide enough, and above them where it is not.
+      expect(asked.locate("Save changes?").row).toBe(size.columns < 120 ? answers : answers - 1);
+      expect(asked.shows("xentry 31")).toBe(true);
+      expect(firstEntry(asked)).toBe(first);
+      expect(inkAt(page, asked.locate("Save", ANSWERS))).toBe(REPL_PALETTE.focus);
+      expect(inkAt(page, asked.locate("Discard", ANSWERS))).toBe(REPL_PALETTE.stopTitle);
+
+      yield* page.key("Escape");
+      yield* page.until("editing after Escape", (one) => !one.shows("Save changes?"));
+      yield* page.type("!");
+      const kept = yield* page.until("typed at the caret", (one) => one.shows("x!entry 31"));
+      expect(firstEntry(kept)).toBe(first);
+
+      yield* page.press("Close");
+      yield* page.until("the question again", (one) => one.focuses("Cancel"));
+      yield* page.key("Enter");
+      yield* page.until("editing after Enter", (one) => !one.shows("Save changes?"));
+      yield* page.type("?");
+      yield* page.until("typed at the same caret", (one) => one.shows("x!?entry 31"));
+
+      // A press in the text answers Cancel and puts the caret where it landed.
+      yield* page.press("Close");
+      const third = yield* page.until("the question a third time", (one) => one.focuses("Cancel"));
+      yield* page.click(third.locate("entry 30"));
+      yield* page.until("editing at the press", (one) => !one.shows("Save changes?"));
+      yield* page.after(page.screen().index);
+      yield* page.type("Z");
+      yield* page.until("typed at the press", (one) => one.shows("Zentry 30"));
+
+      yield* page.press("Close");
+      yield* page.until("the last question", (one) => one.focuses("Cancel"));
+      yield* page.press("Discard", ANSWERS);
+      yield* page.until("no document", (one) => !one.shows("docs/long.md"));
+      expect(yield* readTextFile(file)).toBe(`${lines.join("\n")}\n`);
     });
-  }
-});
+
+    it("ignores the second press of a double-click on Close and on Save", function* () {
+      const { page, project } = yield* mounted(size);
+      const file = join(project, "docs/release.md");
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* intoDocument(page, size);
+      yield* page.type("mine ");
+      const edited = yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+
+      // Close stands where Discard is then drawn.
+      const close = edited.locate("Close");
+      yield* page.click(close);
+      const asked = yield* page.until("the question", (one) => one.focuses("Cancel"));
+      const discard = asked.locate("Discard", ANSWERS);
+      expect([discard.row, close.column >= discard.column]).toEqual([close.row, true]);
+      yield* page.click(close);
+      yield* page.key("ArrowRight");
+      yield* page.until(
+        "the question still standing",
+        (one) => one.shows("Save changes?") && one.focuses("Save"),
+      );
+      yield* page.key("Escape");
+      yield* page.until("editing again", (one) => !one.shows("Save changes?"));
+      expect(page.screen().shows("3 mine Check")).toBe(true);
+
+      // Save, then a file changed on disk: the second press reaches no answer.
+      yield* writeTextFile(file, "Newer.\n");
+      const save = page.screen().locate("Save");
+      yield* page.click(save);
+      const conflict = yield* page.until(
+        "the disk conflict",
+        (one) => one.shows("× Changed on disk") && one.focuses("Cancel"),
+      );
+      expect(conflict.rows[conflict.locate("Cancel").row]).toMatch(/Cancel +Reload +Overwrite\b/);
+      expect(inkAt(page, conflict.locate("Reload"))).toBe(REPL_PALETTE.stopTitle);
+      expect(inkAt(page, conflict.locate("Overwrite"))).toBe(REPL_PALETTE.stopTitle);
+      yield* page.click(save);
+      yield* page.key("ArrowRight");
+      yield* page.until(
+        "the conflict still standing",
+        (one) => one.shows("× Changed on disk") && one.focuses("Reload"),
+      );
+      expect(yield* readTextFile(file)).toBe("Newer.\n");
+      expect(page.screen().shows("3 mine Check")).toBe(true);
+
+      // Typing after the conflict resumes editing.
+      yield* page.key("ArrowLeft");
+      yield* page.until("Cancel again", (one) => one.focuses("Cancel"));
+      yield* page.type("more ");
+      yield* page.until("editing once more", (one) => !one.shows("× Changed on disk"));
+      yield* page.until("typed on", (one) => one.shows("3 mine more Check"));
+    });
+
+    it("answers Cancel when focus moves back into the text or a press lands in it", function* () {
+      const { page } = yield* mounted(size);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* intoDocument(page, size);
+      yield* page.type("mine ");
+      yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+      yield* page.press("Close");
+      yield* page.until(
+        "the question",
+        (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+      );
+
+      // Backtab reaches the text, which answers Cancel with the caret kept.
+      yield* page.key("Backtab");
+      yield* page.until(
+        "editing by traversal",
+        (one) => !one.shows("Save changes?") && one.shows("Close"),
+      );
+      yield* page.type("more ");
+      yield* page.until("typed at the caret", (one) => one.shows("3 mine more Check"));
+
+      // Keys sent straight after a press in the text land where it did.
+      yield* page.press("Close");
+      const asked = yield* page.until(
+        "the question again",
+        (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+      );
+      yield* page.click(asked.locate("Check"));
+      yield* page.type("Z");
+      yield* page.until("typed at the press", (one) => one.shows("3 mine more ZCheck"));
+      expect(page.screen().shows("Save changes?")).toBe(false);
+    });
+
+    for (const disk of ["changed", "deleted"] as const) {
+      it(`keeps the text and the file when a double-click on Save meets a ${disk} file`, function* () {
+        const { page, project } = yield* mounted(size);
+        const file = join(project, "docs/release.md");
+        yield* open(page, "docs/release.md", "It is in Rounds.");
+        yield* intoDocument(page, size);
+        yield* page.type("mine ");
+        yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+        if (disk === "changed") {
+          yield* writeTextFile(file, "Newer.\n");
+        } else {
+          yield* rm(file);
+        }
+        yield* page.press("Close");
+        const asked = yield* page.until(
+          "the question",
+          (one) => one.shows("Save changes?") && one.focuses("Cancel"),
+        );
+        // The second press moves a cell within the same Save.
+        const save = asked.locate("Save", ANSWERS);
+        yield* page.click(save);
+        const conflict = yield* page.until(
+          "the disk conflict",
+          (one) =>
+            one.shows(disk === "changed" ? "× Changed on disk" : "× Deleted on disk") &&
+            one.focuses("Cancel"),
+        );
+        yield* page.click({ row: save.row, column: save.column + 1 });
+        yield* page.key("ArrowRight");
+        const standing = yield* page.until(
+          "the conflict still standing",
+          (one) =>
+            one.shows(disk === "changed" ? "× Changed on disk" : "× Deleted on disk") &&
+            one.focuses(disk === "changed" ? "Reload" : "Save"),
+        );
+        expect(standing.shows("3 mine Check")).toBe(true);
+        expect(conflict.shows("3 mine Check")).toBe(true);
+        if (disk === "changed") {
+          expect(yield* readTextFile(file)).toBe("Newer.\n");
+        } else {
+          expect(yield* exists(file)).toBe(false);
+        }
+      });
+    }
+  });
+}
 
 describe("Document editor", () => {
   beforeEach(journalBeforeEach("packages/cli/tests/repl-document-editor.test.ts"));
@@ -454,8 +637,8 @@ describe("Document editor", () => {
     expect(yield* readTextFile(file)).toBe(SOURCE);
     // Discarding removes the kept copy so a later reopen opens nothing again.
     yield* again.press("Close");
-    yield* again.until("close prompt", (one) => one.shows("Close without saving"));
-    yield* again.press("Close without saving");
+    yield* again.until("close prompt", (one) => one.focuses("Cancel"));
+    yield* again.press("Discard", ANSWERS);
     yield* again.until("document closed", (one) => !one.shows("release.md"));
     // The reply's records are done with, so asking again reads the file afresh.
     yield* open(again, "release.md", "It is open again.");
@@ -523,9 +706,9 @@ describe("Document editor", () => {
     yield* page.until("the edit", (one) => one.shows("3 mine Check"));
     yield* rm(file);
     yield* page.press("Save");
-    yield* page.until("the choices", (one) => one.shows("× Deleted on disk since you opened it"));
+    yield* page.until("the choices", (one) => one.shows("× Deleted on disk"));
     expect(yield* exists(file)).toBe(false);
-    yield* page.press("Save anyway");
+    yield* page.press("Save", ANSWERS);
     yield* page.until("the save", (one) => !one.shows("Edited"));
     expect(yield* readTextFile(file)).toBe(SOURCE.replace("Check", "mine Check"));
   });
@@ -1093,10 +1276,10 @@ describe("Document editor", () => {
     expect(yield* readTextFile(file)).toBe(initial);
     expect(page.screen().shows("Round 1")).toBe(true);
     expect(page.screen().shows("Stop")).toBe(true);
-    // Close without saving and inspect Round 1's output to confirm disk-only reads.
+    // Discard and inspect Round 1's output to confirm disk-only reads.
     yield* page.press("Close");
-    yield* page.until("close question", (one) => one.focuses("Keep editing"));
-    yield* page.press("Close without saving");
+    yield* page.until("close question", (one) => one.focuses("Cancel"));
+    yield* page.press("Discard", ANSWERS);
     yield* page.until("back to Round 1", (one) => one.shows("Hold Round 1"));
     expect(page.screen().shows("DISK-BEFORE:")).toBe(true);
     expect(page.screen().shows("UNSAVED-PARA")).toBe(false);
@@ -1214,17 +1397,17 @@ describe("Document editor", () => {
         one.shows("Save"),
     );
 
-    // Save offers Keep editing, Reload and Overwrite.
+    // Save offers Cancel, Reload and Overwrite.
     yield* page.press("Save");
     yield* page.until(
       "save conflict choices",
       (one) =>
-        one.shows("× Changed on disk since you opened it") &&
-        one.shows("Keep editing") &&
+        one.shows("× Changed on disk") &&
+        one.shows("Cancel") &&
         one.shows("Reload") &&
         one.shows("Overwrite"),
     );
-    yield* page.press("Keep editing");
+    yield* page.press("Cancel");
     yield* page.until(
       "ordinary controls back",
       (one) => one.shows("Undo") && one.shows("3 Patched line."),
@@ -1252,7 +1435,10 @@ describe("Document editor", () => {
       (one) => one.shows("Not saved: the file was deleted") && one.shows("1▎# Reborn"),
     );
     yield* page.press("Save");
-    yield* page.until("deleted save choices", (one) => one.shows("Save anyway"));
+    yield* page.until(
+      "deleted save choices",
+      (one) => one.shows("× Deleted on disk") && one.focuses("Cancel"),
+    );
   });
 
   it("preserves concurrent typing and serializes interactive Save during an in-flight clean auto-save", function* () {
@@ -1315,7 +1501,7 @@ describe("Document editor", () => {
     expect(finalDisk).toContain("Tell everyone.");
   });
 
-  it("keeps the document open when a Sidekick patch arrives during a gated Save and close write", function* () {
+  it("keeps the document open when a Sidekick patch arrives during a gated Save from the close question", function* () {
     const writeStarted = withResolvers<void>();
     const writeRelease = withResolvers<void>();
     let gated = true;
@@ -1355,13 +1541,13 @@ describe("Document editor", () => {
     yield* page.press("Send");
     yield* page.repl.fake.streamingTurns(1);
 
-    // Start Save and close and pause inside writeTextFile.
+    // Start Save from the close question and pause inside writeTextFile.
     yield* page.press("Close");
-    yield* page.until("close prompt", (one) => one.focuses("Keep editing"));
-    yield* page.press("Save and close");
+    yield* page.until("close prompt", (one) => one.focuses("Cancel"));
+    yield* page.press("Save", ANSWERS);
     yield* writeStarted.operation;
 
-    // Release Sidekick while Save and close is paused: the patch edits the dirty buffer and reports unsaved.
+    // Release Sidekick while that Save is paused: the patch edits the dirty buffer and reports unsaved.
     page.repl.fake.releaseDeltas();
     yield* when(function* () {
       expect(page.repl.fake.prompts.length).toBeGreaterThanOrEqual(beforePatch + 2);
@@ -1369,7 +1555,7 @@ describe("Document editor", () => {
     expect(page.repl.fake.prompts[beforePatch + 1]).toContain('"saved": false');
     expect(page.repl.fake.prompts[beforePatch + 1]).toContain("In the editor, not saved.");
 
-    // Release the gated Save and close write: older text lands on disk, but the unsaved patch stays open.
+    // Release the gated write: older text lands on disk, but the unsaved patch stays open.
     writeRelease.resolve();
     yield* replied(page, "Patched during close.");
     yield* page.until(
@@ -1521,8 +1707,8 @@ describe("Document editor", () => {
 
     // Clean-patch write refusal (permission denied) leaves patch Edited with notice.
     yield* page.press("Close");
-    yield* page.until("close secret doc", (one) => one.focuses("Keep editing"));
-    yield* page.press("Close without saving");
+    yield* page.until("close secret doc", (one) => one.focuses("Cancel"));
+    yield* page.press("Discard", ANSWERS);
     yield* page.until("closed secret doc", (one) => one.shows("No Round yet"));
     const lockedDir = join(project, "docs/locked");
     const readonlyFile = join(lockedDir, "readonly.md");
@@ -1729,4 +1915,33 @@ describe("Document editor", () => {
     expect(patchRefused.ok).toBe(false);
     expect(yield* readTextFile(file)).toBe("Later disk text\n");
   });
+});
+
+describe("Document editor questions at the edge of fitting beside their answers", () => {
+  beforeEach(journalBeforeEach("packages/cli/tests/repl-document-editor.test.ts"));
+
+  // At 150 columns the Round pane's footer is 48 cells, at 154 it is 49.
+  for (const { columns, beside } of [
+    { columns: 150, beside: false },
+    { columns: 154, beside: true },
+  ]) {
+    it(`asks ${beside ? "beside" : "above"} answers that stay whole at ${columns}x30`, function* () {
+      const size = { columns, rows: 30 };
+      const { page, project } = yield* mounted(size);
+      yield* open(page, "docs/release.md", "It is in Rounds.");
+      yield* intoDocument(page, size);
+      yield* page.type("mine ");
+      yield* page.until("the edit", (one) => one.shows("3 mine Check"));
+      yield* writeTextFile(join(project, "docs/release.md"), "Newer.\n");
+      yield* page.press("Save");
+      const conflict = yield* page.until(
+        "the conflict",
+        (one) => one.shows("× Changed on disk") && one.focuses("Cancel"),
+      );
+      const answers = conflict.locate("Cancel").row;
+      expect(conflict.locate("× Changed on disk").row).toBe(beside ? answers : answers - 1);
+      // Every answer is drawn whole, inside the pane's right edge.
+      expect(conflict.rows[answers]).toMatch(/Cancel +Reload +Overwrite +│/);
+    });
+  }
 });

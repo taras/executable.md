@@ -124,6 +124,7 @@ import {
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
   roundFooterWidth,
+  questionRoomBeside,
   roundFooterRowProps,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
@@ -197,6 +198,7 @@ import type { ReplPreparedRail } from "./history-rail.ts";
 import { roundSteps } from "./model.ts";
 import {
   documentLines,
+  breadcrumbReading,
   entryReading,
   receiptReading,
   NO_READING,
@@ -3439,6 +3441,10 @@ function reduced(
     case "copy-selection":
       return copyCaretSelection(state, action, configuring, presented);
     case "reveal":
+      if (action.key === "footer:input" && state.confirmingDiscard) {
+        // A press on the draft's text answers its discard question by editing on.
+        return settled(keptDraft(state));
+      }
       return settled({
         ...(action.key.startsWith("asking:") ? atNewestChat(state, live) : state),
         restore: Object.freeze({ kind: "reveal", key: action.key }),
@@ -3502,13 +3508,15 @@ function reduced(
         return settled({
           ...state,
           confirmingDiscard: true,
-          restore: { kind: "reveal", key: "drawer:draft:keep" },
+          restore: { kind: "reveal", key: DRAFT_DISCARD_CANCEL },
         });
       }
       // An empty draft needs no confirmation.
       return discardRoundDraft(state);
     case "confirm-discard":
       return state.confirmingDiscard ? discardRoundDraft(state) : settled(state);
+    case "cancel-discard":
+      return settled(keptDraft(state));
     case "submit": {
       // The one gate, over the part of its facts this reduction can see.
       // Inspection freezes durable state, not the draft, and submitting from a
@@ -4049,13 +4057,6 @@ function reduced(
         (state.inspection?.kind === "prompt" || state.inspection?.kind === "reply")
       ) {
         return settled(returnToConversation(state));
-      }
-      if (state.confirmingDiscard && state.route.drawers.length === 0) {
-        return settled({
-          ...state,
-          confirmingDiscard: false,
-          restore: { kind: "reveal", key: "footer:input" },
-        });
       }
       if (state.route.drawers.length === 0) {
         // Escape over Configure closes Configure, by the one transition its own
@@ -4601,7 +4602,6 @@ function reduced(
         state.permissionReturn === undefined &&
         (state.route.drawers.some((drawer) => drawer.kind !== "live-permission") ||
           state.configuring.open ||
-          state.confirmingDiscard === true ||
           state.inspection !== undefined);
       const holding = Object.freeze({
         ...state,
@@ -5978,6 +5978,13 @@ function formatDraft(state: ReplState): ReplTransition {
     draftCaret: reindentedCaret(caretFor(state.draft, state.draftCaret), formatted.value),
     formatUndo: { draft: state.draft, caret: state.draftCaret },
   });
+}
+
+/** The draft as it was before its discard question, with the editor holding the keys again. */
+function keptDraft(state: ReplState): ReplState {
+  return state.confirmingDiscard
+    ? { ...state, confirmingDiscard: false, restore: { kind: "reveal", key: "footer:input" } }
+    : state;
 }
 
 function discardRoundDraft(state: ReplState): ReplTransition {
@@ -8348,19 +8355,34 @@ function returnsToDraft(view: ReplView): boolean {
  * row it names is not there — the answer's record has not been projected yet —
  * and the hint waits rather than being spent on nothing.
  */
+/**
+ * Focus asked for an editor's text while its question stands goes to Cancel:
+ * the text is reached by answering, so a question is never left behind its editor.
+ */
+function answering(view: ReplView, key: string): string;
+function answering(view: ReplView, key: string | undefined): string | undefined;
+function answering(view: ReplView, key: string | undefined): string | undefined {
+  if (key === "footer:input" && view.state.confirmingDiscard === true) {
+    return DRAFT_DISCARD_CANCEL;
+  }
+  return key === DOCUMENT_INPUT && documentVisible(view) && view.live.document?.prompting === true
+    ? `${DOCUMENT_CONTROL}keep`
+    : key;
+}
+
 export function focusClaim(view: ReplView): string | undefined {
   const { state, selection, live } = view;
   if (state.restore === undefined || detailsOpen(view)) {
     return undefined;
   }
   if (state.restore.kind === "reveal" || state.restore.kind === "focus") {
-    return sideFocusKey(view, state.restore.key);
+    return answering(view, sideFocusKey(view, state.restore.key));
   }
   if (modalOpen(view) || state.restore.kind === "page") {
     return undefined;
   }
   if (returnsToDraft(view)) {
-    return "footer:input";
+    return answering(view, "footer:input");
   }
   if (state.restore.kind === "asked") {
     return answerable(view) === undefined ? undefined : "footer:asked";
@@ -10645,7 +10667,7 @@ export function selectedWorkLines(
   const document = view.roundDocument;
   if (document !== undefined) {
     if (document.inspection !== undefined) {
-      return readingLines(stepReading(document.inspection, document.source));
+      return readingLines(breadcrumbReading(document.inspection, document.source));
     }
     if (view.state.route.tab !== "output" || !sidesShown(view)) {
       // The Round's Source is the authored document: a running Prompt's reply
@@ -10680,8 +10702,8 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
  *
  * Settled document tabs use the entire padded body, except a Round's Source,
  * which keeps its execution rail as a running one does; the footer says the
- * Round's status. Inspected
- * steps and the entry's own element tree keep their lifecycle columns.
+ * Round's status. A step opened from the breadcrumb keeps the rail alone.
+ * Selected steps and the entry's own element tree keep their lifecycle columns.
  */
 function liveInstructionReading(view: ReplView, entry: ReplEntry): boolean {
   return (
@@ -10702,7 +10724,7 @@ export function readingColumns(view: ReplView): ReplReadingColumns {
     return "none";
   }
   if (view.roundDocument !== undefined) {
-    return view.roundDocument.inspection === undefined ? "rail" : "status";
+    return "rail";
   }
   const entry = workspaceEntry(view);
   if (entry !== undefined && liveInstructionReading(view, entry)) {
@@ -12126,7 +12148,6 @@ export function sessionsFolded(view: ReplView): boolean {
 function presentedInspection(view: ReplView): ReplInspection | undefined {
   return staged(view) === undefined ||
     view.selection.drawers.length > 0 ||
-    view.state.confirmingDiscard === true ||
     presentedConfiguring(view) !== undefined
     ? undefined
     : view.state.inspection;
@@ -12374,7 +12395,6 @@ export function modalOpen(view: ReplView): boolean {
   const inspection = presentedInspection(view);
   return (
     (view.selection.drawers.length > 0 && !questionBeside(view)) ||
-    view.state.confirmingDiscard === true ||
     presentedConfiguring(view) !== undefined ||
     (profileFor(view.size) === "narrow" && inspection !== undefined && inspection.kind !== "event")
   );
@@ -12403,6 +12423,7 @@ export function travelAvailable(view: ReplView, direction: "back" | "forward"): 
   return (
     travelOffered(view) &&
     !inputHeld(view) &&
+    view.state.confirmingDiscard !== true &&
     !(documentVisible(view) && view.live.document?.prompting === true) &&
     history?.pending === undefined &&
     stepTo(history, direction === "back" ? -1 : 1) !== undefined
@@ -12502,7 +12523,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
     workspace &&
     (entryQuestionOpen(view) || (permissionOpen(view) && profileFor(view.size) === "narrow"))
       ? questionRect(view)
-      : view.selection.drawers.length > 0 || view.state.confirmingDiscard
+      : view.selection.drawers.length > 0
         ? (context.drawer ??
           routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view), folded))
         : configuring && workspace && sidekick !== undefined
@@ -12658,10 +12679,7 @@ function drawerFor(
   if (problems > 0) {
     rows.push(line("drawer:form:count", `× ${problems} to fix`, styleOf("failed-outcome")));
   }
-  const closing =
-    !configuring &&
-    !(view.state.confirmingDiscard && view.selection.drawers.length === 0) &&
-    presentedInspection(view)?.kind !== "event";
+  const closing = !configuring && presentedInspection(view)?.kind !== "event";
   if (closing) {
     rows.push(
       row(
@@ -13026,33 +13044,6 @@ function drawerContent(
   details?: readonly ReplFittedLine[],
 ): DrawerContent | undefined {
   const open = view.selection.drawers[view.selection.drawers.length - 1];
-  if (open === undefined && view.state.confirmingDiscard) {
-    return {
-      title: "Discard this draft?",
-      titleStyle: styleOf("drawer-title"),
-      dismissing: undefined,
-      entering: false,
-      content: [
-        {
-          described: row(
-            "drawer:draft:keep",
-            "Keep editing",
-            { select: "close" },
-            styleOf("action"),
-            { claim: focusClaim(view) },
-          ),
-        },
-        {
-          described: row(
-            "drawer:draft:discard",
-            "Discard",
-            { select: "confirm-discard" },
-            styleOf("action"),
-          ),
-        },
-      ],
-    };
-  }
   if (open === undefined) {
     // No route drawer, so this is the Sidekick's own Configure or an inspection.
     const settings = presentedConfiguring(view);
@@ -14724,6 +14715,8 @@ export interface ReplPresentationContext {
   readonly actionRefusal?: string | undefined;
   /** The rows the open document's question is drawn in, fitted to its pane. */
   readonly documentQuestion?: readonly string[];
+  /** Whether that question is one row at the start of its answers' row, rather than above it. */
+  readonly documentQuestionBeside?: boolean;
   /** The rows of why the document cannot be formatted, fitted so where it fails always shows. */
   readonly documentNotice?: readonly string[];
   /** What stands under the document's passage about its request, fitted to its text. */
@@ -15840,9 +15833,9 @@ export function presentationFor(
       );
   const requested =
     view.state.restore?.kind === "reveal" || view.state.restore?.kind === "focus"
-      ? sideFocusKey(view, view.state.restore.key)
+      ? answering(view, sideFocusKey(view, view.state.restore.key))
       : returnsToDraft(view)
-        ? "footer:input"
+        ? answering(view, "footer:input")
         : undefined;
   const containsRequest = (items: readonly ReplDescription<ReplAction>[]): boolean =>
     items.some((one) => {
@@ -17420,7 +17413,7 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
       round.started + (elapsedSeconds(round.started, at) < PART_SECONDS ? PART_SECONDS - 1 : 0),
     );
   }
-  const passage = documentTextVisible(view) ? view.live.document?.passage : undefined;
+  const passage = documentVisible(view) ? view.live.document?.passage : undefined;
   if (passage?.kind === "running" && passage.started !== undefined) {
     started.push(passage.started);
   }
@@ -20222,6 +20215,33 @@ function roundControls(view: ReplView): readonly Described[] {
   return controls;
 }
 
+const DRAFT_DISCARD_QUESTION = "draft:discard:question";
+const DRAFT_DISCARD_CANCEL = "draft:discard:cancel";
+const DRAFT_DISCARD_CONFIRM = "draft:discard:confirm";
+
+/** The draft's discard question, standing in its action row in place of the draft's own actions. */
+function draftDiscardQuestion(): readonly Described[] {
+  const escape = { select: "cancel-discard" };
+  return [
+    // One cell further in, under the pane's title.
+    line(DRAFT_DISCARD_QUESTION, " Discard draft?", styleOf("pane-heading")),
+    row(
+      DRAFT_DISCARD_CANCEL,
+      "Cancel",
+      { select: "cancel-discard", escape },
+      styleOf("button-title"),
+      { inline: true },
+    ),
+    row(
+      DRAFT_DISCARD_CONFIRM,
+      "Discard",
+      { select: "confirm-discard", escape },
+      styleOf("stop-title"),
+      { inline: true },
+    ),
+  ];
+}
+
 function draftActions(view: ReplView): readonly Described[] {
   return [
     row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("button-title"), {
@@ -20511,6 +20531,23 @@ function documentPassageItems(
   return rows.slice(0, visibleRows).flat();
 }
 
+/** Cells the document's question stands in from its row's edge, under the pane's title. */
+export const DOCUMENT_QUESTION_INSET = 1;
+
+/** What the open document asks in its action row: its question, or the disk conflict Save met. */
+export function documentAsked(
+  document: ReplDocumentReading | undefined,
+  narrow: boolean,
+): string | undefined {
+  if (document?.question !== undefined) {
+    return document.question;
+  }
+  const notice = document?.notice;
+  return document?.prompting === true && notice !== undefined
+    ? `× ${narrow ? (notice.short ?? notice.text) : notice.text}`
+    : undefined;
+}
+
 /** Why the document's last action did not do what it says. */
 function documentNotice(
   { text: full, short, about }: ReplDocumentNotice,
@@ -20539,6 +20576,8 @@ function documentAnswers(
   const { notice, loaded, changed } = document;
   const inset = " ".repeat(BODY_GUTTER);
   const within = room === undefined ? undefined : room - BODY_GUTTER;
+  // A disk conflict is asked by the refusal that names it.
+  const conflict = document.prompting === true && document.question === undefined;
   const copyControls: readonly Described[] = document.prompting
     ? []
     : [
@@ -20560,10 +20599,16 @@ function documentAnswers(
       ];
   return [
     ...question.map((own, at) =>
-      line(`document:question:${at}`, inset + own, styleOf("pane-heading")),
+      line(
+        `document:question:${at}`,
+        " ".repeat(DOCUMENT_QUESTION_INSET) + own,
+        styleOf(conflict ? "failed-outcome" : "pane-heading"),
+      ),
     ),
     ...(notice !== undefined
-      ? documentNotice(notice, noticeRows, room, narrow)
+      ? conflict && question.length > 0
+        ? []
+        : documentNotice(notice, noticeRows, room, narrow)
       : changed === undefined || question.length > 0
         ? []
         : [
@@ -20579,7 +20624,15 @@ function documentAnswers(
         ? row(
             `${DOCUMENT_CONTROL}${id}`,
             label,
-            { select: "document-control", control: id, loaded },
+            {
+              select: "document-control",
+              control: id,
+              loaded,
+              ...(document.prompting === true
+                ? { escape: { select: "document-control", control: "keep", loaded } }
+                : {}),
+              ...(conflict ? { typing: String(loaded) } : {}),
+            },
             styleOf(DOCUMENT_CONTROL_ROLES[role]),
             { inline: true },
           )
@@ -20610,34 +20663,32 @@ function workspaceDraft(
         profileFor(view.size) === "narrow",
       ),
     );
-    if (documentTextVisible(view)) {
-      const documentEditor = context.editors?.get(DOCUMENT_INPUT);
-      const inlineRows = documentEditor?.inlineGap?.rows ?? 0;
-      const gutter = documentEditor?.left === undefined ? 3 : -documentEditor.left;
-      const passageRoom =
-        context.documentWidth ?? (room === undefined ? undefined : Math.max(1, room - BODY_GUTTER));
-      items.push(
-        // Its text stays with its owner: a description is compared on every frame.
-        field(DOCUMENT_INPUT, "", "", "document", styleOf("source"), {
-          // Names the loaded text, so an edit made to one document reaches no later one.
-          field: String(document.loaded),
-          here: view.focused,
-          block: true,
-        }),
-        ...(context.document ?? [""]).map((own, at) =>
-          line(`document:value:${at}`, own, styleOf("source")),
-        ),
-        ...documentPassageItems(
-          document,
-          view.focused,
-          passageRoom,
-          gutter,
-          documentEditor?.passageTrigger === undefined ? inlineRows : 1,
-          context.documentProposal,
-          context.documentPassage,
-        ),
-      );
-    }
+    const documentEditor = context.editors?.get(DOCUMENT_INPUT);
+    const inlineRows = documentEditor?.inlineGap?.rows ?? 0;
+    const gutter = documentEditor?.left === undefined ? 3 : -documentEditor.left;
+    const passageRoom =
+      context.documentWidth ?? (room === undefined ? undefined : Math.max(1, room - BODY_GUTTER));
+    items.push(
+      // Its text stays with its owner: a description is compared on every frame.
+      field(DOCUMENT_INPUT, "", "", "document", styleOf("source"), {
+        // Names the loaded text, so an edit made to one document reaches no later one.
+        field: String(document.loaded),
+        here: view.focused,
+        block: true,
+      }),
+      ...(context.document ?? [""]).map((own, at) =>
+        line(`document:value:${at}`, own, styleOf("source")),
+      ),
+      ...documentPassageItems(
+        document,
+        view.focused,
+        passageRoom,
+        gutter,
+        documentEditor?.passageTrigger === undefined ? inlineRows : 1,
+        context.documentProposal,
+        context.documentPassage,
+      ),
+    );
   } else if (document !== undefined) {
     const room = roundFooterWidth(context.widths?.surface);
     const name = documentName(
@@ -20669,8 +20720,9 @@ function workspaceDraft(
         here: view.focused,
         block: true,
       }),
-      formatControl(view),
-      ...draftActions(view),
+      ...(view.state.confirmingDiscard === true
+        ? draftDiscardQuestion()
+        : [formatControl(view), ...draftActions(view)]),
     );
     for (const [at, own] of (context.draft ?? [""]).entries()) {
       if (at === 0 && view.state.draft.length === 0) {
@@ -21238,6 +21290,8 @@ const ROUND_BUTTONS: ReadonlySet<string> = new Set([
   "draft:format",
   "draft:close",
   "draft:send",
+  DRAFT_DISCARD_CANCEL,
+  DRAFT_DISCARD_CONFIRM,
   "draft:pause",
   "draft:stop",
 ]);
@@ -21991,19 +22045,42 @@ function workspacePresentation(input: {
     );
   };
 
-  /** The document's buttons, in as many rows as the pane's width makes of them. */
-  const documentControls = (
-    region: ReplRegion,
-    room: number | undefined,
-    trailing: boolean,
-  ): readonly ReplBox[] =>
-    controlRows(
-      startingWith(DOCUMENT_CONTROL),
-      "box:document:actions",
-      region,
-      room,
-      trailing ? "footer" : "left",
-    );
+  /**
+   * The document's buttons, in as many rows as the pane's width makes of them,
+   * after the question they answer: at the start of their row where it fits.
+   */
+  const documentActions = (region: ReplRegion, room: number | undefined): readonly ReplBox[] => {
+    const question = startingWith("document:question:");
+    const controls = startingWith(DOCUMENT_CONTROL);
+    if (question.length === 1 && context.documentQuestionBeside === true) {
+      return [
+        box({
+          id: "box:document:actions:0",
+          region,
+          props: roundFooterRowProps(room),
+          children: [
+            ...parts([question[0]?.key ?? ""], region),
+            spacer("box:document:actions:0:space", region),
+            ...parts(
+              controls.map((one) => one.key),
+              region,
+            ),
+          ],
+        }),
+      ];
+    }
+    return [
+      ...question.map((one) =>
+        box({
+          id: `box:${one.key}`,
+          region,
+          props: roundFooterRowProps(room),
+          children: parts([one.key], region),
+        }),
+      ),
+      ...controlRows(controls, "box:document:actions", region, room, "footer"),
+    ];
+  };
 
   const workColumn = (region: ReplRegion, body: string, inside?: number): readonly ReplBox[] => {
     const draft = of("draft");
@@ -22041,6 +22118,17 @@ function workspacePresentation(input: {
         ? []
         : [...opening, spacer("box:round-bar:space", region), ...controls];
     const notice = actionNotice(region, "round");
+    // The discard question stands at the start of the row its answers end, where both fit.
+    const asked = byKey(DRAFT_DISCARD_QUESTION)[0];
+    const askedBeside =
+      asked !== undefined &&
+      asked.text.length <=
+        questionRoomBeside(
+          footer ?? Infinity,
+          [DRAFT_DISCARD_CANCEL, DRAFT_DISCARD_CONFIRM]
+            .flatMap(byKey)
+            .map((one) => one.text.length),
+        );
     const spaced = workspaceActivitySpacing(size) > 0;
     const running = byKey("draft:running").length > 0;
     const sides = !editing && inside !== undefined && sidesShown(view);
@@ -22350,22 +22438,9 @@ function workspacePresentation(input: {
                       children: parts([one.key], region),
                     }),
                   ),
-                  ...documentControls(region, footer, true),
+                  ...documentActions(region, footer),
                 ]
-              : [
-                  box({ id: "box:document:question:above", region, props: partsRowProps(1, 0) }),
-                  ...startingWith("document:question:").map((one) =>
-                    box({
-                      id: `box:${one.key}`,
-                      region,
-                      props: partsRowProps(1, 0, footer),
-                      children: parts([one.key], region),
-                    }),
-                  ),
-                  box({ id: "box:document:question:below", region, props: partsRowProps(1, 0) }),
-                  ...documentControls(region, footer, false),
-                  box({ id: "box:document:question:rest", region, props: paneContentProps() }),
-                ]),
+              : []),
           ]
         : editing
           ? [
@@ -22425,13 +22500,33 @@ function workspacePresentation(input: {
                 ],
               }),
               ...(bar.length === 0 ? notice : []),
+              ...(asked === undefined || askedBeside
+                ? []
+                : [
+                    box({
+                      id: "box:round-editor:question",
+                      region,
+                      props: roundFooterRowProps(footer),
+                      children: parts([DRAFT_DISCARD_QUESTION], region),
+                    }),
+                  ]),
               box({
                 id: "box:round-editor:actions",
                 region,
                 props: roundFooterRowProps(footer),
                 children: [
+                  ...(askedBeside ? parts([DRAFT_DISCARD_QUESTION], region) : []),
                   spacer("box:round-editor:actions:space", region),
-                  ...parts(["draft:format", "draft:close", "draft:send"], region),
+                  ...parts(
+                    [
+                      "draft:format",
+                      "draft:close",
+                      "draft:send",
+                      DRAFT_DISCARD_CANCEL,
+                      DRAFT_DISCARD_CONFIRM,
+                    ],
+                    region,
+                  ),
                 ],
               }),
             ]
@@ -23222,11 +23317,6 @@ export function documentVisible(view: ReplView): boolean {
     (profileFor(view.size) !== "narrow" ||
       (view.state.route.surface === "entries" && !showingSidekick(view)))
   );
-}
-
-/** Whether that frame draws its text, rather than the question standing in place of it. */
-export function documentTextVisible(view: ReplView): boolean {
-  return documentVisible(view) && view.live.document?.question === undefined;
 }
 
 /** What choosing a Round changes: the draft and the document stay as they are, behind it. */

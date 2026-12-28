@@ -4822,7 +4822,7 @@ describe("Tier AR — a retained reading larger than one measuring render", () =
     return projected(yield* physical.readAll());
   }
 
-  it("A2: it commits, its window reaches later rows, and the draft and a drawer survive", function* () {
+  it("A2: it commits, its window reaches later rows, and the draft survives its question", function* () {
     const model = yield* longReading();
     const presenter = yield* usePresenter(WIDE);
     const DRAFT = "a draft nothing here types over";
@@ -4864,21 +4864,19 @@ describe("Tier AR — a retained reading larger than one measuring render", () =
     // Nothing above typed over the draft.
     expect(state.draft).toBe(DRAFT);
 
-    // A drawer still opens over this reading, and one Close still leaves it:
-    // the Discard confirmation, which needs nothing but the draft it guards.
-    const over: ReplState = Object.freeze({ ...state, confirmingDiscard: true });
+    // The draft's discard question is asked in the editor's own action row, so
+    // it puts no drawer over this reading, and Cancel keeps the draft it guards.
+    const over: ReplState = Object.freeze({ ...state, draftOpen: true, confirmingDiscard: true });
     const opened = yield* presenter.commit(viewOf(over));
-    expect(opened.boundsOf("drawer:open")).toBeDefined();
+    expect(opened.boundsOf("drawer:open")).toBeUndefined();
     const closed = reduceRepl(
       over,
-      { kind: "close-drawer" },
+      { kind: "cancel-discard" },
       model,
       NOTHING_LIVE,
       yield* presenter.prepare(viewOf(over)),
     ).state;
     expect(closed.confirmingDiscard).toBe(false);
-    const after = yield* presenter.commit(viewOf(closed));
-    expect(after.boundsOf("drawer:open")).toBeUndefined();
     expect(closed.draft).toBe(DRAFT);
   });
 });

@@ -46,7 +46,7 @@ export interface ReplExecutionRail {
   /**
    * The colour of the character at this offset, read as `token`, when it is
    * part of a delimiter whose step has one: an element's angle brackets, or a
-   * whole fence line.
+   * fence's backticks or tildes.
    */
   delimiter(offset: number, token: ReplPresentationRole): ReplPresentationRole | undefined;
 }
@@ -176,6 +176,14 @@ function fenceStep(source: string, fence: SourceFence): SourceElement {
     : { name: "```", opening };
 }
 
+/** The backticks or tildes of one fence line, without its indentation or info string. */
+function fenceMarker(source: string, line: { readonly start: number; readonly end: number }) {
+  const found = /`{3,}|~{3,}/.exec(source.slice(line.start, line.end));
+  return found === null
+    ? line
+    : { start: line.start + found.index, end: line.start + found.index + found[0].length };
+}
+
 export function executionRail(
   source: string,
   written: readonly SourceElement[],
@@ -237,16 +245,18 @@ export function executionRail(
     );
 
   const delimiters = new Map<number, ReplPresentationRole>();
-  const fenceLines = new Map<number, ReplPresentationRole>();
+  const fenceMarkers = new Map<number, ReplPresentationRole>();
   for (const element of elements) {
     const state = stateOf(element);
     const role = state === undefined ? undefined : ROLES[state];
     if (role === undefined) {
       continue;
     }
-    const painted = blocks.has(element) ? fenceLines : delimiters;
+    const fenced = blocks.has(element);
+    const painted = fenced ? fenceMarkers : delimiters;
     for (const span of element.closing ? [element.opening, element.closing] : [element.opening]) {
-      for (let at = span.start; at < span.end; at += 1) {
+      const { start, end } = fenced ? fenceMarker(source, span) : span;
+      for (let at = start; at < end; at += 1) {
         painted.set(at, role);
       }
     }
@@ -284,6 +294,6 @@ export function executionRail(
       };
     },
     delimiter: (offset, token) =>
-      fenceLines.get(offset) ?? (token === "xmd-delimiter" ? delimiters.get(offset) : undefined),
+      fenceMarkers.get(offset) ?? (token === "xmd-delimiter" ? delimiters.get(offset) : undefined),
   };
 }

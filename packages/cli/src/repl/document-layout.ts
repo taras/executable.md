@@ -176,6 +176,7 @@ function isSinglePrintableAscii(segment: string): boolean {
 function sameState(one: ReplSourceState, other: ReplSourceState): boolean {
   return (
     one.tag === other.tag &&
+    one.comment === other.comment &&
     one.fence?.marker === other.fence?.marker &&
     one.fence?.length === other.fence?.length
   );

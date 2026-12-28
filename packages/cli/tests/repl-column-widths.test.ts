@@ -2,6 +2,7 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import {
   conversationTabsPlacement,
+  questionRoomBeside,
   routeDrawerRect,
   sidekickDrawerRect,
   workspaceConversationWidth,
@@ -90,5 +91,21 @@ describe("Column widths", () => {
     expect(conversationTabsPlacement(27, tabs)).toEqual({ inset: 2, fold: 3, end: 0 });
     expect(conversationTabsPlacement(28, tabs)).toEqual({ inset: 2, fold: 3, end: 1 });
     expect(conversationTabsPlacement(48, tabs)).toEqual({ inset: 2, fold: 3, end: 1 });
+  });
+});
+
+describe("A question beside its answers", () => {
+  it("leaves the spacer its gap, so a question one cell too long goes above", function* () {
+    // " Discard draft?" before " Cancel " and " Discard " fits a footer of 35, not 34.
+    expect(questionRoomBeside(35, [8, 9])).toBe(" Discard draft?".length);
+    expect(questionRoomBeside(34, [8, 9])).toBe(" Discard draft?".length - 1);
+    // "× Changed on disk", one cell in, before Cancel, Reload and Overwrite fits 49, not 48.
+    expect(questionRoomBeside(49, [8, 8, 11]) - 1).toBe("× Changed on disk".length);
+    expect(questionRoomBeside(48, [8, 8, 11]) - 1).toBe("× Changed on disk".length - 1);
+  });
+
+  it("has no room at all where the answers fill the row", function* () {
+    expect(questionRoomBeside(20, [8, 9])).toBe(0);
+    expect(questionRoomBeside(18, [8, 9])).toBe(-2);
   });
 });

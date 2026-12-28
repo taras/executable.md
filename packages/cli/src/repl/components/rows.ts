@@ -224,12 +224,21 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
         if (event.text === " " && input?.["select"] === "sidekick-tab-header") {
           return activation(node.input);
         }
-        return undefined;
+        // An answer to a disk conflict passes typing on to the text it is about.
+        const typing = input?.["typing"];
+        return typeof typing === "string"
+          ? { kind: "type", text: event.text, purpose: "document", field: typing }
+          : undefined;
       }
       if (event.kind === "key") {
         const beyond = revealed(node.input, event.key);
         if (beyond !== undefined) {
           return { kind: "reveal", key: beyond };
+        }
+        // An answer to a question asked in place: Escape is its answer that changes nothing.
+        const escape = fields(node.input)?.["escape"];
+        if (event.key === "Escape" && escape !== undefined) {
+          return activation(escape);
         }
       }
       if (event.kind !== "pointer" && (event.kind !== "key" || event.key !== "Enter")) {
@@ -622,7 +631,8 @@ function activation(input: ReplViewData): ReplAction | undefined {
     select === "format-draft" ||
     select === "undo-format" ||
     select === "close-round-draft" ||
-    select === "confirm-discard"
+    select === "confirm-discard" ||
+    select === "cancel-discard"
   ) {
     return { kind: select };
   }

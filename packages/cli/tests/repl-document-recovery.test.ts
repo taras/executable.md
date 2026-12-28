@@ -10,6 +10,7 @@ import { when } from "@effectionx/converge";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { DOUBLE_CLICK_SECONDS } from "../src/repl/program.ts";
 import { API, captureHostFilesAccess, useHostFiles } from "@executablemd/runtime";
 import { retainedSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
@@ -40,7 +41,7 @@ import { describeReopen } from "../src/repl/reopen-command.ts";
 import { PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
 import { mountedExecution, useMountedHost } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import {
   backspace,
   chooseOption,
@@ -51,6 +52,8 @@ import {
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const SOURCE = "# Release\n\nCheck that every test has passed.\n\nTell the channel.\n";
+/** The answers to a question in the action row, after the question's own words. */
+const ANSWERS: ScreenScope = { rightOf: "Cancel" };
 
 function nativeGate() {
   let release = () => {};
@@ -314,7 +317,7 @@ describe("Unsaved document recovery", () => {
   it("removes the kept recovery copy on save, reload, discard, close without saving, and undo back to clean", function* () {
     const size = { columns: 160, rows: 36 };
 
-    // 1. Close without saving (drop).
+    // 1. Discard from the close question (drop).
     {
       const { project, dataRoot } = yield* setupProject();
       let execution = "";
@@ -335,8 +338,8 @@ describe("Unsaved document recovery", () => {
           expect(yield* exists(recoveryPath(workspace))).toBe(true);
         });
         yield* page.press("Close");
-        yield* page.until("close prompt", (one) => one.shows("Close without saving"));
-        yield* page.press("Close without saving");
+        yield* page.until("close prompt", (one) => one.focuses("Cancel"));
+        yield* page.press("Discard", ANSWERS);
         yield* page.until("document closed", (one) => !one.shows("docs/release.md"));
         expect(yield* exists(recoveryPath(workspace))).toBe(false);
       });
@@ -556,7 +559,7 @@ describe("Unsaved document recovery", () => {
     const size = { columns: 160, rows: 36 };
     const crlfSource = "# Release\r\n\r\nCheck that every test has passed.\r\n";
 
-    // 1. Modified on disk while away: Keep editing, Overwrite (preserving CRLF), and Reload.
+    // 1. Modified on disk while away: Cancel, Overwrite (preserving CRLF), and Reload.
     {
       const { project, dataRoot } = yield* setupProject(crlfSource);
       let execution = "";
@@ -597,15 +600,15 @@ describe("Unsaved document recovery", () => {
           (one) =>
             one.shows("docs/release.md  Edited") &&
             one.shows("mine Check that every") &&
-            one.shows("× Changed on disk since you opened it"),
+            one.shows("× Changed on disk"),
         );
-        // Save detects the intervening change and offers Keep editing, Reload, Overwrite.
+        // Save detects the intervening change and offers Cancel, Reload, Overwrite.
         yield* reopened.press("Save");
         yield* reopened.until(
           "Save conflict choices",
           (one) =>
-            one.shows("× Changed on disk since you opened it") &&
-            one.focuses("Keep editing") &&
+            one.shows("× Changed on disk") &&
+            one.focuses("Cancel") &&
             one.shows("Reload") &&
             one.shows("Overwrite"),
         );
@@ -614,8 +617,8 @@ describe("Unsaved document recovery", () => {
           "Changed externally.\r\n",
         );
 
-        // Keep editing preserves both buffer and recovery file.
-        yield* reopened.press("Keep editing");
+        // Cancel preserves both buffer and recovery file.
+        yield* reopened.press("Cancel");
         yield* reopened.until(
           "back to editing",
           (one) => one.shows("Save") && !one.shows("Overwrite"),
@@ -625,6 +628,8 @@ describe("Unsaved document recovery", () => {
         // Overwrite writes person's text with CRLF preserved and removes recovery file.
         yield* reopened.press("Save");
         yield* reopened.until("conflict choices again", (one) => one.shows("Overwrite"));
+        // Overwrite stands where Save was, so a press there waits out a double-click.
+        yield* sleep(DOUBLE_CLICK_SECONDS * 1000);
         yield* reopened.press("Overwrite");
         yield* reopened.until("overwritten", (one) => !one.shows("Edited"));
         expect(yield* readTextFile(join(project, "docs/release.md"))).toBe(
@@ -634,7 +639,7 @@ describe("Unsaved document recovery", () => {
       });
     }
 
-    // 2. Deleted on disk while away: Keep editing and Save anyway.
+    // 2. Deleted on disk while away: Cancel and Save.
     {
       const { project, dataRoot } = yield* setupProject();
       let execution = "";
@@ -674,15 +679,15 @@ describe("Unsaved document recovery", () => {
           (one) =>
             one.shows("docs/release.md  Edited") &&
             one.shows("rescued Check that every") &&
-            one.shows("× Deleted on disk since you opened it"),
+            one.shows("× Deleted on disk"),
         );
         yield* reopened.press("Save");
         yield* reopened.until(
           "deleted conflict choices",
-          (one) => one.focuses("Keep editing") && one.shows("Save anyway"),
+          (one) => one.focuses("Cancel") && one.shows("× Deleted on disk"),
         );
         expect(yield* exists(join(project, "docs/release.md"))).toBe(false);
-        yield* reopened.press("Save anyway");
+        yield* reopened.press("Save", ANSWERS);
         yield* reopened.until("saved anyway", (one) => !one.shows("Edited"));
         expect(yield* readTextFile(join(project, "docs/release.md"))).toContain(
           "rescued Check that every",
@@ -812,7 +817,7 @@ describe("Unsaved document recovery", () => {
       expect(entries.filter((name) => name.includes(".tmp"))).toEqual([]);
     });
 
-    // 2. Close without saving (drop) racing an in-flight checkpoint with an older file already on disk.
+    // 2. Discard from the close question (drop) racing an in-flight checkpoint with an older file already on disk.
     yield* scoped(function* () {
       const editor = yield* useEditor(workspace);
       yield* openViaComponent("docs/release.md");
