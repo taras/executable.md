@@ -1,13 +1,21 @@
+import type { ReplLifecycleReading } from "./lifecycle.ts";
 import type { ReplPresentationRole } from "./presentation-style.ts";
 
 export interface ReplCommandChunk {
   readonly channel: "stdout" | "stderr";
   readonly text: string;
+  /** The block run that wrote it, when a block run did. */
+  readonly command?: string;
 }
 
 export interface ReplCommandOutput {
   readonly entry: string;
   readonly chunks: readonly ReplCommandChunk[];
+  /**
+   * Where the entry's steps were when it closed, which places its command text
+   * among its rendered text once its live observations are gone.
+   */
+  readonly lifecycle?: ReplLifecycleReading;
 }
 
 export function inertCommandText(text: string): string {

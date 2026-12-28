@@ -887,6 +887,8 @@ function* start(
     /** Where command text lies in `output`. */
     let passages: readonly TerminalPassage[] = [];
     const commandOutput = new Map<string, ReplCommandChunk[]>();
+    /** Where each entry's steps were when it closed in this process. */
+    const closedSteps = new Map<string, ReplLifecycleReading>();
     /** Whether an entry's execution is still running in this process. */
     let live = false;
     /**
@@ -1169,12 +1171,14 @@ function* start(
       },
       get commandOutput() {
         return Object.freeze(
-          [...commandOutput].map(([entry, chunks]) =>
-            Object.freeze({
+          [...new Set([...commandOutput.keys(), ...closedSteps.keys()])].map((entry) => {
+            const steps = closedSteps.get(entry);
+            return Object.freeze({
               entry,
-              chunks: Object.freeze([...chunks]),
-            }),
-          ),
+              chunks: Object.freeze([...(commandOutput.get(entry) ?? [])]),
+              ...(steps === undefined ? {} : { lifecycle: steps }),
+            });
+          }),
         );
       },
       get lifecycle() {
@@ -1838,6 +1842,13 @@ function* start(
             entrySeconds.set(key, (yield* ReplClock.operations.now()) - startedAt);
           }
           live = false;
+          const steps = lifecycle.reading();
+          if (
+            steps.entry === key &&
+            (steps.occurrences.length > 0 || (steps.blocks ?? []).length > 0)
+          ) {
+            closedSteps.set(key, steps);
+          }
           lifecycle.close(key);
           // Said on the ordinary path, because nothing else will: an entry
           // that appended no record and took no input still stopped running,
@@ -2087,18 +2098,31 @@ function* start(
       try {
         const privacy = yield* useSecretInputs();
         const chunks: ReplCommandChunk[] = [];
-        const stdout = new TextDecoder();
-        const stderr = new TextDecoder();
-        function append(channel: ReplCommandChunk["channel"], text: string): void {
+        // One decoder per command and channel: concurrent commands each hold
+        // their own incomplete characters.
+        const decoders = new Map<string, TextDecoder>();
+        const decoder = (channel: ReplCommandChunk["channel"], command: string | undefined) => {
+          const name = `${channel}\u0000${command ?? ""}`;
+          const held = decoders.get(name) ?? new TextDecoder();
+          decoders.set(name, held);
+          return held;
+        };
+        function append(
+          channel: ReplCommandChunk["channel"],
+          text: string,
+          command: string | undefined,
+        ): void {
           if (text.length === 0) {
             return;
           }
           const last = chunks[chunks.length - 1];
+          const same = last?.channel === channel && last.command === command;
           const chunk = Object.freeze({
             channel,
-            text: last?.channel === channel ? last.text + text : text,
+            text: same ? last.text + text : text,
+            ...(command === undefined ? {} : { command }),
           });
-          if (last?.channel === channel) {
+          if (same) {
             chunks[chunks.length - 1] = chunk;
           } else {
             chunks.push(chunk);
@@ -2108,16 +2132,24 @@ function* start(
         }
         // Registered before entry resources so their cleanup can still emit.
         yield* ensure(() => {
-          append("stdout", stdout.decode());
-          append("stderr", stderr.decode());
+          for (const [name, held] of decoders) {
+            const [channel, command] = name.split("\u0000");
+            append(
+              channel === "stderr" ? "stderr" : "stdout",
+              held.decode(),
+              command === "" ? undefined : command,
+            );
+          }
         });
         yield* Stdio.around(
           {
             *stdout([bytes]) {
-              append("stdout", stdout.decode(bytes, { stream: true }));
+              const command = yield* lifecycle.command();
+              append("stdout", decoder("stdout", command).decode(bytes, { stream: true }), command);
             },
             *stderr([bytes]) {
-              append("stderr", stderr.decode(bytes, { stream: true }));
+              const command = yield* lifecycle.command();
+              append("stderr", decoder("stderr", command).decode(bytes, { stream: true }), command);
             },
           },
           { at: "min" },
@@ -2202,6 +2234,7 @@ function* start(
           terminalPassages: {
             live: (chunk) => {
               reported.push(chunk);
+              lifecycle.emitted(chunk.text.length);
             },
             settled: (recorded) => {
               recording = recorded;

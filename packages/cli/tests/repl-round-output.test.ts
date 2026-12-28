@@ -1,0 +1,338 @@
+import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
+import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { expect } from "@executablemd/test-support/expect";
+import { Stdio } from "@effectionx/process";
+import { Ok, withResolvers } from "effection";
+import type { Operation, Result, WithResolvers } from "effection";
+import { API } from "@executablemd/runtime";
+import { ReplClipboard } from "../src/repl/clipboard.ts";
+import type { ReplClipboardWrite } from "../src/repl/clipboard.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
+import type { ReplTerminalSize } from "../src/repl/terminal.ts";
+import { useReplPage } from "./support/repl-page.ts";
+import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import { pasteDraft, RAIL, railMark } from "./support/screen-journeys.ts";
+
+const OWNER = "packages/cli/tests/repl-round-output.test.ts";
+
+const TALL: ReplTerminalSize = { columns: 160, rows: 60 };
+
+/** One controlled command: what it writes, and when it may exit. */
+interface Held {
+  readonly lines: readonly string[];
+  readonly exit?: number;
+  readonly stderr?: readonly string[];
+  readonly release: WithResolvers<void>;
+  readonly started: WithResolvers<void>;
+}
+
+function held(lines: readonly string[], more: Partial<Pick<Held, "exit" | "stderr">> = {}): Held {
+  return {
+    lines,
+    ...more,
+    release: withResolvers<void>(),
+    started: withResolvers<void>(),
+  };
+}
+
+/** Commands answered by name: each writes its lines, then waits to be released. */
+function* commands(table: Readonly<Record<string, Held>>): Operation<void> {
+  const encoder = new TextEncoder();
+  yield* API.Process.around({
+    *exec([options]) {
+      const name = options.command.at(-1)?.trim() ?? "";
+      const one = table[name];
+      if (one === undefined) {
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      }
+      for (const line of one.lines) {
+        yield* Stdio.operations.stdout(encoder.encode(`${line}\n`));
+      }
+      for (const line of one.stderr ?? []) {
+        yield* Stdio.operations.stderr(encoder.encode(`${line}\n`));
+      }
+      one.started.resolve();
+      yield* one.release.operation;
+      return { exitCode: one.exit ?? 0, stdout: undefined, stderr: undefined };
+    },
+  });
+}
+
+function* submit(page: ReplPage, source: string): Operation<void> {
+  yield* pasteDraft(page, source);
+  yield* page.press("Submit", { onRow: "Discard" });
+  yield* page.until("Round 1 admitted", (one) => railMark(one, 1) !== undefined);
+}
+
+/** The row Output's heading stands on when it is drawn on the rule. */
+function outputHeading(one: ScreenReading): number {
+  return one.rows.findIndex((row) => /Output ─{8,}/.test(row));
+}
+
+/** Output's rows, from below its heading to the rule above the Round's status or controls. */
+function outputRows(one: ScreenReading): readonly string[] {
+  const heading = outputHeading(one);
+  if (heading < 0) {
+    return [];
+  }
+  const column = one.rows[heading].indexOf("Output");
+  const cells = one.rows.slice(heading + 1).map((row) => row.slice(column).split("│")[0]);
+  const end = cells.findIndex((cell) => /^─{20,}/.test(cell) || cell.includes("+ New Round"));
+  return (end < 0 ? cells : cells.slice(0, end)).map((cell) => cell.trim());
+}
+
+/** Where each text first appears among Output's rows, in the order given. */
+function order(rows: readonly string[], texts: readonly string[]): readonly number[] {
+  return texts.map((text) => rows.findIndex((row) => row.includes(text)));
+}
+
+function ascending(positions: readonly number[]): boolean {
+  return positions.every((at, index) => at >= 0 && (index === 0 || at > positions[index - 1]));
+}
+
+const PARALLEL = [
+  "Before the parcels.",
+  "",
+  "<All>",
+  "<Spawn>",
+  "```sh exec",
+  "upper-command",
+  "```",
+  "",
+  "Upper parcel packed.",
+  "</Spawn>",
+  "<Spawn>",
+  "```sh exec",
+  "lower-command",
+  "```",
+  "",
+  "Lower parcel packed.",
+  "</Spawn>",
+  "</All>",
+  "",
+  "After the parcels.",
+].join("\n");
+
+describe("Round Output in document order", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("shows a lower parallel step's result at its place before the upper one finishes", function* () {
+    const upper = held(["upper-line"]);
+    const lower = held(["lower-line"]);
+    yield* commands({ "upper-command": upper, "lower-command": lower });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, PARALLEL);
+    yield* upper.started.operation;
+    yield* lower.started.operation;
+
+    // Both commands write at once; each keeps its own label at its own place.
+    const both = yield* page.until("both commands' lines", (one) => {
+      const rows = outputRows(one);
+      return rows.some((row) => row === "upper-line") && rows.some((row) => row === "lower-line");
+    });
+    const writing = outputRows(both);
+    expect(ascending(order(writing, ["Before the parcels.", "upper-line", "lower-line"]))).toBe(
+      true,
+    );
+    expect(writing.filter((row) => row === "Command stdout").length).toBe(2);
+    expect(writing.indexOf("Command stdout")).toBeLessThan(writing.indexOf("upper-line"));
+    expect(writing.lastIndexOf("Command stdout")).toBeGreaterThan(writing.indexOf("upper-line"));
+    expect(writing.lastIndexOf("Command stdout")).toBeLessThan(writing.indexOf("lower-line"));
+
+    // The lower step finishes first: its text appears below its own command.
+    lower.release.resolve();
+    const lowerDone = yield* page.until("the lower parcel's text", (one) =>
+      outputRows(one).some((row) => row.includes("Lower parcel packed.")),
+    );
+    const partial = outputRows(lowerDone);
+    expect(
+      ascending(
+        order(partial, ["Before the parcels.", "upper-line", "lower-line", "Lower parcel packed."]),
+      ),
+    ).toBe(true);
+    expect(partial.some((row) => row.includes("Upper parcel packed."))).toBe(false);
+    expect(partial.some((row) => row.includes("After the parcels."))).toBe(false);
+
+    // The upper step fills its own place above the lower one.
+    upper.release.resolve();
+    const settled = yield* page.until(
+      "the settled Round",
+      (one) => railMark(one, 1) === RAIL.ok && outputRows(one).some((row) => row.includes("After")),
+    );
+    const final = outputRows(settled);
+    expect(
+      ascending(
+        order(final, [
+          "Before the parcels.",
+          "upper-line",
+          "Upper parcel packed.",
+          "lower-line",
+          "Lower parcel packed.",
+          "After the parcels.",
+        ]),
+      ),
+    ).toBe(true);
+    expect(final.filter((row) => row === "Command stdout").length).toBe(2);
+  });
+
+  it("keeps a failed All's finished text dimmed, apart from its commands and out of a copy", function* () {
+    const writes: string[] = [];
+    yield* ReplClipboard.around(
+      {
+        *write([text]): Operation<Result<ReplClipboardWrite>> {
+          writes.push(text);
+          return Ok({ kind: "confirmed" });
+        },
+      },
+      { at: "min" },
+    );
+    const upper = held(["upper-line"]);
+    const lower = held(["lower-line"], { exit: 1, stderr: ["lower-broke"] });
+    yield* commands({ "upper-command": upper, "lower-command": lower });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, PARALLEL);
+    yield* upper.started.operation;
+    yield* lower.started.operation;
+    upper.release.resolve();
+    yield* page.until("the upper parcel's text", (one) =>
+      outputRows(one).some((row) => row.includes("Upper parcel packed.")),
+    );
+    lower.release.resolve();
+    const failed = yield* page.until("the failed Round", (one) => railMark(one, 1) === RAIL.err);
+    const rows = outputRows(failed);
+    expect(
+      ascending(
+        order(rows, [
+          "Before the parcels.",
+          "upper-line",
+          "Not in the final output",
+          "Upper parcel packed.",
+          "lower-line",
+          "lower-broke",
+          "failed:",
+        ]),
+      ),
+    ).toBe(true);
+    expect(rows.some((row) => row.includes("Lower parcel packed."))).toBe(false);
+    expect(rows.some((row) => row.includes("After the parcels."))).toBe(false);
+
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("this terminal drew no screen");
+    }
+    const inkOf = (text: string) => {
+      const row = failed.rows.findIndex(
+        (one, at) => at > outputHeading(failed) && one.includes(text),
+      );
+      return screen.styleAt(failed.rows[row].indexOf(text), row).foreground;
+    };
+    expect(inkOf("Upper parcel packed.")).toBe(REPL_PALETTE.inactiveAction);
+    expect(inkOf("upper-line")).toBe(REPL_PALETTE.output);
+    expect(inkOf("lower-line")).toBe(REPL_PALETTE.output);
+
+    // A copy over the whole Output leaves the dimmed text out.
+    const firstRow = outputHeading(failed) + 1;
+    const from = {
+      row: firstRow,
+      column: failed.rows[firstRow].indexOf("Before the parcels."),
+    };
+    const lastRow = failed.rows.findIndex(
+      (one, at) => at > outputHeading(failed) && one.includes("lower-broke"),
+    );
+    const to = {
+      row: lastRow,
+      column: failed.rows[lastRow].indexOf("lower-broke") + "lower-broke".length - 1,
+    };
+    yield* page.drag(from, to);
+    yield* page.until("the copy receipt", (one) => one.shows("Copied "));
+    expect(writes.length).toBe(1);
+    expect(writes[0]).toContain("Before the parcels.");
+    expect(writes[0]).toContain("upper-line");
+    expect(writes[0]).toContain("lower-broke");
+    expect(writes[0]).not.toContain("Upper parcel packed.");
+    expect(writes[0]).not.toContain("Not in the final output");
+  });
+
+  it("reads each run of a repeated step in run order at its place", function* () {
+    const source = [
+      "Three checks.",
+      "",
+      "<Loop max={3}>",
+      "```sh exec",
+      "check-command",
+      "```",
+      "</Loop>",
+      "",
+      "Checks done.",
+    ].join("\n");
+    let run = 0;
+    const encoder = new TextEncoder();
+    yield* API.Process.around({
+      *exec() {
+        run += 1;
+        yield* Stdio.operations.stdout(encoder.encode(`check-run-${run}\n`));
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    expect(
+      ascending(
+        order(rows, ["Three checks.", "check-run-1", "check-run-2", "check-run-3", "Checks done."]),
+      ),
+    ).toBe(true);
+    expect(rows.filter((row) => row === "Command stdout").length).toBe(3);
+  });
+
+  it("keeps bound, captured and silent command text out of Output", function* () {
+    const source = [
+      "Visible start.",
+      "",
+      '```sh exec as="bound"',
+      "bound-command",
+      "```",
+      "",
+      '<Let as="captured">',
+      "```sh exec",
+      "captured-command",
+      "```",
+      "</Let>",
+      "",
+      "```sh silent exec",
+      "silent-command",
+      "```",
+      "",
+      "```sh exec",
+      "shown-command",
+      "```",
+      "",
+      "Visible end.",
+    ].join("\n");
+    const encoder = new TextEncoder();
+    yield* API.Process.around({
+      *exec([options]) {
+        const name = options.command.at(-1)?.trim() ?? "";
+        yield* Stdio.operations.stdout(encoder.encode(`${name}-wrote\n`));
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const page = yield* useReplPage({ size: TALL });
+    yield* submit(page, source);
+    const settled = yield* page.until("the settled Round", (one) => railMark(one, 1) === RAIL.ok);
+    const rows = outputRows(settled);
+    expect(
+      ascending(
+        order(rows, ["Visible start.", "Command stdout", "shown-command-wrote", "Visible end."]),
+      ),
+    ).toBe(true);
+    for (const hidden of [
+      "bound-command-wrote",
+      "captured-command-wrote",
+      "silent-command-wrote",
+    ]) {
+      expect(rows.some((row) => row.includes(hidden))).toBe(false);
+    }
+  });
+});

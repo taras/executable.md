@@ -322,7 +322,8 @@ function rawReadingRows(
     if (prepared === undefined || child === undefined || child.key === undefined) {
       continue;
     }
-    if (prepared.line.startsWith("caption:")) {
+    // A label is not what it labels, and withheld text is not in the Output.
+    if (prepared.line.startsWith("caption:") || prepared.line.startsWith("withheld:")) {
       continue;
     }
     const bounds = boxBounds(frame, child);

@@ -70,6 +70,8 @@ export interface ReplOccurrence {
    * call settles, and none for a call that rendered nothing there.
    */
   readonly rendered?: string;
+  /** How much of the root's Output had been emitted when this call began. */
+  readonly at?: number;
 }
 
 /** What an element is waiting on, counted rather than guessed. */
@@ -110,6 +112,12 @@ export interface ReplLifecycleReading {
  * by where it was written, which is all a reader needs to find its fences.
  */
 export interface ReplBlockRun {
+  /** This entry's own key for this run, which its command text is credited to. */
+  readonly key?: string;
+  /** The call this run was reached through, or none at the top. */
+  readonly parent?: string;
+  /** How much of the root's Output had been emitted when this run began. */
+  readonly at?: number;
   readonly position: Readonly<SourcePosition>;
   readonly phase: "active" | "settled" | "failed" | "cancelled";
 }
@@ -129,6 +137,15 @@ export interface ReplLifecycle extends ReplWaits {
   close(entry: string): void;
   /** What this entry is doing now. Detached: the caller may keep it. */
   reading(): ReplLifecycleReading;
+  /**
+   * The root emitted this much more Output.
+   *
+   * Told synchronously as the root emits, so a call or block run that begins
+   * after a stretch of the root's text knows it follows that text.
+   */
+  emitted(length: number): void;
+  /** The block run whose command is writing, when one is. */
+  command(): Operation<string | undefined>;
   /**
    * This entry's reading once every observer has read every phase it was told.
    *
@@ -157,6 +174,12 @@ const CurrentOccurrence: Context<string | undefined> = createContext<string | un
   undefined,
 );
 
+/** The block run a command's text belongs to. Presentation lineage, like the call above. */
+const CurrentBlock: Context<string | undefined> = createContext<string | undefined>(
+  "repl.lifecycle.block",
+  undefined,
+);
+
 export interface ReplActivity {
   readonly entry: string;
   readonly labels: readonly string[];
@@ -179,7 +202,16 @@ interface Observed {
   phase: ReplLifecyclePhase;
   waiting: ReplWaitReason[];
   rendered: string | undefined;
+  at: number;
   activity?: ActivityNode;
+}
+
+interface ObservedBlock {
+  key: string;
+  parent: string | undefined;
+  at: number;
+  position: Readonly<SourcePosition>;
+  phase: ReplBlockRun["phase"];
 }
 
 export function useReplLifecycle(): Operation<ReplLifecycle> {
@@ -192,7 +224,8 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
       let generation: string | undefined;
       let sequence = 0;
       const observed = new Map<string, Observed>();
-      const blocks: { position: Readonly<SourcePosition>; phase: ReplBlockRun["phase"] }[] = [];
+      const blocks: ObservedBlock[] = [];
+      let emitted = 0;
       // One per call this generation observed, each ending once its call's
       // terminal phase has been read.
       const observers: Task<void>[] = [];
@@ -270,6 +303,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 phase: one.phase,
                 waiting: Object.freeze([...one.waiting]),
                 rendered: one.rendered,
+                at: one.at,
               }),
             ),
           ),
@@ -291,12 +325,19 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
         if (entry === undefined || position === undefined) {
           return yield* run();
         }
-        const one: (typeof blocks)[number] = { position, phase: "active" };
+        sequence += 1;
+        const one: ObservedBlock = {
+          key: `${entry}#${sequence}`,
+          parent: yield* CurrentOccurrence.get(),
+          at: emitted,
+          position,
+          phase: "active",
+        };
         blocks.push(one);
         announce();
         let ended = false;
         try {
-          const result = yield* run();
+          const result = yield* CurrentBlock.with(one.key, run);
           one.phase = returned(result) ? "settled" : "failed";
           ended = true;
           return result;
@@ -413,6 +454,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                   phase: "enter",
                   waiting: [],
                   rendered: undefined,
+                  at: emitted,
                 };
                 observed.set(key, one);
                 announce();
@@ -460,6 +502,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
         *open(entry: string, kind = "round"): Operation<void> {
           generation = entry;
           sequence = 0;
+          emitted = 0;
           observed.clear();
           blocks.length = 0;
           observers.length = 0;
@@ -481,6 +524,10 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           announce();
         },
         reading,
+        emitted(length: number): void {
+          emitted += length;
+        },
+        command: () => CurrentBlock.get(),
         *terminal(entry: string): Operation<ReplLifecycleReading | undefined> {
           // Indexed rather than iterated: a call the root started can still be
           // observed while an earlier observer is being waited for.

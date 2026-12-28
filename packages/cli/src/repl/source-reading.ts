@@ -57,6 +57,8 @@ import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
 import { passageRows } from "./passage-rows.ts";
 import type { ReplCommandChunk } from "./command-output.ts";
 import type { TerminalPassage } from "@executablemd/core/host";
+import { outputParts } from "./round-output.ts";
+import type { ReplOutputPart } from "./round-output.ts";
 
 /** What this terminal draws for each phase, glyph and word together. */
 const BADGES: Readonly<
@@ -274,6 +276,8 @@ export interface ReplReadingRequest {
   readonly live: string;
   /** Where command text lies in what that run has emitted. */
   readonly livePassages?: readonly TerminalPassage[];
+  /** Where this entry's steps were when it closed in this process, if it did. */
+  readonly closedSteps?: ReplLifecycleReading;
   /** Whether this reading is a retained position rather than the live head. */
   readonly inspected: boolean;
   /** Where the owner of this reading holds its formatted Output, if anywhere. */
@@ -348,22 +352,35 @@ function entrySteps({ entry, lifecycle }: ReplReadingRequest): ReplStepStates {
  * still output, and a root that closed `err` is a failure whatever it rendered.
  */
 export function entryReading(request: ReplReadingRequest): ReplReading {
+  const parts = request.tab === "source" ? [] : entryParts(request);
+  // Text places its commands among it. With none, the commands follow whatever
+  // the entry says about its outcome.
+  const placed = parts.some((part) => part.kind === "text");
   return Object.freeze({
     ...(request.tab === undefined ? {} : { tab: request.tab }),
-    output: request.tab === "source" ? NO_READING.output : outputSection(request),
+    output:
+      request.tab === "source"
+        ? NO_READING.output
+        : placed
+          ? Object.freeze({
+              caption: "Output",
+              captionStyle: styleOf("pane-heading", { inspected: request.inspected }),
+              lines: Object.freeze(partLines(request, parts)),
+            })
+          : outputSection(request),
     commands: Object.freeze(
-      (request.tab === "source" ? [] : (request.commandOutput ?? [])).map((chunk, index) =>
-        Object.freeze({
-          caption: `Command ${chunk.channel}`,
-          captionStyle: styleOf("pane-heading", { inspected: request.inspected }),
-          lines: heldCommandLines(
-            request,
-            chunk,
-            chunk.text,
-            `command:${index}`,
-            styleOf("output", { inspected: request.inspected }),
-          ),
-        }),
+      (placed ? [] : parts).flatMap((part) =>
+        part.kind === "command"
+          ? [
+              Object.freeze({
+                caption: `Command ${part.chunk.channel}`,
+                captionStyle: styleOf("pane-heading", {
+                  inspected: request.inspected,
+                }),
+                lines: commandPartLines(request, part.chunk, part.key),
+              }),
+            ]
+          : [],
       ),
     ),
     failure: request.tab === "source" ? Object.freeze([]) : failureLines(request),
@@ -379,6 +396,97 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
           ? NO_READING.source
           : sourceSection(request),
   });
+}
+
+/** This entry's Output in document order, from its text, steps and commands. */
+function entryParts(request: ReplReadingRequest): readonly ReplOutputPart[] {
+  const { entry, lifecycle } = request;
+  const terminal = entry.terminal;
+  return outputParts({
+    text: terminal === undefined ? request.live : terminal.output,
+    passages: terminal === undefined ? request.livePassages : terminal.passages,
+    base: terminal === undefined ? "output:live" : "output",
+    // This process's observations until the entry closes, then what they were
+    // when it closed: a root settles before its observations are put away.
+    steps: lifecycle.entry === entry.key ? lifecycle : request.closedSteps,
+    chunks: request.commandOutput ?? [],
+    settled: terminal !== undefined,
+  });
+}
+
+/**
+ * Output's lines: its text, each command's channels under their labels where
+ * the command stands, and text the settled Round no longer holds, dimmed under
+ * a label of its own.
+ */
+function partLines(
+  request: ReplReadingRequest,
+  parts: readonly ReplOutputPart[],
+): readonly ReplReadingLine[] {
+  const { inspected, formatted } = request;
+  const lines: ReplReadingLine[] = [];
+  let withheld = false;
+  for (const part of parts) {
+    if (part.kind === "command") {
+      withheld = false;
+      lines.push(
+        caption(part.key, {
+          caption: `Command ${part.chunk.channel}`,
+          captionStyle: styleOf("pane-heading", { inspected }),
+          lines: [],
+        }),
+        ...commandPartLines(request, part.chunk, part.key),
+      );
+      continue;
+    }
+    const style = styleOf("output", { inspected });
+    const read = output(
+      part.text,
+      part.passages,
+      part.key,
+      style,
+      formatted,
+      request.tab === "output",
+    );
+    if (part.withheld !== true) {
+      withheld = false;
+      lines.push(...read);
+      continue;
+    }
+    if (!withheld) {
+      lines.push(
+        caption(`withheld:${part.key}`, {
+          caption: "Not in the final output",
+          captionStyle: styleOf("metadata", { inspected }),
+          lines: [],
+        }),
+      );
+    }
+    withheld = true;
+    // Keyed apart, so a copy of the Output leaves them out.
+    lines.push(
+      ...read.map((one) => ({
+        ...one,
+        key: `withheld:${one.key}`,
+        runs: dimmed(one.runs),
+      })),
+    );
+  }
+  return lines;
+}
+
+function commandPartLines(
+  request: ReplReadingRequest,
+  chunk: ReplCommandChunk,
+  key: string,
+): readonly ReplReadingLine[] {
+  return heldCommandLines(
+    request,
+    chunk,
+    chunk.text,
+    key,
+    styleOf("output", { inspected: request.inspected }),
+  );
 }
 
 /**

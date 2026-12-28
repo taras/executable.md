@@ -12,6 +12,7 @@ import { API } from "@executablemd/runtime";
 import { useTempFileCompiler, Elicitation } from "@executablemd/core";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { ReplTerminal } from "../src/repl/terminal.ts";
+import type { ReplCommandChunk } from "../src/repl/command-output.ts";
 import { openReplSession } from "../src/repl/session.ts";
 import { decodeLocation } from "../src/repl/route.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
@@ -77,6 +78,11 @@ describe("E3 retained command output", () => {
     ]);
   });
 });
+
+/** Each chunk's channel and text, apart from the command it is credited to. */
+function written(chunks: readonly ReplCommandChunk[]) {
+  return chunks.map(({ channel, text }) => ({ channel, text }));
+}
 
 function* submit(page: ReplPage, source: string, order = 1): Operation<void> {
   yield* pasteDraft(page, source);
@@ -623,10 +629,13 @@ describe("REPL command routing, containment and history E2–E5", () => {
       });
       const during = session.commandOutput;
       expect(during[0].entry).toBe("entry-1");
-      expect(during[0].chunks).toEqual([
+      expect(written(during[0].chunks)).toEqual([
         { channel: "stdout", text: "producer-output\n" },
         { channel: "stderr", text: "cleanup-diagnostic " },
       ]);
+      // The command's text is its block run's; cleanup after it belongs to no command.
+      expect(during[0].chunks[0].command).toMatch(/^entry-1#\d+$/);
+      expect(during[0].chunks[1].command).toBeUndefined();
       expect(JSON.stringify(session.commandOutput).includes(secret)).toBe(false);
       expect(session.live).toBe(true);
       const refused = yield* session.submit("must not start");
@@ -644,7 +653,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       expect(Object.isFrozen(during[0].chunks)).toBe(true);
       expect((yield* session.submit("```sh exec\nsuccessor\n```")).ok).toBe(true);
       expect((yield* session.join()).ok).toBe(true);
-      expect(session.commandOutput.map((one) => [one.entry, one.chunks])).toEqual([
+      expect(session.commandOutput.map((one) => [one.entry, written(one.chunks)])).toEqual([
         [
           "entry-1",
           [
@@ -1224,7 +1233,12 @@ describe("protected command tails join their producing host", () => {
           { channel: "stdout", text: "first-out " + tail },
           { channel: "stderr", text: "last-err " + tail },
         ];
-        expect(JSON.stringify(output[0].chunks) === JSON.stringify(expected)).toBe(true);
+        expect(JSON.stringify(written(output[0].chunks)) === JSON.stringify(expected)).toBe(true);
+        // Each command's text, its held tail included, is credited to that command.
+        const [first, last] = output[0].chunks.map((chunk) => chunk.command);
+        expect(first).toMatch(/^entry-1#\d+$/);
+        expect(last).toMatch(/^entry-1#\d+$/);
+        expect(first).not.toBe(last);
       });
     }
   });
