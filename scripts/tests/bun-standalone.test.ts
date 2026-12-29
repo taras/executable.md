@@ -270,7 +270,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
                     XMD_LOCK_QUERY_PATH: target,
                   },
                 }).join());
-                console.error(`[1913:lock] query path=${target} startEpochMs=${startedMs} endEpochMs=${Date.now()} result=${query.timeout ? "timed out" : JSON.stringify(query.value)}`);
+                console.error(`[1913:lock] query path=${target} startEpochMs=${startedMs} endEpochMs=${Date.now()} result=${query.timeout ? "timed out" : `exit=${query.value.code} stdout=${JSON.stringify(query.value.stdout.trim())} stderr=${JSON.stringify(query.value.stderr.trim())}`}`);
               } catch (queryError) {
                 console.error(`[1913:lock] query path=${target} startEpochMs=${startedMs} endEpochMs=${Date.now()} error=${String(queryError)}`);
               }
