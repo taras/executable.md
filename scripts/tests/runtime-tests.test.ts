@@ -23,7 +23,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   describeShard,
   localDenoTests,
-  MARKDOWN_DEADLINES,
   namedTestFiles,
   oneFileCommand,
   parseShardSelection,
@@ -38,7 +37,7 @@ import {
   withDeadline,
 } from "../lib/runtime-tests.ts";
 import type { RunLaunch } from "../lib/runtime-tests.ts";
-import { applicableTestFiles, isManualOnlyTestFile, listTestFiles } from "../lib/test-files.ts";
+import { applicableTestFiles, listTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { exclusions, RUNTIMES } from "../runtime-test-exclusions.ts";
 
@@ -47,22 +46,7 @@ const ROOT = new URL("../../", import.meta.url);
 const ONE = "packages/alpha/tests/one.test.ts";
 const TWO = "packages/alpha/tests/two.test.ts";
 const THREE = "packages/beta/tests/three.test.ts";
-const DENO_MANUAL_ONLY_IGNORE =
-  "--ignore=**/packages/workflow/tests/**,!**/packages/workflow/tests/xmd-artifact.test.ts";
-const SUITE = "examples/adversarial-implementation/tests/Implementation.test.md";
-const AFFECTED_MARKDOWN_SUITES = [
-  "ProductionRole",
-  "ProductionRoleResponse",
-  "ProductionRoleInstructions",
-  "Workflow",
-  "WorkflowFoundation",
-  "WorkflowResponse",
-  "WorkflowRepair",
-  "ProductionRoleSonnet",
-].map((name) => `examples/adversarial-implementation/tests/${name}.test.md`);
-const AFFECTED_MARKDOWN_NAMES = new Set(
-  AFFECTED_MARKDOWN_SUITES.map((file) => file.split("/").at(-1)),
-);
+const SUITE = "packages/cli/tests/document-suites/targets/Targets.test.md";
 
 function line(launch: { command: string; arguments: string[] }): string {
   return `${launch.command} ${launch.arguments.join(" ")}`;
@@ -149,7 +133,7 @@ describe("running a shard", () => {
     expect(runs.peak).toEqual(1);
     expect(runs.launches).toEqual(
       [ONE, TWO, THREE].map((file) => {
-        const launch = oneFileCommand("deno", file, ROOT, { compactReport: true });
+        const launch = oneFileCommand("deno", file, { compactReport: true });
         return `${launch.command} ${launch.arguments.join(" ")}`;
       }),
     );
@@ -160,7 +144,7 @@ describe("running a shard", () => {
       const runs = recorder();
       yield* TestRuns.with(runs.run, () => runShardFiles(runtime, [ONE], ROOT));
 
-      const launch = oneFileCommand(runtime, ONE, ROOT, { compactReport: true });
+      const launch = oneFileCommand(runtime, ONE, { compactReport: true });
       expect(launch.arguments.includes("--reporter=dot")).toBe(runtime === "deno");
       expect(runs.launches).toEqual([`${launch.command} ${launch.arguments.join(" ")}`]);
     }
@@ -178,12 +162,12 @@ describe("running a shard", () => {
       );
 
       expect(seen.map((entry) => entry.line)).toEqual([
-        line(oneFileCommand(runtime, ONE, ROOT, { compactReport: true })),
-        line(oneFileCommand(runtime, SUITE, ROOT, { compactReport: true })),
+        line(oneFileCommand(runtime, ONE, { compactReport: true })),
+        line(oneFileCommand(runtime, SUITE, { compactReport: true })),
       ]);
       expect(seen[1].line).toContain(`test ${SUITE} --reporter=failures`);
       expect(seen.map((entry) => entry.cwd)).toEqual([fileURLToPath(ROOT), fileURLToPath(ROOT)]);
-      expect(seen[1].env).toEqual(oneFileCommand(runtime, SUITE, ROOT).env);
+      expect(seen[1].env).toEqual(oneFileCommand(runtime, SUITE).env);
     }
   });
 
@@ -291,7 +275,7 @@ describe("the whole suite", () => {
         }),
         ...applicable
           .filter((file) => file.endsWith(".md"))
-          .map((file) => line(oneFileCommand(runtime, file, ROOT))),
+          .map((file) => line(oneFileCommand(runtime, file))),
       ]);
       expect(runs.peak).toEqual(1);
     }
@@ -345,7 +329,7 @@ describe("named test files", () => {
       "tracked.test.ts",
       "../scripts/tests/tracked.test.ts",
       "scripts/lib/tracked.ts",
-      "examples/adversarial-implementation/tests/preparation-cases.md",
+      "packages/cli/tests/document-suites/inline/invocation-notes.md",
       "--changed",
       "1/14",
     ]) {
@@ -373,8 +357,8 @@ describe("named test files", () => {
           command: runner.command,
           arguments: [...runner.prefix, `./${ONE}`, `./${TWO}`],
         }),
-        line(oneFileCommand(runtime, DOCUMENT, ROOT)),
-        line(oneFileCommand(runtime, SUITE, ROOT)),
+        line(oneFileCommand(runtime, DOCUMENT)),
+        line(oneFileCommand(runtime, SUITE)),
       ]);
       expect(status).toEqual(7);
       expect(runs.peak).toEqual(1);
@@ -384,7 +368,7 @@ describe("named test files", () => {
   it("starts no native runner when only Markdown is named", function* () {
     const runs = recorder();
     yield* TestRuns.with(runs.run, () => runNamedFiles("bun", [DOCUMENT], ROOT));
-    expect(runs.launches).toEqual([line(oneFileCommand("bun", DOCUMENT, ROOT))]);
+    expect(runs.launches).toEqual([line(oneFileCommand("bun", DOCUMENT))]);
   });
 
   it("runs the named file and not a nested copy of it", function* () {
@@ -434,54 +418,6 @@ test("marks", () => writeFileSync(new URL("ran", import.meta.url), ""));
   });
 });
 
-describe("the grouped adversarial Markdown launch boundary", () => {
-  it("runs every affected group through each runtime's exact uncapped launch", function* () {
-    for (const file of AFFECTED_MARKDOWN_SUITES) {
-      expect(
-        MARKDOWN_DEADLINES[file.replace(/^.*\//, "").replace(/\.test\.md$/, "")],
-      ).toBeUndefined();
-    }
-
-    const seen: Array<{
-      command: string;
-      arguments: string[];
-      cwd: string;
-      env?: Record<string, string>;
-    }> = [];
-    const expectedFailure = "examples/adversarial-implementation/tests/WorkflowRepair.test.md";
-    const controlled: RunLaunch = function* (launch) {
-      seen.push(launch);
-      const file = launch.arguments.find((argument) =>
-        AFFECTED_MARKDOWN_NAMES.has(argument.split("/").at(-1)),
-      );
-      return file === expectedFailure ? 7 : 0;
-    };
-
-    for (const runtime of RUNTIMES) {
-      for (const file of AFFECTED_MARKDOWN_SUITES) {
-        const status = yield* TestRuns.with(controlled, () => runOneFile(runtime, file, ROOT));
-        expect(status).toBe(file === expectedFailure ? 7 : 0);
-        const expected = oneFileCommand(runtime, file, ROOT);
-        expect(seen.at(-1)).toEqual({ ...expected, cwd: fileURLToPath(ROOT) });
-        expect(seen.at(-1)?.arguments).toContain("--plugin");
-        expect(seen.at(-1)?.arguments).toContain(
-          file.includes("ProductionRole")
-            ? fileURLToPath(
-                new URL("examples/adversarial-implementation/tests/production-components", ROOT),
-              )
-            : fileURLToPath(new URL("examples/adversarial-implementation/tests/components", ROOT)),
-        );
-        expect(seen.at(-1)?.arguments).toContain(
-          fileURLToPath(new URL("examples/adversarial-implementation/components", ROOT)),
-        );
-        expect(seen.at(-1)?.env?.XMD_EXAMPLE_COMMAND).toContain("packages/cli/src/deno.ts");
-        expect(seen.at(-1)?.env?.XMD_EXAMPLE_TEST_COMMAND).toContain("/packages/cli/src/deno.ts");
-      }
-    }
-    expect(seen).toHaveLength(AFFECTED_MARKDOWN_SUITES.length * RUNTIMES.length);
-  });
-});
-
 describe("registered CLI document suites", () => {
   it("launches Syntax and Verbose with only the standard document suite environment", function* () {
     for (const file of [
@@ -489,7 +425,7 @@ describe("registered CLI document suites", () => {
       "packages/cli/tests/document-suites/verbose/Verbose.test.md",
     ]) {
       for (const runtime of RUNTIMES) {
-        const expected = oneFileCommand(runtime, file, ROOT);
+        const expected = oneFileCommand(runtime, file);
         const run: RunLaunch = function* (launch) {
           expect(launch).toEqual({ ...expected, cwd: fileURLToPath(ROOT) });
           yield* sleep(0);
@@ -513,18 +449,18 @@ describe("the local Deno suite", () => {
     return { status, launches: runs.launches };
   }
 
-  it("runs discovered native tests except manual-only Workflow suites by default", function* () {
+  it("runs every discovered native test by default, then each Markdown suite", function* () {
     const suites = (yield* applicableTestFiles("deno", ROOT)).filter((file) =>
       file.endsWith(".md"),
     );
     expect(suites).toContain(SUITE);
     expect((yield* local([])).launches).toEqual([
-      line({ command: "deno", arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE] }),
-      ...suites.map((file) => line(oneFileCommand("deno", file, ROOT))),
+      line({ command: "deno", arguments: [...NATIVE] }),
+      ...suites.map((file) => line(oneFileCommand("deno", file))),
     ]);
   });
 
-  it("preserves native discovery and places the Workflow ignore before selectors", function* () {
+  it("forwards Deno's own affected selectors unchanged", function* () {
     for (const selector of [
       ["--changed"],
       ["--changed=origin/main"],
@@ -532,10 +468,7 @@ describe("the local Deno suite", () => {
       ["--related", "packages/core/src/expand.ts"],
     ]) {
       expect((yield* local(selector)).launches).toEqual([
-        line({
-          command: "deno",
-          arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, ...selector],
-        }),
+        line({ command: "deno", arguments: [...NATIVE, ...selector] }),
       ]);
     }
   });
@@ -544,11 +477,9 @@ describe("the local Deno suite", () => {
     for (const args of [
       [ONE],
       ["--filter", "a name", ONE],
-      ["--filter", "packages/workflow/tests/workflow-definition.test.ts", ONE],
       ["--filter=README.md", ONE],
       ["--doc", "README.md"],
-      ["--doc", "examples/adversarial-implementation/tests/preparation-cases.md"],
-      ["--doc", "examples/adversarial-implementation/tests/nested/Implementation.test.md"],
+      ["--doc", "packages/cli/tests/document-suites/inline/stray-else.md"],
       ["--filter", "README.md", ONE],
       [ONE, "--filter", SUITE],
       ["--related", "README.md", ONE],
@@ -556,82 +487,29 @@ describe("the local Deno suite", () => {
       ["-Ac", "README.md", ONE],
       [ONE, "--", SUITE],
       ["--", "--changed"],
-      ["--", "packages/workflow/tests/workflow-definition.test.ts"],
+      ["packages/cli/tests/"],
+      ["packages/cli/tests/*.test.ts"],
     ]) {
       expect((yield* local(args)).launches).toEqual([
-        line({ command: "deno", arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, ...args] }),
+        line({ command: "deno", arguments: [...NATIVE, ...args] }),
       ]);
     }
-    expect(
-      (yield* local(["packages/workflow/tests/workflow-definition.test.ts"])).launches,
-    ).toEqual([
-      line({
-        command: "deno",
-        arguments: [
-          ...NATIVE,
-          `${DENO_MANUAL_ONLY_IGNORE},!**/packages/workflow/tests/workflow-definition.test.ts`,
-          "packages/workflow/tests/workflow-definition.test.ts",
-        ],
-      }),
-    ]);
   });
 
-  it("keeps only individually named Workflow files in a mixed directory selection", function* () {
-    const named = "packages/workflow/tests/workflow-definition.test.ts";
-    const artifact = "packages/workflow/tests/xmd-artifact.test.ts";
-    const launches = (yield* local(["packages/workflow/tests/", `./${named}`])).launches;
-    expect(launches).toEqual([
-      line({
-        command: "deno",
-        arguments: [
-          ...NATIVE,
-          `${DENO_MANUAL_ONLY_IGNORE},!**/${named}`,
-          "packages/workflow/tests/",
-          `./${named}`,
-        ],
-      }),
-    ]);
-    expect(launches[0]).toContain(artifact);
-  });
-
-  it("does not turn a quoted wildcard into a Workflow exception", function* () {
-    const wildcard = "packages/workflow/tests/*.test.ts";
-    expect((yield* local([wildcard])).launches).toEqual([
-      line({
-        command: "deno",
-        arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, wildcard],
-      }),
-    ]);
-  });
-
-  it("normalizes individually named paths and ignores test arguments after --", function* () {
-    const named = "packages/workflow/tests/workflow-definition.test.ts";
-    const normalized = `./packages/workflow/tests/nested/../${named.split("/").at(-1)}`;
-    for (const path of [normalized, named.replaceAll("/", "\\")]) {
-      expect((yield* local([path])).launches).toEqual([
-        line({
-          command: "deno",
-          arguments: [...NATIVE, `${DENO_MANUAL_ONLY_IGNORE},!**/${named}`, path],
-        }),
-      ]);
-    }
-    expect((yield* local(["--", named])).launches).toEqual([
-      line({ command: "deno", arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, "--", named] }),
+  it("leaves an unregistered Markdown path to deno test rather than launching it", function* () {
+    const helper = "packages/cli/tests/document-suites/inline/invocation-notes.md";
+    expect((yield* local([helper])).launches).toEqual([
+      line({ command: "deno", arguments: [...NATIVE, helper] }),
     ]);
   });
 
   it("runs a named Markdown suite through its one-file command beside named TypeScript paths", function* () {
-    expect((yield* local([SUITE])).launches).toEqual([line(oneFileCommand("deno", SUITE, ROOT))]);
-    expect((yield* local([`./${SUITE}`])).launches).toEqual([
-      line(oneFileCommand("deno", SUITE, ROOT)),
-    ]);
+    expect((yield* local([SUITE])).launches).toEqual([line(oneFileCommand("deno", SUITE))]);
+    expect((yield* local([`./${SUITE}`])).launches).toEqual([line(oneFileCommand("deno", SUITE))]);
     const mixed = yield* local([ONE, SUITE, TWO], ONE);
     expect(mixed.launches).toEqual([
-      line({
-        command: "deno",
-        arguments: [...NATIVE, DENO_MANUAL_ONLY_IGNORE, ONE, TWO],
-      }),
-      line(oneFileCommand("deno", SUITE, ROOT)),
+      line({ command: "deno", arguments: [...NATIVE, ONE, TWO] }),
+      line(oneFileCommand("deno", SUITE)),
     ]);
     expect(mixed.status).toEqual(7);
     expect((yield* local([ONE, SUITE], SUITE)).status).toEqual(7);
@@ -693,7 +571,7 @@ describe("the prepared dependency link around a Markdown suite", () => {
       );
 
       expect({ target, status }).toEqual({ target, status: 1 });
-      expect(launches).toEqual([line(oneFileCommand("deno", SUITE, root))]);
+      expect(launches).toEqual([line(oneFileCommand("deno", SUITE))]);
     }
   });
 

@@ -5,7 +5,7 @@ props:
   package:
     type: string
     pattern: "^packages/[a-z0-9][a-z0-9._-]*$"
-    description: Workspace package directory, e.g. packages/workflow
+    description: Workspace package directory, e.g. packages/testing
 ---
 
 Run this from `README.md#Bootstrap`;

@@ -36,7 +36,6 @@ import { join } from "node:path";
 import { resolveAgentConfig } from "./agent-config.ts";
 import type { AgentFlags, AuthorshipFlags } from "./agent-config.ts";
 import type { MachineSessionAssembly } from "./session-coordinator.ts";
-import { diagnosticAgent } from "./diagnostic-agent.ts";
 
 /**
  * Where a command materializes its adapters.
@@ -195,18 +194,6 @@ export function* installAgentProviderStack(
   const dependencies = acp ?? hostAcpDependencies(stack);
   const acpx = selectedFactory ?? createAcpxProvider(dependencies);
   yield* registerAgentProvider("acpx", acpx);
-  yield* registerAgentProvider(
-    "claude-workflow-role",
-    createAcpxProvider({
-      ...dependencies,
-      newSessionOptions: {
-        env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
-        disallowedTools: ["ScheduleWakeup", "Monitor"],
-      },
-    }),
-  );
-
-  yield* registerAgentProvider("diagnostic-acpx", diagnosticAgent(dependencies, stack.adapters));
 
   // The trusted host selects its own root provider by name. Document-level
   // selection goes through the installation protocol; this is the host saying

@@ -28,8 +28,6 @@ const LINT_COMMANDS: readonly (readonly [string, ...string[]])[] = [
     "--ignore-pattern",
     "**/npm/**",
     "--ignore-pattern",
-    "packages/workflow/vendor/cloudflare-computer-dofs/**",
-    "--ignore-pattern",
     "packages/acp/vendor/acpx/**",
     "--ignore-pattern",
     "packages/cli/src/repl/vendor/freedom/**",

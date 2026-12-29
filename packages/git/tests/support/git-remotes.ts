@@ -177,11 +177,6 @@ export function useBareRemote(options: RemoteOptions): Operation<BareRemote> {
   });
 }
 
-/** Move a branch in a bare remote, for suites proving a pin does not follow it. */
-export function moveRemoteBranch(remote: BareRemote, branch: string, commit: string): void {
-  git(["update-ref", `refs/heads/${branch}`, commit], remote.locator, remote.locator);
-}
-
 /**
  * Every ref this bare remote holds right now, read out of the remote itself.
  *

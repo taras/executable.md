@@ -181,7 +181,7 @@ tarballs. Verify it on the emitted manifest: after a `scripts/build-npm.ts` run,
 
 ### Building a package
 
-The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A third party's notice is no module, so the builder copies it beside the emitted modules it covers: the prepared runtimes' notices and the licence of the vendored filesystem in `@executablemd/workflow`.
+The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A third party's notice is no module, so the builder copies it beside the emitted modules it covers: the prepared runtimes' notices.
 
 One build serves both purposes, and it runs in two phases.
 
@@ -880,8 +880,21 @@ directory: eval blocks against the source entrypoint, packaged documents and
 documentation, a build with the documents left out, help, formatting, a Plugin,
 a worker relaunch, a reopened REPL session, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the
-host CLI, with nothing materialized under `~/.xmd/adapters`. No runtime is
-on the executable's `PATH`, its package cache is empty and its registry is
+host CLI, with nothing materialized under `~/.xmd/adapters`. Two further rows
+ask whether an invocation that owns subprocesses returns. An ordinary run comes
+back once the command it owns has exited and both the standard output and the
+standard error it handed on have ended with it. The boundary is those two
+streams rather than the descendants holding them, so a descendant that closes
+them and keeps running leaves the run free to return. The row holds the standard
+output open: the command's own child inherits it, outlives the command and
+writes to it, and the line is inside the capture the document delimits around
+what the command settled with — not the copy the run forwards as each chunk
+arrives. An interrupted run returns through its own interrupt status, with the
+whole process group it owned gone and its command stopped where it stood. Both
+read process groups and process state, so they run on POSIX; Windows owns a
+child through the addon below, which the row that gives up on a command covers
+there. No runtime is on the executable's `PATH`, its package cache is empty and
+its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a
 fallback. A separate group in the same suite exercises `@executablemd/web`'s

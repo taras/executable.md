@@ -423,11 +423,10 @@ describe("checkBunWorkspaceLock", () => {
         'package.json devDependencies.knip is absent, bun.lock workspaces[""].devDependencies.knip is "6.41.0"',
       ],
       [
-        "packages/workflow",
+        "",
         ["devDependencies"],
         undefined,
-        "packages/workflow/package.json devDependencies is absent, " +
-          'bun.lock workspaces["packages/workflow"].devDependencies is {',
+        "package.json devDependencies is absent, " + 'bun.lock workspaces[""].devDependencies is {',
       ],
       [
         "packages/cli",
@@ -776,7 +775,6 @@ function* preparedBunFixture(): Operation<PreparedBunFixture> {
     "packages/cli/src/bun.ts",
     "packages/agent/api.ts",
     "packages/agent/host.ts",
-    "packages/workflow/plugin.ts",
     "packages/web/mod.ts",
   ]) {
     yield* ensureDir(dirname(join(root, entry)));

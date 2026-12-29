@@ -8,20 +8,8 @@ import type { Runtime } from "../runtime-test-exclusions.ts";
 
 const EXTRA_MEMBERS = ["scripts"];
 
-/**
- * Adversarial suites are the regular immediate `*.test.md` files here.
- * Nested helpers and failure fixtures stay outside the corpus.
- */
-export const MARKDOWN_SUITES = "examples/adversarial-implementation/tests/";
-
 /** The directory target of the REPL Bench journeys, which no runtime corpus includes. */
 export const BENCH_JOURNEYS = "examples/repl-bench/journeys/";
-
-/** Workflow test paths omitted from automatic runtime selection during the freeze. */
-export const MANUAL_ONLY_TEST_PREFIX = "packages/workflow/tests/";
-
-/** The portable Workflow test retained in automatic runtime selection. */
-export const MANUAL_ONLY_TEST_ARTIFACT = `${MANUAL_ONLY_TEST_PREFIX}xmd-artifact.test.ts`;
 
 interface RootManifest {
   workspace: string[];
@@ -58,11 +46,6 @@ export function isMarkdownSuite(file: string): boolean {
   return file.endsWith(".test.md");
 }
 
-/** Workflow tests that require an explicit selection instead of a runtime corpus. */
-export function isManualOnlyTestFile(file: string): boolean {
-  return file.startsWith(MANUAL_ONLY_TEST_PREFIX) && file !== MANUAL_ONLY_TEST_ARTIFACT;
-}
-
 /**
  * Every test file in the repository, as sorted repository-relative POSIX paths.
  *
@@ -70,8 +53,7 @@ export function isManualOnlyTestFile(file: string): boolean {
  * `scripts/tests/`, and nothing else. Walking those concrete directories rather
  * than the repository root is what keeps nested worktrees, `site`, and the
  * deliberately malformed `scripts/tests/fixtures` out without naming any of
- * them. Markdown discovery adds the regular immediate `*.test.md` children of
- * `MARKDOWN_SUITES` and the individually registered regular files.
+ * them. Markdown discovery adds the individually registered regular files.
  */
 export function* listTestFiles(root: URL): Operation<string[]> {
   const members = yield* listWorkspacePaths(yield* listMemberPatterns(root), root);
@@ -95,22 +77,7 @@ export function* listTestFiles(root: URL): Operation<string[]> {
       files.push(file);
     }
   }
-  return [...files, ...(yield* listMarkdownSuites(root))].sort();
-}
-
-function* listMarkdownSuites(root: URL): Operation<string[]> {
-  const directory = new URL(MARKDOWN_SUITES, root);
-  if (!(yield* exists(directory))) {
-    return [];
-  }
-  const suites: string[] = [];
-  for (const entry of yield* each(walk(directory, { maxDepth: 0, includeDirs: false }))) {
-    if (entry.isFile && !entry.isSymlink && isMarkdownSuite(entry.name)) {
-      suites.push(`${MARKDOWN_SUITES}${entry.name}`);
-    }
-    yield* each.next();
-  }
-  return suites;
+  return files.sort();
 }
 
 /**
@@ -123,9 +90,7 @@ function* listMarkdownSuites(root: URL): Operation<string[]> {
  */
 export function* applicableTestFiles(runtime: Runtime, root: URL): Operation<string[]> {
   const skip = new Set(exclusions[runtime].map((entry) => entry.path));
-  return (yield* listTestFiles(root)).filter(
-    (file) => !skip.has(file) && !isManualOnlyTestFile(file),
-  );
+  return (yield* listTestFiles(root)).filter((file) => !skip.has(file));
 }
 
 function posix(path: string): string {

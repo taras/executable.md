@@ -80,7 +80,6 @@ const DEAD_REGISTRY = "http://127.0.0.1:9/";
  * - `targets-cli`: CLI children started from source.
  * - `expand`: Core and the generated Markdown boundary.
  * - `markdown`: the HTML packages only Web depends on.
- * - `xmd-artifact`: Workflow and its vendored storage.
  * - `adapter-vendor`: the generated Claude payload, byte for byte.
  * - `Props.test.md`: a Markdown suite.
  *
@@ -93,7 +92,6 @@ export const TEST_FILES = [
   "packages/cli/tests/targets-cli.test.ts",
   "packages/core/tests/expand.test.ts",
   "packages/web/tests/markdown.test.ts",
-  "packages/workflow/tests/xmd-artifact.test.ts",
   "scripts/tests/adapter-vendor.test.ts",
   "packages/cli/tests/document-suites/props/Props.test.md",
 ];

@@ -34,6 +34,13 @@ const BINARY = path.join(ROOT, "dist", "xmd");
 const FIXTURE = path.join(ROOT, "packages/cli/tests/fixtures/plugins/external.mjs");
 const TIMEOUT = 120_000;
 
+/**
+ * The scratch Plugin's own name, written into a temporary tree. Nothing the
+ * binary embeds can contain it, which is what makes "carries none of it"
+ * provable by reading the binary.
+ */
+const MARKER = "compiled-directory-plugin";
+
 /** Run the compiled binary somewhere that is not the checkout. */
 function* runBinary(
   args: readonly string[],
@@ -230,30 +237,69 @@ describe("compiled xmd", { sanitizeOps: false, sanitizeResources: false }, () =>
 });
 
 describe(
-  "compiled xmd with the workflow Plugin",
+  "compiled xmd with a Plugin a directory names",
   { sanitizeOps: false, sanitizeResources: false },
   () => {
-    it("loads the Plugin a relative directory names, and carries none of it", function* () {
+    /**
+     * A relative directory selects the entry module its own `package.json`
+     * declares, ahead of a same-named sibling file — and the binary carries
+     * none of it. The scratch tree is what proves the second half: a marker
+     * written here cannot already be inside a binary compiled before it.
+     */
+    it("selects the directory's declared entry over a same-named sibling, and carries none of it", function* () {
       if (!(yield* exists(BINARY))) {
         throw new Error(`${BINARY} is missing — run \`deno task build\` before this case`);
       }
-      // From the checkout root, because that is where the invocation is written.
-      const plugin = "--plugin=./packages/workflow";
-      const run = yield* runBinary([plugin, "run", "--eval", "document body"], ROOT);
-      expect(run.stderr).toBe("");
-      expect(run.code).toBe(0);
-      expect(run.stdout).toContain("document body");
+      yield* useElsewhere(function* (dir) {
+        const announcing = (marker: string) =>
+          [
+            `console.error(${JSON.stringify(`${marker}: loaded`)});`,
+            "export default {",
+            `  name: ${JSON.stringify(marker)},`,
+            "  // deno-lint-ignore require-yield",
+            "  *install(request) {",
+            `    console.error(${JSON.stringify(`${marker}: installed for `)} + request.command);`,
+            "    return undefined;",
+            "  },",
+            "};",
+            "",
+          ].join("\n");
 
-      // Installing it reads where runs are kept, which nothing in the stock
-      // binary does, so this refusal can only come from the Plugin.
-      const environment = { XMD_WORKFLOW_RUNS: "relative" };
-      const refused = yield* runBinary([plugin, "run", "--eval", "x"], ROOT, environment);
-      expect(refused.code).toBe(1);
-      expect(refused.stderr).toContain("a storage root must be absolute");
+        yield* ensureDir(path.join(dir, "selected"));
+        yield* writeTextFile(
+          path.join(dir, "selected/package.json"),
+          '{ "type": "module", "main": "./entry.mjs" }\n',
+        );
+        yield* writeTextFile(path.join(dir, "selected/entry.mjs"), announcing(MARKER));
+        yield* writeTextFile(path.join(dir, "selected.mjs"), announcing(`${MARKER}-sibling`));
 
-      const stock = yield* runBinary(["run", "--eval", "x"], ROOT, environment);
-      expect(stock.code).toBe(0);
-      expect((yield* readTextFile(BINARY)).includes("XMD_WORKFLOW_RUNS")).toBe(false);
+        const run = yield* runBinary(["--plugin=./selected", "run", "doc.md", "--raw"], dir);
+        expect(run.code).toBe(0);
+        expect(run.stdout).toContain("document body");
+        expect(run.stderr).toContain(`${MARKER}: loaded`);
+        expect(run.stderr).toContain(`${MARKER}: installed for run`);
+        expect(run.stderr).not.toContain(`${MARKER}-sibling`);
+
+        // A stock invocation names no Plugin, so neither marker is announced,
+        // and the binary itself carries neither module.
+        const stock = yield* runBinary(["run", "doc.md", "--raw"], dir);
+        expect(stock.code).toBe(0);
+        expect(stock.stderr).not.toContain(MARKER);
+        expect((yield* readTextFile(BINARY)).includes(MARKER)).toBe(false);
+      });
+    });
+
+    it("refuses a directory with no Plugin entry module", function* () {
+      if (!(yield* exists(BINARY))) {
+        throw new Error(`${BINARY} is missing — run \`deno task build\` before this case`);
+      }
+      yield* useElsewhere(function* (dir) {
+        yield* ensureDir(path.join(dir, "vacant"));
+        yield* writeTextFile(path.join(dir, "vacant/notes.txt"), "no module here\n");
+        const refused = yield* runBinary(["--plugin=./vacant", "run", "doc.md", "--raw"], dir);
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("is a directory with no Plugin entry module");
+      });
     });
   },
 );

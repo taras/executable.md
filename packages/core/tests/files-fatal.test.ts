@@ -276,14 +276,13 @@ describe("Tier FF — Files infrastructure failure", () => {
 
   // FF2: the same for every other form. Each stops at its first Files call.
   //
-  // `<Dir>` belongs to `@executablemd/workflow`, which depends on core rather
-  // than the other way round, so the element itself cannot be expanded here.
-  // What can be — and what FF2 is actually about — is the one call it makes:
+  // `<Dir>` is protected, so the element itself cannot be expanded here. What
+  // can be — and what FF2 is actually about — is the one call it makes:
   // `ensureDirectory` through the engine's door, with no provider installed.
   // `<Ensures>` performs exactly that and nothing else, so an absent provider
   // reaches this suite by the same path the real component would take. That the
-  // shipped `<Dir>` makes this call and no other is asserted where `<Dir>`
-  // lives.
+  // shipped `<Dir>` makes this call and no other is asserted by
+  // `fixed-filesystem-components.test.ts`.
   {
     const name =
       "FF2: read, delete, ensureDirectory, Glob and TempDir all stop at their first provider call";

@@ -448,8 +448,7 @@ caller already treats a failure as "not installed" and goes on to package exec.
 `runtime.js` resolves the ACPX CLI to start a queue owner, but only in the shared
 runtime, which is not an XMD provider.
 
-`packages/workflow/tests/host/remote-origin.test.ts` opens a session from a remote
-origin, and `released-runtime.test.ts` holds the version a file reports.
+`released-runtime.test.ts` holds the version a file reports.
 
 ## Released workflow-role tool controls (#1243)
 
@@ -458,9 +457,9 @@ since 0.25.0) forwards `sessionOptions.disallowedTools` to Claude's SDK option
 on new, loaded and resumed sessions and retains it as `disallowed_tools` beside
 the session environment. Normalization, record readback, queue requests and
 queue-owner startup keep that field, so a cold reconnect reapplies it without
-the caller supplying it again. No local deny-list patch remains. The
-`claude-workflow-role` CLI profile selects these options for workflow roles.
-Ordinary interactive sessions retain their original defaults.
+the caller supplying it again. No local deny-list patch remains. No CLI profile
+selects these options; ordinary interactive sessions retain their original
+defaults.
 
 ## Packaging adaptations and maintenance
 

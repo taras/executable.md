@@ -775,53 +775,6 @@ Registering a provider only makes a factory **resolvable**; it does not install
 that provider into the `Agent` Api. Operations still report a missing provider
 until one is installed as a root provider or by AgentProvider.
 
-### Claude workflow-role profile
-
-The CLI registers `claude-workflow-role` alongside ordinary `acpx`. The
-adversarial workflow selects this provider only around Claude role calls,
-including foundation, document preparation, independent review and its completion
-and response-only correction turns. It uses the same carried adapter, session
-store and host identity coordination as ordinary calls. Interactive Sidekick
-configuration is unchanged.
-
-The profile sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` in the child session
-environment and supplies `disallowedTools: ["ScheduleWakeup", "Monitor"]`
-through ACPX to Claude's supported SDK option. The released ACPX runtime
-retains the deny list with the session's creation options, restores it on
-reconnect and carries it through IPC; no local vendor patch supplies it. These settings remove the native shell/subagent background parameter,
-disable automatic shell backgrounding and deny both tools. Other background
-services and MCP tasks can still be available. The role still owns every process
-it starts and must join it before returning its result. A foreground timeout
-fails the command and leaves the role result unaccepted.
-
-Session creation options do not retrofit an existing conversation. Before ensure
-or prompt, a provider with an explicit deny list compares that list and every
-selected environment value with the retained session options. A missing or
-different value refuses rather than silently reconfiguring, replacing or
-resetting the session. Fresh sessions record these settings on creation.
-
-### Diagnostic profile
-
-The CLI registers `diagnostic-acpx` for the standalone problem-solver phase.
-The provider resolves the working tree root, Git directory and common Git
-directory in the scoped directory when it is installed. It starts the carried
-Claude or Codex adapter inside a process sandbox that denies writes to those
-resolved directories. The restriction also applies to tools the agent starts.
-On macOS the provider uses `sandbox-exec`. On Linux it uses Bubblewrap with a
-private PID namespace, a private `/dev` for terminal allocation, and read-only
-mounts for those directories. The provider checks that the sandbox starts before
-inspecting model options. Unsupported hosts and failed sandbox setup stop
-dispatch before any agent is started.
-The Codex adapter runs tools under the outer process sandbox. The provider
-selects the adapter mode that avoids applying a second sandbox to those tools.
-
-The profile denies ACP permission requests, supplies no ACP MCP servers and
-uses its sandboxed adapter command for session resolution. A diagnostic
-continuation requires its recorded identity. Native launch and client-native
-attachment are unavailable in this profile. The source protection applies to
-the diagnostic processes. The workflow itself owns evidence and result
-publication outside the checkout.
-
 ### Seeded configuration
 
 `installAgentComponents({ defaultAgent, permissionMode })` seeds the
@@ -2351,6 +2304,20 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   different resolved agent. The provider keeps that object for the session's
   life, so a second Session element naming the same session is answered with it
   and a Prompt given it is acting on the thing that was pinned.
+
+  **Creation settings do not retrofit a retained conversation.** A host that
+  supplies `AcpxProviderDependencies.newSessionOptions.disallowedTools` is
+  stating settings a conversation can only be created with, so the provider
+  compares them with the retained record before any ensure reaches the runtime
+  and before any turn starts. The record's `acpx.session_options` must carry
+  exactly that deny list, in that order, and every environment value the host
+  selected in `newSessionOptions.env` must already stand there under the same
+  name; other retained values are not consulted. A difference in either throws
+  `AcpxSessionPolicyError` rather than reconfiguring, replacing or resetting the
+  conversation — the retained session is preserved. A session key with no
+  retained record is new: nothing is compared, and creation records these
+  settings so a later reconnect compares against them. A host that supplies no
+  deny list is not asking for this check, and construction is unchanged.
 
 - **Creation.** The first subscribed Prompt constructs a new ACP session. An
   adapter declaring `acceptance: "first-turn-acceptance"` uses the stronger

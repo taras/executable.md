@@ -4880,7 +4880,7 @@ makes no managed root, reads no credential and grants nothing: the provider and
 its permissions apply to a default tracker as they do to a written one. A filing
 inside an `<IssueTracker>` and every read look for no checkout, so both work
 wherever you started the REPL. Other hosts have no default. A filing under
-`xmd run` or in a workflow needs its `<IssueTracker>`.
+`xmd run` or in a retaining run needs its `<IssueTracker>`.
 
 `<Issue url=… />` reads one and binds the fields every tracker has: the URL, the
 title, the description, the tags and the assignee. Both are the ordinary

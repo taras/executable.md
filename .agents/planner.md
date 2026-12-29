@@ -7,9 +7,8 @@ accepted work easier. Reuse one conversation through design, repair and review.
 
 ## Applies to
 
-Repository planning, API implementation and review assignments. The adversarial
-implementation workflow uses Opus for this role. Repository instructions and
-accepted product decisions remain authoritative.
+Repository planning, API implementation and review assignments. Repository
+instructions and accepted product decisions remain authoritative.
 
 The Sidekick running Codex authors and applies PR and issue titles and
 descriptions. Do not draft, create or edit that metadata. Return technical

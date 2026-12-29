@@ -4,8 +4,6 @@
     "scripts/tests/fixtures",
     ".xmd-eval",
     "**/npm",
-    "packages/workflow/vendor/cloudflare-computer-dofs/upstream",
-    "packages/workflow/vendor/cloudflare-computer-dofs/generated/**/*.d.ts",
     "packages/acp/vendor/acpx/upstream",
     "packages/acp/vendor/acpx/generated/**/*.d.ts"
   ],
@@ -72,7 +70,6 @@
     "weights:measure": "deno run --allow-all scripts/measure-test-weights.ts",
     "test": "deno run --allow-all --frozen scripts/deno-tests.ts",
     "verify": "deno run --allow-all --node-modules-dir=none --cached-only --frozen scripts/preflight.ts scripts/verify.ts",
-    "vendor:verify": "deno run --allow-read --allow-write=/tmp --allow-env --allow-run --cached-only --frozen scripts/verify-cloudflare-dofs.ts",
     "check": "deno check --frozen",
     "check:jsr": "deno publish --dry-run --allow-dirty"
   }

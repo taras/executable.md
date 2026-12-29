@@ -1,12 +1,9 @@
 /**
  * A GitHub that answers pull-request and issue calls, without a network.
  *
- * One store, two ways to reach it. Most suites install {@link fakeGitHubAccess}
- * and drive the adapter directly, which keeps every assertion deterministic and
- * lets a test count exactly how many requests were made and refuse the ones it
- * wants to fail. The crash suite needs a second process to reach the same
- * GitHub, so {@link useGitHubServer} puts the identical handler behind a real
- * `node:http` listener on an ephemeral port.
+ * Suites install {@link fakeGitHubAccess} and drive the adapter directly, which
+ * keeps every assertion deterministic and lets a test count exactly how many
+ * requests were made and refuse the ones it wants to fail.
  *
  * The store is a small model of the part of GitHub this adapter uses: open and
  * closed pull requests filtered by head and base, one creation that refuses a
@@ -16,10 +13,7 @@
  * does — which is the state the adapter's `pull_request` filter exists for.
  */
 
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-import { each, ensure, type Operation, resource, until, useScope } from "effection";
-import { fromReadable } from "@effectionx/node";
+import type { Operation } from "effection";
 import type {
   GitHubAccess,
   GitHubHttpRequest,
@@ -637,63 +631,4 @@ export function mutations(store: GitHubStore): string[] {
           ? "patch"
           : "create",
     );
-}
-
-/**
- * The same GitHub, behind a real listener another process can reach.
- *
- * `port: 0` so concurrent suites cannot share one, and every connection is
- * closed on teardown: a spare connection a client pool opened and never used
- * would otherwise keep `close()` waiting.
- */
-export function useGitHubServer(store: GitHubStore): Operation<string> {
-  return resource(function* (provide) {
-    // Each request body is read by a task of this server's own scope, so
-    // tearing the server down ends the reads still in progress rather than
-    // leaving their listeners on sockets it is about to destroy. `fromReadable`
-    // is the scope-bound adapter for that: it attaches and detaches the
-    // stream's own handlers with the task.
-    const scope = yield* useScope();
-    const server = createServer((incoming: IncomingMessage, outgoing: ServerResponse) => {
-      scope.run(function* () {
-        const chunks: Uint8Array[] = [];
-        for (const chunk of yield* each(fromReadable(incoming))) {
-          chunks.push(chunk);
-          yield* each.next();
-        }
-
-        const headers: Record<string, string> = {};
-        for (const [name, value] of Object.entries(incoming.headers)) {
-          headers[name === "authorization" ? "Authorization" : name] = String(value);
-        }
-        let answer: GitHubHttpResponse;
-        try {
-          answer = respond(store, {
-            method:
-              incoming.method === "POST" ? "POST" : incoming.method === "PATCH" ? "PATCH" : "GET",
-            url: `http://localhost${incoming.url ?? "/"}`,
-            headers,
-            body: Buffer.concat(chunks).toString("utf8"),
-          });
-        } catch {
-          outgoing.destroy();
-          return;
-        }
-        outgoing.writeHead(answer.status, {
-          "content-type": "application/json",
-          ...(answer.link === undefined ? {} : { link: answer.link }),
-        });
-        outgoing.end(answer.body);
-      });
-    });
-
-    yield* until(new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve())));
-    yield* ensure(function* () {
-      server.closeAllConnections();
-      yield* until(new Promise<void>((resolve) => server.close(() => resolve())));
-    });
-
-    const address = server.address() as AddressInfo;
-    yield* provide(`http://127.0.0.1:${address.port}`);
-  });
 }

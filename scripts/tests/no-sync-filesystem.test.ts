@@ -25,7 +25,6 @@ const LINTED = ["packages", "scripts"];
 const UNLINTED = [
   `${path.sep}npm${path.sep}`,
   path.join("scripts", "tests", "fixtures"),
-  path.join("packages", "workflow", "vendor", "cloudflare-computer-dofs"),
   `${path.sep}node_modules${path.sep}`,
 ];
 
@@ -96,11 +95,6 @@ describe("local/no-sync-filesystem", () => {
    */
   it("reports node:fs through default, namespace, named and aliased imports", function* () {
     expect(yield* reported("sync-node-filesystem.ts")).toEqual([10, 11, 12, 17, 18, 23, 24]);
-  });
-
-  /** The repository's own synchronous filesystem, by module and export. */
-  it("reports the vendored DOFS filesystem bindings", function* () {
-    expect(yield* reported("sync-dofs-filesystem.ts")).toEqual([7, 8]);
   });
 
   it("accepts synchronous functions that no filesystem binding names", function* () {

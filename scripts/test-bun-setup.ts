@@ -1532,15 +1532,19 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           );
         }
 
-        // 5. Stock behavior without Workflow plugin.
-        const stockWf = await runBin(fullBinPath, ["syntax", "Workflow"], "stock-no-workflow");
-        if (stockWf.status === 0) {
+        // 5. A name the catalog does not carry is refused.
+        const unknown = await runBin(
+          fullBinPath,
+          ["syntax", "NotAConstruct"],
+          "stock-unknown-construct",
+        );
+        if (unknown.status === 0) {
           throw new Error(
             formatFailureContext(
-              "binary:stock-no-workflow",
+              "binary:stock-unknown-construct",
               host.target,
-              stockWf,
-              "stock binary unexpectedly included Workflow",
+              unknown,
+              "stock binary answered for a construct it does not carry",
             ),
           );
         }
@@ -1559,34 +1563,34 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
         }
 
         // 7. Selected Plugin resolution including #1877 directory-over-sibling.
-        await ensureDir(join(elsewhereDir, "packages/workflow"));
+        await ensureDir(join(elsewhereDir, "packages/extension"));
         await ensureDir(join(elsewhereDir, "vacant"));
         await writeFile(join(elsewhereDir, "plugin-doc.md"), "root-result\n");
         await writeFile(
-          join(elsewhereDir, "packages/workflow/package.json"),
+          join(elsewhereDir, "packages/extension/package.json"),
           '{ "type": "module", "main": "./plugin.js" }\n',
         );
         await writeFile(
-          join(elsewhereDir, "packages/workflow/plugin.js"),
-          announcingPluginSource("workflow-directory"),
+          join(elsewhereDir, "packages/extension/plugin.js"),
+          announcingPluginSource("extension-directory"),
         );
         await writeFile(
-          join(elsewhereDir, "packages/workflow.js"),
-          announcingPluginSource("workflow-sibling"),
+          join(elsewhereDir, "packages/extension.js"),
+          announcingPluginSource("extension-sibling"),
         );
         await writeFile(join(elsewhereDir, "vacant/notes.txt"), "no module here\n");
         await writeFile(join(elsewhereDir, "vacant.js"), announcingPluginSource("vacant-sibling"));
 
         const pluginPos = await runBin(
           fullBinPath,
-          ["--plugin=./packages/workflow", "run", "plugin-doc.md", "--raw"],
+          ["--plugin=./packages/extension", "run", "plugin-doc.md", "--raw"],
           "plugin-dir-positive",
         );
         if (
           pluginPos.status !== 0 ||
           pluginPos.stdout.trim() !== "root-result" ||
-          !pluginPos.stderr.includes("workflow-directory: loaded") ||
-          pluginPos.stderr.includes("workflow-sibling")
+          !pluginPos.stderr.includes("extension-directory: loaded") ||
+          pluginPos.stderr.includes("extension-sibling")
         ) {
           throw new Error(
             formatFailureContext(

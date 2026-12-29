@@ -26,9 +26,7 @@
  * - a synchronous member of `Deno.stdin`, `Deno.stdout` or `Deno.stderr`, and
  *   of a descriptor a `Deno.openSync` or `Deno.createSync` call bound directly;
  * - anything imported from `node:fs`, whether as a named import, an aliased
- *   named import, or a member of a default or namespace import; and
- * - the synchronous filesystem functions the vendored Cloudflare DOFS
- *   filesystem exports, which are the repository's own equivalents.
+ *   named import, or a member of a default or namespace import.
  *
  * A member may be named by a string literal — `fs["readFileSync"]` reads the
  * same binding `fs.readFileSync` does.
@@ -51,8 +49,6 @@
  * here.
  */
 const NODE_FS = new Set(["fs", "node:fs"]);
-
-const DOFS = "vendor/cloudflare-computer-dofs/generated/fs/";
 
 /** Filesystem members of the `Deno` global, by the surface each one touches. */
 const DENO_MEMBERS = new Set([
@@ -148,27 +144,10 @@ const NODE_MEMBERS = new Set([
   "writevSync",
 ]);
 
-/** The synchronous filesystem functions the vendored DOFS filesystem exports. */
-const DOFS_MEMBERS = new Set([
-  "createFileSync",
-  "openWriteBufferForCreateSync",
-  "openWriteBufferSync",
-  "readRangeSync",
-  "releaseWriteBufferSync",
-  "truncateFileSync",
-  "writeFileRangesSync",
-  "writeFileSync",
-  "writeRangeSync",
-]);
-
 /** The member set a module specifier's synchronous filesystem surface belongs to, or null. */
 function surfaceOf(source) {
   if (NODE_FS.has(source)) {
     return NODE_MEMBERS;
-  }
-
-  if (source.includes(DOFS)) {
-    return DOFS_MEMBERS;
   }
 
   return null;

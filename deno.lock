@@ -2252,7 +2252,8 @@
         "gifenc",
         "playwright",
         "upng-js"
-      ]
+      ],
+      "deprecated": true
     },
     "@termless/xtermjs@0.10.2_@termless+core@0.10.2": {
       "integrity": "sha512-FhQ7eCiokMlS5U7x4P+pTl48sDGZsuBiLhBw/9yKZarq24IviUgERHnOouoQHmtzCmc//jiX6SP4Axbg4cLB/g==",
@@ -4484,21 +4485,6 @@
             "npm:rehype-stringify@10.0.1",
             "npm:remark-rehype@11.1.2",
             "npm:remark@15.0.1"
-          ]
-        }
-      },
-      "packages/workflow": {
-        "packageJson": {
-          "dependencies": [
-            "npm:@effectionx/context-api@0.6.0",
-            "npm:@effectionx/converge@0.1.4",
-            "npm:@effectionx/fs@0.3.0",
-            "npm:@effectionx/node@0.2.5",
-            "npm:@effectionx/process@0.8.1",
-            "npm:@effectionx/stream-helpers@0.8.3",
-            "npm:@effectionx/timebox@0.4.3",
-            "npm:effection@4.1.0",
-            "npm:zod@^4.3.6"
           ]
         }
       },

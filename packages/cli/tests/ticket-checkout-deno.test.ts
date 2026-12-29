@@ -1,7 +1,7 @@
 /**
- * `<Ticket.Checkout>`, the adversarial workflow's read of HEAD and tracked
- * changes, run as the actual Markdown component from its include directory
- * under the ordinary run's repository provider.
+ * `<Ticket.Checkout>`, a two-comparison read of HEAD and tracked changes, run
+ * as the actual Markdown component from its include directory under the
+ * ordinary run's repository provider.
  *
  * The staged and unstaged reads are independent: each owns its containment and
  * private index. The first case holds every read until both have entered, so a
@@ -42,9 +42,7 @@ import { actionProbe, capturingProbe } from "../../git/tests/support/observation
 
 const OWNER = "packages/cli/tests/ticket-checkout-deno.test.ts";
 
-const COMPONENTS = fileURLToPath(
-  new URL("../../../examples/adversarial-implementation/components", import.meta.url),
-);
+const COMPONENTS = fileURLToPath(new URL("fixtures/checkout-components", import.meta.url));
 
 interface Checkout {
   readonly root: string;

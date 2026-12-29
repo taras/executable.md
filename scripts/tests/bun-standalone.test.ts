@@ -19,7 +19,12 @@
  * `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts`.
  *
  * The REPL row needs a POSIX terminal, so on Windows this suite runs no terminal
- * engine.
+ * engine. The two settlement rows ask whether an invocation that owns
+ * subprocesses ever fails to return. They read process groups and process state
+ * to answer, and hold the executable by its own handle so that a run wedged in
+ * its own shutdown is reported at the row's deadline instead of being waited on.
+ * Windows owns a child through an addon and a helper program instead, so they
+ * run on POSIX and the row above them covers what Windows stops.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
@@ -32,16 +37,18 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
+import { spawn as spawnChild } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
+import { exec, Stdio } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { scoped, until, withResolvers } from "effection";
+import { ensure, scoped, sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
@@ -192,8 +199,392 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
   };
 }
 
+/** How long a settlement row waits for the invocation to reach its command. */
+const STARTUP_BOUND = 30_000;
+
+/** How long a forced stop has to bring the invocation's own output to an end. */
+const STOP_BOUND = 5_000;
+
+/** What the document puts around the capture its command settled with. */
+const CAPTURE_OPEN = "CAPTURE-BEGIN";
+const CAPTURE_CLOSE = "CAPTURE-END";
+
+/** What a launched invocation came to, once its own output had ended with it. */
+interface Closed {
+  readonly code: number | null;
+  readonly signal: string | null;
+}
+
+/** One invocation a settlement row holds by its own handle. */
+interface Launched {
+  /** The invocation's own id. No other id is ever signalled. */
+  readonly pid: number;
+  /** Each channel's text so far. */
+  output(): { readonly stdout: string; readonly stderr: string };
+  /**
+   * What the handle itself says about the invocation right now.
+   *
+   * Read straight off the native handle, so a report can carry it with no
+   * subprocess standing between the row and its own failure.
+   */
+  state(): string;
+  /**
+   * Wait up to `within` ms for this invocation to close, or answer nothing.
+   *
+   * The wait is on a handle's event, not on the launch, so a deadline that
+   * expires leaves the invocation exactly where it was and the row still
+   * holding it. Nothing here can unwind the launch, which is the whole point:
+   * the row has to be able to report a hang.
+   */
+  settle(within: number): Operation<Closed | undefined>;
+  /** Ask it to stop the way a keyboard does. */
+  interrupt(): void;
+}
+
+/**
+ * Launch the executable and hold its own handle for the row.
+ *
+ * The suite's `run` is the right shape for a command that finishes: it hands the
+ * launch to `@effectionx/process` and bounds the whole thing with `timebox`. A
+ * row about an invocation that might never finish cannot use it. Cancelling that
+ * race unwinds the launch, and the pinned finalizer there signals and then waits
+ * on the output pumps with no deadline of its own — so a run wedged in its own
+ * shutdown would wedge the row that was trying to report it. Escalating is not
+ * the finalizer's either, so a shutdown stuck behind its own `SIGTERM` handler
+ * would swallow the one it is sent.
+ *
+ * `scripts/lib/bun-producer-process.ts` already owns a bounded POSIX group for
+ * the producers, but it ends the whole process when settlement cannot be proved
+ * ([DEC-039](../../specs/decisions.md#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline)).
+ * That is right for a producer holding scratch somebody is about to delete, and
+ * wrong here, where it would take the test runner down with the report.
+ *
+ * So this holds the handle itself. Every wait below is bounded, every signal
+ * goes to this handle's own id rather than to a group, and a document's own
+ * processes are only ever read — never signalled — so no failure path can reach
+ * them and none of this can make an assertion pass.
+ */
+function* useLaunched(
+  binary: string,
+  args: readonly string[],
+  xmd: Elsewhere,
+): Operation<Launched> {
+  let out = "";
+  let err = "";
+  const fromStdout = new TextDecoder();
+  const fromStderr = new TextDecoder();
+  const closed = withResolvers<Closed>();
+  let settled: Closed | undefined;
+  // Declared before the cleanup below and assigned after it: `yield* ensure` is
+  // itself a suspension, so an invocation that existed before its release was
+  // registered could be stranded by a halt landing in between.
+  let child: ChildProcess | undefined;
+
+  const onStdout = (bytes: Uint8Array): void => {
+    out += fromStdout.decode(bytes, { stream: true });
+  };
+  const onStderr = (bytes: Uint8Array): void => {
+    err += fromStderr.decode(bytes, { stream: true });
+  };
+  // `close`, and nothing else: the process having ended says nothing about the
+  // output it was given, and that output is what these rows are about.
+  const onClose = (code: number | null, signal: string | null): void => {
+    settled = { code, signal };
+    closed.resolve(settled);
+  };
+  // A launch that never happened closes through this instead, so every wait
+  // below still has an end.
+  const onError = (error: Error): void => {
+    err += `${error.message}\n`;
+    onClose(null, null);
+  };
+
+  /**
+   * Exit and close are different events, and the gap between them is this
+   * suite's whole subject: a process can be gone while output it handed on is
+   * still open. In that gap the machine may already have given its number to
+   * somebody else, so nothing is signalled by number. `ChildProcess.kill`
+   * delivers through the handle's own reference and answers `false` once that
+   * has gone, and `exitCode`/`signalCode` say the same thing before it is
+   * asked. One `SIGKILL` and no escalation, so the single-delivery limit on a
+   * handle never applies.
+   */
+  function* forceStop(handle: ChildProcess): Operation<string> {
+    // `SIGKILL`, not `SIGTERM`: this runs when an invocation is already failing
+    // to finish, and the shutdown that is failing is the one a `SIGTERM` would
+    // be delivered to.
+    const delivery =
+      handle.exitCode === null && handle.signalCode === null
+        ? handle.kill("SIGKILL")
+          ? "SIGKILL delivered"
+          : "SIGKILL reached nothing"
+        : `it had already exited (code ${handle.exitCode}, signal ${handle.signalCode})`;
+    const ended = yield* timebox(STOP_BOUND, () => closed.operation);
+    if (!ended.timeout) {
+      return `${delivery}, and it closed`;
+    }
+    // Something this row does not own still holds that output open. Whatever
+    // was going to be reported has already been taken, so the read handles go
+    // now rather than leaving the row attached to writers it cannot reach.
+    handle.stdout?.destroy();
+    handle.stderr?.destroy();
+    return `${delivery}, and its output was still open ${STOP_BOUND}ms later`;
+  }
+
+  // The finalizer owns forced cleanup, and is the only thing that calls it.
+  // Effection releases a scope once — on success, on a row's failure and on a
+  // halt from outside — so one attempt exists and there is no second one to
+  // reconcile with it. A row never asks for cleanup, so no report can race one.
+  yield* ensure(function* () {
+    if (child === undefined) {
+      return;
+    }
+    try {
+      // Reported, never thrown: a row that reaches here with an invocation
+      // still open is already carrying its own error, and that is the one worth
+      // keeping.
+      if (settled === undefined) {
+        console.error(`stopping the invocation this row left running: ${yield* forceStop(child)}`);
+      }
+    } finally {
+      child.stdout?.off("data", onStdout);
+      child.stderr?.off("data", onStderr);
+      child.off("error", onError);
+      child.off("close", onClose);
+    }
+  });
+
+  child = spawnChild(binary, [...args], {
+    detached: true,
+    cwd: xmd.directory,
+    env: { ...environment(xmd.directory), ...xmd.packages },
+    stdio: "pipe",
+  });
+  child.stdout?.on("data", onStdout);
+  child.stderr?.on("data", onStderr);
+  child.on("error", onError);
+  child.on("close", onClose);
+
+  // A launch with no id is a launch that did not happen, and every id below is
+  // this one. Refusing here keeps that out of the rows, where a placeholder
+  // would be read back as a process and signalled as one.
+  const handle = child;
+  const pid = handle.pid;
+  if (pid === undefined) {
+    throw new Error(`the standalone executable reported no process id for ${args.join(" ")}`);
+  }
+  return {
+    pid,
+    output: () => ({
+      stdout: out + fromStdout.decode(undefined, { stream: true }),
+      stderr: err + fromStderr.decode(undefined, { stream: true }),
+    }),
+    state: () =>
+      settled === undefined
+        ? `exit code ${handle.exitCode}, signal ${handle.signalCode}, output still open`
+        : `closed with code ${settled.code} and signal ${settled.signal}`,
+    *settle(within) {
+      if (settled !== undefined) {
+        return settled;
+      }
+      const ended = yield* timebox(within, () => closed.operation);
+      return ended.timeout ? undefined : ended.value;
+    },
+    interrupt: () => {
+      handle.kill("SIGINT");
+    },
+  };
+}
+
+/** What one channel carried, delimited, for a failure that has to say what it saw. */
+function delimited(output: { readonly stdout: string; readonly stderr: string }): string {
+  return ["--- stdout ---", output.stdout, "--- stderr ---", output.stderr, "--- end ---"].join(
+    "\n",
+  );
+}
+
+/** What the document rendered between its own delimiters. */
+function captureIn(rendered: string): string {
+  const from = rendered.indexOf(CAPTURE_OPEN);
+  const to = rendered.indexOf(CAPTURE_CLOSE, from + CAPTURE_OPEN.length);
+  if (from < 0 || to < 0) {
+    throw new Error(`the command's capture is not delimited in ${JSON.stringify(rendered)}`);
+  }
+  return rendered.slice(from + CAPTURE_OPEN.length, to);
+}
+
+/** How long an interrupted invocation has to return before the row reports it. */
+const CANCELLATION_BOUND = 20_000;
+
+/**
+ * How long a signalled group has to disappear.
+ *
+ * Bounded rather than instantaneous: a group ends together, so the kernel may
+ * still be reaping one member as the invocation that owned it returns.
+ */
+const SETTLEMENT_BOUND = 5_000;
+
+/** Where a settlement row's own processes write what they did. */
+const RECORD = "settlement.txt";
+
+/** How long the grandchild of a completing run outlives its parent. */
+const LINGER = 3;
+
+/** What one listed process is, for a row asking whether its own are gone. */
+interface Listed {
+  /** The process group it belongs to, which for an owned child is its own id. */
+  readonly group: number;
+  /** It has ended and is waiting to be reaped, which is settled, not running. */
+  readonly ended: boolean;
+}
+
+/**
+ * Every process this machine lists, by id.
+ *
+ * One `ps` rather than one call per id: asking about an id nothing is using is
+ * an error on one of these targets and silence on another, while the whole
+ * table answers every question a row has at once. A zombie is a process that
+ * has ended and has not been waited for, so `Z` is settled rather than running
+ * — the POSIX command owner of
+ * [DEC-039](../../specs/decisions.md#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline)
+ * filters the same state for the same reason.
+ */
+function* processes(): Operation<Map<number, Listed>> {
+  const listed = yield* scoped(function* () {
+    // The table is this row's own question, not something it is displaying, so
+    // it stops here instead of reaching the suite's output.
+    yield* Stdio.around({
+      // deno-lint-ignore require-yield
+      *stdout() {},
+      // deno-lint-ignore require-yield
+      *stderr() {},
+    });
+    return yield* exec("ps", {
+      arguments: ["-A", "-o", "pid=", "-o", "pgid=", "-o", "stat="],
+      env: { ...process.env, LC_ALL: "C" },
+    }).join();
+  });
+  if (listed.code !== 0) {
+    throw new Error(`ps exited ${listed.code}: ${listed.stderr}`);
+  }
+  const table = new Map<number, Listed>();
+  for (const line of listed.stdout.split("\n")) {
+    const columns = /^(\d+)\s+(\d+)\s+(\S+)/.exec(line.trim());
+    if (columns !== null) {
+      table.set(Number(columns[1]), {
+        group: Number(columns[2]),
+        ended: columns[3].startsWith("Z"),
+      });
+    }
+  }
+  return table;
+}
+
+/** Which of these processes is still running, in the order they were given. */
+function* stillRunning(ids: readonly number[]): Operation<number[]> {
+  const table = yield* processes();
+  const live: number[] = [];
+  for (const id of ids) {
+    const listed = table.get(id);
+    if (listed !== undefined && !listed.ended) {
+      live.push(id);
+    }
+  }
+  return live;
+}
+
+/** The same question, given a bounded chance to come back empty. */
+function* waitForSettlement(ids: readonly number[]): Operation<number[]> {
+  const deadline = Date.now() + SETTLEMENT_BOUND;
+  let live = yield* stillRunning(ids);
+  while (live.length > 0 && Date.now() < deadline) {
+    yield* sleep(50);
+    live = yield* stillRunning(ids);
+  }
+  return live;
+}
+
+/**
+ * Wait for the record the invocation's own processes write, with every line a
+ * row needs before it can act.
+ *
+ * This is how a settlement row knows the command ran at all: assertions about
+ * processes that never started would otherwise pass on an invocation that did
+ * nothing, and an interrupt would land on nothing to interrupt.
+ */
+function* waitForRecord(path: string, required: readonly string[]): Operation<string> {
+  const deadline = Date.now() + STARTUP_BOUND;
+  let written = "";
+  for (;;) {
+    written = (yield* exists(path)) ? yield* readTextFile(path) : "";
+    if (required.every((line) => written.includes(line))) {
+      return written;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `the invocation never recorded ${JSON.stringify(required)}; it wrote ${JSON.stringify(written)}`,
+      );
+    }
+    yield* sleep(50);
+  }
+}
+
+/** One process id the record names, by the word that introduces it. */
+function recordedId(record: string, label: string): number {
+  const line = record.split("\n").find((entry) => entry.startsWith(`${label} `));
+  const id = Number(line?.slice(label.length + 1).trim());
+  if (!Number.isInteger(id)) {
+    throw new Error(`the record names no ${label}: ${JSON.stringify(record)}`);
+  }
+  return id;
+}
+
+/**
+ * Write one settlement row's document and the two scripts beneath it.
+ *
+ * `/bin/sh` and `/bin/sleep` by absolute path because the row's `PATH` holds
+ * nothing but its own directory: the subject is the executable's process
+ * ownership, not a shell it managed to find.
+ *
+ * The document renders the status its command settled with and, between its own
+ * delimiters, exactly what `exec` reported that command's standard output to
+ * have carried. The delimiters matter: the run also forwards each chunk to its
+ * own output as it arrives, so an undelimited assertion would be answered by
+ * the forwarded copy and would say nothing about what the command settled with.
+ */
+function* writeSettlement(
+  xmd: Elsewhere,
+  scripts: { readonly child: readonly string[]; readonly grandchild: readonly string[] },
+): Operation<void> {
+  yield* writeTextFile(join(xmd.directory, "grandchild.sh"), `${scripts.grandchild.join("\n")}\n`);
+  yield* writeTextFile(join(xmd.directory, "child.sh"), `${scripts.child.join("\n")}\n`);
+  yield* writeTextFile(
+    join(xmd.directory, "settling.md"),
+    [
+      "```js eval",
+      'import { exec } from "@executablemd/runtime";',
+      `const outcome = yield* exec({ command: ${JSON.stringify([
+        "/bin/sh",
+        join(xmd.directory, "child.sh"),
+      ])} });`,
+      "```",
+      "",
+      "exit {outcome.exitCode}",
+      "",
+      CAPTURE_OPEN,
+      "{outcome.stdout}",
+      CAPTURE_CLOSE,
+      "",
+    ].join("\n"),
+  );
+}
+
 describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false }, () => {
   let binary: string;
+  // Reading a process group and a process's state is POSIX. Windows owns a
+  // child through the addon and helper program the build carries, which the row
+  // above these covers.
+  const itOnPosix = WINDOWS ? it.skip : it;
 
   beforeAll(function* () {
     binary = yield* build();
@@ -303,30 +694,30 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         "",
       ].join("\n");
 
-    yield* ensureDir(join(xmd.directory, "packages/workflow"));
+    yield* ensureDir(join(xmd.directory, "packages/extension"));
     yield* ensureDir(join(xmd.directory, "vacant"));
     yield* writeTextFile(join(xmd.directory, "doc.md"), "root-result\n");
     yield* writeTextFile(
-      join(xmd.directory, "packages/workflow/package.json"),
+      join(xmd.directory, "packages/extension/package.json"),
       '{ "type": "module", "main": "./plugin.js" }\n',
     );
     yield* writeTextFile(
-      join(xmd.directory, "packages/workflow/plugin.js"),
-      announcingPlugin("workflow-directory"),
+      join(xmd.directory, "packages/extension/plugin.js"),
+      announcingPlugin("extension-directory"),
     );
     yield* writeTextFile(
-      join(xmd.directory, "packages/workflow.js"),
-      announcingPlugin("workflow-sibling"),
+      join(xmd.directory, "packages/extension.js"),
+      announcingPlugin("extension-sibling"),
     );
     yield* writeTextFile(join(xmd.directory, "vacant/notes.txt"), "no module here\n");
     yield* writeTextFile(join(xmd.directory, "vacant.js"), announcingPlugin("vacant-sibling"));
 
-    const loaded = yield* xmd.run(["--plugin=./packages/workflow", "run", "doc.md", "--raw"]);
+    const loaded = yield* xmd.run(["--plugin=./packages/extension", "run", "doc.md", "--raw"]);
     expect(loaded.code).toBe(0);
     expect(loaded.stdout.trim()).toBe("root-result");
-    expect(loaded.stderr).toContain("workflow-directory: loaded");
-    expect(loaded.stderr).toContain("workflow-directory: installed for run");
-    expect(loaded.stderr).not.toContain("workflow-sibling");
+    expect(loaded.stderr).toContain("extension-directory: loaded");
+    expect(loaded.stderr).toContain("extension-directory: installed for run");
+    expect(loaded.stderr).not.toContain("extension-sibling");
 
     const refused = yield* xmd.run(["--plugin=./vacant", "run", "doc.md", "--raw"]);
     expect(refused.code).toBe(1);
@@ -362,6 +753,162 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect((yield* until(readdir(xmd.directory))).filter((name) => name.includes("ctrlc"))).toEqual(
       [],
     );
+  });
+
+  /**
+   * Nothing is abandoned here and nothing escapes: an ordinary run, the command
+   * it owns, and that command's own child holding the standard output it
+   * inherited.
+   *
+   * `@effectionx/process` detaches a command into a process group of its own,
+   * which the command's children in turn inherit, so the grandchild is as owned
+   * as the command is. The invocation's boundary is the command's `close` — the
+   * command having exited *and* both the standard output and standard error it
+   * was handed having ended — so an inherited stream a descendant still holds
+   * open is exactly what would stop an ordinary run from ever returning. Exit
+   * and close are separate events and this is the gap between them. It is the
+   * streams and not the descendants that the boundary is about: one that closes
+   * them and keeps running leaves the run free to return.
+   *
+   * That is the case here. The grandchild inherits the command's standard output
+   * — that one stream is what it holds — outlives the command by three seconds
+   * and writes while it does, so
+   * the line is in what `exec` reported the command produced — read between the
+   * document's own delimiters, because the run forwards the same bytes to its
+   * own output as they arrive and an undelimited match would be answered by
+   * that copy instead. The run can only have come back at all once the
+   * grandchild released the stream by ending.
+   *
+   * Neither process traps a signal or leaves the group: a descendant written to
+   * escape would be this row's to end rather than the run's, which is SI12's
+   * boundary in `packages/cli/tests/stdin-cli.test.ts`.
+   */
+  itOnPosix("returns once its owned command and the output it handed on have ended", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const record = shellQuote(join(xmd.directory, RECORD));
+    yield* writeSettlement(xmd, {
+      child: [
+        `echo "child $$" >> ${record}`,
+        `/bin/sh ${shellQuote(join(xmd.directory, "grandchild.sh"))} &`,
+        `echo "grandchild $!" >> ${record}`,
+        "echo CHILD-OUT",
+      ],
+      grandchild: [
+        `echo "grandchild-started $$" >> ${record}`,
+        `/bin/sleep ${LINGER}`,
+        // Written to the standard output this process inherited from the
+        // command, seconds after the command itself exited.
+        "echo GRANDCHILD-LATE",
+        "/bin/sleep 1",
+        `echo "grandchild-ended $$" >> ${record}`,
+      ],
+    });
+
+    const launched = yield* useLaunched(binary, ["run", "settling.md", "--raw"], xmd);
+    const closed = yield* launched.settle(TIMEOUT);
+    if (closed === undefined) {
+      // Taken before anything else happens. Nothing on this path starts a
+      // process: a process table that failed would replace the deadline this
+      // row is reporting, and one that stalled would push the report past it.
+      // The handle already says everything a hang needs said.
+      const seen = `${launched.state()}. It had written:\n${delimited(launched.output())}`;
+      throw new Error(`the run did not finish within ${TIMEOUT}ms (${seen})`);
+    }
+    const output = launched.output();
+
+    expect(output.stderr).toBe("");
+    expect([closed.code, closed.signal]).toEqual([0, null]);
+    expect(output.stdout).toContain("exit 0");
+
+    // What `exec` reported, not what the run forwarded: the grandchild's line
+    // is inside the capture the document delimited.
+    const captured = captureIn(output.stdout);
+    expect(captured).toContain("CHILD-OUT");
+    expect(captured).toContain("GRANDCHILD-LATE");
+
+    // Both processes really ran, so neither assertion above is about something
+    // that never started, and the grandchild reached its own end.
+    const written = yield* readTextFile(join(xmd.directory, RECORD));
+    expect(written).toContain("grandchild-started");
+    expect(written).toContain("grandchild-ended");
+    // And both are gone now that the invocation has returned.
+    expect(
+      yield* waitForSettlement([recordedId(written, "child"), recordedId(written, "grandchild")]),
+    ).toEqual([]);
+  });
+
+  /**
+   * The same ownership under an interrupt, which is the case a run can hang in
+   * without ever being asked to finish.
+   *
+   * The command holds: it waits on a grandchild sleeping far longer than this
+   * row takes, so both are alive when the interrupt lands and both would still
+   * be alive at the end of it if the executable had not ended them. The
+   * interrupt goes to the executable alone — the command is in a group of its
+   * own — so the only thing that can stop the command is the executable
+   * unwinding and asking that group to go.
+   *
+   * The row holds the executable by its own handle, so its deadline is its own:
+   * an executable wedged in its own shutdown is reported here rather than
+   * waited on. Nothing the document started is ever signalled, by this row or
+   * by its cleanup — those ids are read from the process table and nothing
+   * else — and the sleeping grandchild is bounded, so a leak the assertions
+   * report also ends by itself.
+   */
+  itOnPosix("ends the child and grandchild it owns when an interrupt arrives", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const record = shellQuote(join(xmd.directory, RECORD));
+    yield* writeSettlement(xmd, {
+      child: [
+        `echo "child $$" >> ${record}`,
+        `/bin/sh ${shellQuote(join(xmd.directory, "grandchild.sh"))} &`,
+        `echo "grandchild $!" >> ${record}`,
+        "echo CHILD-READY",
+        "wait",
+      ],
+      grandchild: [
+        `echo "grandchild-started $$" >> ${record}`,
+        "/bin/sleep 120",
+        `echo "grandchild-ended $$" >> ${record}`,
+      ],
+    });
+
+    const launched = yield* useLaunched(binary, ["run", "settling.md", "--raw"], xmd);
+    const written = yield* waitForRecord(join(xmd.directory, RECORD), [
+      "child ",
+      "grandchild ",
+      "grandchild-started",
+    ]);
+    const child = recordedId(written, "child");
+    const grandchild = recordedId(written, "grandchild");
+
+    // What is about to be interrupted, and that it is this invocation's to end:
+    // `detached` makes the command its own group leader, and the command's own
+    // child inherits that group rather than starting one.
+    const before = yield* processes();
+    expect([before.get(child)?.ended, before.get(grandchild)?.ended]).toEqual([false, false]);
+    expect([before.get(child)?.group, before.get(grandchild)?.group]).toEqual([child, child]);
+
+    launched.interrupt();
+    const closed = yield* launched.settle(CANCELLATION_BOUND);
+    if (closed === undefined) {
+      // Taken first, and from the handle alone: see the ordinary row above.
+      const seen = `${launched.state()}. It had written:\n${delimited(launched.output())}`;
+      throw new Error(
+        `the interrupted invocation never returned within ${CANCELLATION_BOUND}ms (${seen})`,
+      );
+    }
+
+    // Interrupted, unwound, and exited through its own interrupt status rather
+    // than being killed where it stood: `130` is the executable reporting the
+    // interrupt it handled, while a named signal would say it never handled one
+    // and so never reached the teardown that owns the command.
+    expect([closed.code, closed.signal]).toEqual([130, null]);
+
+    // The whole group it owned is gone with it.
+    expect(yield* waitForSettlement([child, grandchild])).toEqual([]);
+    // And it was stopped where it was, rather than allowed to finish.
+    expect(yield* readTextFile(join(xmd.directory, RECORD))).not.toContain("grandchild-ended");
   });
 
   /**
@@ -1019,7 +1566,7 @@ describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: fal
     expect(yield* exists(join(ROOT, "node_modules/.bun"))).toBe(true);
     const edges = workspaceEdges();
     expect(edges.map(({ from }) => from)).toContain("");
-    expect(edges.map(({ from }) => from)).toContain("packages/workflow");
+    expect(edges.map(({ from }) => from)).toContain("packages/cli");
     // Its own link, so an ancestor that could answer for it does not.
     const broken: string[] = [];
     for (const { from, name, to } of edges) {
@@ -1040,7 +1587,6 @@ describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: fal
       ["@executablemd/cli", ROOT, "packages/cli/src/bun.ts"],
       ["@executablemd/agent/api", ROOT, "packages/agent/api.ts"],
       ["@executablemd/agent/host", ROOT, "packages/agent/host.ts"],
-      ["@executablemd/workflow", ROOT, "packages/workflow/plugin.ts"],
       ["@executablemd/web", cli, "packages/web/mod.ts"],
     ]) {
       expect(yield* resolved(specifier, directory)).toBe(join(root, expected));

@@ -19,9 +19,8 @@
  * A retained run has no ambient Repository, so the same element written outside
  * a `<Repository>` there is invalid.
  *
- * Its two forms match Repository's. The self-closing form is the one the
- * adversarial workflow uses, because it is the spelling that both binds a path
- * and lets a sibling `<Dir>` render descendants at it:
+ * Its two forms match Repository's. The self-closing form is the spelling that
+ * both binds a path and lets a sibling `<Dir>` render descendants at it:
  *
  * ```md
  * <Repository name="project" url={props.repository}>

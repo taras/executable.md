@@ -37,7 +37,6 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
 | Separate Bun checkout preparation and offline builds | [DEC-039](#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline); [the release process specification](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline) owns current behavior. |
 | Narrowing `@executablemd/web` to caller-supplied browser pages | [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb); [the web page specification](web-form-spec.md) owns current behavior. |
-| Workflow tests during the freeze | [DEC-041](#dec-041-workflow-tests-run-only-when-named-during-the-freeze); [the testing specification](testing-spec.md#applicable-corpus) owns current behavior. |
 | Directories a `<Glob>` search reads | [Decision record 007](decisions/007-glob-prefix-pruning.md); [the language specification](executable-mdx-spec.md#which-directories-are-read) owns current behavior. |
 
 ---
@@ -1165,10 +1164,7 @@ Plugin installs through the contract every other Plugin uses.
 ### Consequences
 
 The compiled binary loads such a directory from a checkout without carrying any
-of its dependencies. An experimental command and its environment switch left XMD
-for a Plugin selected this way, with no compatibility promise for what they
-wrote. [The Plugin's decision log](../packages/workflow/decisions.md) records that
-move and the decisions behind it.
+of its dependencies.
 
 ## DEC-027: Git names that operators and records hold do not change
 
@@ -1208,12 +1204,12 @@ its own decision and a migration for each holder.
 
 ### Context
 
-The workflow Plugin keeps each checkout at a path it chose and works on a
+A retaining host keeps each checkout at a path it chose and works on a
 temporary copy. `selectWorktree()` always creates `<slot>/checkout`, and Git
-names a worktree's administration after that last segment. The Plugin would have
-retained `checkout` and `checkout1` instead of its own names. Moving the checkout
-afterwards leaves Git's back-pointer on the old path, so Git reports the worktree
-as prunable and the next materialization is refused.
+names a worktree's administration after that last segment. Such a host would
+have retained `checkout` and `checkout1` instead of its own names. Moving the
+checkout afterwards leaves Git's back-pointer on the old path, so Git reports
+the worktree as prunable and the next materialization is refused.
 
 ### Decision
 
@@ -1223,10 +1219,10 @@ caller keeps selection, locking, siblings, import and cleanup.
 
 ### Alternatives
 
-- Rewriting Git's administration after `selectWorktree()` would make the Plugin
+- Rewriting Git's administration after `selectWorktree()` would make the caller
   maintain a private Git layout.
-- Changing the Plugin's retained paths to end in `/checkout` would change
-  retained state to suit another host's layout.
+- Changing a host's retained paths to end in `/checkout` would change retained
+  state to suit another host's layout.
 - Exposing the Git session would hand callers a command runner.
 
 ### Consequences
@@ -1243,8 +1239,8 @@ that cannot discard its directories after a refusal should use
 
 ### Context
 
-The workflow Plugin rebuilds a checkout from retained files and must prove it
-is the one its record names before it runs anything there. It needs the common
+A retaining host rebuilds a checkout from retained files and must prove it is
+the one its record names before it runs anything there. It needs the common
 Git directory, the object format and the origin's fingerprint.
 `ambientRepository()` answers those too, but it starts from the working tree. It
 finds nothing in a checkout configured `core.bare` or with a `core.worktree`
@@ -1280,10 +1276,10 @@ command.
 
 ### Context
 
-A workflow run reads only the projects its operator listed, at the endpoint that
-configuration names, and retains each read under the run.
+A retaining run reads only the projects its operator listed, at the endpoint
+that configuration names, and retains each read under the run.
 `useReplProjectItems()` fixes the REPL's policy instead: it has no list, uses the
-REPL's API base, retains under the entry and allows `watch`. The Plugin could
+REPL's API base, retains under the entry and allows `watch`. Such a host could
 not add its list around that installer, because the operations it would wrap are
 private.
 
@@ -1296,11 +1292,11 @@ whether `watch` may wait. The Product Owner approved exactly these four names.
 
 ### Alternatives
 
-- A second fixed installer for workflow runs would put one Plugin's environment
+- A second fixed installer for retaining runs would put one host's environment
   variable and policy in the Git package.
 - Publishing the project operations as contextual APIs would let any middleware
   answer a read.
-- Parsing project URLs in the Plugin would leave two grammars deciding one
+- Parsing project URLs in the host would leave two grammars deciding one
   access list.
 
 ### Consequences
@@ -1317,10 +1313,10 @@ fixed policies.
 
 ### Context
 
-A workflow run reads pull requests, searches a repository and saves check logs
-under one operator list and endpoint, and retains each one under the run. The
-workflow Plugin assembled these from seven private parts of the Git package,
-two of which can open a GitHub session. The REPL's installers fix a different
+A retaining run reads pull requests, searches a repository and saves check logs
+under one operator list and endpoint, and retains each one under the run.
+Assembling that outside the package took seven of its private parts, two of
+which can open a GitHub session. The REPL's installers fix a different
 policy: they have no list, use the REPL's API base, retain under the entry and
 write logs to host files.
 
@@ -1535,8 +1531,7 @@ children, as `<Scenario>` reads its steps.
 A provider has to be able to show fields. The REPL shows them for a Round's
 question and a Sidekick's, `xmd run` and nested `host="run"` children show them
 in the terminal and refuse them without one, and `xmd plan` and embedded
-`<Plan>` ask for their review the same way on stderr. A workflow run suspends
-with the schema they derive.
+`<Plan>` ask for their review the same way on stderr.
 A child REPL's question crosses to its client as the derived schema, in the envelope
 schema questions already use. Core reads the fields back from it only when they
 derive that exact schema again. This is the author's own form arriving, and not a
@@ -1845,37 +1840,3 @@ wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
 - Callers that want a browser interaction supply their own HTML, declared
   same-origin assets, and optional synchronous `validate(value)` hook to
   `usePageServer()` or `livePage()`.
-
-## DEC-041: Workflow tests run only when named during the freeze
-
-**Status:** Decided
-
-**Date:** 2026-12-28
-
-### Context
-
-The Workflow test package is under a temporary freeze while its suites are
-reviewed. Runtime shard selection already uses `applicableTestFiles()`, but the
-local Deno command also invokes native discovery directly and forwards Deno's
-affected selectors. Those paths could still start frozen Workflow suites.
-
-### Decision
-
-Automatic corpus selection omits `packages/workflow/tests/` for every runtime,
-except `xmd-artifact.test.ts`, which remains an automatic portable suite. The
-local Deno command applies the manual-only rule to default and affected runs
-while preserving its existing native coverage outside the CI corpus. It keeps
-Deno's selector and options intact while constraining `--changed` and
-`--related` to discovered native files other than manual-only Workflow tests.
-Every native invocation ignores the Workflow test directory except the
-portable artifact test and any individually named manual-only test paths. Only
-pre-separator positional paths select those exceptions; names passed as test
-arguments do not.
-
-### Consequences
-
-- Default and affected test runs do not start frozen Workflow suite bodies.
-- The sealed XMD artifact test remains in each runtime's automatic corpus.
-- Operators can still request a frozen Workflow test by naming its path.
-- The selection boundary is tested through captured Deno launches, so the
-  regression evidence does not execute frozen suite bodies.
